@@ -346,7 +346,7 @@ impl Queue {
             return Ok(QueueUndo::default());
         }
         let added: Vec<Uuid> = entries.iter().map(|e| e.id).collect();
-        let mut undo = QueueUndo { key: Some(self.key), added, replaced: None };
+        let mut undo = QueueUndo { key: Some(self.key), added, replaced: None, kept: None };
         match at {
             Some(At::Next) => {
                 self.next.splice(0..0, entries);
@@ -377,6 +377,9 @@ pub struct QueueUndo {
     added: Vec<Uuid>,
     /// Play shuffled's: what it replaced.
     replaced: Option<Replaced>,
+    /// A queue kept for a device: whether it was quiet, and when it was
+    /// left, before.
+    kept: Option<(bool, Option<Duration>)>,
 }
 
 #[derive(Debug)]
@@ -439,19 +442,32 @@ impl Queues {
         self.keys
     }
 
-    /// The queue the device `device` takes up next for `profile`, kept for
-    /// it: one it left, else a new one (one of the other kind left is
-    /// replaced). Its next session picks it up without saying so.
-    fn kept_for(&mut self, profile: Uuid, device: Uuid, kind: QueueKind, access: Access, now: Duration) -> &mut Queue {
-        let at = self.all.iter().position(|q| {
-            q.session.is_none() && q.profile == profile && q.device == device && q.held_by == HeldBy::Server
+    /// Puts `entries` (as [`Queue::put`] does) in the queue the device
+    /// `device` takes up next for `profile`, kept for it: the one of `kind`
+    /// it left, as [`Queues::take_over`] finds it, else a new one. Once
+    /// given something, its next session picks it up without saying so.
+    #[allow(clippy::too_many_arguments)]
+    fn put_for_device(
+        &mut self,
+        profile: Uuid,
+        device: Uuid,
+        kind: QueueKind,
+        access: Access,
+        now: Duration,
+        entries: Vec<Entry>,
+        at: Option<At>,
+    ) -> Result<QueueUndo, QueueError> {
+        let found = self.all.iter().position(|q| {
+            q.session.is_none()
+                && q.profile == profile
+                && q.device == device
+                && q.kind == kind
+                && q.held_by == HeldBy::Server
+                && q.left.is_some_and(|left| now.saturating_sub(left) < KEPT_FOR)
         });
-        let at = match at {
-            Some(at) if self.all[at].kind == kind => at,
-            other => {
-                if let Some(at) = other {
-                    self.all.swap_remove(at);
-                }
+        let at_ = match found {
+            Some(at_) => at_,
+            None => {
                 let key = self.new_key();
                 self.all.push(Queue {
                     key,
@@ -476,12 +492,17 @@ impl Queues {
                 self.all.len() - 1
             }
         };
-        let queue = &mut self.all[at];
-        // Made for the device's next session, which picks it up with what
-        // it's sent to play: nothing to say.
-        queue.quiet = true;
-        queue.left = Some(now);
-        queue
+        let queue = &mut self.all[at_];
+        let was = (queue.quiet, queue.left);
+        let mut undo = queue.put(entries, at)?;
+        if undo.key.is_some() {
+            // Made for the device's next session, which picks it up with
+            // what it's sent to play: nothing to say.
+            queue.quiet = true;
+            queue.left = Some(now);
+            undo.kept = Some(was);
+        }
+        Ok(undo)
     }
 
     /// A new session takes over a queue: the first of `from_sessions` with
@@ -861,8 +882,7 @@ impl Playback {
         let seen: HashMap<Uuid, &QueueTitle> = titles.iter().map(|t| (t.id, t)).collect();
         // What it sees now: those it no longer sees are hidden from here,
         // and those it sees again shown.
-        queue.hidden = works.iter().filter(|w| !seen.contains_key(w)).copied().collect();
-        queue.hidden.dedup();
+        queue.hidden = unseen(&works, |w| seen.contains_key(w));
         for entry in queue.now.iter_mut().chain(queue.next.iter_mut()) {
             if let Some(title) = seen.get(&entry.work) {
                 entry.refreshed(title);
@@ -1113,12 +1133,24 @@ impl Playback {
         let session = {
             let mut state = self.queues();
             let Some(queue) = state.queues.all.iter_mut().find(|q| q.key == key) else { return };
-            match undo.replaced {
+            let changed = match undo.replaced {
                 Some(replaced) if replaced.version == queue.version => {
                     queue.next = replaced.next;
                     queue.source = replaced.source;
+                    true
                 }
-                _ => queue.next.retain(|e| !undo.added.contains(&e.id)),
+                _ => {
+                    let before = queue.next.len();
+                    queue.next.retain(|e| !undo.added.contains(&e.id));
+                    queue.next.len() != before
+                }
+            };
+            if let Some((quiet, left)) = undo.kept.filter(|_| queue.session.is_none()) {
+                queue.quiet = quiet;
+                queue.left = left;
+            }
+            if !changed {
+                return;
             }
             queue.changed();
             queue.session
@@ -1322,14 +1354,12 @@ impl Playback {
         if titles.iter().any(|t| QueueKind::of(&t.kind) != Some(kind)) {
             return Err(QueueError::Kind);
         }
-        let now = self.now_elapsed();
-        let mut state = self.queues();
-        let queue = state.queues.kept_for(profile, device, kind, access, now);
         let added = titles
             .iter()
             .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device_name.to_owned() })))
             .collect();
-        let undo = queue.put(added, None)?;
+        let now = self.now_elapsed();
+        let undo = self.queues().queues.put_for_device(profile, device, kind, access, now, added, None)?;
         Ok((first.id, undo))
     }
 
@@ -1359,15 +1389,13 @@ impl Playback {
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_to_add(profile, &access, &[], works).await?;
         let Some(kind) = titles.first().and_then(|t| QueueKind::of(&t.kind)) else { return Ok(QueueUndo::default()) };
-        let now = self.now_elapsed();
-        let mut state = self.queues();
-        let queue = state.queues.kept_for(profile, device, kind, access, now);
         let added = titles
             .iter()
             .filter(|t| QueueKind::of(&t.kind) == Some(kind))
             .map(|t| Entry::of(self.new_id(), t, Some(AddedBy { profile, device: device_name.to_owned() })))
             .collect();
-        queue.put(added, Some(at))
+        let now = self.now_elapsed();
+        self.queues().queues.put_for_device(profile, device, kind, access, now, added, Some(at))
     }
 
     /// Makes `session`'s queue a watching-together group's (phase 1e): the
@@ -1489,7 +1517,7 @@ impl Playback {
                     continue;
                 }
             };
-            let hidden: Vec<Uuid> = works.iter().filter(|w| !seen.iter().any(|t| t.id == **w)).copied().collect();
+            let hidden = unseen(&works, |w| seen.iter().any(|t| t.id == *w));
             let changed = {
                 let mut state = self.queues();
                 match state.queues.all.iter_mut().find(|q| q.key == key) {
@@ -1526,6 +1554,15 @@ impl Playback {
         state.queues.count_change(counted, now)?;
         Ok(found)
     }
+}
+
+/// The works of `works` not `seen`, each once, in one order: two lists
+/// of them compare alike.
+fn unseen(works: &[Uuid], seen: impl Fn(&Uuid) -> bool) -> Vec<Uuid> {
+    let mut hidden: Vec<Uuid> = works.iter().filter(|w| !seen(w)).copied().collect();
+    hidden.sort_unstable();
+    hidden.dedup();
+    hidden
 }
 
 /// The name of an entry's kind as a work's.
@@ -1761,8 +1798,19 @@ mod tests {
         queues.take_over(takeover(10, 1, 100), now, ids());
         queues.of_mut(Uuid::from_u128(10)).unwrap().next = vec![entry(1, 101)];
         queues.left(Uuid::from_u128(10), now);
-        let kept = queues.kept_for(Uuid::from_u128(1), Uuid::from_u128(1), QueueKind::Video, Access::everything(), now);
-        drop(kept.put(vec![entry(2, 102)], Some(At::Last)).unwrap());
+        // A track's queue kept for it too, before the film's in the list.
+        let mut track = takeover(9, 1, 300);
+        track.kind = QueueKind::Audio;
+        queues.take_over(track, now, ids());
+        queues.of_mut(Uuid::from_u128(9)).unwrap().next = vec![Entry { kind: EntryKind::Track, ..entry(3, 301) }];
+        queues.left(Uuid::from_u128(9), now);
+        queues.all.rotate_right(1);
+        let (sam, device) = (Uuid::from_u128(1), Uuid::from_u128(1));
+        let added = vec![entry(2, 102)];
+        let undo =
+            queues.put_for_device(sam, device, QueueKind::Video, Access::everything(), now, added, Some(At::Last));
+        assert!(undo.unwrap().kept.is_some());
+        assert_eq!(queues.all.len(), 2, "the track's stays, and no new one");
         assert_eq!(queues.take_over(takeover(11, 1, 105), now, ids()), None);
         let queue = queues.of(Uuid::from_u128(11)).unwrap();
         assert_eq!(queue.next.iter().map(|e| e.work.as_u128()).collect::<Vec<_>>(), [101, 102]);

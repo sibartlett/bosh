@@ -855,6 +855,19 @@ async fn what_a_command_put_in_is_taken_out_when_it_cant_be_sent() {
     assert_eq!(next(&s.queue(&session).await).len(), 1);
     s.playback.queue_undo(undo);
     assert_eq!(next(&s.queue(&session).await), [brazil]);
+
+    // Given more while kept for the idle device, then taken out: its next
+    // session still says the queue from earlier is there.
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+    let undo = s
+        .playback
+        .queue_for_device(SAM.profile, device, "Pixel", &[fargo], everything.clone(), playback::At::Next)
+        .await
+        .unwrap();
+    s.playback.queue_undo(undo);
+    let played = s.play(heat, json!({})).await;
+    assert_eq!(played["queue_kept"], 1, "{played}");
+    assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [brazil]);
 }
 
 #[tokio::test]

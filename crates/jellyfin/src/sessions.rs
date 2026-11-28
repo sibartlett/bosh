@@ -1492,6 +1492,12 @@ fn session_id(id: &str) -> JfResult<Uuid> {
 /// Sends `command` from the caller to the session `id`, as the server's
 /// own remote control would; answers as Jellyfin does.
 async fn send(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Command) -> JfResult<StatusCode> {
+    send_to(jellyfin, caller, id, command).await.map_err(refused)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// As [`send`], with the target's refusal as it came.
+async fn send_to(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Command) -> Result<(), TargetError> {
     let who = Who { account: caller.token.account, profile: caller.token.profile };
     // A remote's command is someone there: autoplay's run starts again,
     // as the server's own remote's (before it's sent, while the session it
@@ -1499,8 +1505,7 @@ async fn send(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Command) 
     if let Some(session) = jellyfin.targets().session_of(&who, id) {
         jellyfin.inner.playback.queue_touched_session(session);
     }
-    jellyfin.targets().send(&who, id, command).await.map_err(refused)?;
-    Ok(StatusCode::NO_CONTENT)
+    jellyfin.targets().send(&who, id, command).await
 }
 
 /// A target's refusal as Jellyfin answers it.
@@ -1661,9 +1666,10 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         },
         PlayCommand::Now => (works.remove(0), works),
     };
-    if !jellyfin.inner.catalog.sees(access, play).await? {
+    let seen = jellyfin.inner.catalog.sees(access, play).await;
+    if !matches!(seen, Ok(true)) {
         undo.into_iter().for_each(|u| playback.queue_undo(u));
-        return Err(JfError::NotFound);
+        return Err(seen.err().map_or(JfError::NotFound, JfError::from));
     }
     // The rest go first in Up next before the first plays: the session
     // that plays it takes the queue of the one it replaces, or the one kept
@@ -1686,10 +1692,20 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
             Err(err) => tracing::debug!("titles after the one played aren't queued: {err}"),
         }
     }
-    let sent = send_play(&jellyfin, &caller, id, command, play, &q).await;
-    if let Err(err) = sent {
-        undo.into_iter().for_each(|u| playback.queue_undo(u));
-        return Err(err);
+    let command = match play_command(&jellyfin, &caller, command, play, &q).await {
+        Ok(command) => command,
+        Err(err) => {
+            undo.into_iter().for_each(|u| playback.queue_undo(u));
+            return Err(err);
+        }
+    };
+    if let Err(err) = send_to(&jellyfin, &caller, id, command).await {
+        // A player that didn't answer in time, or went meanwhile, may have
+        // played it: what's queued stays for it.
+        if !matches!(err, TargetError::NoAnswer | TargetError::Gone) {
+            undo.into_iter().for_each(|u| playback.queue_undo(u));
+        }
+        return Err(refused(err));
     }
     if !queued
         && !rest.is_empty()
@@ -1702,16 +1718,15 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Sends `play` to the target `id` as `command` asked: a `PlayNow`'s copy,
+/// The command that plays `play` as `command` asked: a `PlayNow`'s copy,
 /// start, and tracks as the request names them.
-async fn send_play(
+async fn play_command(
     jellyfin: &Jellyfin,
     caller: &Caller,
-    id: Uuid,
     command: PlayCommand,
     play: Uuid,
     q: &Q,
-) -> JfResult<()> {
+) -> JfResult<Command> {
     let access = &caller.limits.access;
     let copy = match q.get("MediaSourceId").filter(|_| command == PlayCommand::Now) {
         Some(source) => crate::play::copy_named(jellyfin, &caller.token, play, source).await?,
@@ -1728,7 +1743,7 @@ async fn send_play(
         subtitles: q.number("SubtitleStreamIndex").filter(|_| now).map(|i| (i >= 0).then_some(i)),
         queue_from: None,
     };
-    send(jellyfin, caller, id, command).await.map(drop)
+    Ok(command)
 }
 
 /// The name a controlling app's additions are shown with: its device's,

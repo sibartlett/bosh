@@ -929,4 +929,16 @@ async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
         let ids = |q: &Value| q["next"].as_array().unwrap().iter().map(|e| e["id"].clone()).collect::<Vec<_>>();
         assert_eq!(ids(&after), ids(&before), "{command}: {after}");
     }
+
+    // A player that doesn't answer in time may have played it: what was
+    // put in for it stays.
+    let uri = format!("/Sessions/{web}/Playing?playCommand=PlayNow&itemIds={id},{id},{id}");
+    let call = s.app(MOONFIN, &token, Method::POST, &uri, None);
+    let silent = async {
+        until(&mut player, |m| m["type"] == "command").await;
+    };
+    let (answer, ()) = tokio::join!(call, silent);
+    assert_ne!(answer.status(), StatusCode::NO_CONTENT);
+    let after = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
+    assert_eq!(after["next"].as_array().unwrap().len(), 3, "{after}");
 }
