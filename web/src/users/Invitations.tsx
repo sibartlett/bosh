@@ -71,7 +71,7 @@ function labelsText(limits: InvitationLimits): string {
   return parts.join(" · ");
 }
 
-export function InvitationsPage() {
+export function InvitationsPage({ me }: { me: Me }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const invitations = useQuery(invitationsQuery);
   const libraries = useQuery(librariesQuery);
@@ -80,7 +80,11 @@ export function InvitationsPage() {
   const items = invitations.data ?? [];
   const waiting = items.filter((i) => i.state === "waiting");
   const done = items.filter((i) => i.state !== "waiting");
-  const row = (i: Invitation) => <Row key={i.id} invitation={i} libraries={libraries.data?.items ?? []} onWithdraw={() => setWithdrawing(i)} />;
+  // An administrator's invitation is the owner's alone to withdraw (the server says `owner_only` to anyone else).
+  const mayWithdraw = (i: Invitation) => i.role !== "administrator" || isOwner(me);
+  const row = (i: Invitation) => (
+    <Row key={i.id} invitation={i} libraries={libraries.data?.items ?? []} onWithdraw={mayWithdraw(i) ? () => setWithdrawing(i) : undefined} />
+  );
   return (
     <div className="flex flex-col gap-section" aria-busy={invitations.isPending || undefined}>
       <AreaHead
@@ -125,7 +129,7 @@ export function InvitationsPage() {
   );
 }
 
-function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation; libraries: Library[]; onWithdraw: () => void }) {
+function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation; libraries: Library[]; onWithdraw?: () => void }) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const facts = [t(`common:roles.${i.role}`)];
   if (i.role === "member") {
@@ -163,7 +167,7 @@ function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation;
       </div>
       <div className="flex items-center gap-2">{state}</div>
       <div>
-        {i.state === "waiting" && (
+        {i.state === "waiting" && onWithdraw && (
           <Button kind="quiet" onClick={onWithdraw} aria-label={i.note ? t("invitations.withdrawNamed", { note: i.note }) : undefined}>
             {t("invitations.withdraw")}
           </Button>

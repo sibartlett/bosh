@@ -558,3 +558,19 @@ test("withdrawing an invitation that's gone, or the owner's to withdraw, offers 
     cleanup();
   }
 });
+
+test("an administrator's invitation offers Withdraw to the owner alone", async () => {
+  const admin = { ...waiting, id: "i5", note: "Alex, co-host", role: "administrator", limits: {} };
+  for (const [who, shown] of [
+    [jordanMe, false],
+    [ownerMe, true],
+  ] as const) {
+    signedIn({ "GET /api/v1/invitations": () => ({ status: 200, body: [waiting, admin] }) }, who);
+    start("/settings/users/invitations");
+    expect(await screen.findByText("Alex, co-host")).toBeTruthy();
+    // A member's invitation: anyone who administers withdraws it.
+    expect(screen.getByRole("button", { name: "Withdraw the invitation for Sam, next door" })).toBeTruthy();
+    expect(Boolean(screen.queryByRole("button", { name: "Withdraw the invitation for Alex, co-host" }))).toBe(shown);
+    cleanup();
+  }
+});

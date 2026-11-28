@@ -2351,6 +2351,11 @@ What the mockup uses, and the rules for the client:
   rating, an age, or a birthday it grows with, #199) and labels. The list
   writes a birthday as its month and year and the age it comes to now
   ("Born March 2017: up to age 9 now").
+- **Withdrawing an administrator's invitation** is the owner's alone: an
+  administrator who isn't the owner sees no Withdraw on one (the server's
+  `owner_only` stays the fallback). Withdrawing one already used says, in
+  words for the administrator, that it has made an account and to disable
+  that account to stop it signing in.
 - **Home** stays an account's setting, not a profile's: on the account's
   page and, for all accounts at once, on Sign-in and home.
 - **The restore's notice** says how many people are watching, never who.
