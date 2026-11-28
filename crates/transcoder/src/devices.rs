@@ -77,21 +77,26 @@ pub fn stamp() -> String {
         .and_then(|text| text.lines().next().map(str::to_owned))
         .unwrap_or_default();
     let present = |path: &str| if std::path::Path::new(path).exists() { "1" } else { "0" };
-    // 2 where it opens (closed at once: no buffers, no session), 1 where
-    // it is there but this user may not open it, 0 where it isn't.
-    let opens = |path: &str| match std::fs::OpenOptions::new().read(true).write(true).open(path) {
-        Ok(_) => "2",
-        Err(_) => present(path),
+    // 1 where it is there but this user may not open it (its group not
+    // joined), 0 where it isn't, else 2. Opened and closed at once, as
+    // FFmpeg opens them, with no buffers asked for.
+    let opens = |path: &std::path::Path| match std::fs::OpenOptions::new().read(true).write(true).open(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => "0",
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => "1",
+        _ => "2",
     };
+    // The DMA heaps: the best of them, as MPP takes any it may open.
+    let heaps = std::fs::read_dir("/dev/dma_heap")
+        .map(|entries| entries.filter_map(Result::ok).map(|e| opens(&e.path())).max().unwrap_or("0"))
+        .unwrap_or("0");
     format!(
-        "{}|vaapi={}|nvidia={}:{nvidia}|dxg={}|rkmpp={}{}{}",
+        "{}|vaapi={}|nvidia={}:{nvidia}|dxg={}|rkmpp={}{}{heaps}",
         nodes.join(","),
         vaapi_device(),
         present("/dev/nvidia0"),
         present("/dev/dxg"),
-        opens("/dev/mpp_service"),
-        opens("/dev/rga"),
-        present("/dev/dma_heap")
+        opens("/dev/mpp_service".as_ref()),
+        opens("/dev/rga".as_ref()),
     )
 }
 

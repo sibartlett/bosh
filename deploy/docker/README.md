@@ -123,8 +123,8 @@ converts on the processor.
   `/dev/mpp_service`, add that group too (`group_add` in
   `compose.override.yaml`, or `--group-add`).
 - **Still on the processor?** `docker exec bosh ls -l /dev/mpp_service
-  /dev/rga` should list both (missing on the host: not Rockchip's
-  kernel); `docker exec bosh ls -l /dev/dri` should list `renderD128`
+  /dev/rga /dev/dma_heap` should list them all (missing on the host: not
+  Rockchip's kernel), each with a group `docker exec bosh id` lists; `docker exec bosh ls -l /dev/dri` should list `renderD128`
   for Intel and AMD; `docker exec bosh nvidia-smi` should list NVIDIA's
   GPU.
 

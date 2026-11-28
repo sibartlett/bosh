@@ -25,9 +25,11 @@ use crate::util::{file_key, input_arg, input_options};
 
 /// The version of what a probe reads ([`transcoder_api::Capabilities::probe_version`]):
 /// raised whenever probes read more of a file than before, so the server
-/// probes again what this one probed. 2: video's sample aspect ratio,
-/// which Rockchip's encoder needs said.
-pub const VERSION: u32 = 2;
+/// probes again what this one probed. Not for video's sample aspect ratio,
+/// which only Rockchip's encoder needs said: a job or conversion that
+/// encodes on it reads it again where it's missing
+/// ([`Prober::with_sample_aspect`]), rather than every library re-read.
+pub const VERSION: u32 = 1;
 
 const CACHE_ENTRIES: usize = 4096;
 /// Packets read from the start of an MP4 or MOV file with its streams, for

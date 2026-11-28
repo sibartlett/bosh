@@ -300,7 +300,8 @@ impl Conversions {
         };
         // Media info from before probes read the pixels' shape, which
         // Rockchip's encoder leaves out of its stream and Bosh writes in.
-        let rockchip = (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata)
+        let rockchip = req.video.is_some()
+            && (self.ff.caps.h264_metadata || self.ff.caps.hevc_metadata)
             && self.ff.caps.encoders.iter().any(|e| e.hardware && e.accel == transcoder_api::HwAccel::Rkmpp);
         let media =
             if rockchip { Arc::new(self.prober.with_sample_aspect(&input, &media, false).await) } else { media };
