@@ -14,7 +14,7 @@ import { AskFirst, asError } from "../../settings/common";
 import { Icon, Problem, Spinner } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine, timeSpan } from "../player/data";
-import { markWords, type Rule } from "../recordings/data";
+import { markWords, type Recording, type Rule } from "../recordings/data";
 import { RecordMark } from "../recordings/Mark";
 import { useRecording } from "../recordings/useRecording";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
@@ -56,7 +56,12 @@ export function ProgramDialog(props: {
   const share = on ? (now - p.start) / (p.stop - p.start) : 0;
   const recording = useRecording(props.channel, p, props.records && !past, props.profile);
   const [said, setSaid] = useState("");
-  const [stopping, setStopping] = useState(false);
+  // The recording a Stop question is about; it goes when that stops recording.
+  const [stopping, setStopping] = useState<Recording | null>(null);
+  const stillRecording = !!stopping && recording.mark?.id === stopping.id && recording.mark.state === "recording";
+  useEffect(() => {
+    if (stopping && !stillRecording && !recording.unrecord.isPending) setStopping(null);
+  }, [stopping, stillRecording, recording.unrecord.isPending]);
   const { mark, rule } = recording;
   const busy = recording.record.isPending || recording.unrecord.isPending;
   const canRecord = props.records && !past && recording.librariesKnown && !!recording.library;
@@ -178,7 +183,15 @@ export function ProgramDialog(props: {
                 </button>
               )}
               {mark.state === "recording" ? (
-                <button type="button" className="lv-btn quiet" disabled={busy} onClick={() => setStopping(true)}>
+                <button
+                  type="button"
+                  className="lv-btn quiet"
+                  disabled={busy}
+                  onClick={() => {
+                    recording.unrecord.reset();
+                    setStopping(mark);
+                  }}
+                >
                   {t("rec.stop")}
                 </button>
               ) : (
@@ -206,19 +219,22 @@ export function ProgramDialog(props: {
         {recording.unrecord.error != null && !stopping && <Problem error={asError(recording.unrecord.error)} />}
         {stopping && (
           <AskFirst
-            title={t("rec.stopTitle", { title: p.title })}
+            title={t("rec.stopTitle", { title: stopping.title })}
             confirm={t("rec.stopYes")}
             busy={recording.unrecord.isPending && t("rec.stopping")}
             error={recording.unrecord.error}
             onConfirm={() =>
-              recording.unrecord.mutate(undefined, {
+              recording.unrecord.mutate(stopping, {
                 onSuccess: () => {
-                  setStopping(false);
-                  setSaid(t("rec.stopped", { title: p.title }));
+                  setStopping(null);
+                  setSaid(t("rec.stopped", { title: stopping.title }));
                 },
               })
             }
-            onCancel={() => setStopping(false)}
+            onCancel={() => {
+              recording.unrecord.reset();
+              setStopping(null);
+            }}
           >
             <p>{t("rec.stopLine")}</p>
           </AskFirst>

@@ -12,7 +12,7 @@ import { meQuery } from "../../signin/session";
 import { Problem } from "../../ui";
 import { AskFirst, asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
-import { markWords, useNames, useRecords } from "./data";
+import { markWords, useNames, useRecords, type Recording } from "./data";
 import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
 import { useRecording } from "./useRecording";
@@ -71,11 +71,12 @@ function Record(props: {
   const names = useNames(props.who.admin);
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const [said, setSaid] = useState("");
-  const [stopping, setStopping] = useState(false);
+  // The recording a Stop question is about: the program on now moves on.
+  const [stopping, setStopping] = useState<Recording | null>(null);
   const panel = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const { onAsking } = props;
-  const asking = !!rule || stopping;
+  const asking = !!rule || !!stopping;
   useEffect(() => {
     onAsking(asking);
   }, [asking, onAsking]);
@@ -87,11 +88,18 @@ function Record(props: {
     if (props.open) panel.current?.querySelector<HTMLElement>("button")?.focus();
   }, [props.open, !!mark]);
   // Closed with Escape or R, focus goes back to Record, not the page.
-  const wasOpen = useRef(props.open);
+  // So it does after a dialog or a question the panel opened.
+  const wasShown = useRef(props.open);
   useEffect(() => {
-    if (wasOpen.current && !props.open && !asking && panel.current === null && document.activeElement === document.body) button.current?.focus({ preventScroll: true });
-    wasOpen.current = props.open;
+    const shown = props.open || asking;
+    if (wasShown.current && !shown && (document.activeElement === document.body || document.activeElement === null)) button.current?.focus({ preventScroll: true });
+    wasShown.current = shown;
   }, [props.open, asking]);
+  // A question about a recording that's stopped recording (it ended, or was stopped elsewhere) goes.
+  const stillRecording = !!stopping && mark?.id === stopping.id && mark.state === "recording";
+  useEffect(() => {
+    if (stopping && !stillRecording && !recording.unrecord.isPending) setStopping(null);
+  }, [stopping, stillRecording, recording.unrecord.isPending]);
   const close = () => props.onOpen(false);
   return (
     <span className="lv-recwrap">
@@ -136,7 +144,8 @@ function Record(props: {
                   if (mark.state !== "recording") recording.unrecord.mutate(undefined, { onSuccess: () => setSaid(t("rec.unrecorded", { title: program.title })) });
                   else {
                     close();
-                    setStopping(true);
+                    recording.unrecord.reset();
+                    setStopping(mark);
                   }
                 }}
               >
@@ -200,19 +209,22 @@ function Record(props: {
       </span>
       {stopping && (
         <AskFirst
-          title={t("rec.stopTitle", { title: program.title })}
+          title={t("rec.stopTitle", { title: stopping.title })}
           confirm={t("rec.stopYes")}
           busy={recording.unrecord.isPending && t("rec.stopping")}
           error={recording.unrecord.error}
           onConfirm={() =>
-            recording.unrecord.mutate(undefined, {
+            recording.unrecord.mutate(stopping, {
               onSuccess: () => {
-                setStopping(false);
-                setSaid(t("rec.stopped", { title: program.title }));
+                setStopping(null);
+                setSaid(t("rec.stopped", { title: stopping.title }));
               },
             })
           }
-          onCancel={() => setStopping(false)}
+          onCancel={() => {
+            recording.unrecord.reset();
+            setStopping(null);
+          }}
         >
           <p>{t("rec.stopLine")}</p>
         </AskFirst>

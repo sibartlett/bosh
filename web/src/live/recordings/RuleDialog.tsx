@@ -48,10 +48,19 @@ export function RuleDialog(props: {
   const isNew = opening.kind === "new";
   const program = isNew ? opening.program : null;
   const rule = isNew ? null : opening.rule;
-  // Which libraries it can go into: a movie's into movies, a series' into
-  // shows; a one-off program's into either.
-  const movie = isNew ? isMovie(opening.program) : rule!.kind === "movie" ? true : rule!.kind === "program" ? undefined : false;
   const libraries = useQuery(librariesQuery);
+  // Which libraries it can go into: a movie's into movies, a series' into
+  // shows, a one-off program's into the kind it went into when it was made.
+  const movie = isNew
+    ? isMovie(opening.program)
+    : rule!.kind === "movie"
+      ? true
+      : rule!.kind === "program"
+        ? (() => {
+            const kind = libraries.data?.items.find((l) => l.id === rule!.library)?.kind;
+            return kind === undefined ? undefined : kind === "movies";
+          })()
+        : false;
   const [kind, setKind] = useState<RuleKind>(isNew ? opening.record : rule!.kind);
   const [onlyHere, setOnlyHere] = useState(isNew ? false : rule!.channel != null);
   const [before, setBefore] = useState(Math.round((rule?.padding_before ?? 0) / 60));

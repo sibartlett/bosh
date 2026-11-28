@@ -92,7 +92,7 @@ export function marksOf(schedule: readonly Recording[] | undefined, profile: str
   return marks;
 }
 
-/** A movie, as the server judges one from the guide: its categories. */
+/** A movie, as the guide's `movie` says: its categories, or a Schedules Direct movie's id, as rules count one. */
 export function isMovie(program: Pick<ProgramView, "movie">): boolean {
   return program.movie;
 }
@@ -102,10 +102,21 @@ export function isMovie(program: Pick<ProgramView, "movie">): boolean {
  * skips the airing. One under way is stopped by its recording either way:
  * dropping its rule leaves what's recording now alone.
  */
-export async function unrecord(recording: Recording, rule: Rule | undefined): Promise<void> {
+export async function unrecord(recording: Recording, known: Rule | undefined): Promise<void> {
+  // Its rule, asked for when the rules aren't read yet: a one-off's mustn't be left behind.
+  let rule = known;
+  if (!rule && recording.rule) {
+    try {
+      rule = await call(api.GET("/api/v1/live/rules/{id}", { params: { path: { id: recording.rule } } }));
+    } catch (error) {
+      if (!(error instanceof Failure && error.status === 404)) throw error;
+    }
+  }
   const oneOff = !!rule && (rule.kind === "program" || rule.kind === "movie");
+  // The rule first: dropping it leaves a recording under way alone, so a
+  // failure after it leaves a mark with no rule, which trying again stops.
+  if (oneOff) await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } } }));
   if (recording.state === "recording" || !oneOff) await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
-  if (oneOff) await call(api.DELETE("/api/v1/live/rules/{id}", { params: { path: { id: rule.id } } }));
 }
 
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */
@@ -126,7 +137,7 @@ function startOfDay(ms: number): number {
   return d.getTime();
 }
 
-/** "tonight at 9:00 PM", "today at 2:00 PM", "Thursday at 9:00 PM". */
+/** "tonight at 9:00 PM", "today at 2:00 PM", "tomorrow at 9:00 PM", "yesterday at 9:00 PM", "Thursday at 9:00 PM". */
 export function whenWords(ms: number, now = Date.now()): string {
   const days = Math.round((startOfDay(ms) - startOfDay(now)) / 86_400_000);
   const time = timeOfDay(ms);

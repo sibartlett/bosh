@@ -22,7 +22,7 @@ import { ProgramDialog } from "./guide/ProgramDialog";
 import { dayWindow, DAYS, firstView, PINS_AT_MOST, isMany, JUMP_AFTER_MS, layout, pinsOf, placeIn, sameView, sectionsOf, startQuery, type Groups, type Names, type Section, type Start, type View } from "./guide/views";
 import { RegionTag } from "./parts";
 import { NoProvider } from "./Providers";
-import { marksOf, scheduleQuery, useNames, useRecords } from "./recordings/data";
+import { marksOf, rulesQuery, scheduleQuery, useNames, useRecords } from "./recordings/data";
 import { RecordingsPage, type RecordingsTab } from "./recordings/RecordingsPage";
 import { RuleDialog, type RuleOpening } from "./recordings/RuleDialog";
 import type { ChannelView, ProgramView } from "./watch";
@@ -46,6 +46,8 @@ export default function LivePage({ me }: { me: Me }) {
   const status = groups.error instanceof Failure ? groups.error.status : null;
   const tab = tabOf(useLocation().pathname);
   const records = useRecords(groups.isSuccess);
+  // The same question as `records`: when it failed, what went wrong, with Try again.
+  const rules = useQuery({ ...rulesQuery, enabled: groups.isSuccess });
   if (groups.isPending) return <Skeleton className="h-64 w-full max-w-[44rem]" />;
   if (status === 403) {
     return (
@@ -105,6 +107,8 @@ export default function LivePage({ me }: { me: Me }) {
         <GuidePage groups={groups.data} admin={admin} profile={me.profile.id} records={records === true} />
       ) : records ? (
         <RecordingsPage tab={tab} profile={me.profile.id} admin={admin} />
+      ) : rules.error ? (
+        <Problem error={rules.error} retry={() => void rules.refetch()} />
       ) : (
         <Skeleton className="h-64 w-full max-w-[44rem]" />
       )}

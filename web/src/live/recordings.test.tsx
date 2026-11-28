@@ -368,7 +368,7 @@ test("the schedule is asked again when the event stream says it changed", async 
   expect(await screen.findByText("Recording now")).toBeTruthy();
 });
 
-test("stopping a one-off under way asks first, then stops the recording itself and drops its rule", async () => {
+test("stopping a one-off under way asks first, then drops its rule and stops the recording itself", async () => {
   const sent = signedIn({
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({
@@ -383,7 +383,8 @@ test("stopping a one-off under way asks first, then stops the recording itself a
   const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
   expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
   await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
+  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/recordings/rec1")).toBe(true));
+  // The rule first: dropping it leaves what's recording alone, so a failure after it can be tried again.
   const deletes = sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route);
-  expect(deletes).toEqual(["DELETE /api/v1/live/recordings/rec1", "DELETE /api/v1/live/rules/r1"]);
+  expect(deletes).toEqual(["DELETE /api/v1/live/rules/r1", "DELETE /api/v1/live/recordings/rec1"]);
 });
