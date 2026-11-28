@@ -23597,12 +23597,16 @@
           "role",
           "limits",
           "rating_unknown",
-          "time_zone"
+          "month"
         ],
         "properties": {
           "limits": {
             "$ref": "#/components/schemas/Limits",
             "description": "Its own limits, as set."
+          },
+          "month": {
+            "$ref": "#/components/schemas/ThisMonth",
+            "description": "This month as limits read it, in the server's time zone: a\nbirthday's age goes up as it begins (accounts.md#age-limits)."
           },
           "profile": {
             "type": "string",
@@ -23615,10 +23619,6 @@
           "role": {
             "type": "string",
             "description": "The profile's role: an administrator's has no limits."
-          },
-          "time_zone": {
-            "type": "string",
-            "description": "The server's time zone (an IANA name), whose month a birthday's\nage goes up in (accounts.md#age-limits)."
           },
           "within": {
             "oneOf": [
@@ -27742,6 +27742,25 @@
           "cocoa",
           "slate"
         ]
+      },
+      "ThisMonth": {
+        "type": "object",
+        "description": "A month of a year, January being 1.",
+        "required": [
+          "year",
+          "month"
+        ],
+        "properties": {
+          "month": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "year": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
       },
       "TitleFound": {
         "type": "object",

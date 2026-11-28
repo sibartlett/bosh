@@ -118,6 +118,8 @@ export function showProfileLook(profile: string, look: Appearance) {
 /** Signed out: the next page load starts at Bosh's own, not the last profile's. */
 export function dropLook() {
   current = boshLook;
+  // No one signed in: a save let go later draws and keeps nothing.
+  signedIn = undefined;
   try {
     localStorage.removeItem(key);
   } catch {

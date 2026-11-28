@@ -141,7 +141,7 @@ function ShortLimits({ profile }: { profile: string }) {
   if (!limits.data || !ratings.data) return null;
   // What applies: its own limits within its main profile's.
   const within = limits.data.within?.limits;
-  const now = thisMonth(limits.data.time_zone);
+  const now = thisMonth(limits.data);
   const own = within ? clampTo(limits.data.limits, within, ratings.data.items, now) : limits.data.limits;
   // A deleted library's id counts for nothing.
   const known = libraries.data?.items.map((l) => l.id);

@@ -69,20 +69,13 @@ export const ratingsQuery = {
 export type Month = { year: number; month: number };
 
 /**
- * The month now, as the server counts it: in its time zone (the limits'
- * `time_zone`, accounts.md#age-limits). A zone the browser doesn't know
- * counts in UTC.
+ * This month, as the server counts it: in its time zone, so a birthday's
+ * age goes up as the month begins there (accounts.md#age-limits). The
+ * limits' answer says it (`month`); counting it here would need the zone,
+ * and a browser's own time zone database may not know the server's.
  */
-export function thisMonth(zone?: string, now = new Date()): Month {
-  try {
-    const parts = new Intl.DateTimeFormat("en-US", { timeZone: zone ?? "UTC", year: "numeric", month: "numeric" }).formatToParts(now);
-    const year = Number(parts.find((p) => p.type === "year")?.value);
-    const month = Number(parts.find((p) => p.type === "month")?.value);
-    if (year && month) return { year, month };
-  } catch {
-    // An unknown zone: UTC's, below.
-  }
-  return { year: now.getUTCFullYear(), month: now.getUTCMonth() + 1 };
+export function thisMonth(info: Pick<LimitsInfo, "month">): Month {
+  return info.month;
 }
 
 /** The age a rating is for, if the table knows it. */

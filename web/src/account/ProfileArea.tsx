@@ -40,7 +40,8 @@ export function ProfileArea({ me }: { me: Me }) {
       {profile.data && (
         <>
           <WhoPart profile={profile.data} />
-          <AppearancePart profile={profile.data} />
+          {/* Its own for each profile: a choice still settling stays with the profile it was made for. */}
+          <AppearancePart key={profile.data.id} profile={profile.data} />
           <LanguagesPart profile={profile.data} />
           <PlayingPart profile={profile.data} />
           <OwnPin me={me} profile={profile.data} />

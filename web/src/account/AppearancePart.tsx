@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
-import { workQuery, type Me, type WorkInfo } from "../api";
+import { api, workQuery, type Me, type WorkInfo } from "../api";
 import { duration } from "../format";
 import { homeQuery } from "../home";
 import { asError, Section, useSay } from "../settings/common";
@@ -79,12 +79,35 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     clearTimeout(waiting.timer);
     send(waiting.what, waiting.said, waiting.release);
   };
-  // Leaving the page sends what was settling, rather than lose it.
-  const settleRef = useRef(settle);
+  // Leaving the page sends what was settling, rather than lose it; but
+  // only while this profile is still the one signed in (a switch or
+  // signing out drops it: the server would refuse it from anyone else).
+  const leave = () => {
+    const waiting = settling.current;
+    if (!waiting) return;
+    if (client.getQueryData<Me>(meQuery.queryKey)?.profile.id === profile.id) return settle();
+    settling.current = null;
+    clearTimeout(waiting.timer);
+    waiting.release();
+  };
+  const leaveRef = useRef(leave);
   useEffect(() => {
-    settleRef.current = settle;
+    leaveRef.current = leave;
   });
-  useEffect(() => () => settleRef.current(), []);
+  useEffect(() => () => leaveRef.current(), []);
+  // The tab closed or reloaded: sent as the page goes.
+  useEffect(() => {
+    const going = () => {
+      const waiting = settling.current;
+      if (!waiting) return;
+      settling.current = null;
+      clearTimeout(waiting.timer);
+      void api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile.id } }, body: { appearance: waiting.what }, keepalive: true });
+      waiting.release();
+    };
+    globalThis.addEventListener("pagehide", going);
+    return () => globalThis.removeEventListener("pagehide", going);
+  }, [profile.id]);
   const save = (what: Partial<Appearance>, said: string) => {
     const byArrow = arrowed.current;
     arrowed.current = false;
@@ -95,7 +118,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     const release = holdLook(profile.id);
     setChosen(next);
     draw(next);
-    // One still settling goes with this one, as a single change.
+    // One still settling goes with this one, as a single change, and both are said.
     const waiting = settling.current;
     if (waiting) {
       settling.current = null;
@@ -103,8 +126,9 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       waiting.release();
     }
     const all = { ...waiting?.what, ...what };
-    if (!byArrow) return send(all, said, release);
-    settling.current = { what: all, said, release, timer: setTimeout(settle, SETTLE_MS) };
+    const both = waiting && Object.keys(waiting.what).some((key) => !(key in what)) ? `${waiting.said} ${said}` : said;
+    if (!byArrow) return send(all, both, release);
+    settling.current = { what: all, said: both, release, timer: setTimeout(settle, SETTLE_MS) };
   };
   // Arrow keys move a radio group's choice as they go: those changes settle
   // first. The change comes in the same task as its key, so the mark goes after.

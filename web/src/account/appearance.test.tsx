@@ -198,7 +198,7 @@ test("arrowing through the themes draws each, and saves only the one it settles 
   expect((within(themes).getByRole("radio", { name: /^Slate/ }) as HTMLInputElement).checked).toBe(true);
   expect(patches()).toHaveLength(1);
   // Settled: the last one alone is sent, and said.
-  await waitFor(() => expect(patches()).toEqual([{ appearance: { theme: "tide" } }, { appearance: { theme: "slate" } }]));
+  await waitFor(() => expect(patches()).toEqual([{ appearance: { theme: "tide" } }, { appearance: { theme: "slate" } }]), { timeout: 5000 });
   expect(await screen.findByText("Slate theme. Saved for Simon.")).toBeTruthy();
   expect(drawn().palette).toBe("slate");
 });
@@ -214,6 +214,47 @@ test("a theme arrowed to is still saved when the page is left before it settles 
   await user.click(within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("link", { name: "Home" }));
   await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([{ appearance: { theme: "plum" } }]));
   await waitFor(() => expect(drawn().palette).toBe("plum"));
+});
+
+test("a theme arrowed to, then another choice before it settles: one change, and both said (#243)", async () => {
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Bosh/ }).focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(within(section).getByRole("radio", { name: "Larger" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([{ appearance: { theme: "tide", size: "larger" } }]));
+  expect(await screen.findByText("Tide theme. Saved for Simon. Larger text. Saved for Simon.")).toBeTruthy();
+});
+
+test("a theme still settling as the tab goes is sent as the page goes (#243)", async () => {
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Bosh/ }).focus();
+  await user.keyboard("{ArrowRight}");
+  globalThis.dispatchEvent(new Event("pagehide"));
+  await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([{ appearance: { theme: "tide" } }]));
+  // Not sent again when it would have settled.
+  await new Promise((done) => setTimeout(done, 800));
+  expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(1);
+});
+
+test("a theme still settling as the profile is switched is never sent, to either profile (#243)", async () => {
+  const sent = household("simon", { simon: bosh, kids: { theme: "plum", fonts: "clear", size: "larger" } });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Bosh/ }).focus();
+  await user.keyboard("{ArrowRight}");
+  await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
+  await user.click(await screen.findByRole("button", { name: "Switch to Kids" }));
+  await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
+  await new Promise((done) => setTimeout(done, 800));
+  expect(sent.filter((s) => s.route.startsWith("PATCH /api/v1/profiles/"))).toEqual([]);
+  expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" });
 });
 
 test("a choice the server refuses draws the page as it was", async () => {

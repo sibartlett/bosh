@@ -130,7 +130,7 @@ function Editor(props: {
   const waiting = useRef(0);
   const top = info.within?.limits ?? null;
   // Birthdays' ages go up in the server's month, not the browser's.
-  const now = thisMonth(info.time_zone);
+  const now = thisMonth(info);
   // A main profile saves within its own limits, which the server holds it to.
   const held = (l: Limits) => (top && !props.admin ? clampTo(l, top, systems, now) : l);
   const limits = held(draft ?? info.limits);
