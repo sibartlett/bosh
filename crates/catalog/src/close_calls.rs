@@ -322,16 +322,16 @@ impl Catalog {
 
 /// `work`'s close call stays, not decided again; of its candidates, those
 /// among `known` with a runtime take it, and whether it agrees with the
-/// copy's.
+/// copy's (not whether that ruled them out: what settled it stays).
 async fn kept(tx: &mut Transaction<'static, Sqlite>, work: Uuid, known: &[MatchCandidate]) -> Result<(), CatalogError> {
     let row = sqlx::query!("SELECT chosen, runners_up FROM match_close_calls WHERE work_id = ?1", work)
         .fetch_one(&mut **tx)
         .await?;
     let learn = |mut candidate: MatchCandidate| {
         if let Some(now) = known.iter().find(|k| k.id == candidate.id && k.runtime.is_some()) {
+            // Not whether it was ruled out: what settled it is as it was.
             candidate.runtime = now.runtime;
             candidate.runtime_agrees = now.runtime_agrees;
-            candidate.ruled_out = now.ruled_out;
         }
         candidate
     };

@@ -395,13 +395,14 @@ async fn a_close_call_no_runtime_agrees_with_stays_with_what_was_learned() {
     // Longer than any of them: the runtime takes none.
     probed(&s, beast, 200).await;
     let matched = s.run().await;
-    assert_eq!((matched.matched, matched.revisited), (0, 0), "{matched:?}");
+    assert_eq!((matched.matched, matched.revisited), (0, 1), "{matched:?}");
     assert_eq!(tmdb_of(&s, beast).await.as_deref(), Some("1180221"), "it stays");
     assert_eq!(tmdb_of(&s, placed).await.as_deref(), Some("1022796"), "the owner's placing stays");
     let calls = s.catalog.close_calls(None).await.unwrap();
     let call = &calls.items.iter().find(|c| c.work == beast).unwrap().call;
     assert_eq!(call.settled, "votes");
     assert_eq!((call.chosen.runtime, call.chosen.runtime_agrees), (Some(93), Some(false)), "what was learned is kept");
+    assert!(call.runners_up.iter().all(|c| !c.ruled_out), "the votes still settled it: none is said to be ruled out");
     let asked = s.fake.requests();
     assert_eq!(s.run().await, Matched::default(), "and it isn't decided again");
     assert_eq!(s.fake.requests(), asked);

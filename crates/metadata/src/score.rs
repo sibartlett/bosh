@@ -306,7 +306,9 @@ fn runtime_agrees(candidate: &MovieCandidate, copy: Known<'_>, runtime: &dyn Fn(
 /// Whether a candidate whose runtime disagrees with the copy's was ruled
 /// out by it, as [`decide`] goes: among those that scored best, only when
 /// another's runtime agrees (when none does, they all go on to the
-/// votes); taken by the title alone ([`by_title`]), always.
+/// votes); taken by the title alone ([`by_title`]), always. `agrees` is
+/// asked of every candidate, so it should know the runtimes of those
+/// [`tied`] gives alone, as matching asks for no others.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RuledOut(bool);
 

@@ -134,7 +134,8 @@ pub struct Matched {
     /// Works matched before that took their credits.
     pub credited: usize,
     /// Close calls decided again now their copy's runtime is known: the
-    /// same movie confirmed, kept with what was learned of the runtimes, or
+    /// same movie confirmed, kept with what was learned of the runtimes
+    /// (none could be taken, or another was but not for the runtime), or
     /// another matched instead (counted in `matched` too).
     pub revisited: usize,
     /// There's no open TMDB connection: nothing was asked.
@@ -449,8 +450,11 @@ impl Matcher {
                     Ok(Outcome::Waiting(known)) => {
                         self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&known)).await?
                     }
+                    // Not decided again (another provider's, or an answer
+                    // that can't be read): it stays, and isn't counted.
                     Ok(Outcome::Unreadable) => {
-                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&[])).await?
+                        self.catalog.close_call_rechecked(work, revision, Rechecked::Kept(&[])).await?;
+                        false
                     }
                     Err(err) => {
                         failed = failed.or(Some(err));
