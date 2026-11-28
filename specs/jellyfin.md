@@ -19,7 +19,9 @@ episodes, browsed, played, in Next up and Continue Watching, and marked
 [sessions and remote control](#sessions-and-remote-control),
 [discovery](#discovery), and what Swiftfin's players need: the bitrate
 test, subtitles beside the stream or drawn in, and Live TV programs as
-items ([Playing](#playing)). Live TV is built, with recordings and timers
+items ([Playing](#playing)); and what Swiftfin's browsing needs:
+`/Items`' filters and sorts, the filter lists, people, similar titles,
+item details and changing the password ([Browsing](#browsing)). Live TV is built, with recordings and timers
 ([Live TV](#live-tv)). Not yet: `AllowVideoStreamCopy=false` only rules
 out playing the file as it is, and `AllowAudioStreamCopy=false` isn't
 taken (converting what would be copied needs playback to take them);
