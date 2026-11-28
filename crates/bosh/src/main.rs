@@ -383,8 +383,22 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         );
         let [live_due, live_refresh, live_guide] = live.handlers();
         let [daily_backup, backup_now] = backups::jobs::handlers(&backups);
+        // Moving in from Plex (moving-in.md): one Upkeep job per move,
+        // which waits for a Plex sign-in after a restart (the token is
+        // kept in memory only).
+        let moving_in = moving_in::MovingIn::new(
+            context.clone(),
+            db.clone(),
+            catalog.clone(),
+            accounts.clone(),
+            seer.limits().clone(),
+            backups.clone(),
+            connections.clone(),
+            moving_in::PlexUrls::default(),
+        );
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .cpu(cpu)
+            .handler(moving_in.handler())
             .handler(daily_backup)
             .handler(backup_now)
             .schedule(backups::jobs::schedule())
@@ -411,6 +425,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)
             .build();
         previews.set_jobs(jobs.clone());
+        moving_in.set_jobs(jobs.clone());
         if let Err(err) = previews.forget_now(&jobs).await {
             tracing::error!("seek previews asked for now can't be put back to quiet hours: {err}");
         }
@@ -467,6 +482,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_casting(casting)
         .with_scans(scanner, watcher.clone())
         .with_backups(backups.clone(), restart.clone())
+        .with_moving_in(moving_in.clone())
         .with_live(live)
         .with_tuning(tuning.clone())
         .with_recordings(recordings.clone())
@@ -539,6 +555,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, api.clone()));
         tokio::spawn(api::backups::send_changes(backups.changes(), api.hub().clone()));
+        tokio::spawn(api::moving_in::send_changes(moving_in.changes(), api.hub().clone()));
         // Activity's live sessions, and stops told to the Jellyfin apps
         // playing them (web.md#activity).
         tokio::spawn(api.send_activity(playback.changes()));

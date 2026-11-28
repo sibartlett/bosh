@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT report, ended FROM moving_in_runs WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "report",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_runs",
+            "name": "report"
+          }
+        }
+      },
+      {
+        "name": "ended",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_runs",
+            "name": "ended"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "32b776b801b3318a59dec5da6112e1b6186ef00b8e3b74ad675b2daea0aed60b"
+}

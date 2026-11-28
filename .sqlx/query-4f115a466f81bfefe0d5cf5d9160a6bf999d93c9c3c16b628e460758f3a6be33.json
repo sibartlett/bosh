@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_runs SET report = NULL WHERE report IS NOT NULL AND ended < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "4f115a466f81bfefe0d5cf5d9160a6bf999d93c9c3c16b628e460758f3a6be33"
+}

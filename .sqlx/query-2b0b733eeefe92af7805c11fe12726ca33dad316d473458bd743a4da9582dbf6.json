@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moving_in_libraries (server_id, section, library_id) VALUES (?1, ?2, ?3)\n             ON CONFLICT (server_id, section) DO UPDATE SET library_id = excluded.library_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2b0b733eeefe92af7805c11fe12726ca33dad316d473458bd743a4da9582dbf6"
+}

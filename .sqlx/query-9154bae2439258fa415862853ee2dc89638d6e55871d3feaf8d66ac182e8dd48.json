@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"library!: Uuid\" FROM moving_in_libraries WHERE server_id = ?1 AND section = ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "library!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_libraries",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9154bae2439258fa415862853ee2dc89638d6e55871d3feaf8d66ac182e8dd48"
+}

@@ -126,6 +126,21 @@ pub(crate) async fn due(db: &Db, kind: &str, subjects: &[String], now: i64) -> R
     .await?)
 }
 
+/// Of `subjects`, those with a job of `kind` in the queue at all: due,
+/// running, waiting for a later time, or waiting out a failure.
+pub(crate) async fn queued(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+    let subjects = serde_json::to_string(subjects).unwrap_or_default();
+    Ok(sqlx::query_scalar!(
+        "SELECT DISTINCT subject FROM jobs
+         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))
+         ORDER BY subject",
+        kind,
+        subjects,
+    )
+    .fetch_all(db.read())
+    .await?)
+}
+
 /// Moves jobs that waited longer than their class allows up one class.
 pub(crate) async fn age(db: &Db, now: i64, new_before: i64, upkeep_before: i64) -> Result<u64, DbError> {
     let mut tx = db.write().await?;

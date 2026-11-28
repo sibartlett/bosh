@@ -51,16 +51,18 @@ pub(crate) struct BackupEntry {
     id: String,
     /// When it was made.
     made: String,
-    /// `daily`, `manual`, `before_upgrade` or `before_restore`; left out
-    /// for a copy that doesn't say. More may come.
+    /// `daily`, `manual`, `before_upgrade`, `before_restore`,
+    /// `before_moving_in` or `before_catching_up` (moving in from Plex, and
+    /// each catch-up); left out for a copy that doesn't say. More may come.
     #[serde(skip_serializing_if = "Option::is_none")]
     kind: Option<&'static str>,
     /// Why it's kept: `daily`, `weekly`, `until_next_upgrade`,
     /// `until_next_restore`, `until_next_backup` for the newest when it was
     /// asked for (`kind` is `manual`: it never takes the day's scheduled
     /// backup's place, and the next backup's rotation treats it as the
-    /// others), or `left_alone` for a file Bosh can't read and doesn't
-    /// remove.
+    /// others), `a_month` for one made before moving in from Plex or a
+    /// catch-up (kept a month from when it was made), or `left_alone` for
+    /// a file Bosh can't read and doesn't remove.
     kept_as: &'static str,
     /// Its size, in bytes.
     size: u64,
@@ -335,6 +337,7 @@ fn kept_name(kept: KeptAs) -> &'static str {
         KeptAs::UntilNextUpgrade => "until_next_upgrade",
         KeptAs::UntilNextRestore => "until_next_restore",
         KeptAs::UntilNextBackup => "until_next_backup",
+        KeptAs::AMonth => "a_month",
         KeptAs::LeftAlone => "left_alone",
     }
 }

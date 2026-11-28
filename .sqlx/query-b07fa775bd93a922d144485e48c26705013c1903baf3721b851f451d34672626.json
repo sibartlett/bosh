@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT subject FROM jobs\n         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))\n         ORDER BY subject",
+  "describe": {
+    "columns": [
+      {
+        "name": "subject",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "subject"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b07fa775bd93a922d144485e48c26705013c1903baf3721b851f451d34672626"
+}

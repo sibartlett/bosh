@@ -42,6 +42,7 @@ mod live_recordings;
 mod live_tv;
 mod live_watch;
 mod manage;
+pub mod moving_in;
 mod my_list;
 mod needs_match;
 mod network;
@@ -239,6 +240,8 @@ pub(crate) struct Inner {
     pub(crate) discovery: OnceLock<DiscoveryStateOf>,
     /// Backups and restoring: set by [`Api::with_backups`].
     pub(crate) backups: OnceLock<::backups::Backups>,
+    /// Moving in from Plex: set by [`Api::with_moving_in`].
+    pub(crate) moving_in: OnceLock<::moving_in::MovingIn>,
     /// Asks the program to restart (after a restore is prepared).
     pub(crate) restart: OnceLock<watch::Sender<bool>>,
     /// Held while a backup to restore from is uploaded: one at a time.
@@ -327,6 +330,7 @@ impl Api {
             front: OnceLock::new(),
             discovery: OnceLock::new(),
             backups: OnceLock::new(),
+            moving_in: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
             server_language: i18n::ServerLanguage::new(),
@@ -466,6 +470,13 @@ impl Api {
     pub fn with_backups(self, backups: ::backups::Backups, restart: watch::Sender<bool>) -> Self {
         let _ = self.state.backups.set(backups);
         let _ = self.state.restart.set(restart);
+        self
+    }
+
+    /// Moves in from Plex with `moving_in`. Without it, moving in's routes
+    /// answer `unavailable`.
+    pub fn with_moving_in(self, moving_in: ::moving_in::MovingIn) -> Self {
+        let _ = self.state.moving_in.set(moving_in);
         self
     }
 
@@ -652,6 +663,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "cast", description = "Casting to the network's Google Cast and AirPlay devices, and Settings → Network"),
         (name = "live", description = "Live TV: providers, the lineup, groups and guides for administrators; channels, groups, the guide and favorites for profiles"),
         (name = "activity", description = "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"),
+        (name = "moving_in", description = "Moving in from Plex, for administrators: signing in with Plex, the plan, the move, its progress and report"),
     ),
     components(schemas(ErrorCode, EventType, remote::RemoteIn, remote::RemoteOut)),
 )]
@@ -942,6 +954,19 @@ fn live_tv_sessions() -> OpenApiRouter<AppState> {
     OpenApiRouter::new().routes(routes!(live_watch::get_session, live_watch::stop)).routes(routes!(live_watch::report))
 }
 
+/// Moving in from Plex.
+fn moving_in_from_plex() -> OpenApiRouter<AppState> {
+    OpenApiRouter::new()
+        .routes(routes!(moving_in::sign_in, moving_in::sign_in_state))
+        .routes(routes!(moving_in::servers))
+        .routes(routes!(moving_in::choose_server))
+        .routes(routes!(moving_in::plan))
+        .routes(routes!(moving_in::check_folder))
+        .routes(routes!(moving_in::start))
+        .routes(routes!(moving_in::get, moving_in::stop))
+        .routes(routes!(moving_in::report))
+}
+
 fn routes() -> OpenApiRouter<AppState> {
     let api = the_server_and_signing_in()
         .merge(activity_numbers_and_history())
@@ -953,6 +978,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .merge(shows())
         .merge(limits_and_settings())
         .merge(schedules_direct())
+        .merge(moving_in_from_plex())
         .merge(activity())
         .merge(live_tv_settings())
         .merge(live_tv_groups_and_guides())

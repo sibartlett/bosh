@@ -1,0 +1,391 @@
+//! Moving in from a fake Plex, end to end (moving-in.md): signing in with
+//! the PIN flow, choosing the server, the dry run's plan, a folder
+//! answered, the move itself (a backup, a library made, people made with
+//! Plex's limits, watch state found by file and by ids), the report, Undo's
+//! backup, a catch-up, and the sign-in forgotten as the move ends.
+
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use backups::{Backups, KeyPair};
+use catalog::{NewLibrary, NewLocation};
+use context::{Context, ManualClock, SeededRandom};
+use moving_in::fake::{FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
+use moving_in::{Becomes, MoveStateName, MovingIn, PersonRequest, StartRequest};
+use sqlx::Row;
+use uuid::Uuid;
+
+struct Server {
+    _dir: tempfile::TempDir,
+    media: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    db: db::Db,
+    jobs: jobs::Jobs,
+    backups: Backups,
+    moving_in: MovingIn,
+    account: Uuid,
+    profile: Uuid,
+    arrival: Uuid,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        self.jobs.stop();
+    }
+}
+
+fn title(section: &str, key: &str, kind: u8, name: &str, guid: &str, file: Option<(&str, i64)>) -> FakeTitle {
+    FakeTitle {
+        section: section.to_owned(),
+        rating_key: key.to_owned(),
+        kind,
+        title: name.to_owned(),
+        year: None,
+        guids: vec![guid.to_owned()],
+        show: None,
+        season: None,
+        episode: None,
+        file: file.map(|(f, s)| (f.to_owned(), s)),
+    }
+}
+
+/// Plex: a Films library with Arrival (here already) and Dune (not), and a
+/// TV library with an episode of Severance, whose folder isn't a library
+/// here yet. Alex watched Arrival and is part way through the episode;
+/// Robin rated Arrival; Sam watched it twice.
+fn plex(fake: &FakePlex) {
+    fake.add_section("1", "movie", "Films", "/plex/media/Films");
+    fake.add_section("2", "show", "TV", "/plex/media/TV");
+    fake.add_title(title(
+        "1",
+        "101",
+        1,
+        "Arrival",
+        "tmdb://329865",
+        Some(("/plex/media/Films/Arrival (2016)/Arrival (2016).mkv", 7)),
+    ));
+    fake.add_title(title(
+        "1",
+        "102",
+        1,
+        "Dune",
+        "tmdb://438631",
+        Some(("/plex/media/Films/Dune (2021)/Dune (2021).mkv", 4)),
+    ));
+    fake.add_title(title("2", "201", 2, "Severance", "tvdb://371980", None));
+    fake.add_title(FakeTitle {
+        show: Some("201".to_owned()),
+        season: Some(1),
+        episode: Some(1),
+        ..title(
+            "2",
+            "202",
+            4,
+            "Good News About Hell",
+            "tvdb://8573281",
+            Some(("/plex/media/TV/Severance/Season 01/Severance - S01E01.mkv", 3)),
+        )
+    });
+    fake.watched("1", "101", FakeState { views: 1, last_viewed: Some(1_790_000_000), ..FakeState::default() });
+    fake.watched(
+        "1",
+        "202",
+        FakeState { offset: Some(600_000), last_viewed: Some(1_790_000_100), ..FakeState::default() },
+    );
+    fake.watched("2", "101", FakeState { rating: Some(8.0), ..FakeState::default() });
+    fake.watched("3", "101", FakeState { views: 2, last_viewed: Some(1_789_000_000), ..FakeState::default() });
+}
+
+async fn server(fake: &FakePlex) -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let films = media.path().join("Films/Arrival (2016)");
+    std::fs::create_dir_all(&films).unwrap();
+    std::fs::write(films.join("Arrival (2016).mkv"), b"arrival").unwrap();
+    let season = media.path().join("TV/Severance/Season 01");
+    std::fs::create_dir_all(&season).unwrap();
+    std::fs::write(season.join("Severance - S01E01.mkv"), b"sev").unwrap();
+
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(3)));
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let connection = sources_local::this_computer(&connections).await.unwrap();
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    let device = accounts::Device { user_agent: "test".into(), address: None };
+    let me = accounts.setup(&code, "Alex", "a strong password for alex", None, &device).await.unwrap().me;
+
+    // Films is here already, with Arrival in it.
+    let library = catalog
+        .add_library(NewLibrary {
+            name: "Films".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().join("Films").to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    let scanner = scan::Scanner::new(context.clone(), catalog.clone(), connections.clone());
+    scanner.scan(library.locations[0].id, || false).await.unwrap();
+    let arrival: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie'").fetch_one(db.read()).await.unwrap();
+
+    let keys = KeyPair::new([1; 32], [2; 32]);
+    let backups = Backups::new(
+        context.clone(),
+        db.clone(),
+        dir.path(),
+        Some(keys),
+        Arc::new(|| Box::pin(async { Ok(Vec::new()) })),
+    );
+    let moving_in = MovingIn::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        accounts.clone(),
+        limits,
+        backups.clone(),
+        connections.clone(),
+        fake.urls(),
+    )
+    .with_bases(vec![media.path().to_owned()]);
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(moving_in.handler()).handler(scanner).build();
+    moving_in.set_jobs(jobs.clone());
+    tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.run().await.unwrap() }
+    });
+    Server { _dir: dir, media, clock, db, jobs, backups, moving_in, account: me.account, profile: me.profile, arrival }
+}
+
+impl Server {
+    /// Waits for the move to reach `state`, moving the clock on so waits
+    /// end.
+    async fn until(&self, state: MoveStateName) -> moving_in::MoveState {
+        for _ in 0..400 {
+            let now = self.moving_in.state().await.unwrap();
+            if now.state == state {
+                return now;
+            }
+            self.clock.advance(Duration::from_secs(31));
+            self.jobs.wake();
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the move never got to {state:?}: {:?}", self.moving_in.state().await.unwrap());
+    }
+
+    async fn signed_in(&self, fake: &FakePlex) {
+        let started = self.moving_in.start_sign_in().await.unwrap();
+        assert!(started.url.contains(&started.code), "the page names the code: {}", started.url);
+        fake.allow();
+        let state = self.moving_in.sign_in_state().await.unwrap();
+        assert!(state.signed_in);
+        assert_eq!(state.account.as_deref(), Some("Alex"));
+        let servers = self.moving_in.servers().await.unwrap();
+        assert_eq!(servers.len(), 1, "players aren't servers: {servers:?}");
+        self.moving_in.choose_server(self.account, Some(MACHINE), None).await.unwrap();
+    }
+
+    async fn plan(&self) -> moving_in::Plan {
+        for _ in 0..200 {
+            let answer = self.moving_in.plan().await.unwrap();
+            if let Some(plan) = answer.plan {
+                return plan;
+            }
+            // Plex is asked at most so often, by the clock.
+            self.clock.advance(Duration::from_secs(1));
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("the plan never came: {:?}", self.moving_in.plan().await);
+    }
+
+    async fn profile_named(&self, name: &str) -> Option<(Uuid, Uuid)> {
+        sqlx::query("SELECT id, account_id FROM profiles WHERE name = ?1")
+            .bind(name)
+            .fetch_optional(self.db.read())
+            .await
+            .unwrap()
+            .map(|r| (r.get(0), r.get(1)))
+    }
+
+    async fn watched(&self, profile: Uuid, work: Uuid) -> Option<(bool, i64)> {
+        sqlx::query("SELECT watched, times_watched FROM work_states WHERE profile_id = ?1 AND work_id = ?2")
+            .bind(profile)
+            .bind(work)
+            .fetch_optional(self.db.read())
+            .await
+            .unwrap()
+            .map(|r| (r.get(0), r.get(1)))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    let started = s.moving_in.start_sign_in().await.unwrap();
+    assert!(!started.code.is_empty());
+    assert!(!s.moving_in.sign_in_state().await.unwrap().signed_in, "not allowed yet");
+    s.signed_in(&fake).await;
+
+    // The dry run: what's there, and who, writing nothing.
+    let plan = s.plan().await;
+    assert_eq!(plan.libraries.len(), 2);
+    let films = plan.libraries.iter().find(|l| l.section == "1").unwrap();
+    assert!(films.into.is_some(), "Films is here already: {films:?}");
+    let tv = plan.libraries.iter().find(|l| l.section == "2").unwrap();
+    assert!(tv.into.is_none(), "TV isn't: {tv:?}");
+    assert_eq!(plan.people.len(), 3, "the Home's three: {:?}", plan.people);
+    let robin = plan.people.iter().find(|p| p.name == "Robin").unwrap();
+    assert_eq!(robin.kind, moving_in::PersonKind::Managed);
+    assert_eq!(robin.limits.age, Some(5), "Plex's little kid: {:?}", robin.limits);
+    assert_eq!(robin.limits.hidden, vec!["Horror".to_owned()]);
+    let sam = plan.people.iter().find(|p| p.name == "Sam").unwrap();
+    assert!(sam.protected && sam.can_be_account);
+    assert_eq!(plan.friends, 1, "Pat");
+    let profiles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM profiles").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(profiles, 1, "the dry run writes nothing");
+
+    // Where this server sees TV's folder, when it wasn't found by itself.
+    if tv.folders.iter().any(|f| f.path.is_none()) {
+        let here = s.media.path().join("TV");
+        let check = s.moving_in.check_folder("/plex/media/TV", here.to_str().unwrap()).await.unwrap();
+        assert!(check.found, "{check:?}");
+    }
+
+    // A wrong PIN is refused before anything starts.
+    let wrong = StartRequest {
+        people: vec![PersonRequest {
+            plex_user: sam.plex_user.clone(),
+            becomes: Becomes::Account,
+            profile: None,
+            pin: Some("0000".to_owned()),
+        }],
+        ..StartRequest::default()
+    };
+    assert!(s.moving_in.start(s.account, s.profile, wrong).await.is_err());
+
+    let request = StartRequest {
+        people: vec![PersonRequest {
+            plex_user: sam.plex_user.clone(),
+            becomes: Becomes::Account,
+            profile: None,
+            pin: Some(SAM_PIN.to_owned()),
+        }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await;
+
+    // Undo restores the backup made first.
+    let undo = done.undo.expect("Undo's backup");
+    assert_eq!(undo.kind, "before_moving_in");
+    assert!(!done.signed_in, "the sign-in is forgotten as the move ends");
+
+    // Alex's own watch state, found by file.
+    assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
+    let episode_progress: Option<i64> =
+        sqlx::query_scalar("SELECT position FROM progress p JOIN works w ON w.id = p.work_id WHERE p.profile_id = ?1 AND w.kind = 'episode'")
+            .bind(s.profile)
+            .fetch_optional(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(episode_progress, Some(600_000), "the episode in a library the move made");
+
+    // Robin: a profile of Alex's, with Plex's limits and her rating.
+    let (robin, robin_account) = s.profile_named("Robin").await.expect("Robin's profile");
+    assert_eq!(robin_account, s.account);
+    let rating: Option<i64> =
+        sqlx::query_scalar("SELECT rating FROM work_states WHERE profile_id = ?1 AND work_id = ?2")
+            .bind(robin)
+            .bind(s.arrival)
+            .fetch_optional(s.db.read())
+            .await
+            .unwrap()
+            .flatten();
+    assert_eq!(rating, Some(8));
+
+    // Sam: an account of their own, with what they watched.
+    let (sam_profile, sam_account) = s.profile_named("Sam").await.expect("Sam's account");
+    assert_ne!(sam_account, s.account);
+    assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)));
+
+    // The report: Dune's file isn't here, and says so.
+    let report = s.moving_in.report().await.unwrap().expect("the report");
+    let text = report.to_string();
+    assert!(text.contains("Dune") && text.contains("file_not_here"), "{text}");
+    for secret in ["tv-1", "srv-1", "tv-3", "srv-3", SAM_PIN] {
+        assert!(!text.contains(secret), "the report holds no token or PIN");
+    }
+
+    // Move in again: a catch-up, with its own backup, bringing nothing twice.
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let again = s.until(MoveStateName::Finished).await;
+    assert_eq!(again.undo.unwrap().kind, "before_catching_up");
+    assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)), "not counted twice");
+    let profiles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM profiles").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(profiles, 3, "Alex, Robin and Sam, found again");
+
+    // Undo: the database restored is as the catch-up's backup began, the
+    // run in it at the backup, with its job queued, and the restore backed
+    // the server up first. It doesn't start over.
+    let run = again.run.unwrap().id;
+    s.clock.advance(Duration::from_secs(60));
+    s.backups.back_up(backups::Kind::BeforeRestore).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE moving_in_runs SET state = 'running', step = 'backup', backup = NULL, report = NULL, ended = NULL,
+             progress = json_set(progress, '$.backing_up', started) WHERE id = ?1",
+    )
+    .bind(run)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
+    let undone = s.until(MoveStateName::Stopped).await;
+    assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_waits_for_plex_and_for_a_sign_in() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let sam = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, sam).await.unwrap();
+    s.until(MoveStateName::WaitingForPlex).await;
+
+    // As after a restart: the sign-in's forgotten, and the move waits for one.
+    s.moving_in.forget();
+    s.until(MoveStateName::NeedsSignIn).await;
+    fake.set_down(false);
+    s.signed_in(&fake).await;
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
+    assert!(s.profile_named("Sam").await.is_none(), "Sam was left out");
+}

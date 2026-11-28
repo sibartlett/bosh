@@ -1,0 +1,1139 @@
+//! The move (moving-in.md#progress-and-the-report): one job per run, going
+//! through [`STEPS`] in order. Each step saves what it did as it goes, so a
+//! stop, a failure or a restart goes on from where it was; each is safe to
+//! run twice. A step that needs Plex and has no sign-in (forgotten with a
+//! restart) waits for one; one that can't reach Plex waits too, asking
+//! every minute.
+//!
+//! Steps to come (collections and playlists, matches and edits, artwork,
+//! markers, recording rules) go between `finding` and `report`: each reads
+//! the titles `reading` keeps, with the works `finding` found for them.
+
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+use std::time::Duration;
+
+use backups::Kind;
+use catalog::{Brought, NewLibrary, NewLocation};
+use integrations::Secret;
+use jobs::{BoxFuture, Done, Handler, JobCx, JobError};
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::folders;
+use crate::plex::{self, Item, PlexError, PlexServer, legacy_episode};
+use crate::store::{self, Run, State, Title};
+use crate::types::{Becomes, LibraryProgress, MoveStateName, PersonProgress, PersonState, StepProgress};
+use crate::{MOVE, MovingIn, STEPS, find};
+
+/// How long a step waits for Plex, or a sign-in, before it asks again.
+const ASK_AGAIN: Duration = Duration::from_secs(60);
+/// How long finding waits for new libraries' files to be read and
+/// identified, between looks.
+const LOOK_AGAIN: Duration = Duration::from_secs(30);
+/// How long finding waits for files at most, before what's still not
+/// found is reported so.
+const FILES_AT_MOST_MS: i64 = 12 * 60 * 60 * 1000;
+/// Titles found, or states brought, at a time.
+const BATCH: i64 = 500;
+/// Titles not found listed in the report at most.
+const NOT_FOUND_LISTED: i64 = 5000;
+/// The jobs that mean a library's files are still being read, and
+/// identified (metadata's match, by its kind's name: the move doesn't
+/// depend on metadata).
+const SCAN_LOCATION: &str = scan::SCAN_LOCATION;
+const MATCH: &str = "metadata.match";
+
+pub(crate) struct Mover(pub(crate) MovingIn);
+
+/// The Plex server a run reads, as it can be reached now.
+enum Reached {
+    Server(Box<(PlexServer, Secret)>),
+    /// No sign-in (a restart forgot it), or not the account's server.
+    NeedsSignIn,
+    /// It doesn't answer at the run's address.
+    Unreachable,
+}
+
+/// How a step ended.
+enum Step {
+    /// Done: on to the next.
+    Next,
+    /// Waits, then goes on from where it was.
+    Wait(Duration, Option<&'static str>),
+    /// The run stopped (asked, or the backup failed).
+    Stopped,
+}
+
+impl Handler for Mover {
+    fn kind(&self) -> &'static str {
+        MOVE
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            let Ok(id) = job.subject.parse::<Uuid>() else { return Ok(Done::Finished) };
+            self.0.run(id, &job).await
+        })
+    }
+
+    /// The move failed for good: it stops, saying so, and Move in again
+    /// picks it up.
+    fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let Ok(id) = subject.parse::<Uuid>() else { return };
+            tracing::error!(run = %id, "moving in from Plex stopped after failing: {error}");
+            let mi = &self.0;
+            match mi.inner.store.stop_running(id, "failed", mi.now()).await {
+                Ok(true) => {
+                    mi.forget();
+                    mi.changed(MoveStateName::Stopped, None);
+                }
+                Ok(false) => {}
+                Err(err) => tracing::error!(run = %id, "a failed move couldn't be marked stopped: {err}"),
+            }
+        })
+    }
+}
+
+fn failed(err: impl std::fmt::Display) -> JobError {
+    JobError::retry(format!("moving in from Plex: {err}"))
+}
+
+impl MovingIn {
+    async fn run(&self, id: Uuid, job: &JobCx) -> Result<Done, JobError> {
+        loop {
+            let Some(mut run) = self.inner.store.run(id).await.map_err(failed)? else { return Ok(Done::Finished) };
+            if run.state != store::RUNNING {
+                return Ok(Done::Finished);
+            }
+            let Some(index) = STEPS.iter().position(|s| *s == run.step) else {
+                return Err(JobError::give_up(format!("moving in from Plex: no step {}", run.step)));
+            };
+            started(&mut run, self.now());
+            let step = match run.step.as_str() {
+                "backup" => self.backup(&mut run).await?,
+                "libraries" => self.libraries(&mut run).await?,
+                "people" => self.people(&mut run).await?,
+                "reading" => self.reading(&mut run, job).await?,
+                "finding" => self.finding(&mut run, job).await?,
+                "report" => {
+                    self.write_report(&mut run).await?;
+                    return Ok(Done::Finished);
+                }
+                _ => Step::Next,
+            };
+            match step {
+                Step::Stopped => return Ok(Done::Finished),
+                Step::Wait(after, waiting) => {
+                    let changed = run.progress.waiting.as_deref() != waiting;
+                    run.progress.waiting = waiting.map(str::to_owned);
+                    self.save(&run).await?;
+                    // Stopped meanwhile: Stop said so already.
+                    if self.stopped(&run).await? {
+                        return Ok(Done::Finished);
+                    }
+                    if changed {
+                        self.changed(crate::state_name(&run), Some(&run.step));
+                    }
+                    return Ok(Done::Held(after));
+                }
+                Step::Next => {
+                    run.progress.waiting = None;
+                    ended(&mut run, self.now());
+                    run.step = STEPS[(index + 1).min(STEPS.len() - 1)].to_owned();
+                    self.save(&run).await?;
+                    if self.stopped(&run).await? {
+                        return Ok(Done::Finished);
+                    }
+                    self.changed(MoveStateName::Running, Some(&run.step));
+                }
+            }
+            if job.should_stop() {
+                return Ok(Done::Stopped);
+            }
+        }
+    }
+
+    async fn save(&self, run: &Run) -> Result<(), JobError> {
+        self.inner.store.save_progress(run.id, &run.step, &run.progress).await.map_err(failed)
+    }
+
+    /// Whether the run was stopped meanwhile.
+    async fn stopped(&self, run: &Run) -> Result<bool, JobError> {
+        let now = self.inner.store.run(run.id).await.map_err(failed)?;
+        Ok(now.is_none_or(|r| r.state != store::RUNNING))
+    }
+
+    // backup --------------------------------------------------------------------
+
+    /// A checked backup before anything is written; a catch-up makes its
+    /// own. Picking up a stopped move keeps the one it made.
+    async fn backup(&self, run: &mut Run) -> Result<Step, JobError> {
+        if run.backup.is_some() {
+            return Ok(Step::Next);
+        }
+        let kind = if run.kind == "first" { Kind::BeforeMovingIn } else { Kind::BeforeCatchingUp };
+        if let Some(since) = run.progress.backing_up {
+            // The run was at its backup when the server last ran: the backup
+            // was made and then restored (Undo, which backs up the server
+            // first), or the server stopped while making it, before or after
+            // the file was done.
+            let listed = self.inner.backups.list().await.map_err(failed)?;
+            let made_since = |k: Kind, after: i64| {
+                listed
+                    .iter()
+                    .filter_map(|l| l.info.as_ref().ok())
+                    .filter(|i| i.kind == Some(k) && i.made >= after)
+                    .map(|i| i.made)
+                    .min()
+            };
+            let ours = made_since(kind, since);
+            if let Some(ours) = ours
+                && made_since(Kind::BeforeRestore, ours).is_some()
+            {
+                // Undone: it holds the run as it was then, and doesn't
+                // start over.
+                tracing::info!(run = %run.id, "a move undone by restoring its backup stays stopped");
+                self.inner.store.set_state(run.id, store::STOPPED, Some("undone"), self.now()).await.map_err(failed)?;
+                self.forget();
+                self.changed(MoveStateName::Stopped, Some("backup"));
+                return Ok(Step::Stopped);
+            }
+            if let Some(ours) = ours
+                && let Some(made) =
+                    listed.iter().find(|l| l.info.as_ref().is_ok_and(|i| i.kind == Some(kind) && i.made == ours))
+            {
+                // Made, but not kept as the run's before the server stopped.
+                run.progress.backing_up = None;
+                self.inner.store.set_backup(run.id, &made.name, &run.progress).await.map_err(failed)?;
+                run.backup = Some(made.name.clone());
+                return Ok(Step::Next);
+            }
+            // Never finished: made again.
+        }
+        run.progress.backing_up = Some(self.now());
+        self.save(run).await?;
+        let made = self.inner.backups.back_up(kind).await;
+        run.progress.backing_up = None;
+        match made {
+            Ok(path) => {
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                self.inner.store.set_backup(run.id, &name, &run.progress).await.map_err(failed)?;
+                run.backup = Some(name);
+                Ok(Step::Next)
+            }
+            Err(backups::BackupError::Busy) => {
+                self.save(run).await?;
+                Ok(Step::Wait(LOOK_AGAIN, None))
+            }
+            Err(err) => {
+                // The move doesn't start, and says why (ops.md#backups).
+                tracing::error!(run = %run.id, "the backup before moving in couldn't be made: {err}");
+                run.progress.backup_error = Some(err.reason().code.to_owned());
+                self.save(run).await?;
+                self.inner
+                    .store
+                    .set_state(run.id, store::STOPPED, Some("backup_failed"), self.now())
+                    .await
+                    .map_err(failed)?;
+                self.forget();
+                self.changed(MoveStateName::Stopped, Some("backup"));
+                Ok(Step::Stopped)
+            }
+        }
+    }
+
+    // libraries -----------------------------------------------------------------
+
+    /// Each Plex library into its library here: one chosen, one an earlier
+    /// move made, or a new one made from Plex's folders, whose first scan
+    /// is queued.
+    async fn libraries(&self, run: &mut Run) -> Result<Step, JobError> {
+        let this_computer = sources_local::this_computer(&self.inner.connections).await.map_err(failed)?;
+        let defaults = self.inner.catalog.defaults().await.map_err(failed)?;
+        for choice in run.choices.libraries.clone() {
+            if run.progress.libraries.iter().any(|l| l.section == choice.section) {
+                continue;
+            }
+            if self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+            let mut progress = LibraryProgress {
+                section: choice.section.clone(),
+                title: choice.title.clone(),
+                ..LibraryProgress::default()
+            };
+            let earlier = self.inner.store.library(&run.server_id, &choice.section).await.map_err(failed)?;
+            let target = match choice.into.or(earlier) {
+                Some(id) => match self.inner.catalog.library(id).await.map_err(failed)? {
+                    Some(_) => Some(id),
+                    None if choice.into.is_some() => {
+                        progress.problem = Some("library_gone".to_owned());
+                        None
+                    }
+                    None => None,
+                },
+                None => None,
+            };
+            let target = match target {
+                Some(id) => Some(id),
+                None if progress.problem.is_some() => None,
+                None => {
+                    let mut locations = Vec::new();
+                    for (_, here) in &choice.folders {
+                        if tokio::fs::metadata(here).await.is_ok_and(|m| m.is_dir()) {
+                            locations.push(NewLocation { connection: this_computer, root: here.clone() });
+                        }
+                    }
+                    let key = format!("library:{}", choice.section);
+                    // Made on a try before, and not kept then.
+                    let made_before = if run.progress.making.as_ref().is_some_and(|m| m.key == key) {
+                        let roots: Vec<PathBuf> = locations.iter().map(|l| PathBuf::from(&l.root)).collect();
+                        self.libraries_here()
+                            .await
+                            .map_err(failed)?
+                            .into_iter()
+                            .find(|h| h.roots.len() == roots.len() && h.roots.iter().all(|(_, r)| roots.contains(r)))
+                            .map(|h| h.id)
+                    } else {
+                        None
+                    };
+                    if let Some(id) = made_before {
+                        progress.made = true;
+                        Some(id)
+                    } else if locations.is_empty() {
+                        progress.problem = Some("folder_missing".to_owned());
+                        None
+                    } else {
+                        run.progress.making = Some(crate::types::Making { key, ..crate::types::Making::default() });
+                        self.save(run).await?;
+                        let new = NewLibrary {
+                            name: choice.name.clone(),
+                            kind: choice.kind.clone(),
+                            language: defaults.language.clone(),
+                            country: defaults.country.clone(),
+                            locations,
+                        };
+                        let follows = catalog::Follows { language: true, country: true };
+                        match self.inner.catalog.add_library_following(new, follows).await {
+                            Ok(detail) => {
+                                progress.made = true;
+                                let locations: Vec<Uuid> = detail.locations.iter().map(|l| l.id).collect();
+                                if let Some(jobs) = self.inner.jobs.get()
+                                    && let Err(err) = scan::queue(jobs, &locations, jobs::Class::Upkeep).await
+                                {
+                                    tracing::error!("a library moving in made can't have its first scan queued: {err}");
+                                }
+                                Some(detail.library.id)
+                            }
+                            Err(err) => {
+                                tracing::warn!("moving in couldn't make a library: {err}");
+                                progress.problem = Some("cant_make".to_owned());
+                                None
+                            }
+                        }
+                    }
+                }
+            };
+            if let Some(id) = target {
+                self.inner.store.set_library(&run.server_id, &choice.section, id).await.map_err(failed)?;
+            }
+            progress.library = target;
+            run.progress.libraries.push(progress);
+            run.progress.making = None;
+            self.save(run).await?;
+        }
+        let made = run.progress.libraries.iter().filter(|l| l.made).count() as u64;
+        let into = run.progress.libraries.iter().filter(|l| l.library.is_some()).count() as u64;
+        brought(run, "libraries", into);
+        brought(run, "made", made);
+        Ok(Step::Next)
+    }
+
+    // people --------------------------------------------------------------------
+
+    /// Each Plex person as what they become, before anything of theirs
+    /// comes: a profile of the administrator's account with Plex's limits
+    /// and PIN, a profile joined, or an account of their own.
+    async fn people(&self, run: &mut Run) -> Result<Step, JobError> {
+        if let Some(hash) = run.choices.admin_pin.clone()
+            && !run.progress.people.iter().any(|p| p.becomes.is_some())
+            && let Err(err) = self.inner.accounts.set_moved_pin(run.profile, &hash).await
+        {
+            tracing::warn!("the administrator's PIN couldn't be set while moving in: {err}");
+        }
+        let libraries = self.exact_libraries(run).await?;
+        for choice in run.choices.people.clone() {
+            if run.progress.people.iter().any(|p| p.plex_user == choice.plex_user) {
+                continue;
+            }
+            if self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+            let mut progress = PersonProgress {
+                plex_user: choice.plex_user.clone(),
+                name: choice.name.clone(),
+                becomes: Some(choice.becomes),
+                not_kept: choice.limits.not_kept.clone(),
+                ..PersonProgress::default()
+            };
+            if choice.becomes == Becomes::LeaveOut {
+                progress.state = PersonState::LeftOut;
+                run.progress.people.push(progress);
+                continue;
+            }
+            let earlier = self.inner.store.person(&run.server_id, &choice.plex_user).await.map_err(failed)?;
+            let earlier = match earlier {
+                Some((account, profile)) => {
+                    self.inner.accounts.profile_by_id(profile).await.map_err(failed)?.map(|_| (account, profile))
+                }
+                None => None,
+            };
+            // An account of their own takes Plex's PIN, but not Plex's
+            // limits: it's a member with every library, as one made by hand.
+            let mut pin_only = false;
+            let made: Result<(Uuid, Uuid, bool), String> = if choice.owner {
+                Ok((run.account, run.profile, false))
+            } else if let Some((account, profile)) = earlier {
+                // Found again: it keeps the limits set here.
+                Ok((account, profile, false))
+            } else {
+                match choice.becomes {
+                    Becomes::Join => match choice.profile {
+                        Some(profile) => match self.inner.accounts.profile_by_id(profile).await.map_err(failed)? {
+                            Some(p) if p.account == run.account => Ok((p.account, p.id, false)),
+                            _ => Err("cant_make".to_owned()),
+                        },
+                        None => Err("cant_make".to_owned()),
+                    },
+                    Becomes::Account => {
+                        let name = choice.username.clone().unwrap_or(choice.name.clone());
+                        let (id, main) = self.making(run, &format!("person:{}", choice.plex_user)).await?;
+                        match self.inner.accounts.make_moved_account(id, main, &name, &choice.name).await {
+                            Ok(account) => match account.main() {
+                                Some(main) => {
+                                    progress.password_needed = true;
+                                    pin_only = true;
+                                    Ok((account.id, main.id, false))
+                                }
+                                None => Err("cant_make".to_owned()),
+                            },
+                            Err(err) => {
+                                tracing::warn!("moving in couldn't make an account: {err}");
+                                Err("cant_make".to_owned())
+                            }
+                        }
+                    }
+                    _ => match self
+                        .inner
+                        .accounts
+                        .add_moved_profile(
+                            self.making(run, &format!("person:{}", choice.plex_user)).await?.1,
+                            run.account,
+                            &choice.name,
+                        )
+                        .await
+                    {
+                        Ok(profile) => Ok((profile.account, profile.id, true)),
+                        Err(accounts::AccountsError::Conflict(accounts::Clash::TooManyProfiles)) => {
+                            Err("too_many_profiles".to_owned())
+                        }
+                        Err(err) => {
+                            tracing::warn!("moving in couldn't make a profile: {err}");
+                            Err("cant_make".to_owned())
+                        }
+                    },
+                }
+            };
+            match made {
+                Ok((account, profile, new)) => {
+                    if new {
+                        let (limits, closed) = limits_for(&choice.limits, &libraries);
+                        if closed {
+                            progress.not_kept.push("libraries_closed".to_owned());
+                        }
+                        if let Err(err) = self.inner.limits.set(profile, limits).await {
+                            tracing::warn!("a profile moving in made couldn't have its limits set: {err}");
+                            progress.not_kept.push("limits".to_owned());
+                        }
+                    }
+                    if (new || pin_only)
+                        && let Some(hash) = &choice.pin_hash
+                        && let Err(err) = self.inner.accounts.set_moved_pin(profile, hash).await
+                    {
+                        tracing::warn!("a profile moving in made couldn't have its PIN set: {err}");
+                    }
+                    if !choice.owner {
+                        self.inner
+                            .store
+                            .set_person(&run.server_id, &choice.plex_user, account, profile)
+                            .await
+                            .map_err(failed)?;
+                    }
+                    progress.account = Some(account);
+                    progress.profile = Some(profile);
+                }
+                Err(why) => {
+                    progress.state = PersonState::Incomplete;
+                    progress.why = Some(why);
+                }
+            }
+            run.progress.people.push(progress);
+            run.progress.making = None;
+            self.save(run).await?;
+        }
+        let profiles = run.progress.people.iter().filter(|p| p.profile.is_some()).count() as u64;
+        brought(run, "people", profiles);
+        Ok(Step::Next)
+    }
+
+    /// The ids for what the move makes for `key`: those kept from a try
+    /// before, or new ones, kept before anything is made.
+    async fn making(&self, run: &mut Run, key: &str) -> Result<(Uuid, Uuid), JobError> {
+        if let Some(making) = &run.progress.making
+            && making.key == key
+            && let (Some(account), Some(profile)) = (making.account, making.profile)
+        {
+            return Ok((account, profile));
+        }
+        let (account, profile) = (self.inner.context.new_id(), self.inner.context.new_id());
+        run.progress.making =
+            Some(crate::types::Making { key: key.to_owned(), account: Some(account), profile: Some(profile) });
+        self.save(run).await?;
+        Ok((account, profile))
+    }
+
+    /// Each Plex library brought, by its key, to its library here, where
+    /// that library holds no more than it: one the move made from it, or
+    /// one whose folders are all among its folders. A profile Plex shares
+    /// the Plex library with may open those; one holding more stays closed.
+    async fn exact_libraries(&self, run: &Run) -> Result<HashMap<String, Uuid>, JobError> {
+        let here = self.libraries_here().await.map_err(failed)?;
+        let mut exact = HashMap::new();
+        for progress in &run.progress.libraries {
+            let Some(id) = progress.library else { continue };
+            let folders: Vec<PathBuf> = run
+                .choices
+                .libraries
+                .iter()
+                .filter(|c| c.section == progress.section)
+                .flat_map(|c| c.folders.iter().map(|(_, here)| PathBuf::from(here)))
+                .collect();
+            let within = here.iter().find(|h| h.id == id).is_some_and(|h| {
+                !h.roots.is_empty() && h.roots.iter().all(|(_, root)| folders.iter().any(|f| root.starts_with(f)))
+            });
+            // Another Plex library brought into it too makes it hold more.
+            let shared = run.progress.libraries.iter().filter(|l| l.library == Some(id)).count() > 1;
+            if (progress.made || within) && !shared {
+                exact.insert(progress.section.clone(), id);
+            }
+        }
+        Ok(exact)
+    }
+
+    // reading -------------------------------------------------------------------
+
+    /// The server, and the token it's read with, for this run: the
+    /// sign-in's, which a restart forgets.
+    async fn server_for(&self, run: &Run) -> Result<Reached, JobError> {
+        let (token, chosen, resources) = {
+            let session = self.session();
+            (session.token.clone(), session.chosen.clone(), session.resources.clone())
+        };
+        let Some(token) = token else { return Ok(Reached::NeedsSignIn) };
+        if let Some(chosen) = chosen
+            && chosen.info.id == run.server_id
+        {
+            return Ok(Reached::Server(Box::new((chosen.server, chosen.token))));
+        }
+        // Signed in again without choosing the server: it's asked which it
+        // is first, without a token, then read with its own.
+        let Ok(address) = url::Url::parse(&run.address) else { return Ok(Reached::NeedsSignIn) };
+        let unknown = PlexServer::new(
+            self.inner.context.clone(),
+            address.clone(),
+            self.inner.client_id.clone(),
+            self.inner.budget.clone(),
+            &[],
+        )
+        .await
+        .map_err(failed)?;
+        match unknown.identity().await {
+            Ok(id) if id == run.server_id => {}
+            Ok(_) | Err(_) => return Ok(Reached::Unreachable),
+        }
+        let resources = if resources.is_empty() {
+            match self.tv().map_err(failed)?.servers(&token).await {
+                Ok(resources) => resources,
+                Err(PlexError::Refused) => return Ok(Reached::NeedsSignIn),
+                Err(_) => return Ok(Reached::Unreachable),
+            }
+        } else {
+            resources
+        };
+        let Some(resource) = resources.iter().find(|r| r.client_identifier == run.server_id && r.owned) else {
+            return Ok(Reached::NeedsSignIn);
+        };
+        let token = crate::server_token(resource, &token);
+        let server = PlexServer::new(
+            self.inner.context.clone(),
+            address,
+            self.inner.client_id.clone(),
+            self.inner.budget.clone(),
+            &[&token],
+        )
+        .await
+        .map_err(failed)?;
+        Ok(Reached::Server(Box::new((server, token))))
+    }
+
+    /// Reads each brought library's titles, with the administrator's
+    /// watch state, then each other person's watch state. What's read is
+    /// kept, so a stop goes on from the next library or person.
+    async fn reading(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        let (server, token) = match self.server_for(run).await? {
+            Reached::Server(reached) => *reached,
+            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Reached::Unreachable => return Ok(Step::Wait(ASK_AGAIN, Some("plex"))),
+        };
+        let history = run.choices.bring.watch_history;
+        let owner = run.choices.people.iter().find(|p| p.owner).map(|p| p.plex_user.clone());
+        let owner_brought = owner
+            .as_ref()
+            .is_some_and(|o| run.progress.people.iter().any(|p| p.plex_user == *o && p.profile.is_some()));
+        for choice in run.choices.libraries.clone() {
+            if run.progress.sections_read.contains(&choice.section)
+                || !run.progress.libraries.iter().any(|l| l.section == choice.section && l.library.is_some())
+            {
+                continue;
+            }
+            let read = self.read_titles(run, &server, &token, &choice).await;
+            let (titles, states) = match read {
+                Ok(read) => read,
+                Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+                Err(err) => {
+                    tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                    return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
+                }
+            };
+            self.inner.store.add_titles(run.id, &titles).await.map_err(failed)?;
+            if history
+                && owner_brought
+                && let Some(owner) = &owner
+            {
+                self.inner.store.add_states(run.id, owner, &states).await.map_err(failed)?;
+            }
+            run.progress.sections_read.push(choice.section.clone());
+            run.progress.titles.read += titles.len() as u64;
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("reading"));
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+        }
+        if let Some(owner) = &owner
+            && let Some(p) = run.progress.people.iter_mut().find(|p| p.plex_user == *owner && p.profile.is_some())
+        {
+            p.state = PersonState::Read;
+            p.sections_read = run.progress.sections_read.clone();
+        }
+        if !history {
+            return Ok(Step::Next);
+        }
+        let sections: Vec<(String, String)> = run
+            .choices
+            .libraries
+            .iter()
+            .filter(|l| run.progress.sections_read.contains(&l.section))
+            .map(|l| (l.section.clone(), l.kind.clone()))
+            .collect();
+        for choice in run.choices.people.clone() {
+            if choice.owner {
+                continue;
+            }
+            let Some(index) = run.progress.people.iter().position(|p| p.plex_user == choice.plex_user) else {
+                continue;
+            };
+            let person = &run.progress.people[index];
+            if person.profile.is_none()
+                || matches!(person.state, PersonState::Read | PersonState::Incomplete | PersonState::LeftOut)
+            {
+                continue;
+            }
+            let theirs = match self.person_token(run, &choice, &token).await {
+                Ok(Some(theirs)) => theirs,
+                Ok(None) => {
+                    let person = &mut run.progress.people[index];
+                    person.state = PersonState::Incomplete;
+                    person.why = Some("needs_pin".to_owned());
+                    self.save(run).await?;
+                    continue;
+                }
+                Err(PlexError::Refused) => {
+                    let person = &mut run.progress.people[index];
+                    person.state = PersonState::Incomplete;
+                    person.why = Some("plex_refused".to_owned());
+                    self.save(run).await?;
+                    continue;
+                }
+                Err(err) => {
+                    tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                    return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
+                }
+            };
+            run.progress.people[index].state = PersonState::Reading;
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("reading"));
+            for (section, kind) in &sections {
+                // Only what Plex shares with them.
+                if run.progress.people[index].sections_read.contains(section)
+                    || choice.limits.sections.as_ref().is_some_and(|s| !s.contains(section))
+                {
+                    continue;
+                }
+                match read_states(&server, &theirs, section, kind).await {
+                    Ok(states) => {
+                        self.inner.store.add_states(run.id, &choice.plex_user, &states).await.map_err(failed)?;
+                    }
+                    // A library Plex won't open for them: the rest comes,
+                    // and the report says some didn't.
+                    Err(PlexError::Refused | PlexError::NotFound) => {
+                        let person = &mut run.progress.people[index];
+                        if !person.not_kept.iter().any(|n| n == "history_unread") {
+                            person.not_kept.push("history_unread".to_owned());
+                        }
+                    }
+                    Err(err) => {
+                        tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                        return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
+                    }
+                }
+                run.progress.people[index].sections_read.push(section.clone());
+                self.save(run).await?;
+                if job.should_stop() || self.stopped(run).await? {
+                    return Ok(Step::Wait(Duration::ZERO, None));
+                }
+            }
+            if run.progress.people[index].state == PersonState::Reading {
+                run.progress.people[index].state = PersonState::Read;
+            }
+            self.save(run).await?;
+        }
+        Ok(Step::Next)
+    }
+
+    /// A Home user's token for the server: kept from when their PIN was
+    /// checked, or switched to again (one whose PIN Plex asks for can't
+    /// be, after a restart: none).
+    async fn person_token(
+        &self,
+        run: &Run,
+        choice: &store::PersonChoice,
+        token: &Secret,
+    ) -> Result<Option<Secret>, PlexError> {
+        let (kept, generation) = {
+            let session = self.session();
+            (session.people.get(&choice.plex_user).cloned(), session.generation)
+        };
+        if let Some(kept) = kept {
+            return Ok(Some(kept));
+        }
+        if choice.protected {
+            return Ok(None);
+        }
+        match self.switch_to(token, generation, &run.server_id, &choice.plex_user, &choice.uuid, None).await {
+            Ok(theirs) => Ok(Some(theirs)),
+            Err(crate::MoveError::Refused) => Err(PlexError::Refused),
+            Err(crate::MoveError::Unreachable) => Err(PlexError::Unreachable("plex.tv".to_owned())),
+            Err(err) => Err(PlexError::Unreadable(err.to_string())),
+        }
+    }
+
+    /// A library's titles, with their files as this server sees them, and
+    /// the reader's own watch state on them.
+    async fn read_titles(
+        &self,
+        run: &Run,
+        server: &PlexServer,
+        token: &Secret,
+        choice: &store::LibraryChoice,
+    ) -> Result<(Vec<Title>, Vec<State>), PlexError> {
+        let (listed, with_files) = find::types_of(&choice.kind);
+        // A show's ids, for its episodes.
+        let mut shows: HashMap<String, Vec<String>> = HashMap::new();
+        if listed != with_files {
+            for item in all_items(server, token, &choice.section, listed, None).await? {
+                shows.insert(item.rating_key.clone(), item.ids());
+            }
+        }
+        let items = all_items(server, token, &choice.section, with_files, None).await?;
+        let _ = run;
+        let mut titles = Vec::with_capacity(items.len());
+        let mut states = Vec::new();
+        for item in items {
+            let files = item
+                .files()
+                .into_iter()
+                .filter_map(|(file, size)| {
+                    let here = folders::mapped(&file, &choice.folders)?;
+                    Some((here.to_string_lossy().into_owned(), size))
+                })
+                .collect();
+            let mut show_ids =
+                item.grandparent_rating_key.as_ref().and_then(|k| shows.get(k)).cloned().unwrap_or_default();
+            let (mut season, mut episode) = (item.parent_index, item.index);
+            if let Some((show, s, e)) = item.guid.as_deref().and_then(legacy_episode) {
+                if !show_ids.contains(&show) {
+                    show_ids.push(show);
+                }
+                season = season.or(Some(s));
+                episode = episode.or(Some(e));
+            }
+            let kind = match with_files {
+                1 => "movie",
+                4 => "episode",
+                _ => "track",
+            };
+            if let Some(state) = state_of(&item) {
+                states.push(state);
+            }
+            titles.push(Title {
+                rating_key: item.rating_key.clone(),
+                section: choice.section.clone(),
+                kind: kind.to_owned(),
+                title: plex::trimmed(&item.title),
+                year: item.year,
+                ids: item.ids(),
+                show_ids,
+                show_title: item.grandparent_title.as_deref().map(plex::trimmed),
+                season,
+                episode,
+                files,
+            });
+        }
+        Ok((titles, states))
+    }
+
+    // finding -------------------------------------------------------------------
+
+    /// Finds each title among the works, by its files then by its ids, and
+    /// brings each person's state to it as it's found. Waits while new
+    /// libraries' files are read and identified, up to a while.
+    async fn finding(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        let now = self.now();
+        let since = *run.progress.finding_since.get_or_insert(now);
+        let locations = self.locations().await?;
+        let mut after = String::new();
+        loop {
+            let pending = self.inner.store.pending(run.id, &after, BATCH).await.map_err(failed)?;
+            let Some(last) = pending.last() else { break };
+            after = last.rating_key.clone();
+            for title in &pending {
+                if let Some((work, how)) = self.find_title(title, &locations).await? {
+                    self.inner
+                        .store
+                        .found(run.id, &title.rating_key, work.work, work.copy, how)
+                        .await
+                        .map_err(failed)?;
+                }
+            }
+            self.bring_found(run).await?;
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+        }
+        self.bring_found(run).await?;
+        let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
+        run.progress.titles.read = read;
+        run.progress.titles.found = found;
+        self.save(run).await?;
+        self.changed(MoveStateName::Running, Some("finding"));
+        if pending > 0 && now - since < FILES_AT_MOST_MS && self.settling(run).await? {
+            return Ok(Step::Wait(LOOK_AGAIN, Some("files")));
+        }
+        self.inner.store.not_found_rest(run.id).await.map_err(failed)?;
+        run.progress.titles.not_found = pending;
+        brought(run, "found", found);
+        brought(run, "not_found", pending);
+        Ok(Step::Next)
+    }
+
+    /// Whether the move's libraries' files are still being read or
+    /// identified: a scan of one of their locations, or a match of one of
+    /// them, queued, running or waiting out a failure.
+    async fn settling(&self, run: &Run) -> Result<bool, JobError> {
+        let Some(jobs) = self.inner.jobs.get() else { return Ok(false) };
+        let libraries: Vec<Uuid> = run.progress.libraries.iter().filter_map(|l| l.library).collect();
+        let mut locations = Vec::new();
+        for here in self.libraries_here().await.map_err(failed)? {
+            if libraries.contains(&here.id) {
+                locations.extend(here.roots.iter().map(|(id, _)| id.to_string()));
+            }
+        }
+        let libraries: Vec<String> = libraries.iter().map(Uuid::to_string).collect();
+        if !jobs.queued(SCAN_LOCATION, &locations).await.map_err(failed)?.is_empty() {
+            return Ok(true);
+        }
+        Ok(!jobs.queued(MATCH, &libraries).await.map_err(failed)?.is_empty())
+    }
+
+    /// This computer's locations: their ids and folders.
+    async fn locations(&self) -> Result<Vec<(Uuid, PathBuf)>, JobError> {
+        let here = self.libraries_here().await.map_err(failed)?;
+        let mut roots: Vec<(Uuid, PathBuf)> = here.into_iter().flat_map(|h| h.roots).collect();
+        // The deepest first: a file in a folder inside another location is
+        // that one's.
+        roots.sort_by_key(|(_, root)| std::cmp::Reverse(root.components().count()));
+        Ok(roots)
+    }
+
+    /// The work a title is: by one of its files, then by its ids; never by
+    /// its title alone. Music only by its files.
+    async fn find_title(
+        &self,
+        title: &Title,
+        locations: &[(Uuid, PathBuf)],
+    ) -> Result<Option<(catalog::FoundWork, &'static str)>, JobError> {
+        let catalog = &self.inner.catalog;
+        for (file, size) in &title.files {
+            let file = PathBuf::from(file);
+            let Some((location, root)) = locations.iter().find(|(_, root)| file.starts_with(root)) else { continue };
+            let Ok(under) = file.strip_prefix(root) else { continue };
+            let names: Vec<String> =
+                under.components().filter_map(|c| c.as_os_str().to_str()).map(str::to_owned).collect();
+            let path = names.join("/");
+            if let Some(found) = catalog.work_of_file(*location, &path, *size).await.map_err(failed)? {
+                return Ok(Some((found, "file")));
+            }
+        }
+        if title.kind == "track" {
+            return Ok(None);
+        }
+        for id in &title.ids {
+            let Some((provider, value)) = id.split_once(':') else { continue };
+            if let Some(found) = catalog.work_by_id(&title.kind, provider, value).await.map_err(failed)? {
+                return Ok(Some((found, "ids")));
+            }
+        }
+        if title.kind == "episode"
+            && let (Some(season), Some(episode)) = (title.season, title.episode)
+        {
+            for id in &title.show_ids {
+                let Some((provider, value)) = id.split_once(':') else { continue };
+                if let Some(show) = catalog.work_by_id("show", provider, value).await.map_err(failed)?
+                    && let Some(found) = catalog.episode_of(show.work, season, episode).await.map_err(failed)?
+                {
+                    return Ok(Some((found, "ids")));
+                }
+            }
+        }
+        Ok(None)
+    }
+
+    /// Brings what's read of each person to the titles found so far.
+    async fn bring_found(&self, run: &mut Run) -> Result<(), JobError> {
+        let profiles: HashMap<String, Uuid> =
+            run.progress.people.iter().filter_map(|p| Some((p.plex_user.clone(), p.profile?))).collect();
+        loop {
+            let batch = self.inner.store.to_bring(run.id, BATCH).await.map_err(failed)?;
+            if batch.is_empty() {
+                return Ok(());
+            }
+            let mut by_person: BTreeMap<String, Vec<&store::ToBring>> = BTreeMap::new();
+            for item in &batch {
+                by_person.entry(item.person.clone()).or_default().push(item);
+            }
+            for (person, items) in by_person {
+                if let Some(profile) = profiles.get(&person) {
+                    let brought: Vec<Brought> = items
+                        .iter()
+                        .map(|i| Brought {
+                            work: i.work,
+                            copy: i.copy,
+                            views: i.views,
+                            last_viewed: i.last_viewed,
+                            position: i.position,
+                            rating: i.rating,
+                        })
+                        .collect();
+                    let counts = self.inner.catalog.bring(*profile, &brought).await.map_err(failed)?;
+                    if let Some(p) = run.progress.people.iter_mut().find(|p| p.plex_user == person) {
+                        p.watched += counts.watched;
+                        p.resume_points += counts.resume_points;
+                        p.ratings += counts.ratings;
+                    }
+                }
+                let done: Vec<(String, String)> =
+                    items.iter().map(|i| (i.rating_key.clone(), person.clone())).collect();
+                self.inner.store.brought(run.id, &done).await.map_err(failed)?;
+            }
+            self.save(run).await?;
+        }
+    }
+
+    // report --------------------------------------------------------------------
+
+    /// What came over and what didn't, kept a week; the sign-in is
+    /// forgotten as the move ends.
+    async fn write_report(&self, run: &mut Run) -> Result<(), JobError> {
+        ended(run, self.now());
+        let counts = self.inner.store.section_counts(run.id).await.map_err(failed)?;
+        let not_found = self.inner.store.not_found(run.id, NOT_FOUND_LISTED).await.map_err(failed)?;
+        let libraries: Vec<serde_json::Value> = run
+            .progress
+            .libraries
+            .iter()
+            .map(|l| {
+                let (titles, found) =
+                    counts.iter().find(|(s, _, _)| *s == l.section).map_or((0, 0), |(_, all, found)| (*all, *found));
+                let missing: Vec<serde_json::Value> = not_found
+                    .iter()
+                    .filter(|n| n.section == l.section)
+                    .map(|n| {
+                        // Why, as a code the client words, with what to do.
+                        let why = match (n.had_files, n.had_ids) {
+                            (true, _) => "file_not_here",
+                            (false, true) => "not_identified",
+                            (false, false) => "nothing_to_find_by",
+                        };
+                        json!({
+                            "kind": n.kind, "title": n.title, "year": n.year, "show": n.show_title,
+                            "season": n.season, "episode": n.episode, "why": why,
+                        })
+                    })
+                    .collect();
+                json!({
+                    "section": l.section, "title": l.title, "library": l.library, "made": l.made,
+                    "problem": l.problem, "titles": titles, "found": found,
+                    "not_found": titles.saturating_sub(found), "titles_not_found": missing,
+                })
+            })
+            .collect();
+        let report = json!({
+            "run": run.id,
+            "kind": run.kind,
+            "server_name": run.server_name,
+            "started": run.started,
+            "ended": self.now(),
+            "backup": run.backup,
+            "libraries": libraries,
+            "people": run.progress.people,
+            "titles": run.progress.titles,
+            "steps": run.progress.steps,
+            "bring": run.choices.bring,
+        });
+        self.save(run).await?;
+        if !self.inner.store.finish(run.id, &report, self.now()).await.map_err(failed)? {
+            // Stopped as it ended: Stop said so already.
+            return Ok(());
+        }
+        self.forget();
+        tracing::info!(run = %run.id, "moving in from Plex finished");
+        self.changed(MoveStateName::Finished, Some("report"));
+        Ok(())
+    }
+}
+
+/// Every item of `kind` in a library, a page at a time.
+async fn all_items(
+    server: &PlexServer,
+    token: &Secret,
+    section: &str,
+    kind: u8,
+    filter: Option<&str>,
+) -> Result<Vec<Item>, PlexError> {
+    let mut items = Vec::new();
+    let mut start = 0u32;
+    loop {
+        let (page, total) = server.items(token, section, kind, filter, start, plex::PAGE).await?;
+        let n = page.len() as u32;
+        items.extend(page);
+        start += n;
+        if n == 0 || start >= total || start >= plex::ITEMS_AT_MOST {
+            return Ok(items);
+        }
+    }
+}
+
+/// A person's watch state on an item, if they have any.
+fn state_of(item: &Item) -> Option<State> {
+    let views = item.view_count.unwrap_or(0).max(0);
+    let position = item.view_offset.filter(|p| *p > 0);
+    // Plex's ratings are 0 to 10; a 0 is no rating.
+    let rating = item.user_rating.map(|r| r.round() as i64).filter(|r| (1..=10).contains(r));
+    if views == 0 && position.is_none() && rating.is_none() {
+        return None;
+    }
+    Some(State {
+        rating_key: item.rating_key.clone(),
+        views,
+        last_viewed: item.last_viewed_at.map(|s| s.saturating_mul(1000)),
+        position,
+        rating,
+    })
+}
+
+/// A person's states in a library: what they watched, are part way
+/// through, and rated, as they see it.
+async fn read_states(server: &PlexServer, token: &Secret, section: &str, kind: &str) -> Result<Vec<State>, PlexError> {
+    let (_, with_files) = find::types_of(kind);
+    let mut states: BTreeMap<String, State> = BTreeMap::new();
+    // Plex's `>>=` is greater than: every rating, half a star (1) up.
+    for filter in ["unwatched=0", "inProgress=1", "userRating>>=0"] {
+        for item in all_items(server, token, section, with_files, Some(filter)).await? {
+            if let Some(state) = state_of(&item) {
+                states.insert(state.rating_key.clone(), state);
+            }
+        }
+    }
+    Ok(states.into_values().collect())
+}
+
+fn started(run: &mut Run, now: i64) {
+    if !run.progress.steps.iter().any(|s| s.step == run.step) {
+        run.progress.steps.push(StepProgress { step: run.step.clone(), started: Some(now), ..StepProgress::default() });
+    }
+}
+
+fn ended(run: &mut Run, now: i64) {
+    if let Some(step) = run.progress.steps.iter_mut().find(|s| s.step == run.step) {
+        step.ended.get_or_insert(now);
+    }
+}
+
+fn brought(run: &mut Run, what: &str, n: u64) {
+    if let Some(step) = run.progress.steps.iter_mut().find(|s| s.step == run.step) {
+        step.brought.insert(what.to_owned(), n);
+    }
+}
+
+/// A new profile's limits from Plex's: its libraries those shared with it
+/// that came over into a library holding no more ([`MovingIn::exact_libraries`]),
+/// and whether any shared stayed closed.
+fn limits_for(plan: &crate::types::PlanLimits, libraries: &HashMap<String, Uuid>) -> (limits::Limits, bool) {
+    let mut closed = false;
+    let mut limits = limits::Limits {
+        libraries: plan.sections.as_ref().map(|sections| {
+            let mut ids: Vec<Uuid> = sections
+                .iter()
+                .filter_map(|s| {
+                    let id = libraries.get(s).copied();
+                    closed |= id.is_none();
+                    id
+                })
+                .collect();
+            ids.sort();
+            ids.dedup();
+            ids
+        }),
+        age: plan.age.map(|age| limits::AgeLimit::Age { age }),
+        hidden: plan.hidden.clone(),
+        shown: plan.shown.clone(),
+        ..limits::Limits::default()
+    };
+    if !plan.shown.is_empty() {
+        limits.show = limits::ShowMode::Instead;
+    }
+    (limits, closed)
+}

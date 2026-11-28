@@ -543,6 +543,23 @@ pub(crate) async fn cancel(
         Ok(id) => id,
         Err(response) => return *response,
     };
+    // Canceling the move from Plex's job stops its run, as Stop in Moving
+    // in does: what came over stays, and Move in again picks it up.
+    if let Some(mi) = state.moving_in.get()
+        && let Ok(Some(job)) = state.jobs.job(id).await
+        && job.kind == moving_in::MOVE
+        && let Ok(run) = job.subject.parse::<Uuid>()
+    {
+        // Stopping it cancels its job too.
+        if let Err(err) = mi.stop_run(run).await {
+            tracing::error!("the move from Plex couldn't be stopped: {err}");
+            return ApiError::new(ErrorCode::Internal, "errors.internal").into_response();
+        }
+        return match state.jobs.cancel(id).await {
+            Ok(_) => StatusCode::NO_CONTENT.into_response(),
+            Err(err) => internal(err),
+        };
+    }
     match state.jobs.cancel(id).await {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => ApiError::not_found().into_response(),

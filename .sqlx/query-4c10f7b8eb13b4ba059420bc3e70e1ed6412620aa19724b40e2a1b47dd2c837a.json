@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.rating_key, s.person, t.work_id AS \"work!: Uuid\", t.copy_id AS \"copy: Uuid\",\n                      s.views, s.last_viewed, s.position, s.rating\n               FROM moving_in_states s JOIN moving_in_titles t\n                 ON t.run_id = s.run_id AND t.rating_key = s.rating_key\n               WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL\n               ORDER BY s.person LIMIT ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "rating_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_states",
+            "name": "rating_key"
+          }
+        }
+      },
+      {
+        "name": "person",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_states",
+            "name": "person"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "copy: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "views",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_states",
+            "name": "views"
+          }
+        }
+      },
+      {
+        "name": "last_viewed",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_states",
+            "name": "last_viewed"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_states",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "rating",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_states",
+            "name": "rating"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4c10f7b8eb13b4ba059420bc3e70e1ed6412620aa19724b40e2a1b47dd2c837a"
+}

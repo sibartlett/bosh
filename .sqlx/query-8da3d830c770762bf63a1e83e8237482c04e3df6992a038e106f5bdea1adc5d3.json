@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_runs SET state = 'stopped', why = ?2, ended = ?3 WHERE id = ?1 AND state = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "8da3d830c770762bf63a1e83e8237482c04e3df6992a038e106f5bdea1adc5d3"
+}

@@ -1,0 +1,818 @@
+//! Plex's API, as the move reads it (moving-in.md): plex.tv for signing in
+//! (Plex's PIN flow, as Plex's own clients use it), the account's servers,
+//! its Home users, switching to one, and their shares; a Plex Media Server
+//! for its libraries and what's in them. Nothing here writes to Plex:
+//! switching to a Home user is a read of Plex's.
+//!
+//! Every answer is untrusted: bounded by [`OutsideClient`], pages of at most
+//! [`PAGE`] items, text trimmed. Tokens go only in the `X-Plex-Token`
+//! header, never in an address, so nothing logged carries one; each client
+//! is made with them in its redactor too.
+
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+use context::Context;
+use integrations::{Budget, Call, Limits, Method, OutsideClient, OutsideError, Reach, Redactor, Secret, StatusCode};
+use quick_xml::events::Event;
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use url::Url;
+
+/// Items asked for in one page of a library (moving-in.md#limits).
+pub const PAGE: u32 = 1000;
+/// The most items read of one library, whatever it says it holds.
+pub const ITEMS_AT_MOST: u32 = 2_000_000;
+/// Text fields are cut to this many characters.
+pub const TEXT_AT_MOST: usize = 500;
+/// The largest answer read from Plex: a page of 1,000 items with their
+/// media is a few megabytes.
+const ANSWER_AT_MOST: usize = 32 * 1024 * 1024;
+/// How long a call to Plex may take.
+const CALL_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long a server is given to answer when its addresses are tried.
+pub const TRY_TIMEOUT: Duration = Duration::from_secs(4);
+/// What the server says it is to Plex.
+const PRODUCT: &str = "Bosh";
+
+/// Where Plex is: plex.tv, its sign-in page, and what plex.tv may reach.
+/// Tests stand a fake in for them ([`crate::fake`]).
+#[derive(Debug, Clone)]
+pub struct PlexUrls {
+    pub tv: Url,
+    /// The page the administrator allows the server on.
+    pub app: Url,
+    /// What plex.tv's client may reach: the internet only, but for tests.
+    pub tv_reach: Reach,
+}
+
+impl Default for PlexUrls {
+    fn default() -> Self {
+        Self {
+            #[expect(clippy::unwrap_used, reason = "a constant address")]
+            tv: Url::parse("https://plex.tv/").unwrap(),
+            #[expect(clippy::unwrap_used, reason = "a constant address")]
+            app: Url::parse("https://app.plex.tv/auth").unwrap(),
+            tv_reach: Reach::Public,
+        }
+    }
+}
+
+/// Requests to Plex at most 20 a second, two at once (moving-in.md#limits).
+pub fn limits() -> Limits {
+    Limits { per_window: 20, window: Duration::from_secs(1), at_once: 2 }
+}
+
+/// Plex didn't answer as hoped. Never carries a token: addresses are
+/// said by their host only.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum PlexError {
+    /// Plex refused the token (or the PIN, switching to a Home user).
+    #[error("Plex refused the sign-in")]
+    Refused,
+    /// Plex can't be reached, or it's having trouble (a 5xx).
+    #[error("Plex can't be reached: {0}")]
+    Unreachable(String),
+    /// There's no such thing on Plex.
+    #[error("Plex has no such thing")]
+    NotFound,
+    /// Plex's answer can't be read.
+    #[error("Plex's answer can't be read: {0}")]
+    Unreadable(String),
+}
+
+impl From<OutsideError> for PlexError {
+    fn from(err: OutsideError) -> Self {
+        Self::Unreachable(err.to_string())
+    }
+}
+
+/// A PIN Plex gave for signing in.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Pin {
+    pub id: i64,
+    pub code: String,
+    #[serde(default)]
+    pub auth_token: Option<String>,
+}
+
+/// The signed-in Plex account.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Account {
+    pub id: i64,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub username: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub thumb: Option<String>,
+}
+
+/// A device of the account's: a server, when it provides one.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Resource {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub product_version: Option<String>,
+    pub client_identifier: String,
+    #[serde(default)]
+    pub provides: String,
+    #[serde(default)]
+    pub owned: bool,
+    #[serde(default)]
+    pub access_token: Option<String>,
+    #[serde(default)]
+    pub connections: Vec<Connection>,
+}
+
+impl Resource {
+    pub fn is_server(&self) -> bool {
+        self.provides.split(',').any(|p| p.trim() == "server")
+    }
+}
+
+/// One of a server's addresses, as plex.tv gives it.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Connection {
+    pub uri: String,
+    #[serde(default)]
+    pub local: bool,
+    #[serde(default)]
+    pub relay: bool,
+}
+
+/// A Plex Home user: the administrator, managed users (kids' among them),
+/// and members with Plex accounts of their own.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HomeUser {
+    pub id: i64,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub username: Option<String>,
+    #[serde(default)]
+    pub thumb: Option<String>,
+    #[serde(default)]
+    pub admin: bool,
+    #[serde(default)]
+    pub guest: bool,
+    /// A managed user's: restricted by a profile or filters.
+    #[serde(default)]
+    pub restricted: bool,
+    /// `little_kid`, `older_kid` or `teen`, for managed users with a preset.
+    #[serde(default)]
+    pub restriction_profile: Option<String>,
+    /// Switching to them asks for their PIN.
+    #[serde(default)]
+    pub protected: bool,
+}
+
+#[derive(Deserialize)]
+struct HomeUsers {
+    #[serde(default)]
+    users: Vec<HomeUser>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Switched {
+    auth_token: String,
+}
+
+/// What `/api/users` says of a user beyond the Home's list: their filters
+/// (`label=Kids`, `label!=Horror`), and whether they see every library.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UserFilters {
+    pub id: i64,
+    pub home: bool,
+    pub filters: Vec<String>,
+    pub all_libraries: bool,
+    /// Whether films', shows' and music's filters aren't the same.
+    pub by_type_differ: bool,
+}
+
+/// A Plex server's answers are in a `MediaContainer`.
+#[derive(Deserialize)]
+struct Container<T> {
+    #[serde(rename = "MediaContainer")]
+    media_container: T,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Identity {
+    machine_identifier: String,
+}
+
+#[derive(Deserialize)]
+struct Sections {
+    #[serde(rename = "Directory", default)]
+    directory: Vec<Section>,
+}
+
+/// A Plex library.
+#[derive(Debug, Clone, Deserialize)]
+pub struct Section {
+    pub key: String,
+    /// movie, show, artist, photo
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub uuid: String,
+    #[serde(rename = "Location", default)]
+    pub locations: Vec<SectionLocation>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct SectionLocation {
+    pub path: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Page {
+    #[serde(default)]
+    size: Option<u32>,
+    #[serde(default)]
+    total_size: Option<u32>,
+    #[serde(rename = "Metadata", default)]
+    metadata: Vec<Item>,
+}
+
+/// An item of a Plex library, as a listing gives it.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Item {
+    #[serde(deserialize_with = "text_or_number")]
+    pub rating_key: String,
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub year: Option<i64>,
+    /// The agent's own id: `plex://movie/…`, or an older agent's
+    /// (`com.plexapp.agents.imdb://tt0111161?lang=en`).
+    #[serde(default)]
+    pub guid: Option<String>,
+    #[serde(rename = "Guid", default)]
+    pub guids: Vec<GuidTag>,
+    #[serde(default)]
+    pub view_count: Option<i64>,
+    #[serde(default)]
+    pub view_offset: Option<i64>,
+    /// Seconds since 1970.
+    #[serde(default)]
+    pub last_viewed_at: Option<i64>,
+    /// 0 to 10.
+    #[serde(default)]
+    pub user_rating: Option<f64>,
+    #[serde(default, deserialize_with = "maybe_text_or_number")]
+    pub grandparent_rating_key: Option<String>,
+    #[serde(default)]
+    pub grandparent_title: Option<String>,
+    #[serde(default)]
+    pub grandparent_guid: Option<String>,
+    #[serde(default)]
+    pub parent_index: Option<i64>,
+    #[serde(default)]
+    pub index: Option<i64>,
+    #[serde(rename = "Media", default)]
+    pub media: Vec<Media>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct GuidTag {
+    pub id: String,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Media {
+    #[serde(rename = "Part", default)]
+    pub parts: Vec<Part>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Part {
+    #[serde(default)]
+    pub file: Option<String>,
+    #[serde(default)]
+    pub size: Option<i64>,
+}
+
+impl Item {
+    /// Its files, with their sizes.
+    pub fn files(&self) -> Vec<(String, i64)> {
+        self.media.iter().flat_map(|m| &m.parts).filter_map(|p| Some((p.file.clone()?, p.size.unwrap_or(-1)))).collect()
+    }
+
+    /// Its provider ids, as `provider:value`: tmdb, tvdb, imdb.
+    pub fn ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.guids.iter().filter_map(|g| provider_id(&g.id)).collect();
+        if let Some(guid) = &self.guid
+            && let Some(id) = legacy_id(guid)
+            && !ids.contains(&id)
+        {
+            ids.push(id);
+        }
+        ids
+    }
+}
+
+/// `imdb://tt0111161`, `tmdb://278`, `tvdb://81189` as `provider:value`.
+pub fn provider_id(guid: &str) -> Option<String> {
+    let (scheme, value) = guid.split_once("://")?;
+    let provider = match scheme {
+        "imdb" => "imdb",
+        "tmdb" => "tmdb",
+        "tvdb" => "tvdb",
+        _ => return None,
+    };
+    let value = value.trim();
+    clean_id(provider, value).map(|v| format!("{provider}:{v}"))
+}
+
+/// An older agent's guid (`com.plexapp.agents.themoviedb://278?lang=en`)
+/// as `provider:value`. An episode's (`…thetvdb://81189/1/1`) isn't one:
+/// its show's id with its numbers, which [`legacy_episode`] reads.
+pub fn legacy_id(guid: &str) -> Option<String> {
+    let (scheme, rest) = guid.split_once("://")?;
+    let provider = match scheme.strip_prefix("com.plexapp.agents.")? {
+        "imdb" => "imdb",
+        "themoviedb" => "tmdb",
+        "thetvdb" => "tvdb",
+        _ => return None,
+    };
+    let value = rest.split(['?', '#']).next()?;
+    if value.contains('/') {
+        return None;
+    }
+    clean_id(provider, value).map(|v| format!("{provider}:{v}"))
+}
+
+/// An older agent's episode guid: its show's id, season and number.
+pub fn legacy_episode(guid: &str) -> Option<(String, i64, i64)> {
+    let (scheme, rest) = guid.split_once("://")?;
+    let provider = match scheme.strip_prefix("com.plexapp.agents.")? {
+        "thetvdb" => "tvdb",
+        "themoviedb" => "tmdb",
+        _ => return None,
+    };
+    let value = rest.split(['?', '#']).next()?;
+    let mut parts = value.split('/');
+    let (show, season, episode) = (parts.next()?, parts.next()?.parse().ok()?, parts.next()?.parse().ok()?);
+    Some((clean_id(provider, show).map(|v| format!("{provider}:{v}"))?, season, episode))
+}
+
+/// An id as the catalog keeps it: digits for TMDB and TheTVDB, `tt` and
+/// digits for IMDb.
+fn clean_id(provider: &str, value: &str) -> Option<String> {
+    let ok = match provider {
+        "imdb" => value.strip_prefix("tt").is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())),
+        _ => !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()),
+    } && value.len() <= 20;
+    ok.then(|| value.to_owned())
+}
+
+fn text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => Ok(s),
+        serde_json::Value::Number(n) => Ok(n.to_string()),
+        _ => Err(serde::de::Error::custom("not text or a number")),
+    }
+}
+
+fn maybe_text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::String(s) => Some(s),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    })
+}
+
+/// `text` cut to [`TEXT_AT_MOST`] characters, without control characters.
+pub fn trimmed(text: &str) -> String {
+    text.chars().filter(|c| !c.is_control()).take(TEXT_AT_MOST).collect::<String>().trim().to_owned()
+}
+
+/// Asks plex.tv as the server's own client: its id stays the same for
+/// as long as the server runs, as Plex's PIN flow wants.
+#[derive(Clone)]
+pub struct PlexTv {
+    urls: PlexUrls,
+    client_id: String,
+    http: OutsideClient,
+}
+
+impl PlexTv {
+    pub fn new(context: Context, urls: PlexUrls, client_id: String, tokens: &[&Secret]) -> Result<Self, PlexError> {
+        let budget = Budget::new(context.clone(), limits());
+        let http = OutsideClient::new(context, urls.tv_reach, budget, Redactor::new(tokens.iter().copied()))?;
+        Ok(Self { urls, client_id, http })
+    }
+
+    /// The same, with `tokens` in its redactor too.
+    pub fn with_tokens(&self, context: Context, tokens: &[&Secret]) -> Result<Self, PlexError> {
+        Self::new(context, self.urls.clone(), self.client_id.clone(), tokens)
+    }
+
+    pub fn client_id(&self) -> &str {
+        &self.client_id
+    }
+
+    fn url(&self, path: &str) -> Result<Url, PlexError> {
+        self.urls.tv.join(path).map_err(|_| PlexError::Unreadable("an address".to_owned()))
+    }
+
+    fn call(&self, method: Method, url: Url, token: Option<&Secret>) -> Call {
+        let mut call = Call::new(method, url).timeout(CALL_TIMEOUT).at_most(ANSWER_AT_MOST).interactive();
+        headers(&mut call, &self.client_id, token, "application/json");
+        call
+    }
+
+    /// Starts Plex's PIN flow: the PIN, and the page the administrator
+    /// allows the server on.
+    pub async fn start_pin(&self) -> Result<(Pin, Url), PlexError> {
+        let mut url = self.url("api/v2/pins")?;
+        url.query_pairs_mut().append_pair("strong", "true");
+        let pin: Pin = read_json(self.http.send(self.call(Method::POST, url, None)).await?)?;
+        let mut page = self.urls.app.clone();
+        let fragment = format!(
+            "?clientID={}&code={}&context%5Bdevice%5D%5Bproduct%5D={PRODUCT}",
+            encode(&self.client_id),
+            encode(&pin.code)
+        );
+        page.set_fragment(Some(&fragment));
+        Ok((pin, page))
+    }
+
+    /// The PIN's token, once the administrator allowed it.
+    pub async fn check_pin(&self, id: i64) -> Result<Option<Secret>, PlexError> {
+        let url = self.url(&format!("api/v2/pins/{id}"))?;
+        let pin: Pin = read_json(self.http.send(self.call(Method::GET, url, None)).await?)?;
+        Ok(pin.auth_token.filter(|t| !t.is_empty()).map(Secret::new))
+    }
+
+    /// The account `token` signs in as.
+    pub async fn account(&self, token: &Secret) -> Result<Account, PlexError> {
+        let url = self.url("api/v2/user")?;
+        read_json(self.http.send(self.call(Method::GET, url, Some(token))).await?)
+    }
+
+    /// The account's servers, with their addresses.
+    pub async fn servers(&self, token: &Secret) -> Result<Vec<Resource>, PlexError> {
+        let mut url = self.url("api/v2/resources")?;
+        url.query_pairs_mut().append_pair("includeHttps", "1").append_pair("includeRelay", "1");
+        let resources: Vec<Resource> = read_json(self.http.send(self.call(Method::GET, url, Some(token))).await?)?;
+        Ok(resources.into_iter().filter(Resource::is_server).collect())
+    }
+
+    /// The account's Home users, the administrator among them.
+    pub async fn home_users(&self, token: &Secret) -> Result<Vec<HomeUser>, PlexError> {
+        let url = self.url("api/v2/home/users")?;
+        match self.http.send(self.call(Method::GET, url, Some(token))).await {
+            // An account without a Home has no users but itself.
+            Ok(answer) if answer.status == StatusCode::NOT_FOUND => Ok(Vec::new()),
+            Ok(answer) => Ok(read_json::<HomeUsers>(answer)?.users),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Switches to a Home user, as the Home's administrator, with their PIN
+    /// where Plex asks for one: their own plex.tv token.
+    pub async fn switch(&self, token: &Secret, user: &str, pin: Option<&str>) -> Result<Secret, PlexError> {
+        let url = self.url(&format!("api/v2/home/users/{}/switch", encode(user)))?;
+        let mut call = self.call(Method::POST, url, Some(token));
+        // The PIN goes in the body, never in an address.
+        let body = {
+            let mut body = url::form_urlencoded::Serializer::new(String::new());
+            if let Some(pin) = pin {
+                body.append_pair("pin", pin);
+            }
+            body.finish()
+        };
+        call.body = Some(body.into_bytes());
+        call.headers.insert(
+            reqwest::header::CONTENT_TYPE,
+            reqwest::header::HeaderValue::from_static("application/x-www-form-urlencoded"),
+        );
+        let switched: Switched = read_json(self.http.send(call).await?)?;
+        Ok(Secret::new(switched.auth_token))
+    }
+
+    /// Who the server's users are beyond the Home's list: their filters,
+    /// and who's in the Home and who's a friend.
+    pub async fn users(&self, token: &Secret, server: &str) -> Result<Vec<UserFilters>, PlexError> {
+        let url = self.url("api/users")?;
+        let mut call = self.call(Method::GET, url, Some(token));
+        accept(&mut call, "application/xml");
+        let answer = checked(self.http.send(call).await?)?;
+        Ok(read_users(&answer.body, server))
+    }
+
+    /// The libraries the server shares with each of its users, by their
+    /// ids: Plex's library keys.
+    pub async fn shares(&self, token: &Secret, server: &str) -> Result<BTreeMap<i64, Vec<String>>, PlexError> {
+        let url = self.url(&format!("api/servers/{}/shared_servers", encode(server)))?;
+        let mut call = self.call(Method::GET, url, Some(token));
+        accept(&mut call, "application/xml");
+        let answer = checked(self.http.send(call).await?)?;
+        Ok(read_shares(&answer.body))
+    }
+}
+
+/// A Plex Media Server, at one address, read with one token.
+#[derive(Clone)]
+pub struct PlexServer {
+    base: Url,
+    client_id: String,
+    http: OutsideClient,
+}
+
+impl PlexServer {
+    /// The server at `base`; its reach follows its address, so a server
+    /// on the local network is reached there.
+    pub async fn new(
+        context: Context,
+        base: Url,
+        client_id: String,
+        budget: Budget,
+        tokens: &[&Secret],
+    ) -> Result<Self, PlexError> {
+        let reach = Reach::of(&base).await?;
+        let http = OutsideClient::new(context, reach, budget, Redactor::new(tokens.iter().copied()))?;
+        Ok(Self { base, client_id, http })
+    }
+
+    pub fn base(&self) -> &Url {
+        &self.base
+    }
+
+    fn call(&self, path: &str, token: &Secret) -> Result<Call, PlexError> {
+        self.call_as(path, Some(token))
+    }
+
+    fn call_as(&self, path: &str, token: Option<&Secret>) -> Result<Call, PlexError> {
+        let url = self.base.join(path).map_err(|_| PlexError::Unreadable("an address".to_owned()))?;
+        let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(ANSWER_AT_MOST);
+        headers(&mut call, &self.client_id, token, "application/json");
+        Ok(call)
+    }
+
+    /// The server's machine identifier, quickly: whether it answers at this
+    /// address, and which server it is. Asked without a token, which goes
+    /// only to the server once it's known to be the one chosen.
+    pub async fn identity(&self) -> Result<String, PlexError> {
+        let call = self.call_as("identity", None)?.timeout(TRY_TIMEOUT).interactive();
+        let identity: Container<Identity> = read_json(self.http.send(call).await?)?;
+        Ok(identity.media_container.machine_identifier)
+    }
+
+    pub async fn sections(&self, token: &Secret) -> Result<Vec<Section>, PlexError> {
+        let sections: Container<Sections> = read_json(self.http.send(self.call("library/sections", token)?).await?)?;
+        Ok(sections.media_container.directory)
+    }
+
+    /// How many items of `kind` (Plex's type number) a library holds, by
+    /// `filter` (`unwatched=0`, `inProgress=1`, `userRating>>=0`), as
+    /// `token` sees them.
+    pub async fn count(&self, token: &Secret, section: &str, kind: u8, filter: Option<&str>) -> Result<u32, PlexError> {
+        let page = self.page(token, section, kind, filter, 0, 0).await?;
+        Ok(page.total_size.or(page.size).unwrap_or(0))
+    }
+
+    /// Up to `size` items of `kind`, from `start`.
+    pub async fn items(
+        &self,
+        token: &Secret,
+        section: &str,
+        kind: u8,
+        filter: Option<&str>,
+        start: u32,
+        size: u32,
+    ) -> Result<(Vec<Item>, u32), PlexError> {
+        let page = self.page(token, section, kind, filter, start, size.min(PAGE)).await?;
+        let total = page.total_size.unwrap_or(start + page.metadata.len() as u32);
+        Ok((page.metadata, total))
+    }
+
+    async fn page(
+        &self,
+        token: &Secret,
+        section: &str,
+        kind: u8,
+        filter: Option<&str>,
+        start: u32,
+        size: u32,
+    ) -> Result<Page, PlexError> {
+        let mut path = format!("library/sections/{}/all?type={kind}&includeGuids=1", encode(section));
+        if let Some(filter) = filter {
+            path.push('&');
+            path.push_str(filter);
+        }
+        let mut call = self.call(&path, token)?;
+        call.headers.insert("X-Plex-Container-Start", start.into());
+        call.headers.insert("X-Plex-Container-Size", size.into());
+        let page: Container<Page> = read_json(self.http.send(call).await?)?;
+        let mut page = page.media_container;
+        page.metadata.truncate(PAGE as usize);
+        Ok(page)
+    }
+}
+
+/// Plex's own headers, and the token where there's one.
+fn headers(call: &mut Call, client_id: &str, token: Option<&Secret>, accept_type: &'static str) {
+    use reqwest::header::HeaderValue;
+    let h = &mut call.headers;
+    h.insert("X-Plex-Product", HeaderValue::from_static(PRODUCT));
+    h.insert("X-Plex-Version", HeaderValue::from_static(env!("CARGO_PKG_VERSION")));
+    if let Ok(id) = HeaderValue::from_str(client_id) {
+        h.insert("X-Plex-Client-Identifier", id);
+    }
+    if let Some(token) = token
+        && let Ok(mut value) = HeaderValue::from_str(token.expose())
+    {
+        value.set_sensitive(true);
+        h.insert("X-Plex-Token", value);
+    }
+    accept(call, accept_type);
+}
+
+fn accept(call: &mut Call, accept_type: &'static str) {
+    call.headers.insert(reqwest::header::ACCEPT, reqwest::header::HeaderValue::from_static(accept_type));
+}
+
+fn encode(text: &str) -> String {
+    url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
+}
+
+fn checked(answer: integrations::Answer) -> Result<integrations::Answer, PlexError> {
+    match answer.status {
+        s if s.is_success() => Ok(answer),
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(PlexError::Refused),
+        StatusCode::NOT_FOUND => Err(PlexError::NotFound),
+        s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => {
+            Err(PlexError::Unreachable(format!("Plex answered {}", s.as_u16())))
+        }
+        s => Err(PlexError::Unreadable(format!("Plex answered {}", s.as_u16()))),
+    }
+}
+
+fn read_json<T: DeserializeOwned>(answer: integrations::Answer) -> Result<T, PlexError> {
+    let answer = checked(answer)?;
+    serde_json::from_slice(&answer.body).map_err(|err| PlexError::Unreadable(err.to_string()))
+}
+
+/// `/api/users`' users: their ids, whether they're in the Home, their
+/// filters, and whether the server's libraries are all theirs.
+pub fn read_users(xml: &[u8], server: &str) -> Vec<UserFilters> {
+    // Users, then the servers under each: read in order, so a server's
+    // `allLibraries` goes to the user before it.
+    let mut users: Vec<UserFilters> = Vec::new();
+    let mut reader = quick_xml::Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                let attributes: BTreeMap<String, String> = e
+                    .attributes()
+                    .filter_map(Result::ok)
+                    .filter_map(|a| {
+                        Some((
+                            a.key.as_ref().to_owned(),
+                            a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok()?.into_owned(),
+                        ))
+                    })
+                    .collect();
+                match e.name().as_ref() {
+                    "User" => {
+                        let Some(id) = attributes.get("id").and_then(|v| v.parse().ok()) else { continue };
+                        let by_type: Vec<&str> = ["filterMovies", "filterTelevision", "filterMusic"]
+                            .iter()
+                            .map(|k| attributes.get(*k).map_or("", String::as_str))
+                            .collect();
+                        let by_type_differ = by_type.iter().any(|f| *f != by_type[0]);
+                        let mut filters: Vec<String> = by_type
+                            .iter()
+                            .flat_map(|f| f.split('&').map(str::to_owned).collect::<Vec<_>>())
+                            .filter(|f| !f.is_empty())
+                            .collect();
+                        filters.sort();
+                        filters.dedup();
+                        let home = attributes.get("home").is_some_and(|v| v == "1");
+                        users.push(UserFilters { id, home, filters, all_libraries: false, by_type_differ });
+                    }
+                    "Server" => {
+                        // Only the chosen server's: another of the owner's
+                        // may share everything with them.
+                        if let Some(user) = users.last_mut()
+                            && attributes.get("machineIdentifier").is_some_and(|m| m == server)
+                        {
+                            user.all_libraries |= attributes.get("allLibraries").is_some_and(|v| v == "1");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    users
+}
+
+/// `shared_servers`' shares: each user's id, and the library keys shared
+/// with them.
+pub fn read_shares(xml: &[u8]) -> BTreeMap<i64, Vec<String>> {
+    let mut shares: BTreeMap<i64, Vec<String>> = BTreeMap::new();
+    let mut user = None;
+    let mut reader = quick_xml::Reader::from_reader(xml);
+    let mut buf = Vec::new();
+    loop {
+        match reader.read_event_into(&mut buf) {
+            Ok(Event::Start(e)) | Ok(Event::Empty(e)) => {
+                let attributes: BTreeMap<String, String> = e
+                    .attributes()
+                    .filter_map(Result::ok)
+                    .filter_map(|a| {
+                        Some((
+                            a.key.as_ref().to_owned(),
+                            a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok()?.into_owned(),
+                        ))
+                    })
+                    .collect();
+                match e.name().as_ref() {
+                    "SharedServer" => {
+                        user = attributes.get("userID").and_then(|v| v.parse::<i64>().ok());
+                        if let Some(id) = user {
+                            shares.entry(id).or_default();
+                        }
+                    }
+                    "Section" => {
+                        if let (Some(id), Some(key)) = (user, attributes.get("key"))
+                            && attributes.get("shared").is_some_and(|v| v == "1")
+                        {
+                            shares.entry(id).or_default().push(key.clone());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            Ok(Event::Eof) | Err(_) => break,
+            _ => {}
+        }
+        buf.clear();
+    }
+    shares
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_read_from_plexs_tags_and_older_agents() {
+        assert_eq!(provider_id("imdb://tt0111161").as_deref(), Some("imdb:tt0111161"));
+        assert_eq!(provider_id("tmdb://278").as_deref(), Some("tmdb:278"));
+        assert_eq!(provider_id("tvdb://81189").as_deref(), Some("tvdb:81189"));
+        assert_eq!(provider_id("plex://movie/5d776b59ad5437001f79c6f8"), None);
+        assert_eq!(provider_id("tmdb://27a8"), None, "not a TMDB id");
+        assert_eq!(legacy_id("com.plexapp.agents.themoviedb://278?lang=en").as_deref(), Some("tmdb:278"));
+        assert_eq!(legacy_id("com.plexapp.agents.imdb://tt0111161?lang=en").as_deref(), Some("imdb:tt0111161"));
+        assert_eq!(legacy_id("com.plexapp.agents.thetvdb://81189/1/2?lang=en"), None, "an episode's");
+        assert_eq!(legacy_episode("com.plexapp.agents.thetvdb://81189/1/2?lang=en"), Some(("tvdb:81189".into(), 1, 2)));
+        assert_eq!(legacy_id("com.plexapp.agents.hama://anidb-1"), None);
+    }
+
+    #[test]
+    fn filters_and_shares_are_read_from_plexs_xml() {
+        let users = br#"<MediaContainer><User id="7" title="Kid" home="1" filterMovies="label=Kids&amp;contentRating=G" filterTelevision="label!=Scary"><Server machineIdentifier="m" allLibraries="0"/></User><User id="9" title="Friend" home="0"><Server machineIdentifier="m" allLibraries="1"/><Server machineIdentifier="other" allLibraries="0"/></User><User id="10" title="Elsewhere" home="0"><Server machineIdentifier="other" allLibraries="1"/></User></MediaContainer>"#;
+        let users = read_users(users, "m");
+        assert_eq!(users.len(), 3);
+        assert!(!users[2].all_libraries, "every library on another server isn't on this one");
+        assert_eq!(users[0].filters, ["contentRating=G", "label!=Scary", "label=Kids"]);
+        assert!(users[0].home && !users[0].all_libraries && users[0].by_type_differ);
+        assert!(!users[1].home && users[1].all_libraries);
+        let shares = br#"<MediaContainer><SharedServer userID="7"><Section key="1" shared="1"/><Section key="2" shared="0"/></SharedServer></MediaContainer>"#;
+        assert_eq!(read_shares(shares).get(&7), Some(&vec!["1".to_owned()]));
+    }
+
+    #[test]
+    fn text_is_trimmed() {
+        assert_eq!(trimmed(" A\u{7}B "), "AB");
+        assert_eq!(trimmed(&"x".repeat(600)).len(), TEXT_AT_MOST);
+    }
+}

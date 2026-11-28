@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT section, COUNT(*) AS \"all!: i64\", COALESCE(SUM(found = 'found'), 0) AS \"found!: i64\"\n               FROM moving_in_titles WHERE run_id = ?1 GROUP BY section",
+  "describe": {
+    "columns": [
+      {
+        "name": "section",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "name": "all!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "found!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "e60574de1b0e5e9aea431aee993096f255494173de3f5c3a0855a60611209d02"
+}

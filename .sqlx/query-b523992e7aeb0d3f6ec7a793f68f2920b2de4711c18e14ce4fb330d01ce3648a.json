@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moving_in_runs (id, kind, state, step, server_id, server_name, address, account_id,\n                 profile_id, choices, progress, started)\n             SELECT ?1, ?2, 'running', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11\n             WHERE NOT EXISTS (SELECT 1 FROM moving_in_runs WHERE state = 'running')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "b523992e7aeb0d3f6ec7a793f68f2920b2de4711c18e14ce4fb330d01ce3648a"
+}

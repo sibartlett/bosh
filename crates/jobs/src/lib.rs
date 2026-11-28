@@ -446,6 +446,12 @@ impl Jobs {
         store::due(&self.inner.db, kind, subjects, self.now()).await
     }
 
+    /// Of `subjects`, those with a job of `kind` in the queue at all: due,
+    /// running, waiting for a later time, or waiting out a failure.
+    pub async fn queued(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+        store::queued(&self.inner.db, kind, subjects).await
+    }
+
     /// The jobs, running first, then in the order they'll run.
     pub async fn list(&self, limit: u32) -> Result<Vec<JobInfo>, DbError> {
         store::list(&self.inner.db, i64::from(limit)).await

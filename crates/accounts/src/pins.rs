@@ -19,7 +19,7 @@ pub const WRONG_PINS: usize = 5;
 pub const WRONG_IN_A_ROW: i64 = 100;
 
 /// A PIN: 4 to 6 digits.
-fn check_pin(pin: &str) -> Result<(), AccountsError> {
+pub(crate) fn check_pin(pin: &str) -> Result<(), AccountsError> {
     if (4..=6).contains(&pin.len()) && pin.bytes().all(|b| b.is_ascii_digit()) {
         Ok(())
     } else {

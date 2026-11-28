@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_titles SET found = 'not_found' WHERE run_id = ?1 AND found = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "3b29152c749e31261e41934cbd3b8b63dc5ff1616baebe08a350bcd9c5c7e34d"
+}

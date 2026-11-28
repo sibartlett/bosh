@@ -319,7 +319,7 @@ type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 impl Accounts {
     // Reading -------------------------------------------------------------
 
-    async fn profiles_where(&self, account: Option<Uuid>) -> Result<Vec<Profile>, AccountsError> {
+    pub(crate) async fn profiles_where(&self, account: Option<Uuid>) -> Result<Vec<Profile>, AccountsError> {
         let rows = sqlx::query!(
             r#"SELECT p.id AS "id: Uuid", p.account_id AS "account: Uuid", p.name, p.role, p.main AS "main: bool",
                       p.pin_hash IS NOT NULL AS "has_pin!: bool", pp.updated AS picture,
@@ -404,7 +404,7 @@ impl Accounts {
             .collect())
     }
 
-    async fn account_row(&self, id: Uuid) -> Result<Account, AccountsError> {
+    pub(crate) async fn account_row(&self, id: Uuid) -> Result<Account, AccountsError> {
         self.accounts_where(Some(id)).await?.into_iter().next().ok_or(AccountsError::NotFound)
     }
 

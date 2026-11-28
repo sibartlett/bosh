@@ -1,0 +1,49 @@
+[package]
+name = "moving-in"
+description = "Moving in from Plex: signing in with Plex, finding what's there, and the move that brings its libraries, people and watch history"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+accounts.workspace = true
+# The fake Plex server, for tests (`test-util`).
+axum = { workspace = true, optional = true }
+backups.workspace = true
+catalog.workspace = true
+context.workspace = true
+db.workspace = true
+integrations.workspace = true
+jobs.workspace = true
+limits.workspace = true
+# Plex's older answers (its users and their shares) are XML.
+quick-xml.workspace = true
+reqwest.workspace = true
+scan.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sources-local.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }
+tracing.workspace = true
+unicode-normalization.workspace = true
+url.workspace = true
+utoipa.workspace = true
+uuid = { workspace = true, features = ["serde"] }
+
+[dev-dependencies]
+context = { workspace = true, features = ["test-util"] }
+integrations = { workspace = true, features = ["test-util"] }
+moving-in = { path = ".", features = ["test-util"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+
+[features]
+# `fake`: a local server standing in for plex.tv and a Plex Media Server.
+test-util = ["dep:axum", "tokio/net"]
+
+[lints]
+workspace = true

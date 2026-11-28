@@ -351,9 +351,16 @@ Administrators only, in the web client's own session
 | POST | `/api/v1/moving-in/plex/server` | `{ id }` or `{ address }` → the server chosen |
 | GET | `/api/v1/moving-in/plex/plan` | Libraries with their folders and where they go; Home users with what they'll get |
 | POST | `/api/v1/moving-in/plex/folder` | Checks where this server sees one of Plex's folders |
-| POST | `/api/v1/moving-in/plex/start` | The choices → `202` |
-| GET | `/api/v1/moving-in/plex` | The move's progress, or the last one's report |
+| POST | `/api/v1/moving-in/plex/start` | The choices → `202`; `{ again: true }` is Move in again |
+| GET | `/api/v1/moving-in/plex` | The move's state and progress, and the backup Undo restores |
+| GET | `/api/v1/moving-in/plex/report` | The last move's report, for a week |
 | DELETE | `/api/v1/moving-in/plex` | Stops it, and forgets the sign-in |
+
+Undo is a restore of the backup the state names, through Backups' own
+route (`POST /api/v1/server/backups/restore`), with its question. Home's
+answer carries the move's line (`moving_in`) for administrators and for
+profiles whose history is coming; canceling the move's job in Activity →
+Tasks stops it as Stop does.
 
 Progress also comes on the event stream ([api.md](api.md#events)). The
 shapes follow Pley's (its API doc's Moving from Plex), with this server's
@@ -379,11 +386,11 @@ In the API's shape ([api.md](api.md#errors)):
 
 | Code | When |
 |---|---|
-| `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten |
-| `plex_refused` | Plex refused the token |
-| `plex_not_owned` | The server chosen isn't the account's own |
+| `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten (`409`) |
+| `plex_refused` | Plex refused the token (`422`) |
+| `plex_not_owned` | The server chosen isn't the account's own (`422`) |
 | `plex_unreachable` | Plex can't be reached at any address (`503`) |
-| `move_running` | A move is already running |
+| `move_running` | A move is already running (`409`) |
 
 ## Limits
 

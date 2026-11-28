@@ -184,6 +184,7 @@ dependencies = [
  "live-xmltv",
  "metadata",
  "metadata-tmdb",
+ "moving-in",
  "playback",
  "rust-embed",
  "scan",
@@ -509,6 +510,7 @@ dependencies = [
  "live-xtream",
  "metadata",
  "metadata-tmdb",
+ "moving-in",
  "playback",
  "rpassword",
  "scan",
@@ -2958,6 +2960,37 @@ dependencies = [
  "log",
  "wasi",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "moving-in"
+version = "0.0.0"
+dependencies = [
+ "accounts",
+ "axum",
+ "backups",
+ "catalog",
+ "context",
+ "db",
+ "integrations",
+ "jobs",
+ "limits",
+ "moving-in",
+ "quick-xml",
+ "reqwest",
+ "scan",
+ "serde",
+ "serde_json",
+ "sources-local",
+ "sqlx",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
+ "url",
+ "utoipa",
+ "uuid",
 ]
 
 [[package]]

@@ -18,6 +18,7 @@ pub mod household;
 pub mod invitations;
 mod jellyfin;
 mod limits;
+mod moving_in;
 pub mod passwords;
 pub mod pins;
 mod profile_limits;

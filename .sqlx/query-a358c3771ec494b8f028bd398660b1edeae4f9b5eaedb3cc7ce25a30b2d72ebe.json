@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moving_in_states (run_id, rating_key, person, views, last_viewed, position, rating)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)\n                 ON CONFLICT (run_id, rating_key, person) DO UPDATE SET\n                     views = excluded.views, last_viewed = excluded.last_viewed,\n                     position = excluded.position, rating = excluded.rating\n                 WHERE brought = 0",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "a358c3771ec494b8f028bd398660b1edeae4f9b5eaedb3cc7ce25a30b2d72ebe"
+}

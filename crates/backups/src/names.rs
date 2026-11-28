@@ -22,6 +22,8 @@ pub fn name(now: SystemTime, kind: Kind) -> String {
         Kind::Daily | Kind::Manual => "",
         Kind::BeforeUpgrade => "-before-upgrade",
         Kind::BeforeRestore => "-before-restore",
+        Kind::BeforeMovingIn => "-before-moving-in",
+        Kind::BeforeCatchingUp => "-before-catching-up",
     };
     format!("bosh-{year:04}-{month:02}-{day:02}-{:02}{:02}{suffix}{EXTENSION}", minutes / 60, minutes % 60)
 }
