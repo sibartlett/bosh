@@ -1225,6 +1225,15 @@ impl Drop for Joining {
     }
 }
 
+/// A provider's limit asked in the background, while this is held.
+struct Asking<'a>(&'a Inner, Uuid);
+
+impl Drop for Asking<'_> {
+    fn drop(&mut self) {
+        self.0.state().asking.remove(&self.1);
+    }
+}
+
 /// Takes away what a stop that didn't finish left in `cache`: the folders
 /// there now, in the background, so the server starts without waiting on a
 /// large buffer's files. A tuner started meanwhile has a folder of a new
@@ -1397,8 +1406,9 @@ impl Inner {
             if due && state.asking.insert(provider_id) {
                 let inner = self.clone();
                 tokio::spawn(async move {
+                    // Let go however the ask ends.
+                    let _asking = Asking(&inner, provider_id);
                     inner.own_limit(provider_id).await;
-                    inner.state().asking.remove(&provider_id);
                 });
             }
             cached

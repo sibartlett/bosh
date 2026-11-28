@@ -389,7 +389,7 @@ pub(crate) struct Inner {
     running: Mutex<HashMap<Uuid, Arc<AtomicU8>>>,
     /// Recordings being removed: canceled before their want is dropped,
     /// so not put back meanwhile.
-    removing: Mutex<std::collections::HashSet<Uuid>>,
+    removing: Mutex<HashMap<Uuid, usize>>,
     /// One working out of the schedule at a time.
     scheduling: tokio::sync::Mutex<()>,
     /// One import names and moves its file at a time.
@@ -436,7 +436,7 @@ impl Recordings {
             timings,
             changes: broadcast::channel(256).0,
             running: Mutex::new(HashMap::new()),
-            removing: Mutex::new(std::collections::HashSet::new()),
+            removing: Mutex::new(HashMap::new()),
             scheduling: tokio::sync::Mutex::new(()),
             importing: tokio::sync::Mutex::new(()),
             dirty: AtomicBool::new(true),
@@ -719,10 +719,8 @@ impl Recordings {
     /// recorded loses its file and its copy. Its rule doesn't record the
     /// program again.
     pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
-        self.0.removing.lock().unwrap_or_else(PoisonError::into_inner).insert(id);
-        let removed = self.remove_now(asker, id).await;
-        self.0.removing.lock().unwrap_or_else(PoisonError::into_inner).remove(&id);
-        removed
+        let _removing = Removing::new(&self.0, id);
+        self.remove_now(asker, id).await
     }
 
     async fn remove_now(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
@@ -782,7 +780,7 @@ impl Recordings {
         }
         // Its stop is still finishing: its want isn't dropped yet.
         let stopping = inner.running.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id)
-            || inner.removing.lock().unwrap_or_else(PoisonError::into_inner).contains(&id);
+            || inner.removing.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id);
         if stopping {
             return Err(invalid("id", "liveTv.invalid.stillStopping"));
         }
@@ -1116,6 +1114,32 @@ impl Inner {
 }
 
 /// The path of `id`'s file while it records.
+/// A recording being removed, while this is held: however the removal
+/// ends, its request dropped included. Counted, as two may remove it.
+struct Removing<'a> {
+    inner: &'a Inner,
+    id: Uuid,
+}
+
+impl<'a> Removing<'a> {
+    fn new(inner: &'a Inner, id: Uuid) -> Self {
+        *inner.removing.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default() += 1;
+        Self { inner, id }
+    }
+}
+
+impl Drop for Removing<'_> {
+    fn drop(&mut self) {
+        let mut removing = self.inner.removing.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(count) = removing.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                removing.remove(&self.id);
+            }
+        }
+    }
+}
+
 pub(crate) fn partial_path(folder: &Path, id: Uuid) -> PathBuf {
     folder.join(".partial").join(format!("{id}.ts"))
 }
