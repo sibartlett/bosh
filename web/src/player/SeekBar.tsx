@@ -76,6 +76,8 @@ export function SeekBar(props: {
   const pointed = useRef(false);
   // A finger, whose preview shows only once it drags, never on a tap.
   const finger = useRef(false);
+  // Down on the bar now: read as events come, before the drag's state renders.
+  const holding = useRef(false);
   const shown = drag ?? props.time;
   const share = (ms: number) => (length > 0 ? Math.min(100, Math.max(0, (ms / length) * 100)) : 0);
 
@@ -105,19 +107,21 @@ export function SeekBar(props: {
     const at = under(event.clientX);
     if (!at) return;
     finger.current = event.pointerType === "touch";
+    holding.current = true;
     setDrag(at.at);
     if (!finger.current) setHover(at);
     props.onDragging(true);
   };
   const move = (event: PointerEvent<HTMLDivElement>) => {
     // A finger only says where it is while it's down.
-    if (event.pointerType === "touch" && drag === null) return;
+    if (event.pointerType === "touch" && !holding.current) return;
     const at = under(event.clientX);
     if (!at) return;
     setHover(at);
-    if (drag !== null) setDrag(at.at);
+    if (holding.current) setDrag(at.at);
   };
   const up = (event: PointerEvent<HTMLDivElement>) => {
+    holding.current = false;
     if (drag === null) return;
     const at = under(event.clientX);
     props.onSeek(at ? at.at : drag);
@@ -127,6 +131,7 @@ export function SeekBar(props: {
   };
   // Cancelled (a system gesture, a rotation): the drag ends where it began.
   const cancel = () => {
+    holding.current = false;
     if (drag === null) return;
     setDrag(null);
     setHover(null);

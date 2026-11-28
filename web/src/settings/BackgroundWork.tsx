@@ -88,10 +88,10 @@ export function BackgroundSummary() {
     heading.focus({ preventScroll: true });
   };
   return (
-    <p className="flex max-w-[52rem] flex-wrap items-baseline gap-x-2 text-sm text-ink-soft">
-      <Icon name={busy ? "clock" : "check"} className="size-4 shrink-0 self-center text-muted" />
-      <span>{t("background.summary.line", { what })}</span>
-      <button type="button" className="min-h-11 cursor-pointer font-semibold text-primary-strong underline underline-offset-3 hover:text-ink" onClick={jump}>
+    <p className="relative max-w-[52rem] pl-6 text-sm leading-[1.5] text-ink-soft">
+      <Icon name={busy ? "clock" : "check"} className="absolute top-0.5 left-0 size-4 text-muted" />
+      <span>{t("background.summary.line", { what })}</span>{" "}
+      <button type="button" className="cursor-pointer py-3 font-semibold text-primary-strong underline underline-offset-3 hover:text-ink" onClick={jump}>
         {t("background.summary.see")}
       </button>
     </p>
@@ -103,7 +103,7 @@ export function BackgroundSection() {
   const { t } = useTranslation("settings");
   const background = useBackground();
   return (
-    <section aria-labelledby="background-work" className="flex max-w-[52rem] flex-col gap-4 border-t border-line pt-6">
+    <section aria-labelledby="background-work" className="flex max-w-[64rem] flex-col gap-4 border-t border-line pt-6">
       <h2 id="background-work" tabIndex={-1} className="font-display text-subheading focus:outline-none focus-visible:outline-2">
         {t("background.title")}
       </h2>
@@ -373,12 +373,15 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
         </p>
         {!off && (
           <>
-            <progress
-              className={cx("scan-bar mt-3 mb-1.5 w-full max-w-[520px]", kind.state === "done" && "is-done")}
-              max={Math.max(1, kind.files)}
-              value={kind.done}
-              aria-label={t("background.bar", { name, done: count(kind.done), files: unit(kind.files) })}
-            />
+            {/* In a block of its own: progress grows along a flex row, and would shrink to nothing down a column. */}
+            <div className="mt-3 mb-1.5 flex max-w-[520px]">
+              <progress
+                className={cx("scan-bar", kind.state === "done" && "is-done")}
+                max={Math.max(1, kind.files)}
+                value={kind.done}
+                aria-label={t("background.bar", { name, done: count(kind.done), files: unit(kind.files) })}
+              />
+            </div>
             <p className="flex max-w-[520px] flex-wrap justify-between gap-x-3 text-sm text-muted tabular-nums">
               <span>{counts}</span>
               {kind.bytes > 0 && <span>{size(kind.bytes)}</span>}
