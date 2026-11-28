@@ -862,6 +862,7 @@ fn error_text(e: &ApiError) -> String {
         | ApiError::Forbidden(m)
         | ApiError::NotFound(m)
         | ApiError::JobNotFound(m)
+        | ApiError::Conflict(m)
         | ApiError::Busy(m)
         | ApiError::Timeout(m)
         | ApiError::Failed(m) => m.clone(),

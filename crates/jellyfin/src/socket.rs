@@ -418,8 +418,9 @@ impl Socket {
     /// `LibraryChanged` for `library`, where the profile may see it: the
     /// movies, shows, seasons and episodes it sees there that changed
     /// since it was last told of the library (or since it opened), new
-    /// ones as added, at most [`CHANGED_AT_MOST`]. With none found, the
-    /// library itself is updated, as before.
+    /// ones as added, at most [`CHANGED_AT_MOST`]. With none found, or
+    /// more than that, the library itself is updated too, so apps read it
+    /// again.
     async fn library_changed(&mut self, library: Uuid) -> Next {
         let catalog = &self.jellyfin.inner.catalog;
         match catalog.libraries_seen(&self.limits.access).await {
@@ -437,7 +438,7 @@ impl Socket {
             catalog::LibraryChanges::default()
         } else {
             let access = &self.limits.access;
-            match catalog.library_changes(access, library, since.change, since.at_ms, CHANGED_AT_MOST).await {
+            match catalog.library_changes(access, library, since.change, since.at_ms, CHANGED_AT_MOST + 1).await {
                 Ok(changes) => changes,
                 Err(err) => {
                     tracing::warn!("what changed in a library can't be told to a Jellyfin app: {err}");
@@ -449,9 +450,16 @@ impl Socket {
             self.told.insert(library, now);
         }
         let id = hex(library);
-        let added: Vec<String> = changes.added.iter().map(|w| hex(*w)).collect();
-        let mut updated: Vec<String> = changes.updated.iter().map(|w| hex(*w)).collect();
-        if added.is_empty() && updated.is_empty() {
+        // More than are listed (one more was asked for): the library too,
+        // so apps read it again.
+        let catalog::LibraryChanges { added: mut new, updated: mut changed } = changes;
+        let more = new.len() + changed.len() > CHANGED_AT_MOST as usize;
+        if more && changed.pop().is_none() {
+            new.pop();
+        }
+        let added: Vec<String> = new.iter().map(|w| hex(*w)).collect();
+        let mut updated: Vec<String> = changed.iter().map(|w| hex(*w)).collect();
+        if more || (added.is_empty() && updated.is_empty()) {
             updated.push(id.clone());
         }
         let folders: Vec<&str> = if added.is_empty() { Vec::new() } else { vec![id.as_str()] };

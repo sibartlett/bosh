@@ -340,14 +340,16 @@ async fn subtitles(State(state): Shared, Json(req): Json<SubtitleRequest>) -> Ap
 /// WebVTT past its first `after` bytes, which must end a cue (or be
 /// none): those an earlier answer gave.
 fn past(mut text: String, after: u64) -> ApiResult<String> {
+    // Not there (the text was read again from the start, say): a conflict,
+    // which the caller asks again later.
     let Ok(after) = usize::try_from(after) else {
-        return Err(ApiError::BadRequest("the subtitles aren't that long".into()));
+        return Err(ApiError::Conflict("the subtitles aren't that long".into()));
     };
     if after == 0 {
         return Ok(text);
     }
     if after > text.len() || !text.is_char_boundary(after) || !text[..after].ends_with("\n\n") {
-        return Err(ApiError::BadRequest("the subtitles read before don't end there".into()));
+        return Err(ApiError::Conflict("the subtitles read before don't end there".into()));
     }
     Ok(text.split_off(after))
 }
@@ -646,7 +648,7 @@ mod tests {
         assert_eq!(past(text.to_owned(), first as u64).unwrap(), "00:00:03.000 --> 00:00:04.000\nTwo\n\n");
         assert_eq!(past(text.to_owned(), text.len() as u64).unwrap(), "");
         for wrong in [3, 12, text.len() as u64 + 1, u64::MAX] {
-            assert!(matches!(past(text.to_owned(), wrong), Err(ApiError::BadRequest(_))), "{wrong}");
+            assert!(matches!(past(text.to_owned(), wrong), Err(ApiError::Conflict(_))), "{wrong}");
         }
     }
 

@@ -53,6 +53,11 @@ const ALL_PER_SECOND: u64 = 5;
 /// second.
 const SOURCE_BURST: u64 = 3;
 const SOURCE_PER_SECOND: u64 = 1;
+/// Ways back to an app looked for (each a socket bound and connected), for
+/// answers or questions that get none: at most this many at once, then
+/// this many a second.
+const LOOKUP_BURST: u64 = 20;
+const LOOKUP_PER_SECOND: u64 = 10;
 /// Addresses whose answers are counted at most. Past it, addresses whose
 /// allowance is whole again are forgotten, and a new one waits if none is.
 const SOURCES_AT_MOST: usize = 256;
@@ -286,6 +291,12 @@ impl Jellyfin {
             tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: too many questions");
             return;
         }
+        // Finding the way back is limited of itself, so questions that get
+        // no answer can't have it done without end.
+        if !limits.may_look(self.inner.context.clock().elapsed()) {
+            tracing::debug!(%from, "a Jellyfin app looking for servers wasn't answered: too many questions");
+            return;
+        }
         // Counted only once there's an answer: a question with none spends
         // nothing of anyone's allowance.
         let Some(host) = host_for(options.http, from).await else {
@@ -409,6 +420,7 @@ async fn route_from(to: SocketAddr) -> Option<IpAddr> {
 struct Limits {
     all: Option<Bucket>,
     sources: HashMap<IpAddr, Bucket>,
+    lookups: Option<Bucket>,
 }
 
 #[derive(Clone, Copy)]
@@ -474,6 +486,18 @@ impl Limits {
         let bucket = self.sources.entry(source).or_insert(Bucket::full(SOURCE_BURST, now));
         bucket.fill(now, SOURCE_BURST, SOURCE_PER_SECOND);
         bucket.has_one()
+    }
+
+    /// Whether the way back to an app may be looked for at `now`; if so,
+    /// counted.
+    fn may_look(&mut self, now: Duration) -> bool {
+        let bucket = self.lookups.get_or_insert(Bucket::full(LOOKUP_BURST, now));
+        bucket.fill(now, LOOKUP_BURST, LOOKUP_PER_SECOND);
+        if !bucket.has_one() {
+            return false;
+        }
+        bucket.tokens -= 1000;
+        true
     }
 
     /// Counts an answer to `source`, which [`Limits::may`] allowed.
@@ -589,6 +613,9 @@ mod tests {
         // Asked often, with no address to answer with: never counted.
         assert!((0..20).all(|_| limits.may(one, start)));
         assert_eq!((0..10).filter(|_| limits.allow(one, start)).count(), 3, "its burst is whole");
+        // Looking for the way back is limited of itself.
+        assert_eq!((0..40).filter(|_| limits.may_look(start)).count(), 20);
+        assert!(limits.may_look(start + Duration::from_millis(100)), "ten a second");
     }
 
     #[tokio::test]

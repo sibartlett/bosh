@@ -96,6 +96,9 @@ const KEY_BYTES: usize = 32;
 const KEPT_FOR: Duration = Duration::from_secs(30);
 /// Changes to the sessions kept for a listener that falls behind.
 const CHANGES_KEPT: usize = 256;
+/// The most of a part's subtitles read at once: the rest are read next
+/// time.
+const SUBTITLES_READ_AT_MOST: usize = 16 * 1024 * 1024;
 /// The name of a session's text subtitles beside its stream.
 pub const SUBTITLES_FILE: &str = "subtitles.vtt";
 
@@ -801,6 +804,11 @@ pub struct SubtitlesRead {
     pub next: SubtitlesAt,
     /// Whether every part's are read: there are no more.
     pub complete: bool,
+    /// Whether reading stopped at a part of several whose subtitles can't
+    /// be read now: read on from `next` later, or past that part
+    /// (`SubtitlesAt { part: next.part + 1, bytes: 0 }`) when they never
+    /// can be.
+    pub failed: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -2525,6 +2533,13 @@ impl Playback {
         let one = parts.len() == 1;
         let mut text = String::new();
         let mut at = from;
+        // Read from the start, the answer is WebVTT with its header, even
+        // when the first part has none or can't be read yet.
+        let begun = |text: &mut String| {
+            if from == SubtitlesAt::default() && text.is_empty() {
+                text.push_str("WEBVTT\n\n");
+            }
+        };
         while let Some(part) = parts.get(at.part) {
             let readable = part.subtitle_track.is_some_and(|track| {
                 if track >= sidecars::FIRST_INDEX { part.subtitle_file.is_some() } else { part.input.is_some() }
@@ -2532,59 +2547,96 @@ impl Playback {
             let read = if one || readable { Some(self.read_part_subtitles(part, at.bytes).await) } else { None };
             let (new, complete) = match read {
                 Some(Ok(read)) => read,
+                // Not there once some were read: read differently now, and
+                // read again later.
+                Some(Err(StreamError::NotFound)) if at.bytes > 0 => {
+                    if one {
+                        return Err(StreamError::Unavailable("the subtitles read before aren't there now".into()));
+                    }
+                    begun(&mut text);
+                    return Ok(SubtitlesRead { text, next: at, complete: false, failed: true });
+                }
                 // A part's own, as for one part: the answer.
                 Some(Err(err)) if one => return Err(err),
-                // Another part's: none, or read again next time.
+                // Another part's: none.
                 Some(Err(StreamError::NotFound)) | None => (String::new(), true),
+                // Or read again later: those before show meanwhile.
                 Some(Err(err)) => {
                     tracing::debug!("a part's subtitles can't be read now: {err:?}");
-                    if at == from && text.is_empty() {
-                        return Err(err);
-                    }
-                    return Ok(SubtitlesRead { text, next: at, complete: false });
+                    begun(&mut text);
+                    return Ok(SubtitlesRead { text, next: at, complete: false, failed: true });
                 }
             };
             let bytes = u64::try_from(new.len()).unwrap_or(u64::MAX);
             if at.part == 0 && part.start == 0 {
                 // The first part's as they are, header and all.
                 text.push_str(&new);
-            } else {
-                if at == SubtitlesAt::default() && text.is_empty() {
-                    text.push_str("WEBVTT\n\n");
+            } else if !new.is_empty() {
+                begun(&mut text);
+                // A blank line after the part before's last cue, which may
+                // end with one line end alone (more blank lines are none).
+                if at.bytes == 0 && at.part > 0 {
+                    text.push('\n');
                 }
                 text.push_str(&parts::moved_cues(&new, part.start));
             }
             if !complete {
                 at.bytes = at.bytes.saturating_add(bytes);
-                return Ok(SubtitlesRead { text, next: at, complete: false });
+                begun(&mut text);
+                return Ok(SubtitlesRead { text, next: at, complete: false, failed: false });
             }
             at = SubtitlesAt { part: at.part + 1, bytes: 0 };
         }
-        if from == SubtitlesAt::default() && text.is_empty() {
-            text.push_str("WEBVTT\n\n");
-        }
-        Ok(SubtitlesRead { text, next: at, complete: true })
+        begun(&mut text);
+        Ok(SubtitlesRead { text, next: at, complete: true, failed: false })
     }
 
     /// A part's subtitles past their first `after` bytes, and whether
-    /// they're whole. A transcoder that doesn't say it left those out sent
-    /// them all: they're left out here.
+    /// they're whole: [`SUBTITLES_READ_AT_MOST`] at most, to the end of a
+    /// cue, the rest read next time. A transcoder that doesn't say it left
+    /// those out sent them all: they're left out here.
     async fn read_part_subtitles(&self, part: &SessionPart, after: u64) -> Result<(String, bool), StreamError> {
         let response = self.subtitles_of(part, after).await?;
         let headers = response.headers();
-        let complete = headers.get(SUBTITLES_COMPLETE_HEADER).is_none_or(|v| v.as_bytes() != b"0");
+        let mut complete = headers.get(SUBTITLES_COMPLETE_HEADER).is_none_or(|v| v.as_bytes() != b"0");
         let left_out =
             headers.get(SUBTITLES_AFTER_HEADER).is_some_and(|v| v.as_bytes() == after.to_string().as_bytes());
-        let bytes = response.bytes().await.map_err(|err| StreamError::Unavailable(err.without_url().to_string()))?;
-        let mut text = String::from_utf8_lossy(&bytes).into_owned();
-        if !left_out && after > 0 {
-            let at = usize::try_from(after).unwrap_or(usize::MAX);
-            if at > text.len() || !text.is_char_boundary(at) || !text[..at].ends_with("\n\n") {
-                return Err(StreamError::Unavailable("the subtitles were read differently".into()));
+        let mut skip = if left_out { 0 } else { usize::try_from(after).unwrap_or(usize::MAX) };
+        let differently = || StreamError::Unavailable("the subtitles were read differently".into());
+        // The two bytes before `after`, which end a cue.
+        let mut before: Vec<u8> = Vec::with_capacity(2);
+        let mut read: Vec<u8> = Vec::new();
+        let mut body = body_of(response);
+        while let Some(chunk) = futures_util::StreamExt::next(&mut body).await {
+            let chunk = chunk.map_err(|err| StreamError::Unavailable(err.to_string()))?;
+            let mut chunk: &[u8] = &chunk;
+            if skip > 0 {
+                let skipped = skip.min(chunk.len());
+                before.extend_from_slice(&chunk[..skipped]);
+                let keep = before.len().saturating_sub(2);
+                before.drain(..keep);
+                chunk = &chunk[skipped..];
+                skip -= skipped;
             }
-            text = text.split_off(at);
+            read.extend_from_slice(chunk);
+            if read.len() > SUBTITLES_READ_AT_MOST {
+                break;
+            }
         }
-        Ok((text, complete))
+        if skip > 0 || (after > 0 && !left_out && before != b"\n\n") {
+            return Err(differently());
+        }
+        if read.len() > SUBTITLES_READ_AT_MOST {
+            // To the last cue's end, the rest read on next time.
+            let end = read[..SUBTITLES_READ_AT_MOST].windows(2).rposition(|w| w == b"\n\n").ok_or_else(|| {
+                StreamError::Unavailable(format!(
+                    "a cue of the subtitles is longer than {SUBTITLES_READ_AT_MOST} bytes"
+                ))
+            })?;
+            read.truncate(end + 2);
+            complete = false;
+        }
+        Ok((String::from_utf8_lossy(&read).into_owned(), complete))
     }
 
     /// The subtitles beside the stream of a copy of one part.

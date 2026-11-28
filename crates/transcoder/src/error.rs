@@ -17,6 +17,9 @@ pub enum ApiError {
     /// The job does not exist (expired, deleted, transcoder restarted). Distinct
     /// from other 404s so clients only re-create jobs that are really gone.
     JobNotFound(String),
+    /// What's asked doesn't fit what's there now (subtitles read on from a
+    /// place their text no longer has): asked again later.
+    Conflict(String),
     /// Capacity exhausted (too many concurrent transcodes).
     Busy(String),
     Timeout(String),
@@ -37,6 +40,7 @@ impl ApiError {
             Self::Forbidden(m) => Self::Forbidden(m.clone()),
             Self::NotFound(m) => Self::NotFound(m.clone()),
             Self::JobNotFound(m) => Self::JobNotFound(m.clone()),
+            Self::Conflict(m) => Self::Conflict(m.clone()),
             Self::Busy(m) => Self::Busy(m.clone()),
             Self::Timeout(m) => Self::Timeout(m.clone()),
             Self::Failed(m) => Self::Failed(m.clone()),
@@ -69,6 +73,7 @@ impl IntoResponse for ApiError {
             ApiError::Forbidden(m) => (StatusCode::FORBIDDEN, "forbidden", m),
             ApiError::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
             ApiError::JobNotFound(m) => (StatusCode::NOT_FOUND, "job_not_found", m),
+            ApiError::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
             ApiError::Busy(m) => (StatusCode::SERVICE_UNAVAILABLE, "busy", m),
             ApiError::Timeout(m) => (StatusCode::GATEWAY_TIMEOUT, "timeout", m),
             ApiError::Failed(m) => (StatusCode::INTERNAL_SERVER_ERROR, "ffmpeg_failed", m),

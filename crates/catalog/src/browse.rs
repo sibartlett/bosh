@@ -200,7 +200,8 @@ impl Catalog {
     /// The movies, shows, seasons and episodes in `library` that `access`
     /// sees and that changed after change `since` (they, or a copy of
     /// theirs), the latest first, `at_most` of them: those that first had a
-    /// copy at `added_since` (ms) or after are added, the rest updated.
+    /// copy here at `added_since` (ms) or after are added (a show or a
+    /// season: its first copy anywhere), the rest updated.
     /// What left the library isn't kept, so isn't among them.
     pub async fn library_changes(
         &self,
@@ -212,7 +213,11 @@ impl Catalog {
     ) -> Result<LibraryChanges, CatalogError> {
         let rules = access.rules_json();
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", IFNULL(w.added >= ?3, 0) AS "added!: bool"
+            r#"SELECT w.id AS "id!: Uuid",
+                      -- New to this library: a movie's or an episode's first copy here; a show or a
+                      -- season (whose `added` here is its newest episode's) first had one at all.
+                      IFNULL(CASE WHEN w.kind IN ('movie', 'episode') THEN v.added ELSE w.added END >= ?3, 0)
+                          AS "added!: bool"
                FROM library_works v JOIN works w ON w.id = v.work_id
                WHERE v.library_id = ?1 AND w.kind IN ('movie', 'show', 'season', 'episode')
                  AND (w.seq > ?2 OR EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.seq > ?2))

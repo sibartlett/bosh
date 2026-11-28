@@ -971,7 +971,7 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     assert!(!past.contains("Hello"), "over before it: {past}");
     let kept = format!("{half_a_second}?copyTimestamps=true");
     let kept = String::from_utf8(bytes(s.send(Method::GET, &kept, None, None).await).await).unwrap();
-    assert!(kept.contains("00:00.000 --> 00:01.000\nHello"), "times kept: {kept}");
+    assert!(kept.contains("00:00:00.000 --> 00:00:01.000\nHello"), "times kept: {kept}");
     let short = format!("{}?startPositionTicks={}", url.replace("/0/Stream.vtt", "/Stream.srt"), 500 * TICKS_PER_MS);
     let short = String::from_utf8(bytes(s.send(Method::GET, &short, None, None).await).await).unwrap();
     assert!(short.starts_with("1\r\n00:00:00,000 --> 00:00:00,500\r\n"), "{short}");

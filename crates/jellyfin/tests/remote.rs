@@ -793,6 +793,13 @@ async fn an_app_hears_of_its_profiles_watch_state_and_its_libraries() {
             .execute(&mut *tx)
             .await
             .unwrap();
+        // A movie's first copy in this library.
+        sqlx::query("UPDATE library_works SET added = ?2 WHERE work_id = ?1")
+            .bind(s.work)
+            .bind(added)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         s.jellyfin.library_changed(s.library);
         let changed = next_of(&mut moonfin, "LibraryChanged").await;

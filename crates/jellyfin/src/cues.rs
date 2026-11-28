@@ -65,7 +65,7 @@ impl Writer {
 
     /// Whether WebVTT goes out as it comes.
     fn as_it_is(&self) -> bool {
-        self.format == Format::WebVtt && (self.from_ms == 0 || self.keep_times)
+        self.format == Format::WebVtt && self.from_ms == 0
     }
 
     /// `text`, WebVTT that ends where a cue ends (the first run with its
@@ -224,9 +224,12 @@ fn srt_text(line: &str) -> String {
 }
 
 /// A cue's line as ASS: italics, bold and underline as its overrides,
-/// WebVTT's other tags left out, its escapes read.
+/// WebVTT's other tags left out, its escapes read. Its own braces and
+/// backslashes are written so ASS reads them as text: `\{`, `\}`, and a
+/// backslash a word joiner keeps from starting `\N` or `\h`.
 fn ass_text(line: &str) -> String {
-    tags(line, |tag, closing| match tag {
+    let text = |plain: &str| unescape(plain).replace('\\', "\\\u{2060}").replace('{', "\\{").replace('}', "\\}");
+    tags_with(line, text, |tag, closing| match tag {
         "i" | "b" | "u" => Some(format!("{{\\{tag}{}}}", if closing { 0 } else { 1 })),
         _ => None,
     })
@@ -235,6 +238,12 @@ fn ass_text(line: &str) -> String {
 /// `line` with each tag `<name …>` or `</name>` written as `tag` says (none
 /// for left out), and `&amp;` and the like read.
 fn tags(line: &str, tag: impl Fn(&str, bool) -> Option<String>) -> String {
+    tags_with(line, unescape, tag)
+}
+
+/// [`tags`], with the text between them written by `text`.
+fn tags_with(line: &str, text: impl Fn(&str) -> String, tag: impl Fn(&str, bool) -> Option<String>) -> String {
+    let unescape = text;
     let mut out = String::new();
     let mut rest = line;
     while let Some(open) = rest.find('<') {
@@ -292,7 +301,8 @@ mod tests {
     #[test]
     fn webvtt_from_the_start_goes_as_it_is() {
         assert_eq!(all(Format::WebVtt, 0, false, &[VTT]), VTT);
-        assert_eq!(all(Format::WebVtt, 5000, true, &[VTT]), VTT, "times kept");
+        let kept = all(Format::WebVtt, 2600, true, &[VTT]);
+        assert!(!kept.contains("Hello") && kept.contains("00:01:03.250 --> 01:00:04.000"), "times kept: {kept}");
     }
 
     #[test]
@@ -330,6 +340,8 @@ mod tests {
             ]
         );
         assert_eq!(all(Format::Ass, 0, false, &["WEBVTT\n\n"]), ASS_HEADER, "no cues yet: the header");
+        let own = all(Format::Ass, 0, false, &["WEBVTT\n\n00:00:01.000 --> 00:00:02.000\n{laughs} C:\\new\n\n"]);
+        assert!(own.contains(",,\\{laughs\\} C:\\\u{2060}new\r\n"), "as text: {own}");
     }
 
     #[test]

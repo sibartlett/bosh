@@ -1066,15 +1066,25 @@ async fn subtitles_of_parts_are_read_one_part_after_the_other() {
 
     track(&fake, "cd1.mkv", &format!("{ONE}{TWO}"), true);
     let rest = s.playback.subtitles_on(&played.key, first.next).await.unwrap();
-    assert_eq!(rest.text, format!("{TWO}01:00:01.000 --> 01:00:02.000\nOne\n\n"));
+    assert_eq!(rest.text, format!("{TWO}\n01:00:01.000 --> 01:00:02.000\nOne\n\n"));
     assert_eq!((rest.next, rest.complete), (SubtitlesAt { part: 2, bytes: 0 }, true));
 
-    // The first part's unreadable for now: the start can't be read yet.
+    // A first part's last cue that ends with one line end alone: a blank
+    // line before the next part's.
+    track(&fake, "cd1.mkv", "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n", true);
+    let joined = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
+    assert_eq!(joined.text, "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nOne\n\n01:00:01.000 --> 01:00:02.000\nOne\n\n");
+
+    // The first part's unreadable for now: the header, and read again later.
     fake.unreadable_subtitles.lock().unwrap().push("cd1.mkv".into());
-    assert!(matches!(
-        s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await,
-        Err(StreamError::Unavailable(_))
-    ));
+    let stuck = s.playback.subtitles_on(&played.key, SubtitlesAt::default()).await.unwrap();
+    assert_eq!(
+        (stuck.text.as_str(), stuck.next, stuck.complete, stuck.failed),
+        ("WEBVTT\n\n", SubtitlesAt::default(), false, true)
+    );
+    // Read past it, the second part's follow.
+    let past = s.playback.subtitles_on(&played.key, SubtitlesAt { part: 1, bytes: 0 }).await.unwrap();
+    assert_eq!((past.text.as_str(), past.complete), ("\n01:00:01.000 --> 01:00:02.000\nOne\n\n", true));
 }
 
 #[tokio::test]
