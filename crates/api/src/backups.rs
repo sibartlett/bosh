@@ -98,13 +98,15 @@ pub(crate) struct BackupFailure {
     /// without one.
     error: String,
     /// Why, as a code the client words: `no_folder`, `folder_unusable`,
-    /// `cant_write`, `check_failed`, `database`, `uploads`, `no_keys`,
-    /// `busy` or `other`. More may come. None for a failure from before
-    /// codes were kept.
+    /// `cant_write`, `upload_unreadable`, `check_failed`, `database`,
+    /// `uploads`, `no_keys`, `busy` or `other`. More may come. None for a
+    /// failure from before codes were kept.
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<String>,
     /// What goes in the reason's words, by name: `folder` or `path`, and
-    /// `said`, what the system said, as it said it.
+    /// `said`, what the system said, as it said it. `check_failed` has
+    /// `problem`, a damaged backup's code (`problem_reason`), and `said`
+    /// only where SQLite said something.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     reason_values: BTreeMap<String, String>,
 }

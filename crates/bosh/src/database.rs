@@ -33,6 +33,19 @@ pub fn uploads(catalog: Catalog) -> UploadsFn {
     })
 }
 
+/// Gives `context` the server's time zone as the server reads it at start
+/// (the one set, else the host's), for a backup made before the server
+/// has (or without it: `bosh backup`, `bosh restore`): its rotation keeps
+/// the server's days and weeks. A database whose schema has no zone yet
+/// is the host's.
+pub async fn use_server_zone(context: &Context, db: &Db) {
+    let zone = accounts::Accounts::new(context.clone(), db.clone()).time_zone().await.unwrap_or_else(|err| {
+        tracing::warn!("the server's time zone can't be read, so backups rotate by the host's: {err}");
+        context::Zone::host()
+    });
+    context.set_zone(zone);
+}
+
 /// Open the data folder's database and bring its schema up to date, backing
 /// it up first when that changes it. `keys` are the server's, for the
 /// backup to hold when the passphrase sealed them.
@@ -52,6 +65,7 @@ pub async fn open(data: &Path, context: &Context, keys: KeyPair) -> Result<Db, O
                 }))
             })
         });
+        use_server_zone(context, &db).await;
         let backups = Backups::new(context.clone(), db.clone(), data, Some(keys), lenient);
         let to: PathBuf = backups.back_up(Kind::BeforeUpgrade).await.map_err(OpenError::Backup)?;
         tracing::info!(backup = %to.display(), "Backed up the database before upgrading it");
@@ -74,5 +88,22 @@ mod tests {
         db.close().await;
         assert!(dir.path().join(FILE_NAME).exists());
         assert!(!dir.path().join("backups").exists());
+    }
+
+    #[tokio::test]
+    async fn a_backup_made_without_the_server_rotates_by_its_time_zone() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = Context::new(Arc::new(ManualClock::at_unix_secs(0)), Arc::new(SeededRandom::new(1)));
+        let db = Db::open(&dir.path().join(FILE_NAME)).await.unwrap();
+        // Before the zone's table: the host's.
+        use_server_zone(&context, &db).await;
+        assert_eq!(context.zone().name(), context::Zone::host().name());
+        db.migrate().await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE server_time_zone SET name = 'Asia/Tokyo' WHERE id = 1").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        use_server_zone(&context, &db).await;
+        assert_eq!(context.zone().name(), "Asia/Tokyo");
+        db.close().await;
     }
 }

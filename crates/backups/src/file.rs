@@ -95,9 +95,13 @@ pub enum Damage {
 }
 
 impl Damage {
-    /// SQLite's own words for an error, under what sqlx wrapped them in.
+    /// SQLite's own words for an error it gave, under what sqlx wrapped
+    /// them in; sqlx's own (a column it couldn't decode) as sqlx says them.
     fn from_sql(err: &sqlx::Error) -> Self {
-        Self::Unreadable(innermost(err))
+        match err {
+            sqlx::Error::Database(db) => Self::Unreadable(db.message().to_owned()),
+            err => Self::Unreadable(err.to_string()),
+        }
     }
 
     pub fn code(&self) -> &'static str {
@@ -983,7 +987,7 @@ mod tests {
         let migrated = dir.path().join("migrated.db");
         let db = Db::open(&migrated).await.unwrap();
         db.migrate().await.unwrap();
-        drop(db);
+        db.close().await;
         let carried = dir.path().join("carried.db");
         let mut conn = SqliteConnectOptions::new().filename(&carried).create_if_missing(true).connect().await.unwrap();
         sqlx::query(ENDED_SESSIONS).execute(&mut conn).await.unwrap();
