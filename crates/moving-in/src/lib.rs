@@ -417,7 +417,13 @@ impl MovingIn {
         let name = Some(account.title.clone()).filter(|t| !t.is_empty());
         // Another sign-in started meanwhile: this one is dropped.
         if self.session().pin != Some(pin) {
-            return Ok(SignInState { signed_in: false, waiting: true, account: None, server: None });
+            let session = self.session();
+            return Ok(SignInState {
+                signed_in: session.token.is_some(),
+                waiting: session.pin.is_some(),
+                account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
+                server: session.chosen.as_ref().map(|c| c.info.clone()),
+            });
         }
         self.signed_in(token, account, None);
         Ok(SignInState { signed_in: true, waiting: false, account: name, server: None })

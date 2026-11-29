@@ -223,6 +223,7 @@ export function keepPlan(plan: Plan) {
   if (choices.plan === plan) return;
   // Choices are by Plex's section and user ids, which another server may use too.
   const was = choices.server === plan.server.id ? choices : fresh;
+  if (was === fresh) pins = {};
   choices = { ...was, server: plan.server.id, plan };
   changed();
 }

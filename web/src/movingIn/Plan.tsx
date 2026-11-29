@@ -166,7 +166,8 @@ function seenAt(plan: Plan): [string, string] | "same" | null {
     return [a.join("/") || "/", b.join("/") || "/"];
   }
   // The same only where some folder says so; nothing said where none does.
-  return folders.some((f) => f.path && trim(f.path) === trim(f.plex_path)) ? "same" : null;
+  const placed = folders.filter((f) => f.path);
+  return placed.length > 0 && placed.every((f) => trim(f.path!) === trim(f.plex_path)) ? "same" : null;
 }
 
 function Libraries({ plan }: { plan: Plan }) {

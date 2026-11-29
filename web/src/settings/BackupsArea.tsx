@@ -105,7 +105,7 @@ export function BackupsArea() {
   const navigate = useNavigate();
   const wanted = (location.state as { restore?: unknown } | null)?.restore;
   // Judged on a list asked for since this page opened: one cached from before may not have it yet.
-  const listedSince = page.isFetchedAfterMount && !page.isFetching;
+  const listedSince = page.isFetchedAfterMount && !page.isFetching && !page.isError;
   useEffect(() => {
     if (typeof wanted !== "string" || !data || !listedSince) return;
     navigate(location.pathname, { replace: true, state: null });

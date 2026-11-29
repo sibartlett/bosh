@@ -105,6 +105,10 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
       void client.invalidateQueries({ queryKey: moveQuery.queryKey });
       navigate(area, { replace: true });
     },
+    // The server forgot which was chosen (a restart): it's chosen again, and the new libraries looked for again.
+    onError: (error) => {
+      if (codeOf(error) === "conflict" && !pickUp) choose.mutate();
+    },
   });
   const about = aboutOf(start.error);
   const fieldOf = (plexUser: string) => (about === plexUser && start.error instanceof Failure ? (start.error.fields.people ?? start.error.message) : undefined);

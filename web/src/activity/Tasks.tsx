@@ -286,7 +286,6 @@ function RunNowButton({ id, label, words }: { id: string; label: string; words?:
   );
 }
 
-/** Cancel; on a job running, it asks once more (Yes, cancel), as the work done is lost. */
 /** Cancel, or for the move from Plex, Open: it's stopped where it's run (DESIGN.md#moving-in), whether running, waiting or retrying. */
 function CancelButton(props: { id: string; jobKind: string; kind: string; what: string; running?: boolean }) {
   const { t } = useTranslation("activity");
@@ -300,6 +299,7 @@ function CancelButton(props: { id: string; jobKind: string; kind: string; what: 
   return <CancelJob {...props} />;
 }
 
+/** Cancel; on a job running, it asks once more (Yes, cancel), as the work done is lost. */
 function CancelJob({ id, kind, what, running }: { id: string; kind: string; what: string; running?: boolean }) {
   const { t } = useTranslation("activity");
   const say = useSay();
