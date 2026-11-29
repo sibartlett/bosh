@@ -3,14 +3,16 @@
 //! folder is taken only when one of Plex's files is there with the same
 //! size; names compare after Unicode normalization.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use unicode_normalization::UnicodeNormalization;
 
 /// Files of a Plex folder checked at most.
 pub const SAMPLES_AT_MOST: usize = 20;
-/// Folders looked under at most when looking for one of Plex's, each
-/// by every end of its path.
+/// Folders inside the bases looked under at most when looking for one
+/// of Plex's, each by every end of its path; the bases themselves always
+/// are.
 const CANDIDATES_AT_MOST: usize = 400;
 
 /// One of Plex's files in a folder: its path under the folder (names
@@ -99,8 +101,8 @@ pub fn derived(plex_path: &str, known: &[(String, String)]) -> Vec<PathBuf> {
     out
 }
 
-/// The folders to look under for one of Plex's: those this server's
-/// libraries are in, a Synology's volumes (`/volume1`, `/volumeUSB1`, …),
+/// The folders to look under for one of Plex's: a Synology's volumes
+/// (`/volume1`, `/volumeUSB1`, …), those this server's libraries are in,
 /// the usual places media is kept and the home folder; and the folders
 /// inside them.
 pub async fn bases(libraries: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf> {
@@ -110,14 +112,14 @@ pub async fn bases(libraries: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf>
             bases.push(path);
         }
     };
+    for volume in volumes(Path::new("/")).await {
+        add(volume);
+    }
     for root in libraries {
         let mut parent = root.clone();
         while parent.pop() {
             add(parent.clone());
         }
-    }
-    for volume in volumes(Path::new("/")).await {
-        add(volume);
     }
     for usual in ["/", "/mnt", "/media", "/srv", "/Volumes", "/data", "/share"] {
         add(PathBuf::from(usual));
@@ -131,10 +133,10 @@ pub async fn bases(libraries: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf>
 /// A Synology's volumes in `root`: its folders named `volume`,
 /// `volumeUSB` or `volumeSATA` and a number, in order.
 async fn volumes(root: &Path) -> Vec<PathBuf> {
-    let mut volumes: Vec<(u8, u32, PathBuf)> = Vec::new();
     let Ok(mut read) = tokio::fs::read_dir(root).await else {
-        return volumes.into_iter().map(|(_, _, path)| path).collect();
+        return Vec::new();
     };
+    let mut volumes: Vec<(u8, u32, PathBuf)> = Vec::new();
     while let Ok(Some(entry)) = read.next_entry().await {
         let name = entry.file_name();
         let Some(rest) = name.to_str().and_then(|n| n.strip_prefix("volume")) else {
@@ -170,10 +172,12 @@ fn is_drive(name: &str) -> bool {
 
 /// The ends of Plex's path to look for, most specific first: the whole
 /// path, then without its first name, down to its last name. An end with
-/// a drive's letter (`C:`), `.` or `..` is never joined under a folder.
+/// a drive's letter (`C:`), `.` or `..` is never joined under a folder;
+/// on Windows, where `X:Men` would leave the folder, nor one with a colon.
 fn ends(plex_path: &str) -> Vec<Vec<String>> {
     let names = names(plex_path);
-    let joinable = |name: &String| name != "." && name != ".." && !is_drive(name);
+    let joinable =
+        |name: &String| name != "." && name != ".." && !is_drive(name) && !(cfg!(windows) && name.contains(':'));
     (0..names.len()).map(|start| names[start..].to_vec()).filter(|end| end.iter().all(joinable)).collect()
 }
 
@@ -199,13 +203,20 @@ async fn look_for_within(
     at_most: usize,
 ) -> Option<(PathBuf, usize)> {
     let ends = ends(plex_path);
-    // The folders to look under, at most `at_most`.
+    // The folders to look under: every base, then at most `at_most`
+    // inside them.
     let mut folders: Vec<PathBuf> = Vec::new();
+    for base in bases {
+        if !folders.contains(base) {
+            folders.push(base.clone());
+        }
+    }
+    let mut inside_at_most = folders.len() + at_most;
     'bases: for base in bases {
-        let mut inside = vec![base.clone()];
+        let mut inside = Vec::new();
         if let Ok(mut read) = tokio::fs::read_dir(base).await {
             while let Ok(Some(entry)) = read.next_entry().await {
-                if inside.len() > 64 {
+                if inside.len() >= 64 {
                     break;
                 }
                 if entry.file_type().await.is_ok_and(|t| t.is_dir()) {
@@ -214,10 +225,13 @@ async fn look_for_within(
             }
         }
         for folder in inside {
-            if folders.len() >= at_most {
+            if folders.len() >= inside_at_most {
                 break 'bases;
             }
-            if !folders.contains(&folder) {
+            if folders.contains(&folder) {
+                // Already a base: it doesn't count.
+                inside_at_most += 1;
+            } else {
                 folders.push(folder);
             }
         }
@@ -225,12 +239,16 @@ async fn look_for_within(
     // Each candidate with how many names of Plex's path it matched, the
     // most it's reached by.
     let mut candidates: Vec<(PathBuf, usize)> = Vec::new();
+    let mut seen: HashMap<PathBuf, usize> = HashMap::new();
     for folder in &folders {
         for end in &ends {
             let path = end.iter().fold(folder.clone(), |path, name| path.join(name));
-            match candidates.iter_mut().find(|(c, _)| *c == path) {
-                Some((_, depth)) => *depth = (*depth).max(end.len()),
-                None => candidates.push((path, end.len())),
+            match seen.get(&path) {
+                Some(&i) => candidates[i].1 = candidates[i].1.max(end.len()),
+                None => {
+                    seen.insert(path.clone(), candidates.len());
+                    candidates.push((path, end.len()));
+                }
             }
         }
     }
@@ -349,16 +367,21 @@ mod tests {
     #[tokio::test]
     async fn no_more_folders_are_looked_under_than_the_cap() {
         let dir = tempfile::tempdir().unwrap();
-        let bases: Vec<PathBuf> = (0..5).map(|n| dir.path().join(format!("base{n}"))).collect();
-        for base in &bases {
-            std::fs::create_dir_all(base).unwrap();
-        }
-        put_heat(&bases[2].join("movies"));
-        // base0 and base1 fill a cap of two; a cap of three reaches base2.
-        assert_eq!(look_for_within("/data/media/movies", &heat(), &bases, &[], 2).await, None);
+        let (outer, inner) = (dir.path().join("outer"), dir.path().join("inner"));
+        put_heat(&outer.join("sub").join("movies"));
+        put_heat(&inner.join("movies"));
+        // A base is always looked under; a folder inside one only within
+        // the cap.
+        let bases = [outer.clone()];
+        assert_eq!(look_for_within("/data/media/movies", &heat(), &bases, &[], 0).await, None);
         assert_eq!(
-            look_for_within("/data/media/movies", &heat(), &bases, &[], 3).await,
-            Some((bases[2].join("movies"), 1))
+            look_for_within("/data/media/movies", &heat(), &bases, &[], 1).await,
+            Some((outer.join("sub").join("movies"), 1))
+        );
+        let bases = [outer, inner.clone()];
+        assert_eq!(
+            look_for_within("/data/media/movies", &heat(), &bases, &[], 0).await,
+            Some((inner.join("movies"), 1))
         );
     }
 
