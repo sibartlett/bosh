@@ -136,7 +136,8 @@ impl Accounts {
         Ok(self.inner.passwords.hash(pin, self.random()).await?)
     }
 
-    /// Sets `profile`'s PIN from its hash ([`Accounts::hash_pin`]).
+    /// Sets the administrator's own `profile`'s PIN, chosen while moving
+    /// in, from its hash ([`Accounts::hash_pin`]).
     pub async fn set_moved_pin(&self, profile: Uuid, hash: &str) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
         let set = sqlx::query!("UPDATE profiles SET pin_hash = ?2, pin_wrong = 0 WHERE id = ?1", profile, hash)
@@ -149,4 +150,59 @@ impl Accounts {
         self.attempts().pins.forget(&profile);
         Ok(())
     }
+
+    /// Gives a Plex Home user's `profile` the Plex PIN typed for them
+    /// (its hash, [`Accounts::hash_pin`]), as Pley's import does: only
+    /// where it has no PIN of its own yet (one set here, or while the move
+    /// ran, stays), and only on a member's profile that isn't an account's
+    /// own sign-in, so a 4-digit PIN never stands in for a password or an
+    /// administrator's protection. With no hash, says how the profile is.
+    pub async fn give_moved_pin(&self, profile: Uuid, hash: Option<&str>) -> Result<MovedPin, AccountsError> {
+        let member = Role::Member.number();
+        if let Some(hash) = hash {
+            let mut tx = self.inner.db.write().await?;
+            let set = sqlx::query!(
+                "UPDATE profiles SET pin_hash = ?2, pin_wrong = 0
+                 WHERE id = ?1 AND pin_hash IS NULL AND main = 0 AND role = ?3",
+                profile,
+                hash,
+                member
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            if set.rows_affected() > 0 {
+                self.attempts().pins.forget(&profile);
+                return Ok(MovedPin::Kept);
+            }
+        }
+        let row = sqlx::query!(
+            r#"SELECT pin_hash IS NOT NULL AS "has!: bool", main AS "main!: bool", role FROM profiles WHERE id = ?1"#,
+            profile
+        )
+        .fetch_optional(self.inner.db.read())
+        .await?
+        .ok_or(AccountsError::NotFound)?;
+        Ok(if row.has {
+            MovedPin::HadOne
+        } else if row.main || row.role != member {
+            MovedPin::NotThisProfile
+        } else {
+            MovedPin::NotTyped
+        })
+    }
+}
+
+/// What [`Accounts::give_moved_pin`] did with a Plex PIN.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MovedPin {
+    /// The profile took it.
+    Kept,
+    /// The profile had a PIN of its own already, which stays.
+    HadOne,
+    /// None was typed, and the profile has none.
+    NotTyped,
+    /// An account's own sign-in, or an administrator's profile: it's
+    /// protected by a password, and takes no Plex PIN.
+    NotThisProfile,
 }

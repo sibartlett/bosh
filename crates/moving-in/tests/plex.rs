@@ -25,6 +25,7 @@ struct Server {
     jobs: jobs::Jobs,
     backups: Backups,
     moving_in: MovingIn,
+    limits: limits::ProfileLimits,
     account: Uuid,
     profile: Uuid,
     arrival: Uuid,
@@ -145,6 +146,20 @@ async fn server(fake: &FakePlex) -> Server {
     let arrival: Uuid =
         sqlx::query_scalar("SELECT id FROM works WHERE kind = 'movie'").fetch_one(db.read()).await.unwrap();
 
+    // Home videos is here, and was never on Plex.
+    let home_videos = media.path().join("Home videos");
+    std::fs::create_dir_all(&home_videos).unwrap();
+    catalog
+        .add_library(NewLibrary {
+            name: "Home videos".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: home_videos.to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+
     let keys = KeyPair::new([1; 32], [2; 32]);
     let backups = Backups::new(
         context.clone(),
@@ -158,7 +173,7 @@ async fn server(fake: &FakePlex) -> Server {
         db.clone(),
         catalog.clone(),
         accounts.clone(),
-        limits,
+        limits.clone(),
         backups.clone(),
         connections.clone(),
         fake.urls(),
@@ -170,7 +185,19 @@ async fn server(fake: &FakePlex) -> Server {
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
     });
-    Server { _dir: dir, media, clock, db, jobs, backups, moving_in, account: me.account, profile: me.profile, arrival }
+    Server {
+        _dir: dir,
+        media,
+        clock,
+        db,
+        jobs,
+        backups,
+        moving_in,
+        limits,
+        account: me.account,
+        profile: me.profile,
+        arrival,
+    }
 }
 
 impl Server {
@@ -221,6 +248,22 @@ impl Server {
             .await
             .unwrap()
             .map(|r| (r.get(0), r.get(1)))
+    }
+
+    async fn has_pin(&self, profile: Uuid) -> bool {
+        sqlx::query_scalar("SELECT pin_hash IS NOT NULL FROM profiles WHERE id = ?1")
+            .bind(profile)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    async fn library_named(&self, name: &str) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM libraries WHERE name = ?1")
+            .bind(name)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
     }
 
     async fn watched(&self, profile: Uuid, work: Uuid) -> Option<(bool, i64)> {
@@ -320,11 +363,26 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
             .unwrap()
             .flatten();
     assert_eq!(rating, Some(8));
+    // Plex shared every library with Robin: here, every library brought,
+    // and not Home videos, which never was on Plex.
+    let mut brought = vec![s.library_named("Films").await, s.library_named("TV").await];
+    brought.sort();
+    let robins = s.limits.get(robin).await.unwrap().expect("Robin's limits");
+    assert_eq!(robins.libraries, Some(brought), "{robins:?}");
+    assert!(!robins.libraries.unwrap().contains(&s.library_named("Home videos").await));
+    let report = s.moving_in.report().await.unwrap().expect("the report");
+    let people = report["people"].as_array().unwrap();
+    let person = |name: &str| people.iter().find(|p| p["name"] == name).unwrap().clone();
+    assert!(person("Robin")["not_kept"].as_array().unwrap().iter().any(|n| n == "only_libraries_brought"));
+    assert!(person("Robin").get("pin").is_none(), "Robin has no Plex PIN");
 
-    // Sam: an account of their own, with what they watched.
+    // Sam: an account of their own, with what they watched. It signs in
+    // with a password, so it takes no 4-digit Plex PIN.
     let (sam_profile, sam_account) = s.profile_named("Sam").await.expect("Sam's account");
     assert_ne!(sam_account, s.account);
     assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)));
+    assert!(!s.has_pin(sam_profile).await, "an account's own profile takes no Plex PIN");
+    assert_eq!(person("Sam")["pin"], "not_this_profile");
 
     // The report: Dune's file isn't here, and says so.
     let report = s.moving_in.report().await.unwrap().expect("the report");
@@ -388,4 +446,76 @@ async fn a_move_waits_for_plex_and_for_a_sign_in() {
     s.until(MoveStateName::Finished).await;
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
     assert!(s.profile_named("Sam").await.is_none(), "Sam was left out");
+}
+
+/// A protected Home user's PIN (moving-in.md#people-and-limits): one not
+/// typed leaves their profile without one; typed again as a stopped move
+/// is picked up, it's checked by Plex and kept, and their history comes,
+/// without choosing anything else again; a catch-up, which forgets it,
+/// leaves their history behind saying why, and the PIN their profile has
+/// stays when it's typed again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pin_is_kept_only_where_the_profile_has_none() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.set_down(true);
+    let sam = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::Profile, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    let id = s.moving_in.start(s.account, s.profile, sam).await.unwrap();
+    let waiting = s.until(MoveStateName::WaitingForPlex).await;
+    let person = |progress: &moving_in::Progress| progress.people.iter().find(|p| p.plex_user == "3").unwrap().clone();
+    assert_eq!(person(&waiting.run.unwrap().progress).pin, Some(moving_in::PinOutcome::NotTyped));
+    let (sam_profile, sam_account) = s.profile_named("Sam").await.expect("Sam's profile");
+    assert_eq!(sam_account, s.account);
+    assert!(!s.has_pin(sam_profile).await);
+    s.moving_in.stop_run(id).await.unwrap();
+    s.until(MoveStateName::Stopped).await;
+    fake.set_down(false);
+    // Plex was asked less often while it was down.
+    s.clock.advance(Duration::from_secs(600));
+
+    // Picked up with Sam's PIN typed again, and nothing else.
+    let pin_again = |pin: &str| StartRequest {
+        again: true,
+        people: vec![PersonRequest {
+            plex_user: "3".into(),
+            becomes: Becomes::LeaveOut,
+            profile: None,
+            pin: Some(pin.to_owned()),
+        }],
+        ..StartRequest::default()
+    };
+    let signed_out = s.moving_in.start(s.account, s.profile, pin_again(SAM_PIN)).await;
+    assert!(matches!(signed_out, Err(moving_in::MoveError::SignedOut)), "Plex checks it: {signed_out:?}");
+    s.signed_in(&fake).await;
+    assert!(s.moving_in.start(s.account, s.profile, pin_again("0000")).await.is_err(), "a wrong PIN");
+    assert_eq!(s.moving_in.start(s.account, s.profile, pin_again(SAM_PIN)).await.unwrap(), id);
+    let picked_up = s.until(MoveStateName::Finished).await;
+    let first = person(&picked_up.run.unwrap().progress);
+    assert_eq!(first.pin, Some(moving_in::PinOutcome::Kept), "{first:?}");
+    assert_eq!(first.becomes, Some(Becomes::Profile), "the other choices as they were");
+    assert!(first.why.is_none(), "{first:?}");
+    assert!(s.has_pin(sam_profile).await);
+    assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)), "Sam's history came");
+
+    // A catch-up forgets PINs: Plex asks for Sam's, and the report says so.
+    s.signed_in(&fake).await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let caught_up = s.until(MoveStateName::Finished).await.run.unwrap();
+    assert_eq!(caught_up.kind, "catch_up");
+    let second = person(&caught_up.progress);
+    assert_eq!(second.why.as_deref(), Some("needs_pin"), "{second:?}");
+    assert_eq!(second.pin, Some(moving_in::PinOutcome::HadOne));
+
+    // Typed again for another: the PIN Sam's profile has stays.
+    s.signed_in(&fake).await;
+    s.moving_in.start(s.account, s.profile, pin_again(SAM_PIN)).await.unwrap();
+    let third = person(&s.until(MoveStateName::Finished).await.run.unwrap().progress);
+    assert_eq!(third.pin, Some(moving_in::PinOutcome::HadOne));
+    assert!(third.why.is_none(), "{third:?}");
 }

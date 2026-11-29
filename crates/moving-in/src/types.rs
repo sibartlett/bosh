@@ -313,13 +313,16 @@ pub struct PersonRequest {
     #[serde(default)]
     pub profile: Option<Uuid>,
     /// Their Plex PIN, for a protected user: checked by Plex, it becomes
-    /// their profile's.
+    /// their profile's where it has none of its own. With `again`, only
+    /// the PIN is read: typed again for a catch-up or a stopped move, as
+    /// a restart forgets them, with the other choices as they were.
     #[serde(default)]
     pub pin: Option<String>,
 }
 
 /// The choices that start a move; or, with `again`, Move in again: a
-/// catch-up with the last move's choices, or picking up a stopped move.
+/// catch-up with the last move's choices, or picking up a stopped move,
+/// with any PINs typed again in `people`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct StartRequest {
@@ -392,7 +395,8 @@ pub struct PersonProgress {
     pub account: Option<Uuid>,
     pub state: PersonState,
     /// Why it's incomplete, or why they couldn't be made, as a code:
-    /// `needs_pin` (Plex asks for their PIN again, after a restart),
+    /// `needs_pin` (Plex asks for their PIN, which a restart or a
+    /// catch-up forgets: type it and Move in again),
     /// `plex_refused`, `too_many_profiles`, `cant_make`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,
@@ -408,6 +412,26 @@ pub struct PersonProgress {
     /// An account made for them, whose password an administrator sets.
     #[serde(default)]
     pub password_needed: bool,
+    /// What became of their Plex PIN, for a protected Home user or one
+    /// whose PIN was typed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pin: Option<PinOutcome>,
+}
+
+/// What became of a Home user's Plex PIN (moving-in.md#people-and-limits).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum PinOutcome {
+    /// Their profile took the PIN typed, which Plex checked.
+    Kept,
+    /// Their profile had a PIN of its own already, which stays.
+    HadOne,
+    /// None was typed: their profile has no PIN. Type it and Move in
+    /// again to keep it, and to bring their history where Plex asks for it.
+    NotTyped,
+    /// An account of their own, or an administrator's profile: it signs in
+    /// with a password, and takes no Plex PIN.
+    NotThisProfile,
 }
 
 /// Titles found so far.

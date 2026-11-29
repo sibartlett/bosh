@@ -23,7 +23,7 @@ use uuid::Uuid;
 use crate::folders;
 use crate::plex::{self, Item, PlexError, PlexServer, legacy_episode};
 use crate::store::{self, Run, State, Title};
-use crate::types::{Becomes, LibraryProgress, MoveStateName, PersonProgress, PersonState, StepProgress};
+use crate::types::{Becomes, LibraryProgress, MoveStateName, PersonProgress, PersonState, PinOutcome, StepProgress};
 use crate::{MOVE, MovingIn, STEPS, find};
 
 /// How long a step waits for Plex, or a sign-in, before it asks again.
@@ -364,6 +364,8 @@ impl MovingIn {
             tracing::warn!("the administrator's PIN couldn't be set while moving in: {err}");
         }
         let libraries = self.exact_libraries(run).await?;
+        let brought_sections: Vec<String> =
+            run.progress.libraries.iter().filter(|l| l.library.is_some()).map(|l| l.section.clone()).collect();
         for choice in run.choices.people.clone() {
             if run.progress.people.iter().any(|p| p.plex_user == choice.plex_user) {
                 continue;
@@ -390,9 +392,9 @@ impl MovingIn {
                 }
                 None => None,
             };
-            // An account of their own takes Plex's PIN, but not Plex's
-            // limits: it's a member with every library, as one made by hand.
-            let mut pin_only = false;
+            // An account of their own takes neither Plex's limits nor its
+            // PIN: it's a member with every library, signing in with a
+            // password, as one made by hand.
             let made: Result<(Uuid, Uuid, bool), String> = if choice.owner {
                 Ok((run.account, run.profile, false))
             } else if let Some((account, profile)) = earlier {
@@ -414,7 +416,6 @@ impl MovingIn {
                             Ok(account) => match account.main() {
                                 Some(main) => {
                                     progress.password_needed = true;
-                                    pin_only = true;
                                     Ok((account.id, main.id, false))
                                 }
                                 None => Err("cant_make".to_owned()),
@@ -449,20 +450,20 @@ impl MovingIn {
             match made {
                 Ok((account, profile, new)) => {
                     if new {
-                        let (limits, closed) = limits_for(&choice.limits, &libraries);
+                        let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
                         if closed {
                             progress.not_kept.push("libraries_closed".to_owned());
+                        }
+                        if choice.limits.sections.is_none() {
+                            progress.not_kept.push("only_libraries_brought".to_owned());
                         }
                         if let Err(err) = self.inner.limits.set(profile, limits).await {
                             tracing::warn!("a profile moving in made couldn't have its limits set: {err}");
                             progress.not_kept.push("limits".to_owned());
                         }
                     }
-                    if (new || pin_only)
-                        && let Some(hash) = &choice.pin_hash
-                        && let Err(err) = self.inner.accounts.set_moved_pin(profile, hash).await
-                    {
-                        tracing::warn!("a profile moving in made couldn't have its PIN set: {err}");
+                    if !choice.owner {
+                        progress.pin = self.give_pin(profile, &choice).await;
                     }
                     if !choice.owner {
                         self.inner
@@ -486,6 +487,25 @@ impl MovingIn {
         let profiles = run.progress.people.iter().filter(|p| p.profile.is_some()).count() as u64;
         brought(run, "people", profiles);
         Ok(Step::Next)
+    }
+
+    /// Gives `profile` the Plex PIN typed for `choice`, where it may take
+    /// one ([`accounts::Accounts::give_moved_pin`]), and says what became
+    /// of it: for a protected Home user, or one whose PIN was typed.
+    async fn give_pin(&self, profile: Uuid, choice: &store::PersonChoice) -> Option<PinOutcome> {
+        if !choice.protected && choice.pin_hash.is_none() {
+            return None;
+        }
+        match self.inner.accounts.give_moved_pin(profile, choice.pin_hash.as_deref()).await {
+            Ok(accounts::MovedPin::Kept) => Some(PinOutcome::Kept),
+            Ok(accounts::MovedPin::HadOne) => Some(PinOutcome::HadOne),
+            Ok(accounts::MovedPin::NotTyped) => Some(PinOutcome::NotTyped),
+            Ok(accounts::MovedPin::NotThisProfile) => Some(PinOutcome::NotThisProfile),
+            Err(err) => {
+                tracing::warn!("a profile moving in brought couldn't have its PIN set: {err}");
+                Some(PinOutcome::NotTyped)
+            }
+        }
     }
 
     /// The ids for what the move makes for `key`: those kept from a try
@@ -672,6 +692,15 @@ impl MovingIn {
                 || matches!(person.state, PersonState::Read | PersonState::Incomplete | PersonState::LeftOut)
             {
                 continue;
+            }
+            // A PIN typed again as a stopped move was picked up: their
+            // profile takes it now, where it may.
+            if choice.pin_hash.is_some()
+                && person.pin == Some(PinOutcome::NotTyped)
+                && let Some(profile) = person.profile
+            {
+                run.progress.people[index].pin = self.give_pin(profile, &choice).await;
+                self.save(run).await?;
             }
             let theirs = match self.person_token(run, &choice, &token).await {
                 Ok(Some(theirs)) => theirs,
@@ -1123,12 +1152,20 @@ fn brought(run: &mut Run, what: &str, n: u64) {
 }
 
 /// A new profile's limits from Plex's: its libraries those shared with it
+/// (every library, for one Plex shared every library with: each brought)
 /// that came over into a library holding no more ([`MovingIn::exact_libraries`]),
 /// and whether any shared stayed closed.
-fn limits_for(plan: &crate::types::PlanLimits, libraries: &HashMap<String, Uuid>) -> (limits::Limits, bool) {
+fn limits_for(
+    plan: &crate::types::PlanLimits,
+    libraries: &HashMap<String, Uuid>,
+    brought: &[String],
+) -> (limits::Limits, bool) {
     let mut closed = false;
+    // Every Plex library shared is every library brought, never every
+    // library here: one that wasn't on Plex stays closed to them.
+    let sections = plan.sections.as_deref().unwrap_or(brought);
     let mut limits = limits::Limits {
-        libraries: plan.sections.as_ref().map(|sections| {
+        libraries: Some({
             let mut ids: Vec<Uuid> = sections
                 .iter()
                 .filter_map(|s| {

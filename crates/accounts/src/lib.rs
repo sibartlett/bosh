@@ -19,6 +19,7 @@ pub mod invitations;
 mod jellyfin;
 mod limits;
 mod moving_in;
+pub use moving_in::MovedPin;
 pub mod passwords;
 pub mod pins;
 mod profile_limits;

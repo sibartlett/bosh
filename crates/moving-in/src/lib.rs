@@ -750,27 +750,49 @@ impl MovingIn {
         }
         if request.again {
             let latest = latest.ok_or(MoveError::NotFound)?;
-            // Picking up needs no sign-in to start: a step that reads Plex
-            // waits for one.
+            // PINs typed again, a restart or a catch-up having forgotten
+            // them: checked with Plex, so they need the sign-in.
+            let pins = self.pins_again(&latest, &request).await?;
+            // Picking up needs no sign-in to start otherwise: a step that
+            // reads Plex waits for one.
             if latest.state == store::STOPPED {
                 // Picking up a stopped move: its backup still stands for it;
                 // one stopped before it had one makes it now.
                 let mut progress = latest.progress.clone();
                 progress.backing_up = None;
                 progress.waiting = None;
-                if !self.inner.store.resume(latest.id, &progress).await? {
+                let mut choices = latest.choices.clone();
+                let mut step = latest.step.clone();
+                for (plex_user, hash) in pins {
+                    if let Some(choice) = choices.people.iter_mut().find(|p| p.plex_user == plex_user) {
+                        choice.pin_hash = Some(hash);
+                    }
+                    // Theirs is read again, now Plex lets it be.
+                    if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+                        && person.state == PersonState::Incomplete
+                        && person.why.as_deref() == Some("needs_pin")
+                    {
+                        person.state = PersonState::Next;
+                        person.why = None;
+                        let at = |s: &str| STEPS.iter().position(|n| *n == s);
+                        if at(&step) > at("reading") {
+                            step = "reading".to_owned();
+                        }
+                    }
+                }
+                if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
                     return Err(MoveError::Running);
                 }
                 self.queue(latest.id).await?;
-                self.changed(MoveStateName::Running, Some(&latest.step));
+                self.changed(MoveStateName::Running, Some(&step));
                 return Ok(latest.id);
             }
             // A catch-up, with the last move's choices, at the server it
-            // was read at.
+            // was read at, and the PINs typed again.
             self.token()?;
             let mut choices = latest.choices.clone();
             for person in &mut choices.people {
-                person.pin_hash = None;
+                person.pin_hash = pins.iter().find(|(u, _)| *u == person.plex_user).map(|(_, h)| h.clone());
             }
             choices.admin_pin = None;
             return self
@@ -800,6 +822,49 @@ impl MovingIn {
         let kind = if self.inner.store.finished_from(&chosen.info.id).await? { "catch_up" } else { "first" };
         self.add_run(kind, &chosen.info.id, &chosen.info.name, chosen.address.as_str(), account, profile, &choices)
             .await
+    }
+
+    /// The PINs `request` types again for `latest`'s protected people, each
+    /// checked by switching to them on Plex (which keeps their token, to
+    /// read their history with): by Plex user, hashed. The rest of the
+    /// request is the last move's.
+    async fn pins_again(
+        &self,
+        latest: &store::Run,
+        request: &StartRequest,
+    ) -> Result<Vec<(String, String)>, MoveError> {
+        let typed: Vec<(&PersonRequest, &str)> = request
+            .people
+            .iter()
+            .filter_map(|r| Some((r, r.pin.as_deref().map(str::trim).filter(|p| !p.is_empty())?)))
+            .collect();
+        if typed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (token, generation) = self.token()?;
+        let mut pins = Vec::new();
+        for (asked, pin) in typed {
+            let choice = latest
+                .choices
+                .people
+                .iter()
+                .find(|p| p.plex_user == asked.plex_user && !p.owner && p.becomes != Becomes::LeaveOut)
+                .ok_or_else(|| invalid("people", "movingIn.noSuchPerson", asked.plex_user.clone()))?;
+            let hash = self
+                .inner
+                .accounts
+                .hash_pin(pin)
+                .await
+                .map_err(|_| invalid("people", "auth.pinDigits", asked.plex_user.clone()))?;
+            self.switch_to(&token, generation, &latest.server_id, &choice.plex_user, &choice.uuid, Some(pin))
+                .await
+                .map_err(|err| match err {
+                    MoveError::Refused => invalid("people", "movingIn.wrongPin", asked.plex_user.clone()),
+                    err => err,
+                })?;
+            pins.push((choice.plex_user.clone(), hash));
+        }
+        Ok(pins)
     }
 
     #[expect(clippy::too_many_arguments, reason = "a run's columns")]

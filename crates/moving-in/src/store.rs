@@ -189,17 +189,27 @@ impl Store {
         Ok(added.rows_affected() > 0)
     }
 
-    /// Picks up a stopped run, while no other runs: whether it did. Its
-    /// progress is `progress`.
-    pub async fn resume(&self, id: Uuid, progress: &Progress) -> Result<bool, db::DbError> {
+    /// Picks up a stopped run, while no other runs: whether it did. It goes
+    /// on at `step`, with `progress` and `choices` (PINs typed again).
+    pub async fn resume(
+        &self,
+        id: Uuid,
+        step: &str,
+        progress: &Progress,
+        choices: &Choices,
+    ) -> Result<bool, db::DbError> {
         let progress = json(progress);
+        let choices = json(choices);
         let mut tx = self.db.write().await?;
         let set = sqlx::query!(
-            "UPDATE moving_in_runs SET state = 'running', why = NULL, ended = NULL, progress = ?2
+            "UPDATE moving_in_runs SET state = 'running', why = NULL, ended = NULL, step = ?2, progress = ?3,
+                 choices = ?4
              WHERE id = ?1 AND state = 'stopped'
                  AND NOT EXISTS (SELECT 1 FROM moving_in_runs WHERE state = 'running')",
             id,
-            progress
+            step,
+            progress,
+            choices
         )
         .execute(&mut *tx)
         .await?;

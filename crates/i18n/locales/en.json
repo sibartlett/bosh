@@ -757,6 +757,7 @@
     "nothingToBring": "Choose at least one library to bring.",
     "cantBeAccount": "Only a Home member with a Plex account of their own can become an account.",
     "joinWhich": "Choose the profile they join.",
-    "wrongPin": "Plex says that PIN is wrong."
+    "wrongPin": "Plex says that PIN is wrong.",
+    "noSuchPerson": "That isn't one of the people the last move brought."
   }
 }
