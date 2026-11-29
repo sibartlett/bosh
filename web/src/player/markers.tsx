@@ -264,16 +264,27 @@ export function useSkipAlone(entered: string | null, showable: boolean): boolean
  * Skip intro's pill. While the mouse is over it or it has the focus it
  * stays, as the controls do over their bar; gone from under either (pressed,
  * or the intro over), it says so, since no pointerleave or blur may come.
+ * Only what it said itself is taken back: the bars share the hover.
  */
 export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) => void; onFocused: (focused: boolean) => void }) {
   const { t } = useTranslation("player");
   const { onHover, onFocused } = props;
   const latest = useRef({ onHover, onFocused });
   latest.current = { onHover, onFocused };
+  const said = useRef({ over: false, focused: false });
+  const hover = (over: boolean) => {
+    said.current.over = over;
+    onHover(over);
+  };
+  const focus = (focused: boolean) => {
+    said.current.focused = focused;
+    onFocused(focused);
+  };
   useEffect(
     () => () => {
-      latest.current.onHover(false);
-      latest.current.onFocused(false);
+      if (said.current.over) latest.current.onHover(false);
+      if (said.current.focused) latest.current.onFocused(false);
+      said.current = { over: false, focused: false };
     },
     [],
   );
@@ -282,10 +293,11 @@ export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) 
       type="button"
       className="p-pill p-skip-intro"
       onClick={props.onSkip}
-      onPointerEnter={() => onHover(true)}
-      onPointerLeave={() => onHover(false)}
-      onFocus={() => onFocused(true)}
-      onBlur={() => onFocused(false)}
+      onPointerEnter={() => hover(true)}
+      onPointerLeave={() => hover(false)}
+      onFocus={() => focus(true)}
+      // The window losing the focus leaves it the page's focused element: it stays.
+      onBlur={(event) => event.currentTarget !== document.activeElement && focus(false)}
     >
       <PIcon name="skip" />
       {t("ui.skipIntro")}

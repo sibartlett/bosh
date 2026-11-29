@@ -1004,8 +1004,9 @@ export function PlayerPage(props: {
   const intro = live ? inIntro(markers, media.time) : null;
   // Skip intro shows by itself for its first 8 seconds, then only with the
   // controls, or while the mouse is over it or it has the focus
-  // (specs/web.md#the-player).
-  const skipAlone = useSkipAlone(intro && session ? `${session}:${intro.start_ms}` : null, !blocked && !mini);
+  // (specs/web.md#the-player). Keyed by the work, not the session: a new
+  // stream of it (another quality or track) is the same intro.
+  const skipAlone = useSkipAlone(intro ? `${work}:${intro.start_ms}` : null, !blocked && !mini);
   const [skipFocused, setSkipFocused] = useState(false);
   const showSkip = intro !== null && (skipAlone || !idle || skipFocused);
   // On a TV the remote's arrows seek, so Skip intro (while it shows by

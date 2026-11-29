@@ -1366,6 +1366,49 @@ describe("Skip intro, as it plays", () => {
     expect(said()).toBe("Intro skipped");
   });
 
+  test("stays while the mouse is over it or it has the focus, and gives the bars' hover back as it goes", async () => {
+    await playing();
+    reach(101);
+    wait(9_000);
+    moveMouse();
+    act(() => void fireEvent.pointerOver(skip()!));
+    // Playing renders it again as time moves on, which the hiding reads.
+    reach(102);
+    wait(5_000);
+    expect(skip()).not.toBeNull();
+    act(() => void fireEvent.pointerOut(skip()!, { relatedTarget: document.querySelector(".p-frame") }));
+    act(() => skip()!.focus());
+    wait(5_000);
+    expect(idle()).toBe(true);
+    expect(skip()).not.toBeNull();
+    act(() => skip()!.blur());
+    expect(skip()).toBeNull();
+    // Resting on the seek bar's bar as the intro ends: the controls stay.
+    moveMouse();
+    act(() => void fireEvent.pointerOver(document.querySelector(".p-bottom")!));
+    reach(195);
+    reach(196);
+    wait(5_000);
+    expect(idle()).toBe(false);
+  });
+
+  test("on a TV takes the focus only in its 8 seconds, then gives it back to Play", async () => {
+    document.documentElement.classList.add("tv");
+    try {
+      await playing();
+      reach(101);
+      expect(document.activeElement).toBe(skip());
+      wait(8_500);
+      expect(document.activeElement).toBe(document.querySelector(".p-bottom .p-play"));
+      // Shown again with the controls, it's reached from them, not given the focus.
+      moveMouse();
+      expect(skip()).not.toBeNull();
+      expect(document.activeElement).not.toBe(skip());
+    } finally {
+      document.documentElement.classList.remove("tv");
+    }
+  });
+
   test("entering the intro again gives a fresh 8 seconds; a seek inside it doesn't", async () => {
     await playing();
     reach(101);
