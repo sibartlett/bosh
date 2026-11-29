@@ -331,6 +331,11 @@ export function subjectWords(subject: Subject | null | undefined): string {
 export function resourceWords(resource: string): string {
   if (resource === "cpu") return t("activity:tasks.resources.cpu");
   if (resource.startsWith("disk:")) return t("activity:tasks.resources.disk", { path: resource.slice(5) });
+  // A library folder's disk, by the folder's id ("disk.<id>"): which disk is
+  // the job's subject's to say.
+  if (resource.startsWith("disk.")) return t("activity:tasks.resources.libraryDisk");
+  // The transcoder's turns for one kind of work ("transcoder.previews").
+  if (resource.startsWith("transcoder.")) return t("activity:tasks.resources.transcoder");
   // Its turn with a service, a kind of its own: by the kind's name.
   return kindName(resource);
 }

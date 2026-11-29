@@ -301,7 +301,9 @@
     },
     "resources": {
       "cpu": "the processor",
-      "disk": "the disk {{path}}"
+      "disk": "the disk {{path}}",
+      "libraryDisk": "the library's disk",
+      "transcoder": "the transcoder"
     },
     "pausedBy": "Paused by {{name}} {{when}}",
     "pausedSince": "Paused {{when}}",

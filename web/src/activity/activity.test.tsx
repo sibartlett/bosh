@@ -423,3 +423,10 @@ test("every job has a name, and one without words reads as background work", asy
     expect(kindName(kind!)).toBe(name);
   }
 });
+
+test("what a job holds reads in words, not ids", async () => {
+  const { resourceWords } = await import("./data");
+  expect(resourceWords("disk.01a228b9-5f73-769a-a81f-5fdef6f82988")).toBe("the library's disk");
+  expect(resourceWords("transcoder.previews")).toBe("the transcoder");
+  expect(resourceWords("cpu")).toBe("the processor");
+});
