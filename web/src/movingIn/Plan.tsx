@@ -155,6 +155,8 @@ function seenAt(plan: Plan): [string, string] | null {
     if (!folder.path || folder.path === folder.plex_path) continue;
     const a = folder.plex_path.split("/");
     const b = folder.path.split("/");
+    // Only a folder that ends alike says where the two see the same files.
+    if (a.at(-1) !== b.at(-1)) continue;
     while (a.length > 1 && b.length > 1 && a.at(-1) === b.at(-1)) {
       a.pop();
       b.pop();
@@ -171,7 +173,7 @@ function Libraries({ plan }: { plan: Plan }) {
   const found = plan.libraries.filter((l) => l.status === "new").length;
   const look = plan.libraries.filter((l) => l.status === "check_this").length;
   const ask = plan.libraries.filter((l) => l.status === "where_is_it").length;
-  const needs = [look ? t("libraries.needLook", { count: look }) : null, ask ? t("libraries.notFound", { count: ask }) : null].filter((x): x is string => Boolean(x));
+  const lines = [found ? t("libraries.found", { count: found }) : null, look ? t("libraries.needLook", { count: look }) : null, ask ? t("libraries.notFound", { count: ask }) : null].filter((x): x is string => Boolean(x));
   return (
     <>
       <p className="max-w-[52rem] text-base text-ink-soft">
@@ -185,8 +187,7 @@ function Libraries({ plan }: { plan: Plan }) {
         ) : (
           t("libraries.samePaths")
         )}{" "}
-        {t("libraries.found", { count: found })}
-        {needs.length > 0 && ` ${t("libraries.needs", { what: andList(needs) })}`}
+        {lines.join(" ")}
       </p>
       {plan.libraries.length === 0 ? (
         <p className="text-base text-muted">{t("libraries.none")}</p>
