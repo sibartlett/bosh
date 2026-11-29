@@ -1274,27 +1274,32 @@ test("Skip intro's 8 seconds by itself start as an intro is entered, once it can
   vi.useFakeTimers();
   try {
     expect(SKIP_ALONE_MS).toBe(8_000);
-    const { result, rerender } = renderHook(({ entered, showable }) => useSkipAlone(entered, showable), {
-      initialProps: { entered: null as string | null, showable: true },
+    const { result, rerender } = renderHook(({ entered, showable, known }) => useSkipAlone(entered, showable, known), {
+      initialProps: { entered: null as string | null, showable: true, known: true },
     });
     expect(result.current).toBe(false);
     // Entered while a card covers the picture: the count waits for it to go.
-    rerender({ entered: "s1:100000", showable: false });
+    rerender({ entered: "w1:100000", showable: false, known: true });
     act(() => void vi.advanceTimersByTime(20_000));
     expect(result.current).toBe(true);
-    rerender({ entered: "s1:100000", showable: true });
-    act(() => void vi.advanceTimersByTime(7_900));
+    rerender({ entered: "w1:100000", showable: true, known: true });
+    act(() => void vi.advanceTimersByTime(5_000));
+    // A stream that failed, asked again: nothing known meanwhile, and the count goes on.
+    rerender({ entered: null, showable: true, known: false });
+    expect(result.current).toBe(false);
+    rerender({ entered: "w1:100000", showable: true, known: true });
+    act(() => void vi.advanceTimersByTime(2_900));
     expect(result.current).toBe(true);
     act(() => void vi.advanceTimersByTime(200));
     expect(result.current).toBe(false);
     // Out of it and back in: a fresh count.
-    rerender({ entered: null, showable: true });
-    rerender({ entered: "s1:100000", showable: true });
+    rerender({ entered: null, showable: true, known: true });
+    rerender({ entered: "w1:100000", showable: true, known: true });
     expect(result.current).toBe(true);
     act(() => void vi.advanceTimersByTime(8_000));
     expect(result.current).toBe(false);
-    // Another intro (or the next title's) is entered anew too.
-    rerender({ entered: "s2:100000", showable: true });
+    // The next title's intro is entered anew, at the same time or not.
+    rerender({ entered: "w2:100000", showable: true, known: true });
     expect(result.current).toBe(true);
   } finally {
     vi.useRealTimers();
@@ -1380,6 +1385,10 @@ describe("Skip intro, as it plays", () => {
     act(() => skip()!.focus());
     wait(5_000);
     expect(idle()).toBe(true);
+    expect(skip()).not.toBeNull();
+    // The window losing the focus leaves it on the pill, which stays.
+    act(() => void skip()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    wait(5_000);
     expect(skip()).not.toBeNull();
     act(() => skip()!.blur());
     expect(skip()).toBeNull();

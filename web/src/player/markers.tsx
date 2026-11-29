@@ -239,25 +239,29 @@ export const SKIP_ALONE_MS = 8_000;
  * Whether Skip intro shows by itself: for `SKIP_ALONE_MS` from when the
  * playhead enters an intro and the pill can be seen (`showable`: no card
  * over the picture, not the small player), so a slow start takes nothing
- * from it. `entered` names the intro entered (its session and start), or
+ * from it. `entered` names the intro entered (its work and start), or
  * null outside one: entering again, from outside or by playing up to it
- * again, gives a fresh count; a seek inside it doesn't. After the count
- * the pill shows only with the controls (specs/web.md#the-player).
+ * again, gives a fresh count; a seek inside it doesn't, nor a new stream
+ * of the same work. While no stream plays (`known` false: one failed and
+ * is asked again) the count is kept as it is. After the count the pill
+ * shows only with the controls (specs/web.md#the-player).
  */
-export function useSkipAlone(entered: string | null, showable: boolean): boolean {
+export function useSkipAlone(entered: string | null, showable: boolean, known = true): boolean {
   const [count, setCount] = useState<{ entered: string | null; counting: boolean; over: boolean }>({ entered, counting: false, over: false });
   let now = count;
-  // Another intro, or none: start over, at once rather than an effect later.
-  if (now.entered !== entered) now = { entered, counting: false, over: false };
-  if (entered !== null && showable && !now.counting) now = { ...now, counting: true };
-  if (now !== count) setCount(now);
+  if (known) {
+    // Another intro, or none: start over, at once rather than an effect later.
+    if (now.entered !== entered) now = { entered, counting: false, over: false };
+    if (entered !== null && showable && !now.counting) now = { ...now, counting: true };
+    if (now !== count) setCount(now);
+  }
   useEffect(() => {
     if (now.entered === null || !now.counting) return;
     const counted = now.entered;
     const timer = setTimeout(() => setCount((was) => (was.entered === counted ? { ...was, over: true } : was)), SKIP_ALONE_MS);
     return () => clearTimeout(timer);
   }, [now.entered, now.counting]);
-  return entered !== null && !now.over;
+  return known && entered !== null && !now.over;
 }
 
 /**
@@ -272,6 +276,15 @@ export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) 
   const latest = useRef({ onHover, onFocused });
   latest.current = { onHover, onFocused };
   const said = useRef({ over: false, focused: false });
+  const button = useRef<HTMLButtonElement>(null);
+  // Back in the window with the focus gone elsewhere meanwhile: no blur comes.
+  useEffect(() => {
+    const back = () => {
+      if (said.current.focused && document.activeElement !== button.current) focus(false);
+    };
+    globalThis.addEventListener("focus", back);
+    return () => globalThis.removeEventListener("focus", back);
+  });
   const hover = (over: boolean) => {
     said.current.over = over;
     onHover(over);
@@ -290,6 +303,7 @@ export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) 
   );
   return (
     <button
+      ref={button}
       type="button"
       className="p-pill p-skip-intro"
       onClick={props.onSkip}
