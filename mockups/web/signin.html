@@ -912,7 +912,7 @@ const setupScreens={
   </section>`;
   return `<div class="panel">
    <h1 tabindex="-1">Playback</h1>
-   <p class="lede">How Bosh converts what a device can't play as it is.</p>
+   <p class="lede">Bosh converts videos your devices can't play.</p>
    ${setupNotice(route)}
    ${failed?`<div class="notice problem" id="playback-notice" role="alert" data-say="${esc(`${icon('alert')}<div class="notice-body"><p>The transcoder isn't answering at 127.0.0.1:2675. Bosh started it, and it stopped soon after. Files a device can play as they are still play.</p><button type="button" class="button ghost" data-retry-transcoder>Try again</button></div>`)}"></div>`:''}
    ${!hw&&!failed?`<div class="notice trouble" role="status">${icon('info')}<p>Converting 4K is slow without a hardware encoder. If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with <code>--device /dev/dri</code> (Intel and AMD) or <code>--gpus all</code> (NVIDIA).</p></div>`:''}

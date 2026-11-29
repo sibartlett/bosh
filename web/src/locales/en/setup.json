@@ -9,7 +9,7 @@
   "playback": {
     "skipped": "You skipped {{steps}}. Skipped steps wait in Settings.",
     "title": "Playback",
-    "lede": "How Bosh converts what a device can't play as it is.",
+    "lede": "Bosh converts videos your devices can't play.",
     "finish": "Finish setup",
     "finishing": "Finishing setup…",
     "noTranscoder": "The transcoder isn't answering.",
