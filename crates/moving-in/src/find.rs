@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use crate::folders::{self, SAMPLES_AT_MOST, Sample};
 use crate::plex::{self, HomeUser, PlexServer, Section, UserFilters};
+use crate::restrictions;
 use crate::types::{
     Becomes, Counts, FolderHow, Found, LibraryStatus, PersonKind, Plan, PlanFolder, PlanLibrary, PlanLimits,
     PlanPerson, SplitInto,
@@ -55,52 +56,29 @@ pub(crate) fn preset_age(preset: &str) -> Option<u8> {
     }
 }
 
-/// A person's limits, from Plex's preset, filters and shares.
-pub(crate) fn limits_of(user: &HomeUser, filters: Option<&UserFilters>, shares: Option<&Vec<String>>) -> PlanLimits {
+/// A person's limits, from Plex's preset, filters and shares: the lower of
+/// the preset's age and the filters' (moving-in.md#people-and-limits).
+/// `region` is the server's country, for ratings that don't say theirs.
+pub(crate) fn limits_of(
+    user: &HomeUser,
+    filters: Option<&UserFilters>,
+    shares: Option<&Vec<String>>,
+    region: &str,
+) -> PlanLimits {
     let mut limits =
         PlanLimits { age: user.restriction_profile.as_deref().and_then(preset_age), ..PlanLimits::default() };
     if let Some(filters) = filters {
-        for filter in &filters.filters {
-            let decoded: String = url::form_urlencoded::parse(filter.as_bytes())
-                .map(|(k, v)| if v.is_empty() { k.into_owned() } else { format!("{k}={v}") })
-                .collect::<Vec<_>>()
-                .join("&");
-            let (key, value, not) = if let Some((k, v)) = decoded.split_once("!=") {
-                (k.trim().to_owned(), v.to_owned(), true)
-            } else if let Some((k, v)) = decoded.split_once('=') {
-                (k.trim().trim_end_matches('!').to_owned(), v.to_owned(), k.ends_with('!'))
-            } else {
-                continue;
-            };
-            let values: Vec<String> =
-                value.split(',').map(plex::trimmed).filter(|v| !v.is_empty()).take(catalog::LABELS_AT_MOST).collect();
-            match (key.as_str(), not) {
-                ("label", true) => limits.hidden.extend(values),
-                ("label", false) => limits.shown.extend(values),
-                ("contentRating", _) => {
-                    if !limits.not_kept.iter().any(|n| n == "content_rating_filter") {
-                        limits.not_kept.push("content_rating_filter".to_owned());
-                    }
-                    // Kept as the strictest that can be: under the preset's
-                    // age, or a child's where there's none.
-                    if limits.age.is_none() && !not {
-                        limits.age = Some(5);
-                    }
-                }
-                _ => {
-                    if !limits.not_kept.iter().any(|n| n == "other_filter") {
-                        limits.not_kept.push("other_filter".to_owned());
-                    }
-                }
-            }
-        }
-        limits.hidden.sort();
-        limits.hidden.dedup();
-        limits.shown.sort();
-        limits.shown.dedup();
-        if filters.by_type_differ {
-            // Plex filters films, shows and music apart; here one rule
-            // holds for every library, so each is kept for all.
+        let read = restrictions::read(filters, region);
+        limits.age = match (limits.age, read.age) {
+            (Some(preset), Some(age)) => Some(preset.min(age)),
+            (preset, age) => preset.or(age),
+        };
+        limits.shown = read.shown;
+        limits.hidden = read.hidden;
+        limits.not_kept = read.not_kept.into_iter().map(str::to_owned).collect();
+        if filters.by_type_differ() {
+            // Plex filters movies and shows apart; here one rule holds
+            // for every library, the stricter.
             limits.not_kept.push("filters_by_type".to_owned());
         }
         if !filters.all_libraries {
@@ -330,6 +308,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
                 (Vec::new(), BTreeMap::new(), false)
             }
         };
+    let region = mi.inner.catalog.defaults().await?.country;
     let friends = users.iter().filter(|u| !u.home && Some(u.id) != owner_id).count() as u32;
     let own_profiles = mi.session_account_profiles().await.unwrap_or_default();
     let mut people = Vec::new();
@@ -368,7 +347,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
             match (users.iter().find(|u| u.id == user.id), shares.get(&user.id)) {
                 // Plex says nothing of what they may see: nothing opens.
                 (None, None) => limits_unread(user),
-                (filters, shares) => limits_of(user, filters, shares),
+                (filters, shares) => limits_of(user, filters, shares, &region),
             }
         };
         user_ids.insert(id.clone(), (user.uuid.clone(), user.username.clone().filter(|u| !u.is_empty())));
@@ -477,25 +456,53 @@ mod tests {
         let filters = UserFilters {
             id: 7,
             home: true,
-            filters: vec!["label=Kids".into(), "label!=Scary%2CGory".into(), "contentRating=G".into()],
-            all_libraries: false,
-            by_type_differ: true,
+            movies: "label=Kids&label!=Scary%2CGory&contentRating=G".into(),
+            television: "label!=Scary".into(),
+            ..UserFilters::default()
         };
-        let limits = limits_of(&kid(Some("older_kid")), Some(&filters), Some(&vec!["1".into()]));
-        assert_eq!(limits.age, Some(11));
+        let limits = limits_of(&kid(Some("older_kid")), Some(&filters), Some(&vec!["1".into()]), "US");
+        // The lower of the preset's 11 and G's 0.
+        assert_eq!(limits.age, Some(0));
         assert_eq!(limits.shown, ["Kids"]);
         assert_eq!(limits.hidden, ["Gory", "Scary"]);
         assert_eq!(limits.sections, Some(vec!["1".into()]));
         assert_eq!(limits.not_kept, ["content_rating_filter", "filters_by_type"]);
-        let none = limits_of(&kid(None), None, None);
+        let none = limits_of(&kid(None), None, None, "US");
         assert_eq!(none, PlanLimits::default());
         // A member Plex shares one library with sees that one.
         let member = HomeUser { restricted: false, ..kid(None) };
         let shared = UserFilters { id: 7, home: true, ..UserFilters::default() };
-        assert_eq!(limits_of(&member, Some(&shared), Some(&vec!["2".into()])).sections, Some(vec!["2".into()]));
+        assert_eq!(limits_of(&member, Some(&shared), Some(&vec!["2".into()]), "US").sections, Some(vec!["2".into()]));
         // Plex's limits unread: nothing opens.
         let unread = limits_unread(&kid(Some("little_kid")));
         assert_eq!((unread.sections, unread.age), (Some(Vec::new()), Some(5)));
         assert_eq!(unread.not_kept, ["plex_limits_unread"]);
+    }
+
+    #[test]
+    fn a_preset_and_filters_take_the_lower_age() {
+        let filters = |rule: &str| UserFilters {
+            id: 7,
+            home: true,
+            movies: rule.into(),
+            television: rule.into(),
+            all_libraries: true,
+            ..UserFilters::default()
+        };
+        // A custom filter older than the preset: the preset's.
+        let limits = limits_of(&kid(Some("little_kid")), Some(&filters("contentRating=G,PG,PG-13")), None, "US");
+        assert_eq!(limits.age, Some(5));
+        assert!(limits.not_kept.is_empty(), "{:?}", limits.not_kept);
+        // Younger: the filter's, exactly, and nothing said.
+        let limits = limits_of(&kid(Some("teen")), Some(&filters("contentRating=G,PG")), None, "US");
+        assert_eq!(limits.age, Some(10));
+        assert!(limits.not_kept.is_empty(), "{:?}", limits.not_kept);
+        // No preset: the filter's.
+        let limits = limits_of(&kid(None), Some(&filters("contentRating!=R,NC-17")), None, "US");
+        assert_eq!((limits.age, limits.sections), (Some(13), None));
+        // Movies and TV apart: the lower, and said.
+        let apart = UserFilters { television: "contentRating=TV-Y,TV-G".into(), ..filters("contentRating=G,PG") };
+        let limits = limits_of(&kid(None), Some(&apart), None, "US");
+        assert_eq!((limits.age, limits.not_kept.as_slice()), (Some(0), ["filters_by_type".to_owned()].as_slice()));
     }
 }

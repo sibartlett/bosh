@@ -162,8 +162,9 @@ pub enum Becomes {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct PlanLimits {
-    /// An age limit, from Plex's preset (5 for Little kid, 11 for Older
-    /// kid, 14 for Teen).
+    /// An age limit: the lower of Plex's preset's (5 for Little kid, 11
+    /// for Older kid, 14 for Teen) and its rating filters' (the oldest
+    /// rating allowed, or under the youngest denied).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub age: Option<u8>,
     /// The Plex libraries shared with them (Plex's keys); null for every
@@ -176,8 +177,10 @@ pub struct PlanLimits {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shown: Vec<String>,
     /// What of Plex's restrictions can't be kept, as codes:
-    /// `content_rating_filter` (kept as the strictest age it allows, or the
-    /// preset's), `other_filter`.
+    /// `content_rating_filter` (a rating filter no age keeps exactly),
+    /// `rating_gap` (ratings skipped, so the age stops below the gap),
+    /// `rating_unknown` (a denied rating not known here: titles for all
+    /// ages only), `other_filter`, `filters_by_type`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_kept: Vec<String>,
 }

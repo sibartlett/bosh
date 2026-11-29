@@ -26,6 +26,7 @@ mod dvr;
 pub mod fake;
 pub mod filters;
 mod find;
+mod restrictions;
 mod run;
 mod store;
 

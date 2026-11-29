@@ -28470,7 +28470,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "An age limit, from Plex's preset (5 for Little kid, 11 for Older\nkid, 14 for Teen).",
+            "description": "An age limit: the lower of Plex's preset's (5 for Little kid, 11\nfor Older kid, 14 for Teen) and its rating filters' (the oldest\nrating allowed, or under the youngest denied).",
             "default": null,
             "minimum": 0
           },
@@ -28487,7 +28487,7 @@
             "items": {
               "type": "string"
             },
-            "description": "What of Plex's restrictions can't be kept, as codes:\n`content_rating_filter` (kept as the strictest age it allows, or the\npreset's), `other_filter`.",
+            "description": "What of Plex's restrictions can't be kept, as codes:\n`content_rating_filter` (a rating filter no age keeps exactly),\n`rating_gap` (ratings skipped, so the age stops below the gap),\n`rating_unknown` (a denied rating not known here: titles for all\nages only), `other_filter`, `filters_by_type`.",
             "default": []
           },
           "sections": {

@@ -78,7 +78,7 @@ const TABLE: &[(&str, Scope, &str, u8)] = &[
 ];
 
 /// Ratings no system gives an age: the work is unrated.
-const UNRATED: &[&str] = &["NR", "UNRATED", "NOTRATED", "UR", "NONE"];
+const UNRATED: &[&str] = &["NR", "UNRATED", "NOTRATED", "UR", "NONE", "NA"];
 
 /// The oldest age a limit can be: past it, nothing is held back.
 pub const AGE_AT_MOST: u8 = 21;
@@ -187,6 +187,46 @@ pub fn limit_age(country: &str, rating: &str) -> Option<u8> {
 /// age said as a rating, where the system has one for it.
 pub fn rating_for(country: &str, age: u8) -> Option<String> {
     ratings_of(country).into_iter().filter(|o| o.age <= age).max_by_key(|o| o.age).map(|o| o.rating)
+}
+
+/// Whether `rating` says the work has none: "NR", "Not Rated", "N/A", or
+/// nothing at all.
+pub fn is_unrated(rating: &str) -> bool {
+    let wanted = normal(rating);
+    wanted.is_empty() || UNRATED.contains(&wanted.as_str())
+}
+
+/// Whether two ratings are written the same, as compared: "PG-13" is
+/// "pg13".
+pub fn same_rating(a: &str, b: &str) -> bool {
+    normal(a) == normal(b)
+}
+
+/// `country`'s ratings for a work of `kind`, youngest first: every row,
+/// another name for one ("FSK 12" beside "12") included, for telling
+/// which ratings a list of them leaves out. Empty for a country not in
+/// the table.
+pub fn ratings_by_age(country: &str, kind: &str) -> Vec<RatingOption> {
+    let wanted = if is_tv(kind) { Tv } else { Movies };
+    let mut rows: Vec<RatingOption> = TABLE
+        .iter()
+        .filter(|(c, scope, _, _)| c.eq_ignore_ascii_case(country) && (*scope == Both || *scope == wanted))
+        .map(|(_, _, rating, age)| RatingOption { rating: (*rating).to_owned(), age: *age })
+        .collect();
+    rows.sort_by_key(|o| o.age);
+    rows
+}
+
+/// The oldest age any of `country`'s ratings is for, movies' and TV's.
+pub fn oldest_of(country: &str) -> Option<u8> {
+    TABLE.iter().filter(|(c, ..)| c.eq_ignore_ascii_case(country)).map(|(.., age)| *age).max()
+}
+
+/// The countries whose systems have `rating`, by code, each once.
+pub fn countries_with(rating: &str) -> Vec<&'static str> {
+    let wanted = normal(rating);
+    let countries: BTreeSet<&str> = TABLE.iter().filter(|(_, _, r, _)| normal(r) == wanted).map(|(c, ..)| *c).collect();
+    countries.into_iter().collect()
 }
 
 #[cfg(test)]
@@ -322,5 +362,22 @@ mod tests {
         assert_eq!(rating_for("US", 13), Some("PG-13".into()));
         assert!(ratings_of("XK").is_empty());
         assert_eq!(rating_countries().len(), 29);
+    }
+
+    #[test]
+    fn a_systems_ratings_by_age_and_who_has_a_rating() {
+        let us_tv: Vec<String> = ratings_by_age("US", "show").into_iter().map(|o| o.rating).collect();
+        assert_eq!(us_tv, ["TV-Y", "TV-G", "TV-Y7", "TV-PG", "TV-14", "TV-MA"]);
+        let de: Vec<String> = ratings_by_age("DE", "movie").into_iter().take(2).map(|o| o.rating).collect();
+        assert_eq!(de, ["0", "FSK 0"], "another name for one is kept");
+        assert!(ratings_by_age("XK", "movie").is_empty());
+        assert_eq!(oldest_of("US"), Some(18));
+        assert_eq!(oldest_of("KR"), Some(19));
+        assert_eq!(oldest_of("XK"), None);
+        assert_eq!(countries_with("12A"), ["GB", "IE"]);
+        assert_eq!(countries_with("pg-13"), ["US"]);
+        assert!(countries_with("CSM 5").is_empty());
+        assert!(is_unrated("Not Rated") && is_unrated("N/A") && is_unrated(" ") && !is_unrated("PG"));
+        assert!(same_rating("PG-13", "pg13") && !same_rating("PG", "PG-13"));
     }
 }
