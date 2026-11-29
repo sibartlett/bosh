@@ -105,7 +105,7 @@ test("the dashboard's charts say what matters, read out under the arrow keys, an
   const streams = await screen.findByRole("region", { name: "Sessions, by how they play" });
   expect(within(streams).getByText(/at once\. Ordered by how much the server does/).textContent).toMatch(/Busiest at .+: 8 sessions at once/);
   // A legend, as there's more than one series.
-  for (const key of ["As it is", "Streamed, or audio converted", "Video converted"]) expect(within(streams).getAllByText(key).length).toBeGreaterThan(0);
+  for (const key of ["Direct Play", "Direct Stream or Audio Transcoding", "Video Transcoding"]) expect(within(streams).getAllByText(key).length).toBeGreaterThan(0);
 
   const conversions = screen.getByRole("region", { name: "The transcoder's video conversions" });
   expect(conversions.textContent).toMatch(/At the limit of 4 for 12 min in all\. 91% converted with the hardware/);
@@ -118,7 +118,7 @@ test("the dashboard's charts say what matters, read out under the arrow keys, an
   fireEvent.keyDown(plot, { key: "Home" });
   fireEvent.keyDown(plot, { key: "ArrowRight" });
   fireEvent.keyDown(plot, { key: "End" });
-  await waitFor(() => expect(plot.textContent).toMatch(/This hour.*As it is: 1.*Total: 1/));
+  await waitFor(() => expect(plot.textContent).toMatch(/This hour.*Direct Play: 1.*Total: 1/));
 
   // Show as a table: a row an hour.
   expect(within(streams).getAllByRole("row")).toHaveLength(25);
@@ -180,10 +180,10 @@ test("History lists plays by day, filters them in the address, shows earlier one
   expect(await screen.findByRole("heading", { level: 2, name: "Today" })).toBeTruthy();
   expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeTruthy();
   const rows = screen.getAllByRole("listitem");
-  expect(rows[0]?.textContent).toMatch(/Film 1.*2020 · Movies.*Priya.*Living Room Apple TV.*Video converted.*47 min.*Watching now/);
-  expect(rows[1]?.textContent).toMatch(/Slow Horses.*S5 E1 · “Bad Dates” · Shows.*As it is.*Stopped at 41%/);
+  expect(rows[0]?.textContent).toMatch(/Film 1.*2020 · Movies.*Priya.*Living Room Apple TV.*Video Transcoding.*47 min.*Watching now/);
+  expect(rows[1]?.textContent).toMatch(/Slow Horses.*S5 E1 · “Bad Dates” · Shows.*Direct Play.*Stopped at 41%/);
   expect(rows[2]?.textContent).toMatch(/Film 4.*Living Room TV.*Played on Plex.*47 min.*Finished/);
-  expect(rows[2]?.textContent).not.toMatch(/As it is/);
+  expect(rows[2]?.textContent).not.toMatch(/Direct Play/);
   expect(rows[3]?.textContent).toMatch(/Film 5.*iOS.*Played on Plex.*Finished/);
   expect(rows[3]?.textContent).not.toMatch(/Under a minute/);
   // A row's title is a link to its work; an episode's own address opens its row on its show's page.

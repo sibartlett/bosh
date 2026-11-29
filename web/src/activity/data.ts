@@ -180,7 +180,7 @@ export function playsAs(session: Session): "direct" | "remux" | "audio" | "trans
   return method === "transcode" ? "transcode" : "remux";
 }
 
-/** The play-mode badge's words: "As it is", "Streamed", "Video converted". */
+/** The play-mode badge's words: "Direct Play", "Direct Stream", "Video Transcoding". */
 export function modeWords(session: Session): string {
   const as = playsAs(session);
   if (as !== "transcode") return t(`player:mode.${as}`);

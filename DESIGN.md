@@ -1163,8 +1163,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   are. Previews made while it plays arrive on the event stream and the
   picture appears at the next look, unannounced. It's `aria-hidden`: the
   slider's value text already says the time and chapter.
-- **The play-mode badge**: how it plays in a few words ("As it is",
-  "Streamed", "Streamed · Audio converted", "Video converted", "Video and
+- **The play-mode badge**: how it plays in a few words ("Direct Play",
+  "Direct Stream", "Direct Stream · Audio Transcoding", "Video Transcoding", "Video and
   audio converted"), a `full`-cornered outline pill in `text-xs` semibold,
   `on-night-soft` with a 38 % `on-night` border, `spring` while How it
   plays is open. It's a quiet status, not a warning: no color says a
@@ -1172,7 +1172,7 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   end in an ellipsis past 42 % of the width (260px at most; on phones,
   where the left group is empty, past the room the bar has), its focus
   ring follows the pill, and its
-  accessible name says them whole ("How it plays: Video converted"). It
+  accessible name says them whole ("How it plays: Video Transcoding"). It
   opens How it plays, as Settings does.
 - **Center**: the big play button, and the starting, buffering and error
   cards.

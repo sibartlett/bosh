@@ -14,10 +14,10 @@
     "history": "History"
   },
   "methods": {
-    "direct": "As it is",
-    "remux": "Streamed",
-    "audio": "Streamed · Audio converted",
-    "transcode": "Video converted"
+    "direct": "Direct Play",
+    "remux": "Direct Stream",
+    "audio": "Direct Stream · Audio Transcoding",
+    "transcode": "Video Transcoding"
   },
   "dashboard": {
     "over": "Over",
@@ -45,9 +45,9 @@
       "title": "Sessions, by how they play",
       "busiestHour": "Busiest at <b>{{when}}</b>: <b>{{count, number}}</b> sessions at once. Ordered by how much the server does for each.",
       "busiestDay": "Busiest on <b>{{when}}</b>: <b>{{count, number}}</b> plays. Ordered by how much the server does for each.",
-      "direct": "As it is",
-      "streamed": "Streamed, or audio converted",
-      "video": "Video converted",
+      "direct": "Direct Play",
+      "streamed": "Direct Stream or Audio Transcoding",
+      "video": "Video Transcoding",
       "spoken": "Sessions by how they play, {{range, lowercase}}"
     },
     "conversions": {
@@ -228,8 +228,8 @@
     "not_probed": "The file hasn't been read yet.",
     "several_parts": "It's in several files, joined into one stream.",
     "no_streams": "The player plays no streams the server converts.",
-    "asked_direct": "Played as it is, as the player asked.",
-    "asked_stream": "Streamed, as the player asked.",
+    "asked_direct": "Direct Play, as the player asked.",
+    "asked_stream": "Direct Stream, as the player asked.",
     "quality": "A lower quality was chosen.",
     "lowered_network": "Lowered for the connection.",
     "lowered_device": "Lowered for the device.",

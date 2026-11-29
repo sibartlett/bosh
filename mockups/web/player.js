@@ -484,10 +484,10 @@ function details() {
   if (c.convertsAudio) why.push(`Converting audio: ${c.audioCodec} isn’t played by this browser.`);
   if (!why.length) why.push('Direct play: this browser plays the file as it is.');
   const rows = [
-    ['Video', c.video + ` · ${c.mbps} Mbps`, convertsVideo ? `H.264 · ${outLines === 2160 ? '4K' : outLines + 'p'} · ${reduced ? qInfo[2] : Math.round(c.mbps * 0.8)} Mbps${c.range !== 'SDR' ? ' · HDR to SDR' : ''}` : c.convertsAudio ? 'Copied' : 'As it is'],
-    ['Audio', audioTracks(it)[P.audio], c.convertsAudio ? 'AAC · 5.1' : convertsVideo ? 'Copied' : 'As it is'],
+    ['Video', c.video + ` · ${c.mbps} Mbps`, convertsVideo ? `H.264 · ${outLines === 2160 ? '4K' : outLines + 'p'} · ${reduced ? qInfo[2] : Math.round(c.mbps * 0.8)} Mbps${c.range !== 'SDR' ? ' · HDR to SDR' : ''}` : c.convertsAudio ? 'Copied' : 'Direct Play'],
+    ['Audio', audioTracks(it)[P.audio], c.convertsAudio ? 'AAC · 5.1' : convertsVideo ? 'Copied' : 'Direct Play'],
     ['Subtitles', SUB_TRACKS[P.sub] === 'Off' ? 'Off' : `${SUB_TRACKS[P.sub]} · SubRip`, SUB_TRACKS[P.sub] === 'Off' ? '' : 'WebVTT, beside the stream, drawn by the player'],
-    ['Container', 'Matroska (MKV)', convertsVideo || c.convertsAudio ? 'HLS, fMP4 segments' : 'As it is, by byte ranges'],
+    ['Container', 'Matroska (MKV)', convertsVideo || c.convertsAudio ? 'HLS, fMP4 segments' : 'Direct Play, by byte ranges'],
   ];
   const step = P.lastStep;
   $('.p-details-body').innerHTML = `
@@ -824,7 +824,7 @@ function closePanels(returnFocus = true) {
 function modeBadge() {
   const b = $('.p-mode'); if (!b || !P.item) return;
   const c = P.item.copy, video = c.convertsVideo || playingQuality() !== 'original';
-  const words = video ? (c.convertsAudio ? 'Video and audio converted' : 'Video converted') : c.convertsAudio ? 'Streamed · Audio converted' : 'As it is';
+  const words = video ? (c.convertsAudio ? 'Video and Audio Transcoding' : 'Video Transcoding') : c.convertsAudio ? 'Direct Stream · Audio Transcoding' : 'Direct Play';
   if (b.firstElementChild.textContent !== words) { b.firstElementChild.textContent = words; b.setAttribute('aria-label', `How it plays: ${words}`); }
   b.setAttribute('aria-expanded', String(!$('.p-details').hidden));
 }

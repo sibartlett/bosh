@@ -79,7 +79,7 @@ test("Now playing shows each session: who, on what, how it plays and what it sen
   expect(within(card).getByText("Swiftfin 1.3")).toBeTruthy();
   expect(within(card).getByText("S5 E3 · Tall Tales")).toBeTruthy();
   expect(within(card).getByText("Away")).toBeTruthy();
-  expect(within(card).getByText("Video converted")).toBeTruthy();
+  expect(within(card).getByText("Video Transcoding")).toBeTruthy();
   expect(within(card).getByText(/1080p · Automatic · 11\.8 Mbps now/)).toBeTruthy();
   expect(within(card).getByText("From 4K · Dolby Vision · 24.6 Mbps")).toBeTruthy();
   expect(within(card).getByRole("progressbar", { name: "Slow Horses: where Priya is" }).getAttribute("aria-valuetext")).toMatch(/^23:0\d of 39:00$/);
