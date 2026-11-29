@@ -115,12 +115,16 @@ Docker with `/data/media`, this server with `/media`):
 
 - **Already known**: a Plex folder whose files are in one of this server's
   locations, checked by a sample of Plex's files by name and size.
-- **Looked for**: otherwise the server looks under `/`, `/mnt`, `/media`,
-  `/srv`, `/Volumes`, the home folder, the folders mounted into its
-  container and the folders inside these, by the end of Plex's path
-  (`media/movies`, then `movies`), and takes a folder only when one of
-  Plex's files is there with the same size. Names compare after Unicode
-  normalization and case folding ([scanning.md](scanning.md#paths)).
+- **Looked for**: otherwise the server looks under the folders its
+  libraries are in, a Synology's volumes (`/volume1`, `/volume2`,
+  `/volumeUSB1`, …), `/`, `/mnt`, `/media`, `/srv`, `/Volumes`, `/data`,
+  `/share`, the home folder, the folders mounted into its container and
+  the folders inside these, by every end of Plex's path, most specific
+  first (`data/media/movies`, `media/movies`, then `movies`; never a
+  Windows drive's letter), and takes a folder only when one of Plex's
+  files is there with the same size: the one with most of them; of those
+  with as many, one in a library here, then the most specific. Names compare after
+  Unicode normalization and case folding ([scanning.md](scanning.md#paths)).
 - **Asked**: a folder still not found is asked for ("Where is
   `/data/media/tv` on this server?"), chosen with the folder picker on
   the server's own disk. It opens at the deepest folder above Plex's path

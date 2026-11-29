@@ -3,13 +3,16 @@
 //! folder is taken only when one of Plex's files is there with the same
 //! size; names compare after Unicode normalization.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use unicode_normalization::UnicodeNormalization;
 
 /// Files of a Plex folder checked at most.
 pub const SAMPLES_AT_MOST: usize = 20;
-/// Folders tried at most when looking for one of Plex's.
+/// Folders inside the bases looked under at most when looking for one
+/// of Plex's, each by every end of its path; the bases themselves always
+/// are.
 const CANDIDATES_AT_MOST: usize = 400;
 
 /// One of Plex's files in a folder: its path under the folder (names
@@ -98,35 +101,122 @@ pub fn derived(plex_path: &str, known: &[(String, String)]) -> Vec<PathBuf> {
     out
 }
 
-/// The folders to look under for one of Plex's: the usual places media is
-/// kept, those inside them, and those this server's libraries are in.
-pub fn bases(libraries: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf> {
-    let mut bases: Vec<PathBuf> =
-        ["/", "/mnt", "/media", "/srv", "/Volumes", "/data", "/share"].iter().map(PathBuf::from).collect();
-    bases.extend(home);
+/// The folders to look under for one of Plex's: a Synology's volumes
+/// (`/volume1`, `/volumeUSB1`, …), those this server's libraries are in,
+/// the usual places media is kept and the home folder; and the folders
+/// inside them.
+pub async fn bases(libraries: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf> {
+    let mut bases: Vec<PathBuf> = Vec::new();
+    let mut add = |path: PathBuf| {
+        if !bases.contains(&path) {
+            bases.push(path);
+        }
+    };
+    for volume in volumes(Path::new("/")).await {
+        add(volume);
+    }
     for root in libraries {
         let mut parent = root.clone();
         while parent.pop() {
-            if !bases.contains(&parent) {
-                bases.push(parent.clone());
-            }
+            add(parent.clone());
         }
+    }
+    for usual in ["/", "/mnt", "/media", "/srv", "/Volumes", "/data", "/share"] {
+        add(PathBuf::from(usual));
+    }
+    if let Some(home) = home {
+        add(home);
     }
     bases
 }
 
-/// Looks for Plex's folder `plex_path` under `bases` (and the folders
-/// inside them) by the end of its path: the last two names, then the last
-/// one. Takes the folder where most of `samples` are, at least one.
-pub async fn look_for(plex_path: &str, samples: &[Sample], bases: &[PathBuf]) -> Option<(PathBuf, usize)> {
+/// A Synology's volumes in `root`: its folders named `volume`,
+/// `volumeUSB` or `volumeSATA` and a number, in order.
+async fn volumes(root: &Path) -> Vec<PathBuf> {
+    let Ok(mut read) = tokio::fs::read_dir(root).await else {
+        return Vec::new();
+    };
+    let mut volumes: Vec<(u8, u32, PathBuf)> = Vec::new();
+    while let Ok(Some(entry)) = read.next_entry().await {
+        let name = entry.file_name();
+        let Some(rest) = name.to_str().and_then(|n| n.strip_prefix("volume")) else {
+            continue;
+        };
+        let (kind, number) = if let Some(n) = rest.strip_prefix("USB") {
+            (1, n)
+        } else if let Some(n) = rest.strip_prefix("SATA") {
+            (2, n)
+        } else {
+            (0, rest)
+        };
+        if number.is_empty() || !number.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
+        let Ok(number) = number.parse::<u32>() else {
+            continue;
+        };
+        // A volume may be a link to where it's mounted.
+        if tokio::fs::metadata(entry.path()).await.is_ok_and(|m| m.is_dir()) {
+            volumes.push((kind, number, entry.path()));
+        }
+    }
+    volumes.sort();
+    volumes.into_iter().map(|(_, _, path)| path).collect()
+}
+
+/// A drive's letter as Plex writes it in a Windows path: `C:`.
+fn is_drive(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':'
+}
+
+/// The ends of Plex's path to look for, most specific first: the whole
+/// path, then without its first name, down to its last name. An end with
+/// a drive's letter (`C:`), `.` or `..` is never joined under a folder;
+/// on Windows, where `X:Men` would leave the folder, nor one with a colon.
+fn ends(plex_path: &str) -> Vec<Vec<String>> {
     let names = names(plex_path);
-    let ends: Vec<Vec<String>> = (1..=names.len().min(2)).rev().map(|n| names[names.len() - n..].to_vec()).collect();
-    let mut candidates: Vec<PathBuf> = Vec::new();
+    let joinable =
+        |name: &String| name != "." && name != ".." && !is_drive(name) && !(cfg!(windows) && name.contains(':'));
+    (0..names.len()).map(|start| names[start..].to_vec()).filter(|end| end.iter().all(joinable)).collect()
+}
+
+/// Looks for Plex's folder `plex_path` under `bases` (and the folders
+/// inside them) by every end of its path, from the whole path down to its
+/// last name. Takes the folder where most of `samples` are, at least one;
+/// of those with as many, one in this server's libraries (under one of
+/// `held`), then the most specific.
+pub async fn look_for(
+    plex_path: &str,
+    samples: &[Sample],
+    bases: &[PathBuf],
+    held: &[PathBuf],
+) -> Option<(PathBuf, usize)> {
+    look_for_within(plex_path, samples, bases, held, CANDIDATES_AT_MOST).await
+}
+
+async fn look_for_within(
+    plex_path: &str,
+    samples: &[Sample],
+    bases: &[PathBuf],
+    held: &[PathBuf],
+    at_most: usize,
+) -> Option<(PathBuf, usize)> {
+    let ends = ends(plex_path);
+    // The folders to look under: every base, then at most `at_most`
+    // inside them.
+    let mut folders: Vec<PathBuf> = Vec::new();
     for base in bases {
-        let mut inside = vec![base.clone()];
+        if !folders.contains(base) {
+            folders.push(base.clone());
+        }
+    }
+    let mut inside_at_most = folders.len() + at_most;
+    'bases: for base in bases {
+        let mut inside = Vec::new();
         if let Ok(mut read) = tokio::fs::read_dir(base).await {
             while let Ok(Some(entry)) = read.next_entry().await {
-                if inside.len() > 64 {
+                if inside.len() >= 64 {
                     break;
                 }
                 if entry.file_type().await.is_ok_and(|t| t.is_dir()) {
@@ -135,28 +225,45 @@ pub async fn look_for(plex_path: &str, samples: &[Sample], bases: &[PathBuf]) ->
             }
         }
         for folder in inside {
-            for end in &ends {
-                let path = end.iter().fold(folder.clone(), |path, name| path.join(name));
-                if !candidates.contains(&path) {
-                    candidates.push(path);
+            if folders.len() >= inside_at_most {
+                break 'bases;
+            }
+            if folders.contains(&folder) {
+                // Already a base: it doesn't count.
+                inside_at_most += 1;
+            } else {
+                folders.push(folder);
+            }
+        }
+    }
+    // Each candidate with how many names of Plex's path it matched, the
+    // most it's reached by.
+    let mut candidates: Vec<(PathBuf, usize)> = Vec::new();
+    let mut seen: HashMap<PathBuf, usize> = HashMap::new();
+    for folder in &folders {
+        for end in &ends {
+            let path = end.iter().fold(folder.clone(), |path, name| path.join(name));
+            match seen.get(&path) {
+                Some(&i) => candidates[i].1 = candidates[i].1.max(end.len()),
+                None => {
+                    seen.insert(path.clone(), candidates.len());
+                    candidates.push((path, end.len()));
                 }
             }
         }
-        if candidates.len() >= CANDIDATES_AT_MOST {
-            break;
-        }
     }
-    let mut best: Option<(PathBuf, usize)> = None;
-    for candidate in candidates.into_iter().take(CANDIDATES_AT_MOST) {
+    let mut best: Option<(PathBuf, (usize, bool, usize))> = None;
+    for (candidate, depth) in candidates {
         if !tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_dir()) {
             continue;
         }
         let found = check(&candidate, samples).await;
-        if found > 0 && best.as_ref().is_none_or(|(_, n)| found > *n) {
-            best = Some((candidate, found));
+        let rank = (found, held.iter().any(|root| candidate.starts_with(root)), depth);
+        if found > 0 && best.as_ref().is_none_or(|(_, best)| rank > *best) {
+            best = Some((candidate, rank));
         }
     }
-    best
+    best.map(|(path, (found, _, _))| (path, found))
 }
 
 #[cfg(test)]
@@ -199,9 +306,133 @@ mod tests {
         std::fs::write(movies.join("Heat (1995).mkv"), b"heat").unwrap();
         let samples = vec![Sample { under: vec!["Heat (1995).mkv".into()], size: 4 }];
         let bases = vec![dir.path().join("volume1")];
-        let (found, n) = look_for("/data/media/movies", &samples, &bases).await.unwrap();
+        let (found, n) = look_for("/data/media/movies", &samples, &bases, &[]).await.unwrap();
         assert_eq!((found, n), (movies.clone(), 1));
         let wrong = vec![Sample { under: vec!["Heat (1995).mkv".into()], size: 5 }];
-        assert_eq!(look_for("/data/media/movies", &wrong, &bases).await, None, "the size must be the same");
+        assert_eq!(look_for("/data/media/movies", &wrong, &bases, &[]).await, None, "the size must be the same");
+    }
+
+    fn heat() -> Vec<Sample> {
+        vec![Sample { under: vec!["Heat (1995).mkv".into()], size: 4 }]
+    }
+
+    fn put_heat(folder: &Path) {
+        std::fs::create_dir_all(folder).unwrap();
+        std::fs::write(folder.join("Heat (1995).mkv"), b"heat").unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_synology_volume_is_found_by_the_whole_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let movies = dir.path().join("volume1").join("data").join("media").join("movies");
+        put_heat(&movies);
+        // `/` as a base: the volume is a folder inside it.
+        let found = look_for("/data/media/movies", &heat(), &[dir.path().to_owned()], &[]).await;
+        assert_eq!(found, Some((movies.clone(), 1)));
+        // A volume as a base of its own.
+        let bases = volumes(dir.path()).await;
+        assert_eq!(bases, [dir.path().join("volume1")]);
+        assert_eq!(look_for("/data/media/movies", &heat(), &bases, &[]).await, Some((movies, 1)));
+    }
+
+    #[tokio::test]
+    async fn a_synologys_volumes_are_listed_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["volume10", "volumeSATA1", "volume2", "volumeUSB1", "volume1", "volumes", "volume1x", "volumeUSB"]
+        {
+            std::fs::create_dir(dir.path().join(name)).unwrap();
+        }
+        std::fs::write(dir.path().join("volume3"), b"").unwrap();
+        let names: Vec<_> = volumes(dir.path()).await.iter().map(|p| p.file_name().unwrap().to_owned()).collect();
+        assert_eq!(names, ["volume1", "volume2", "volume10", "volumeUSB1", "volumeSATA1"]);
+    }
+
+    #[tokio::test]
+    async fn the_most_specific_folder_wins_a_tie() {
+        let dir = tempfile::tempdir().unwrap();
+        let general = dir.path().join("movies");
+        let specific = dir.path().join("data").join("media").join("movies");
+        put_heat(&general);
+        put_heat(&specific);
+        let found = look_for("/data/media/movies", &heat(), &[dir.path().to_owned()], &[]).await;
+        assert_eq!(found, Some((specific, 1)));
+        // More of Plex's files beats a more specific path.
+        std::fs::write(general.join("Ronin (1998).mkv"), b"ronin").unwrap();
+        let mut samples = heat();
+        samples.push(Sample { under: vec!["Ronin (1998).mkv".into()], size: 5 });
+        let found = look_for("/data/media/movies", &samples, &[dir.path().to_owned()], &[]).await;
+        assert_eq!(found, Some((general, 2)));
+    }
+
+    #[tokio::test]
+    async fn no_more_folders_are_looked_under_than_the_cap() {
+        let dir = tempfile::tempdir().unwrap();
+        let (outer, inner) = (dir.path().join("outer"), dir.path().join("inner"));
+        put_heat(&outer.join("sub").join("movies"));
+        put_heat(&inner.join("movies"));
+        // A base is always looked under; a folder inside one only within
+        // the cap.
+        let bases = [outer.clone()];
+        assert_eq!(look_for_within("/data/media/movies", &heat(), &bases, &[], 0).await, None);
+        assert_eq!(
+            look_for_within("/data/media/movies", &heat(), &bases, &[], 1).await,
+            Some((outer.join("sub").join("movies"), 1))
+        );
+        let bases = [outer, inner.clone()];
+        assert_eq!(
+            look_for_within("/data/media/movies", &heat(), &bases, &[], 0).await,
+            Some((inner.join("movies"), 1))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_folder_in_a_library_wins_a_tie() {
+        let dir = tempfile::tempdir().unwrap();
+        let library = dir.path().join("media").join("movies");
+        let elsewhere = dir.path().join("volume1").join("data").join("media").join("movies");
+        put_heat(&library);
+        put_heat(&elsewhere);
+        let bases = [dir.path().to_owned()];
+        assert_eq!(look_for("/data/media/movies", &heat(), &bases, &[]).await, Some((elsewhere, 1)));
+        let held = [dir.path().join("media")];
+        assert_eq!(look_for("/data/media/movies", &heat(), &bases, &held).await, Some((library, 1)));
+    }
+
+    /// Elsewhere a colon is a letter of a name; on Windows it never is.
+    #[test]
+    #[cfg(not(windows))]
+    fn a_name_with_a_colon_is_joined() {
+        assert_eq!(
+            ends("/mnt/Anime: Subbed"),
+            [vec!["mnt".to_owned(), "Anime: Subbed".to_owned()], vec!["Anime: Subbed".to_owned()]]
+        );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_name_with_a_colon_is_never_joined_on_windows() {
+        assert!(ends("/mnt/Anime: Subbed").is_empty());
+    }
+
+    #[test]
+    fn a_drive_letter_is_never_joined_under_a_folder() {
+        assert_eq!(
+            ends("C:\\Media\\Movies"),
+            [vec!["Media".to_owned(), "Movies".to_owned()], vec!["Movies".to_owned()]]
+        );
+        assert_eq!(ends("/data/../movies"), [vec!["movies".to_owned()]]);
+    }
+
+    #[tokio::test]
+    async fn a_windows_folder_is_found_without_its_drive() {
+        let dir = tempfile::tempdir().unwrap();
+        let movies = dir.path().join("Media").join("Movies");
+        put_heat(&movies);
+        // A folder named `C:` is never looked in. (On Windows, joining
+        // `C:` would leave the temporary folder.)
+        #[cfg(unix)]
+        put_heat(&dir.path().join("C:").join("Media").join("Movies"));
+        let found = look_for("C:\\Media\\Movies", &heat(), &[dir.path().to_owned()], &[]).await;
+        assert_eq!(found, Some((movies, 1)));
     }
 }
