@@ -83,23 +83,62 @@ afterEach(() => {
   forgetShellShown();
 });
 
-test("without a provider, an administrator is asked to set Live TV up, from the sidebar too", async () => {
+/** Once the shell has its answer about the groups, and the page has drawn it. */
+async function groupsAnswered(sent: { route: string }[]) {
+  await waitFor(() => expect(sent.some((r) => r.route === "GET /api/v1/live/groups")).toBe(true));
+  await new Promise((done) => setTimeout(done, 50));
+}
+
+const lineup = {
+  status: 200,
+  body: { favorites: 0, recent: 0, items: [{ id: "g-news", name: "News", region: null, channels: 14, pinned: false, start_here: false }] },
+};
+
+test("without a provider, an administrator sets Live TV up from Settings, with no sidebar entry", async () => {
+  const sent = signedIn();
+  start("/settings");
+  const area = await screen.findByRole("link", { name: "Live TV" });
+  expect(area.getAttribute("href")).toBe("/settings/live-tv");
+  await groupsAnswered(sent);
+  expect(within(screen.getByRole("navigation", { name: "Main navigation" })).queryByRole("link", { name: "Live TV" })).toBeNull();
+  expect(within(screen.getByRole("navigation", { name: "Main navigation on phones" })).queryByRole("link", { name: "Live TV" })).toBeNull();
+  await userEvent.click(area);
+  expect(await screen.findByRole("link", { name: "Add a provider" })).toBeTruthy();
+});
+
+test("an administrator who opens /live without a provider is asked to set Live TV up", async () => {
   signedIn();
-  // The sidebar's entry is /live, which sends an administrator on to Settings.
   start("/live");
   expect(await screen.findByRole("heading", { name: "Set up Live TV" })).toBeTruthy();
   expect(screen.getByRole("heading", { level: 1, name: "Live TV" })).toBeTruthy();
-  const add = screen.getAllByRole("link", { name: "Add a provider" });
-  expect(add.length).toBeGreaterThan(0);
-  const entry = await within(screen.getByRole("navigation", { name: "Main navigation" })).findByRole("link", { name: "Live TV" });
-  expect(entry.getAttribute("href")).toBe("/live");
+  expect(screen.getAllByRole("link", { name: "Add a provider" }).length).toBeGreaterThan(0);
+});
+
+test("a server without Live TV has no sidebar entry, for an administrator too", async () => {
+  const sent = signedIn({ "GET /api/v1/live/groups": () => ({ status: 503, body: { code: "unavailable", message: "The server has no Live TV." } }) });
+  start("/");
+  await groupsAnswered(sent);
+  expect(within(await screen.findByRole("navigation", { name: "Main navigation" })).queryByRole("link", { name: "Live TV" })).toBeNull();
 });
 
 test("a member is told Live TV isn't set up yet, and has no sidebar entry", async () => {
-  signedIn({}, member);
+  const sent = signedIn({}, member);
   start("/live");
   expect(await screen.findByRole("heading", { name: "Live TV isn't set up yet" })).toBeTruthy();
+  await groupsAnswered(sent);
   expect(screen.queryByRole("link", { name: "Live TV" })).toBeNull();
+});
+
+test("with a lineup, Live TV is in the sidebar for administrators and members alike", async () => {
+  for (const who of [me, member]) {
+    signedIn({ "GET /api/v1/live/groups": () => lineup }, who);
+    start("/");
+    const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+    const entry = await within(nav).findByRole("link", { name: "Live TV" });
+    expect(entry.getAttribute("href")).toBe("/live");
+    cleanup();
+    forgetShellShown();
+  }
 });
 
 test("an Xtream provider is tested, then added", async () => {

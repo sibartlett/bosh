@@ -161,7 +161,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           >
             {t("skipToContent")}
           </a>
-          <Sidebar libraries={items} admin={isAdmin(me)} collapsed={collapsed} moving={moving} onToggle={toggle} />
+          <Sidebar libraries={items} collapsed={collapsed} moving={moving} onToggle={toggle} />
           <div className="flex min-w-0 flex-col">
             <TopBar me={me} />
             {/* Always in the page, so what fills it is heard. */}
@@ -185,7 +185,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
               {children}
             </main>
           </div>
-          <BottomBar libraries={items} admin={isAdmin(me)} />
+          <BottomBar libraries={items} />
         </div>
       </Events>
     </PageLibrary.Provider>
@@ -196,29 +196,29 @@ const navItem =
   "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong";
 
 /**
- * Whether Live TV is in the sidebar (DESIGN.md#live-tv): for a profile that
- * may watch, once there's a lineup to show it; and for an administrator
- * while there's none, as the entry that leads to setting it up ("No
- * provider"). Asked as the profile, so it never asks to confirm
- * administration; a profile Live TV is off for is answered 403.
+ * Whether Live TV is in the sidebar and the phones' menu (DESIGN.md#live-tv):
+ * once there's a lineup the profile may watch, for administrators too, who
+ * set Live TV up from Settings. No provider answers no groups, a server
+ * without Live TV 503, and a profile Live TV is off for 403. Asked as the
+ * profile, so it never asks to confirm administration.
  */
-function useLiveEntry(admin: boolean): boolean {
+function useLiveEntry(): boolean {
   const groups = useQuery({
     queryKey: ["live", "groups"],
     queryFn: () => call(api.GET("/api/v1/live/groups")),
     retry: false,
     staleTime: 60_000,
   });
-  return groups.data !== undefined && (admin || groups.data.items.length > 0);
+  return (groups.data?.items.length ?? 0) > 0;
 }
 
 /** What a sidebar label shows: an icon's name, beside it. */
 type Tip = { name: string; key: boolean; top: number; left?: number; right?: number };
 
-function Sidebar(props: { libraries: Library[]; admin: boolean; collapsed: boolean; moving: boolean; onToggle: () => void }) {
-  const { libraries, admin, collapsed, moving, onToggle } = props;
+function Sidebar(props: { libraries: Library[]; collapsed: boolean; moving: boolean; onToggle: () => void }) {
+  const { libraries, collapsed, moving, onToggle } = props;
   const { t } = useTranslation("shell");
-  const live = useLiveEntry(admin);
+  const live = useLiveEntry();
   const tv = onTv();
   // Libraries sharing an icon carry their initials while collapsed.
   const shared = (library: Library) => libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
@@ -525,8 +525,8 @@ function LibraryLink({ library, initial }: { library: Library; initial?: boolean
  * On phones (to 680px), the sidebar becomes a bar at the foot: Home, and
  * the library switcher naming the current library.
  */
-function BottomBar({ libraries, admin }: { libraries: Library[]; admin: boolean }) {
-  const live = useLiveEntry(admin);
+function BottomBar({ libraries }: { libraries: Library[] }) {
+  const live = useLiveEntry();
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();

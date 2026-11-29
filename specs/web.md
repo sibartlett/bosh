@@ -169,8 +169,8 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 ## Shape
 
 - **Navigation**: Home, My List, each library the profile sees, Live TV (where it may
-  watch, after My List; for profiles that aren't administrators, only once
-  a provider is set up), Requests (where it may ask, from phase 8), and Search; the
+  watch, after My List, once there's a lineup: a provider with a shown
+  group; administrators too, who set it up from Settings → Live TV), Requests (where it may ask, from phase 8), and Search; the
   profile's picture opens the user menu: the profile and its role, which
   opens Account; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
@@ -837,9 +837,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - Channels in Jellyfin apps: every shown channel, or only each
     profile's Favorites and pinned groups
     ([jellyfin.md](jellyfin.md)).
-- **Without a provider**: administrators see Live TV's empty page with Add
-  a provider; others don't see Live TV until one is set up, and an
-  address to it says Live TV isn't set up yet.
+- **Without a provider**: no one has Live TV in the navigation;
+  administrators add one from Settings → Live TV. An address to Live TV
+  shows administrators its empty page with Add a provider, and others
+  that it isn't set up yet.
 
 ## Requests and the calendar
 
