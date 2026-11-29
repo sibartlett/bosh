@@ -229,7 +229,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
     let roots: Vec<PathBuf> = here.iter().flat_map(|h| h.roots.iter().map(|(_, r)| r.clone())).collect();
     let bases = match &mi.inner.bases {
         Some(bases) => bases.clone(),
-        None => folders::bases(&roots, home()),
+        None => folders::bases(&roots, home()).await,
     };
     let mut known: Vec<(String, String)> = Vec::new();
     for library in &mut libraries {
@@ -254,7 +254,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
                     continue;
                 }
             }
-            if let Some((found, n)) = folders::look_for(&folder.plex_path, &samples, &bases).await {
+            if let Some((found, n)) = folders::look_for(&folder.plex_path, &samples, &bases, &roots).await {
                 let found = found.to_string_lossy().into_owned();
                 let how = if library_holding(Path::new(&found), &here).is_some() {
                     FolderHow::Known
