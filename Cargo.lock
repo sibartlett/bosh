@@ -2980,6 +2980,7 @@ dependencies = [
  "live",
  "metadata",
  "moving-in",
+ "playback",
  "quick-xml",
  "reqwest",
  "scan",

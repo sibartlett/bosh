@@ -28015,6 +28015,20 @@
             "default": 0,
             "minimum": 0
           },
+          "plays": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their plays brought into History (brought by an earlier move too).",
+            "default": 0,
+            "minimum": 0
+          },
+          "plays_not_found": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their plays of titles not found here, which stay behind.",
+            "default": 0,
+            "minimum": 0
+          },
           "plex_user": {
             "type": "string",
             "default": ""
@@ -28711,7 +28725,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`browser`, `jellyfin`, `cast` or `airplay`."
+            "description": "`browser`, `jellyfin`, `cast` or `airplay`; `plex` for a play\nbrought from Plex."
           },
           "name": {
             "type": "string"
@@ -29923,6 +29937,14 @@
             "items": {
               "$ref": "#/components/schemas/PersonProgress"
             },
+            "default": []
+          },
+          "plays_read": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The Plex users whose plays are brought.",
             "default": []
           },
           "sections_read": {
@@ -33958,7 +33980,7 @@
           },
           "step": {
             "type": "string",
-            "description": "`backup`, `libraries`, `people`, `reading`, `finding`,\n`collections`, `playlists`, `edits`, `artwork`, `markers`,\n`recordings`, `report`; more may come.",
+            "description": "`backup`, `libraries`, `people`, `reading`, `finding`, `plays`,\n`collections`, `playlists`, `edits`, `artwork`, `markers`,\n`recordings`, `report`; more may come.",
             "default": ""
           }
         }

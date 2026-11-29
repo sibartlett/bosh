@@ -487,13 +487,7 @@ impl Playback {
 
     /// How long plays are kept.
     pub async fn history_kept(&self) -> Result<Keep, db::DbError> {
-        let months = sqlx::query_scalar!("SELECT keep_months FROM history_settings WHERE id = 1")
-            .fetch_optional(self.db().read())
-            .await?;
-        Ok(match months {
-            None => Keep::default(),
-            Some(months) => Keep::of_months(months).unwrap_or_default(),
-        })
+        history_kept(self.db()).await
     }
 
     /// Sets how long plays are kept. A shorter time has the pruning job
@@ -521,14 +515,7 @@ impl Playback {
     /// When plays end before which `keep` removes them, from now: `None`
     /// for Forever.
     pub fn history_cutoff(&self, keep: Keep) -> Option<i64> {
-        let months = keep.months()?;
-        let zone = self.context().zone();
-        let now = self.wall_ms();
-        let today = zone.date_at(now);
-        let then = today.checked_sub(context::jiff::Span::new().months(months)).unwrap_or(today);
-        // As late in that day as it is now in this one.
-        let into_day = now - zone.at(today, 0);
-        Some(zone.at(then, 0) + into_day)
+        history_cutoff(self.context(), keep)
     }
 
     /// What `keep` would remove now, for the question before shortening
@@ -593,6 +580,31 @@ impl Playback {
     pub fn prune_handler(&self) -> Arc<dyn Handler> {
         Arc::new(Prune(self.clone()))
     }
+}
+
+/// How long plays are kept, as Settings → Server → History says: for
+/// what else writes plays (moving in from Plex brings none older).
+pub async fn history_kept(db: &db::Db) -> Result<Keep, db::DbError> {
+    let months =
+        sqlx::query_scalar!("SELECT keep_months FROM history_settings WHERE id = 1").fetch_optional(db.read()).await?;
+    Ok(match months {
+        None => Keep::default(),
+        Some(months) => Keep::of_months(months).unwrap_or_default(),
+    })
+}
+
+/// When plays end before which `keep` removes them, from now: `None` for
+/// Forever.
+pub fn history_cutoff(context: &context::Context, keep: Keep) -> Option<i64> {
+    let months = keep.months()?;
+    let zone = context.zone();
+    let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+    let now = i64::try_from(since.as_millis()).unwrap_or(i64::MAX);
+    let today = zone.date_at(now);
+    let then = today.checked_sub(context::jiff::Span::new().months(months)).unwrap_or(today);
+    // As late in that day as it is now in this one.
+    let into_day = now - zone.at(today, 0);
+    Some(zone.at(then, 0) + into_day)
 }
 
 /// A name as kept: 200 characters at most, without control characters.

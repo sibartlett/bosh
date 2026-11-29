@@ -60,8 +60,8 @@ function plan(more: object = {}) {
 const progress = (more: object = {}) => ({
   libraries: [{ section: "1", title: "Movies", library: "lib-movies", made: false }],
   people: [
-    { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2 },
-    { plex_user: "u-robin", name: "Robin", state: "read", becomes: "account", account: "a2", watched: 120, resume_points: 4, ratings: 9, playlists: 0 },
+    { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2, plays: 950, plays_not_found: 4 },
+    { plex_user: "u-robin", name: "Robin", state: "read", becomes: "account", account: "a2", profile: "p2", watched: 120, resume_points: 4, ratings: 9, playlists: 0, plays: 1, plays_not_found: 0 },
   ],
   titles: { read: 900, found: 890, not_found: 10 },
   care: { collections: [], playlists: [], recording_rules: [], edits: { fields: 0, labeled: 0, works: 0, kept_here: 0, not_kept: {} }, artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 }, markers: { copies: 0, had_own: 0, parts: 0 }, done: [], problems: [] },
@@ -69,7 +69,7 @@ const progress = (more: object = {}) => ({
   ...more,
 });
 
-const STEPS = ["backup", "libraries", "people", "reading", "finding", "collections", "playlists", "edits", "artwork", "markers", "recordings", "report"];
+const STEPS = ["backup", "libraries", "people", "reading", "finding", "plays", "collections", "playlists", "edits", "artwork", "markers", "recordings", "report"];
 
 function run(more: object = {}) {
   return { id: "r1", kind: "first", server_id: "m1", server_name: "DS920", started: minutes(0), step: "reading", steps: STEPS, progress: progress(), ...more };
@@ -251,7 +251,7 @@ test("a move under way shows its steps; Stop asks first, and what came stays", a
   });
   const user = userEvent.setup();
   start("/settings/moving-in");
-  expect(await screen.findByText("3 of 12 steps done")).toBeTruthy();
+  expect(await screen.findByText("3 of 13 steps done")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Stop" }));
   const dialog = await screen.findByRole("dialog", { name: "Stop moving in?" });
   await user.click(within(dialog).getByRole("button", { name: "Stop" }));
@@ -328,6 +328,9 @@ test("the report: its sections, and the titles not found with why and what to do
   for (const section of ["People", "Libraries", "Collections and playlists", "Edits and artwork", "Recording rules", "How long it took"]) {
     expect(screen.getByRole("heading", { level: 2, name: section })).toBeTruthy();
   }
+  // Each person's plays, in a line of their own.
+  expect(screen.getByText("950 plays in History. 4 more were of titles not found here.")).toBeTruthy();
+  expect(screen.getByText("1 play in History.")).toBeTruthy();
   expect(screen.getByText(/^Akira/)).toBeTruthy();
   expect(screen.getByText("Its file isn't in this library's folders here.")).toBeTruthy();
   expect(screen.getByText("Copy the file into the library's folders, then move in again.")).toBeTruthy();

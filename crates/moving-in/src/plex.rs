@@ -355,6 +355,63 @@ pub struct Item {
     pub channel_vcn: Option<String>,
 }
 
+/// A play in the server's history (`/status/sessions/history/all`), as
+/// python-plexapi reads Plex's: whose (the server's own account id: 1 for
+/// its owner, a Home member's or a friend's plex.tv id otherwise), what,
+/// when and on which of the server's devices.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Play {
+    /// `/status/sessions/history/<id>`.
+    #[serde(default)]
+    pub history_key: Option<String>,
+    #[serde(default, deserialize_with = "maybe_text_or_number")]
+    pub rating_key: Option<String>,
+    /// Seconds since 1970.
+    #[serde(default, deserialize_with = "maybe_number")]
+    pub viewed_at: Option<i64>,
+    #[serde(rename = "accountID", default, deserialize_with = "maybe_number")]
+    pub account_id: Option<i64>,
+    #[serde(rename = "deviceID", default, deserialize_with = "maybe_number")]
+    pub device_id: Option<i64>,
+    #[serde(rename = "librarySectionID", default, deserialize_with = "maybe_text_or_number")]
+    pub section: Option<String>,
+}
+
+impl Play {
+    /// Plex's id for it: the end of its history key.
+    pub fn id(&self) -> Option<&str> {
+        let id = self.history_key.as_deref()?.trim().strip_prefix("/status/sessions/history/")?;
+        (!id.is_empty() && id.len() <= 40 && id.chars().all(|c| c.is_ascii_alphanumeric())).then_some(id)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Plays {
+    #[serde(default)]
+    total_size: Option<u32>,
+    #[serde(rename = "Metadata", default)]
+    metadata: Vec<Play>,
+}
+
+/// One of the server's devices (`/devices`): what plays name by id.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Device {
+    #[serde(default, deserialize_with = "maybe_number")]
+    pub id: Option<i64>,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub platform: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Devices {
+    #[serde(rename = "Device", default)]
+    device: Vec<Device>,
+}
+
 /// A field Plex keeps locked, because someone edited it.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct FieldTag {
@@ -599,6 +656,15 @@ fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
         serde_json::Value::Number(n) => n.as_i64().is_some_and(|n| n != 0),
         serde_json::Value::String(s) => s == "1" || s.eq_ignore_ascii_case("true"),
         _ => false,
+    })
+}
+
+/// A number Plex gives as a number or as text.
+fn maybe_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    Ok(match Option::<serde_json::Value>::deserialize(d)? {
+        Some(serde_json::Value::Number(n)) => n.as_i64(),
+        Some(serde_json::Value::String(s)) => s.trim().parse().ok(),
+        _ => None,
     })
 }
 
@@ -915,6 +981,42 @@ impl PlexServer {
         self.all_of(token, &format!("playlists/{}/items", encode(key))).await
     }
 
+    /// A page of `account`'s plays in the server's history, newest first,
+    /// those watched after `since` (seconds since 1970) where there's one:
+    /// up to [`PAGE`] from `start`, with how many there are.
+    pub async fn plays(
+        &self,
+        token: &Secret,
+        account: i64,
+        since: Option<i64>,
+        start: u32,
+    ) -> Result<(Vec<Play>, u32), PlexError> {
+        // As python-plexapi asks: `viewedAt>` is watched after.
+        let mut path = format!("status/sessions/history/all?sort=viewedAt%3Adesc&accountID={account}");
+        if let Some(since) = since {
+            path.push_str(&format!("&viewedAt%3E={since}"));
+        }
+        let mut call = self.call(&path, token)?;
+        call.headers.insert("X-Plex-Container-Start", start.into());
+        call.headers.insert("X-Plex-Container-Size", PAGE.into());
+        // A 403 is the history refused, not the token.
+        let page: Container<Plays> = read_json(part(self.http.send(call).await?)?)?;
+        let mut page = page.media_container;
+        page.metadata.truncate(PAGE as usize);
+        let got = page.metadata.len() as u32;
+        // Without a total, a full page means there may be more.
+        let total = page.total_size.unwrap_or(if got >= PAGE { u32::MAX } else { start + got });
+        Ok((page.metadata, total))
+    }
+
+    /// The server's devices, which plays name by id.
+    pub async fn devices(&self, token: &Secret) -> Result<Vec<Device>, PlexError> {
+        let devices: Container<Devices> = read_json(part(self.http.send(self.call("devices", token)?).await?)?)?;
+        let mut devices = devices.media_container.device;
+        devices.truncate(ITEMS_AT_MOST as usize);
+        Ok(devices)
+    }
+
     /// The DVR's recording rules.
     pub async fn subscriptions(&self, token: &Secret) -> Result<Vec<Subscription>, PlexError> {
         let call = self.call("media/subscriptions", token)?;
@@ -1136,5 +1238,25 @@ mod tests {
     fn text_is_trimmed() {
         assert_eq!(trimmed(" A\u{7}B "), "AB");
         assert_eq!(trimmed(&"x".repeat(600)).len(), TEXT_AT_MOST);
+    }
+
+    #[test]
+    fn plays_are_read_from_plexs_history() {
+        let page: Container<Plays> = serde_json::from_str(
+            r#"{"MediaContainer": {"size": 2, "Metadata": [
+                {"historyKey": "/status/sessions/history/1234", "ratingKey": "101", "viewedAt": 1790000000,
+                 "accountID": 1, "deviceID": 7, "librarySectionID": "1"},
+                {"historyKey": "/status/sessions/history/../x", "ratingKey": 102, "viewedAt": "1790000001",
+                 "accountID": "3", "librarySectionID": 2}
+            ]}}"#,
+        )
+        .unwrap();
+        let [first, second] = page.media_container.metadata.as_slice() else { panic!("two plays") };
+        assert_eq!(first.id(), Some("1234"));
+        assert_eq!((first.account_id, first.device_id, first.viewed_at), (Some(1), Some(7), Some(1_790_000_000)));
+        assert_eq!((first.rating_key.as_deref(), first.section.as_deref()), (Some("101"), Some("1")));
+        assert_eq!(second.id(), None, "an id that isn't one");
+        assert_eq!((second.account_id, second.viewed_at, second.device_id), (Some(3), Some(1_790_000_001), None));
+        assert_eq!((second.rating_key.as_deref(), second.section.as_deref()), (Some("102"), Some("2")));
     }
 }

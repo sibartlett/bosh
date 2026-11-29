@@ -81,7 +81,8 @@ pub(crate) struct PlayedWork {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct PlayDevice {
     name: String,
-    /// `browser`, `jellyfin`, `cast` or `airplay`.
+    /// `browser`, `jellyfin`, `cast` or `airplay`; `plex` for a play
+    /// brought from Plex.
     kind: String,
     /// "Bosh", "Swiftfin", "Google Cast"; empty where none was said.
     app: String,

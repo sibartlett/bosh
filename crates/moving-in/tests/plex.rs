@@ -4,7 +4,8 @@
 //! Plex's limits, watch state found by file and by ids), the report, Undo's
 //! backup, a catch-up, and the sign-in forgotten as the move ends; and the
 //! library's care: collections and their rows, playlists, edits, pictures,
-//! markers and DVR rules, brought once however often the move is made.
+//! markers and DVR rules, brought once however often the move is made;
+//! and each Home user's plays, into History.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -14,7 +15,7 @@ use std::time::Duration;
 use backups::{Backups, KeyPair};
 use catalog::{NewLibrary, NewLocation};
 use context::{Context, ManualClock, SeededRandom};
-use moving_in::fake::{FakeCollection, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
+use moving_in::fake::{FakeCollection, FakePlay, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
 use moving_in::{Becomes, LibraryRequest, MoveStateName, MovingIn, PersonRequest, StartRequest};
 use sqlx::Row;
 use uuid::Uuid;
@@ -586,6 +587,160 @@ async fn a_pin_is_kept_only_where_the_profile_has_none() {
     let third = person(&s.until(MoveStateName::Finished).await.run.unwrap().progress);
     assert_eq!(third.pin, Some(moving_in::PinOutcome::HadOne));
     assert!(third.why.is_none(), "{third:?}");
+}
+
+/// The server's history (moving-in.md#watch-state-and-history): each Home
+/// user's plays come into History as their profile's, with when and on
+/// which device; a friend's don't, nor those older than History keeps; a
+/// play of a title not found here (Dune, and one no longer on Plex) is
+/// counted as not found; and moving in again brings none twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_brings_each_home_users_plays_once() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let play = |id: i64, account: i64, rating_key: &str, section: &str, viewed_at: i64, device: i64| FakePlay {
+        id,
+        account,
+        rating_key: rating_key.to_owned(),
+        section: section.to_owned(),
+        viewed_at,
+        device,
+    };
+    // Alex: Arrival on the TV, the episode on a phone Plex gives no name.
+    fake.add_play(play(11, 1, "101", "1", 1_790_000_000, 1));
+    fake.add_play(play(12, 1, "202", "2", 1_790_000_100, 2));
+    // Dune, whose file isn't here, and a film since removed from Plex.
+    fake.add_play(play(13, 1, "102", "1", 1_790_000_200, 1));
+    fake.add_play(play(14, 1, "199", "1", 1_790_000_300, 1));
+    // Older than a year, which History keeps by default.
+    fake.add_play(play(15, 1, "101", "1", 1_700_000_000, 1));
+    // Robin once, Sam twice; Pat, a friend, once.
+    fake.add_play(play(21, 2, "101", "1", 1_791_000_000, 1));
+    fake.add_play(play(31, 3, "101", "1", 1_788_000_000, 1));
+    fake.add_play(play(32, 3, "101", "1", 1_789_000_000, 2));
+    fake.add_play(play(41, 4, "101", "1", 1_791_500_000, 1));
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let plan = s.plan().await;
+    let tv = plan.libraries.iter().find(|l| l.section == "2").unwrap();
+    if tv.folders.iter().any(|f| f.path.is_none()) {
+        let here = s.media.path().join("TV");
+        assert!(s.moving_in.check_folder("/plex/media/TV", here.to_str().unwrap()).await.unwrap().found);
+    }
+    let request = StartRequest {
+        people: vec![PersonRequest {
+            plex_user: "3".into(),
+            becomes: Becomes::Account,
+            profile: None,
+            pin: Some(SAM_PIN.to_owned()),
+        }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+
+    let (robin, _) = s.profile_named("Robin").await.unwrap();
+    let (sam, _) = s.profile_named("Sam").await.unwrap();
+    let plays = |profile: Uuid| {
+        let db = s.db.clone();
+        async move {
+            sqlx::query(
+                "SELECT h.work_id, h.device, h.device_kind, h.app, h.ended, h.finished, h.library_id, h.plex_play
+                 FROM history h WHERE h.profile_id = ?1 ORDER BY h.ended",
+            )
+            .bind(profile)
+            .fetch_all(db.read())
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|r| {
+                (
+                    r.get::<Uuid, _>(0),
+                    r.get::<String, _>(1),
+                    r.get::<String, _>(2),
+                    r.get::<String, _>(3),
+                    r.get::<i64, _>(4),
+                    r.get::<bool, _>(5),
+                    r.get::<Option<Uuid>, _>(6),
+                    r.get::<String, _>(7),
+                )
+            })
+            .collect::<Vec<_>>()
+        }
+    };
+    let alex = plays(s.profile).await;
+    assert_eq!(alex.len(), 2, "Arrival and the episode, not Dune, nor the old one: {alex:?}");
+    let films = s.library_named("Films").await;
+    let tv = s.library_named("TV").await;
+    assert_eq!(alex[0].0, s.arrival);
+    assert_eq!(
+        (alex[0].1.as_str(), alex[0].2.as_str(), alex[0].3.as_str()),
+        ("Living Room TV", "plex", "Plex"),
+        "on the device Plex named"
+    );
+    assert_eq!(alex[0].4, 1_790_000_000_000, "when it was watched");
+    assert!(alex[0].5, "a play Plex kept is one watched");
+    assert_eq!(alex[0].6, Some(films));
+    assert_eq!(alex[0].7, format!("{MACHINE}:11"));
+    assert_eq!(alex[1].1, "iOS", "a device without a name, by its platform");
+    assert_eq!(alex[1].6, Some(tv), "the episode, in the library the move made");
+    let robins = plays(robin).await;
+    assert_eq!(robins.len(), 1, "{robins:?}");
+    assert_eq!(robins[0].0, s.arrival);
+    let sams = plays(sam).await;
+    assert_eq!(sams.iter().map(|p| p.4).collect::<Vec<_>>(), vec![1_788_000_000_000, 1_789_000_000_000]);
+    let all: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM history").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(all, 5, "Pat's play, a friend's, stays behind");
+
+    let report = s.moving_in.report().await.unwrap().expect("the report");
+    let people = report["people"].as_array().unwrap();
+    let person = |name: &str| people.iter().find(|p| p["name"] == name).unwrap().clone();
+    assert_eq!((person("Alex")["plays"].as_u64(), person("Alex")["plays_not_found"].as_u64()), (Some(2), Some(2)));
+    assert_eq!(person("Sam")["plays"], 2);
+    assert_eq!(person("Robin")["plays"], 2 - 1);
+    assert!(fake.requests().iter().all(|r| !r.contains("accountID=4")), "friends aren't asked for");
+
+    // Moving in again brings none twice, and counts them as brought.
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let again = s.until(MoveStateName::Finished).await.run.unwrap();
+    assert_eq!(again.kind, "catch_up");
+    let all: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM history").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(all, 5, "not brought twice");
+    let alex_again = again.progress.people.iter().find(|p| p.name == "Alex").unwrap();
+    assert_eq!((alex_again.plays, alex_again.plays_not_found), (2, 2));
+}
+
+/// Plex refusing its history (a 403) leaves the plays behind, saying so,
+/// and the move goes on.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plays_plex_refuses_stay_behind_and_the_move_goes_on() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.add_play(FakePlay {
+        id: 11,
+        account: 1,
+        rating_key: "101".into(),
+        section: "1".into(),
+        viewed_at: 1_790_000_000,
+        device: 1,
+    });
+    fake.refuse_history();
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let sam = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        libraries: vec![LibraryRequest { section: "2".into(), bring: false, into: None, new: false, name: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, sam).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let alex = done.progress.people.iter().find(|p| p.name == "Alex").unwrap();
+    assert!(alex.not_kept.iter().any(|n| n == "plays_unread"), "{alex:?}");
+    assert_eq!(alex.plays, 0);
+    assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)), "the rest came");
 }
 
 /// A small picture, as Plex serves an uploaded one.

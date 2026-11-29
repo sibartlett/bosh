@@ -10,7 +10,7 @@
 //! and `report`: each reads the titles `reading` keeps, with the works
 //! `finding` found for them.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -37,6 +37,9 @@ const LOOK_AGAIN: Duration = Duration::from_secs(30);
 const FILES_AT_MOST_MS: i64 = 12 * 60 * 60 * 1000;
 /// Titles found, or states brought, at a time.
 const BATCH: i64 = 500;
+/// Plays read again at the start of each page of Plex's history, so one
+/// gone from it while it's read shifts none past.
+const PLAYS_OVERLAP: u32 = 50;
 /// Titles not found listed in the report at most.
 const NOT_FOUND_LISTED: i64 = 5000;
 /// The jobs that mean a library's files are still being read, and
@@ -118,6 +121,7 @@ impl MovingIn {
                 "people" => self.people(&mut run).await?,
                 "reading" => self.reading(&mut run, job).await?,
                 "finding" => self.finding(&mut run, job).await?,
+                "plays" => self.plays(&mut run, job).await?,
                 "collections" => self.collections(&mut run, job).await?,
                 "playlists" => self.playlists(&mut run, job).await?,
                 "edits" => self.edits(&mut run, job).await?,
@@ -1022,6 +1026,176 @@ impl MovingIn {
             }
             self.save(run).await?;
         }
+    }
+
+    // plays ---------------------------------------------------------------------
+
+    /// Brings each Home user's plays into History (moving-in.md#watch-state-and-history),
+    /// read from the server's history as its administrator, by the server's
+    /// own account id for them: 1 for its owner, their plex.tv id for the
+    /// rest. Friends aren't asked for, and a play of anyone else is left
+    /// out. A play of a title found comes, with when and on which device;
+    /// one of a title not found (or no longer on Plex) in a library brought
+    /// is counted as not found; one in a library left out, or older than
+    /// History keeps plays, isn't brought. Each is named by its history id,
+    /// so a stop, or moving in again, brings none twice.
+    async fn plays(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        if !run.choices.bring.watch_history {
+            return Ok(Step::Next);
+        }
+        let (server, token) = match self.server_for(run).await? {
+            Reached::Server(reached) => *reached,
+            Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Reached::Unreachable => return Ok(Step::Wait(ASK_AGAIN, Some("plex"))),
+        };
+        let keep = playback::history::history_kept(self.inner.store.db()).await.map_err(failed)?;
+        let cutoff = playback::history::history_cutoff(&self.inner.context, keep);
+        // What the devices are called; plays say only their ids.
+        let devices: HashMap<i64, String> = match server.devices(&token).await {
+            Ok(devices) => devices
+                .into_iter()
+                .filter_map(|d| {
+                    let name = plex::trimmed_to(&d.name, 200);
+                    let name =
+                        if name.is_empty() { plex::trimmed_to(d.platform.as_deref().unwrap_or(""), 200) } else { name };
+                    Some((d.id?, name))
+                })
+                .collect(),
+            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+            Err(PlexError::Unreachable(err)) => {
+                tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
+            }
+            // Plays come without their devices' names.
+            Err(_) => HashMap::new(),
+        };
+        let libraries: HashMap<String, Uuid> =
+            run.progress.libraries.iter().filter_map(|l| Some((l.section.clone(), l.library?))).collect();
+        // The libraries whose titles were read: one Plex wouldn't give
+        // has none, and its plays aren't of titles not found.
+        let readable: HashSet<String> = run
+            .progress
+            .sections_read
+            .iter()
+            .filter(|s| !run.progress.libraries.iter().any(|l| l.section == **s && l.problem.is_some()))
+            .cloned()
+            .collect();
+        for choice in run.choices.people.clone() {
+            if run.progress.plays_read.contains(&choice.plex_user) {
+                continue;
+            }
+            let Some(index) = run.progress.people.iter().position(|p| p.plex_user == choice.plex_user) else {
+                continue;
+            };
+            let Some(profile) = run.progress.people[index].profile else {
+                run.progress.plays_read.push(choice.plex_user.clone());
+                continue;
+            };
+            let account =
+                if choice.owner { Some(1) } else { choice.plex_user.parse::<i64>().ok().filter(|id| *id > 1) };
+            let (mut there, mut not_found) = (0u64, 0u64);
+            let mut seen = HashSet::new();
+            if let Some(account) = account {
+                let mut start = 0u32;
+                loop {
+                    // Each page from a little before the last one's end:
+                    // a play gone from Plex meanwhile shifts the rest back,
+                    // and what's read twice is counted once (`seen`).
+                    let asked = start.saturating_sub(PLAYS_OVERLAP);
+                    let (page, total) =
+                        match server.plays(&token, account, cutoff.map(|c| c.div_euclid(1000)), asked).await {
+                            Ok(page) => page,
+                            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+                            Err(err @ (PlexError::NotFound | PlexError::Unreadable(_) | PlexError::Forbidden)) => {
+                                tracing::warn!("Plex's history can't be read while moving in, and stays behind: {err}");
+                                let person = &mut run.progress.people[index];
+                                if !person.not_kept.iter().any(|n| n == "plays_unread") {
+                                    person.not_kept.push("plays_unread".to_owned());
+                                }
+                                break;
+                            }
+                            Err(err) => {
+                                tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                                return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
+                            }
+                        };
+                    let got = page.len() as u32;
+                    let keys: Vec<&str> = page.iter().filter_map(|p| p.rating_key.as_deref()).collect();
+                    let titles = self.inner.store.titles(run.id, &keys).await.map_err(failed)?;
+                    // Newest first: past the oldest kept, the rest are older.
+                    let mut past = false;
+                    let mut bring = Vec::new();
+                    for play in &page {
+                        // Only theirs, whatever Plex answered.
+                        if play.account_id != Some(account) {
+                            continue;
+                        }
+                        let Some(at) = play.viewed_at.filter(|at| *at > 0).map(|at| at.saturating_mul(1000)) else {
+                            continue;
+                        };
+                        if cutoff.is_some_and(|cutoff| at < cutoff) {
+                            past = true;
+                            continue;
+                        }
+                        let Some(rating_key) = play.rating_key.as_deref() else { continue };
+                        let plex_play = match play.id() {
+                            Some(id) => format!("{}:{id}", run.server_id),
+                            // Without one, by whose, what and when.
+                            None => format!("{}:{account}:{rating_key}:{at}", run.server_id),
+                        };
+                        // Plex's history moving on as it's read repeats one
+                        // at a page's edge: each is counted once.
+                        if !seen.insert(plex_play.clone()) {
+                            continue;
+                        }
+                        let Some(title) = titles.get(rating_key) else {
+                            // No longer on Plex: not found, if its library
+                            // was read.
+                            if play.section.as_ref().is_some_and(|s| readable.contains(s)) {
+                                not_found += 1;
+                            }
+                            continue;
+                        };
+                        let Some(work) = title.work else {
+                            not_found += 1;
+                            continue;
+                        };
+                        bring.push(catalog::BroughtPlay {
+                            plex_play,
+                            work,
+                            copy: title.copy,
+                            library: libraries.get(&title.section).copied(),
+                            at,
+                            device: play.device_id.and_then(|d| devices.get(&d)).cloned().unwrap_or_default(),
+                        });
+                    }
+                    there += self.inner.catalog.bring_plays(profile, &bring).await.map_err(failed)?;
+                    let next = asked.saturating_add(got);
+                    if got == 0 || past || next <= start || next >= total || next >= plex::ITEMS_AT_MOST {
+                        break;
+                    }
+                    start = next;
+                    // A stop goes on from this person's first play, and
+                    // what came is found brought.
+                    if job.should_stop() || self.stopped(run).await? {
+                        self.save(run).await?;
+                        return Ok(Step::Wait(Duration::ZERO, None));
+                    }
+                }
+            }
+            let person = &mut run.progress.people[index];
+            person.plays = there;
+            person.plays_not_found = not_found;
+            run.progress.plays_read.push(choice.plex_user.clone());
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("plays"));
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+        }
+        let plays = run.progress.people.iter().map(|p| p.plays).sum();
+        brought(run, "plays", plays);
+        Ok(Step::Next)
     }
 
     // report --------------------------------------------------------------------
