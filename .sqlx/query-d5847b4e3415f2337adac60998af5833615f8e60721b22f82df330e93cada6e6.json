@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE profiles SET pin_hash = ?2, pin_wrong = 0\n                 WHERE id = ?1 AND pin_hash IS NULL AND main = 0 AND role = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d5847b4e3415f2337adac60998af5833615f8e60721b22f82df330e93cada6e6"
+}

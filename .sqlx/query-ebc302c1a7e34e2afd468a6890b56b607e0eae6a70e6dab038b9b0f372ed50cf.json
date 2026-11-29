@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT pin_hash IS NOT NULL AS \"has!: bool\", main AS \"main!: bool\", role FROM profiles WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "has!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "main!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "main"
+          }
+        }
+      },
+      {
+        "name": "role",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "role"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ebc302c1a7e34e2afd468a6890b56b607e0eae6a70e6dab038b9b0f372ed50cf"
+}
