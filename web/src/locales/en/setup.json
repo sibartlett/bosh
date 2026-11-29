@@ -163,7 +163,7 @@
   },
   "plex": {
     "title": "Your Plex server",
-    "lede": "Sign in with the Plex account that owns the server. Nothing on Plex is changed.",
+    "lede": "Sign in with the Plex account that owns the server. Bosh only reads from Plex. It never changes your Plex account or libraries.",
     "tokenLede": "For a server signed in to Plex another way. The token is used for the move only: never stored or shown, and forgotten when the move ends.",
     "signIn": "Sign in with Plex",
     "opening": "Opening Plex…",
