@@ -354,7 +354,13 @@ export function Events({ profile, children }: { profile: string; children: React
         close();
         return;
       }
-      if (source || away) return;
+      if (source) return;
+      // Shown without `pageshow` after `pagehide` (a browser that pairs
+      // them otherwise): back all the same.
+      if (away) {
+        returned();
+        return;
+      }
       if (due !== null && due > Date.now()) later(due - Date.now());
       else open();
     };

@@ -32,6 +32,7 @@ services:
     # could, the host's kernel settings among them: never with BOSH_UID=0
     # outside rootless Docker (bosh.sh warns of it). On a host with
     # AppArmor, Docker's profile still denies reading the device tree:
-    # compose.rockchip.apparmor.yaml, after this file, lifts that.
+    # compose.rockchip.apparmor.yaml, after this file, lifts that. Podman
+    # has no systempaths: copy this file with unmask=/sys/firmware there.
     security_opt:
       - systempaths=unconfined

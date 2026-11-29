@@ -244,12 +244,13 @@ fn unknown_chip_warning(cause: ChipHidden) -> String {
         // spares a host with AppArmor a second round.
         ChipHidden::Masked => {
             "The file is missing or empty, as where Docker hides it: give the container `security_opt: \
-             systempaths=unconfined` (compose.rockchip.yaml), and `apparmor=unconfined` too on a host with AppArmor \
-             (compose.rockchip.apparmor.yaml)"
+             systempaths=unconfined` (compose.rockchip.yaml; `--security-opt systempaths=unconfined` with docker \
+             run), and `apparmor=unconfined` too on a host with AppArmor (compose.rockchip.apparmor.yaml)"
         }
         ChipHidden::Denied => {
             "The file is there but reading it is refused, as AppArmor's profile for Docker does: give the container \
-             `security_opt: apparmor=unconfined` (compose.rockchip.apparmor.yaml)"
+             `security_opt: apparmor=unconfined` (compose.rockchip.apparmor.yaml; `--security-opt \
+             apparmor=unconfined` with docker run)"
         }
     };
     format!(
@@ -805,8 +806,6 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
         .filter(|l| !l.is_empty())
         .map(str::to_owned)
         .collect();
-    caps.rockchip_chip_unknown =
-        caps.hwaccels.iter().any(|h| h == "rkmpp") && devices::rockchip_chip_hidden().is_some();
 
     // Run the (slow) test encodes concurrently, a few at a time.
     let limiter = Arc::new(Semaphore::new(6));
@@ -914,6 +913,11 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.encoders =
         working.iter().filter(|e| e.hardware).cloned().chain(working.iter().filter(|e| !e.hardware).cloned()).collect();
     caps.hdr_transcode = caps.encoders.iter().any(|e| e.main10);
+    // MPP can't tell the chip, and HEVC failed for it: what an MPP that
+    // tells it some other way encodes isn't said to be missing.
+    caps.rockchip_chip_unknown = caps.hwaccels.iter().any(|h| h == "rkmpp")
+        && !caps.encoders.iter().any(|e| e.name == "hevc_rkmpp")
+        && devices::rockchip_chip_hidden().is_some();
 
     // Rockchip's encoders write no sample aspect ratio: FFmpeg's metadata
     // filters write it after them, where they rewrote their stream here.
@@ -1509,10 +1513,11 @@ mod tests {
             // deploy/docker/README.md's troubleshooting quotes these words.
             assert!(warning.starts_with("Rockchip's MPP can't read the device tree (/proc/device-tree/compatible)"));
             assert!(warning.contains("apparmor=unconfined"), "{warning}");
-            assert!(warning.contains("(compose.rockchip.apparmor.yaml)"), "{warning}");
+            assert!(warning.contains("(compose.rockchip.apparmor.yaml"), "{warning}");
         }
         // Docker's mask hides whether AppArmor refuses too: both options.
-        assert!(masked.contains("`security_opt: systempaths=unconfined` (compose.rockchip.yaml)"), "{masked}");
+        assert!(masked.contains("`security_opt: systempaths=unconfined` (compose.rockchip.yaml;"), "{masked}");
+        assert!(masked.contains("`--security-opt systempaths=unconfined` with docker run"), "{masked}");
         // The file is shown already: AppArmor's option alone.
         assert!(!denied.contains("systempaths") && !denied.contains("compose.rockchip.yaml"), "{denied}");
     }

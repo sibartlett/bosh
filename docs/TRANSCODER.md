@@ -964,8 +964,8 @@ the start-up test.
   `apparmor=unconfined` too
   ([deploy/docker](../deploy/docker/README.md#hardware-transcoding)).
   Without it, MPP takes the chip for one with H.264 and none of HEVC, VP9
-  or AV1, whose tests then fail. Where `/dev/mpp_service` is there and the
-  file can't be read, the log warns at every start and capabilities say
+  or AV1, whose tests then fail. Where `/dev/mpp_service` is there, the
+  file can't be read and `hevc_rkmpp` failed its test, the log warns at every start and capabilities say
   `rockchip_chip_unknown` (Settings → Playback → Transcoder shows it). The
   warning names what is missing. Where the file is missing or empty, that
   is `systempaths=unconfined`, and `apparmor=unconfined` with it for a

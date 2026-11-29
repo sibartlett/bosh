@@ -12,7 +12,7 @@ import { andList, count } from "../format";
 import type { components } from "../schema";
 import { aboutFields, asError, fieldError } from "../settings/common";
 import { LimitStepper, limitShown } from "../settings/limits";
-import { playbackQuery } from "../settings/PlaybackArea";
+import { ChipUnknown, playbackQuery } from "../settings/PlaybackArea";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, cx, Icon, Notice, Problem, Skeleton, type IconName } from "../ui";
 import { LookingMeanwhile } from "./PlexStep";
@@ -149,6 +149,7 @@ function PlaybackForm(
         </Notice>
       )}
       {transcoder && <Found transcoder={transcoder} hardware={hardware} />}
+      {transcoder?.rockchip_chip_unknown && <ChipUnknown className="mt-6" />}
       <form onSubmit={submit} noValidate aria-busy={save.isPending || undefined}>
         {transcoder && (
           <fieldset className="mt-8 min-w-0 border-0 p-0">

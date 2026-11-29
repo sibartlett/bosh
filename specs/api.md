@@ -353,7 +353,8 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   browsers allow six connections to a server over HTTP/1.1, and a page
   kept for Back (Chrome and Edge keep one for about a minute) would keep
   its stream. Shown again (`pageshow`), the page opens it again with
-  `after` ([web.md](web.md#shape)).
+  `after`; one that had seen no event opens it afresh and asks again for
+  what it shows ([web.md](web.md#shape)).
 - Administrators with administration confirmed get Activity's events
   ([web.md](web.md#activity)): `activity_session` as a session starts,
   changes (a pause, a seek, a new decision) or ends, only for the sessions

@@ -800,7 +800,8 @@ pub struct Capabilities {
     /// (Docker, without `systempaths=unconfined`), or one whose AppArmor
     /// profile refuses reading it (Docker's, without `apparmor=unconfined`).
     /// MPP then takes the chip for one with H.264 and none of HEVC, VP9 or
-    /// AV1. Older transcoders lack it (false).
+    /// AV1: said where `hevc_rkmpp` failed its test too. Older transcoders
+    /// lack it (false).
     #[serde(default)]
     pub rockchip_chip_unknown: bool,
     /// Live channels: an MPEG-TS stream sent in as it comes made into a

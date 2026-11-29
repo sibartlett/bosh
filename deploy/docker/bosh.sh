@@ -23,10 +23,19 @@ bosh=/usr/local/lib/bosh/bosh
 say() { printf 'bosh: %s\n' "$*" >&2; }
 
 # Root here is the host's root too, unless Docker or Podman is rootless or
-# remaps users: /proc/self/uid_map then gives root another id outside.
+# remaps users: /proc/self/uid_map then gives root another id outside, on
+# the line whose range holds id 0. Where it can't be read, root is taken
+# for the host's.
 host_root() {
-    { read -r inside outside _ </proc/self/uid_map; } 2>/dev/null || return 0
-    [ "$inside" != 0 ] || [ "$outside" = 0 ]
+    {
+        while read -r inside outside count; do
+            if [ "$inside" -le 0 ] && [ $((inside + count)) -gt 0 ]; then
+                [ $((outside - inside)) = 0 ]
+                return
+            fi
+        done </proc/self/uid_map
+    } 2>/dev/null || return 0
+    return 0
 }
 
 # Docker mounts /proc/sys read-only, but not with systempaths=unconfined,
@@ -51,8 +60,13 @@ kernel_settings_open() {
     esac
 }
 
-# Said when the server starts: `bosh`, `bosh run`, or flags and then either.
-case "${1:-run}" in run | -*) starting=true ;; *) starting=false ;; esac
+# Said when the server starts: `bosh`, `bosh run`, or flags and then either
+# (not those that only answer: the version, the help).
+case "${1:-run}" in
+    -V | --version | -h | --help) starting=false ;;
+    run | -*) starting=true ;;
+    *) starting=false ;;
+esac
 
 [ "$(id -u)" = 0 ] || exec "$bosh" "$@"
 uid=${PUID:-1000} gid=${PGID:-1000}

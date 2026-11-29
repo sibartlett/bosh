@@ -109,21 +109,7 @@ function PlaybackForm({ view }: { view: View }) {
             {t("playback.downMore")}
           </Notice>
         )}
-        {transcoder?.rockchip_chip_unknown && (
-          <Notice tone="trouble" icon="alert" title={t("playback.chipUnknown")}>
-            {/* One paragraph: the notice lays its children out one under another. */}
-            <p>
-              <Trans
-                t={t}
-                i18nKey="playback.chipUnknownMore"
-                components={{
-                  systempaths: <code className="font-mono">{SYSTEMPATHS}</code>,
-                  apparmor: <code className="font-mono">{APPARMOR}</code>,
-                }}
-              />
-            </p>
-          </Notice>
-        )}
+        {transcoder?.rockchip_chip_unknown && <ChipUnknown />}
       </Section>
 
       <Section id="limits" title={t("playback.limits")} saved={limits.saved}>
@@ -203,6 +189,30 @@ function PlaybackForm({ view }: { view: View }) {
         <Failed error={subtitles.error} />
       </Section>
     </>
+  );
+}
+
+/**
+ * Rockchip's video engines can't read the device tree they tell their chip
+ * by (a container that hides it), so they convert H.264 alone, and the fix:
+ * here and in setup's Playback step.
+ */
+export function ChipUnknown({ className }: { className?: string }) {
+  const { t } = useTranslation("settings");
+  return (
+    <Notice tone="trouble" icon="alert" title={t("playback.chipUnknown")} className={className}>
+      {/* One paragraph: the notice lays its children out one under another. */}
+      <p>
+        <Trans
+          t={t}
+          i18nKey="playback.chipUnknownMore"
+          components={{
+            systempaths: <code className="font-mono">{SYSTEMPATHS}</code>,
+            apparmor: <code className="font-mono">{APPARMOR}</code>,
+          }}
+        />
+      </p>
+    </Notice>
   );
 }
 

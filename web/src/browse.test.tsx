@@ -820,6 +820,27 @@ test("nothing opens the stream of a page that was left, until it's shown again",
   expect(stream.opened).toHaveLength(2);
 });
 
+test("a page left and shown again without pageshow opens its stream all the same", async () => {
+  const stream = events();
+  let hidden = false;
+  vi.spyOn(document, "visibilityState", "get").mockImplementation(() => (hidden ? "hidden" : "visible"));
+  signedIn();
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.send("library_changed", { library: "l1" });
+  hidden = true;
+  act(() => {
+    globalThis.dispatchEvent(new Event("pagehide"));
+    document.dispatchEvent(new Event("visibilitychange"));
+  });
+  hidden = false;
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${stream.seq}`]);
+  // A late pageshow opens no second one.
+  act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+  expect(stream.opened).toHaveLength(2);
+});
+
 test("a page shown as it first loads keeps its one stream", async () => {
   const stream = events();
   signedIn();
