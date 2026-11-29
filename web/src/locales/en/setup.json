@@ -51,7 +51,9 @@
     "add": "Add a library",
     "notYet_one": "Bosh reads movie libraries for now, so yours fills in a later version. Add a movie library, and Home fills as Bosh reads it.",
     "notYet_other": "Bosh reads movie libraries for now, so yours fill in a later version. Add a movie library, and Home fills as Bosh reads it.",
-    "none": "Add a library, a folder of films or shows, and Home fills as Bosh reads it."
+    "none": "Add a library, a folder of films or shows, and Home fills as Bosh reads it.",
+    "plex": "Bosh has looked through {{name}}. Choose what comes over: libraries, people and what each of them watched. Nothing is written until you move in.",
+    "choose": "Choose what comes over"
   },
   "libraries": {
     "titleSome": "Your libraries",
@@ -149,5 +151,30 @@
     "without": "Start without the keys…",
     "nokeysTitle": "Start without the keys?",
     "nokeysGo": "Start without them"
+  },
+  "start": {
+    "title": "How do you want to start?",
+    "lede": "Bring over what your Plex server knows, or start with your folders.",
+    "fresh": "Start fresh",
+    "freshLine": "Add your folders, and Bosh finds what's in them.",
+    "plex": "Bring over my Plex server",
+    "plexLine": "Its libraries, its people and what each of them watched, collections and playlists. Plex keeps working: Bosh only reads it.",
+    "chosen": "Chosen"
+  },
+  "plex": {
+    "title": "Your Plex server",
+    "lede": "Sign in with the Plex account that owns the server. Bosh looks through it while you finish setup, and you choose what comes over at the end. Nothing is written until then, and nothing on Plex ever is.",
+    "tokenLede": "For a server signed in to Plex another way. The token is used for the move only: never stored or shown, and forgotten when the move ends.",
+    "signIn": "Sign in with Plex",
+    "opening": "Opening Plex…",
+    "useToken": "Use an address and token",
+    "withPlex": "Sign in with Plex instead",
+    "lookingTitle": "Bosh is looking through {{name}}",
+    "lookingLine": "You choose what comes over at the end of setup. Nothing is written until then.",
+    "continue": "Continue",
+    "another": "Choose another server",
+    "fresh": "Start fresh instead",
+    "freshLine": "Moving in from Plex is in Settings → Moving in whenever you want it.",
+    "meanwhile": "Bosh is looking through {{name}} meanwhile. You choose what comes over at the end."
   }
 }

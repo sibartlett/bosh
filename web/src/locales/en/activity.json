@@ -320,6 +320,8 @@
     "runsNextSaid": "It runs next: it's moved to the front, with what someone is waiting on.",
     "cancel": "Cancel",
     "cancelLabel": "Cancel {{kind}}: {{what}}",
+    "open": "Open",
+    "openLabel": "Open {{what}}",
     "yesCancel": "Yes, cancel",
     "cancelRunning": "It's partway and starts over next time. Press again to cancel it.",
     "canceledSaid": "Canceled. It's queued again when it's next needed, as by the next scan.",
@@ -342,7 +344,8 @@
       "playback_previews": "Making seek previews",
       "backups_daily": "The daily backup",
       "backups_now": "A backup",
-      "integrations_health": "Checking connections"
+      "integrations_health": "Checking connections",
+      "moving_in_plex": "Moving in from Plex"
     },
     "working": "Working on it",
     "emptyClasses": {

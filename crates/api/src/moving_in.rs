@@ -31,6 +31,7 @@ use crate::{AppState, Audience, Event, EventType, Viewer};
 /// signs in with that.
 #[derive(Deserialize, ToSchema, Default)]
 #[serde(deny_unknown_fields)]
+#[schema(as = PlexSignInRequest)]
 pub(crate) struct SignInRequest {
     /// A Plex token, typed. Never kept, logged or shown again.
     token: Option<String>,
@@ -65,6 +66,17 @@ pub(crate) struct FolderRequest {
     plex_path: String,
     /// Its whole path as this server sees it.
     path: String,
+}
+
+/// A Home user's Plex PIN, to check with Plex.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+#[schema(as = PlexPinRequest)]
+pub(crate) struct PinRequest {
+    /// Plex's id for them, from the plan.
+    plex_user: String,
+    /// Their Plex PIN, as typed. Never kept, logged or shown again.
+    pin: String,
 }
 
 /// The move started.
@@ -308,6 +320,42 @@ pub(crate) async fn check_folder(
     };
     match mi.check_folder(&request.plex_path, &request.path).await {
         Ok(check) => Json(check).into_response(),
+        Err(err) => failed(err),
+    }
+}
+
+/// Checks a Home user's Plex PIN with Plex ("Check with Plex"), before
+/// the move starts, which checks it again: nothing is written.
+#[utoipa::path(
+    post,
+    path = "/moving-in/plex/pin",
+    operation_id = "check_plex_pin",
+    tag = "moving_in",
+    request_body = PinRequest,
+    responses(
+        (status = 204, description = "Plex took the PIN"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or not the web client's own session", body = ApiError),
+        (status = 409, description = "No server chosen, or not signed in with Plex", body = ApiError),
+        (status = 422, description = "Plex says the PIN is wrong, it isn't 4 to 6 digits, or not one of the Home's people", body = ApiError),
+        (status = 503, description = "Plex can't be reached (plex_unreachable)", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn check_pin(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<PinRequest>, JsonRejection>,
+) -> Response {
+    let (_, mi) = match admin_session(&state, &headers).await {
+        Ok(found) => found,
+        Err(response) => return *response,
+    };
+    let Ok(Json(request)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
+    };
+    match mi.check_pin(&request.plex_user, &request.pin).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(err) => failed(err),
     }
 }

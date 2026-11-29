@@ -4,6 +4,10 @@
       "name": "Libraries",
       "line": "Your libraries, the folders each one reads, and their scans."
     },
+    "moving-in": {
+      "name": "Moving in",
+      "line": "Bringing a Plex server over: its libraries, people and what they watched."
+    },
     "playback": {
       "name": "Playback",
       "line": "The transcoder, its limits, video conversion and subtitles."

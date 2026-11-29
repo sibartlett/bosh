@@ -1,9 +1,10 @@
 // First-run setup (specs/web.md#first-run-setup; mockups/web/signin.html):
 // the setup code and the owner's account while the server has none, or a
 // backup restored in its place (or a hand-copied one's keys); then,
-// signed in as the owner, Your server, Libraries and Playback, each
-// skippable but the last, in any order from the step list; then a moment
-// to arrive. Loaded on demand: it's seen once.
+// signed in as the owner, Your server, How to start, Libraries (or Your
+// Plex server, bringing one over) and Playback, each skippable but the
+// last, in any order from the step list; then a moment to arrive. Loaded
+// on demand: it's seen once.
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
@@ -19,16 +20,18 @@ import { Button, Notice, Problem, Spinner } from "../ui";
 import { FirstAccount } from "./FirstAccount";
 import { LibrariesStep } from "./LibrariesStep";
 import { PlaybackStep } from "./PlaybackStep";
+import { PlexStep } from "./PlexStep";
 import { RestoreAtStart } from "./RestoreAtStart";
 import { Ready } from "./Ready";
 import { ServerStep } from "./ServerStep";
+import { StartStep } from "./StartStep";
 import { Steps } from "./Steps";
 import { UnlockKeys } from "./UnlockKeys";
 import {
   finishLater,
   fresh,
   isLaterStep,
-  laterSteps,
+  pathOf,
   startedHere,
   stepIndex,
   stepInSentence,
@@ -107,6 +110,8 @@ export type StepProps = {
   skip: () => void;
   /** Left skipped without saying so, where the person chose another button (Finish setup, with nothing to confirm). */
   leave: () => void;
+  /** How to start, chosen: bringing a Plex server over, or starting fresh. */
+  choose: (plex: boolean) => void;
 };
 
 function LaterStepPage(props: { me: Me; progress: Progress | null; change: (update: (was: Progress) => Progress) => void }) {
@@ -137,8 +142,11 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
   }, [opened, id, props.progress, change]);
   if (!id) return <Navigate to="/setup" replace />;
   if (!opened) return <Navigate to="/" replace />;
+  const path = pathOf(progress);
+  // Libraries and Your Plex server take each other's place: the other path's is this one's.
+  if (!path.includes(id)) return <Navigate to={`/setup/${id === "plex" ? "libraries" : "plex"}`} replace />;
 
-  const following = laterSteps[laterSteps.indexOf(id) + 1];
+  const following = path[path.indexOf(id) + 1];
   const onward = () => {
     if (following) navigate(`/setup/${following}`);
     else {
@@ -169,12 +177,35 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
   };
   const skip = () => skipped(true);
   const leave = () => skipped(false);
+  const choose = (plex: boolean) => {
+    const to = plex ? "plex" : "libraries";
+    const left = plex ? "libraries" : "plex";
+    change((was) => ({
+      ...was,
+      // The step left out is skipped, never done: the server keeps one or the other.
+      done: [...was.done.filter((s) => s !== left && s !== "start"), "start"],
+      skipped: [...was.skipped.filter((s) => s !== "start" && s !== to && s !== left), left],
+      lastSkipped: undefined,
+      at: to,
+    }));
+    navigate(`/setup/${to}`);
+  };
   const notice = stepNotice(id, progress, welcome === id);
-  const stepProps: StepProps = { me: props.me, progress, notice, next, skip, leave };
+  const stepProps: StepProps = { me: props.me, progress, notice, next, skip, leave, choose };
   return (
     <Door side={<Steps at={id} progress={progress} />} appearance steps>
       <title>{t("setup:pageTitle", { step: stepName(id) })}</title>
-      {id === "server" ? <ServerStep {...stepProps} /> : id === "libraries" ? <LibrariesStep {...stepProps} /> : <PlaybackStep {...stepProps} />}
+      {id === "server" ? (
+        <ServerStep {...stepProps} />
+      ) : id === "start" ? (
+        <StartStep {...stepProps} />
+      ) : id === "libraries" ? (
+        <LibrariesStep {...stepProps} />
+      ) : id === "plex" ? (
+        <PlexStep {...stepProps} />
+      ) : (
+        <PlaybackStep {...stepProps} />
+      )}
     </Door>
   );
 }
@@ -183,8 +214,8 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
 function stepNotice(id: LaterStep, progress: Progress, resumed: boolean): ReactNode {
   if (resumed) {
     // This step, and those after it not yet done.
-    const left = laterSteps
-      .filter((s) => s === id || (stepIndex(s) > stepIndex(id) && !progress.done.includes(s)))
+    const left = pathOf(progress)
+      .filter((s) => s === id || (stepIndex(s, progress) > stepIndex(id, progress) && !progress.done.includes(s)))
       .map(stepInSentence);
     return (
       <Notice tone="good" title={t("setup:welcomeBack")} className="mt-6">
@@ -193,7 +224,7 @@ function stepNotice(id: LaterStep, progress: Progress, resumed: boolean): ReactN
     );
   }
   const last = progress.lastSkipped;
-  if (last && stepIndex(last) === stepIndex(id) - 1) {
+  if (last && stepIndex(last, progress) === stepIndex(id, progress) - 1) {
     return (
       <Notice tone="trouble" title={t("setup:skippedStep", { step: stepInSentence(last) })} className="mt-6">
         {t("setup:itsIn", { where: stepLater(last) })}

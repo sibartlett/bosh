@@ -395,6 +395,7 @@ impl MovingIn {
                 None => {
                     return Ok(SignInState {
                         signed_in: session.token.is_some(),
+                        waiting: false,
                         account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
                         server: session.chosen.as_ref().map(|c| c.info.clone()),
                     });
@@ -407,18 +408,31 @@ impl MovingIn {
             let session = self.session();
             return Ok(SignInState {
                 signed_in: session.token.is_some(),
+                waiting: true,
                 account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
                 server: session.chosen.as_ref().map(|c| c.info.clone()),
             });
         };
         let account = tv.with_tokens(self.inner.context.clone(), &[&token])?.account(&token).await?;
         let name = Some(account.title.clone()).filter(|t| !t.is_empty());
-        // Another sign-in started meanwhile: this one is dropped.
-        if self.session().pin != Some(pin) {
-            return Ok(SignInState { signed_in: false, account: None, server: None });
+        {
+            // Checked and taken under one lock: another sign-in started
+            // meanwhile (or this one taken by another poll) drops this one.
+            let mut session = self.session();
+            if session.pin != Some(pin) {
+                return Ok(SignInState {
+                    signed_in: session.token.is_some(),
+                    waiting: session.pin.is_some(),
+                    account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
+                    server: session.chosen.as_ref().map(|c| c.info.clone()),
+                });
+            }
+            let generation = session.generation + 1;
+            let admin = session.admin;
+            *session = Session { generation, token: Some(token), account: Some(account), admin, ..Session::default() };
         }
-        self.signed_in(token, account, None);
-        Ok(SignInState { signed_in: true, account: name, server: None })
+        self.resumed();
+        Ok(SignInState { signed_in: true, waiting: false, account: name, server: None })
     }
 
     /// A run waiting for a sign-in goes on once there's one.
@@ -539,8 +553,20 @@ impl MovingIn {
                     return Err(MoveError::NotOwned);
                 }
                 let token = server_token(resource, &token);
-                let (address, server) =
-                    self.reach(resource, &token, address.as_ref()).await.ok_or(MoveError::Unreachable)?;
+                let reached = match self.reach(resource, &token, address.as_ref()).await {
+                    Some(reached) => Some(reached),
+                    // Chosen again by id (a catch-up): the address the last
+                    // move reached it at, where plex.tv's don't answer.
+                    None if address.is_none() => match self.inner.store.latest().await? {
+                        Some(run) if run.server_id == id => match parse_address(&run.address) {
+                            Ok(last) => self.reach(resource, &token, Some(&last)).await,
+                            Err(_) => None,
+                        },
+                        _ => None,
+                    },
+                    None => None,
+                };
+                let (address, server) = reached.ok_or(MoveError::Unreachable)?;
                 (resource.clone(), address, server)
             }
             (None, Some(address)) => {
@@ -839,6 +865,44 @@ impl MovingIn {
             // was read at, and the PINs typed again.
             self.token()?;
             let mut choices = latest.choices.clone();
+            // Plex libraries the last move didn't bring, chosen now: merged
+            // with the earlier choices, from what looking through Plex found.
+            let mut wanted: Vec<&LibraryRequest> = Vec::new();
+            for asked in &request.libraries {
+                if asked.bring
+                    && !choices.libraries.iter().any(|l| l.section == asked.section)
+                    && !wanted.iter().any(|w| w.section == asked.section)
+                {
+                    wanted.push(asked);
+                }
+            }
+            if !wanted.is_empty() {
+                let looked = {
+                    let session = self.session();
+                    let same = session.chosen.as_ref().is_some_and(|c| c.info.id == latest.server_id);
+                    if !same {
+                        // Another server chosen since, or none (a restart): it's chosen again first.
+                        return Err(MoveError::NoServer);
+                    }
+                    match &session.looking {
+                        Looking::Ready(looked) => looked.as_ref().clone(),
+                        Looking::Failed(err) => return Err(err.clone()),
+                        _ => return Err(invalid("libraries", "movingIn.stillLooking", None)),
+                    }
+                };
+                let here = self.libraries_here().await?;
+                for asked in wanted {
+                    let library = looked
+                        .plan
+                        .libraries
+                        .iter()
+                        .find(|l| l.section == asked.section)
+                        .ok_or_else(|| invalid("libraries", "movingIn.noSuchLibrary", asked.section.clone()))?;
+                    if let Some(choice) = library_choice(library, Some(asked), &here)? {
+                        choices.libraries.push(choice);
+                    }
+                }
+            }
             for person in &mut choices.people {
                 person.pin_hash = pins.iter().find(|(u, _)| *u == person.plex_user).map(|(_, h)| h.clone());
             }
@@ -870,6 +934,39 @@ impl MovingIn {
         let kind = if self.inner.store.finished_from(&chosen.info.id).await? { "catch_up" } else { "first" };
         self.add_run(kind, &chosen.info.id, &chosen.info.name, chosen.address.as_str(), account, profile, &choices)
             .await
+    }
+
+    /// Checks a Home user's Plex PIN with Plex, by switching to them, before
+    /// the move starts: "Check with Plex" on People. Nothing is kept but
+    /// the token Plex gives for them, in memory, to read their history
+    /// with; the move checks the PIN again as it starts.
+    pub async fn check_pin(&self, plex_user: &str, pin: &str) -> Result<(), MoveError> {
+        let (token, generation) = self.token()?;
+        let (server, uuid) = {
+            let session = self.session();
+            let chosen = session.chosen.as_ref().ok_or(MoveError::NoServer)?;
+            let looked = match &session.looking {
+                Looking::Ready(looked) => looked,
+                Looking::Failed(err) => return Err(err.clone()),
+                _ => return Err(invalid("pin", "movingIn.stillLooking", None)),
+            };
+            let person = looked
+                .plan
+                .people
+                .iter()
+                .find(|p| p.plex_user == plex_user && p.kind != PersonKind::You)
+                .ok_or_else(|| invalid("plex_user", "movingIn.notInHome", plex_user.to_owned()))?;
+            let uuid = looked.users.get(&person.plex_user).map(|(uuid, _)| uuid.clone()).unwrap_or_default();
+            (chosen.info.id.clone(), uuid)
+        };
+        let pin = pin.trim();
+        // The same check as a profile's PIN, before Plex is asked.
+        self.inner.accounts.hash_pin(pin).await.map_err(|_| invalid("pin", "auth.pinDigits", plex_user.to_owned()))?;
+        self.switch_to(&token, generation, &server, plex_user, &uuid, Some(pin)).await.map_err(|err| match err {
+            MoveError::Refused => invalid("pin", "movingIn.wrongPin", plex_user.to_owned()),
+            err => err,
+        })?;
+        Ok(())
     }
 
     /// The PINs `request` types again for `latest`'s protected people, each
@@ -960,44 +1057,9 @@ impl MovingIn {
         let mut libraries = Vec::new();
         for library in &looked.plan.libraries {
             let asked = request.libraries.iter().find(|r| r.section == library.section);
-            let bring = asked.map_or(
-                library.status != LibraryStatus::StaysBehind && library.status != LibraryStatus::WhereIsIt,
-                |r| r.bring,
-            );
-            if !bring {
-                continue;
+            if let Some(choice) = library_choice(library, asked, &here)? {
+                libraries.push(choice);
             }
-            if library.status == LibraryStatus::StaysBehind {
-                return Err(invalid("libraries", "movingIn.staysBehind", library.section.clone()));
-            }
-            let folders: Vec<(String, String)> =
-                library.folders.iter().filter_map(|f| Some((f.plex_path.clone(), f.path.clone()?))).collect();
-            if folders.len() < library.folders.len() {
-                return Err(invalid("libraries", "movingIn.whereIsIt", library.section.clone()));
-            }
-            let into = match asked {
-                Some(r) if r.into.is_some() => r.into,
-                Some(r) if r.new => None,
-                _ => library.into,
-            };
-            if let Some(into) = into {
-                let target = here.iter().find(|h| h.id == into);
-                if target.is_none_or(|t| t.kind != library.kind) {
-                    return Err(invalid("libraries", "movingIn.notThatLibrary", library.section.clone()));
-                }
-            }
-            let name = asked.and_then(|r| r.name.clone()).map(|n| plex::trimmed(&n)).unwrap_or(library.title.clone());
-            if into.is_none() && name.is_empty() {
-                return Err(invalid("libraries", "catalog.invalid.nameEmpty", library.section.clone()));
-            }
-            libraries.push(LibraryChoice {
-                section: library.section.clone(),
-                title: library.title.clone(),
-                kind: library.kind.clone(),
-                into,
-                name,
-                folders,
-            });
         }
         if libraries.is_empty() {
             return Err(invalid("libraries", "movingIn.nothingToBring", None));
@@ -1127,6 +1189,7 @@ impl MovingIn {
         let info = RunInfo {
             id: run.id,
             kind: run.kind.clone(),
+            server_id: run.server_id.clone(),
             server_name: run.server_name.clone(),
             step: run.step.clone(),
             steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
@@ -1211,6 +1274,54 @@ impl MovingIn {
             history_coming: true,
         }))
     }
+}
+
+/// A Plex library's choice, from what was found and what `asked` says,
+/// checked against this server's libraries `here`; none when it isn't
+/// brought.
+fn library_choice(
+    library: &PlanLibrary,
+    asked: Option<&LibraryRequest>,
+    here: &[find::Here],
+) -> Result<Option<LibraryChoice>, MoveError> {
+    let bring = asked
+        .map_or(library.status != LibraryStatus::StaysBehind && library.status != LibraryStatus::WhereIsIt, |r| {
+            r.bring
+        });
+    if !bring {
+        return Ok(None);
+    }
+    if library.status == LibraryStatus::StaysBehind {
+        return Err(invalid("libraries", "movingIn.staysBehind", library.section.clone()));
+    }
+    let folders: Vec<(String, String)> =
+        library.folders.iter().filter_map(|f| Some((f.plex_path.clone(), f.path.clone()?))).collect();
+    if folders.len() < library.folders.len() {
+        return Err(invalid("libraries", "movingIn.whereIsIt", library.section.clone()));
+    }
+    let into = match asked {
+        Some(r) if r.into.is_some() => r.into,
+        Some(r) if r.new => None,
+        _ => library.into,
+    };
+    if let Some(into) = into {
+        let target = here.iter().find(|h| h.id == into);
+        if target.is_none_or(|t| t.kind != library.kind) {
+            return Err(invalid("libraries", "movingIn.notThatLibrary", library.section.clone()));
+        }
+    }
+    let name = asked.and_then(|r| r.name.clone()).map(|n| plex::trimmed(&n)).unwrap_or(library.title.clone());
+    if into.is_none() && name.is_empty() {
+        return Err(invalid("libraries", "catalog.invalid.nameEmpty", library.section.clone()));
+    }
+    Ok(Some(LibraryChoice {
+        section: library.section.clone(),
+        title: library.title.clone(),
+        kind: library.kind.clone(),
+        into,
+        name,
+        folders,
+    }))
 }
 
 /// A run's state as the API names it.

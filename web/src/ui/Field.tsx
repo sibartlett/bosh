@@ -1,7 +1,7 @@
 // Form fields (DESIGN.md#form-fields-and-errors): a visible label above
 // every field, a hint under it, and an error beside it, linked to the
 // field, when it failed.
-import { useId, useState, type FormEvent, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, useState, type FormEvent, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
@@ -16,6 +16,8 @@ export type ControlProps = {
 
 type FieldProps = Omit<InputHTMLAttributes<HTMLInputElement>, "id" | "children"> & {
   label: string;
+  /** Its text box, to be focused. */
+  ref?: Ref<HTMLInputElement>;
   hint?: ReactNode;
   /** What's wrong with it, in the server's words. */
   error?: string;

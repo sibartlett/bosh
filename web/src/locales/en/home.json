@@ -23,5 +23,32 @@
   "hero": {
     "continue": "Continue {{title}}",
     "details": "Details"
+  },
+  "movingIn": {
+    "fromPlex": "From Plex",
+    "coming": "What you watched on Plex is on its way.",
+    "comingLine": "It shows up here as it comes over.",
+    "title": "Moving in from Plex",
+    "waitingPlex": "Waiting for Plex to answer. Bosh asks again every minute.",
+    "waitingSignIn": "Bosh restarted: sign in with Plex again to carry on.",
+    "step": "{{step}}: step {{at}} of {{all}}",
+    "signIn": "Sign in with Plex",
+    "see": "See how it's going",
+    "barLabel": "Moving in: step {{at}} of {{all}}",
+    "steps": {
+      "backup": "Making a backup",
+      "libraries": "Making libraries",
+      "people": "Making people",
+      "reading": "Reading what everyone watched",
+      "finding": "Finding titles here",
+      "collections": "Bringing collections",
+      "playlists": "Bringing playlists",
+      "edits": "Bringing your edits",
+      "artwork": "Bringing artwork",
+      "markers": "Bringing skip markers",
+      "recordings": "Bringing recording rules",
+      "report": "Writing the report",
+      "other": "Moving in"
+    }
   }
 }

@@ -45,6 +45,7 @@ type Later = {
   limits: typeof import("./limits.json");
   activity: typeof import("./activity.json");
   live: typeof import("./live.json");
+  movingIn: typeof import("./movingIn.json");
 };
 
 /** Every area's words, built in and later together: what the keys are typed by (i18next.d.ts). */

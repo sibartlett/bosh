@@ -411,8 +411,9 @@ Administrators only, in the web client's own session
 | POST | `/api/v1/moving-in/plex/server` | `{ id }` or `{ address }` → the server chosen |
 | GET | `/api/v1/moving-in/plex/plan` | Libraries with their folders and where they go; Home users with what they'll get |
 | POST | `/api/v1/moving-in/plex/folder` | Checks where this server sees one of Plex's folders |
-| POST | `/api/v1/moving-in/plex/start` | The choices → `202`; `{ again: true }` is Move in again, with any PINs typed again in `people` (only `plex_user` and `pin` are read; each is checked with Plex, so it needs the sign-in) |
-| GET | `/api/v1/moving-in/plex` | The move's state and progress, and the backup Undo restores |
+| POST | `/api/v1/moving-in/plex/pin` | `{ plex_user, pin }`: checks a Home user's Plex PIN with Plex ("Check with Plex"), writing nothing; the start checks it again |
+| POST | `/api/v1/moving-in/plex/start` | The choices → `202`; `{ again: true }` is Move in again, with any PINs typed again in `people` (only `plex_user` and `pin` are read; each is checked with Plex, so it needs the sign-in); a catch-up's `libraries` are Plex libraries the last move didn't bring, merged with its choices (the server chosen again and looked through first) |
+| GET | `/api/v1/moving-in/plex` | The move's state and progress (with the Plex server's id, which a catch-up chooses again), and the backup Undo restores |
 | GET | `/api/v1/moving-in/plex/report` | The last move's report, for a week |
 | DELETE | `/api/v1/moving-in/plex` | Stops it, and forgets the sign-in |
 

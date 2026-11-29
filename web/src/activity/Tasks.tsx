@@ -6,12 +6,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { api, call } from "../api";
 import { andList, orList, when } from "../format";
 import { i18n } from "../i18n";
 import { useSay } from "../settings/common";
 import { Button, EmptyState, Icon, Problem, Skeleton, Spinner, Stale, type IconName } from "../ui";
 import { CLASSES, jobsQuery, kindName, resourceWords, subjectWords, timeOf, type ClassName, type Job, type Jobs, type KindWaiting } from "./data";
+
+/** Moving in from Plex's job: opened, not canceled, here. */
+const MOVING_IN = "moving_in.plex";
 
 export function Tasks() {
   const { t } = useTranslation("activity");
@@ -82,7 +86,7 @@ function Running({ data }: { data: Jobs }) {
                   <span>{holds.length ? t("tasks.using", { what: andList(holds) }) : t("tasks.working")}</span>
                 </span>
                 <span className="task-act">
-                  <CancelButton id={job.id} kind={kind} what={what} running />
+                  <CancelButton id={job.id} jobKind={job.kind} kind={kind} what={what} running />
                 </span>
               </li>
             );
@@ -257,7 +261,7 @@ function JobRow({ job, first, kind, paused }: { job: Job; first: boolean; kind: 
       <span className="task-act">
         {/* Paused, nothing of the kind runs until it's resumed: Run now would say what isn't so. */}
         {!paused && <RunNowButton id={job.id} label={t("tasks.runNowLabel", { what })} />}
-        <CancelButton id={job.id} kind={kind} what={what} />
+        <CancelButton id={job.id} jobKind={job.kind} kind={kind} what={what} />
       </span>
     </li>
   );
@@ -282,8 +286,21 @@ function RunNowButton({ id, label, words }: { id: string; label: string; words?:
   );
 }
 
+/** Cancel, or for the move from Plex, Open: it's stopped where it's run (DESIGN.md#moving-in), whether running, waiting or retrying. */
+function CancelButton(props: { id: string; jobKind: string; kind: string; what: string; running?: boolean }) {
+  const { t } = useTranslation("activity");
+  if (props.jobKind === MOVING_IN) {
+    return (
+      <Link className="act-button no-underline" to="/settings/moving-in" aria-label={t("tasks.openLabel", { what: props.kind })}>
+        {t("tasks.open")}
+      </Link>
+    );
+  }
+  return <CancelJob {...props} />;
+}
+
 /** Cancel; on a job running, it asks once more (Yes, cancel), as the work done is lost. */
-function CancelButton({ id, kind, what, running }: { id: string; kind: string; what: string; running?: boolean }) {
+function CancelJob({ id, kind, what, running }: { id: string; kind: string; what: string; running?: boolean }) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const changed = useQueueChange();
@@ -344,7 +361,7 @@ function Retrying({ data }: { data: Jobs }) {
               </span>
               <span className="task-act">
                 <RunNowButton id={job.id} label={t("tasks.runNowLabel", { what: what || kind })} words={t("tasks.retryNow")} />
-                <CancelButton id={job.id} kind={kind} what={what || kind} />
+                <CancelButton id={job.id} jobKind={job.kind} kind={kind} what={what || kind} />
               </span>
             </li>
           );

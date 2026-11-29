@@ -72,10 +72,21 @@
       "rail": "Server",
       "later": "Settings → Server"
     },
+    "start": {
+      "name": "How to start",
+      "inSentence": "how to start",
+      "later": "Settings → Moving in"
+    },
     "libraries": {
       "name": "Libraries",
       "inSentence": "libraries",
       "later": "Settings → Libraries"
+    },
+    "plex": {
+      "name": "Your Plex server",
+      "inSentence": "your Plex server",
+      "rail": "Plex server",
+      "later": "Settings → Moving in"
     },
     "playback": {
       "name": "Playback",

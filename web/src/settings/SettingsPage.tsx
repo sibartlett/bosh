@@ -24,6 +24,7 @@ import { PlaybackArea } from "./PlaybackArea";
 import { ServerArea } from "./ServerArea";
 import { UsersArea } from "./UsersArea";
 import { LiveSettings } from "../live/LiveSettings";
+import { MovingInArea } from "../movingIn/MovingInArea";
 
 /** Phones list the areas as a page of their own (DESIGN.md#breakpoints). */
 const phone = "(max-width: 680px)";
@@ -58,6 +59,7 @@ export default function SettingsPage({ me }: { me: Me }) {
         <Route path="libraries/:id" element={<LibraryById />} />
         <Route path="users/*" element={<Beside area="users"><UsersArea me={me} /></Beside>} />
         <Route path="live-tv/*" element={<Beside area="live-tv"><LiveSettings /></Beside>} />
+        <Route path="moving-in/*" element={<Beside area="moving-in"><MovingInArea me={me} /></Beside>} />
         <Route path=":area" element={<AreaById />} />
         <Route path="*" element={<Navigate to="/settings" replace />} />
       </Routes>

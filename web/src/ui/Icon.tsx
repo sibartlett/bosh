@@ -103,6 +103,16 @@ const paths = {
   rule: "M4 5h16l-6 7v6l-4 2v-8z",
   // A handle to drag by.
   grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+  // Moving in: an arrow to a wall.
+  move: "M4 12h12 M12 7l5 5-5 5 M20 5v14",
+  // Collections: a stack.
+  stack: "M4 8h16v12H4z M6.5 5h11 M9 2.5h6",
+  // Watched: a tick in a circle left open.
+  played: "M5 12.5l4.5 4.5L19 7.5 M20.5 12a8.5 8.5 0 1 1-17 0",
+  // A backup: an archive box.
+  archive: "M3.5 4.5h17v4h-17z M5 8.5v11h14v-11 M10 12h4",
+  tag: "M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z M8 8h.01",
+  undo: "M9 14.5 4.5 10 9 5.5 M4.5 10h10a5 5 0 0 1 0 10H11",
 } as const;
 
 export type IconName = keyof typeof paths;

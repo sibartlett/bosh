@@ -15,7 +15,8 @@ import { LimitStepper, limitShown } from "../settings/limits";
 import { playbackQuery } from "../settings/PlaybackArea";
 import { Lede, Panel, Title } from "../signin/Door";
 import { Button, cx, Icon, Notice, Problem, Skeleton, type IconName } from "../ui";
-import { stepInSentence } from "./progress";
+import { LookingMeanwhile } from "./PlexStep";
+import { pathOf, stepInSentence } from "./progress";
 import { StepActions, type StepProps } from "./SetupPage";
 
 /** Docker's options to pass a graphics card in, as it takes them: the same in every language. */
@@ -48,13 +49,15 @@ export function encoderNames(hardware: string[]): string[] {
 export function PlaybackStep(props: StepProps) {
   const { t } = useTranslation("setup");
   const settings = useQuery(playbackQuery);
-  const skipped = props.progress.skipped.filter((s) => s !== "playback").map(stepInSentence);
+  const path = pathOf(props.progress);
+  const skipped = props.progress.skipped.filter((s) => s !== "playback" && s !== "start" && path.includes(s)).map(stepInSentence);
   const skippedLine = skipped.length > 0 ? t("playback.skipped", { steps: andList(skipped) }) : undefined;
   return (
     <Panel>
       <Title>{t("playback.title")}</Title>
       <Lede>{t("playback.lede")}</Lede>
       {props.notice}
+      <LookingMeanwhile progress={props.progress} />
       {settings.error && (
         <>
           <Problem className="mt-6" error={settings.error} retry={() => void settings.refetch()} />

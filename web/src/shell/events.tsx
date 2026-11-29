@@ -277,6 +277,12 @@ export function Events({ profile, children }: { profile: string; children: React
           // A recording started, ended or was deleted, or the schedule was worked out again: Recordings, the guide's marks and Record ask again.
           void client.invalidateQueries({ queryKey: ["live", "recordings"] });
           return;
+        case "moving_in_changed":
+          // The move from Plex went on a step, waits, stopped or ended: Moving in, Home's line and Tasks ask again.
+          void client.invalidateQueries({ queryKey: ["moving-in"], exact: true });
+          void client.invalidateQueries({ queryKey: ["home"] });
+          void client.invalidateQueries({ queryKey: ["activity", "jobs"] });
+          return;
         case "backups_changed":
           // A backup's stage, the file it made or why it failed, or the settings: Settings → Backups asks again.
           void client.invalidateQueries({ queryKey: ["settings", "backups"], exact: true });

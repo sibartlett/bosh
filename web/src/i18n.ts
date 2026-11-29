@@ -32,13 +32,13 @@ export const CATALOGS = { en } satisfies Record<Language, typeof en>;
  * (specs/web.md#performance). What of them shows before is built in
  * (`locales/<language>/early/`).
  */
-export const LATER = ["player", "settings", "setup", "backups", "account", "users", "limits", "activity", "live"] as const;
+export const LATER = ["player", "settings", "setup", "backups", "account", "users", "limits", "activity", "live", "movingIn"] as const;
 export type LaterArea = (typeof LATER)[number];
 
 type Tree = { [key: string]: string | Tree };
 
 /** Each language's later words, a chunk each, fetched when first wanted. */
-const LATER_WORDS = import.meta.glob<Tree>("./locales/*/{player,settings,setup,backups,account,users,limits,activity,live}.json", { import: "default" });
+const LATER_WORDS = import.meta.glob<Tree>("./locales/*/{player,settings,setup,backups,account,users,limits,activity,live,movingIn}.json", { import: "default" });
 
 /** Each language as `Intl` and `Accept-Language` name it: which English. */
 const TAGS: Record<Language, string> = { en: "en-US" };

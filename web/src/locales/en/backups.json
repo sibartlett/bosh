@@ -45,6 +45,9 @@
     "upgradeLine": "Kept until the next one",
     "restore": "Before the last restore",
     "restoreLine": "Kept until the next restore, so it can be undone",
+    "moving": "Before moving in",
+    "movingLine": "From Plex, and each catch-up; each kept a month, so it can be undone",
+    "restoreGone": "That backup isn't here any more. Choose another below, or restore from a file.",
     "alone": "Not read",
     "aloneLine": "Files in the folder Bosh can't read; it leaves them alone",
     "atTime": ", {{time}}",
@@ -57,7 +60,9 @@
     "manual": "Made with Back up now",
     "beforeUpgrade": "Before an upgrade",
     "beforeUpgradeFrom": "Before upgrading from {{version}}",
-    "beforeRestore": "Before a restore"
+    "beforeRestore": "Before a restore",
+    "beforeMovingIn": "Before moving in from Plex",
+    "beforeCatchingUp": "Before catching up with Plex"
   },
   "health": {
     "checked": "Checked",

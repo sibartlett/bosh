@@ -33,7 +33,7 @@ import { WorkPage } from "./work";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
-const SettingsPage = lazy(() => withWords(import("./settings/SettingsPage"), ["settings", "backups", "users", "limits", "account", "live"]));
+const SettingsPage = lazy(() => withWords(import("./settings/SettingsPage"), ["settings", "backups", "users", "limits", "account", "live", "movingIn"]));
 
 // Activity loads on demand, as Settings do; the player's words name how a session plays.
 const ActivityPage = lazy(() => withWords(import("./activity/ActivityPage"), ["activity", "player", "account"]));
@@ -45,7 +45,7 @@ const AccountPage = lazy(() => withWords(import("./account/AccountPage"), ["acco
 const LivePage = lazy(() => withWords(import("./live/LivePage"), ["live", "settings"]));
 
 // Setup loads on demand: it's seen once.
-const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "backups", "settings"]));
+const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "backups", "settings", "movingIn"]));
 
 // An invitation is opened once, too.
 const InvitePage = lazy(() => withWords(import("./signin/InvitePage"), ["setup"]));

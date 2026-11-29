@@ -15,7 +15,7 @@ use backups::{Backups, KeyPair};
 use catalog::{NewLibrary, NewLocation};
 use context::{Context, ManualClock, SeededRandom};
 use moving_in::fake::{FakeCollection, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
-use moving_in::{Becomes, MoveStateName, MovingIn, PersonRequest, StartRequest};
+use moving_in::{Becomes, LibraryRequest, MoveStateName, MovingIn, PersonRequest, StartRequest};
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -440,6 +440,55 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
     let undone = s.until(MoveStateName::Stopped).await;
     assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_catch_up_brings_a_library_left_out_before() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let plan = s.plan().await;
+    // "Check with Plex": a wrong PIN, and the right one, before anything starts.
+    let sam = plan.people.iter().find(|p| p.name == "Sam").unwrap();
+    assert!(s.moving_in.check_pin(&sam.plex_user, "0000").await.is_err(), "Plex says it's wrong");
+    assert!(s.moving_in.check_pin(&sam.plex_user, "12").await.is_err(), "not a PIN");
+    assert!(s.moving_in.check_pin("nobody", SAM_PIN).await.is_err(), "not one of the Home's");
+    s.moving_in.check_pin(&sam.plex_user, SAM_PIN).await.unwrap();
+    let left_out = StartRequest {
+        libraries: vec![LibraryRequest { section: "2".into(), bring: false, into: None, new: false, name: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, left_out).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await;
+    assert_eq!(done.run.unwrap().server_id, MACHINE, "a catch-up chooses it again by this");
+    let tv: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM libraries WHERE name = 'TV'").fetch_optional(s.db.read()).await.unwrap();
+    assert!(tv.is_none(), "TV was left out");
+
+    // Move in again, with TV chosen now: merged with the earlier choices.
+    s.signed_in(&fake).await;
+    let plan = s.plan().await;
+    let tv = plan.libraries.iter().find(|l| l.section == "2").unwrap();
+    if tv.folders.iter().any(|f| f.path.is_none()) {
+        let here = s.media.path().join("TV");
+        assert!(s.moving_in.check_folder("/plex/media/TV", here.to_str().unwrap()).await.unwrap().found);
+    }
+    let unknown = StartRequest {
+        again: true,
+        libraries: vec![LibraryRequest { section: "9".into(), bring: true, into: None, new: false, name: None }],
+        ..StartRequest::default()
+    };
+    assert!(s.moving_in.start(s.account, s.profile, unknown).await.is_err(), "not one of Plex's libraries");
+    let again = StartRequest {
+        again: true,
+        libraries: vec![LibraryRequest { section: "2".into(), bring: true, into: None, new: false, name: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, again).await.unwrap();
+    let caught_up = s.until(MoveStateName::Finished).await;
+    assert_eq!(caught_up.run.unwrap().kind, "catch_up");
+    s.library_named("TV").await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -8,17 +8,23 @@ use crate::{Accounts, AccountsError};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupStep {
     Server,
+    /// How to start: bring a Plex server over, or start fresh.
+    Start,
     Libraries,
+    /// Your Plex server, in Libraries' place when it's brought over.
+    Plex,
     Playback,
 }
 
 impl SetupStep {
-    pub const ALL: [Self; 3] = [Self::Server, Self::Libraries, Self::Playback];
+    pub const ALL: [Self; 5] = [Self::Server, Self::Start, Self::Libraries, Self::Plex, Self::Playback];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Server => "server",
+            Self::Start => "start",
             Self::Libraries => "libraries",
+            Self::Plex => "plex",
             Self::Playback => "playback",
         }
     }

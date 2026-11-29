@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 /// One of the Plex account's servers.
 #[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = PlexServer)]
 pub struct ServerInfo {
     /// Plex's machine identifier.
     pub id: String,
@@ -37,6 +38,10 @@ pub struct SignInStarted {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct SignInState {
     pub signed_in: bool,
+    /// A new sign-in with Plex's window waits to be allowed: a sign-in
+    /// before still holds meanwhile, so `signed_in` alone isn't the new one.
+    #[serde(default)]
+    pub waiting: bool,
     /// The Plex account's name, once signed in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
@@ -322,7 +327,10 @@ pub struct PersonRequest {
 
 /// The choices that start a move; or, with `again`, Move in again: a
 /// catch-up with the last move's choices, or picking up a stopped move,
-/// with any PINs typed again in `people`.
+/// with any PINs typed again in `people`. A catch-up also takes Plex
+/// libraries the last move didn't bring, in `libraries`, merged with the
+/// earlier choices (it needs the server chosen again and looked through);
+/// picking up reads only the PINs.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct StartRequest {
@@ -706,6 +714,8 @@ pub struct RunInfo {
     pub id: Uuid,
     /// `first`, or `catch_up` (Move in again).
     pub kind: String,
+    /// The Plex server's machine identifier: a catch-up chooses it again.
+    pub server_id: String,
     pub server_name: String,
     /// The step it's on.
     pub step: String,
