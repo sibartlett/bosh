@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO history (id, profile_id, work_id, copy_id, device, device_kind, app, app_version,\n                                                  library_id, started, played, position, finished, method, duration,\n                                                  ended, updated, plex_play)\n                   SELECT ?1, ?2, ?3, c.id, ?4, 'plex', 'Plex', '',\n                          COALESCE((SELECT l.library_id FROM copy_parts p JOIN files f ON f.id = p.file_id\n                                      JOIN locations l ON l.id = f.location_id\n                                    WHERE p.copy_id = c.id ORDER BY p.position LIMIT 1),\n                                   (SELECT id FROM libraries WHERE id = ?5)),\n                          MAX(?6 - IFNULL(c.duration, 0), 0), IFNULL(c.duration, 0), NULL, 1, 'direct', c.duration,\n                          ?6, ?7, ?8\n                   FROM (SELECT 1) LEFT JOIN copies c ON c.id = ?9\n                   WHERE EXISTS (SELECT 1 FROM works WHERE id = ?3)\n                     AND EXISTS (SELECT 1 FROM profiles WHERE id = ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "84fd170acba6e7f01aa53ccd7bd25330edc620829f4d38d7e0c47bd79c560dfb"
+}

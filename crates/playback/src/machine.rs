@@ -614,11 +614,13 @@ impl Machine {
     }
 
     /// Every play that was going between `from` and `to`, whoever's:
-    /// the dashboard is the whole server's.
+    /// the dashboard is the whole server's. Plays brought from Plex
+    /// (moving-in.md#watch-state-and-history) aren't: this server never
+    /// streamed them.
     async fn plays_between(&self, from: i64, to: i64) -> Result<Vec<Span>, db::DbError> {
         Ok(sqlx::query!(
             r#"SELECT started, ended, method FROM history
-               WHERE started <= ?2 AND (ended IS NULL OR ended >= ?1)"#,
+               WHERE started <= ?2 AND (ended IS NULL OR ended >= ?1) AND plex_play IS NULL"#,
             from,
             to
         )

@@ -198,7 +198,30 @@ each Plex title among the server's works:
   ratings (0 to 10) are stored as they are, as every rating here is 1 to
   10; a 0 is no rating ([catalog.md](catalog.md#peoples-data)).
 - **History**: each Home user's plays, with when and on which device.
-  Friends' plays in the server's history are left out.
+  Friends' plays in the server's history are left out. They're read from
+  the server's history (`/status/sessions/history/all`, newest first, a
+  page at a time) as its administrator, asked for by the server's own
+  account id for each Home user brought (1 for its owner, the plex.tv id
+  for anyone else), so a friend's are never asked for, and any other
+  person's play in an answer is left out. Each becomes a finished play in
+  [History](web.md#activity) for the profile the person became: of the
+  copy the title was found by, as long as that copy, ending when Plex says
+  it was watched, on the device Plex names (by its platform where it has
+  no name), played with Plex: History says "Played on Plex", and the
+  Dashboard's plays leave them out (this server never streamed them),
+  while learned quiet hours count them, as when the household watches.
+  A copy whose length isn't known yet leaves the play's length unsaid.
+  Read as the administrator, a protected Home user's plays come without
+  their PIN. Plays older than History keeps
+  ([ops.md](ops.md#history-and-the-dashboards-numbers)) aren't brought;
+  a play of a title not found here, or no longer on Plex, in a library
+  brought stays behind and is counted so in the report; one in a library
+  left out isn't brought or counted. Each is named by Plex's history id,
+  so moving in again brings none twice to a profile (a person who becomes
+  another profile on a later move has theirs brought to that one too).
+  Plex refusing its history leaves that person's plays behind with a note
+  in the report ("Plex wouldn't give their plays"); the rest of theirs
+  comes.
 - A resume point goes to the copy the play was on, so it resumes in the
   right edition ([catalog.md](catalog.md#peoples-data)).
 - Plex refusing one person's data marks theirs incomplete in the report;
@@ -381,6 +404,7 @@ anything away:
 
 - Labels are only added; a date added only moves earlier; a work watched
   here stays watched; a resume point later than Plex's stays.
+- A play brought before isn't brought again.
 - Overrides made here, and matches fixed here, stay.
 - A collection or playlist found again (the one an earlier move made from
   it, else one by its title) gets the titles it lacks; nothing is

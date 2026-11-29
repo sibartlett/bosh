@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rating_key, section, work_id AS \"work?: Uuid\", copy_id AS \"copy?: Uuid\", found\n               FROM moving_in_titles WHERE run_id = ?1 AND rating_key IN (SELECT value FROM json_each(?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "rating_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "rating_key"
+          }
+        }
+      },
+      {
+        "name": "section",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "name": "work?: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "copy?: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "copy_id"
+          }
+        }
+      },
+      {
+        "name": "found",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "found"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "26f7c33a82ef94e75f345c7d78f2c2b8d4eea6ac69ef3b45b7eb5e924cc77b85"
+}

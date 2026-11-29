@@ -230,6 +230,7 @@
       "libraries_closed": "Some libraries stay closed to them, as on Plex.",
       "limits": "Their limits come over as near as Bosh can match them.",
       "history_unread": "Plex wouldn't give their history.",
+      "plays_unread": "Plex wouldn't give their plays.",
       "playlists_unread": "Plex wouldn't give their playlists.",
       "other": "Part of their limits can't be kept; check them after moving in."
     }
@@ -357,6 +358,8 @@
     "nobody": "Nobody new.",
     "reading": "{{watched}} watched, {{resume}} in progress, {{ratings}} ratings.",
     "finding": "Found {{found}} of {{read}} titles.",
+    "plays_one": "{{n}} play in History.",
+    "plays_other": "{{n}} plays in History.",
     "collections_one": "{{n}} collection.",
     "collections_other": "{{n}} collections.",
     "playlists_one": "{{n}} playlist.",
@@ -471,7 +474,11 @@
       "joined": "Joined a profile",
       "account": "An account",
       "leftOut": "Left out",
-      "password": "{{name}} needs a password: set it in Users."
+      "password": "{{name}} needs a password: set it in Users.",
+      "plays_one": "{{plays}} play in History.",
+      "plays_other": "{{plays}} plays in History.",
+      "playsNotFound_one": "{{n}} more was of a title not found here.",
+      "playsNotFound_other": "{{n}} more were of titles not found here."
     },
     "libs": {
       "none": "No libraries came over.",
@@ -553,6 +560,7 @@
     "people": "People",
     "reading": "What everyone watched",
     "finding": "Finding titles here",
+    "plays": "Plays",
     "collections": "Collections",
     "playlists": "Playlists",
     "edits": "Edits",
@@ -569,6 +577,7 @@
     "people": "people",
     "reading": "what everyone watched",
     "finding": "finding titles",
+    "plays": "plays",
     "collections": "collections",
     "playlists": "playlists",
     "edits": "edits",
@@ -613,6 +622,7 @@
     "libraries_closed": "Some libraries stay closed to {{name}}, as on Plex.",
     "limits": "{{name}}'s limits came as near as Bosh could match them: check them in Users.",
     "history_unread": "Plex wouldn't give {{name}}'s history. Move in again to try once more.",
+    "plays_unread": "Plex wouldn't give {{name}}'s plays. Move in again to try once more.",
     "playlists_unread": "Plex wouldn't give {{name}}'s playlists. Move in again to try once more.",
     "other": "Part of {{name}}'s setup on Plex isn't kept: check them in Users."
   },

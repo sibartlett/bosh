@@ -16,7 +16,10 @@
 //! ([`FakePlex::add_collection`]) and the rows they're on
 //! ([`FakePlex::add_hub`]), each person's playlists
 //! ([`FakePlex::add_playlist`]), pictures ([`FakePlex::add_picture`]), and
-//! DVR rules ([`FakePlex::add_subscription`]). A title's edits, labels,
+//! DVR rules ([`FakePlex::add_subscription`]); and the server's history,
+//! plays by the server's account ids (1 for Alex, the owner; a plex.tv
+//! id for anyone else, Pat's 4 among them: [`FakePlex::add_play`]), read
+//! only by its owner, with the devices they name. A title's edits, labels,
 //! markers and pictures are in its [`FakeTitle::extra`], as Plex gives
 //! them; a library's tags are those its titles carry, with their ids.
 
@@ -109,6 +112,21 @@ pub struct FakeState {
     pub rating: Option<f64>,
 }
 
+/// A play in the server's history.
+#[derive(Debug, Clone, Default)]
+pub struct FakePlay {
+    /// Plex's history id.
+    pub id: i64,
+    /// The server's account id: 1 for its owner, a plex.tv id otherwise.
+    pub account: i64,
+    pub rating_key: String,
+    pub section: String,
+    /// Seconds since 1970.
+    pub viewed_at: i64,
+    /// One of the server's devices: 1 is the Living Room TV, 2 a phone.
+    pub device: i64,
+}
+
 struct Section {
     key: String,
     kind: String,
@@ -130,6 +148,7 @@ struct Store {
     subscriptions: Vec<Value>,
     /// Pictures by path.
     pictures: BTreeMap<String, Vec<u8>>,
+    plays: Vec<FakePlay>,
     /// Each request's method and path (never its headers).
     requests: Vec<String>,
 }
@@ -141,6 +160,8 @@ struct Inner {
     allowed: AtomicBool,
     /// Whether the server answers.
     down: AtomicBool,
+    /// Whether it refuses its history (a 403).
+    history_refused: AtomicBool,
     pins: AtomicU32,
 }
 
@@ -169,6 +190,7 @@ impl FakePlex {
                 store: Mutex::new(Store::default()),
                 allowed: AtomicBool::new(false),
                 down: AtomicBool::new(false),
+                history_refused: AtomicBool::new(false),
                 pins: AtomicU32::new(0),
             }),
         };
@@ -249,6 +271,16 @@ impl FakePlex {
     /// A picture at `path` (`/library/metadata/1/thumb/2`).
     pub fn add_picture(&self, path: &str, bytes: Vec<u8>) {
         self.inner.store.lock().unwrap().pictures.insert(path.to_owned(), bytes);
+    }
+
+    /// Has the server refuse its history, as a 403.
+    pub fn refuse_history(&self) {
+        self.inner.history_refused.store(true, Ordering::SeqCst);
+    }
+
+    /// A play in the server's history.
+    pub fn add_play(&self, play: FakePlay) {
+        self.inner.store.lock().unwrap().plays.push(play);
     }
 
     /// Changes a title's `extra`, as an edit on Plex does.
@@ -527,6 +559,39 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             };
             let all = listed(&store, &playlist.items, &person);
             paged(&headers, all)
+        }
+        (Method::GET, ["status", "sessions", "history", "all"]) => {
+            if !matches!(&who, Some((id, true)) if id == "1") {
+                return status(StatusCode::UNAUTHORIZED);
+            }
+            if fake.inner.history_refused.load(Ordering::SeqCst) {
+                return status(StatusCode::FORBIDDEN);
+            }
+            let account: Option<i64> = query.get("accountID").and_then(|a| a.parse().ok());
+            let after: Option<i64> = query.get("viewedAt>").and_then(|a| a.parse().ok());
+            let mut plays = fake.inner.store.lock().unwrap().plays.clone();
+            plays.retain(|p| account.is_none_or(|a| p.account == a) && after.is_none_or(|a| p.viewed_at > a));
+            plays.sort_by_key(|p| std::cmp::Reverse(p.viewed_at));
+            let all: Vec<Value> = plays
+                .iter()
+                .map(|p| {
+                    json!({
+                        "historyKey": format!("/status/sessions/history/{}", p.id), "ratingKey": p.rating_key,
+                        "key": format!("/library/metadata/{}", p.rating_key), "librarySectionID": p.section,
+                        "viewedAt": p.viewed_at, "accountID": p.account, "deviceID": p.device,
+                    })
+                })
+                .collect();
+            paged(&headers, all)
+        }
+        (Method::GET, ["devices"]) => {
+            if !matches!(&who, Some((id, true)) if id == "1") {
+                return status(StatusCode::UNAUTHORIZED);
+            }
+            json_answer(json!({ "MediaContainer": { "size": 2, "Device": [
+                { "id": 1, "name": "Living Room TV", "platform": "Roku", "clientIdentifier": "roku-1" },
+                { "id": 2, "name": "", "platform": "iOS", "clientIdentifier": "phone-1" },
+            ] } }))
         }
         (Method::GET, ["media", "subscriptions"]) => {
             if !matches!(&who, Some((id, true)) if id == "1") {

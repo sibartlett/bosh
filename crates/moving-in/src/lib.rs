@@ -10,8 +10,8 @@
 //!
 //! The move is a list of steps ([`STEPS`]), each done once and saved as
 //! it's done, so a stop or a restart goes on from the step it was on: the
-//! libraries, the people and their watch state, resume points and ratings;
-//! then the library's care (collections, playlists, edits and labels,
+//! libraries, the people and their watch state, resume points and ratings,
+//! and their plays; then the library's care (collections, playlists, edits and labels,
 //! artwork, markers and recording rules), each a step of its own between
 //! `finding` and `report`, reading the titles `reading` keeps with the
 //! works `finding` found for them.
@@ -63,6 +63,7 @@ pub const STEPS: &[&str] = &[
     "people",
     "reading",
     "finding",
+    "plays",
     "collections",
     "playlists",
     "edits",

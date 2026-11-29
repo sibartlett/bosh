@@ -2,6 +2,8 @@
 //! read of Plex until it's brought, and who and where each Plex person and
 //! library went, for moving in again.
 
+use std::collections::HashMap;
+
 use db::Db;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -150,6 +152,14 @@ pub(crate) struct NotFound {
     pub had_ids: bool,
 }
 
+/// A title read, as a play finds it.
+#[derive(Debug, Clone)]
+pub(crate) struct TitleFound {
+    pub section: String,
+    pub work: Option<Uuid>,
+    pub copy: Option<Uuid>,
+}
+
 #[derive(Clone)]
 pub(crate) struct Store {
     db: Db,
@@ -162,6 +172,10 @@ fn json<T: Serialize>(value: &T) -> String {
 impl Store {
     pub fn new(db: Db) -> Self {
         Self { db }
+    }
+
+    pub fn db(&self) -> &Db {
+        &self.db
     }
 
     #[expect(clippy::too_many_arguments, reason = "a run's columns")]
@@ -535,6 +549,29 @@ impl Store {
         .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// Titles read, by their rating keys: each one's Plex library, and the
+    /// work and copy found for it, if one was.
+    pub async fn titles(&self, run: Uuid, rating_keys: &[&str]) -> Result<HashMap<String, TitleFound>, db::DbError> {
+        let keys = json(&rating_keys);
+        let rows = sqlx::query!(
+            r#"SELECT rating_key, section, work_id AS "work?: Uuid", copy_id AS "copy?: Uuid", found
+               FROM moving_in_titles WHERE run_id = ?1 AND rating_key IN (SELECT value FROM json_each(?2))"#,
+            run,
+            keys
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| {
+                let found = r.found == "found";
+                let title =
+                    TitleFound { section: r.section, work: r.work.filter(|_| found), copy: r.copy.filter(|_| found) };
+                (r.rating_key, title)
+            })
+            .collect())
     }
 
     /// Titles still pending are not found: what they wait for won't come.

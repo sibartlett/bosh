@@ -3,7 +3,8 @@
 //! and bringing each person's watch state, resume points and ratings onto
 //! the works found, without taking anything away (moving-in.md#moving-in-again):
 //! a work watched here stays watched, a resume point further on than
-//! Plex's stays, a rating given here stays.
+//! Plex's stays, a rating given here stays. And each person's plays, as
+//! History keeps them, each once however often the move is made.
 
 use uuid::Uuid;
 
@@ -42,6 +43,23 @@ pub struct BroughtCounts {
     pub watched: u64,
     pub resume_points: u64,
     pub ratings: u64,
+}
+
+/// One of a person's plays on Plex, to bring into History.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BroughtPlay {
+    /// What names it on Plex, `<machine>:<history id>`: a play brought
+    /// once isn't brought again.
+    pub plex_play: String,
+    pub work: Uuid,
+    /// The copy the title was found by: it plays as long as that.
+    pub copy: Option<Uuid>,
+    /// The library the title went into, where the copy says none.
+    pub library: Option<Uuid>,
+    /// When it was watched (milliseconds since 1970): it ended then.
+    pub at: i64,
+    /// The device, as Plex named it; empty where it didn't.
+    pub device: String,
 }
 
 impl BroughtCounts {
@@ -269,5 +287,63 @@ impl Catalog {
             self.changed(change);
         }
         Ok(counts)
+    }
+
+    /// Brings a person's plays into History, each a finished play of its
+    /// copy's length ending when Plex says it was watched, on the device
+    /// Plex named, played with Plex. A play brought to this profile before
+    /// (by its Plex name) stays as it is, and one whose work, or the
+    /// profile, is gone is left out. How many of them are in History now.
+    pub async fn bring_plays(&self, profile: Uuid, plays: &[BroughtPlay]) -> Result<u64, CatalogError> {
+        let now = now_ms(&self.context);
+        let mut there = 0u64;
+        let mut tx = self.db.write().await?;
+        for play in plays {
+            let id = self.context.new_id();
+            let at = play.at.clamp(0, now);
+            let device: String = play.device.chars().map(|c| if c.is_control() { ' ' } else { c }).take(200).collect();
+            let device = device.split_whitespace().collect::<Vec<_>>().join(" ");
+            let added = sqlx::query!(
+                r#"INSERT OR IGNORE INTO history (id, profile_id, work_id, copy_id, device, device_kind, app, app_version,
+                                                  library_id, started, played, position, finished, method, duration,
+                                                  ended, updated, plex_play)
+                   SELECT ?1, ?2, ?3, c.id, ?4, 'plex', 'Plex', '',
+                          COALESCE((SELECT l.library_id FROM copy_parts p JOIN files f ON f.id = p.file_id
+                                      JOIN locations l ON l.id = f.location_id
+                                    WHERE p.copy_id = c.id ORDER BY p.position LIMIT 1),
+                                   (SELECT id FROM libraries WHERE id = ?5)),
+                          MAX(?6 - IFNULL(c.duration, 0), 0), IFNULL(c.duration, 0), NULL, 1, 'direct', c.duration,
+                          ?6, ?7, ?8
+                   FROM (SELECT 1) LEFT JOIN copies c ON c.id = ?9
+                   WHERE EXISTS (SELECT 1 FROM works WHERE id = ?3)
+                     AND EXISTS (SELECT 1 FROM profiles WHERE id = ?2)"#,
+                id,
+                profile,
+                play.work,
+                device,
+                play.library,
+                at,
+                now,
+                play.plex_play,
+                play.copy
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+            if added > 0 {
+                there += 1;
+                continue;
+            }
+            let before = sqlx::query_scalar!(
+                r#"SELECT EXISTS (SELECT 1 FROM history WHERE plex_play = ?1 AND profile_id = ?2) AS "x!: bool""#,
+                play.plex_play,
+                profile
+            )
+            .fetch_one(&mut *tx)
+            .await?;
+            there += u64::from(before);
+        }
+        tx.commit().await?;
+        Ok(there)
     }
 }

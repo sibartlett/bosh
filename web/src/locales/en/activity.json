@@ -126,6 +126,7 @@
     }
   },
   "history": {
+    "playedOnPlex": "Played on Plex",
     "filters": "Filter plays",
     "profile": "Profile",
     "library": "Library",

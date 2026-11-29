@@ -231,6 +231,10 @@ function broughtLine(step: string, progress: RunProgress, kind: string): string 
     }
     case "finding":
       return L("finding", { found: count(progress.titles.found), read: count(progress.titles.read) });
+    case "plays": {
+      const n = progress.people.reduce((sum, p) => sum + p.plays, 0);
+      return L("plays", { count: n, n: count(n) });
+    }
     case "collections": {
       const n = care.collections.filter((c) => c.how !== "not_made" && c.how !== "removed_here").length;
       return L("collections", { count: n, n: count(n) });
@@ -488,7 +492,7 @@ function PersonSum({ person }: { person: PersonProgress }) {
             </span>
           </p>
         )}
-        {(person.not_kept ?? []).filter((code) => code === "history_unread" || code === "playlists_unread").map((code) => (
+        {(person.not_kept ?? []).filter((code) => code === "history_unread" || code === "plays_unread" || code === "playlists_unread").map((code) => (
           <p key={code} className="flex items-start gap-1.5 text-sm">
             <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
             <span>{personNotKept(code, person.name)}</span>

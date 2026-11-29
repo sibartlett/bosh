@@ -24,6 +24,8 @@ limits.workspace = true
 live.workspace = true
 # Pictures are kept in the blob store.
 metadata.workspace = true
+# Plays older than History keeps aren't brought.
+playback.workspace = true
 # Plex's older answers (its users and their shares) are XML.
 quick-xml.workspace = true
 reqwest.workspace = true

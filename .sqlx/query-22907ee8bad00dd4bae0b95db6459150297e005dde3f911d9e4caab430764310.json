@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT started, ended, method FROM history\n               WHERE started <= ?2 AND (ended IS NULL OR ended >= ?1)",
+  "query": "SELECT started, ended, method FROM history\n               WHERE started <= ?2 AND (ended IS NULL OR ended >= ?1) AND plex_play IS NULL",
   "describe": {
     "columns": [
       {
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "b2c247d0c200dd0c67bd3493930445d29e5134bb06895c1b4f4e1a97f76600eb"
+  "hash": "22907ee8bad00dd4bae0b95db6459150297e005dde3f911d9e4caab430764310"
 }

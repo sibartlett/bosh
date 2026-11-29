@@ -332,3 +332,35 @@ async fn the_dashboard_adds_up_what_was_sent_at_home_and_away() {
     assert_eq!((sum("sent_home"), sum("sent_away")), (10_000_000, 3_000));
     assert!(buckets[0].get("sent_home").is_none(), "an hour with no minutes says nothing");
 }
+
+/// Plays brought from Plex (moving-in.md#watch-state-and-history) are in
+/// History but not in the dashboard's plays: this server never streamed
+/// them.
+#[tokio::test]
+async fn plays_brought_from_plex_are_in_history_but_not_on_the_dashboard() {
+    let s = server().await;
+    let (sam, sam_id) = owner(&s).await;
+    play(&s, sam_id, 1, "Sam's Mac").await;
+    play(&s, sam_id, 2, "Living Room TV").await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE history SET device_kind = 'plex', app = 'Plex', method = 'direct', plex_play = 'machine:11'
+         WHERE device = 'Living Room TV'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let (status, page) = call(&s, Method::GET, "/api/v1/activity/history", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let kinds: Vec<&str> =
+        page["items"].as_array().unwrap().iter().map(|p| p["device"]["kind"].as_str().unwrap()).collect();
+    assert_eq!(kinds, vec!["jellyfin", "plex"], "both in History, newest first");
+
+    let (status, dashboard) = call(&s, Method::GET, "/api/v1/activity/dashboard?range=7d", Some(&sam), None).await;
+    assert_eq!(status, StatusCode::OK, "{dashboard}");
+    let buckets = dashboard["buckets"].as_array().unwrap();
+    let sum = |field: &str| buckets.iter().map(|b| b["plays"][field].as_u64().unwrap()).sum::<u64>();
+    assert_eq!((sum("direct"), sum("streamed"), sum("video")), (0, 0, 1), "only the play streamed here");
+}

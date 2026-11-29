@@ -119,7 +119,7 @@ function People({ report }: { report: Report }) {
       ) : (
         <ul className="grid gap-3 wide:grid-cols-2">
           {people.map((person) => (
-            <PersonCard key={person.plex_user} person={person} />
+            <PersonCard key={person.plex_user} person={person} history={report.bring.watch_history} />
           ))}
         </ul>
       )}
@@ -127,8 +127,12 @@ function People({ report }: { report: Report }) {
   );
 }
 
-function PersonCard({ person }: { person: PersonProgress }) {
+/** A person's part: what they became, what of theirs came (their plays in a line of their own, where history came), and notes. */
+function PersonCard({ person, history }: { person: PersonProgress; history: boolean }) {
   const { t } = useTranslation("movingIn");
+  // A report from before plays came over (kept a week) has none.
+  const played: number | undefined = person.plays;
+  const notFound: number | undefined = person.plays_not_found;
   const out = person.state === "left_out";
   const notes: { icon: "alert" | "lock" | "key" | "folder"; text: ReactNode; caution?: boolean }[] = [];
   if (person.why) notes.push({ icon: "alert", text: personWhy(person.why, person.name), caution: true });
@@ -146,6 +150,12 @@ function PersonCard({ person }: { person: PersonProgress }) {
         {!out && (
           <p className="text-sm text-ink-soft">
             {t("done.facts", { watched: count(person.watched), resume: count(person.resume_points), ratings: count(person.ratings), playlists: count(person.playlists), count: person.playlists })}
+          </p>
+        )}
+        {!out && history && played != null && person.profile && (
+          <p className="text-sm text-ink-soft">
+            {t("report.people.plays", { plays: count(played), count: played })}
+            {notFound ? ` ${t("report.people.playsNotFound", { n: count(notFound), count: notFound })}` : null}
           </p>
         )}
         {notes.map((note, n) => (

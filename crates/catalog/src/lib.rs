@@ -56,7 +56,7 @@ pub use attention::{
     WaitingList,
 };
 pub use box_sets::BoxSet;
-pub use brought::{Brought, BroughtCounts, FoundWork};
+pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
 pub use browse::LibraryChanges;
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed, Rechecked, Revisit};
 pub use collections::{

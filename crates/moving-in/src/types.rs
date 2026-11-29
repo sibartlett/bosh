@@ -349,7 +349,7 @@ pub struct StartRequest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct StepProgress {
-    /// `backup`, `libraries`, `people`, `reading`, `finding`,
+    /// `backup`, `libraries`, `people`, `reading`, `finding`, `plays`,
     /// `collections`, `playlists`, `edits`, `artwork`, `markers`,
     /// `recordings`, `report`; more may come.
     pub step: String,
@@ -440,6 +440,12 @@ pub struct PersonProgress {
     /// Their Plex playlists brought (made, or found again).
     #[serde(default)]
     pub playlists: u64,
+    /// Their plays brought into History (brought by an earlier move too).
+    #[serde(default)]
+    pub plays: u64,
+    /// Their plays of titles not found here, which stay behind.
+    #[serde(default)]
+    pub plays_not_found: u64,
 }
 
 /// What became of a Home user's Plex PIN (moving-in.md#people-and-limits).
@@ -478,6 +484,9 @@ pub struct Progress {
     /// The Plex libraries whose titles are read.
     #[serde(default)]
     pub sections_read: Vec<String>,
+    /// The Plex users whose plays are brought.
+    #[serde(default)]
+    pub plays_read: Vec<String>,
     /// What it waits for: `sign_in` (the server restarted, and Plex's
     /// sign-in with it), `plex` (Plex can't be reached, asked every
     /// minute), `files` (new libraries' files being read, to find titles
