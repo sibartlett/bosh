@@ -393,3 +393,25 @@ test("codes the client doesn't know yet are said generally, never dropped", () =
   expect(pinOutcome("had_one", "Kids")).toBe("Kids already had a PIN here, and kept it.");
   expect(pinOutcome("??", "Kids")).toBe("Kids's PIN: check it in Users.");
 });
+
+test("a catch-up whose server the server no longer has chosen asks to look through it again, and only then does", async () => {
+  let chosen = 0;
+  const sent = signedIn({
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "finished", signed_in: true, report: true, run: run({ step: "report", ended: minutes(40) }) }) }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "simon@plex", server } }),
+    "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan() }),
+    "POST /api/v1/moving-in/plex/server": () => {
+      chosen += 1;
+      return { status: 200, body: server };
+    },
+    "POST /api/v1/moving-in/plex/start": () => ({ status: 409, body: { code: "conflict", message: "Choose the Plex server to move in from first." } }),
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/again");
+  await user.click(await screen.findByRole("button", { name: "Move in again" }));
+  expect(await screen.findByText("DS920 isn't chosen any more")).toBeTruthy();
+  expect(chosen).toBe(0);
+  await user.click(screen.getByRole("button", { name: "Look through DS920 again" }));
+  await waitFor(() => expect(chosen).toBe(1));
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
+});

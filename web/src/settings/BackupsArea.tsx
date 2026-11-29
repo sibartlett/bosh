@@ -106,15 +106,23 @@ export function BackupsArea() {
   const wanted = (location.state as { restore?: unknown } | null)?.restore;
   // Judged on a list asked for since this page opened: one cached from before may not have it yet.
   const listedSince = page.isFetchedAfterMount && !page.isFetching && !page.isError;
+  const askFailed = page.isFetchedAfterMount && !page.isFetching && page.isError ? page.error : null;
   useEffect(() => {
-    if (typeof wanted !== "string" || !data || !listedSince) return;
+    if (typeof wanted !== "string") return;
+    // The list couldn't be asked for again: said, rather than waiting quietly.
+    if (askFailed) {
+      navigate(location.pathname, { replace: true, state: null });
+      setFlash(<Problem error={askFailed} />);
+      return;
+    }
+    if (!data || !listedSince) return;
     navigate(location.pathname, { replace: true, state: null });
     const entry = data.backups.find((b) => b.id === wanted && b.health === "checked");
     if (entry) {
       setStopped(false);
       setTarget({ backup: entry });
     } else setFlash(<Notice tone="problem" title={t("list.restoreGone")} live={false} />);
-  }, [wanted, data, listedSince, navigate, location.pathname, t]);
+  }, [wanted, data, listedSince, askFailed, navigate, location.pathname, t]);
 
   const running = Boolean(data?.running) || asked !== null || backUp.isPending;
   return (

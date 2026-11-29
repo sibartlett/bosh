@@ -415,17 +415,23 @@ impl MovingIn {
         };
         let account = tv.with_tokens(self.inner.context.clone(), &[&token])?.account(&token).await?;
         let name = Some(account.title.clone()).filter(|t| !t.is_empty());
-        // Another sign-in started meanwhile: this one is dropped.
-        if self.session().pin != Some(pin) {
-            let session = self.session();
-            return Ok(SignInState {
-                signed_in: session.token.is_some(),
-                waiting: session.pin.is_some(),
-                account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
-                server: session.chosen.as_ref().map(|c| c.info.clone()),
-            });
+        {
+            // Checked and taken under one lock: another sign-in started
+            // meanwhile (or this one taken by another poll) drops this one.
+            let mut session = self.session();
+            if session.pin != Some(pin) {
+                return Ok(SignInState {
+                    signed_in: session.token.is_some(),
+                    waiting: session.pin.is_some(),
+                    account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
+                    server: session.chosen.as_ref().map(|c| c.info.clone()),
+                });
+            }
+            let generation = session.generation + 1;
+            let admin = session.admin;
+            *session = Session { generation, token: Some(token), account: Some(account), admin, ..Session::default() };
         }
-        self.signed_in(token, account, None);
+        self.resumed();
         Ok(SignInState { signed_in: true, waiting: false, account: name, server: None })
     }
 

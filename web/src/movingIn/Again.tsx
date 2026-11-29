@@ -105,10 +105,6 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
       void client.invalidateQueries({ queryKey: moveQuery.queryKey });
       navigate(area, { replace: true });
     },
-    // The server forgot which was chosen (a restart): it's chosen again, and the new libraries looked for again.
-    onError: (error) => {
-      if (codeOf(error) === "conflict" && !pickUp) choose.mutate();
-    },
   });
   const about = aboutOf(start.error);
   const fieldOf = (plexUser: string) => (about === plexUser && start.error instanceof Failure ? (start.error.fields.people ?? start.error.message) : undefined);
@@ -235,7 +231,29 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
           <SumItem icon="clock">{t("check.keepsGoing")}</SumItem>
         </ul>
       </section>
-      {start.error != null && !asked.some((p) => p.plex_user === about) && codeOf(start.error) !== "plex_signed_out" && <Problem error={start.error instanceof Error ? start.error : new Error(String(start.error))} className="max-w-[52rem]" />}
+      {codeOf(start.error) === "conflict" && (
+        // The server no longer has this one chosen (a restart, or another chosen since): looked through again when asked.
+        <Notice
+          tone="trouble"
+          icon="refresh"
+          title={t("again.chooseAgainTitle", { name: run.server_name })}
+          className="max-w-[52rem]"
+          action={
+            <Button
+              kind="secondary"
+              onClick={() => {
+                start.reset();
+                choose.mutate();
+              }}
+            >
+              {t("again.chooseAgain", { name: run.server_name })}
+            </Button>
+          }
+        >
+          {t("again.chooseAgainLine")}
+        </Notice>
+      )}
+      {start.error != null && !asked.some((p) => p.plex_user === about) && !["plex_signed_out", "conflict"].includes(codeOf(start.error) ?? "") && <Problem error={start.error instanceof Error ? start.error : new Error(String(start.error))} className="max-w-[52rem]" />}
       {codeOf(start.error) === "plex_signed_out" && (
         <Notice tone="trouble" icon="key" title={t("again.signInTitle")} className="max-w-[52rem]" action={<div className="flex flex-wrap gap-3"><SignInButton after="again" /></div>}>
           {t("again.signInLine")}

@@ -444,7 +444,10 @@
     "catchUpNow": "Move in again",
     "pickUpNow": "Pick up",
     "startedSaid": "Catching up has started.",
-    "pickedUpSaid": "Picked up where it stopped."
+    "pickedUpSaid": "Picked up where it stopped.",
+    "chooseAgainTitle": "{{name}} isn't chosen any more",
+    "chooseAgainLine": "Bosh restarted, or another Plex server was chosen since. Look through it again, then choose Move in again.",
+    "chooseAgain": "Look through {{name}} again"
   },
   "report": {
     "title": "Moving in: the report",

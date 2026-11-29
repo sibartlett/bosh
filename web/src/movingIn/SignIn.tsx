@@ -48,7 +48,7 @@ export function PlexWaiting(props: { onSignedIn: (state: SignInState) => void; o
   const [since] = useState(() => Date.now());
   const { onSignedIn } = props;
   useEffect(() => {
-    if (sign.data?.signed_in && !sign.data.waiting && sign.dataUpdatedAt >= since && !done.current) {
+    if (sign.data?.signed_in && !sign.data.waiting && sign.dataUpdatedAt > since && !done.current) {
       done.current = true;
       onSignedIn(sign.data);
     }
