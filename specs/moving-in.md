@@ -186,10 +186,60 @@ each Plex title among the server's works:
   Plex, and keeps every other choice as it was: a stopped move picks up
   and reads their history; a catch-up brings it then.
 - **Restrictions** become [limits](accounts.md#limits), as Pley's import
-  makes them: an age limit from the ratings Plex allows (Plex's managed
-  presets: 5 for Little kid, 11 for Older kid, 14 for Teen), and label
-  rules from Plex's labels ("always shown", "never shown"). A rule that
-  can't be kept becomes the strictest that can, and the report says which.
+  makes them: an age limit from the ratings Plex allows, and label rules
+  from Plex's labels. A rule that can't be kept becomes the strictest that
+  can, and the plan and the report say which. Plex writes a filter for
+  each kind of library (movies, TV, music): parts joined by `&` that must
+  all hold, each a choice of terms joined by `|` of which one must (a
+  rating is out only where every denial in the part has it and no list in
+  it allows it). Of music's filter only labels never shown are kept: its
+  ratings, labels shown alone and other fields would hold for movies and
+  TV here, so they're left, and it's said. The age is:
+  - **From a list of ratings allowed** (`contentRating=G,PG,PG-13`): the
+    oldest one's age, 13. Where the list skips a rating of the library's
+    kind between the youngest of that kind it allows and the oldest on
+    the list (G and R, not PG; or G, PG and TV-14, not PG-13), the age
+    stops below the gap (0; 10), which hides titles Plex showed, and it's
+    said. Ratings younger than every one allowed are left alone: no age
+    limit hides them. Two lists that must both hold are the ratings on
+    both. An empty list allows nothing rated: age 0. A list none of
+    whose ratings reads as an age is age 0, said.
+  - **From ratings denied** (`contentRating!=R,NC-17`): the oldest rating
+    under the youngest denied, 13. Where Plex still showed an older
+    rating (it denies PG-13 alone, so R showed), the age is kept that
+    strict and it's said. A denied rating not known here could be any
+    age: age 0, said. So is denying one for all ages, which no age limit
+    hides. Denying unrated titles is what any age limit does, so alone
+    it's the system's oldest age (18 in the US).
+  - **Unrated works** show with the age where every filter with ratings
+    let them through on Plex, denying ratings but not unrated ones, and
+    the filters' age is the one kept (not a preset's lower one). A list
+    naming `NR` shows titles rated so on Plex, never those with no rating,
+    so unrated works stay hidden, and it's said; so does a denial naming
+    `NR`, since Plex still showed titles with no rating. A preset's age
+    as low as the filters' keeps unrated works hidden.
+  - **Ratings are read** by Bosh's tables
+    ([accounts.md](accounts.md#age-limits)), in the system most of the
+    filters' ratings are in: a country written before them (`gb/15`,
+    `UK: 15`), else the country with most of the bare names; in a tie the
+    server's country, then the US's (Plex writes another country's ratings
+    with the country), then the first. One written with its country is read
+    by that country's ratings only (Korea's `kr/A`, for all ages, is never
+    India's adults-only "A"). Plain numbers ("12", "CSM 5") are ages, and
+    when most of the ratings are, no gaps are looked for.
+  - **Movies and TV** are filtered apart on Plex; here one age covers
+    both, so the lower of the filters' ages, and it's said when the
+    filters differ.
+  - **Plex's managed presets** (5 for Little kid, 11 for Older kid, 14
+    for Teen) and the filters: the lower age.
+
+  `label!=` labels become "never shown" and `label=` labels "only show
+  works with these labels", which is exact for Plex's "only titles with
+  these labels". A rating beside a `label=` label isn't kept exactly
+  (only these labels shows a labeled work whatever its rating), and it's
+  said. More than 50 labels never shown keep the first 50, said. A part
+  naming a field there's no match for (`genre!=Horror`) is said; alone,
+  every title had to pass it, so it's age 0.
 
 ## Watch state and history
 

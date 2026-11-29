@@ -492,6 +492,21 @@ async fn a_catch_up_brings_a_library_left_out_before() {
     s.library_named("TV").await;
 }
 
+/// A Home user's rating filter is an age limit (moving-in.md#people-and-limits):
+/// the oldest rating it allows, not a child's.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_rating_filter_becomes_the_age_it_allows() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.set_filters("3", "contentRating=G%2CPG%2CPG-13", "contentRating=G%2CPG%2CPG-13");
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let plan = s.plan().await;
+    let sam = plan.people.iter().find(|p| p.name == "Sam").unwrap();
+    assert_eq!(sam.limits.age, Some(13), "up to PG-13: {:?}", sam.limits);
+    assert!(sam.limits.not_kept.is_empty(), "kept exactly: {:?}", sam.limits.not_kept);
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_move_waits_for_plex_and_for_a_sign_in() {
     let fake = FakePlex::start().await;

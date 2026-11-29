@@ -149,6 +149,8 @@ struct Store {
     /// Pictures by path.
     pictures: BTreeMap<String, Vec<u8>>,
     plays: Vec<FakePlay>,
+    /// Home users' filters for movies and TV, by id, as Plex writes them.
+    filters: BTreeMap<String, (String, String)>,
     /// Each request's method and path (never its headers).
     requests: Vec<String>,
 }
@@ -273,6 +275,13 @@ impl FakePlex {
         self.inner.store.lock().unwrap().pictures.insert(path.to_owned(), bytes);
     }
 
+    /// Sets a Home user's filters for movies and TV, as Plex writes them
+    /// (`contentRating=G%2CPG`).
+    pub fn set_filters(&self, person: &str, movies: &str, television: &str) {
+        let mut store = self.inner.store.lock().unwrap();
+        store.filters.insert(person.to_owned(), (movies.to_owned(), television.to_owned()));
+    }
+
     /// Has the server refuse its history, as a 403.
     pub fn refuse_history(&self) {
         self.inner.history_refused.store(true, Ordering::SeqCst);
@@ -388,13 +397,21 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             if !matches!(&who, Some((id, false)) if id == "1") {
                 return status(StatusCode::UNAUTHORIZED);
             }
+            let filters = |person: &str, movies: &str| {
+                let store = fake.inner.store.lock().unwrap();
+                let (movies, television) =
+                    store.filters.get(person).cloned().unwrap_or_else(|| (movies.to_owned(), String::new()));
+                let escaped = |f: &str| f.replace('&', "&amp;").replace('"', "&quot;");
+                format!(r#"filterMovies="{}" filterTelevision="{}""#, escaped(&movies), escaped(&television))
+            };
+            let (robin, sam) = (filters("2", "label!=Horror"), filters("3", ""));
             xml_answer(format!(
                 r#"<?xml version="1.0" encoding="UTF-8"?>
 <MediaContainer friendlyName="myPlex" identifier="com.plexapp.plugins.myplex" size="3">
-  <User id="2" title="Robin" username="" home="1" restricted="1" filterMovies="label!=Horror" filterTelevision="" filterMusic="">
+  <User id="2" title="Robin" username="" home="1" restricted="1" {robin} filterMusic="">
     <Server id="9" serverId="9" machineIdentifier="{MACHINE}" name="Living room" allLibraries="1" owned="1"/>
   </User>
-  <User id="3" title="Sam" username="sam" home="1" restricted="0" filterMovies="" filterTelevision="" filterMusic="">
+  <User id="3" title="Sam" username="sam" home="1" restricted="0" {sam} filterMusic="">
     <Server id="9" serverId="9" machineIdentifier="{MACHINE}" name="Living room" allLibraries="1" owned="1"/>
   </User>
   <User id="4" title="Pat" username="pat" home="0" restricted="0" filterMovies="" filterTelevision="" filterMusic="">

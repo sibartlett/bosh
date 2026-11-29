@@ -199,15 +199,48 @@ struct Switched {
 }
 
 /// What `/api/users` says of a user beyond the Home's list: their filters
-/// (`label=Kids`, `label!=Horror`), and whether they see every library.
+/// for movies, TV and music, as Plex writes them (`label=Kids&contentRating=G%2CPG`),
+/// and whether they see every library.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UserFilters {
     pub id: i64,
     pub home: bool,
-    pub filters: Vec<String>,
+    pub movies: String,
+    pub television: String,
+    pub music: String,
     pub all_libraries: bool,
-    /// Whether films', shows' and music's filters aren't the same.
-    pub by_type_differ: bool,
+}
+
+impl UserFilters {
+    /// Whether movies' and TV's filters aren't the same, read: parts in
+    /// another order, or written another way, are the same.
+    pub fn by_type_differ(&self) -> bool {
+        fn parts(filter: &str) -> Vec<Vec<String>> {
+            let decoded = |t: &str| -> String {
+                url::form_urlencoded::parse(t.as_bytes())
+                    .map(|(k, v)| {
+                        let mut values: Vec<String> = v.split(',').map(|v| v.trim().to_lowercase()).collect();
+                        values.sort_unstable();
+                        values.dedup();
+                        format!("{k}={}", values.join(","))
+                    })
+                    .collect()
+            };
+            let mut parts: Vec<Vec<String>> = filter
+                .split('&')
+                .filter(|p| !p.trim().is_empty())
+                .map(|p| {
+                    let mut terms: Vec<String> = p.split('|').map(decoded).collect();
+                    terms.sort();
+                    terms
+                })
+                .collect();
+            parts.sort();
+            parts.dedup();
+            parts
+        }
+        parts(&self.movies) != parts(&self.television)
+    }
 }
 
 /// A Plex server's answers are in a `MediaContainer`.
@@ -1123,20 +1156,16 @@ pub fn read_users(xml: &[u8], server: &str) -> Vec<UserFilters> {
                 match e.name().as_ref() {
                     "User" => {
                         let Some(id) = attributes.get("id").and_then(|v| v.parse().ok()) else { continue };
-                        let by_type: Vec<&str> = ["filterMovies", "filterTelevision", "filterMusic"]
-                            .iter()
-                            .map(|k| attributes.get(*k).map_or("", String::as_str))
-                            .collect();
-                        let by_type_differ = by_type.iter().any(|f| *f != by_type[0]);
-                        let mut filters: Vec<String> = by_type
-                            .iter()
-                            .flat_map(|f| f.split('&').map(str::to_owned).collect::<Vec<_>>())
-                            .filter(|f| !f.is_empty())
-                            .collect();
-                        filters.sort();
-                        filters.dedup();
+                        let filter = |k: &str| attributes.get(k).cloned().unwrap_or_default();
                         let home = attributes.get("home").is_some_and(|v| v == "1");
-                        users.push(UserFilters { id, home, filters, all_libraries: false, by_type_differ });
+                        users.push(UserFilters {
+                            id,
+                            home,
+                            movies: filter("filterMovies"),
+                            television: filter("filterTelevision"),
+                            music: filter("filterMusic"),
+                            all_libraries: false,
+                        });
                     }
                     "Server" => {
                         // Only the chosen server's: another of the owner's
@@ -1227,8 +1256,18 @@ mod tests {
         let users = read_users(users, "m");
         assert_eq!(users.len(), 3);
         assert!(!users[2].all_libraries, "every library on another server isn't on this one");
-        assert_eq!(users[0].filters, ["contentRating=G", "label!=Scary", "label=Kids"]);
-        assert!(users[0].home && !users[0].all_libraries && users[0].by_type_differ);
+        assert_eq!(
+            (users[0].movies.as_str(), users[0].television.as_str()),
+            ("label=Kids&contentRating=G", "label!=Scary")
+        );
+        assert!(users[0].home && !users[0].all_libraries && users[0].by_type_differ());
+        // The same filter, its parts in another order and written another way.
+        let same = UserFilters {
+            movies: "contentRating=G%2CPG&label!=Scary".into(),
+            television: "label!=Scary&contentRating=pg,G,G".into(),
+            ..UserFilters::default()
+        };
+        assert!(!same.by_type_differ());
         assert!(!users[1].home && users[1].all_libraries);
         let shares = br#"<MediaContainer><SharedServer userID="7"><Section key="1" shared="1"/><Section key="2" shared="0"/></SharedServer></MediaContainer>"#;
         assert_eq!(read_shares(shares).get(&7), Some(&vec!["1".to_owned()]));
