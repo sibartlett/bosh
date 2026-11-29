@@ -671,19 +671,24 @@ owner's Plex account owns, with a Plex Pass for the DVR)
 - Do: set up Live TV here with the same playlist and guide; move in with
   everything on; then Move in again.
 - Pass: as part 1's checks in #363; and the collections, in order, with
-  their sort titles, posters and rows, the smart one translated and
-  listing what Plex lists, the untranslatable one as Plex lists it with
-  why in plain words, Kometa's marked as kept by a tool without naming
-  it; each person's video playlists, the music one left behind; the edits
-  as the owner's, surviving Refresh metadata; the pictures, but not the
-  overlaid poster; Skip intro on the analyzed episodes; the series rule
-  with its padding and keep, the other listed with its channel. Move in
-  again makes nothing twice. The report and log hold no Plex token.
+  their sort titles and rows (the poster left behind, the report saying
+  so), the smart one translated and listing what Plex lists, the
+  untranslatable one as Plex lists it with why in plain words, Kometa's
+  marked as kept by a tool without naming it; each person's video
+  playlists, the music one left behind; the edits as the owner's,
+  surviving Refresh metadata; the pictures, but not the overlaid poster;
+  markers for the analyzed episodes in the report's count (playback
+  doesn't read them yet); the series rule with its padding and keep, the
+  other listed with its channel. Move in again makes nothing twice, and a
+  collection removed here stays removed. The report and log hold no Plex
+  token.
   Note: whether listings give `Field` (or only the item's own page);
   whether `includeMarkers=1` works on listings; the field name Plex locks
-  for a logo; the shape of `media/subscriptions` and its settings; the
-  units Plex uses for `duration` in filters; and whether `>>=` is
-  "greater than" or "at least".
+  for a logo; the shape of `media/subscriptions` and its settings, and
+  what it answers without a Plex Pass; the guid Plex gives a DVR rule's
+  program (Gracenote's `SH…`/`EP…` ids, matched to the guide's
+  `SH…0000`); the units Plex uses for `duration` in filters; and whether
+  `>>=` is "greater than" or "at least".
 - Covers: [moving-in.md: the library's care](moving-in.md#the-librarys-care),
   [smart collections](moving-in.md#smart-collections-and-playlists),
   [recording rules](moving-in.md#recording-rules).

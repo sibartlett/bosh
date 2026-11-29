@@ -36,7 +36,7 @@ Contents: [What comes over](#what-comes-over) ·
 | Plex Home users | Profiles of the administrator's account, with their pictures, PINs (typed, checked by Plex) and limits; or joined to a profile already here with the same name; or, for a Home member with a Plex account of their own, an account of their own | Per person |
 | Watched state, resume points, ratings | People's data on works ([catalog.md](catalog.md#peoples-data)) | Watch history |
 | Each play, with its device | History | Watch history |
-| Collections, with their order, sort titles, summaries and posters | Collections, on the rows Plex promoted them to | Collections and playlists |
+| Collections, with their order, sort titles and summaries | Collections, on the rows Plex promoted them to | Collections and playlists |
 | Smart collections | Smart collections, their filters translated ([Smart collections and playlists](#smart-collections-and-playlists)) | Collections and playlists |
 | Each person's video playlists, smart ones included | Their playlists | Collections and playlists |
 | Matches Plex made differently | The work matched to Plex's choice, as an override (not yet built) | Matches and edits |
@@ -44,7 +44,7 @@ Contents: [What comes over](#what-comes-over) ·
 | Posters, backgrounds and logos chosen or uploaded in Plex (locked), of movies, shows and seasons | The work's artwork, as an override | Matches and edits |
 | Labels | Labels on works, for profiles' label rules | Always, with the libraries |
 | Dates added | A work's date added, when Plex's is earlier (not yet built) | Always |
-| Intro and credits markers | The copy's markers, where it has none of its own ([playback.md](playback.md#progress-and-markers)) | Always |
+| Intro and credits markers | The copy's markers, where it has none of its own ([playback.md](playback.md#progress-and-markers)), kept for when playback reads them | Always |
 | DVR recording rules | Live TV recording rules ([Recording rules](#recording-rules)) | Recording rules |
 
 ## What stays behind
@@ -231,7 +231,10 @@ guide is, and as the administrator's:
   brought, is listed in the report with why and the channel Plex names,
   never dropped silently; Move in again tries it again.
 - A rule made by an earlier move is found again, never made twice; one
-  removed here since is made again.
+  removed here since stays removed, and the report says so.
+- Plex refusing its DVR rules (a server whose DVR needs a Plex Pass the
+  account hasn't), or answering them unreadably, is said in the report;
+  the move goes on.
 - **Recordings Plex already made** are files in its libraries, so they
   come over as any episode or movie does, with their watched state.
 - **Testing**: Plex's DVR takes anything that answers as an HDHomeRun, so
@@ -250,8 +253,11 @@ finds Plex's shows and seasons through their episodes found.
 - **Collections** (collections and playlists on): each movie or show
   library's, ordinary ones first, then smart ones
   ([below](#smart-collections-and-playlists)). Each keeps its title,
-  summary, sort title, order (Plex's by release or by title, else its own
-  order as Plex lists it) and a poster chosen on Plex (locked). Plex's
+  summary, sort title and order (Plex's by release or by title, else its
+  own order as Plex lists it), holding movies, shows and episodes (a
+  season Plex holds stays behind, as collections here hold none). A
+  poster chosen on Plex stays behind, as collections here show their
+  first title's poster; the report says so. Plex's
   visibility becomes rows: *Recommended in library* puts it on its
   library's home, *Home* (the owner's or shared) on Home, after the rows
   there, within the 50 rows a place holds. A collection a tool keeps on
@@ -280,8 +286,8 @@ finds Plex's shows and seasons through their episodes found.
   again, never one on top of another.
 - **Markers** (always): Plex's intro and credits markers go on the copies
   they were found for, where a copy's file has none from its chapters or
-  its owner, so "Skip intro" works at once rather than after detection.
-  A copy of several files, or a part of a shared file, keeps none, as
+  its owner, kept for "Skip intro" once playback reads markers (it reads
+  none yet). A copy of several files, or a part of a shared file, keeps none, as
   Plex's positions are in the whole. Commercial markers stay behind.
 - **Matches** and **dates added** aren't built yet: a movie or show Plex
   matched to another entry keeps this server's match, and a work's date
@@ -343,7 +349,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   couldn't be kept, watched titles, resume points, ratings, plays and
   playlists; collections made, smart ones translated, and those brought
   as ordinary collections, with why; matches and edits brought; recording
-  rules; how long each step took.
+  rules; how long each step took. A step stopped partway through a
+  library goes on from that library's start, finding what it made
+  there as made, so nothing is counted twice.
 - The move runs as Upkeep jobs in the server's queue
   ([overview.md](overview.md#work-and-the-scheduler)), listed in Activity →
   Tasks as one job that opens Moving in: after a restart it is kept, and
@@ -376,7 +384,8 @@ anything away:
 - Overrides made here, and matches fixed here, stay.
 - A collection or playlist found again (the one an earlier move made from
   it, else one by its title) gets the titles it lacks; nothing is
-  reordered or removed, and a row it was taken off stays as it is.
+  reordered or removed, and a row it was taken off stays as it is. One
+  an earlier move made and that was removed here since stays removed.
 - An edit, a picture or a marker brought before and changed here since
   stays as it was changed; one taken back here since isn't brought again.
 - A recording rule made before is found again.

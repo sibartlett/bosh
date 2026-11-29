@@ -27,16 +27,21 @@ impl MovingIn {
             Reached::NeedsSignIn => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
             Reached::Unreachable => return Ok(Step::Wait(ASK_AGAIN, Some("plex"))),
         };
+        run.progress.care.problems.retain(|p| p != "recording_rules_unread");
         let rules = match server.subscriptions(&token).await {
             Ok(rules) => rules,
-            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
             Err(PlexError::Unreachable(err)) => {
                 tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
                 return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
             }
             // A server without a DVR has no rules to give.
+            Err(PlexError::NotFound) => Vec::new(),
+            // Refused (a server whose DVR needs what the account hasn't,
+            // the token good for the rest), or not read: the report says
+            // so, rather than the rules going without a word.
             Err(err) => {
                 tracing::info!("Plex's recording rules can't be read, and stay behind: {err}");
+                run.progress.care.problems.push("recording_rules_unread".to_owned());
                 Vec::new()
             }
         };
@@ -93,11 +98,12 @@ impl MovingIn {
                 Ok(found) => {
                     outcome.rule = Some(found.id);
                     outcome.made = true;
-                    return Ok(outcome);
                 }
-                Err(LiveError::NotFound(_)) => {}
+                // Removed here since: it stays removed.
+                Err(LiveError::NotFound(_)) => outcome.why = Some("removed_here".to_owned()),
                 Err(err) => return Err(failed(err)),
             }
+            return Ok(outcome);
         }
         let library = rule
             .target_section
@@ -183,17 +189,19 @@ impl MovingIn {
 }
 
 /// The guide's series id in Plex's guid for a program, where it carries
-/// one (`…/SH01234567…` or `…/EP01234567…`, Gracenote's).
+/// one (`…/SH01234567…` or `…/EP01234567…`, Gracenote's), as the guide
+/// keeps it: `SH`, the series' eight digits, and `0000`.
 fn series_id(program: &plex::Item) -> Option<String> {
     let guid = program.guid.as_deref()?;
     let last = guid.rsplit(['/', ':']).next()?;
     let upper = last.to_ascii_uppercase();
     let prefix = upper.get(..2)?;
-    if !matches!(prefix, "SH" | "EP" | "MV") || upper.len() < 10 || !upper[2..10].bytes().all(|b| b.is_ascii_digit()) {
+    let digits = upper.get(2..10)?;
+    if !matches!(prefix, "SH" | "EP") || !digits.bytes().all(|b| b.is_ascii_digit()) {
         return None;
     }
-    // A series' episodes share the series' digits: SH and the first eight.
-    Some(format!("SH{}", &upper[2..10]))
+    // A series' episodes share the series' digits.
+    Some(format!("SH{digits}0000"))
 }
 
 #[cfg(test)]
@@ -206,8 +214,13 @@ mod tests {
 
     #[test]
     fn series_ids_from_guids() {
-        assert_eq!(series_id(&with_guid("plex://episode/EP012345670003")), Some("SH01234567".to_owned()));
-        assert_eq!(series_id(&with_guid("com.gracenote.onconnect://show/SH01234567")), Some("SH01234567".to_owned()));
+        assert_eq!(series_id(&with_guid("plex://episode/EP012345670003")), Some("SH012345670000".to_owned()));
+        assert_eq!(
+            series_id(&with_guid("com.gracenote.onconnect://show/SH012345670000")),
+            Some("SH012345670000".to_owned())
+        );
+        assert_eq!(series_id(&with_guid("com.gracenote.onconnect://movie/MV012345670000")), None, "a movie");
         assert_eq!(series_id(&with_guid("plex://show/5d9c086")), None);
+        assert_eq!(series_id(&with_guid("plex://episode/EP1234567é0")), None, "not cut inside a letter");
     }
 }

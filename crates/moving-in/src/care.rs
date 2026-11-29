@@ -89,13 +89,21 @@ fn plex_ok<T>(answer: Result<T, PlexError>, refused_waits: bool) -> Result<Optio
     }
 }
 
-/// A step's outcome from a part's.
+/// A step's outcome from a part's. A library (or person) halted partway
+/// is done again from its start, so what it counted so far is put back
+/// as it was (`$before`): nothing is counted twice, and what it made is
+/// found again as made by this move ([`MovingIn::made_by_this_move`]).
 macro_rules! halted {
-    ($e:expr) => {
+    ($run:ident, $before:ident, $e:expr) => {
         match $e {
             Ok(v) => v,
-            Err(Halt::Wait(step)) => return Ok(step),
-            Err(Halt::Failed(err)) => return Err(err),
+            Err(halt) => {
+                $run.progress = $before;
+                return match halt {
+                    Halt::Wait(step) => Ok(step),
+                    Halt::Failed(err) => Err(err),
+                };
+            }
         }
     };
 }
@@ -165,6 +173,15 @@ fn locked(item: &Item) -> HashSet<&str> {
 /// A picture as kept: its hash, and its size where it can be read.
 type Picture = (String, Option<u32>, Option<u32>);
 
+/// What an earlier move made from a Plex collection or playlist, as here
+/// now.
+enum Here<T> {
+    Found(T),
+    /// Removed here since: it stays removed.
+    Removed,
+    None,
+}
+
 /// What became of one picture.
 enum PictureBrought {
     Brought,
@@ -176,6 +193,36 @@ enum PictureBrought {
 }
 
 impl MovingIn {
+    /// What this same move made from Plex's `key` before it halted partway
+    /// through the library or person, as it was then.
+    async fn made_by_this_move<T: serde::de::DeserializeOwned>(
+        &self,
+        run: &Run,
+        kind: &str,
+        key: &str,
+    ) -> Result<Option<T>, Halt> {
+        let Some(thing) = self.inner.store.brought_thing(&run.server_id, kind, key).await? else { return Ok(None) };
+        let Some(value) = thing.value.and_then(|v| serde_json::from_str::<Value>(&v).ok()) else { return Ok(None) };
+        if value["run"].as_str() != Some(run.id.to_string().as_str()) {
+            return Ok(None);
+        }
+        Ok(serde_json::from_value(value["outcome"].clone()).ok())
+    }
+
+    /// Keeps what Plex's `key` became, by this move, for moving in again.
+    async fn set_made<T: serde::Serialize>(
+        &self,
+        run: &Run,
+        kind: &str,
+        key: &str,
+        target: Uuid,
+        outcome: &T,
+    ) -> Result<(), Halt> {
+        let value = json!({ "run": run.id.to_string(), "outcome": outcome }).to_string();
+        self.inner.store.set_brought(&run.server_id, kind, key, Some(target), Some(&value)).await?;
+        Ok(())
+    }
+
     /// The titles found, by Plex's rating keys.
     async fn found_map(&self, run: &Run) -> Result<Found, JobError> {
         let titles = self.inner.store.found_titles(run.id).await.map_err(failed)?;
@@ -251,7 +298,7 @@ impl MovingIn {
     /// no blob store.
     async fn picture(&self, server: &PlexServer, token: &Secret, path: &str) -> Result<Option<Picture>, Halt> {
         let Some(blobs) = self.inner.blobs.get() else { return Ok(None) };
-        let Some(bytes) = plex_ok(server.picture(token, path).await, true)? else { return Ok(None) };
+        let Some(bytes) = plex_ok(server.picture(token, path).await, false)? else { return Ok(None) };
         let ok = matches!(
             image::guess_format(&bytes),
             Ok(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP | image::ImageFormat::Gif)
@@ -318,17 +365,19 @@ impl MovingIn {
             if run.progress.care.done.contains(&done) {
                 continue;
             }
+            let before = run.progress.clone();
             // Collections here hold movies and shows.
             if here.kind == "movies" || here.kind == "shows" {
-                run.progress.care.collections.retain(|c| c.section != here.section);
-                let listed =
-                    halted!(plex_ok(server.collections(&token, &here.section).await, true)).unwrap_or_default();
+                let listed = halted!(run, before, plex_ok(server.collections(&token, &here.section).await, true))
+                    .unwrap_or_default();
                 let mut listed: Vec<&Item> = listed.iter().take(catalog::COLLECTIONS_AT_MOST).collect();
                 // Ordinary ones first: a smart one may name them.
                 listed.sort_by_key(|c| c.smart);
                 let mut tags = HashMap::new();
                 for plex_collection in listed {
                     let outcome = halted!(
+                        run,
+                        before,
                         self.bring_collection(run, &server, &token, &found, &here, plex_collection, &mut tags).await
                     );
                     if outcome.collection.is_some()
@@ -338,7 +387,7 @@ impl MovingIn {
                     }
                     run.progress.care.collections.push(outcome);
                 }
-                halted!(self.promote(run, &server, &token, &here).await);
+                halted!(run, before, self.promote(run, &server, &token, &here).await);
             }
             run.progress.care.done.push(done);
             self.save(run).await?;
@@ -348,40 +397,58 @@ impl MovingIn {
             }
         }
         let count = |how: BroughtAs| run.progress.care.collections.iter().filter(|c| c.how == how).count() as u64;
-        let (manual, smart, as_listed, again, not_made) = (
-            count(BroughtAs::Manual),
-            count(BroughtAs::Smart),
-            count(BroughtAs::AsListed),
-            count(BroughtAs::FoundAgain),
-            count(BroughtAs::NotMade),
-        );
-        brought(run, "manual", manual);
-        brought(run, "smart", smart);
-        brought(run, "as_listed", as_listed);
-        brought(run, "found_again", again);
-        brought(run, "not_made", not_made);
+        let counts = [
+            ("manual", count(BroughtAs::Manual)),
+            ("smart", count(BroughtAs::Smart)),
+            ("as_listed", count(BroughtAs::AsListed)),
+            ("found_again", count(BroughtAs::FoundAgain)),
+            ("not_made", count(BroughtAs::NotMade)),
+            ("removed_here", count(BroughtAs::RemovedHere)),
+        ];
+        for (name, n) in counts {
+            brought(run, name, n);
+        }
         Ok(Step::Next)
     }
 
-    /// The collection made by an earlier move from Plex's `key`, or one of
-    /// `library`'s with its title.
+    /// The collection made by an earlier move from Plex's `key` (or that
+    /// it was removed here since), or one of `library`'s with its title.
     async fn collection_here(
         &self,
         run: &Run,
         library: Uuid,
         key: &str,
         title: &str,
-    ) -> Result<Option<Collection>, Halt> {
+    ) -> Result<Here<Collection>, Halt> {
         let catalog = &self.inner.catalog;
         if let Some(earlier) = self.inner.store.brought_thing(&run.server_id, "collection", key).await?
             && let Some(id) = earlier.target
-            && let Some(collection) = catalog.collection(id).await?
-            && collection.library == library
         {
-            return Ok(Some(collection));
+            match catalog.collection(id).await? {
+                Some(collection) if collection.library == library => return Ok(Here::Found(collection)),
+                Some(_) => {}
+                None => return Ok(Here::Removed),
+            }
         }
         let here = catalog.library_collections(library).await?;
-        Ok(here.into_iter().find(|c| c.title.to_lowercase() == title.to_lowercase()))
+        let lower = title.to_lowercase();
+        Ok(here.into_iter().find(|c| c.title.to_lowercase() == lower).map_or(Here::None, Here::Found))
+    }
+
+    /// Adds `works` to a collection, those it lacks, in chunks: false if
+    /// the catalog refused them (`outcome.problem` says why).
+    async fn add_works(&self, collection: Uuid, works: &[Uuid], outcome: &mut CollectionBrought) -> Result<bool, Halt> {
+        for chunk in works.chunks(catalog::CHANGED_AT_MOST) {
+            match self.inner.catalog.add_to_collection(collection, chunk, None).await {
+                Ok(_) => {}
+                Err(CatalogError::Invalid { why, .. }) => {
+                    outcome.problem = Some(why.to_owned());
+                    return Ok(false);
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+        Ok(true)
     }
 
     #[expect(clippy::too_many_arguments, reason = "what bringing a collection reads")]
@@ -416,27 +483,32 @@ impl MovingIn {
             outcome.problem = Some("catalog.collections.titleEmpty".to_owned());
             return Ok(outcome);
         }
+        if let Some(made) = self.made_by_this_move(run, "collection", &item.rating_key).await? {
+            return Ok(made);
+        }
         // What it holds on Plex now, in its order, as found here.
         let items = plex_ok(server.collection_items(token, &item.rating_key).await, true)?.unwrap_or_default();
         let (works, not_found) = self.works_of(found, &items, Some(here.library), true).await?;
         let works: Vec<Uuid> = works.into_iter().take(catalog::COLLECTION_WORKS_AT_MOST).collect();
         outcome.works = works.len() as u64;
         outcome.not_found = not_found;
-        if let Some(earlier) = self.collection_here(run, here.library, &item.rating_key, &title).await? {
-            // Found again: it gets the titles it lacks, and nothing else
-            // changes.
-            outcome.collection = Some(earlier.id);
-            outcome.how = BroughtAs::FoundAgain;
-            if earlier.kind == CollectionKind::Manual {
-                for chunk in works.chunks(catalog::CHANGED_AT_MOST) {
-                    catalog.add_to_collection(earlier.id, chunk, None).await?;
+        match self.collection_here(run, here.library, &item.rating_key, &title).await? {
+            Here::Found(earlier) => {
+                // Found again: it gets the titles it lacks, and nothing
+                // else changes.
+                outcome.collection = Some(earlier.id);
+                outcome.how = BroughtAs::FoundAgain;
+                if earlier.kind == CollectionKind::Manual {
+                    self.add_works(earlier.id, &works, &mut outcome).await?;
                 }
+                self.set_made(run, "collection", &item.rating_key, earlier.id, &outcome).await?;
+                return Ok(outcome);
             }
-            self.inner
-                .store
-                .set_brought(&run.server_id, "collection", &item.rating_key, Some(earlier.id), None)
-                .await?;
-            return Ok(outcome);
+            Here::Removed => {
+                outcome.how = BroughtAs::RemovedHere;
+                return Ok(outcome);
+            }
+            Here::None => {}
         }
         let mut rule = None;
         if item.smart {
@@ -495,11 +567,10 @@ impl MovingIn {
             Err(err) => return Err(err.into()),
         };
         outcome.collection = Some(made.id);
-        self.inner.store.set_brought(&run.server_id, "collection", &item.rating_key, Some(made.id), None).await?;
+        self.set_made(run, "collection", &item.rating_key, made.id, &outcome).await?;
         if rule.is_none() {
-            for chunk in works.chunks(catalog::CHANGED_AT_MOST).skip(1) {
-                catalog.add_to_collection(made.id, chunk, None).await?;
-            }
+            let rest = works.get(catalog::CHANGED_AT_MOST..).unwrap_or_default();
+            self.add_works(made.id, rest, &mut outcome).await?;
             let sort = match item.collection_sort.as_deref() {
                 Some("0") => Some("release"),
                 Some("1") => Some("title"),
@@ -511,18 +582,13 @@ impl MovingIn {
             }
         }
         let sort_title = item.title_sort.as_deref().map(plex::trimmed).filter(|s| !s.eq_ignore_ascii_case(&title));
-        let poster = match (&item.thumb, locked(item).contains("thumb")) {
-            (Some(path), true) => self.picture(server, token, path).await?.map(|(hash, _, _)| hash),
-            _ => None,
-        };
-        if sort_title.is_some() || poster.is_some() {
-            catalog.set_collection_look(made.id, sort_title.as_deref(), poster.as_deref()).await?;
+        if let Some(sort_title) = &sort_title {
+            catalog.set_collection_sort_title(made.id, sort_title).await?;
         }
-        if let Some(hash) = &poster {
-            self.inner
-                .store
-                .set_brought(&run.server_id, "collection_picture", &item.rating_key, Some(made.id), Some(hash))
-                .await?;
+        // A poster chosen on Plex stays behind: collections show their
+        // first title's poster here.
+        if item.thumb.is_some() && locked(item).contains("thumb") {
+            outcome.not_kept.push(not_kept("thumb", "poster", "Collections show their first title's poster here"));
         }
         // Checked against what Plex lists, by the works found here.
         if let Some(rule) = &rule {
@@ -540,6 +606,7 @@ impl MovingIn {
                 outcome.differs = Some(differs);
             }
         }
+        self.set_made(run, "collection", &item.rating_key, made.id, &outcome).await?;
         Ok(outcome)
     }
 
@@ -589,7 +656,10 @@ impl MovingIn {
             if on.is_empty() {
                 continue;
             }
-            catalog.set_rows(place, &rows).await?;
+            if !catalog.set_rows(place, &rows).await? {
+                // A row went away meanwhile: the rows stay as they were.
+                continue;
+            }
             for c in run.progress.care.collections.iter_mut().filter(|c| c.section == here.section) {
                 if on.contains(&c.plex_key) {
                     c.rows.push(name.to_owned());
@@ -620,7 +690,7 @@ impl MovingIn {
             if run.progress.care.done.contains(&done) {
                 continue;
             }
-            run.progress.care.playlists.retain(|p| p.plex_user != plex_user);
+            let before = run.progress.clone();
             let Some(choice) = run.choices.people.iter().find(|p| p.plex_user == plex_user).cloned() else {
                 continue;
             };
@@ -637,13 +707,15 @@ impl MovingIn {
                 }
             };
             let listed = match &theirs {
-                Some(theirs) => halted!(plex_ok(server.playlists(theirs).await, false)),
+                Some(theirs) => halted!(run, before, plex_ok(server.playlists(theirs).await, false)),
                 None => None,
             };
             match (theirs, listed) {
                 (Some(theirs), Some(listed)) => {
                     for item in listed.iter().filter(|p| p.playlist_type.as_deref().is_none_or(|t| t == "video")) {
                         let outcome = halted!(
+                            run,
+                            before,
                             self.bring_playlist(
                                 run, &server, &token, &theirs, &found, &plex_user, profile, item, &mut tags
                             )
@@ -681,6 +753,7 @@ impl MovingIn {
             ("as_listed", count(BroughtAs::AsListed)),
             ("found_again", count(BroughtAs::FoundAgain)),
             ("not_made", count(BroughtAs::NotMade)),
+            ("removed_here", count(BroughtAs::RemovedHere)),
         ];
         for (name, n) in counts {
             brought(run, name, n);
@@ -725,12 +798,20 @@ impl MovingIn {
         outcome.works = works.len() as u64;
         outcome.not_found = not_found;
         let key = format!("{plex_user}:{}", item.rating_key);
+        if let Some(made) = self.made_by_this_move(run, "playlist", &key).await? {
+            return Ok(made);
+        }
         let everything = Access::everything();
         let mut earlier = None;
         if let Some(thing) = self.inner.store.brought_thing(&run.server_id, "playlist", &key).await?
             && let Some(id) = thing.target
         {
             earlier = catalog.playlist(profile, id).await?;
+            if earlier.is_none() {
+                // Removed here since: it stays removed.
+                outcome.how = BroughtAs::RemovedHere;
+                return Ok(outcome);
+            }
         }
         if earlier.is_none() {
             let lower = title.to_lowercase();
@@ -749,7 +830,7 @@ impl MovingIn {
                     catalog.add_to_playlist(&everything, profile, earlier.id, chunk, None).await?;
                 }
             }
-            self.inner.store.set_brought(&run.server_id, "playlist", &key, Some(earlier.id), None).await?;
+            self.set_made(run, "playlist", &key, earlier.id, &outcome).await?;
             return Ok(outcome);
         }
         let mut rule = None;
@@ -775,12 +856,12 @@ impl MovingIn {
             Err(err) => return Err(err.into()),
         };
         outcome.playlist = Some(made.id);
+        self.set_made(run, "playlist", &key, made.id, &outcome).await?;
         if rule.is_none() {
             for chunk in works.chunks(catalog::ADDED_AT_MOST).skip(1) {
                 catalog.add_to_playlist(&everything, profile, made.id, chunk, None).await?;
             }
         }
-        self.inner.store.set_brought(&run.server_id, "playlist", &key, Some(made.id), None).await?;
         Ok(outcome)
     }
 
@@ -855,27 +936,34 @@ impl MovingIn {
             if run.progress.care.done.contains(&done) {
                 continue;
             }
+            let before = run.progress.clone();
             if here.kind == "movies" || here.kind == "shows" {
                 let mut edited: HashSet<Uuid> = HashSet::new();
                 if fields_too {
                     let types: &[u8] = if here.kind == "movies" { &[1] } else { &[2, 3, 4] };
                     for kind in types {
-                        let items =
-                            halted!(plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true))
-                                .unwrap_or_default();
+                        let items = halted!(
+                            run,
+                            before,
+                            plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true)
+                        )
+                        .unwrap_or_default();
                         for item in items.iter().filter(|i| i.fields.iter().any(|f| f.locked)) {
                             let Some(work) = found.work(&item.rating_key) else { continue };
-                            if halted!(self.bring_edits(run, &server, &token, work, item).await) {
+                            if halted!(run, before, self.bring_edits(run, &server, &token, work, item).await) {
                                 edited.insert(work);
                             }
                         }
                         if job.should_stop() || self.stopped(run).await? {
+                            run.progress = before;
                             return Ok(Step::Wait(Duration::ZERO, None));
                         }
                     }
                 }
                 let top = if here.kind == "movies" { 1 } else { 2 };
-                for work in halted!(self.bring_labels(run, &server, &token, &found, &here.section, top).await) {
+                for work in
+                    halted!(run, before, self.bring_labels(run, &server, &token, &found, &here.section, top).await)
+                {
                     edited.insert(work);
                 }
                 if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
@@ -912,7 +1000,7 @@ impl MovingIn {
         let locked = locked(item);
         // Listings give a few genres; the item gives every one.
         let whole = if locked.contains("genre") {
-            plex_ok(server.metadata(token, &item.rating_key).await, true)?.flatten()
+            plex_ok(server.metadata(token, &item.rating_key).await, false)?.flatten()
         } else {
             None
         };
@@ -940,7 +1028,12 @@ impl MovingIn {
                     ("content_rating", text(&rating, 16))
                 }
                 "genre" => {
-                    let genres = &whole.as_ref().unwrap_or(item).genres;
+                    // Not the listing's few in place of all of them.
+                    let Some(whole) = &whole else {
+                        *run.progress.care.edits.not_kept.entry("genres".to_owned()).or_default() += 1;
+                        continue;
+                    };
+                    let genres = &whole.genres;
                     let list: Vec<Value> = genres
                         .iter()
                         .map(|g| plex::trimmed(&g.tag))
@@ -971,19 +1064,31 @@ impl MovingIn {
         }
         wanted.sort_by_key(|(f, _)| *f);
         let Some(fields) = catalog.work_fields(work).await? else { return Ok(false) };
+        let this_run = run.id.to_string();
         let mut any = false;
         for (field, value) in wanted {
             let Some(current) = fields.iter().find(|f| f.field == field) else { continue };
             let key = format!("{work}:{field}");
-            let earlier = self.inner.store.brought_thing(&run.server_id, "edit", &key).await?.and_then(|e| e.value);
-            let text = value.to_string();
+            // What a move brought before, and whether this one did.
+            let earlier: Option<Value> = self
+                .inner
+                .store
+                .brought_thing(&run.server_id, "edit", &key)
+                .await?
+                .and_then(|e| e.value)
+                .and_then(|v| serde_json::from_str(&v).ok());
+            let by_this_move = earlier.as_ref().is_some_and(|e| e["run"].as_str() == Some(&this_run));
+            let text = json!({ "run": this_run, "value": value }).to_string();
             if current.source == "owner" {
                 if current.value == value {
-                    self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&text)).await?;
+                    if by_this_move {
+                        run.progress.care.edits.fields += 1;
+                        any = true;
+                    }
                     continue;
                 }
                 // Edited here since the move brought it, or before: it stays.
-                if earlier.as_deref() != Some(current.value.to_string().as_str()) {
+                if earlier.as_ref().map(|e| &e["value"]) != Some(&current.value) {
                     run.progress.care.edits.kept_here += 1;
                     continue;
                 }
@@ -1093,10 +1198,12 @@ impl MovingIn {
                 "shows" => &[2, 3],
                 _ => &[],
             };
+            let before = run.progress.clone();
             let mut pictures = 0;
             for kind in types {
-                let items = halted!(plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true))
-                    .unwrap_or_default();
+                let items =
+                    halted!(run, before, plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true))
+                        .unwrap_or_default();
                 for item in &items {
                     let locked = locked(item);
                     let Some(work) = found.work(&item.rating_key) else { continue };
@@ -1114,7 +1221,7 @@ impl MovingIn {
                             continue;
                         }
                         let Some(path) = path else { continue };
-                        match halted!(self.bring_picture(run, &server, &token, work, kind, &path).await) {
+                        match halted!(run, before, self.bring_picture(run, &server, &token, work, kind, &path).await) {
                             PictureBrought::Brought => {
                                 run.progress.care.artwork.pictures += 1;
                                 pictures += 1;
@@ -1126,6 +1233,7 @@ impl MovingIn {
                     }
                 }
                 if job.should_stop() || self.stopped(run).await? {
+                    run.progress = before;
                     return Ok(Step::Wait(Duration::ZERO, None));
                 }
             }
@@ -1156,23 +1264,32 @@ impl MovingIn {
     ) -> Result<PictureBrought, Halt> {
         let catalog = &self.inner.catalog;
         let key = format!("{work}:{kind}");
+        // The owner's choice, if any (its hash, once fetched).
         let current = catalog.owner_picture(work, kind).await?;
         let earlier = self.inner.store.brought_thing(&run.server_id, "picture", &key).await?.and_then(|e| e.value);
         let earlier: Option<Value> = earlier.and_then(|v| serde_json::from_str(&v).ok());
         let earlier_hash = earlier.as_ref().and_then(|e| e["hash"].as_str()).map(str::to_owned);
         let earlier_path = earlier.as_ref().and_then(|e| e["path"].as_str()).map(str::to_owned);
+        let this_run = run.id.to_string();
+        let by_this_move = earlier.as_ref().is_some_and(|e| e["run"].as_str() == Some(&this_run));
         match (&current, &earlier_hash) {
-            (Some(current), Some(hash)) if current != hash => return Ok(PictureBrought::KeptHere),
+            (Some(current), Some(hash)) if current.as_deref() != Some(hash.as_str()) => {
+                return Ok(PictureBrought::KeptHere);
+            }
             (Some(_), None) | (None, Some(_)) => return Ok(PictureBrought::KeptHere),
-            (Some(_), Some(_)) if earlier_path.as_deref() == Some(path) => return Ok(PictureBrought::Same),
+            (Some(_), Some(_)) if earlier_path.as_deref() == Some(path) => {
+                return Ok(if by_this_move { PictureBrought::Brought } else { PictureBrought::Same });
+            }
             _ => {}
         }
+        let current = current.flatten();
         let Some((hash, width, height)) = self.picture(server, token, path).await? else {
             return Ok(PictureBrought::Unreadable);
         };
-        let value = json!({ "hash": hash, "path": path }).to_string();
+        let value = json!({ "hash": hash, "path": path, "run": this_run }).to_string();
         if current.as_deref() == Some(hash.as_str()) {
-            self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&value)).await?;
+            let same = json!({ "hash": hash, "path": path }).to_string();
+            self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&same)).await?;
             return Ok(PictureBrought::Same);
         }
         if !catalog.bring_picture(work, kind, &hash, width, height).await? {
@@ -1203,12 +1320,14 @@ impl MovingIn {
                 "shows" => Some(4),
                 _ => None,
             };
+            let before = run.progress.clone();
             let mut copies = 0;
             if let Some(kind) = kind {
-                let items = halted!(plex_ok(
-                    all_items(&server, &token, &here.section, kind, Some("includeMarkers=1")).await,
-                    true
-                ))
+                let items = halted!(
+                    run,
+                    before,
+                    plex_ok(all_items(&server, &token, &here.section, kind, Some("includeMarkers=1")).await, true)
+                )
                 .unwrap_or_default();
                 for item in items.iter().filter(|i| !i.markers.is_empty()) {
                     let Some(copy) = found.copies.get(&item.rating_key) else { continue };

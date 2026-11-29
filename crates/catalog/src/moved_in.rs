@@ -1,7 +1,7 @@
 //! What moving in from Plex writes beyond what an administrator can
 //! (moving-in.md#the-librarys-care): a picture chosen or uploaded on Plex,
 //! as the owner's choice with no address to fetch it from again; a
-//! collection's sort title and poster; Plex's intro and credits markers on
+//! collection's sort title; Plex's intro and credits markers on
 //! a copy's file, where it has none of its own; and the lookups the move
 //! needs to find shows, seasons and works in a library.
 
@@ -49,14 +49,16 @@ impl Catalog {
         Ok(out)
     }
 
-    /// Those of `works` in `library`.
+    /// Those of `works` in `library` that a collection can hold: movies,
+    /// shows and episodes.
     pub async fn works_in_library(&self, library: Uuid, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
         let mut out = HashSet::new();
         for chunk in works.chunks(500) {
             let ids = as_json(chunk);
             let rows = sqlx::query_scalar!(
-                r#"SELECT DISTINCT work_id AS "w!: Uuid" FROM library_works
-                   WHERE library_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))"#,
+                r#"SELECT DISTINCT lw.work_id AS "w!: Uuid" FROM library_works lw JOIN works w ON w.id = lw.work_id
+                   WHERE lw.library_id = ?1 AND w.kind IN ('movie', 'show', 'episode')
+                     AND lw.work_id IN (SELECT unhex(value) FROM json_each(?2))"#,
                 library,
                 ids
             )
@@ -67,18 +69,17 @@ impl Catalog {
         Ok(out)
     }
 
-    /// The hash of `work`'s picture of `kind` chosen by the owner, if one
-    /// is.
-    pub async fn owner_picture(&self, work: Uuid, kind: &str) -> Result<Option<String>, CatalogError> {
-        let blob = sqlx::query_scalar!(
+    /// `work`'s picture of `kind` chosen by the owner, if one is: its
+    /// hash, once it's fetched (one chosen from a provider may not be yet).
+    pub async fn owner_picture(&self, work: Uuid, kind: &str) -> Result<Option<Option<String>>, CatalogError> {
+        let row = sqlx::query_scalar!(
             "SELECT blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner' LIMIT 1",
             work,
             kind
         )
         .fetch_optional(self.db.read())
-        .await?
-        .flatten();
-        Ok(blob.as_deref().and_then(crate::artwork::hash_of).map(str::to_owned))
+        .await?;
+        Ok(row.map(|blob| blob.as_deref().and_then(crate::artwork::hash_of).map(str::to_owned)))
     }
 
     /// Makes the picture `hash` (stored in the blob store) the owner's
@@ -129,48 +130,26 @@ impl Catalog {
         Ok(true)
     }
 
-    /// A collection's poster (a blob's hash), as kept.
-    pub async fn collection_poster(&self, id: Uuid) -> Result<Option<String>, CatalogError> {
-        let poster = sqlx::query_scalar!("SELECT poster FROM collections WHERE id = ?1", id)
-            .fetch_optional(self.db.read())
-            .await?
-            .flatten();
-        Ok(poster.as_deref().and_then(crate::artwork::hash_of).map(str::to_owned))
-    }
-
-    /// Sets a collection's sort title and its poster (a blob's hash), each
-    /// where it's given. False if there's no such collection.
-    pub async fn set_collection_look(
-        &self,
-        id: Uuid,
-        sort_title: Option<&str>,
-        poster: Option<&str>,
-    ) -> Result<bool, CatalogError> {
-        let sort_title = sort_title
-            .map(str::trim)
-            .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
-            .map(|s| s.chars().take(crate::collections::TITLE_AT_MOST).collect::<String>());
-        let poster = poster.map(crate::artwork::blob_of);
+    /// Sets a collection's sort title, as its sort key (lower case, a
+    /// leading article dropped): false if there's no such collection, or
+    /// the title can't be one.
+    pub async fn set_collection_sort_title(&self, id: Uuid, sort_title: &str) -> Result<bool, CatalogError> {
+        let sort_title = sort_title.trim();
+        if sort_title.is_empty() || sort_title.chars().any(char::is_control) {
+            return Ok(false);
+        }
+        let short: String = sort_title.chars().take(crate::collections::TITLE_AT_MOST).collect();
+        let key = crate::sort_title(&short);
         let mut tx = self.db.write().await?;
-        let mut changed = 0;
-        if let Some(sort_title) = &sort_title {
-            changed += sqlx::query!("UPDATE collections SET sort_title = ?2 WHERE id = ?1", id, sort_title)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
+        let changed =
+            sqlx::query!("UPDATE collections SET sort_title = ?2 WHERE id = ?1", id, key).execute(&mut *tx).await?;
+        if changed.rows_affected() == 0 {
+            return Ok(false);
         }
-        if let Some(poster) = &poster {
-            changed += sqlx::query!("UPDATE collections SET poster = ?2 WHERE id = ?1", id, poster)
-                .execute(&mut *tx)
-                .await?
-                .rows_affected();
-        }
-        if changed > 0 {
-            let seq = next_seq(&mut tx).await?;
-            sqlx::query!("UPDATE collections SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
-        }
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE collections SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
         tx.commit().await?;
-        Ok(changed > 0 || (sort_title.is_none() && poster.is_none()))
+        Ok(true)
     }
 
     /// Puts Plex's markers (kind, start and end in milliseconds) on

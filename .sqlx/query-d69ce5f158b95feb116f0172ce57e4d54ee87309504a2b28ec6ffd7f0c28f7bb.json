@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT work_id AS \"w!: Uuid\" FROM library_works\n                   WHERE library_id = ?1 AND work_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "query": "SELECT DISTINCT lw.work_id AS \"w!: Uuid\" FROM library_works lw JOIN works w ON w.id = lw.work_id\n                   WHERE lw.library_id = ?1 AND w.kind IN ('movie', 'show', 'episode')\n                     AND lw.work_id IN (SELECT unhex(value) FROM json_each(?2))",
   "describe": {
     "columns": [
       {
@@ -22,5 +22,5 @@
       false
     ]
   },
-  "hash": "ea93783a0a84fe6bf26c9cf7c30e02acf96b461e47ca4ecd16b287862079b465"
+  "hash": "d69ce5f158b95feb116f0172ce57e4d54ee87309504a2b28ec6ffd7f0c28f7bb"
 }

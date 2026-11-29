@@ -21081,7 +21081,8 @@
           "smart",
           "as_listed",
           "found_again",
-          "not_made"
+          "not_made",
+          "removed_here"
         ]
       },
       "Browser": {
@@ -21428,6 +21429,14 @@
             "items": {
               "$ref": "#/components/schemas/PlaylistBrought"
             },
+            "default": []
+          },
+          "problems": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Whole parts Plex wouldn't give, as codes: `recording_rules_unread`\n(Plex refused its DVR rules, or they couldn't be read).",
             "default": []
           },
           "recording_rules": {
@@ -27376,7 +27385,7 @@
           },
           "why": {
             "type": "string",
-            "description": "As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,\n`kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`."
+            "description": "As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,\n`kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`,\n`poster` (a collection's, which stays behind)."
           },
           "words": {
             "type": "string",
@@ -31563,7 +31572,7 @@
               "string",
               "null"
             ],
-            "description": "Why it wasn't made, as a code: `live_tv_not_set_up`,\n`channel_not_found`, `program_not_found`, `library_not_brought`,\n`not_kept` (the rule was refused; `problem` says why)."
+            "description": "Why it wasn't made, as a code: `live_tv_not_set_up`,\n`channel_not_found`, `program_not_found`, `library_not_brought`,\n`removed_here` (made by an earlier move, and removed here since),\n`not_kept` (the rule was refused; `problem` says why)."
           }
         }
       },

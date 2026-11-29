@@ -802,6 +802,19 @@ impl MovingIn {
                     if let Some(choice) = choices.people.iter_mut().find(|p| p.plex_user == plex_user) {
                         choice.pin_hash = Some(hash);
                     }
+                    // Their playlists are read again too, now they can be.
+                    let theirs = format!("playlists:{plex_user}");
+                    if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+                        && person.not_kept.iter().any(|n| n == "playlists_unread")
+                    {
+                        person.not_kept.retain(|n| n != "playlists_unread");
+                        progress.care.done.retain(|d| *d != theirs);
+                        progress.care.playlists.retain(|p| p.plex_user != plex_user);
+                        let at = |s: &str| STEPS.iter().position(|n| *n == s);
+                        if at(&step) > at("playlists") {
+                            step = "playlists".to_owned();
+                        }
+                    }
                     // Theirs is read again, now Plex lets it be.
                     if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
                         && person.state == PersonState::Incomplete

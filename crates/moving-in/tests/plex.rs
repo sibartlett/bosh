@@ -779,13 +779,13 @@ async fn a_move_brings_the_librarys_care_once() {
     let favorites = &collections[0];
     assert_eq!(favorites.kind, catalog::CollectionKind::Manual);
     assert_eq!(favorites.summary.as_deref(), Some("Ours"));
-    assert!(favorites.poster.is_some(), "the poster chosen on Plex");
+    assert!(favorites.poster.is_none(), "collections show their first title's poster here");
     let sort_title: Option<String> = sqlx::query_scalar("SELECT sort_title FROM collections WHERE id = ?1")
         .bind(favorites.id)
         .fetch_one(s.db.read())
         .await
         .unwrap();
-    assert_eq!(sort_title.as_deref(), Some("Faves"));
+    assert_eq!(sort_title.as_deref(), Some("faves"), "as the sort key");
     assert_eq!(s.works_of(favorites).await, vec![s.arrival], "Dune's file isn't here");
     assert_eq!(collections[1].kind, catalog::CollectionKind::Smart);
     let rule = format!("{:?}", collections[1].rule.as_ref().unwrap());
@@ -795,6 +795,7 @@ async fn a_move_brings_the_librarys_care_once() {
     let outcome = |key: &str| brought.iter().find(|c| c["plex_key"] == key).unwrap().clone();
     assert_eq!(outcome("501")["by_a_tool"], true);
     assert_eq!(outcome("501")["not_found"], 1);
+    assert_eq!(outcome("501")["not_kept"][0]["why"], "poster");
     assert_eq!(outcome("502")["how"], "smart");
     assert_eq!(outcome("503")["how"], "as_listed");
     assert_eq!(outcome("503")["not_kept"][0]["why"], "no_such_comparison");
@@ -871,6 +872,9 @@ async fn a_move_brings_the_librarys_care_once() {
         .await
         .unwrap();
     s.catalog.set_rows(catalog::RowPlace::Home, &[]).await.unwrap();
+    // And Robin's playlist, removed.
+    let (cartoons, _) = s.playlist(robin, "Cartoons").await;
+    s.catalog.remove_playlist(robin, cartoons.id).await.unwrap();
 
     // Move in again: nothing twice, and what changed here stays.
     s.signed_in(&fake).await;
@@ -880,7 +884,7 @@ async fn a_move_brings_the_librarys_care_once() {
     assert_eq!(s.collections(films).await.len(), 3, "found again");
     assert_eq!(s.works_of(favorites).await, vec![s.arrival]);
     assert_eq!(s.playlist(s.profile, "Evening").await.1, vec![s.arrival, episode], "nothing added twice");
-    assert_eq!(s.catalog.playlists(robin).await.unwrap().len(), 1);
+    assert!(s.catalog.playlists(robin).await.unwrap().is_empty(), "a playlist removed here stays removed");
     assert_eq!(s.field(s.arrival, "summary").await.0, serde_json::json!("Ours here"), "the edit made here stays");
     assert!(s.catalog.row_collections(catalog::RowPlace::Home).await.unwrap().is_empty(), "a row taken off stays off");
     assert_eq!(s.recordings.rules(&owner).await.unwrap().len(), 1, "the rule found again");
@@ -888,6 +892,11 @@ async fn a_move_brings_the_librarys_care_once() {
     let again = s.moving_in.report().await.unwrap().unwrap();
     let again_brought = again["care"]["collections"].as_array().unwrap();
     assert!(again_brought.iter().all(|c| c["how"] == "found_again"), "{again_brought:?}");
+    let again_playlists = again["care"]["playlists"].as_array().unwrap();
+    assert!(
+        again_playlists.iter().any(|p| p["plex_key"] == "604" && p["how"] == "removed_here"),
+        "{again_playlists:?}"
+    );
     assert_eq!(again["care"]["artwork"]["pictures"], 0, "the same pictures aren't brought again");
     assert_eq!(again["care"]["edits"]["kept_here"], 1);
 }

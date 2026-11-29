@@ -511,6 +511,10 @@ pub struct Care {
     pub artwork: ArtworkCounts,
     pub markers: MarkerCounts,
     pub recording_rules: Vec<RuleBrought>,
+    /// Whole parts Plex wouldn't give, as codes: `recording_rules_unread`
+    /// (Plex refused its DVR rules, or they couldn't be read).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<String>,
 }
 
 /// A part of a Plex filter that couldn't be kept, and why
@@ -520,7 +524,8 @@ pub struct NotKept {
     /// The part, as Plex writes it (`show.unwatched`, `sort`, `limit`).
     pub part: String,
     /// As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,
-    /// `kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`.
+    /// `kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`,
+    /// `poster` (a collection's, which stays behind).
     pub why: String,
     /// The same, in plain words.
     pub words: String,
@@ -542,6 +547,9 @@ pub enum BroughtAs {
     FoundAgain,
     /// It couldn't be made: `problem` says why.
     NotMade,
+    /// An earlier move made it, and it was removed here since: it stays
+    /// removed.
+    RemovedHere,
 }
 
 /// How a translated filter's titles compare with Plex's, by the works
@@ -652,6 +660,7 @@ pub struct RuleBrought {
     pub made: bool,
     /// Why it wasn't made, as a code: `live_tv_not_set_up`,
     /// `channel_not_found`, `program_not_found`, `library_not_brought`,
+    /// `removed_here` (made by an earlier move, and removed here since),
     /// `not_kept` (the rule was refused; `problem` says why).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub why: Option<String>,

@@ -473,9 +473,11 @@ fn condition(
             if !(0.0..=10.0).contains(&n) {
                 return Err(bad(&n.to_string()));
             }
+            // Plex's are strict, as everywhere: ratings have a decimal
+            // or two, so just past it.
             match op {
-                Op::Greater => Ok(vec![c(ours, "at_least", vec![json!(n)])]),
-                Op::Less => Ok(vec![c(ours, "at_most", vec![json!(n)])]),
+                Op::Greater => Ok(vec![c(ours, "at_least", vec![json!(((n + 0.01) * 100.0).round() / 100.0)])]),
+                Op::Less => Ok(vec![c(ours, "at_most", vec![json!(((n - 0.01).max(0.0) * 100.0).round() / 100.0)])]),
                 Op::Is => Ok(vec![c(ours, "between", vec![json!(n), json!(n)])]),
                 _ => Err(no_op()),
             }
