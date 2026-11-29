@@ -398,12 +398,20 @@ mod tests {
         assert_eq!(look_for("/data/media/movies", &heat(), &bases, &held).await, Some((library, 1)));
     }
 
+    /// Elsewhere a colon is a letter of a name; on Windows it never is.
     #[test]
+    #[cfg(not(windows))]
     fn a_name_with_a_colon_is_joined() {
         assert_eq!(
             ends("/mnt/Anime: Subbed"),
             [vec!["mnt".to_owned(), "Anime: Subbed".to_owned()], vec!["Anime: Subbed".to_owned()]]
         );
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_name_with_a_colon_is_never_joined_on_windows() {
+        assert!(ends("/mnt/Anime: Subbed").is_empty());
     }
 
     #[test]
