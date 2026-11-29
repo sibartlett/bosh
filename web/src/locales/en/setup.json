@@ -163,7 +163,7 @@
   },
   "plex": {
     "title": "Your Plex server",
-    "lede": "Sign in with the Plex account that owns the server. Bosh looks through it while you finish setup, and you choose what comes over at the end. Nothing is written until then, and nothing on Plex ever is.",
+    "lede": "Sign in with the Plex account that owns the server. Nothing on Plex is changed.",
     "tokenLede": "For a server signed in to Plex another way. The token is used for the move only: never stored or shown, and forgotten when the move ends.",
     "signIn": "Sign in with Plex",
     "opening": "Opening Plex…",
