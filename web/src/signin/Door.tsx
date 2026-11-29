@@ -31,6 +31,8 @@ export function Door(props: {
   const main = useMoveFocus(props.screen);
   // Before a profile is chosen, or as one signs in: Bosh's own look, its green logo.
   useBeforeProfile();
+  // The sidebar and the panel start at row 1: Light or dark has a definite
+  // cell (row 2) and is placed first, so without it they'd be pushed below.
   return (
     <div
       className={cx(
@@ -49,7 +51,7 @@ export function Door(props: {
       <aside
         aria-label="Bosh"
         className={cx(
-          "flex flex-col gap-6 wide:col-start-1 wide:row-span-2 wide:px-4 wide:pt-8 wide:pb-4",
+          "flex flex-col gap-6 wide:col-start-1 wide:row-start-1 wide:row-span-2 wide:px-4 wide:pt-8 wide:pb-4",
           "max-wide:flex-row max-wide:flex-wrap max-wide:items-center max-wide:justify-between max-wide:gap-x-4 max-wide:gap-y-2 max-wide:px-gutter max-wide:py-4",
           onArt ? "relative z-[1] bg-transparent" : "border-line bg-sunken max-wide:border-b wide:border-r",
         )}
@@ -64,7 +66,7 @@ export function Door(props: {
         ref={main}
         tabIndex={-1}
         className={cx(
-          "focus:outline-none wide:row-span-2 wide:grid wide:px-[clamp(16px,7vw,112px)] wide:py-section",
+          "focus:outline-none wide:row-start-1 wide:row-span-2 wide:grid wide:px-[clamp(16px,7vw,112px)] wide:py-section",
           "max-wide:px-gutter max-wide:pt-8 max-wide:pb-10",
           onArt ? "wide:col-span-full" : "wide:col-start-2",
           props.steps ? "wide:content-start wide:pt-20" : "wide:content-center",
