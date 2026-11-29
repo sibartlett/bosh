@@ -808,7 +808,7 @@
       <section class="pb-section" aria-labelledby="tmdb-h">
         <div class="pb-head"><h2 id="tmdb-h">TMDB</h2>${k === 'none' ? '<span class="pill bad">No key</span>' : '<span class="pill ok">Working</span>'}<span class="saved-note" id="saved-tmdb"${t.saved ? '' : ' hidden'}>${svg('check')}Saved</span></div>
         <p class="area-sub">The free movie and TV database Bosh matches against. Titles, summaries, artwork and age ratings come from it.</p>
-        ${k === 'none' ? `<div class="notice problem">${svg('alert')}<div><p>This copy of Bosh was built without a TMDB key. Until you add one, shows match by name from TVmaze, and movies wait in Needs a match.</p><p><a href="#settings/libraries/match">See what's waiting</a></p></div></div>` : ''}
+        ${k === 'none' ? `<div class="notice problem">${svg('alert')}<div><p>TMDB needs a key. Until you add one, shows match by name from TVmaze, and movies wait in Needs a match.</p><p><a href="#settings/libraries/match">See what's waiting</a></p></div></div>` : ''}
         <dl class="facts">
           <div><dt>Key</dt><dd>${keyText}</dd></div>
           ${k === 'none' ? '' : `<div><dt>Checked</dt><dd>${cap(when(t.checked))}</dd></div>`}

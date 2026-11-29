@@ -9,7 +9,7 @@
   "playback": {
     "skipped": "You skipped {{steps}}. Skipped steps wait in Settings.",
     "title": "Playback",
-    "lede": "When a device can't play a file as it is, Bosh converts it as it plays. Here's what this computer can do, and how much Bosh will take on at once.",
+    "lede": "Bosh converts videos your devices can't play.",
     "finish": "Finish setup",
     "finishing": "Finishing setup…",
     "noTranscoder": "The transcoder isn't answering.",
@@ -28,7 +28,7 @@
     "found": {
       "title": "What Bosh found",
       "transcoder": "Transcoder",
-      "running": "Running, version {{version}}",
+      "running": "Running",
       "encoder": "Video encoder",
       "noEncoder": "None found, so the processor converts",
       "processor": "Processor",
@@ -52,7 +52,7 @@
     "notYet_one": "Bosh reads movie libraries for now, so yours fills in a later version. Add a movie library, and Home fills as Bosh reads it.",
     "notYet_other": "Bosh reads movie libraries for now, so yours fill in a later version. Add a movie library, and Home fills as Bosh reads it.",
     "none": "Add a library, a folder of films or shows, and Home fills as Bosh reads it.",
-    "plex": "Bosh has looked through {{name}}. Choose what comes over: libraries, people and what each of them watched. Nothing is written until you move in.",
+    "plex": "Bosh has finished looking through {{name}}. Choose what to bring over.",
     "choose": "Choose what comes over"
   },
   "libraries": {
@@ -72,7 +72,7 @@
   },
   "server": {
     "title": "Your server",
-    "lede": "Name it, then choose the language and country for titles, summaries, age ratings and streaming services, and its time zone.",
+    "lede": "A few basics. You can change them later in Settings.",
     "fanart": "Artwork also comes from fanart.tv.",
     "suggested": "{{name}}'s server",
     "name": "Name",
@@ -87,11 +87,11 @@
     "fromBrowser": "Found from this browser's settings.",
     "key": {
       "title": "Details for movies and shows",
-      "why": "This copy of Bosh was built without a key for TMDB, the free movie and TV database that gives Bosh titles, summaries and artwork. Add your own key, free from TMDB.",
+      "why": "Titles, summaries and artwork come from TMDB, the free movie and TV database. It needs a key, which TMDB gives you for free.",
       "get": "Get a key at themoviedb.org",
       "newTab": "(opens in a new tab)",
       "label": "TMDB API key (optional)",
-      "hint": "Without one, shows match by name from TVmaze, and movies wait in Needs a match until you add a key in Settings → Connections."
+      "hint": "Without one, shows still match through TVmaze, but movies stay unmatched until you add a key. You can add it later in Settings → Connections."
     },
     "continue": "Continue",
     "saving": "Saving…"
@@ -154,7 +154,6 @@
   },
   "start": {
     "title": "How do you want to start?",
-    "lede": "Bring over what your Plex server knows, or start with your folders.",
     "fresh": "Start fresh",
     "freshLine": "Add your folders, and Bosh finds what's in them.",
     "plex": "Bring over my Plex server",
@@ -163,7 +162,7 @@
   },
   "plex": {
     "title": "Your Plex server",
-    "lede": "Sign in with the Plex account that owns the server. Bosh looks through it while you finish setup, and you choose what comes over at the end. Nothing is written until then, and nothing on Plex ever is.",
+    "lede": "Sign in with the Plex account that owns the server. Bosh only reads from Plex. It never changes your Plex account or libraries.",
     "tokenLede": "For a server signed in to Plex another way. The token is used for the move only: never stored or shown, and forgotten when the move ends.",
     "signIn": "Sign in with Plex",
     "opening": "Opening Plex…",

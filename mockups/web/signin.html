@@ -716,7 +716,7 @@ const screens={
   if(plexChosen()) return `<div class="panel arrival">
    <img class="arrival-mark" src="brand/icon.svg" width="88" height="88" alt="">
    <h1 tabindex="-1">${name} is ready</h1>
-   <p class="lede">Bosh has looked through DS920: 7 libraries and 5 people. Next, check what comes over. Nothing is brought until you say so.</p>
+   <p class="lede">Bosh has finished looking through DS920. Choose what to bring over.</p>
    <div class="actions"><a class="button" href="index.html?moving=plan#settings/moving-in/plan/libraries">Choose what comes over</a><a class="button ghost" href="index.html?state=empty#home">Go to Home</a></div>
   </div>`;
   return `<div class="panel arrival">
@@ -854,7 +854,7 @@ const setupScreens={
    </form>
   </div>`;
   return `<div class="panel wide">${head}
-   <p class="lede">Sign in with the Plex account that owns the server. Bosh looks through it while you finish setup, and you choose what comes over at the end. Nothing is written until then, and nothing on Plex ever is.</p>
+   <p class="lede">Sign in with the Plex account that owns the server. Bosh only reads from Plex. It never changes your Plex account or libraries.</p>
    <div class="actions"><button type="button" class="button" data-plex-signin>${icon('move')}Sign in with Plex</button><button type="button" class="text-button" data-go="#setup/plex/token">Use an address and token</button></div>
    <p class="skip-row"><button type="button" class="skip" data-go="#setup/libraries">Start fresh instead</button><span>Moving in from Plex is in Settings → Moving in whenever you want it.</span></p>
   </div>`;
@@ -863,7 +863,7 @@ const setupScreens={
   const noKey=!mock.tmdb||route.extra==='nokey';
   return `<div class="panel">
    <h1 tabindex="-1">Your server</h1>
-   <p class="lede">Name it, and choose the language and country Bosh uses for titles, summaries, age ratings and streaming services.</p>
+   <p class="lede">A few basics. You can change them later in Settings.</p>
    ${setupNotice(route)}
    <form id="server-form" novalidate>
     ${field({id:'server-name',label:'Name',value:setup.place?.name||server.name,hint:'People see it when they sign in, and in their apps.',extra:'autocomplete="off"'})}
@@ -874,9 +874,9 @@ const setupScreens={
     ${setup.place?'':`<p class="from-browser" id="place-hint">${icon('info')}Found from this browser's settings.</p>`}
     ${noKey?`<section class="key-box" aria-labelledby="key-title">
      <h2 id="key-title">Details for movies and shows</h2>
-     <p>This copy of Bosh was built without a key for TMDB, the free movie and TV database that gives Bosh titles, summaries and artwork. Add your own key, free from TMDB.</p>
+     <p>Titles, summaries and artwork come from TMDB, the free movie and TV database. It needs a key, which TMDB gives you for free.</p>
      <p><a class="out-link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Get a key at themoviedb.org${icon('out')}<span class="sr-only"> (opens in a new tab)</span></a></p>
-     ${field({id:'tmdb-key',label:'TMDB API key',optional:true,type:'password',toggle:true,extra:'autocomplete="off" '+plain,hint:'Without one, shows match by name from TVmaze, and movies wait in Needs a match until you add a key in Settings → Connections.'}).replace('<span class="sr-only"> password</span>','<span class="sr-only"> key</span>')}
+     ${field({id:'tmdb-key',label:'TMDB API key',optional:true,type:'password',toggle:true,extra:'autocomplete="off" '+plain,hint:'Without one, shows still match through TVmaze, but movies stay unmatched until you add a key. You can add it later in Settings → Connections.'}).replace('<span class="sr-only"> password</span>','<span class="sr-only"> key</span>')}
     </section>`:''}
     ${stepActions('Continue','server')}
    </form>
@@ -912,7 +912,7 @@ const setupScreens={
   </section>`;
   return `<div class="panel">
    <h1 tabindex="-1">Playback</h1>
-   <p class="lede">When a device can't play a file as it is, Bosh converts it as it plays. Here's what this computer can do, and how much Bosh will take on at once.</p>
+   <p class="lede">Bosh converts videos your devices can't play.</p>
    ${setupNotice(route)}
    ${failed?`<div class="notice problem" id="playback-notice" role="alert" data-say="${esc(`${icon('alert')}<div class="notice-body"><p>The transcoder isn't answering at 127.0.0.1:2675. Bosh started it, and it stopped soon after. Files a device can play as they are still play.</p><button type="button" class="button ghost" data-retry-transcoder>Try again</button></div>`)}"></div>`:''}
    ${!hw&&!failed?`<div class="notice trouble" role="status">${icon('info')}<p>Converting 4K is slow without a hardware encoder. If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with <code>--device /dev/dri</code> (Intel and AMD) or <code>--gpus all</code> (NVIDIA).</p></div>`:''}
@@ -934,7 +934,6 @@ const setupScreens={
  start(route){
   return `<div class="panel">
    <h1 tabindex="-1">How do you want to start?</h1>
-   <p class="lede">Bring over what your Plex server knows, or start with your folders.</p>
    <div class="start-choices">
     <button type="button" class="start-choice" data-go="#setup/libraries"><span class="added-icon">${icon('fresh')}</span><span class="start-text"><span class="start-name">Start fresh</span><span class="start-about">Add your folders, and Bosh finds what's in them.</span></span></button>
     <button type="button" class="start-choice" data-plex-start><span class="added-icon">${icon('move')}</span><span class="start-text"><span class="start-name">Bring over my Plex server</span><span class="start-about">Its libraries, its people and what each of them watched, collections and playlists. Plex keeps working: Bosh only reads it.</span></span></button>
@@ -948,7 +947,6 @@ function accountScreen({title,lede,profile,button,errors,invite,fromLink}){
  return `<div class="panel">
   <h1 tabindex="-1">${esc(title)}</h1>
   <p class="lede">${lede}</p>
-  ${fromLink?`<div class="notice good" role="status">${icon('check')}<p>The setup code came with the link, so that step is done.</p></div>`:''}
   ${invite?ssoBlock().replace('Sign in with','Continue with'):''}
   <form id="account-form" novalidate>
    <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="${errors?'simon':''}"></div><p class="hint" id="new-name-hint">You'll type it to sign in. Capitals don't matter.</p></div>
@@ -956,7 +954,7 @@ function accountScreen({title,lede,profile,button,errors,invite,fromLink}){
     ${errors?`<p class="field-error" id="new-password-error">${icon('alert')}That's a common password, so it's easy to guess. Choose another.</p>`:''}
     <ul class="rules" id="new-password-rules" aria-label="Password rules"></ul>
    </div>
-   ${profile?`<div class="field"><label for="profile-name">Profile name <span class="optional">(optional)</span></label><div class="control"><input id="profile-name" autocomplete="nickname" aria-describedby="profile-name-hint"></div><p class="hint" id="profile-name-hint">What Home calls you. Leave it empty to use your sign-in name.</p></div>`:''}
+   ${profile?`<div class="field"><label for="profile-name">Profile name <span class="optional">(optional)</span></label><div class="control"><input id="profile-name" autocomplete="nickname" placeholder="Your sign-in name"></div></div>`:''}
    <div class="actions"><button class="button" id="account-button">${button}</button></div>
   </form>
  </div>`;

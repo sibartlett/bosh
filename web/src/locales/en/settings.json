@@ -15,7 +15,7 @@
     "reasons": {
       "tmdb": {
         "key_refused": "TMDB refused that key. Check it in your TMDB account's API settings.",
-        "no_key": "TMDB needs a key, and this copy of Bosh has none of its own."
+        "no_key": "TMDB needs a key, and none has been added."
       },
       "cant_connect": "TMDB can't be reached from the server just now. Try again in a moment."
     }
@@ -71,7 +71,7 @@
     },
     "tmdb": "TMDB",
     "tmdbLine": "The free movie and TV database Bosh matches against. Titles, summaries, artwork and age ratings come from it.",
-    "noKey": "This copy of Bosh was built without a TMDB key.",
+    "noKey": "TMDB needs a key.",
     "noKeyMore": "Until you add one, movies aren't matched: they play under the titles their files' names give, and wait for a match.",
     "notWorking": "TMDB isn't working.",
     "triesAgain": "Bosh tries again by itself.",

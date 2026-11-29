@@ -3,7 +3,7 @@
 // folders, or bring a Plex server over, which puts Your Plex server in
 // Libraries' place.
 import { useTranslation } from "react-i18next";
-import { Lede, Panel, Title } from "../signin/Door";
+import { Panel, Title } from "../signin/Door";
 import { Icon, type IconName } from "../ui";
 import { plexPath } from "./progress";
 import { type StepProps } from "./SetupPage";
@@ -15,7 +15,6 @@ export function StartStep(props: StepProps) {
   return (
     <Panel>
       <Title>{t("start.title")}</Title>
-      <Lede>{t("start.lede")}</Lede>
       {props.notice}
       <div className="mt-8 grid gap-3">
         <Choice icon="folder" name={t("start.fresh")} about={t("start.freshLine")} current={chosen && !plex} onClick={() => props.choose(false)} />

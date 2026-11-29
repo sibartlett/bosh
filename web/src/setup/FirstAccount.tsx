@@ -72,7 +72,6 @@ export function FirstAccount() {
   const [linked] = useState(() => formatCode(search.get("code") ?? "") || null);
   const [code, setCode] = useState(linked ?? "");
   const [stage, setStage] = useState<"code" | "account">("code");
-  const [fromLink, setFromLink] = useState(false);
   const [checking, setChecking] = useState(linked !== null);
   const [refused, setRefused] = useState<Refused | null>(null);
   const [done, setDone] = useState(false);
@@ -83,13 +82,12 @@ export function FirstAccount() {
     setSearch(rest, { replace: true });
   }, [search, setSearch]);
 
-  const check = async (sent: string, link: boolean) => {
+  const check = async (sent: string) => {
     setChecking(true);
     setRefused(null);
     say(t("account.checking"));
     try {
       await checkCode(sent);
-      setFromLink(link);
       setStage("account");
     } catch (error) {
       if (error instanceof Failure && error.status === 409) setDone(true);
@@ -104,7 +102,7 @@ export function FirstAccount() {
   useEffect(() => {
     if (linked === null || checked.current) return;
     checked.current = true;
-    void check(linked, true);
+    void check(linked);
     // Once, for the code the page opened with.
   }, [linked]);
 
@@ -129,16 +127,14 @@ export function FirstAccount() {
           }}
           checking={checking}
           refused={refused}
-          onSubmit={() => void check(code, false)}
+          onSubmit={() => void check(code)}
           onUnlocked={() => setRefused(null)}
         />
       ) : (
         <AccountStep
           code={code}
-          fromLink={fromLink}
           onCodeRefused={(error) => {
             setStage("code");
-            setFromLink(false);
             setRefused(refusal(error));
           }}
           onAlreadySetUp={() => setDone(true)}
@@ -397,7 +393,6 @@ function Rule({ mark, children }: { mark: Mark; children: string }) {
 
 function AccountStep(props: {
   code: string;
-  fromLink: boolean;
   onCodeRefused: (error: unknown) => void;
   onAlreadySetUp: () => void;
   onMade: (me: Me) => void;
@@ -472,7 +467,6 @@ function AccountStep(props: {
     <Panel>
       <Title>{t("account.title")}</Title>
       <Lede>{t("account.lede")}</Lede>
-      {props.fromLink && <Notice tone="good" title={t("account.fromLink")} className="mt-6" />}
       <div role="alert" className={said ? "mt-6" : undefined}>
         {said && <Notice tone="problem" title={said} live={false} />}
       </div>
@@ -519,7 +513,6 @@ function AccountStep(props: {
           placeholder={name.trim()}
           readOnly={make.isPending}
           error={problems.profile_name}
-          hint={t("account.profileHint")}
           onChange={(event) => setProfile(event.target.value)}
         />
         <div className="mt-3">
