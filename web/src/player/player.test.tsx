@@ -1392,6 +1392,14 @@ describe("Skip intro, as it plays", () => {
     expect(skip()).not.toBeNull();
     act(() => skip()!.blur());
     expect(skip()).toBeNull();
+    // Back in the window with the focus moved elsewhere meanwhile, and no blur: it goes.
+    moveMouse();
+    act(() => skip()!.focus());
+    act(() => void skip()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
+    act(() => void globalThis.dispatchEvent(new FocusEvent("focus")));
+    wait(3_500);
+    expect(skip()).toBeNull();
     // Resting on the seek bar's bar as the intro ends: the controls stay.
     moveMouse();
     act(() => void fireEvent.pointerOver(document.querySelector(".p-bottom")!));

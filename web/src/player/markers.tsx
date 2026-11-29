@@ -280,11 +280,13 @@ export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) 
   // Back in the window with the focus gone elsewhere meanwhile: no blur comes.
   useEffect(() => {
     const back = () => {
-      if (said.current.focused && document.activeElement !== button.current) focus(false);
+      if (!said.current.focused || document.activeElement === button.current) return;
+      said.current.focused = false;
+      latest.current.onFocused(false);
     };
     globalThis.addEventListener("focus", back);
     return () => globalThis.removeEventListener("focus", back);
-  });
+  }, []);
   const hover = (over: boolean) => {
     said.current.over = over;
     onHover(over);

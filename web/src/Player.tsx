@@ -1006,8 +1006,9 @@ export function PlayerPage(props: {
   // controls, or while the mouse is over it or it has the focus
   // (specs/web.md#the-player). Keyed by the work, not the session: a new
   // stream of it (another quality or track, or one asked again after a
-  // failure) is the same intro.
-  const skipAlone = useSkipAlone(intro ? `${work}:${intro.start_ms}` : null, !blocked && !mini, live);
+  // failure) is the same intro: while one is awaited, or hasn't said where
+  // it is, the count is kept. Ended, it's over.
+  const skipAlone = useSkipAlone(intro ? `${work}:${intro.start_ms}` : null, !blocked && !mini, ended !== null || (live && handle !== null));
   const [skipFocused, setSkipFocused] = useState(false);
   const showSkip = intro !== null && (skipAlone || !idle || skipFocused);
   // On a TV the remote's arrows seek, so Skip intro (while it shows by

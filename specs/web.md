@@ -559,8 +559,9 @@ reports what it sees and does what the server answers.
   outside it or by playing up to it again, gives a fresh 8 seconds; a
   seek inside it doesn't, nor a new stream of the same title (another
   quality or track, or one asked again after a failure). The window
-  losing the focus leaves a focused pill shown. On a TV it takes the focus only in those 8
-  seconds, and gives it back to Play as they end. Up Next at the
+  losing the focus leaves a focused pill shown. On a TV it takes the
+  focus only in those 8 seconds, and gives it back to Play as they end.
+  Up Next at the
   credits, counting down 10 seconds, with the choice to stay: what's next
   in the queue, and where it comes from ("In your queue", "Next in Slow
   Horses"). With autoplay off, the same card without the count, waiting;
