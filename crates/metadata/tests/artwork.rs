@@ -716,3 +716,43 @@ async fn a_picture_that_changed_while_it_was_fetched_isnt_fetched_again_in_the_r
     assert_eq!(*asked.lock().unwrap(), 1, "asked once in the run, across pages");
     assert_eq!(s.next_paths(&[], 1).await, ["http://changing.test/new.png"], "its new address is left for the next");
 }
+
+#[tokio::test]
+async fn what_fails_in_a_run_isnt_asked_again_in_it() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 100).await;
+    // The poster fails for now; each still asked takes longer than its wait.
+    let clock = s.clock.clone();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let server = axum::Router::new().fallback(move |uri: Uri| {
+        let (clock, seen) = (clock.clone(), seen.clone());
+        async move {
+            seen.lock().unwrap().push(uri.path().to_owned());
+            if uri.path() == "/a/poster.png" {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+            clock.advance(FETCH_AGAIN_FIRST);
+            (StatusCode::OK, png(10, 10)).into_response()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+    let system = Context::system();
+    let http = OutsideClient::pinned(
+        system.clone(),
+        Reach::Public,
+        Budget::new(system, Limits::default()),
+        Redactor::default(),
+        &[("pictures.test", addr)],
+    )
+    .unwrap();
+    let fetcher = Fetcher::new(s.catalog.clone(), Blobs::new(s.dir.path().join("blobs")), http);
+    let fetched = fetcher.fetch_all(|| false).await.unwrap();
+    assert_eq!((fetched.fetched, fetched.failed), (103, 1), "{fetched:?}");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked.iter().filter(|p| *p == "/a/poster.png").count(), 1, "once, though its wait ended: {asked:?}");
+    assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "the next run tries it first");
+}
