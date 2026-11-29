@@ -335,7 +335,7 @@ async fn a_redirect_to_the_local_network_is_refused() {
 async fn a_picture_replaced_while_it_was_fetched_keeps_nothing() {
     let s = setup().await;
     s.matched("Heat", &[("poster", "http://pictures.test/poster.png")]).await;
-    let to_fetch = s.catalog.artwork_to_fetch(None, 10).await.unwrap();
+    let to_fetch = s.catalog.artwork_to_fetch(&[], 10).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE artwork SET url = 'http://pictures.test/new.png'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -481,4 +481,278 @@ async fn peoples_photos_are_fetched_after_the_works_pictures() {
     let asked = s.pictures.asked().len();
     assert_eq!(s.run().await, Fetched::default(), "one that failed waits before it's tried again");
     assert_eq!(s.pictures.asked().len(), asked);
+}
+
+/// The order pictures are recorded in: ids that grow, as a scan's do.
+struct Recorded {
+    next: std::cell::Cell<u128>,
+}
+
+impl Recorded {
+    fn new() -> Self {
+        Self { next: std::cell::Cell::new(1_000) }
+    }
+
+    fn id(&self) -> Uuid {
+        let n = self.next.get() + 1;
+        self.next.set(n);
+        Uuid::from_u128(n)
+    }
+}
+
+impl Setup {
+    /// A work of `kind` under `parent`, written straight to the catalog.
+    async fn work(&self, ids: &Recorded, kind: &str, parent: Option<Uuid>, root: Option<Uuid>) -> Uuid {
+        let id = ids.id();
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'title', 'provider', 0)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(parent)
+        .bind(root.unwrap_or(id))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+
+    /// `work`'s chosen picture of `kind` from the provider, at `path`.
+    async fn picture(&self, ids: &Recorded, work: Uuid, kind: &str, path: &str) {
+        let id = ids.id();
+        let url = format!("http://pictures.test{path}");
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, work_id, kind, source, url, chosen) VALUES (?1, ?2, ?3, 'provider', ?4, 1)",
+        )
+        .bind(id)
+        .bind(work)
+        .bind(kind)
+        .bind(url)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        self.pictures.set(path, StatusCode::OK, png(10, 10));
+    }
+
+    /// A show recorded as a scan does: its poster, backdrop, two seasons'
+    /// posters and `episodes` episodes' stills, in that order. Its paths
+    /// start with `/{name}`.
+    async fn show(&self, ids: &Recorded, name: &str, episodes: usize) -> Uuid {
+        let show = self.work(ids, "show", None, None).await;
+        self.picture(ids, show, "poster", &format!("/{name}/poster.png")).await;
+        self.picture(ids, show, "backdrop", &format!("/{name}/backdrop.png")).await;
+        let mut seasons = Vec::new();
+        for n in 1..=2 {
+            let season = self.work(ids, "season", Some(show), Some(show)).await;
+            self.picture(ids, season, "poster", &format!("/{name}/season{n}.png")).await;
+            seasons.push(season);
+        }
+        for n in 0..episodes {
+            let season = seasons[n % 2];
+            let episode = self.work(ids, "episode", Some(season), Some(show)).await;
+            self.picture(ids, episode, "thumb", &format!("/{name}/still{n:03}.png")).await;
+        }
+        show
+    }
+
+    /// The paths of the next `limit` pictures to fetch.
+    async fn next_paths(&self, except: &[Uuid], limit: u32) -> Vec<String> {
+        let to_fetch = self.catalog.artwork_to_fetch(except, limit).await.unwrap();
+        to_fetch.into_iter().map(|p| p.url.trim_start_matches("http://pictures.test").to_owned()).collect()
+    }
+}
+
+#[tokio::test]
+async fn posters_come_before_episodes_stills() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    // More stills than a page, and a second show's poster recorded after
+    // all of them.
+    s.show(&ids, "a", 150).await;
+    let b = s.work(&ids, "show", None, None).await;
+    s.picture(&ids, b, "poster", "/b/poster.png").await;
+
+    let order = s.next_paths(&[], 200).await;
+    let mut expected: Vec<String> =
+        ["/a/poster.png", "/b/poster.png", "/a/backdrop.png", "/a/season1.png", "/a/season2.png"]
+            .map(str::to_owned)
+            .to_vec();
+    expected.extend((0..150).map(|n| format!("/a/still{n:03}.png")));
+    assert_eq!(order, expected, "posters, then the rest of the shows', then seasons', then stills");
+
+    // The first page alone: both posters are in it, with only some stills.
+    let pages = std::sync::atomic::AtomicUsize::new(0);
+    let fetched = s.fetcher.fetch_all(|| pages.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0).await.unwrap();
+    assert!(fetched.stopped, "{fetched:?}");
+    assert!(s.catalog.chosen_picture(b, "poster").await.unwrap().is_some(), "the second show's poster is fetched");
+    let asked = s.pictures.asked();
+    assert!(asked.iter().any(|p| p == "/a/poster.png"), "{asked:?}");
+    assert!(!asked.iter().any(|p| p == "/a/still149.png"), "the last stills wait: {asked:?}");
+}
+
+#[tokio::test]
+async fn each_picture_is_fetched_once_across_pages() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 70).await;
+    let fetched = s.run().await;
+    assert_eq!((fetched.fetched, fetched.failed, fetched.stale), (74, 0, 0), "{fetched:?}");
+    let mut asked = s.pictures.asked();
+    asked.sort();
+    let mut expected: Vec<String> =
+        ["/a/poster.png", "/a/backdrop.png", "/a/season1.png", "/a/season2.png"].map(str::to_owned).to_vec();
+    expected.extend((0..70).map(|n| format!("/a/still{n:03}.png")));
+    expected.sort();
+    assert_eq!(asked, expected, "none skipped, none asked twice");
+    assert!(s.next_paths(&[], 10).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_poster_recorded_during_a_run_comes_before_the_stills_left() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 10).await;
+    // A page fetched, down into the stills.
+    for picture in s.catalog.artwork_to_fetch(&[], 6).await.unwrap() {
+        assert!(s.catalog.artwork_fetched(&picture, &"a".repeat(64), Some(1), Some(1)).await.unwrap());
+    }
+    let b = s.work(&ids, "show", None, None).await;
+    s.picture(&ids, b, "poster", "/b/poster.png").await;
+    assert_eq!(s.next_paths(&[], 2).await, ["/b/poster.png", "/a/still002.png"], "the next page starts with it");
+}
+
+#[tokio::test]
+async fn pictures_waiting_to_be_tried_again_wait() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 40).await;
+    s.pictures.set("/a/poster.png", StatusCode::INTERNAL_SERVER_ERROR, Vec::new());
+    let fetched = s.run().await;
+    assert_eq!((fetched.fetched, fetched.failed), (43, 1), "{fetched:?}");
+    let asked = s.pictures.asked();
+    assert_eq!(asked.iter().filter(|p| *p == "/a/poster.png").count(), 1, "asked once in the run, though first");
+
+    assert_eq!(s.run().await, Fetched::default(), "it waits");
+    assert_eq!(s.pictures.asked().len(), asked.len());
+    s.pictures.set("/a/poster.png", StatusCode::OK, png(10, 10));
+    s.clock.advance(FETCH_AGAIN_FIRST);
+    assert_eq!(s.run().await.fetched, 1, "tried again after its wait");
+}
+
+#[tokio::test]
+async fn a_picture_left_as_it_was_isnt_read_again() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 1).await;
+    let first = s.catalog.artwork_to_fetch(&[], 1).await.unwrap().remove(0);
+    assert_eq!(first.url, "http://pictures.test/a/poster.png");
+    assert_eq!(s.next_paths(&[first.id], 1).await, ["/a/backdrop.png"]);
+}
+
+#[tokio::test]
+async fn a_wait_that_ends_during_a_run_keeps_its_place() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 1).await;
+    let poster = s.catalog.artwork_to_fetch(&[], 1).await.unwrap().remove(0);
+    assert_eq!(s.catalog.fetch_later(&poster, "why", false).await.unwrap(), 1);
+    assert_eq!(s.next_paths(&[], 1).await, ["/a/backdrop.png"], "it waits");
+    s.clock.advance(FETCH_AGAIN_FIRST);
+    assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "then comes first again");
+}
+
+#[tokio::test]
+async fn a_picture_that_changed_while_it_was_fetched_isnt_fetched_again_in_the_run() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 40).await;
+    // Asked for the poster, the provider's address for it changes.
+    let db = s.db.clone();
+    let asked = Arc::new(Mutex::new(0));
+    let counted = asked.clone();
+    let changing = axum::Router::new().fallback(move || {
+        let (db, counted) = (db.clone(), counted.clone());
+        async move {
+            *counted.lock().unwrap() += 1;
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(
+                "UPDATE artwork SET url = 'http://changing.test/new.png' WHERE url = 'http://changing.test/poster.png'",
+            )
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            (StatusCode::OK, png(10, 10)).into_response()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, changing).await.unwrap() });
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE artwork SET url = 'http://changing.test/poster.png' WHERE url = 'http://pictures.test/a/poster.png'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let system = Context::system();
+    let http = OutsideClient::pinned(
+        system.clone(),
+        Reach::Public,
+        Budget::new(system, Limits::default()),
+        Redactor::default(),
+        &[("changing.test", addr), ("pictures.test", s.pictures.clone().serve().await)],
+    )
+    .unwrap();
+    let fetcher = Fetcher::new(s.catalog.clone(), Blobs::new(s.dir.path().join("blobs")), http);
+    let fetched = fetcher.fetch_all(|| false).await.unwrap();
+    assert_eq!((fetched.fetched, fetched.stale), (43, 1), "{fetched:?}");
+    assert_eq!(*asked.lock().unwrap(), 1, "asked once in the run, across pages");
+    assert_eq!(s.next_paths(&[], 1).await, ["http://changing.test/new.png"], "its new address is left for the next");
+}
+
+#[tokio::test]
+async fn what_fails_in_a_run_isnt_asked_again_in_it() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 100).await;
+    // The poster fails for now; each still asked takes longer than its wait.
+    let clock = s.clock.clone();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let seen = asked.clone();
+    let server = axum::Router::new().fallback(move |uri: Uri| {
+        let (clock, seen) = (clock.clone(), seen.clone());
+        async move {
+            seen.lock().unwrap().push(uri.path().to_owned());
+            if uri.path() == "/a/poster.png" {
+                return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+            }
+            clock.advance(FETCH_AGAIN_FIRST);
+            (StatusCode::OK, png(10, 10)).into_response()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, server).await.unwrap() });
+    let system = Context::system();
+    let http = OutsideClient::pinned(
+        system.clone(),
+        Reach::Public,
+        Budget::new(system, Limits::default()),
+        Redactor::default(),
+        &[("pictures.test", addr)],
+    )
+    .unwrap();
+    let fetcher = Fetcher::new(s.catalog.clone(), Blobs::new(s.dir.path().join("blobs")), http);
+    let fetched = fetcher.fetch_all(|| false).await.unwrap();
+    assert_eq!((fetched.fetched, fetched.failed), (103, 1), "{fetched:?}");
+    let asked = asked.lock().unwrap().clone();
+    assert_eq!(asked.iter().filter(|p| *p == "/a/poster.png").count(), 1, "once, though its wait ended: {asked:?}");
+    assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "the next run tries it first");
 }

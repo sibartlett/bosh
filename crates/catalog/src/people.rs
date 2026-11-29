@@ -381,8 +381,8 @@ impl Catalog {
     }
 
     /// People's photos with an address and nothing fetched, in the order
-    /// of their ids, after `after`, as [`Catalog::artwork_to_fetch`] finds
-    /// works' pictures.
+    /// of their ids, after `after`, with the waits
+    /// [`Catalog::artwork_to_fetch`] keeps for works' pictures.
     pub async fn photos_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<PhotoToFetch>, CatalogError> {
         let now = now_ms(&self.context);
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);

@@ -2,8 +2,11 @@
 //! work's chosen picture of each kind into the [`Blobs`] store, and the
 //! provider's new best where another of its pictures is shown (which takes
 //! over once fetched), then the photos of the people credited
-//! (catalog.md#people). A picture an
-//! administrator looks at to choose is fetched as they wait
+//! (catalog.md#people). What's seen first comes first: posters of movies
+//! and shows, then their other pictures, then seasons', then episodes'
+//! stills ([`Catalog::artwork_to_fetch`]); each page is read from the top,
+//! so posters recorded during a run come ahead of the stills it has left.
+//! A picture an administrator looks at to choose is fetched as they wait
 //! ([`Fetcher::fetch_now`]).
 //!
 //! Pictures come from where the provider said, which is untrusted: each is
@@ -49,6 +52,9 @@ const PICTURE_WAITS_AT_MOST: Duration = Duration::from_secs(2 * 60);
 const PAGE: u32 = 32;
 /// Pictures fetched at once.
 const AT_ONCE: usize = 4;
+/// Pictures a run tries and leaves, before it ends for the next run to
+/// start afresh: each page reads past them.
+const TRIED_AT_MOST: usize = 1024;
 
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
@@ -248,17 +254,20 @@ impl Fetcher {
     }
 
     async fn fetch_works(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
-        let mut after = None;
+        // Each page is read from the top (catalog.md#artwork): what was
+        // fetched leaves the list, and what wasn't (it failed, or changed
+        // meanwhile) isn't read again this run; what waits a week leaves
+        // the list by its wait.
+        let mut tried = Vec::new();
         loop {
             if stop() {
                 fetched.stopped = true;
                 return Ok(());
             }
-            let page = self.catalog.artwork_to_fetch(after, PAGE).await?;
-            let Some(last) = page.last() else {
+            let page = self.catalog.artwork_to_fetch(&tried, PAGE).await?;
+            if page.is_empty() {
                 return Ok(());
-            };
-            after = Some(last.id);
+            }
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
             let page = &page;
@@ -287,13 +296,15 @@ impl Fetcher {
                 if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
                     store = store.or_else(|| Some(why.clone()));
                 }
-                self.write(picture, outcome, fetched).await?;
+                if self.write(picture, outcome, fetched).await? {
+                    tried.push(picture.id);
+                }
             }
             if let Some(why) = store {
                 tracing::warn!("pictures can't be fetched until the blob store can be written: {why}");
                 return Err(FetchError::Blobs(why));
             }
-            if fetched.slowed {
+            if fetched.slowed || tried.len() >= TRIED_AT_MOST {
                 return Ok(());
             }
         }
@@ -304,27 +315,33 @@ impl Fetcher {
         fetch_into(&self.http, &self.blobs, url).await
     }
 
-    async fn write(&self, picture: &ToFetch, outcome: Outcome, fetched: &mut Fetched) -> Result<(), CatalogError> {
+    /// Writes what became of `picture`: `true` when it was tried and not
+    /// recorded as fetched, and could come back during the run (it failed
+    /// for now, or its row changed meanwhile).
+    async fn write(&self, picture: &ToFetch, outcome: Outcome, fetched: &mut Fetched) -> Result<bool, CatalogError> {
         match outcome {
             Outcome::Kept { hash, width, height } => {
                 if self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height)).await? {
                     fetched.fetched += 1;
-                } else {
-                    fetched.stale += 1;
+                    return Ok(false);
                 }
+                fetched.stale += 1;
             }
             Outcome::Failed(failure) => {
                 tracing::debug!(work = %picture.work, kind = picture.kind, "a picture can't be fetched: {}", failure.why);
                 if self.catalog.fetch_later(picture, &failure.why, failure.for_good).await? > 0 {
                     fetched.failed += 1;
-                } else {
-                    fetched.stale += 1;
+                    return Ok(!failure.for_good);
                 }
+                fetched.stale += 1;
             }
-            Outcome::Later => fetched.slowed = true,
-            Outcome::Skipped => {}
+            Outcome::Later => {
+                fetched.slowed = true;
+                return Ok(false);
+            }
+            Outcome::Skipped => return Ok(false),
         }
-        Ok(())
+        Ok(true)
     }
 }
 

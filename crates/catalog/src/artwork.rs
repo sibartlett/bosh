@@ -70,37 +70,59 @@ pub(crate) fn hash_of(blob: &str) -> Option<&str> {
 
 impl Catalog {
     /// Chosen pictures with an address and nothing fetched, and the
-    /// provider's best of a kind where another of its pictures is shown, in
-    /// the order of their ids, after `after`. None waiting to be tried again
+    /// provider's best of a kind where another of its pictures is shown,
+    /// the first `limit` in the order they're fetched (catalog.md#artwork):
+    /// what's seen first, first, by each picture's tier (top-level works'
+    /// posters, their other kinds, posters of what holds others, their
+    /// other kinds, the rest), then in the order of their ids. None in
+    /// `except`, and none waiting to be tried again
     /// ([`Catalog::fetch_later`]); a wait longer than any it could be was
     /// set by a clock since put back, and is over.
-    pub async fn artwork_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
+    ///
+    /// There's no cursor: what's fetched leaves the list, so a run reads
+    /// each page from the top, and a poster recorded meanwhile comes ahead
+    /// of the stills still to fetch. The run passes in `except` what it
+    /// read and didn't fetch (it failed, or changed meanwhile), so none is
+    /// read twice in it.
+    pub async fn artwork_to_fetch(&self, except: &[Uuid], limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
         let now = now_ms(&self.context);
         // The longest wait, and a day for the clock's corrections.
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
-        // The chosen, and the provider's best where one of its others is
-        // chosen and shown, or chosen and no longer listed: fetched first,
-        // it takes over then ([`Catalog::artwork_fetched`]). The best of a
-        // kind is ranked 0, so only the few shown that aren't are read, by
-        // their own index (`artwork_to_take_over`), not every one shown.
+        // The ids as a JSON array of hex, for one query for all of them.
+        let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        // The chosen, read in order by their own index (`artwork_to_fetch`),
+        // passing over those waiting in the index alone; and the
+        // provider's best where one of its others is chosen and shown, or
+        // chosen and no longer listed: fetched first, it takes over then
+        // ([`Catalog::artwork_fetched`]). The best of a kind is ranked 0, so
+        // only the few shown that aren't are read, by their own index
+        // (`artwork_to_take_over`), not every one shown. Each keeps its
+        // first page, and the two are put in order.
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind AS "kind!", url AS "url!" FROM (
-                   SELECT id, work_id, kind, url, fetch_retry_at FROM artwork
-                   WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
+                   SELECT * FROM (
+                       SELECT id, work_id, kind, url, fetch_tier FROM artwork
+                       WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
+                         AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
+                         AND id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                       ORDER BY fetch_tier, id LIMIT ?3)
                    UNION ALL
-                   SELECT b.id, b.work_id, b.kind, b.url, b.fetch_retry_at FROM artwork c
-                   JOIN artwork b ON b.id = (SELECT x.id FROM artwork x
-                                             WHERE x.work_id = c.work_id AND x.kind = c.kind AND x.source = 'provider'
-                                             ORDER BY x.rank, x.id LIMIT 1)
-                   WHERE c.chosen = 1 AND c.source = 'provider' AND c.rank != 0
-                     AND (c.blob IS NOT NULL OR c.rank = ?5)
-                     AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL)
-               WHERE (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
-                 AND (?2 IS NULL OR id > ?2)
-               ORDER BY id LIMIT ?3"#,
+                   SELECT * FROM (
+                       SELECT b.id, b.work_id, b.kind, b.url, b.fetch_tier FROM artwork c
+                       JOIN artwork b ON b.id = (SELECT x.id FROM artwork x
+                                                 WHERE x.work_id = c.work_id AND x.kind = c.kind
+                                                   AND x.source = 'provider'
+                                                 ORDER BY x.rank, x.id LIMIT 1)
+                       WHERE c.chosen = 1 AND c.source = 'provider' AND c.rank != 0
+                         AND (c.blob IS NOT NULL OR c.rank = ?5)
+                         AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL
+                         AND (b.fetch_retry_at IS NULL OR b.fetch_retry_at <= ?1 OR b.fetch_retry_at > ?1 + ?4)
+                         AND b.id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                       ORDER BY b.fetch_tier, b.id LIMIT ?3))
+               ORDER BY fetch_tier, id LIMIT ?3"#,
             now,
-            after,
+            except,
             limit,
             longest,
             UNLISTED
