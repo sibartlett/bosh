@@ -28,7 +28,7 @@
     "found": {
       "title": "What Bosh found",
       "transcoder": "Transcoder",
-      "running": "Running, version {{version}}",
+      "running": "Running",
       "encoder": "Video encoder",
       "noEncoder": "None found, so the processor converts",
       "processor": "Processor",

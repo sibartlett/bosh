@@ -191,7 +191,7 @@ function PlaybackForm(
 function Found({ transcoder, hardware }: { transcoder: Transcoder; hardware: string[] }) {
   const { t } = useTranslation("setup");
   const rows: [string, IconName, string, boolean][] = [
-    [t("playback.found.transcoder"), "check", t("playback.found.running", { version: transcoder.version }), true],
+    [t("playback.found.transcoder"), "check", t("playback.found.running"), true],
     [
       t("playback.found.encoder"),
       hardware.length > 0 ? "check" : "minus",
