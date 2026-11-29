@@ -84,8 +84,8 @@ pub(crate) async fn check_code(
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct SetupProgressChange {
-    /// The step last open, where coming back resumes: `server`,
-    /// `libraries` or `playback`.
+    /// The step last open, where coming back resumes: `server`, `start`,
+    /// `libraries`, `plex` or `playback`.
     at: String,
     /// The steps done.
     done: Vec<String>,
@@ -99,8 +99,8 @@ pub(crate) struct SetupProgressChange {
 /// How far setup's later steps got, and what setup shows beside it.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct SetupView {
-    /// The step last open, where coming back resumes: `server`,
-    /// `libraries` or `playback`.
+    /// The step last open, where coming back resumes: `server`, `start`,
+    /// `libraries`, `plex` or `playback`.
     at: &'static str,
     /// The steps done, in order.
     done: Vec<&'static str>,

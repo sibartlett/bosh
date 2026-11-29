@@ -322,7 +322,10 @@ pub struct PersonRequest {
 
 /// The choices that start a move; or, with `again`, Move in again: a
 /// catch-up with the last move's choices, or picking up a stopped move,
-/// with any PINs typed again in `people`.
+/// with any PINs typed again in `people`. A catch-up also takes Plex
+/// libraries the last move didn't bring, in `libraries`, merged with the
+/// earlier choices (it needs the server chosen again and looked through);
+/// picking up reads only the PINs.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct StartRequest {
@@ -706,6 +709,8 @@ pub struct RunInfo {
     pub id: Uuid,
     /// `first`, or `catch_up` (Move in again).
     pub kind: String,
+    /// The Plex server's machine identifier: a catch-up chooses it again.
+    pub server_id: String,
     pub server_name: String,
     /// The step it's on.
     pub step: String,

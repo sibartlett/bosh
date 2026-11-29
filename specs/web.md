@@ -265,7 +265,7 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 Short, with defaults that work, asking only what can't wait. What belongs
 to later moments (relays, reachability for friends, Live TV) is asked then.
 
-Built as below, but for How to start (phase 1c), passkeys, Playback's
+Built as below, but for passkeys, Playback's
 question about casting (it comes with casting), and the first scan's
 time left on the end's status.
 
@@ -303,9 +303,8 @@ time left on the end's status.
    move ([moving-in.md](moving-in.md#the-steps)): signing in with Plex
    and choosing the server take Libraries' place, the server looks
    through Plex during Playback, and Done offers **Choose what comes
-   over** first; or **Start fresh**.
-   Left out until moving in from Plex arrives (phase 1c), since starting
-   fresh is the only way until then.
+   over** first; or **Start fresh**. Your Plex server's foot offers
+   Start fresh instead.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
    server's computer, with a plain note when the server runs in Docker
    (it sees only what's mounted). More can be added later.

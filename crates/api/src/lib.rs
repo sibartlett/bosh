@@ -962,6 +962,7 @@ fn moving_in_from_plex() -> OpenApiRouter<AppState> {
         .routes(routes!(moving_in::choose_server))
         .routes(routes!(moving_in::plan))
         .routes(routes!(moving_in::check_folder))
+        .routes(routes!(moving_in::check_pin))
         .routes(routes!(moving_in::start))
         .routes(routes!(moving_in::get, moving_in::stop))
         .routes(routes!(moving_in::report))

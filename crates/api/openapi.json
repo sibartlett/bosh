@@ -12070,6 +12070,81 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/moving-in/plex/pin": {
+      "post": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "Checks a Home user's Plex PIN with Plex (\"Check with Plex\"), before\nthe move starts, which checks it again: nothing is written.",
+        "operationId": "check_plex_pin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Plex took the PIN"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No server chosen, or not signed in with Plex",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Plex says the PIN is wrong, it isn't 4 to 6 digits, or not one of the Home's people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Plex can't be reached (plex_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/moving-in/plex/plan": {
       "get": {
         "tags": [
@@ -31733,6 +31808,7 @@
         "required": [
           "id",
           "kind",
+          "server_id",
           "server_name",
           "step",
           "steps",
@@ -31757,6 +31833,10 @@
           },
           "progress": {
             "$ref": "#/components/schemas/Progress"
+          },
+          "server_id": {
+            "type": "string",
+            "description": "The Plex server's machine identifier: a catch-up chooses it again."
           },
           "server_name": {
             "type": "string"
@@ -32914,7 +32994,7 @@
         "properties": {
           "at": {
             "type": "string",
-            "description": "The step last open, where coming back resumes: `server`,\n`libraries` or `playback`."
+            "description": "The step last open, where coming back resumes: `server`, `start`,\n`libraries`, `plex` or `playback`."
           },
           "done": {
             "type": "array",
@@ -33029,7 +33109,7 @@
         "properties": {
           "at": {
             "type": "string",
-            "description": "The step last open, where coming back resumes: `server`,\n`libraries` or `playback`."
+            "description": "The step last open, where coming back resumes: `server`, `start`,\n`libraries`, `plex` or `playback`."
           },
           "docker": {
             "type": "boolean",
@@ -33700,7 +33780,7 @@
       },
       "StartRequest": {
         "type": "object",
-        "description": "The choices that start a move; or, with `again`, Move in again: a\ncatch-up with the last move's choices, or picking up a stopped move,\nwith any PINs typed again in `people`.",
+        "description": "The choices that start a move; or, with `again`, Move in again: a\ncatch-up with the last move's choices, or picking up a stopped move,\nwith any PINs typed again in `people`. A catch-up also takes Plex\nlibraries the last move didn't bring, in `libraries`, merged with the\nearlier choices (it needs the server chosen again and looked through);\npicking up reads only the PINs.",
         "properties": {
           "again": {
             "type": "boolean",
