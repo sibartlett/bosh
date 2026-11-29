@@ -825,14 +825,16 @@ by the same decision, with these differences:
   built yet), from Plex's when moving in
   ([moving-in.md](moving-in.md#the-librarys-care)), or set by the owner
   (not built yet). For each kind a file gives the first source that has
-  one: the owner's, its chapters', Plex's, the fingerprints'. A chapter
-  counts by its name alone, in any case and punctuation: "Intro",
-  "Introduction", "Opening", "Opening Credits", "Opening Titles",
-  "Opening Theme", "Title Sequence", "Main Titles" or "Theme Song" is an
-  intro; "Credits", "End Credits", "Ending Credits", "Closing Credits",
-  "End Titles", "Ending" or "Outro" is the credits. A copy of several
-  parts gives each part's moved to where the part starts in the copy,
-  and a part that's a stretch of its file only what's in it. The
+  one in the file: the owner's, its chapters', Plex's, the
+  fingerprints'. A video's chapter counts by its name alone, in any case
+  and punctuation: "Intro", "Opening Credits", "Opening Titles", "Opening
+  Theme", "Title Sequence", "Main Titles" or "Theme Song" is an intro;
+  "Credits", "End Credits", "Ending Credits", "Closing Credits" or "End
+  Titles" is the credits. Names a scene may have ("Opening", "Ending",
+  "Introduction") aren't taken, nor a book's chapters. A copy of several
+  parts gives each part's moved to where the part starts in the copy (a
+  part plays its file whole, so its markers are the file's); past a part
+  of unknown length, none. The
   decision gives them (`markers`), with the copy's chapters
   (`chapters`, 500 at most); players offer "Skip intro" in the intro and
   "Next episode" at the credits.

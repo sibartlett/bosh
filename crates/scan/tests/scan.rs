@@ -264,6 +264,7 @@ async fn a_renamed_edition_keeps_the_places_made_in_it() {
         edition_key: catalog::edition_key(Some("Director's Cut")),
         position: 120_000,
         duration: Some(600_000),
+        credits: None,
     };
     s.catalog.played_to(&played).await.unwrap();
 

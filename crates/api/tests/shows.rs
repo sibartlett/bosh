@@ -238,6 +238,7 @@ async fn a_season_lists_its_episodes_with_the_profiles_place() {
         edition_key: String::new(),
         position: 60_000,
         duration: Some(3_000_000),
+        credits: None,
     };
     s.catalog.played_to(&played).await.unwrap();
     {

@@ -1110,6 +1110,7 @@ async fn keep(
         edition_key: copy.edition_key.clone(),
         position,
         duration: copy.duration,
+        credits,
     };
     let kept = jellyfin.inner.catalog.played_to(&played).await;
     if past
@@ -1174,21 +1175,24 @@ struct Segment {
 /// (playback.md#progress-and-markers), as `Intro` and `Outro`, of the copy
 /// the app plays (its latest play of it), else the first; only the types
 /// in `includeSegmentTypes`, where it's given (repeated or joined by
-/// commas, in any case). A work the profile doesn't see is `404`, as
-/// Jellyfin answers an item it can't find.
+/// commas, in any case). Anything else (a channel, a work the profile
+/// doesn't see, no such item) has none: an empty list, as Jellyfin gives
+/// an item without segments, so a live channel's play isn't failed for
+/// it, and nothing says whether a hidden work is there.
 async fn media_segments(
     State(jellyfin): State<Jellyfin>,
     caller: Caller,
     Path(id): Path<String>,
     q: Q,
 ) -> JfResult<Json<Segments>> {
-    let work = parse(&id).ok_or(JfError::NotFound)?;
-    let found = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await?.ok_or(JfError::NotFound)?;
+    let none = || Json(Segments { items: Vec::new(), total_record_count: 0, start_index: 0 });
+    let Some(work) = parse(&id) else { return Ok(none()) };
+    let Some(found) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else {
+        return Ok(none());
+    };
     let playing = jellyfin.plays().latest(caller.token.id, work, false).map(|p| p.copy);
     let copy = playing.and_then(|c| found.copies.iter().find(|copy| copy.id == c)).or(found.copies.first());
-    let Some(copy) = copy else {
-        return Ok(Json(Segments { items: Vec::new(), total_record_count: 0, start_index: 0 }));
-    };
+    let Some(copy) = copy else { return Ok(none()) };
     let timeline = jellyfin.inner.catalog.timeline_of(copy.id, None).await?;
     let asked = q.list("includeSegmentTypes");
     let items: Vec<Segment> = segments(work, &timeline)

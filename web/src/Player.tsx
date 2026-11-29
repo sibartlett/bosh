@@ -580,7 +580,7 @@ export function PlayerPage(props: {
   const previews = decision?.previews ?? (madeSince && madeSince.session === session ? madeSince.previews : null);
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
   const markers: Markers = useMemo(
-    () => markersFrom(decision?.markers, decision?.chapters, length, previews),
+    () => markersFrom(decision?.markers, decision?.chapters, length, previews, (n) => t("player:panels.chapterNumbered", { n })),
     [decision?.markers, decision?.chapters, length, previews],
   );
   const live = !!decision && !ended && !error;
@@ -1001,7 +1001,7 @@ export function PlayerPage(props: {
   const share = length > 0 ? Math.min(100, (media.time / length) * 100) : 0;
   const quiet = volume.muted || volume.level === 0;
   const frames = handle?.video.getVideoPlaybackQuality?.();
-  const intro = live && inIntro(markers, media.time);
+  const intro = live ? inIntro(markers, media.time) : null;
   // On a TV the remote's arrows seek, so Skip intro and Up next take the
   // focus as they come (OK presses them), from Play or from nowhere, and
   // give it back to Play as they go.
@@ -1221,12 +1221,12 @@ export function PlayerPage(props: {
             <div className="p-notice" role="status" hidden={!notice}>
               {notice}
             </div>
-            {intro && markers.intro && (
+            {intro && (
               <button
                 type="button"
                 className="p-pill p-skip-intro"
                 onClick={() => {
-                  seekTo(markers.intro!.end_ms);
+                  seekTo(intro.end_ms);
                   say(t("player:ui.introSkipped"));
                   playButton.current?.focus();
                 }}

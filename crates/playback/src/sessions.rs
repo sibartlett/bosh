@@ -643,8 +643,9 @@ pub struct Reported {
     /// A step of Automatic: the player asks to play again at the quality,
     /// replacing the session.
     pub change: Option<Change>,
-    /// What plays next, from [`crate::queue::NEXT_BEFORE_END_MS`] before
-    /// the end (playback.md#the-queue).
+    /// What plays next, from the credits, else
+    /// [`crate::queue::NEXT_BEFORE_END_MS`] before the end
+    /// (playback.md#the-queue).
     pub next: Option<WhatsNext>,
 }
 
@@ -1918,7 +1919,10 @@ impl Playback {
         }
         let duration =
             if several { lengths.iter().copied().sum::<Option<i64>>() } else { lengths[0] }.filter(|d| *d > 0);
-        let timeline = match self.inner.catalog.timeline_of(copy.id, Some(&starts)).await {
+        // Where a part starts is known only while every part before it has
+        // a length.
+        let known = lengths.iter().position(Option::is_none).map_or(starts.len(), |i| i + 1);
+        let timeline = match self.inner.catalog.timeline_of(copy.id, Some(&starts[..known.min(starts.len())])).await {
             Ok(timeline) => timeline,
             Err(err) => {
                 tracing::warn!(copy = %copy.id, "a copy's markers can't be read: {err}");
@@ -3261,6 +3265,7 @@ impl Playback {
                 edition_key: session.edition_key.clone(),
                 position: session.position,
                 duration: session.duration,
+                credits: session.credits,
             }
         };
         match self.inner.catalog.played_to(&played).await {
@@ -3340,7 +3345,6 @@ impl Playback {
     }
 }
 
-/// Whether `position` is past where a work counts as watched.
 /// Where what plays next is named from (playback.md#the-queue): the
 /// credits, else [`crate::queue::NEXT_BEFORE_END_MS`] before the end;
 /// never later than that, so its count has time to run.
@@ -3349,6 +3353,7 @@ pub(crate) fn next_from(duration: Option<i64>, credits: Option<i64>) -> Option<i
     Some(credits.map_or(before_end, |c| c.min(before_end)))
 }
 
+/// Whether `position` is past where a work counts as watched.
 fn past_watched(position: i64, duration: Option<i64>, credits: Option<i64>) -> bool {
     catalog::past_watched(position, duration, credits)
 }

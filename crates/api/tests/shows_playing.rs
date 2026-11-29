@@ -283,8 +283,15 @@ impl Server {
             .fetch_one(self.db.read())
             .await
             .unwrap();
-        let played =
-            PlayedTo { profile, work: episode, copy, edition_key: String::new(), position, duration: Some(LENGTH) };
+        let played = PlayedTo {
+            profile,
+            work: episode,
+            copy,
+            edition_key: String::new(),
+            position,
+            duration: Some(LENGTH),
+            credits: None,
+        };
         self.catalog.played_to(&played).await.unwrap();
     }
 

@@ -122,6 +122,9 @@ pub struct PlayedTo {
     pub position: i64,
     /// The copy's duration, as played.
     pub duration: Option<i64>,
+    /// Where the copy's credits start, as played
+    /// ([`crate::Timeline::credits_from`]): watched from there.
+    pub credits: Option<i64>,
 }
 
 /// What the catalog made of a position.
@@ -132,7 +135,7 @@ pub enum Kept {
     /// Within the first minute: no resume point, and an earlier one for
     /// the edition goes (the person started over).
     TooEarly,
-    /// Past 90 %: the work is marked watched and the edition's resume
+    /// Past 90 % or the credits: the work is marked watched and the edition's resume
     /// point goes.
     Watched,
     /// The work is gone: nothing kept.
@@ -249,11 +252,7 @@ impl Catalog {
     /// hidden from Continue Watching.
     pub async fn played_to(&self, played: &PlayedTo) -> Result<Kept, CatalogError> {
         let now = now_ms(&self.context);
-        let mut watched = past_watched(played.position, played.duration, None);
-        if !watched && played.duration.is_some_and(|d| d > 0) {
-            let credits = self.timeline_of(played.copy, None).await?.credits_from(played.duration);
-            watched = past_watched(played.position, played.duration, credits);
-        }
+        let watched = past_watched(played.position, played.duration, played.credits);
         let mut tx = self.db.write().await?;
         let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, played.work)
             .fetch_optional(&mut *tx)

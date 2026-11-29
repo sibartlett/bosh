@@ -36,7 +36,8 @@ export interface Sprite {
 
 export interface Markers {
   chapters: Chapter[];
-  intro: { start_ms: number; end_ms: number } | null;
+  /** The intros, in order: an episode's, or each part's. */
+  intros: { start_ms: number; end_ms: number }[];
   /** Where the credits start, in ms. */
   credits_ms: number | null;
   /** The picture at a time, for the seek bar's preview. */
@@ -44,31 +45,35 @@ export interface Markers {
 }
 
 /** Before the server's answer. */
-export const NO_MARKERS: Markers = { chapters: [], intro: null, credits_ms: null, preview: null };
+export const NO_MARKERS: Markers = { chapters: [], intros: [], credits_ms: null, preview: null };
 
 type MarkerAnswer = components["schemas"]["MarkerAnswer"];
 type ChapterAnswer = components["schemas"]["ChapterAnswer"];
 
 /**
  * The play answer's markers and chapters as the player uses them: the
- * first intro; where the credits start, as the server takes them for
+ * intros in order; where the credits start, as the server takes them for
  * watched and Up next (the last credits in the copy's second half,
- * specs/playback.md#progress-and-markers); the chapters in order.
+ * specs/playback.md#progress-and-markers); the chapters in order, one the
+ * file doesn't name called by `numbered` (its place, from 1).
  */
 export function markersFrom(
   markers: MarkerAnswer[] | undefined,
   chapters: ChapterAnswer[] | undefined,
   length: number,
   previews: Previews | null | undefined,
+  numbered: (n: number) => string = (n) => String(n),
 ): Markers {
   const all = (markers ?? []).filter((m) => m.end_ms > m.start_ms && m.start_ms >= 0);
-  const intro = all.find((m) => m.kind === "intro") ?? null;
-  const credits = all.filter((m) => m.kind === "credits").map((m) => m.start_ms);
-  const last = credits.length > 0 ? Math.max(...credits) : null;
+  const intros = all
+    .filter((m) => m.kind === "intro")
+    .map((m) => ({ start_ms: m.start_ms, end_ms: m.end_ms }))
+    .sort((a, b) => a.start_ms - b.start_ms);
+  const credits = all.filter((m) => m.kind === "credits" && length > 0 && m.start_ms >= length / 2 && m.start_ms < length).map((m) => m.start_ms);
   return {
-    chapters: [...(chapters ?? [])].sort((a, b) => a.start_ms - b.start_ms),
-    intro: intro && { start_ms: intro.start_ms, end_ms: intro.end_ms },
-    credits_ms: last !== null && length > 0 && last >= length / 2 && last < length ? last : null,
+    chapters: [...(chapters ?? [])].sort((a, b) => a.start_ms - b.start_ms).map((c, i) => (c.name.trim() ? c : { ...c, name: numbered(i + 1) })),
+    intros,
+    credits_ms: credits.length > 0 ? Math.max(...credits) : null,
     preview: spriteFrom(previews),
   };
 }
@@ -220,7 +225,7 @@ export function UpNext(props: {
   );
 }
 
-/** Whether `time` is in the intro, far enough from its end to be worth skipping. */
-export function inIntro(markers: Markers, time: number): boolean {
-  return markers.intro !== null && time >= markers.intro.start_ms && time < markers.intro.end_ms - 1000;
+/** The intro `time` is in, far enough from its end to be worth skipping; null if none. */
+export function inIntro(markers: Markers, time: number): { start_ms: number; end_ms: number } | null {
+  return markers.intros.find((intro) => time >= intro.start_ms && time < intro.end_ms - 1000) ?? null;
 }

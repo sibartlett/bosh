@@ -167,6 +167,7 @@
     "quality": "Quality",
     "speed": "Playback speed",
     "chapters": "Chapters",
+    "chapterNumbered": "Chapter {{n}}",
     "details": "Details",
     "howItPlays": "How it plays",
     "backToSettings": "Back to settings",

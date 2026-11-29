@@ -122,6 +122,7 @@ async fn server() -> Server {
         edition_key: String::new(),
         position: 120_000,
         duration: Some(600_000),
+        credits: None,
     };
     catalog.played_to(&played).await.unwrap();
     Server { _dir: dir, _media: media, db, context, catalog, connections, library: library.library.id, heat, ronin }
@@ -236,6 +237,7 @@ async fn a_watched_work_leaves_continue_watching() {
         edition_key: String::new(),
         position: 590_000,
         duration: Some(600_000),
+        credits: None,
     };
     s.catalog.played_to(&played).await.unwrap();
     let home = s.json(SAM, "/api/v1/home").await;

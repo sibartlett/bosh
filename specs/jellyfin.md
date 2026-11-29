@@ -515,8 +515,10 @@ slow on an Apple TV.
   `StartTicks` and `EndTicks`, of the copy the app plays (its latest play
   of the work), else the first. `includeSegmentTypes` keeps only the
   types named, repeated or joined by commas; unnamed, every type comes,
-  as Swiftfin asks. A work the profile doesn't see is `404`, as Jellyfin
-  answers an item it can't find. Swiftfin offers to skip both by
+  as Swiftfin asks. Anything else (a channel, a work the profile doesn't
+  see, no such item) has none, an empty list, as an item without
+  segments has in Jellyfin: a live channel's play isn't failed for it,
+  and nothing says whether a hidden work is there. Swiftfin offers to skip both by
   default. A report past the credits marks the work watched, as one past
   90 % does.
 - **Copies on another server**: the app talks only to this server. Its

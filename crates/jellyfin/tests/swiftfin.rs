@@ -1626,7 +1626,8 @@ async fn swiftfin_is_given_the_intro_and_credits_to_skip_and_a_stop_in_the_credi
     s.play(&token, &user, first, 1_320_000).await;
     assert!(watched(&s.db, first).await, "a stop past the credits marker is watched");
 
-    // A work the profile's limits hide is one there's no such item.
+    // A work the profile's limits hide has none, as an item that isn't
+    // there, or isn't a work (a channel), has none.
     let severance = work(&s.db, "show", "Severance").await;
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'scary')")
@@ -1636,10 +1637,11 @@ async fn swiftfin_is_given_the_intro_and_credits_to_skip_and_a_stop_in_the_credi
         .unwrap();
     tx.commit().await.unwrap();
     limit(&s, &user, hiding("scary")).await;
-    let hidden = s.send(Method::GET, &format!("/MediaSegments/{}", hex(first)), None, Some(&token)).await;
-    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
-    let unknown = s.send(Method::GET, &format!("/MediaSegments/{}", hex(Uuid::from_u128(9))), None, Some(&token)).await;
-    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    for id in [hex(first), hex(Uuid::from_u128(9)), "not-an-id".to_owned()] {
+        let none = s.get(&token, &format!("/MediaSegments/{id}")).await;
+        shapes::check("MediaSegmentDtoQueryResult", &none);
+        assert_eq!(none["Items"], json!([]), "{id}");
+    }
 }
 
 #[tokio::test]

@@ -216,12 +216,13 @@ export function SeekBar(props: {
         <div className="p-track">
           <span className="p-buffered" style={{ width: `${share(props.loadedTo ?? shown)}%` }} />
           <span className="p-played" style={{ width: `${share(shown)}%` }} />
-          {markers.intro && (
+          {markers.intros.map((intro) => (
             <span
+              key={intro.start_ms}
               className="p-range"
-              style={{ left: `${share(markers.intro.start_ms)}%`, width: `${share(markers.intro.end_ms) - share(markers.intro.start_ms)}%` }}
+              style={{ left: `${share(intro.start_ms)}%`, width: `${share(intro.end_ms) - share(intro.start_ms)}%` }}
             />
-          )}
+          ))}
           {markers.chapters.slice(1).map((c) => (
             <span key={c.start_ms} className="p-tick" style={{ left: `${share(c.start_ms)}%` }} />
           ))}
