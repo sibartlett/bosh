@@ -317,7 +317,8 @@ export function reasonWords(reason: string): string {
 export function kindName(kind: string): string {
   // Kinds are dotted ("scan.location"); their words' keys can't be.
   const key = `activity:tasks.kinds.${kind.replaceAll(".", "_")}`;
-  return /^[a-z_.]+$/.test(kind) && i18n.exists(key) ? t(key as "activity:tasks.kinds.scan_location") : kind;
+  // A kind with no words yet reads as background work, never as its id.
+  return t((/^[a-z_.]+$/.test(kind) && i18n.exists(key) ? key : "activity:tasks.kinds.unknown") as "activity:tasks.kinds.scan_location");
 }
 
 /** What a job is for: its library and folder, as far as they're known. */
@@ -330,6 +331,11 @@ export function subjectWords(subject: Subject | null | undefined): string {
 export function resourceWords(resource: string): string {
   if (resource === "cpu") return t("activity:tasks.resources.cpu");
   if (resource.startsWith("disk:")) return t("activity:tasks.resources.disk", { path: resource.slice(5) });
+  // A library folder's disk, by the folder's id ("disk.<id>"): which disk is
+  // the job's subject's to say.
+  if (resource.startsWith("disk.")) return t("activity:tasks.resources.libraryDisk");
+  // The transcoder's turns for one kind of work ("transcoder.previews").
+  if (resource.startsWith("transcoder.")) return t("activity:tasks.resources.transcoder");
   // Its turn with a service, a kind of its own: by the kind's name.
   return kindName(resource);
 }
