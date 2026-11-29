@@ -317,7 +317,8 @@ export function reasonWords(reason: string): string {
 export function kindName(kind: string): string {
   // Kinds are dotted ("scan.location"); their words' keys can't be.
   const key = `activity:tasks.kinds.${kind.replaceAll(".", "_")}`;
-  return /^[a-z_.]+$/.test(kind) && i18n.exists(key) ? t(key as "activity:tasks.kinds.scan_location") : kind;
+  // A kind with no words yet reads as background work, never as its id.
+  return t((/^[a-z_.]+$/.test(kind) && i18n.exists(key) ? key : "activity:tasks.kinds.unknown") as "activity:tasks.kinds.scan_location");
 }
 
 /** What a job is for: its library and folder, as far as they're known. */

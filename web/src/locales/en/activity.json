@@ -346,7 +346,12 @@
       "backups_daily": "The daily backup",
       "backups_now": "A backup",
       "integrations_health": "Checking connections",
-      "moving_in_plex": "Moving in from Plex"
+      "moving_in_plex": "Moving in from Plex",
+      "playback_prune_history": "Clearing old play history",
+      "live_due": "Checking Live TV for updates",
+      "live_refresh": "Updating a Live TV lineup",
+      "live_guide": "Updating a TV guide",
+      "unknown": "Background work"
     },
     "working": "Working on it",
     "emptyClasses": {

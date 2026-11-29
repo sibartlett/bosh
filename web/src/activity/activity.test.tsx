@@ -410,3 +410,16 @@ test("who Bosh is sending to stays under an as-of line when a later ask fails", 
     vi.useRealTimers();
   }
 });
+
+test("every job has a name, and one without words reads as background work", async () => {
+  const { kindName } = await import("./data");
+  for (const [kind, name] of [
+    ["playback.prune_history", "Clearing old play history"],
+    ["live.due", "Checking Live TV for updates"],
+    ["live.refresh", "Updating a Live TV lineup"],
+    ["live.guide", "Updating a TV guide"],
+    ["something.new", "Background work"],
+  ]) {
+    expect(kindName(kind!)).toBe(name);
+  }
+});
