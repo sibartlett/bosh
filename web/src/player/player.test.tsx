@@ -1,17 +1,17 @@
 // The player (specs/web.md#the-player): what it asks the server, what it
 // reports, and its controls, panels, keys, cards and the small player.
-import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { decodeFailure } from "../Player";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { at, events, me, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
-import { inIntro, markersFrom, nextFrom, NO_MARKERS, spriteFrom, UpNext, useUpNext, type Markers } from "./markers";
+import { inIntro, markersFrom, nextFrom, NO_MARKERS, SKIP_ALONE_MS, spriteFrom, UpNext, useSkipAlone, useUpNext, type Markers } from "./markers";
 import { namedChapter, SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
@@ -969,6 +969,9 @@ test("keys are pressed as their fields keep them", () => {
   expect(commandFor("N", nowhere)).toBe("previous");
   expect(commandFor("7", nowhere)).toEqual({ jump: 7 });
   expect(commandFor("x", nowhere)).toBeNull();
+  // S skips the intro, from a field too, as the player's other letters do.
+  expect(commandFor("s", nowhere)).toBe("skipIntro");
+  expect(commandFor("S", { ...nowhere, inField: true })).toBe("skipIntro");
 });
 
 test("the system's media controls get the title and drive the player", async () => {
@@ -1268,6 +1271,260 @@ test("Skip intro comes from the play answer, skips to the intro's end, and takes
   } finally {
     document.documentElement.classList.remove("tv");
   }
+});
+
+test("Skip intro's 8 seconds by itself start as an intro is entered, once it can be seen, and again on entering it anew", () => {
+  vi.useFakeTimers();
+  try {
+    expect(SKIP_ALONE_MS).toBe(8_000);
+    const { result, rerender } = renderHook(({ entered, showable, known }) => useSkipAlone(entered, showable, known), {
+      initialProps: { entered: null as string | null, showable: true, known: true },
+    });
+    expect(result.current).toBe(false);
+    // Entered while a card covers the picture: the count waits for it to go.
+    rerender({ entered: "w1:100000", showable: false, known: true });
+    act(() => void vi.advanceTimersByTime(20_000));
+    expect(result.current).toBe(true);
+    rerender({ entered: "w1:100000", showable: true, known: true });
+    act(() => void vi.advanceTimersByTime(5_000));
+    // A stream that failed, asked again: nothing known meanwhile, and the count goes on.
+    rerender({ entered: null, showable: true, known: false });
+    expect(result.current).toBe(false);
+    rerender({ entered: "w1:100000", showable: true, known: true });
+    act(() => void vi.advanceTimersByTime(2_900));
+    expect(result.current).toBe(true);
+    act(() => void vi.advanceTimersByTime(200));
+    expect(result.current).toBe(false);
+    // Out of it and back in: a fresh count.
+    rerender({ entered: null, showable: true, known: true });
+    rerender({ entered: "w1:100000", showable: true, known: true });
+    expect(result.current).toBe(true);
+    act(() => void vi.advanceTimersByTime(8_000));
+    expect(result.current).toBe(false);
+    // The next title's intro is entered anew, at the same time or not.
+    rerender({ entered: "w2:100000", showable: true, known: true });
+    expect(result.current).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+describe("Skip intro, as it plays", () => {
+  const intro = { kind: "intro", start_ms: 100_000, end_ms: 190_000 };
+  const skip = () => screen.queryByRole("button", { name: "Skip intro" });
+  const idle = () => document.querySelector(".player")!.classList.contains("p-idle");
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  /** The playhead moves to `seconds`, by a seek or by playing. */
+  const reach = (seconds: number) =>
+    act(() => {
+      video().currentTime = seconds;
+      video().dispatchEvent(new Event("timeupdate"));
+    });
+  const moveMouse = () => act(() => void fireEvent.pointerMove(document.querySelector(".player")!));
+
+  /** Playing from the start, before the intro: the controls' hiding and Skip's count both on the fake clock. */
+  async function playing() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
+    return signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 0, markers: [intro] } }) });
+  }
+  async function playingFromStart() {
+    const sent = await playing();
+    start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+    await streaming();
+    act(() => {
+      video().dispatchEvent(new Event("loadedmetadata"));
+      video().dispatchEvent(new Event("playing"));
+    });
+    reach(30);
+    expect(skip()).toBeNull();
+    return sent;
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  test("shows by itself for 8 seconds, then hides while the controls do", async () => {
+    await playingFromStart();
+    reach(101);
+    moveMouse();
+    expect(skip()).not.toBeNull();
+    // The controls hide after 3 seconds; Skip intro stays by itself.
+    wait(3_500);
+    expect(idle()).toBe(true);
+    expect(skip()).not.toBeNull();
+    wait(4_000);
+    expect(skip()).not.toBeNull();
+    // Past 8 seconds, gone with the controls: unmounted, so it can't take the focus.
+    wait(1_000);
+    expect(idle()).toBe(true);
+    expect(skip()).toBeNull();
+  });
+
+  test("after its 8 seconds, shows with the controls and hides with them", async () => {
+    await playingFromStart();
+    reach(101);
+    wait(9_000);
+    expect(skip()).toBeNull();
+    moveMouse();
+    expect(idle()).toBe(false);
+    expect(skip()).not.toBeNull();
+    wait(3_500);
+    expect(idle()).toBe(true);
+    expect(skip()).toBeNull();
+    // Pressing it still skips to the intro's end, and says so.
+    moveMouse();
+    act(() => void fireEvent.click(skip()!));
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+    expect(said()).toBe("Intro skipped");
+  });
+
+  test("stays while the mouse is over it or it has the focus, and gives the bars' hover back as it goes", async () => {
+    await playingFromStart();
+    reach(101);
+    wait(9_000);
+    moveMouse();
+    act(() => void fireEvent.pointerOver(skip()!));
+    // Playing renders it again as time moves on, which the hiding reads.
+    reach(102);
+    wait(5_000);
+    expect(skip()).not.toBeNull();
+    act(() => void fireEvent.pointerOut(skip()!, { relatedTarget: document.querySelector(".p-frame") }));
+    act(() => skip()!.focus());
+    wait(5_000);
+    expect(idle()).toBe(true);
+    expect(skip()).not.toBeNull();
+    // The window losing the focus leaves it on the pill, which stays.
+    act(() => void skip()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    wait(5_000);
+    expect(skip()).not.toBeNull();
+    act(() => skip()!.blur());
+    expect(skip()).toBeNull();
+    // Back in the window with the focus moved elsewhere meanwhile, and no blur: it goes.
+    moveMouse();
+    act(() => skip()!.focus());
+    act(() => void skip()!.dispatchEvent(new FocusEvent("focusout", { bubbles: true })));
+    vi.spyOn(document, "activeElement", "get").mockReturnValue(document.body);
+    act(() => void globalThis.dispatchEvent(new FocusEvent("focus")));
+    wait(3_500);
+    expect(skip()).toBeNull();
+    // Resting on the seek bar's bar as the intro ends: the controls stay.
+    moveMouse();
+    act(() => void fireEvent.pointerOver(document.querySelector(".p-bottom")!));
+    reach(195);
+    reach(196);
+    wait(5_000);
+    expect(idle()).toBe(false);
+  });
+
+  test("on a TV takes the focus only in its 8 seconds, then gives it back to Play", async () => {
+    document.documentElement.classList.add("tv");
+    try {
+      await playingFromStart();
+      reach(101);
+      expect(document.activeElement).toBe(skip());
+      wait(8_500);
+      expect(document.activeElement).toBe(document.querySelector(".p-bottom .p-play"));
+      // Shown again with the controls, it's reached from them, not given the focus.
+      moveMouse();
+      expect(skip()).not.toBeNull();
+      expect(document.activeElement).not.toBe(skip());
+    } finally {
+      document.documentElement.classList.remove("tv");
+    }
+  });
+
+  test("S skips the intro, shown or not, and does nothing outside one", async () => {
+    const sent = await playingFromStart();
+    const press = (key: string, more: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
+      act(() => void (document.activeElement ?? document.body).dispatchEvent(event));
+      return event;
+    };
+    // Outside an intro: left alone.
+    expect(press("s").defaultPrevented).toBe(false);
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("30");
+    // In the intro, after its 8 seconds, with the pill gone with the controls.
+    reach(101);
+    wait(9_000);
+    expect(skip()).toBeNull();
+    // A modified S is someone else's.
+    expect(press("s", { ctrlKey: true }).defaultPrevented).toBe(false);
+    const focused = screen.getByRole("slider", { name: "Seek" });
+    act(() => focused.focus());
+    expect(press("S").defaultPrevented).toBe(true);
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+    expect(said()).toBe("Intro skipped");
+    // The focus stays where it was: S is pressed from anywhere, an open panel among them.
+    expect(document.activeElement).toBe(focused);
+    // A key pressed, it counts against Still watching?
+    wait(30_000);
+    await act(async () => {});
+    expect(sent.filter((s) => s.route === "POST /api/v1/playback/s1/report").some((s) => (s.body as { touched?: boolean }).touched)).toBe(true);
+  });
+
+  test("on a TV, after its 8 seconds, Up from Play reaches it by the seek bar, and OK skips", async () => {
+    const { startTv, stopTv } = await import("../shell/tv");
+    window.history.replaceState(null, "", "/?tv");
+    startTv();
+    // Laid out as a 1920×1080 screen draws them: Play under the seek bar, Skip intro above its right end.
+    const places: [string, number, number, number, number][] = [
+      [".p-bottom .p-play", 40, 960, 84, 84],
+      [".p-bottom .p-bar", 40, 900, 1840, 24],
+      [".p-skip-intro", 1700, 790, 180, 48],
+    ];
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const [, left, top, width, height] = places.find(([at]) => this.matches(at)) ?? ["", 0, 0, 0, 0];
+      return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    const press = (key: string) =>
+      act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    try {
+      await playingFromStart();
+      reach(101);
+      wait(9_000);
+      expect(document.activeElement).toBe(document.querySelector(".p-bottom .p-play"));
+      expect(skip()).toBeNull();
+      // Up shows the controls, Skip intro with them, and goes to the seek bar; Up again, to Skip intro.
+      press("ArrowUp");
+      expect(document.activeElement).toBe(document.querySelector(".p-bottom .p-bar"));
+      press("ArrowUp");
+      expect(document.activeElement).toBe(skip());
+      // OK presses it.
+      act(() => void fireEvent.click(document.activeElement!));
+      expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+      expect(said()).toBe("Intro skipped");
+    } finally {
+      stopTv();
+      sessionStorage.clear();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
+  test("entering the intro again gives a fresh 8 seconds; a seek inside it doesn't", async () => {
+    await playingFromStart();
+    reach(101);
+    wait(5_000);
+    // A seek within the intro: the count goes on from when it was entered.
+    reach(150);
+    expect(skip()).not.toBeNull();
+    wait(3_500);
+    expect(idle()).toBe(true);
+    expect(skip()).toBeNull();
+    // Seeking out and back in: 8 seconds afresh, with the controls hidden.
+    reach(300);
+    reach(120);
+    expect(skip()).not.toBeNull();
+    wait(7_500);
+    expect(skip()).not.toBeNull();
+    wait(1_000);
+    expect(skip()).toBeNull();
+    // Back before it, and played up to it again: afresh too.
+    reach(90);
+    reach(100.5);
+    expect(skip()).not.toBeNull();
+    wait(8_500);
+    expect(skip()).toBeNull();
+  });
 });
 
 test("signing out stops what plays in the corner", async () => {

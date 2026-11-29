@@ -551,7 +551,19 @@ reports what it sees and does what the server answers.
   place) or Play from the start; the player asks "Resume from 1:02:14"
   or "Start over" only when it opens without that choice (a bookmarked
   address, the system's media controls).
-- **Skip intro** and **Next episode** at the markers; Up Next at the
+- **Skip intro** and **Next episode** at the markers. Skip intro shows
+  by itself for its first 8 seconds as the playhead enters an intro, even
+  with the controls hidden, then only with the controls, hiding with
+  them (unmounted, so it can't be reached by Tab), or while the mouse is
+  over it or it has the focus. Entering the intro again, by a seek from
+  outside it or by playing up to it again, gives a fresh 8 seconds; a
+  seek inside it doesn't, nor a new stream of the same title (another
+  quality or track, or one asked again after a failure). The window
+  losing the focus leaves a focused pill shown. On a TV it takes the
+  focus only in those 8 seconds, and gives it back to Play as they end;
+  after them, Up from Play goes to the seek bar and Up again to Skip
+  intro, shown with the controls. S skips it too, shown or not.
+  Up Next at the
   credits, counting down 10 seconds, with the choice to stay: what's next
   in the queue, and where it comes from ("In your queue", "Next in Slow
   Horses"). With autoplay off, the same card without the count, waiting;
@@ -619,8 +631,8 @@ reports what it sees and does what the server answers.
   go back to the player's sizes when it closes.
 - **Keyboard**: space or K pause, J and L ±10 s, arrows seek 5 s and
   change volume 5 %, Page Up and Page Down seek a minute on the bar,
-  F full screen, M mute, C subtitles, Q the queue, N next, Shift+N
-  previous, < and >
+  F full screen, M mute, C subtitles, Q the queue, S skips the intro
+  (while one plays, shown or not), N next, Shift+N previous, < and >
   speed, numbers jump to a tenth of the way; listed with `?`.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.
