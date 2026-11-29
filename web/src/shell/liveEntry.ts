@@ -2,16 +2,16 @@
 // once there's a lineup the profile may watch, for administrators too, who
 // set Live TV up from Settings.
 
-/** How long after a provider is added the shell looks for its lineup. */
-const LOOK_FOR = 2 * 60_000;
+/** How long after a provider is added or changed the shell looks for its lineup: a large one over a slow link takes minutes. */
+const LOOK_FOR = 15 * 60_000;
 /** How often it looks, meanwhile. */
-const EVERY = 3_000;
+const EVERY = 5_000;
 
 let lookingUntil = 0;
 
 /**
- * A provider was added: its lineup is read as a job, with no event when
- * it's done, so the shell asks for the groups again for a while, until
+ * A provider was added or changed: its lineup is read as a job, with no
+ * event when it's done, so the shell asks for the groups again for a while, until
  * there are some.
  */
 export function lookForLineup(now = Date.now()) {

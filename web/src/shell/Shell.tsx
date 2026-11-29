@@ -68,6 +68,7 @@ export function forgetShellShown() {
 export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const pageLibrary = useState<string | null>(null);
   const libraries = useQuery(librariesQuery);
+  const live = useLiveEntry();
   const client = useQueryClient();
   // A session that ends meanwhile: asking who's signed in again leads to
   // the sign-in page.
@@ -163,7 +164,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
           >
             {t("skipToContent")}
           </a>
-          <Sidebar libraries={items} collapsed={collapsed} moving={moving} onToggle={toggle} />
+          <Sidebar libraries={items} live={live} collapsed={collapsed} moving={moving} onToggle={toggle} />
           <div className="flex min-w-0 flex-col">
             <TopBar me={me} />
             {/* Always in the page, so what fills it is heard. */}
@@ -187,7 +188,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
               {children}
             </main>
           </div>
-          <BottomBar libraries={items} />
+          <BottomBar libraries={items} live={live} />
         </div>
       </Events>
     </PageLibrary.Provider>
@@ -217,10 +218,9 @@ function useLiveEntry(): boolean {
 /** What a sidebar label shows: an icon's name, beside it. */
 type Tip = { name: string; key: boolean; top: number; left?: number; right?: number };
 
-function Sidebar(props: { libraries: Library[]; collapsed: boolean; moving: boolean; onToggle: () => void }) {
-  const { libraries, collapsed, moving, onToggle } = props;
+function Sidebar(props: { libraries: Library[]; live: boolean; collapsed: boolean; moving: boolean; onToggle: () => void }) {
+  const { libraries, live, collapsed, moving, onToggle } = props;
   const { t } = useTranslation("shell");
-  const live = useLiveEntry();
   const tv = onTv();
   // Libraries sharing an icon carry their initials while collapsed.
   const shared = (library: Library) => libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
@@ -527,8 +527,7 @@ function LibraryLink({ library, initial }: { library: Library; initial?: boolean
  * On phones (to 680px), the sidebar becomes a bar at the foot: Home, and
  * the library switcher naming the current library.
  */
-function BottomBar({ libraries }: { libraries: Library[] }) {
-  const live = useLiveEntry();
+function BottomBar({ libraries, live }: { libraries: Library[]; live: boolean }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const { pathname } = useLocation();

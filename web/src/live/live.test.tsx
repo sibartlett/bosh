@@ -3,7 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, start, type Handler } from "../testing";
+import { at, me, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { everyPage } from "./data";
 
@@ -122,6 +122,7 @@ test("an administrator who opens /live without a provider is taken to set Live T
   signedIn();
   start("/live");
   expect(await screen.findByRole("heading", { name: "Set up Live TV" })).toBeTruthy();
+  expect(at.current).toBe("/settings/live-tv");
   expect(screen.getAllByRole("link", { name: "Add a provider" }).length).toBeGreaterThan(0);
 });
 
@@ -154,22 +155,26 @@ test("with a lineup, Live TV is in the sidebar and the phones' menu, for adminis
 
 test("once a provider is added, Live TV comes into the sidebar when its lineup is read", async () => {
   let groups: ReturnType<Handler> = { status: 200, body: { favorites: 0, recent: 0, items: [] } };
-  signedIn({
+  const sent = signedIn({
     "GET /api/v1/live/groups": () => groups,
     "POST /api/v1/live/providers/test": () => ({ status: 200, body: { facts: [] } }),
     "POST /api/v1/live/providers": () => ({ status: 201, body: { provider: provider(), facts: [] } }),
   });
-  start("/settings/live-tv/providers/new/xtream");
+  const { client } = start("/settings/live-tv/providers/new/xtream");
   await userEvent.type(await screen.findByLabelText("Server address"), "http://line.example.tv:8080");
   await userEvent.type(screen.getByLabelText("User name"), "sam");
   await userEvent.type(screen.getByLabelText("Password"), "secret");
   await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  const asked = () => sent.filter((r) => r.route === "GET /api/v1/live/groups").length;
+  const before = asked();
   await userEvent.click(await screen.findByRole("button", { name: "Add" }));
-  // The lineup is read as a job, after the answer.
+  // Asked again on adding, before the job has read the lineup: still none.
+  await waitFor(() => expect(asked()).toBeGreaterThan(before));
+  await groupsAnswered(client);
   groups = lineup;
   const nav = screen.getByRole("navigation", { name: "Main navigation" });
-  expect(await within(nav).findByRole("link", { name: "Live TV" }, { timeout: 5000 })).toBeTruthy();
-});
+  expect(await within(nav).findByRole("link", { name: "Live TV" }, { timeout: 8000 })).toBeTruthy();
+}, 15_000);
 
 test("an Xtream provider is tested, then added", async () => {
   let providers: unknown[] = [];
