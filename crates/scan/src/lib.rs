@@ -66,6 +66,14 @@ const MANY_MISSING: usize = 20;
 /// the time it's being written at, by a share's clock that runs fast.
 const CLOCK_SKEW: i64 = 10 * 60 * 1000;
 
+/// New files a scan reads before it puts those it can in their copies,
+/// so a library fills in as it's read (scanning.md#a-files-way-in).
+pub const BATCH_FILES: usize = 200;
+
+/// How long a scan reads before it puts what it can in copies, at most,
+/// in milliseconds.
+const BATCH_MS: i64 = 15_000;
+
 /// How soon a location found offline is looked at again.
 pub const OFFLINE_AGAIN: Duration = Duration::from_secs(10 * 60);
 
@@ -254,6 +262,9 @@ pub struct Scanner {
     /// Told as a scan has written what NFOs say.
     nfos_written: Listeners<NfosWritten>,
     progresses: Progresses,
+    /// New files read before a batch is put in copies: [`BATCH_FILES`],
+    /// but for tests.
+    batch_files: std::sync::atomic::AtomicUsize,
 }
 
 impl Scanner {
@@ -280,7 +291,15 @@ impl Scanner {
             listeners: Listeners::default(),
             nfos_written: Listeners::default(),
             progresses: Progresses::default(),
+            batch_files: std::sync::atomic::AtomicUsize::new(BATCH_FILES),
         })
+    }
+
+    /// Puts what's read in copies every `files` new files: for tests of
+    /// batches smaller than [`BATCH_FILES`].
+    #[doc(hidden)]
+    pub fn set_batch_files(&self, files: usize) {
+        self.batch_files.store(files.max(1), std::sync::atomic::Ordering::Relaxed);
     }
 
     /// A scan of `location` said to run, with no progress, until what's
@@ -461,7 +480,36 @@ impl Scanner {
         let max_year = self.max_year();
         let gone_by_id: HashMap<Uuid, &KnownFile> = gone.iter().map(|k| (k.id, *k)).collect();
         let mut moves: Vec<(&KnownFile, ReadFile<'_>)> = Vec::new();
+        // New files held until everything's read: those of a stack key a
+        // file the catalog has is in, or a gone file moved into.
         let mut stacks: BTreeMap<String, Vec<ReadFile<'_>>> = BTreeMap::new();
+        // New files put in copies as reading goes: those of a stack key
+        // only new files are in, none of them moved, so nothing still to
+        // read changes how they group. Each key goes whole, once its last
+        // file is read.
+        let mut batch: BTreeMap<String, Vec<ReadFile<'_>>> = BTreeMap::new();
+        let known_keys: HashSet<String> = known.iter().map(|k| kind.stack_key(&k.path)).collect();
+        let keys: Vec<String> = new.iter().map(|entry| kind.stack_key(entry.path.as_str())).collect();
+        // Where each key's last new file is in the reading.
+        let last_of: HashMap<&str, usize> = keys.iter().enumerate().map(|(n, key)| (key.as_str(), n)).collect();
+        let mut moved_into: HashSet<&str> = HashSet::new();
+        let one_movie = one_movie_folders(kind, &listing.movies, max_year);
+        let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
+        let mut nfos = Nfos::default();
+        let mut replaced: HashSet<Uuid> = HashSet::new();
+        let batching = Batching {
+            source: source.as_ref(),
+            listed: &listed,
+            unsettled: &unsettled,
+            root: &target.root,
+            kind,
+            max_year,
+            location,
+        };
+        let batch_files = self.batch_files.load(std::sync::atomic::Ordering::Relaxed);
+        let mut since_batch = 0_usize;
+        let mut batch_at = self.now_ms();
+        let mut reachable = false;
         // Files there as they were, and those left to settle, are as done
         // as they'll be: in their copies, or for a later scan.
         let new_count = u64::try_from(new.len()).unwrap_or(u64::MAX);
@@ -472,24 +520,67 @@ impl Scanner {
             p.to_read += new_count;
             p.grouped = p.found.saturating_sub(p.to_read).saturating_add(p.grouped);
         });
-        for entry in new {
+        for (n, &entry) in new.iter().enumerate() {
             if stop() {
                 // Before anything's taken for gone: what it hasn't read
-                // yet may be a gone file, moved.
+                // yet may be a gone file, moved. What's in copies stays.
                 scanned.stopped = true;
                 return Ok(scanned);
+            }
+            // Past a folder, or enough read: the keys read whole go in
+            // their copies.
+            let past_folder = n > 0 && new[n - 1].path.parent() != entry.path.parent();
+            if !batch.is_empty()
+                && (past_folder || since_batch >= batch_files || self.now_ms().saturating_sub(batch_at) >= BATCH_MS)
+            {
+                let done: Vec<String> = batch
+                    .keys()
+                    .filter(|key| last_of.get(key.as_str()).is_some_and(|last| *last < n))
+                    .cloned()
+                    .collect();
+                if !done.is_empty() {
+                    if !reachable {
+                        self.catalog.set_reachable(location, true).await?;
+                        reachable = true;
+                    }
+                    let files: Vec<ReadFile<'_>> = done.iter().filter_map(|key| batch.remove(key)).flatten().collect();
+                    self.place_new(&batching, &mut nfos, files, &mut scanned, &mut replaced).await?;
+                    since_batch = 0;
+                    batch_at = self.now_ms();
+                }
             }
             let fingerprint = read_fingerprint(source.as_ref(), entry).await;
             // One that can't be read is left for the next scan: done, for
             // this one.
             self.read_one(location, fingerprint.is_none());
+            since_batch += 1;
             let Some(fingerprint) = fingerprint else { continue };
             let name = kind.parse(entry.path.as_str(), max_year);
             let file = ReadFile { entry, name, fingerprint };
+            let key = keys[n].as_str();
             match gone_by_print.remove(&(file.fingerprint.clone(), size_of(entry))).and_then(|id| gone_by_id.get(&id)) {
-                Some(k) => moves.push((k, file)),
-                None => stacks.entry(kind.stack_key(entry.path.as_str())).or_default().push(file),
+                Some(k) => {
+                    moves.push((k, file));
+                    // The key's new files group with the file moved in.
+                    if moved_into.insert(key)
+                        && let Some(read) = batch.remove(key)
+                    {
+                        stacks.entry(key.to_owned()).or_default().extend(read);
+                    }
+                }
+                None if known_keys.contains(key) || moved_into.contains(key) => {
+                    stacks.entry(key.to_owned()).or_default().push(file);
+                }
+                None => batch.entry(key.to_owned()).or_default().push(file),
             }
+        }
+        // The rest of the batch is read whole now.
+        if !batch.is_empty() {
+            if !reachable {
+                self.catalog.set_reachable(location, true).await?;
+            }
+            let files: Vec<ReadFile<'_>> = std::mem::take(&mut batch).into_values().flatten().collect();
+            self.place_new(&batching, &mut nfos, files, &mut scanned, &mut replaced).await?;
         }
 
         let moved: HashSet<Uuid> = moves.iter().map(|(k, _)| k.id).collect();
@@ -502,9 +593,6 @@ impl Scanner {
         // The NFO each file there takes now, read where it came or changed,
         // before anything's written: a scan stopped here takes nothing for
         // gone. A file under a folder that couldn't be read keeps its NFO.
-        let one_movie = one_movie_folders(kind, &listing.movies, max_year);
-        let listed = ListedNfos { by_path: &listing.nfos, one_movie: &one_movie, kind, max_year };
-        let mut nfos = Nfos::default();
         let present = known.iter().filter(|k| {
             !moved.contains(&k.id)
                 && !missing_now.contains(&k.id)
@@ -590,7 +678,6 @@ impl Scanner {
         // Stacks touched, with those that share a copy with them, grouped
         // again together.
         let mut done: HashSet<String> = HashSet::new();
-        let mut replaced: HashSet<Uuid> = HashSet::new();
         for start in &touched {
             if done.contains(start) {
                 continue;
@@ -821,6 +908,51 @@ impl Scanner {
         // Read to the end: its first scan, if it was, is done.
         self.catalog.set_scanned(location, started).await?;
         Ok(scanned)
+    }
+
+    /// Puts `files`, new files of stack keys read whole that no other file
+    /// groups with, in their copies, with their NFOs: a batch, as reading
+    /// goes (scanning.md#a-files-way-in).
+    async fn place_new(
+        &self,
+        b: &Batching<'_>,
+        nfos: &mut Nfos,
+        files: Vec<ReadFile<'_>>,
+        scanned: &mut Scanned,
+        replaced: &mut HashSet<Uuid>,
+    ) -> Result<(), ScanError> {
+        for file in &files {
+            nfos.look(b.source, b.listed, file.entry.path.as_str(), None, &b.unsettled).await;
+        }
+        let there: Vec<There> = files
+            .into_iter()
+            .map(|file| {
+                let nfo = nfos.now(file.entry.path.as_str(), None);
+                There::new(b.kind, file, nfo)
+            })
+            .collect();
+        let mut by_key: BTreeMap<&str, Vec<&There>> = BTreeMap::new();
+        for file in &there {
+            by_key.entry(file.key.as_str()).or_default().push(file);
+        }
+        // A call for each key, as at the end: a group finds the work the
+        // one before it made.
+        let none = HashMap::new();
+        for (key, files) in &by_key {
+            let mut groups = group(key, files, &none);
+            for group in &mut groups {
+                kinds::name_from_location(&mut group.guess, b.root, b.max_year);
+            }
+            if groups.is_empty() {
+                continue;
+            }
+            let regrouped = self.catalog.regroup(b.location, &groups).await?;
+            let placed = u64::try_from(files.len()).unwrap_or(u64::MAX);
+            self.progresses.change(b.location, |p| p.grouped = p.grouped.saturating_add(placed).min(p.found));
+            scanned.added += regrouped.added;
+            replaced.extend(regrouped.replaced);
+        }
+        Ok(())
     }
 
     fn now_ms(&self) -> i64 {
@@ -1098,6 +1230,17 @@ impl There {
             nfo,
         }
     }
+}
+
+/// What a scan's batches of new files share.
+struct Batching<'a> {
+    source: &'a dyn Source,
+    listed: &'a ListedNfos<'a>,
+    unsettled: &'a (dyn Fn(&Entry) -> bool + Sync),
+    root: &'a str,
+    kind: Kind,
+    max_year: i32,
+    location: Uuid,
 }
 
 /// A stack's discs, each at its place.
