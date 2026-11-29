@@ -2093,3 +2093,124 @@ async fn a_scan_of_a_location_that_isnt_there_says_nothing() {
     s.scanner.scan(Uuid::from_u128(9), || false).await.unwrap();
     assert!(changes.try_recv().is_err());
 }
+
+/// Six films, each in a folder of its own.
+fn six_films(s: &Setup) {
+    for (n, title) in ["Alien", "Brazil", "Casino", "Dune", "Fargo", "Heat"].iter().enumerate() {
+        s.file(&format!("{title} (199{n})/{title} (199{n}).mkv"), 50_000 + n * 1_000);
+    }
+}
+
+#[tokio::test]
+async fn a_first_scan_fills_the_library_in_as_it_reads() {
+    let s = setup().await;
+    six_films(&s);
+    // What's ready, each time the scan asks whether to stop.
+    let seen = std::sync::Mutex::new(Vec::new());
+    let stop = || {
+        if let Some(p) = s.scanner.progress().first() {
+            seen.lock().unwrap().push((p.listed, p.read, p.grouped, p.found));
+        }
+        false
+    };
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert_eq!(scanned.added, 6);
+    let seen = seen.into_inner().unwrap();
+    assert!(
+        seen.iter().any(|&(listed, read, grouped, found)| listed && grouped > 0 && grouped < found && read < found),
+        "files are ready before the reading ends: {seen:?}"
+    );
+    assert_eq!(s.works().await.len(), 6);
+}
+
+#[tokio::test]
+async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
+    let s = setup().await;
+    six_films(&s);
+    // Each with an NFO: those of the files placed are written by the next.
+    for (n, title) in ["Alien", "Brazil", "Casino", "Dune", "Fargo", "Heat"].iter().enumerate() {
+        let nfo = format!("<movie><title>{title}</title><year>199{n}</year><plot>Told.</plot></movie>");
+        s.text(&format!("{title} (199{n})/{title} (199{n}).nfo"), &nfo, OLD);
+    }
+    // Stops once three files are in their copies.
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 3);
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert!(scanned.stopped);
+    assert_eq!((scanned.added, scanned.nfos), (3, 0), "{scanned:?}");
+    // The first three by path.
+    assert_eq!(s.works().await, ["Alien (1990): 1/1", "Brazil (1991): 1/1", "Casino (1992): 1/1"]);
+
+    // The next goes on, and makes no copy twice.
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.moved, scanned.missing, scanned.nfos), (3, 0, 0, 6), "{scanned:?}");
+    let works = s.works().await;
+    assert_eq!(works.len(), 6, "{works:?}");
+    assert!(works.iter().all(|w| w.ends_with(": 1/1")), "one copy each: {works:?}");
+    let copies: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM copies").fetch_one(s.db.read()).await.unwrap();
+    let parts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM copy_parts").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!((copies, parts), (6, 6));
+    assert_eq!(s.scan().await, Scanned::default(), "nothing changed");
+}
+
+#[tokio::test]
+async fn a_stack_read_across_batches_is_one_copy() {
+    let s = setup().await;
+    // A batch after every file: the stack waits for its last disc.
+    s.scanner.set_batch_files(1);
+    s.file("Films/Kill Bill (2003) - cd1.avi", 70_000);
+    s.file("Films/Kill Bill (2003) - cd2.avi", 80_000);
+    s.file("Films/Kill Bill (2003) - cd3.avi", 90_000);
+    s.file("Films/Brazil (1985).mkv", 60_000);
+    s.file("Films/Zodiac (2007).mkv", 65_000);
+    let scanned = s.scan().await;
+    assert_eq!(scanned.added, 5);
+    assert_eq!(s.works().await, ["Brazil (1985): 1/1", "Kill Bill (2003): 1/1", "Zodiac (2007): 1/1"]);
+    assert_eq!(
+        s.copies("Kill Bill").await,
+        [(None, (1..=3).map(|n| format!("Films/Kill Bill (2003) - cd{n}.avi")).collect::<Vec<_>>())]
+    );
+}
+
+#[tokio::test]
+async fn a_file_moved_among_new_ones_keeps_its_copy() {
+    // The disc moved is read before the new one, or after it, by its
+    // name.
+    for (moved, new) in [(1, 2), (2, 1)] {
+        let s = setup().await;
+        s.scanner.set_batch_files(1);
+        s.file(&format!("Haet (2003)/Haet (2003) - cd{moved}.avi"), 70_000);
+        s.scan().await;
+        let before = s.file_id(&format!("Haet (2003)/Haet (2003) - cd{moved}.avi")).await.unwrap();
+
+        // Moved into a folder with a new disc beside it, among new films.
+        s.rename(
+            &format!("Haet (2003)/Haet (2003) - cd{moved}.avi"),
+            &format!("Heat (2003)/Heat (2003) - cd{moved}.avi"),
+        );
+        s.file(&format!("Heat (2003)/Heat (2003) - cd{new}.avi"), 80_000);
+        s.file("Alien (1979)/Alien (1979).mkv", 60_000);
+        s.file("Zodiac (2007)/Zodiac (2007).mkv", 65_000);
+        let scanned = s.scan().await;
+        assert_eq!((scanned.moved, scanned.added, scanned.missing), (1, 3, 0), "{scanned:?}");
+        assert_eq!(s.file_id(&format!("Heat (2003)/Heat (2003) - cd{moved}.avi")).await, Some(before));
+        assert_eq!(s.works().await, ["Alien (1979): 1/1", "Heat (2003): 1/1", "Zodiac (2007): 1/1"]);
+        assert_eq!(s.parts("Heat").await, [2], "cd{moved} moved");
+    }
+}
+
+#[tokio::test]
+async fn a_location_back_with_files_gone_isnt_playable_until_theyre_missing() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.file("Ronin (1998)/Ronin (1998).mkv", 200_000);
+    s.scan().await;
+    // Offline, then back with Ronin gone and new films.
+    s.catalog.set_reachable(s.location, false).await.unwrap();
+    std::fs::remove_file(s.media.path().join("Ronin (1998)/Ronin (1998).mkv")).unwrap();
+    six_films(&s);
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 4);
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert!(scanned.stopped);
+    let works = s.works().await;
+    assert!(works.contains(&"Ronin (1998): 1/0".to_owned()), "gone, so not playable: {works:?}");
+}

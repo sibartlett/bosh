@@ -89,7 +89,19 @@ questions](#open-questions)
 
 Steps 1 to 5 are the scan; the copy appears in its library after step 5,
 with its name from the path, so a new library fills in within minutes
-and gains posters and details as 6 and 7 catch up. Each step is a job of
+and gains posters and details as 6 and 7 catch up. A scan groups new
+files in batches as it reads them, not once it has read them all: when
+the reading moves past a folder, and at least every 200 files or 15
+seconds. A batch takes the new files of each stack key (a copy's parts
+and editions, side by side in a folder) once its last file is read, so a
+stack is never split across batches; and only keys no file the catalog
+has is in, and no gone file moved into, as nothing still to read can
+change how those group. On a first scan that's every new file. The rest (new files
+of a stack a known file is in, moves, and stacks a file's NFO now groups
+again) wait until everything is read, as do missing and returned files,
+NFOs' fields (written once every file has found its work by its name),
+subtitles and pictures. A scan stopped between batches
+keeps the copies it made; the next finds those files known. Each step is a job of
 the server's queue ([overview.md](overview.md#work-and-the-scheduler)):
 New for files that arrive, Upkeep for a first scan, Waiting when someone
 asks, and a restart picks up where it was.
@@ -916,7 +928,8 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   waiting for an end it may have missed. The
   scanner keeps each running scan's progress in memory: whether it has
   listed everything, the files found, those new or changed to read and
-  read, and those grouped into copies. Identified and fetched are the
+  read, and those grouped into copies, which moves on with each batch
+  ([A file's way in](#a-files-way-in)). Identified and fetched are the
   library's files past matching and fetching, counted from the catalog.
   The time left is the reading's pace, told once a scan has counted all
   it has to read and read for 10 seconds, the longest of the scans

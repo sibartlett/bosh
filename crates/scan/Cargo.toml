@@ -26,11 +26,14 @@ uuid.workspace = true
 
 [features]
 # `Scanner::pretend`, a scan said to run without one, for other crates'
-# tests (as a dev-dependency feature); never in the server.
+# tests (as a dev-dependency feature), and `Scanner::set_batch_files`, for
+# this crate's; never in the server.
 test-util = []
 
 [dev-dependencies]
 context = { workspace = true, features = ["test-util"] }
+# This crate's own test hooks, for its tests.
+scan = { workspace = true, features = ["test-util"] }
 serde_json.workspace = true
 sources-local.workspace = true
 sqlx.workspace = true
