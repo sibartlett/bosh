@@ -874,6 +874,7 @@ export function PlayerPage(props: {
         setHelp(true);
       },
       queue: () => (queueOpen ? closeQueue() : openQueue()),
+      skipIntro,
     };
     commands[command]();
   };
@@ -912,6 +913,8 @@ export function PlayerPage(props: {
     if (command === null) return;
     if (blocked && command !== "fullScreen" && command !== "help" && command !== "queue" && !(converting && command === "toggle")) return;
     if (command === "queue" && !decision) return;
+    // Outside an intro, S is left alone.
+    if (command === "skipIntro" && !intro) return;
     event.preventDefault();
     run(command);
   };
@@ -1011,6 +1014,13 @@ export function PlayerPage(props: {
   const skipAlone = useSkipAlone(intro ? `${work}:${intro.start_ms}` : null, !blocked && !mini, ended !== null || (live && handle !== null));
   const [skipFocused, setSkipFocused] = useState(false);
   const showSkip = intro !== null && (skipAlone || !idle || skipFocused);
+  /** Skip intro, by its pill or S: to the intro's end, said, and the focus to Play as the pill goes. */
+  const skipIntro = () => {
+    if (!intro) return;
+    seekTo(intro.end_ms);
+    say(t("player:ui.introSkipped"));
+    playButton.current?.focus();
+  };
   // On a TV the remote's arrows seek, so Skip intro (while it shows by
   // itself) and Up next take the focus as they come (OK presses them), from
   // Play or from nowhere, and give it back to Play as they go; Skip intro
@@ -1233,11 +1243,7 @@ export function PlayerPage(props: {
             </div>
             {intro && showSkip && (
               <SkipIntro
-                onSkip={() => {
-                  seekTo(intro.end_ms);
-                  say(t("player:ui.introSkipped"));
-                  playButton.current?.focus();
-                }}
+                onSkip={skipIntro}
                 onHover={(over) => (hovering.current = over)}
                 onFocused={setSkipFocused}
               />

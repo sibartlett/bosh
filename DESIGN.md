@@ -2819,8 +2819,8 @@ What the mockup uses, and the rules for the client:
   `primary-strong`.
 - **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
   arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
-  minute on the bar, F full screen, M mute, C subtitles, Q the queue, N
-  next (the queue's next), Shift+N previous, < and > speed, 0 to 9 jump to a tenth of the way, Escape
+  minute on the bar, F full screen, M mute, C subtitles, Q the queue, S
+  skips the intro while one plays, N next (the queue's next), Shift+N previous, < and > speed, 0 to 9 jump to a tenth of the way, Escape
   closes a panel (the queue among them), then a menu, then leaves to the
   small player.
 - **Live TV's keys**: the guide is one stop in the tab order (a roving

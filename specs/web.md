@@ -560,7 +560,9 @@ reports what it sees and does what the server answers.
   seek inside it doesn't, nor a new stream of the same title (another
   quality or track, or one asked again after a failure). The window
   losing the focus leaves a focused pill shown. On a TV it takes the
-  focus only in those 8 seconds, and gives it back to Play as they end.
+  focus only in those 8 seconds, and gives it back to Play as they end;
+  after them, Up from Play goes to the seek bar and Up again to Skip
+  intro, shown with the controls. S skips it too, shown or not.
   Up Next at the
   credits, counting down 10 seconds, with the choice to stay: what's next
   in the queue, and where it comes from ("In your queue", "Next in Slow
@@ -629,8 +631,8 @@ reports what it sees and does what the server answers.
   go back to the player's sizes when it closes.
 - **Keyboard**: space or K pause, J and L ±10 s, arrows seek 5 s and
   change volume 5 %, Page Up and Page Down seek a minute on the bar,
-  F full screen, M mute, C subtitles, Q the queue, N next, Shift+N
-  previous, < and >
+  F full screen, M mute, C subtitles, Q the queue, S skips the intro
+  (while one plays, shown or not), N next, Shift+N previous, < and >
   speed, numbers jump to a tenth of the way; listed with `?`.
 - **Media keys and the system's media controls** (the Media Session API):
   title, artwork, play, pause, seek, next.

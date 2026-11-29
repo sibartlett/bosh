@@ -969,6 +969,9 @@ test("keys are pressed as their fields keep them", () => {
   expect(commandFor("N", nowhere)).toBe("previous");
   expect(commandFor("7", nowhere)).toEqual({ jump: 7 });
   expect(commandFor("x", nowhere)).toBeNull();
+  // S skips the intro, from a field too, as the player's other letters do.
+  expect(commandFor("s", nowhere)).toBe("skipIntro");
+  expect(commandFor("S", { ...nowhere, inField: true })).toBe("skipIntro");
 });
 
 test("the system's media controls get the title and drive the player", async () => {
@@ -1323,7 +1326,10 @@ describe("Skip intro, as it plays", () => {
   async function playing() {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
-    signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 0, markers: [intro] } }) });
+    return signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 0, markers: [intro] } }) });
+  }
+  async function playingFromStart() {
+    const sent = await playing();
     start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
     await streaming();
     act(() => {
@@ -1332,12 +1338,13 @@ describe("Skip intro, as it plays", () => {
     });
     reach(30);
     expect(skip()).toBeNull();
+    return sent;
   }
 
   afterEach(() => vi.useRealTimers());
 
   test("shows by itself for 8 seconds, then hides while the controls do", async () => {
-    await playing();
+    await playingFromStart();
     reach(101);
     moveMouse();
     expect(skip()).not.toBeNull();
@@ -1354,7 +1361,7 @@ describe("Skip intro, as it plays", () => {
   });
 
   test("after its 8 seconds, shows with the controls and hides with them", async () => {
-    await playing();
+    await playingFromStart();
     reach(101);
     wait(9_000);
     expect(skip()).toBeNull();
@@ -1372,7 +1379,7 @@ describe("Skip intro, as it plays", () => {
   });
 
   test("stays while the mouse is over it or it has the focus, and gives the bars' hover back as it goes", async () => {
-    await playing();
+    await playingFromStart();
     reach(101);
     wait(9_000);
     moveMouse();
@@ -1412,7 +1419,7 @@ describe("Skip intro, as it plays", () => {
   test("on a TV takes the focus only in its 8 seconds, then gives it back to Play", async () => {
     document.documentElement.classList.add("tv");
     try {
-      await playing();
+      await playingFromStart();
       reach(101);
       expect(document.activeElement).toBe(skip());
       wait(8_500);
@@ -1426,8 +1433,71 @@ describe("Skip intro, as it plays", () => {
     }
   });
 
+  test("S skips the intro, shown or not, and does nothing outside one", async () => {
+    const sent = await playingFromStart();
+    const press = (key: string, more: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
+      act(() => void document.body.dispatchEvent(event));
+      return event;
+    };
+    // Outside an intro: left alone.
+    expect(press("s").defaultPrevented).toBe(false);
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("30");
+    // In the intro, after its 8 seconds, with the pill gone with the controls.
+    reach(101);
+    wait(9_000);
+    expect(skip()).toBeNull();
+    // A modified S is someone else's.
+    expect(press("s", { ctrlKey: true }).defaultPrevented).toBe(false);
+    expect(press("S").defaultPrevented).toBe(true);
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+    expect(said()).toBe("Intro skipped");
+    // A key pressed, it counts against Still watching?
+    wait(30_000);
+    await act(async () => {});
+    expect(sent.filter((s) => s.route === "POST /api/v1/playback/s1/report").some((s) => (s.body as { touched?: boolean }).touched)).toBe(true);
+  });
+
+  test("on a TV, after its 8 seconds, Up from Play reaches it by the seek bar, and OK skips", async () => {
+    const { startTv, stopTv } = await import("../shell/tv");
+    window.history.replaceState(null, "", "/?tv");
+    startTv();
+    // Laid out as a 1920×1080 screen draws them: Play under the seek bar, Skip intro above its right end.
+    const places: [string, number, number, number, number][] = [
+      [".p-bottom .p-play", 40, 960, 84, 84],
+      [".p-bottom .p-bar", 40, 900, 1840, 24],
+      [".p-skip-intro", 1700, 790, 180, 48],
+    ];
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      const [, left, top, width, height] = places.find(([at]) => this.matches(at)) ?? ["", 0, 0, 0, 0];
+      return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+    });
+    const press = (key: string) =>
+      act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+    try {
+      await playingFromStart();
+      reach(101);
+      wait(9_000);
+      expect(document.activeElement).toBe(document.querySelector(".p-bottom .p-play"));
+      expect(skip()).toBeNull();
+      // Up shows the controls, Skip intro with them, and goes to the seek bar; Up again, to Skip intro.
+      press("ArrowUp");
+      expect(document.activeElement).toBe(document.querySelector(".p-bottom .p-bar"));
+      press("ArrowUp");
+      expect(document.activeElement).toBe(skip());
+      // OK presses it.
+      act(() => void fireEvent.click(document.activeElement!));
+      expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+      expect(said()).toBe("Intro skipped");
+    } finally {
+      stopTv();
+      sessionStorage.clear();
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   test("entering the intro again gives a fresh 8 seconds; a seek inside it doesn't", async () => {
-    await playing();
+    await playingFromStart();
     reach(101);
     wait(5_000);
     // A seek within the intro: the count goes on from when it was entered.
