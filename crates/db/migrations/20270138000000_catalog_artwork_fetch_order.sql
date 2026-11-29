@@ -11,7 +11,7 @@
 -- instead of sorting them all on every page.
 ALTER TABLE artwork ADD COLUMN fetch_tier INTEGER NOT NULL DEFAULT 4;
 
-UPDATE artwork SET fetch_tier = (
+UPDATE artwork SET fetch_tier = coalesce((
     SELECT CASE
              WHEN w.parent_id IS NULL AND artwork.kind IN ('poster', 'square') THEN 0
              WHEN w.parent_id IS NULL THEN 1
@@ -19,11 +19,11 @@ UPDATE artwork SET fetch_tier = (
              WHEN w.kind IN ('season', 'album', 'video_group') THEN 3
              ELSE 4
            END
-    FROM works w WHERE w.id = artwork.work_id);
+    FROM works w WHERE w.id = artwork.work_id), 4);
 
 CREATE TRIGGER artwork_fetch_tier_recorded AFTER INSERT ON artwork
 BEGIN
-    UPDATE artwork SET fetch_tier = (
+    UPDATE artwork SET fetch_tier = coalesce((
         SELECT CASE
                  WHEN w.parent_id IS NULL AND new.kind IN ('poster', 'square') THEN 0
                  WHEN w.parent_id IS NULL THEN 1
@@ -31,14 +31,14 @@ BEGIN
                  WHEN w.kind IN ('season', 'album', 'video_group') THEN 3
                  ELSE 4
                END
-        FROM works w WHERE w.id = new.work_id)
+        FROM works w WHERE w.id = new.work_id), 4)
     WHERE id = new.id;
 END;
 
 CREATE TRIGGER artwork_fetch_tier_changed AFTER UPDATE OF work_id, kind ON artwork
 WHEN old.work_id IS NOT new.work_id OR old.kind IS NOT new.kind
 BEGIN
-    UPDATE artwork SET fetch_tier = (
+    UPDATE artwork SET fetch_tier = coalesce((
         SELECT CASE
                  WHEN w.parent_id IS NULL AND new.kind IN ('poster', 'square') THEN 0
                  WHEN w.parent_id IS NULL THEN 1
@@ -46,7 +46,7 @@ BEGIN
                  WHEN w.kind IN ('season', 'album', 'video_group') THEN 3
                  ELSE 4
                END
-        FROM works w WHERE w.id = new.work_id)
+        FROM works w WHERE w.id = new.work_id), 4)
     WHERE id = new.id;
 END;
 

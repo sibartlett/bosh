@@ -252,16 +252,15 @@ impl Fetcher {
 
     async fn fetch_works(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
         // Each page is read from the top (catalog.md#artwork): what was
-        // fetched leaves the list, what failed waits past the run's start,
-        // and what was left as it was, having changed meanwhile, isn't read
-        // again this run.
-        let mut pass = self.catalog.fetch_pass();
+        // fetched leaves the list, and what wasn't (it failed, or changed
+        // meanwhile) isn't read again this run.
+        let mut tried = Vec::new();
         loop {
             if stop() {
                 fetched.stopped = true;
                 return Ok(());
             }
-            let page = self.catalog.artwork_to_fetch(&pass, PAGE).await?;
+            let page = self.catalog.artwork_to_fetch(&tried, PAGE).await?;
             if page.is_empty() {
                 return Ok(());
             }
@@ -294,7 +293,7 @@ impl Fetcher {
                     store = store.or_else(|| Some(why.clone()));
                 }
                 if self.write(picture, outcome, fetched).await? {
-                    pass.left.push(picture.id);
+                    tried.push(picture.id);
                 }
             }
             if let Some(why) = store {
@@ -312,35 +311,32 @@ impl Fetcher {
         fetch_into(&self.http, &self.blobs, url).await
     }
 
-    /// Writes what became of `picture`: `true` when its row changed
-    /// meanwhile and was left as it was.
+    /// Writes what became of `picture`: `true` when it was tried and isn't
+    /// in the blob store (it failed, or changed meanwhile).
     async fn write(&self, picture: &ToFetch, outcome: Outcome, fetched: &mut Fetched) -> Result<bool, CatalogError> {
-        let stale = match outcome {
+        match outcome {
             Outcome::Kept { hash, width, height } => {
-                let written = self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height)).await?;
-                if written {
+                if self.catalog.artwork_fetched(picture, &hash, Some(width), Some(height)).await? {
                     fetched.fetched += 1;
+                    return Ok(false);
                 }
-                !written
+                fetched.stale += 1;
             }
             Outcome::Failed(failure) => {
                 tracing::debug!(work = %picture.work, kind = picture.kind, "a picture can't be fetched: {}", failure.why);
-                let written = self.catalog.fetch_later(picture, &failure.why, failure.for_good).await? > 0;
-                if written {
+                if self.catalog.fetch_later(picture, &failure.why, failure.for_good).await? > 0 {
                     fetched.failed += 1;
+                } else {
+                    fetched.stale += 1;
                 }
-                !written
             }
             Outcome::Later => {
                 fetched.slowed = true;
-                false
+                return Ok(false);
             }
-            Outcome::Skipped => false,
-        };
-        if stale {
-            fetched.stale += 1;
+            Outcome::Skipped => return Ok(false),
         }
-        Ok(stale)
+        Ok(true)
     }
 }
 

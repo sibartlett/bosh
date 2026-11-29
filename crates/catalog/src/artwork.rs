@@ -41,18 +41,6 @@ pub struct ToFetch {
     pub url: String,
 }
 
-/// A run of the fetch job, as it reads its pages
-/// ([`Catalog::artwork_to_fetch`]). The default starts now.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct FetchPass {
-    /// When it started, in Unix milliseconds: what's set to wait after it
-    /// isn't read again in it.
-    pub started: Option<i64>,
-    /// What it read and left as it was, having changed meanwhile: not read
-    /// again in it.
-    pub left: Vec<Uuid>,
-}
-
 /// A work's chosen picture of a kind, in the blob store.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
@@ -81,35 +69,28 @@ pub(crate) fn hash_of(blob: &str) -> Option<&str> {
 }
 
 impl Catalog {
-    /// The start of a run of the fetch job, as [`Catalog::artwork_to_fetch`]
-    /// reads its pages.
-    pub fn fetch_pass(&self) -> FetchPass {
-        FetchPass { started: Some(now_ms(&self.context)), left: Vec::new() }
-    }
-
     /// Chosen pictures with an address and nothing fetched, and the
     /// provider's best of a kind where another of its pictures is shown,
     /// the first `limit` in the order they're fetched (catalog.md#artwork):
     /// what's seen first, first, by each picture's tier (top-level works'
     /// posters, their other kinds, posters of what holds others, their
-    /// other kinds, the rest), then in the order of their ids. None `pass`
-    /// left as it was, and none waiting to be tried again
-    /// ([`Catalog::fetch_later`]) at the start of `pass`; a wait longer
-    /// than any it could be was set by a clock since put back, and is over.
+    /// other kinds, the rest), then in the order of their ids. None in
+    /// `except`, and none waiting to be tried again
+    /// ([`Catalog::fetch_later`]); a wait longer than any it could be was
+    /// set by a clock since put back, and is over.
     ///
-    /// There's no cursor: what's fetched leaves the list, and what's set to
-    /// wait during the pass waits past its start, so each page is read from
-    /// the top, and a poster recorded meanwhile comes ahead of the stills
-    /// still to fetch.
-    pub async fn artwork_to_fetch(&self, pass: &FetchPass, limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
+    /// There's no cursor: what's fetched leaves the list, so a run reads
+    /// each page from the top, and a poster recorded meanwhile comes ahead
+    /// of the stills still to fetch. The run passes in `except` what it
+    /// read and didn't fetch (it failed, or changed meanwhile), so none is
+    /// read twice in it.
+    pub async fn artwork_to_fetch(&self, except: &[Uuid], limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
         let now = now_ms(&self.context);
-        let started = pass.started.unwrap_or(now).min(now);
         // The longest wait, and a day for the clock's corrections.
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
         // The ids as a JSON array of hex, for one query for all of them.
-        let left =
-            Value::Array(pass.left.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
         // The chosen, read in order by their own index (`artwork_to_fetch`),
         // passing over those waiting in the index alone; and the
         // provider's best where one of its others is chosen and shown, or
@@ -123,7 +104,7 @@ impl Catalog {
                    SELECT * FROM (
                        SELECT id, work_id, kind, url, fetch_tier FROM artwork
                        WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
-                         AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?6 + ?4)
+                         AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
                          AND id NOT IN (SELECT unhex(value) FROM json_each(?2))
                        ORDER BY fetch_tier, id LIMIT ?3)
                    UNION ALL
@@ -136,16 +117,15 @@ impl Catalog {
                        WHERE c.chosen = 1 AND c.source = 'provider' AND c.rank != 0
                          AND (c.blob IS NOT NULL OR c.rank = ?5)
                          AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL
-                         AND (b.fetch_retry_at IS NULL OR b.fetch_retry_at <= ?1 OR b.fetch_retry_at > ?6 + ?4)
+                         AND (b.fetch_retry_at IS NULL OR b.fetch_retry_at <= ?1 OR b.fetch_retry_at > ?1 + ?4)
                          AND b.id NOT IN (SELECT unhex(value) FROM json_each(?2))
                        ORDER BY b.fetch_tier, b.id LIMIT ?3))
                ORDER BY fetch_tier, id LIMIT ?3"#,
-            started,
-            left,
+            now,
+            except,
             limit,
             longest,
-            UNLISTED,
-            now
+            UNLISTED
         )
         .fetch_all(self.db.read())
         .await?;

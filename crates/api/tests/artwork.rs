@@ -104,7 +104,7 @@ impl Server {
         };
         self.catalog.write_match(&unmatched, "tmdb", &found).await.unwrap();
         if let Some(picture) = picture {
-            let to_fetch = self.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 100).await.unwrap();
+            let to_fetch = self.catalog.artwork_to_fetch(&[], 100).await.unwrap();
             let to_fetch = to_fetch.into_iter().find(|p| p.work == work).unwrap();
             let hash = self.blobs.put(picture).await.unwrap();
             assert!(self.catalog.artwork_fetched(&to_fetch, &hash, Some(780), Some(1170)).await.unwrap());
@@ -237,7 +237,7 @@ async fn a_blob_gone_from_the_data_folder_is_fetched_again() {
     let response = s.get(&format!("/api/v1/works/{work}/artwork/poster"), None).await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
     assert_eq!(s.catalog.chosen_picture(work, "poster").await.unwrap(), None, "it's to be fetched");
-    assert_eq!(s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap().len(), 1);
+    assert_eq!(s.catalog.artwork_to_fetch(&[], 10).await.unwrap().len(), 1);
     let jobs = s.jobs.list(10).await.unwrap();
     assert!(jobs.iter().any(|j| j.kind == metadata::FETCH), "{jobs:?}");
 }

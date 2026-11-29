@@ -335,7 +335,7 @@ async fn a_redirect_to_the_local_network_is_refused() {
 async fn a_picture_replaced_while_it_was_fetched_keeps_nothing() {
     let s = setup().await;
     s.matched("Heat", &[("poster", "http://pictures.test/poster.png")]).await;
-    let to_fetch = s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap();
+    let to_fetch = s.catalog.artwork_to_fetch(&[], 10).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE artwork SET url = 'http://pictures.test/new.png'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -561,9 +561,8 @@ impl Setup {
     }
 
     /// The paths of the next `limit` pictures to fetch.
-    async fn next_paths(&self, left: &[Uuid], limit: u32) -> Vec<String> {
-        let pass = catalog::FetchPass { started: None, left: left.to_vec() };
-        let to_fetch = self.catalog.artwork_to_fetch(&pass, limit).await.unwrap();
+    async fn next_paths(&self, except: &[Uuid], limit: u32) -> Vec<String> {
+        let to_fetch = self.catalog.artwork_to_fetch(except, limit).await.unwrap();
         to_fetch.into_iter().map(|p| p.url.trim_start_matches("http://pictures.test").to_owned()).collect()
     }
 }
@@ -619,7 +618,7 @@ async fn a_poster_recorded_during_a_run_comes_before_the_stills_left() {
     let ids = Recorded::new();
     s.show(&ids, "a", 10).await;
     // A page fetched, down into the stills.
-    for picture in s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 6).await.unwrap() {
+    for picture in s.catalog.artwork_to_fetch(&[], 6).await.unwrap() {
         assert!(s.catalog.artwork_fetched(&picture, &"a".repeat(64), Some(1), Some(1)).await.unwrap());
     }
     let b = s.work(&ids, "show", None, None).await;
@@ -650,23 +649,21 @@ async fn a_picture_left_as_it_was_isnt_read_again() {
     let s = setup().await;
     let ids = Recorded::new();
     s.show(&ids, "a", 1).await;
-    let first = s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 1).await.unwrap().remove(0);
+    let first = s.catalog.artwork_to_fetch(&[], 1).await.unwrap().remove(0);
     assert_eq!(first.url, "http://pictures.test/a/poster.png");
     assert_eq!(s.next_paths(&[first.id], 1).await, ["/a/backdrop.png"]);
 }
 
 #[tokio::test]
-async fn what_failed_in_a_run_isnt_read_again_in_it() {
+async fn a_wait_that_ends_during_a_run_keeps_its_place() {
     let s = setup().await;
     let ids = Recorded::new();
     s.show(&ids, "a", 1).await;
-    let pass = s.catalog.fetch_pass();
-    let poster = s.catalog.artwork_to_fetch(&pass, 1).await.unwrap().remove(0);
+    let poster = s.catalog.artwork_to_fetch(&[], 1).await.unwrap().remove(0);
     assert_eq!(s.catalog.fetch_later(&poster, "why", false).await.unwrap(), 1);
-    // A long run: its wait is over, but it was set during the run.
-    s.clock.advance(FETCH_AGAIN_FIRST * 2);
-    assert_eq!(s.catalog.artwork_to_fetch(&pass, 1).await.unwrap()[0].url, "http://pictures.test/a/backdrop.png");
-    assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "the next run tries it again");
+    assert_eq!(s.next_paths(&[], 1).await, ["/a/backdrop.png"], "it waits");
+    s.clock.advance(FETCH_AGAIN_FIRST);
+    assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "then comes first again");
 }
 
 #[tokio::test]
