@@ -59,21 +59,25 @@ impl Rule {
         self.ratings.is_some() || !self.denied.is_empty()
     }
 
-    /// Whether Plex showed unrated titles through this filter's ratings.
+    /// Whether Plex showed unrated titles through this filter's ratings:
+    /// only where it denies ratings, and not unrated ones. A list naming
+    /// `NR` shows titles rated so, never those with no rating, while
+    /// unrated works here are both.
     fn lets_unrated(&self) -> bool {
-        let unrated = |list: &[String]| list.iter().any(|r| ratings::is_unrated(without_country(r)));
-        let listed = self.ratings.as_deref().is_none_or(unrated);
-        listed && !unrated(&self.denied)
+        self.ratings.is_none() && !self.denied.iter().any(|r| ratings::is_unrated(without_country(r)))
     }
 }
 
 /// The limits of a user with these filters; `region` is the server's
 /// country, for ratings that don't say theirs.
 pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
-    // Music isn't limited here: its labels and ratings hold for nothing.
+    // Music's ratings hold for nothing here, and a label shown alone
+    // would hold for movies and TV: only its labels never shown are kept.
     let rules = [(rule(&filters.movies), "movie"), (rule(&filters.television), "show")];
+    let music = rule(&filters.music);
     let mut out = Read::default();
-    if !filters.music.trim().is_empty() {
+    out.hidden.extend(music.hidden.iter().cloned());
+    if music.limits_ratings() || !music.shown.is_empty() || music.other {
         note(&mut out.not_kept, "other_filter");
     }
     let all: Vec<&str> =
@@ -86,9 +90,11 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         .filter_map(|(rule, kind)| {
             let allowed = rule.ratings.as_ref().map(|list| {
                 let known: Vec<u8> = list.iter().filter_map(|r| age_on_list(r, country, kind)).collect();
-                if list.iter().any(|r| !ratings::is_unrated(without_country(r))) && known.is_empty() {
-                    // Plex showed titles rated as listed; here none of
-                    // those ratings reads as an age.
+                let names_unrated = list.iter().any(|r| ratings::is_unrated(without_country(r)));
+                if names_unrated || (!list.is_empty() && known.is_empty()) {
+                    // Plex showed titles rated as listed: here none of
+                    // those ratings reads as an age, or titles rated "NR"
+                    // stay hidden with every other unrated one.
                     note(&mut out.not_kept, "content_rating_filter");
                 }
                 // An empty list allows nothing rated: the youngest age.
@@ -137,10 +143,20 @@ fn note(not_kept: &mut Vec<&'static str>, code: &'static str) {
     }
 }
 
-/// Whether two ratings on Plex's lists are the same, without the country
-/// written before either.
+/// Whether two ratings on Plex's lists are the same: written with the
+/// same country, or neither with one.
 fn same_listed(a: &str, b: &str) -> bool {
-    ratings::same_rating(without_country(a), without_country(b))
+    let country = |r: &str| with_country(r).map(|(c, _)| c);
+    country(a) == country(b) && ratings::same_rating(without_country(a), without_country(b))
+}
+
+/// Whether a rating on Plex's list is `country`'s `rating`: one written
+/// with another country never is.
+fn names(listed: &str, country: &str, rating: &str) -> bool {
+    match with_country(listed) {
+        Some((written, after)) => written.eq_ignore_ascii_case(country) && ratings::same_rating(after, rating),
+        None => ratings::same_rating(listed, rating),
+    }
 }
 
 /// A filter as Plex writes it, read.
@@ -248,13 +264,13 @@ fn below_denied(rule: &Rule, country: &str, by_age: bool, kind: &str, not_kept: 
     if rows.is_empty() {
         return Some(youngest - 1);
     }
-    let denied = |r: &ratings::RatingOption| rule.denied.iter().any(|d| same_listed(d, &r.rating));
+    let denied = |r: &ratings::RatingOption| rule.denied.iter().any(|d| names(d, country, &r.rating));
     let denied_ages: Vec<u8> = rows.iter().filter(|r| denied(r)).map(|r| r.age).collect();
     // A rating Plex shows over the limit, unless another of its age is
     // denied (DE's "FSK 16" beside "16": another name for the same), or
     // the filter's own list leaves it out.
     let listed = |r: &ratings::RatingOption| {
-        rule.ratings.as_deref().is_none_or(|list| list.iter().any(|a| same_listed(a, &r.rating)))
+        rule.ratings.as_deref().is_none_or(|list| list.iter().any(|a| names(a, country, &r.rating)))
     };
     if rows.iter().any(|r| r.age >= youngest && !denied(r) && !denied_ages.contains(&r.age) && listed(r)) {
         note(not_kept, "rating_gap");
@@ -281,7 +297,7 @@ fn below_gap(
         return None;
     }
     let rows = ratings::ratings_by_age(country, kind);
-    let allowed = |r: &ratings::RatingOption| list.iter().any(|a| same_listed(a, &r.rating));
+    let allowed = |r: &ratings::RatingOption| list.iter().any(|a| names(a, country, &r.rating));
     let ages: Vec<u8> = rows.iter().filter(|r| allowed(r)).map(|r| r.age).collect();
     let youngest = *ages.iter().min()?;
     let oldest = known.iter().copied().max()?;
@@ -537,7 +553,9 @@ mod tests {
     fn unrated_titles_show_where_plex_let_them_through() {
         assert!(read_as("contentRating!=R,NC-17", "", "", "US").unrated, "denied, but not unrated ones");
         assert!(!read_as("contentRating!=NR,R", "", "", "US").unrated);
-        assert!(read_as("contentRating=G,NR", "", "", "US").unrated, "a list naming them");
+        let r = read_as("contentRating=G,NR", "", "", "US");
+        assert!(!r.unrated, "a list naming NR shows titles rated so, not those with none");
+        assert_eq!(r.not_kept, ["content_rating_filter"]);
         assert!(!read_as("contentRating=G,PG", "", "", "US").unrated);
         // Every filter with ratings has to.
         assert!(!read_as("contentRating!=R", "contentRating=TV-Y", "", "US").unrated);
@@ -545,9 +563,11 @@ mod tests {
     }
 
     #[test]
-    fn musics_filter_isnt_kept() {
+    fn musics_filter_keeps_only_labels_never_shown() {
         let r = read_as("", "", "label=Kids", "US");
         assert_eq!((r.age, r.shown.len(), r.not_kept.as_slice()), (None, 0, ["other_filter"].as_slice()));
+        let r = read_as("", "", "label!=Explicit", "US");
+        assert_eq!((r.hidden.as_slice(), r.not_kept.len()), (["Explicit".to_owned()].as_slice(), 0));
     }
 
     #[test]
@@ -585,6 +605,10 @@ mod tests {
         assert_eq!(read_as("contentRating!=R|contentRating!=NC-17", "", "", "US").age, None);
         // Lists that must both hold, written two ways.
         assert_eq!(read_as("contentRating=G,PG,PG-13&contentRating=g,pg,pg13", "", "", "US").age, Some(13));
+        // Never another country's rating of the same name.
+        assert_eq!(read_as("contentRating=gb%2F15,gb%2FU&contentRating=au%2F15,gb%2FU", "", "", "US").age, Some(0));
+        let r = read_as("contentRating=G,gb%2FPG,PG-13", "", "", "US");
+        assert_eq!((r.age, r.not_kept.as_slice()), (Some(8), ["rating_gap"].as_slice()), "the US's PG skipped");
     }
 
     #[test]

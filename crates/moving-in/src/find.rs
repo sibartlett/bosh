@@ -73,7 +73,8 @@ pub(crate) fn limits_of(
             (Some(preset), Some(age)) => Some(preset.min(age)),
             (preset, age) => preset.or(age),
         };
-        limits.unrated = read.unrated;
+        // Unrated works show only where the filters' age is the one kept.
+        limits.unrated = read.unrated && read.age.is_some() && limits.age == read.age;
         limits.shown = read.shown;
         limits.hidden = read.hidden;
         limits.not_kept = read.not_kept.into_iter().map(str::to_owned).collect();
@@ -500,7 +501,10 @@ mod tests {
         assert!(limits.not_kept.is_empty(), "{:?}", limits.not_kept);
         // No preset: the filter's.
         let limits = limits_of(&kid(None), Some(&filters("contentRating!=R,NC-17")), None, "US");
-        assert_eq!((limits.age, limits.sections), (Some(13), None));
+        assert_eq!((limits.age, limits.sections, limits.unrated), (Some(13), None, true));
+        // The preset's age kept: its unrated works stay hidden.
+        let limits = limits_of(&kid(Some("little_kid")), Some(&filters("contentRating!=R,NC-17")), None, "US");
+        assert_eq!((limits.age, limits.unrated), (Some(5), false));
         // Movies and TV apart: the lower, and said.
         let apart = UserFilters { television: "contentRating=TV-Y,TV-G".into(), ..filters("contentRating=G,PG") };
         let limits = limits_of(&kid(None), Some(&apart), None, "US");

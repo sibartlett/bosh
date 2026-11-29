@@ -216,8 +216,15 @@ impl UserFilters {
     /// another order, or written another way, are the same.
     pub fn by_type_differ(&self) -> bool {
         fn parts(filter: &str) -> Vec<Vec<String>> {
-            let decoded =
-                |t: &str| url::form_urlencoded::parse(t.as_bytes()).map(|(k, v)| format!("{k}={v}")).collect();
+            let decoded = |t: &str| -> String {
+                url::form_urlencoded::parse(t.as_bytes())
+                    .map(|(k, v)| {
+                        let mut values: Vec<&str> = v.split(',').map(str::trim).collect();
+                        values.sort_unstable();
+                        format!("{k}={}", values.join(","))
+                    })
+                    .collect()
+            };
             let mut parts: Vec<Vec<String>> = filter
                 .split('&')
                 .filter(|p| !p.trim().is_empty())
@@ -1256,7 +1263,7 @@ mod tests {
         // The same filter, its parts in another order and written another way.
         let same = UserFilters {
             movies: "contentRating=G%2CPG&label!=Scary".into(),
-            television: "label!=Scary&contentRating=G,PG".into(),
+            television: "label!=Scary&contentRating=PG,G".into(),
             ..UserFilters::default()
         };
         assert!(!same.by_type_differ());
