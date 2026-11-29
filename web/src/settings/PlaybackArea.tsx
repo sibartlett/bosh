@@ -1,10 +1,11 @@
 // Settings → Playback, whole for phase 1a: the transcoder as it reports
-// itself, its limits (the hardware's defaults, or numbers set here), video
-// conversion on or off, and what's done with picture subtitles a player
-// can't draw. Each saves when it changes; none needs a restart.
+// itself (and, on Rockchip in a container that hides the device tree, that
+// its engines convert H.264 alone, and the fix), its limits (the
+// hardware's defaults, or numbers set here), video conversion on or off,
+// and what's done with picture subtitles a player can't draw. Each saves when it changes; none needs a restart.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { count } from "../format";
 import { t } from "../i18n";
@@ -14,6 +15,13 @@ import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./c
 import { LimitStepper as Stepper } from "./limits";
 
 type View = components["schemas"]["PlaybackSettingsView"];
+
+/** The security options that show Rockchip's MPP the device tree (deploy/docker). */
+const SYSTEMPATHS = "systempaths=unconfined";
+/** Where they go: Compose's setting, and docker run's option. */
+const COMPOSE_OPTION = "security_opt";
+const RUN_OPTION = "--security-opt";
+const APPARMOR = "apparmor=unconfined";
 type Change = components["schemas"]["PlaybackSettingsChange"];
 
 export const playbackQuery = {
@@ -104,6 +112,7 @@ function PlaybackForm({ view }: { view: View }) {
             {t("playback.downMore")}
           </Notice>
         )}
+        {transcoder?.rockchip_chip_unknown && <ChipUnknown />}
       </Section>
 
       <Section id="limits" title={t("playback.limits")} saved={limits.saved}>
@@ -183,6 +192,32 @@ function PlaybackForm({ view }: { view: View }) {
         <Failed error={subtitles.error} />
       </Section>
     </>
+  );
+}
+
+/**
+ * Rockchip's video engines can't read the device tree they tell their chip
+ * by (a container that hides it), so they convert H.264 alone, and the fix:
+ * here and in setup's Playback step.
+ */
+export function ChipUnknown({ className }: { className?: string }) {
+  const { t } = useTranslation("settings");
+  return (
+    <Notice tone="trouble" icon="alert" title={t("playback.chipUnknown")} className={className}>
+      {/* One paragraph: the notice lays its children out one under another. */}
+      <p>
+        <Trans
+          t={t}
+          i18nKey="playback.chipUnknownMore"
+          components={{
+            systempaths: <code className="font-mono">{SYSTEMPATHS}</code>,
+            apparmor: <code className="font-mono">{APPARMOR}</code>,
+            compose: <code className="font-mono">{COMPOSE_OPTION}</code>,
+            run: <code className="font-mono">{RUN_OPTION}</code>,
+          }}
+        />
+      </p>
+    </Notice>
   );
 }
 

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/ffmpeg.rs (https://github.com/pley-media-server/pley, commit
-// 58a033afd; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
+// 58a033afd; Rockchip from commit f1abe05b7, #361; the device tree from commits bd4ea9478, #371, and
+// 8a060412d, #374), Copyright (c) 2026 the Pley authors.
 //! Discovery of the local FFmpeg installation: version, working encoders
 //! (test-encodes, not just "compiled in"), tone mappers, throttling support and
 //! segment muxer semantics. Results are cached on disk keyed by the binaries'
@@ -21,11 +22,11 @@ use transcoder_api::{
     Capabilities, EncoderInfo, GpuPipeline, HwAccel, TonemapMode, TonemapQuality, TonemapSpeed, Tonemapper, VideoCodec,
 };
 
-use crate::devices;
+use crate::devices::{self, ChipHidden};
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 31;
+const DETECTION_REVISION: u32 = 33;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -56,6 +57,7 @@ impl Ffmpeg {
                 encoder_names(&cached.caps),
                 tonemapper_names(&cached.caps),
             );
+            warn_of_unknown_chip(&cached.caps);
             return Self { ffmpeg, ffprobe, caps: cached.caps, segment_times_relative: cached.segment_times_relative };
         }
 
@@ -71,6 +73,7 @@ impl Ffmpeg {
                 caps.dolby_vision,
                 gpu_summary(&caps),
             );
+            warn_of_unknown_chip(&caps);
             let file = CacheFile { key, caps: caps.clone(), segment_times_relative: relative };
             if let Ok(json) = serde_json::to_vec_pretty(&file) {
                 let _ = std::fs::write(cache_path, json);
@@ -218,6 +221,53 @@ fn gpu_summary(caps: &Capabilities) -> String {
         parts.push("Dolby Vision on OpenCL".to_owned());
     }
     parts.iter().map(|p| format!(", {p}")).collect()
+}
+
+/// At every start, as long as Rockchip's MPP can't tell the chip
+/// ([`Capabilities::rockchip_chip_unknown`]), what that costs and the fix.
+/// What hides the chip is asked now, not kept with the capabilities: it
+/// changes once one of the two options is given, and the cache's key
+/// doesn't.
+fn warn_of_unknown_chip(caps: &Capabilities) {
+    if caps.rockchip_chip_unknown
+        && let Some(cause) = devices::rockchip_chip_hidden()
+    {
+        tracing::warn!("{}", unknown_chip_warning(cause));
+    }
+}
+
+/// [`Capabilities::rockchip_chip_unknown`]: FFmpeg has MPP, MPP can't read
+/// the chip's name (`chip_hidden`), and HEVC failed its test for it. An MPP
+/// that tells the chip some other way passes HEVC and isn't said to lack
+/// it; one that fails H.264 too for another reason (its device's group not
+/// joined) still has the chip hidden, which is said, so it's fixed with
+/// the rest.
+fn chip_unknown(caps: &Capabilities, chip_hidden: bool) -> bool {
+    chip_hidden && caps.hwaccels.iter().any(|h| h == "rkmpp") && !caps.encoders.iter().any(|e| e.name == "hevc_rkmpp")
+}
+
+/// [`warn_of_unknown_chip`]'s words: the Docker option that is missing, by
+/// what hides the chip, and the Compose add-on that has it.
+fn unknown_chip_warning(cause: ChipHidden) -> String {
+    let fix = match cause {
+        // Docker's mask hides AppArmor's refusal too: naming both options
+        // spares a host with AppArmor a second round.
+        ChipHidden::Masked => {
+            "The file is missing or empty, as where Docker hides it: give the container `security_opt: \
+             systempaths=unconfined` (compose.rockchip.yaml; `--security-opt systempaths=unconfined` with docker \
+             run), and `apparmor=unconfined` too on a host with AppArmor (compose.rockchip.apparmor.yaml)"
+        }
+        ChipHidden::Denied => {
+            "The file is there but reading it is refused, as AppArmor's profile for Docker does: give the container \
+             `security_opt: apparmor=unconfined` (compose.rockchip.apparmor.yaml; `--security-opt \
+             apparmor=unconfined` with docker run)"
+        }
+    };
+    format!(
+        "Rockchip's MPP can't read the device tree ({}), so it decodes and encodes H.264 but not HEVC, VP9 or AV1. \
+         {fix}",
+        devices::DEVICE_TREE_CHIP
+    )
 }
 
 fn tonemapper_names(caps: &Capabilities) -> String {
@@ -873,6 +923,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.encoders =
         working.iter().filter(|e| e.hardware).cloned().chain(working.iter().filter(|e| !e.hardware).cloned()).collect();
     caps.hdr_transcode = caps.encoders.iter().any(|e| e.main10);
+    caps.rockchip_chip_unknown = chip_unknown(&caps, devices::rockchip_chip_hidden().is_some());
 
     // Rockchip's encoders write no sample aspect ratio: FFmpeg's metadata
     // filters write it after them, where they rewrote their stream here.
@@ -1459,6 +1510,42 @@ fn lists_option(help: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chip_is_unknown_where_mpp_cant_read_it_and_hevc_failed() {
+        let encoder = |name: &str| enc(name, HwAccel::None);
+        let caps = |hwaccels: &[&str], encoders: &[&str]| Capabilities {
+            hwaccels: hwaccels.iter().map(|&h| h.to_owned()).collect(),
+            encoders: encoders.iter().map(|&e| encoder(e)).collect(),
+            ..Default::default()
+        };
+        // MPP took the chip for one with H.264 alone.
+        assert!(chip_unknown(&caps(&["rkmpp"], &["h264_rkmpp", "libx264"]), true));
+        // MPP failing altogether still has the chip hidden.
+        assert!(chip_unknown(&caps(&["rkmpp"], &["libx264"]), true));
+        // The chip's name read, or HEVC passing all the same: nothing to say.
+        assert!(!chip_unknown(&caps(&["rkmpp"], &["h264_rkmpp", "libx264"]), false));
+        assert!(!chip_unknown(&caps(&["rkmpp"], &["h264_rkmpp", "hevc_rkmpp", "libx264"]), true));
+        // An FFmpeg without MPP.
+        assert!(!chip_unknown(&caps(&["vaapi"], &["libx264"]), true));
+    }
+
+    #[test]
+    fn the_unknown_chip_warning_names_the_option_that_is_missing() {
+        let masked = unknown_chip_warning(ChipHidden::Masked);
+        let denied = unknown_chip_warning(ChipHidden::Denied);
+        for warning in [&masked, &denied] {
+            // deploy/docker/README.md's troubleshooting quotes these words.
+            assert!(warning.starts_with("Rockchip's MPP can't read the device tree (/proc/device-tree/compatible)"));
+            assert!(warning.contains("apparmor=unconfined"), "{warning}");
+            assert!(warning.contains("(compose.rockchip.apparmor.yaml"), "{warning}");
+        }
+        // Docker's mask hides whether AppArmor refuses too: both options.
+        assert!(masked.contains("`security_opt: systempaths=unconfined` (compose.rockchip.yaml;"), "{masked}");
+        assert!(masked.contains("`--security-opt systempaths=unconfined` with docker run"), "{masked}");
+        // The file is shown already: AppArmor's option alone.
+        assert!(!denied.contains("systempaths") && !denied.contains("compose.rockchip.yaml"), "{denied}");
+    }
 
     /// A stand-in FFmpeg in `dir` that fails what `fails` (a shell
     /// pattern) matches in its arguments.

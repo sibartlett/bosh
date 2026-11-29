@@ -46,7 +46,7 @@ const wrong = { status: 403, body: { code: "forbidden", message: "The setup code
 const needsName = { status: 422, body: { code: "invalid", message: "Check the name.", details: { fields: { name: "a name needs 1 to 64 characters" } } } };
 
 const hardware = {
-  transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv", "hevc_qsv"], cores: 4, burns_pictures: true },
+  transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv", "hevc_qsv"], cores: 4, burns_pictures: true, rockchip_chip_unknown: false },
   video_conversions: { value: 4, set: null, default: 4, at_most: 32 },
   streams: { value: 8, set: null, default: 8, at_most: 64 },
   convert_video: true,
@@ -484,6 +484,22 @@ test("without a hardware encoder, Playback says what that means", async () => {
   expect(await screen.findByText("Converting 4K is slow without a hardware encoder.")).toBeTruthy();
   expect(screen.getByText("None found, so the processor converts")).toBeTruthy();
   expect(screen.getByText(/1 for every 4 cores without a hardware encoder/)).toBeTruthy();
+});
+
+test("Rockchip's engines that can't tell their chip are said in Playback, with the fix", async () => {
+  midway(
+    { at: "playback" },
+    {
+      "GET /api/v1/playback/settings": () => ({
+        status: 200,
+        body: { ...hardware, transcoder: { ...hardware.transcoder, hardware: ["h264_rkmpp"], rockchip_chip_unknown: true } },
+      }),
+    },
+  );
+  start("/setup/playback");
+  expect(await screen.findByText("Rockchip's video engines can't tell which chip they're on.")).toBeTruthy();
+  expect(screen.getByText("systempaths=unconfined").tagName).toBe("CODE");
+  expect(screen.queryByText("Converting 4K is slow without a hardware encoder.")).toBeNull();
 });
 
 test("a transcoder that isn't answering is said, with Try again, and setup can still finish", async () => {

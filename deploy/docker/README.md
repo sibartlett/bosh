@@ -91,6 +91,20 @@ address. Settings → Other apps turns it off.
   runs as `PUID`:`PGID` (1000:1000 unless set), gives that user the data
   folder on the first start, and keeps no capabilities. `PUID=0` keeps
   root, for rootless Docker.
+- With Rockchip, never run Bosh as root (`BOSH_UID=0` or `PUID=0`)
+  outside rootless Docker. `compose.rockchip.yaml` shows Docker's hidden
+  system files, the device tree among them, which a user without
+  capabilities can read but not change; root could change them, the
+  host's kernel settings among them. On a host with AppArmor,
+  `compose.rockchip.apparmor.yaml` also takes Docker's whole AppArmor
+  profile off Bosh, not only its rule for the device tree: the profile
+  keeps a container from mounting and from writing the kernel's settings.
+  Bosh is still not root, has no capabilities and can gain none, so it can
+  do neither, and its image stays read-only; but the profile is also the
+  layer that would still hold if Bosh ran as root. The image warns in its
+  log when it starts as the host's root where Docker hasn't mounted the
+  kernel's settings read-only, as it hasn't in a privileged container
+  either.
 - `docker exec bosh bosh …` runs a command as the same user.
 
 The health check is `bosh health`, which asks `/health/ready` at the
@@ -107,7 +121,7 @@ converts on the processor.
 |---|---|---|
 | Intel, AMD | VAAPI, Quick Sync (Intel 11th generation and newer), Vulkan tone mapping | `--device /dev/dri` |
 | NVIDIA | NVENC, NVDEC, CUDA scaling, Vulkan tone mapping | `--gpus all` (needs the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)) |
-| Rockchip (RK3588, RK3568 and the like; arm64) | MPP decoding and encoding, RGA scaling | `--device` for `/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap` and `/dev/dri`, or [compose.rockchip.yaml](compose.rockchip.yaml) with `BOSH_ROCKCHIP_GID` set to `stat -c %g /dev/mpp_service` |
+| Rockchip (RK3588, RK3568 and the like; arm64) | MPP decoding and encoding, RGA scaling | `--device` for `/dev/mpp_service`, `/dev/rga`, `/dev/dma_heap` and `/dev/dri` with `--security-opt systempaths=unconfined` (and `--security-opt apparmor=unconfined` on a host with AppArmor), or [compose.rockchip.yaml](compose.rockchip.yaml) with `BOSH_ROCKCHIP_GID` set to `stat -c %g /dev/mpp_service` (and [compose.rockchip.apparmor.yaml](compose.rockchip.apparmor.yaml) after it on a host with AppArmor) |
 
 - Intel's drivers are in the x86-64 image only; Rockchip's MPP and RGA in
   the ARM64 image only.
@@ -116,6 +130,18 @@ converts on the processor.
   ARM64 boards such as the Raspberry Pi, Bosh converts on the processor.
   Its encoders take 8 bits: HDR is tone mapped on the processor (RGA
   brings RK3588's 10-bit frames to it) and HDR kept is x265's.
+- Rockchip's MPP knows which chip it runs on, and so which codecs it has,
+  only from the device tree, which Docker hides. `compose.rockchip.yaml`
+  shows it (`security_opt: systempaths=unconfined`; Podman:
+  `unmask=/sys/firmware` instead); without it, MPP knows H.264 and none of
+  HEVC, VP9 or AV1, the log warns at every start, and Settings → Playback
+  says so under Transcoder.
+- On a host with AppArmor (`docker info` lists `apparmor` among its
+  security options, as on Ubuntu), Docker's AppArmor profile denies
+  reading the device tree as well. `compose.rockchip.apparmor.yaml` runs
+  Bosh without that profile (`security_opt: apparmor=unconfined`), since
+  Docker can't lift one rule of it; [Who it runs as](#who-it-runs-as)
+  says what that gives up.
 - Docker won't start the container if a device it's handed is missing:
   older vendor kernels (4.19, common on RK3568) have no `/dev/dma_heap`,
   so leave it out there.
@@ -128,6 +154,11 @@ converts on the processor.
   group (`docker exec bosh id` lists them) or by everyone (`crw-rw-rw-`).
   `docker exec bosh ls -l /dev/dri` should list `renderD128` for Intel
   and AMD; `docker exec bosh nvidia-smi` should list NVIDIA's GPU.
+- **Rockchip converts H.264 on the chip, but not HEVC, VP9 or AV1?** MPP
+  can't read the device tree: the log warns "Rockchip's MPP can't read the
+  device tree" and names the option missing, `security_opt:
+  systempaths=unconfined`, which `compose.rockchip.yaml` has, and on a
+  host with AppArmor `compose.rockchip.apparmor.yaml` too.
 
 The ARM64 image's FFmpeg takes Rockchip's libraries, which makes it GPLv3
 ([LICENSING.md](../../LICENSING.md)); the x86-64 image's is GPLv2.

@@ -706,9 +706,11 @@ isn't a release platform)
 Rockchip's own kernel, which has `/dev/mpp_service`; the bench has none)
 - Set up: the ARM64 Docker image with
   [compose.rockchip.yaml](../deploy/docker/compose.rockchip.yaml) and
-  `BOSH_ROCKCHIP_GID` set to `stat -c %g /dev/mpp_service`; a library with
-  an H.264 1080p movie, an HEVC 10-bit HDR10 movie, an anamorphic DVD
-  (720×576 or 720×480) and an interlaced recording.
+  `BOSH_ROCKCHIP_GID` set to `stat -c %g /dev/mpp_service` (and
+  [compose.rockchip.apparmor.yaml](../deploy/docker/compose.rockchip.apparmor.yaml)
+  on a host with AppArmor); a library with an H.264 1080p movie, an HEVC
+  10-bit HDR10 movie, an anamorphic DVD (720×576 or 720×480) and an
+  interlaced recording.
 - Do: start it with `BOSH_LOG=info,transcoder=debug` and read the
   transcoder's `detected` line. Play each movie in a browser at a quality
   that needs converting, seek in each, and play a live channel that needs
@@ -721,8 +723,12 @@ Rockchip's own kernel, which has `/dev/mpp_service`; the bench has none)
   squashed; the interlaced recording is deinterlaced on the processor;
   seeks keep playing; the dashboard counts the conversions as the
   hardware's. `top` shows FFmpeg using far less processor than x264
-  would. Note the board, its kernel and how many 1080p conversions keep
-  up at once.
+  would. The log has no "Rockchip's MPP can't read the device tree"
+  warning and Settings → Playback no notice of it; started once without
+  `compose.rockchip.yaml`'s `security_opt` (and once without the AppArmor
+  add-on, on such a host), it has both, the warning naming the option
+  left out, and the `detected` line lacks `hevc_rkmpp`. Note the board,
+  its kernel and how many 1080p conversions keep up at once.
 - Covers: [playback.md: the transcoder](playback.md#the-transcoder),
   [deploy/docker/README.md](../deploy/docker/README.md#hardware-transcoding).
 

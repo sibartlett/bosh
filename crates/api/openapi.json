@@ -34608,7 +34608,8 @@
           "version",
           "hardware",
           "cores",
-          "burns_pictures"
+          "burns_pictures",
+          "rockchip_chip_unknown"
         ],
         "properties": {
           "burns_pictures": {
@@ -34633,6 +34634,10 @@
               "type": "string"
             },
             "description": "The hardware video encoders that passed its test, best first:\nFFmpeg's names (`h264_qsv`, `hevc_nvenc`)."
+          },
+          "rockchip_chip_unknown": {
+            "type": "boolean",
+            "description": "Rockchip's video engines can't read which chip they're on (a\ncontainer that hides the device tree), so they convert H.264 and\nnone of HEVC, VP9 or AV1: HEVC failed the transcoder's test on\nthem."
           },
           "version": {
             "type": "string",

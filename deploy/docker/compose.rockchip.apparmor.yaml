@@ -1,0 +1,25 @@
+# From Pley's deploy/docker/compose.rockchip.apparmor.yaml (https://github.com/pley-media-server/pley,
+# commit 8a060412d, #374), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+#
+# Add-on to compose.rockchip.yaml, for a host with AppArmor, as Ubuntu is
+# (`docker info` then lists apparmor among its security options). From
+# this folder:
+#
+#   BOSH_ROCKCHIP_GID=$(stat -c %g /dev/mpp_service) docker compose \
+#     -f compose.yaml -f compose.rockchip.yaml -f compose.rockchip.apparmor.yaml up -d
+#
+# or add this file after compose.rockchip.yaml to COMPOSE_FILE in .env.
+services:
+  bosh:
+    # Docker's AppArmor profile denies reading anything in /sys/firmware,
+    # the device tree included, even when compose.rockchip.yaml shows it.
+    # Docker has no option for that one rule: this runs Bosh without the
+    # whole profile, which also keeps a container from mounting and from
+    # writing the kernel's settings in /proc and /sys. Bosh still runs as
+    # a user, not root, with no capabilities (cap_drop), unable to gain
+    # any (no-new-privileges) and in a read-only image (compose.yaml), and
+    # such a user can do neither without the profile. Root could, and the
+    # profile is the layer that would still hold against root: as with
+    # compose.rockchip.yaml, never with BOSH_UID=0 outside rootless Docker.
+    security_opt:
+      - apparmor=unconfined

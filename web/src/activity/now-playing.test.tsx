@@ -1,8 +1,8 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, start, type Handler } from "../testing";
+import { events, me, serve, start, type Handler } from "../testing";
 import { comingAt, emptyWords } from "./Tasks";
 
 const priya = {
@@ -319,4 +319,20 @@ test("a session's queue says what's next, and an administrator clears it", async
   await waitFor(() => expect(within(card).queryByText(/^Next:/)).toBeNull());
   expect(within(card).queryByRole("button", { name: /Clear the queue/ })).toBeNull();
   expect(await screen.findByText("Cleared the queue for Priya.")).toBeTruthy();
+});
+
+test("Live says a page left for another address was without its stream, and is live again once it opens", async () => {
+  const stream = events();
+  signedIn();
+  start("/activity");
+  await screen.findByRole("listitem", { name: "Slow Horses: Priya on Living Room Apple TV" });
+  act(() => void stream.opened[0]!.dispatchEvent(new Event("open")));
+  expect(screen.getByText("Live")).toBeTruthy();
+  act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+  expect(await screen.findByText("Live updates stopped.")).toBeTruthy();
+  expect(screen.getByText(/^Updated at /)).toBeTruthy();
+  act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+  act(() => void stream.opened[1]!.dispatchEvent(new Event("open")));
+  await waitFor(() => expect(screen.queryByText("Live updates stopped.")).toBeNull());
+  expect(screen.getByText("Live")).toBeTruthy();
 });
