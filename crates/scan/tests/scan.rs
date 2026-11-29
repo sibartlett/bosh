@@ -2127,24 +2127,22 @@ async fn a_first_scan_fills_the_library_in_as_it_reads() {
 async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
     let s = setup().await;
     six_films(&s);
-    // Each with an NFO, written as its batch is placed.
+    // Each with an NFO: those of the files placed are written by the next.
     for (n, title) in ["Alien", "Brazil", "Casino", "Dune", "Fargo", "Heat"].iter().enumerate() {
         let nfo = format!("<movie><title>{title}</title><year>199{n}</year><plot>Told.</plot></movie>");
         s.text(&format!("{title} (199{n})/{title} (199{n}).nfo"), &nfo, OLD);
     }
-    let mut written = s.scanner.nfos_written();
     // Stops once three files are in their copies.
     let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 3);
     let scanned = s.scanner.scan(s.location, stop).await.unwrap();
     assert!(scanned.stopped);
-    assert_eq!((scanned.added, scanned.nfos), (3, 3), "{scanned:?}");
-    assert!(written.try_recv().is_ok(), "told of the NFOs written");
+    assert_eq!((scanned.added, scanned.nfos), (3, 0), "{scanned:?}");
     // The first three by path.
     assert_eq!(s.works().await, ["Alien (1990): 1/1", "Brazil (1991): 1/1", "Casino (1992): 1/1"]);
 
     // The next goes on, and makes no copy twice.
     let scanned = s.scan().await;
-    assert_eq!((scanned.added, scanned.moved, scanned.missing, scanned.nfos), (3, 0, 0, 3), "{scanned:?}");
+    assert_eq!((scanned.added, scanned.moved, scanned.missing, scanned.nfos), (3, 0, 0, 6), "{scanned:?}");
     let works = s.works().await;
     assert_eq!(works.len(), 6, "{works:?}");
     assert!(works.iter().all(|w| w.ends_with(": 1/1")), "one copy each: {works:?}");
