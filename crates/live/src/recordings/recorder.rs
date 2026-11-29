@@ -265,8 +265,6 @@ impl Recordings {
     /// failed.
     async fn end(&self, job: &Job, path: &Path, incomplete: bool, reason: Option<&'static str>) {
         let inner = &self.0;
-        // Those sharing it, still waiting for it, follow it.
-        let shared = inner.shared_with(job.id).await.unwrap_or_default();
         let size = tokio::fs::metadata(path).await.map(|m| m.len()).unwrap_or(0);
         let why = if size == 0 {
             let _ = tokio::fs::remove_file(path).await;
@@ -299,27 +297,30 @@ impl Recordings {
             }
         };
         let kept = (why == "import").then(|| path.to_string_lossy().into_owned());
-        match self.failed(job.id, why, kept.as_deref()).await {
-            Ok(true) => {}
+        let sharing = match self.failed(job.id, why, kept.as_deref()).await {
+            Ok(Some(sharing)) => sharing,
             // Deleted as it ended: what it wrote goes with it.
-            Ok(false) => {
+            Ok(None) => {
                 if kept.is_some() {
                     let _ = tokio::fs::remove_file(path).await;
                 }
                 self.canceled(job).await;
                 return;
             }
-            Err(err) => tracing::error!("a failed recording can't be written: {err}"),
-        }
+            Err(err) => {
+                tracing::error!("a failed recording can't be written: {err}");
+                Vec::new()
+            }
+        };
         inner.changed(job.id, job.profile, RecordingState::Failed);
-        for (other, profile) in shared {
+        for (other, profile) in sharing {
             inner.changed(other, profile, RecordingState::Failed);
         }
     }
 
-    /// Marks `id` failed, and those sharing it; whether it was, not
-    /// deleted meanwhile.
-    async fn failed(&self, id: Uuid, why: &str, kept: Option<&str>) -> Result<bool, LiveError> {
+    /// Marks `id` failed, and those sharing it, answered with their
+    /// profiles; `None` when it was deleted meanwhile.
+    async fn failed(&self, id: Uuid, why: &str, kept: Option<&str>) -> Result<Option<Vec<(Uuid, Uuid)>>, LiveError> {
         let inner = &self.0;
         let mut tx = inner.live.0.db.write().await?;
         let now = inner.live.now();
@@ -335,17 +336,21 @@ impl Recordings {
         .await?
         .rows_affected();
         if own == 0 {
-            return Ok(false);
+            return Ok(None);
         }
-        sqlx::query!(
-            "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3, path = NULL
-             WHERE shares = ?1 AND state = 'scheduled'",
+        let sharing: Vec<(Uuid, Uuid)> = sqlx::query!(
+            r#"UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3, path = NULL
+               WHERE shares = ?1 AND state = 'scheduled'
+               RETURNING id AS "id: Uuid", profile_id AS "profile: Uuid""#,
             id,
             why,
             now
         )
-        .execute(&mut *tx)
-        .await?;
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r.profile))
+        .collect();
         tx.commit().await?;
         let wants: Vec<Option<Uuid>> = sqlx::query_scalar!(
             r#"SELECT want_id AS "w: Uuid" FROM live_recordings WHERE id = ?1 OR (shares = ?1 AND state = 'failed')"#,
@@ -356,7 +361,7 @@ impl Recordings {
         for want in wants.into_iter().flatten() {
             let _ = inner.catalog.change_want(want, "missed", Some(why), None).await;
         }
-        Ok(true)
+        Ok(Some(sharing))
     }
 
     /// Moves the finished file into its library's folder and adds it as a
@@ -562,18 +567,6 @@ impl Inner {
         {
             tracing::warn!("a rule's recordings can't be kept as it says: {err}");
         }
-    }
-
-    /// The recordings sharing `id`, and their profiles.
-    async fn shared_with(&self, id: Uuid) -> Result<Vec<(Uuid, Uuid)>, LiveError> {
-        let rows = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid" FROM live_recordings
-               WHERE shares = ?1 AND state = 'scheduled'"#,
-            id
-        )
-        .fetch_all(self.live.0.db.read())
-        .await?;
-        Ok(rows.into_iter().map(|r| (r.id, r.profile)).collect())
     }
 
     async fn rule_of(&self, id: Uuid) -> Result<Option<Uuid>, LiveError> {

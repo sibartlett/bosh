@@ -841,25 +841,20 @@ impl Recordings {
                 if !inner.cancel_recording(id).await? {
                     return Box::pin(self.remove_now(asker, id)).await;
                 }
-                // Its task stops, and drops its file; at once, before a
-                // server stopping can pause it.
-                if let Some(stop) = &stop {
-                    stop.store(CANCELED, Ordering::SeqCst);
-                }
+                // Its task stops, and drops its file; unless a server
+                // stopping paused it first: then it's as one paused.
+                let stopping = stop.is_some_and(|stop| stop.swap(CANCELED, Ordering::SeqCst) != PAUSED);
                 // Its want goes now: its rule may go before its task stops.
                 if let Some(want) = inner.want_of(id).await? {
                     let _ = inner.catalog.drop_want(want).await;
                 }
-                match stop {
-                    Some(_) => {}
-                    // Paused by a stop, not yet taken up: what it wrote goes.
-                    None => {
-                        if let Some(path) = inner.path_of(id).await? {
-                            let _ = tokio::fs::remove_file(path).await;
-                        }
-                        inner.changed(id, view.profile, RecordingState::Canceled);
-                        self.reschedule_soon();
+                // Paused by a stop, its task gone: what it wrote goes.
+                if !stopping {
+                    if let Some(path) = inner.path_of(id).await? {
+                        let _ = tokio::fs::remove_file(path).await;
                     }
+                    inner.changed(id, view.profile, RecordingState::Canceled);
+                    self.reschedule_soon();
                 }
             }
             _ => inner.delete_recorded(id).await?,
