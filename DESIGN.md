@@ -1121,6 +1121,30 @@ where it is and the target growing around it.
   widths, the chosen one `raised` with `shadow-xs` and a 1px `line-control`
   edge, so it shows at 3:1 in both themes and not by color alone.
 
+### Folder picker
+
+The one way to choose a folder on the server's disk: Add a library,
+Settings → Libraries (a new library's folders, and a folder added to one),
+and a Plex library's folder when moving in (`web/src/ui/FolderPicker.tsx`).
+
+- **Closed** by default. Where it holds the choice, a `paper` box with a
+  `line-control` edge shows the folder in mono, or "No folder chosen" in
+  `muted`, and **Choose folder…** (a secondary button) at its end; once
+  one is chosen, the button says **Change…**. Where it adds folders to a
+  list, only the button shows, under the list.
+- **Open**: the button (`aria-expanded`, `aria-controls`) opens it in
+  place under itself: a labeled region ("Choose a folder", or the
+  question it answers), focused as it opens, with where it is ("Folders on
+  the server: `/media`"), **Use this folder** and **Cancel**, then Up and
+  the folders inside as 44px rows. A folder that can't be read says so,
+  with Go back.
+- **Closing**: choosing a folder, Cancel or Esc closes it, and focus goes
+  back to the button. Adding to a list closes it after each folder; the
+  button opens it again.
+- An error (a folder refused, or none chosen when one is needed) is
+  `danger` under the box, the box's edge `danger`, and described by the
+  button.
+
 ### The player's controls
 
 All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`) around the picture, as on any screen that shows a film:
@@ -1972,10 +1996,14 @@ every state below.
   Bosh paths in a `sunken` pair, and "Found by Bosh: all 1,212 of Plex's
   files are there" in `primary-strong`. **Check this** (`caution-soft`
   pill, the card's edge mixed toward `caution`): the split in words and a
-  Goes into select. **Where is it?**: the question as the field's label
-  ("Plex sees `/data/anime`. Where does this server see it?") with
-  **Check**; a wrong folder is the field's error, naming a show Plex has
-  in it to look for. **Stays behind** (Photos): dashed, no switch. Left
+  Goes into select. **Where is it?**: the question ("Where is
+  `/data/anime` on this server?") over the [folder picker](#folder-picker),
+  opening at the deepest folder above Plex's path that's here, else the
+  top; a folder chosen is checked at once, and a wrong one is the picker's
+  error, naming a file Plex has in it to look for. Continue with a library
+  brought and its folder still unchosen doesn't go on: each such card says
+  "Choose where its folder is, or turn Bring off.", focus goes to the first
+  one's button, and the foot says how many still need one. **Stays behind** (Photos): dashed, no switch. Left
   out: the card goes flat with "Left out. Nothing in it comes over, and
   nobody's history of it." On phones, the pill and the switch share a
   line under the name.
@@ -1988,18 +2016,19 @@ every state below.
   the libraries Plex shared, a label never shown). A PIN-protected user
   asks for **their Plex PIN** with **Check with Plex** (a `caution` "Needs
   a PIN" pill until it's checked); checked, "…checked with Plex. It
-  becomes the profile's PIN." with Change. Your own row offers **Give your
-  profile a PIN…**, optional. Friends are one line under the list, with
+  becomes the profile's PIN." with Change. Your own row offers **Type your
+  PIN**, optional, only where your Plex profile has one. Friends are one line under the list, with
   Users linked for inviting them.
 - **What to bring** (`…/plan/bring`): Background work's hairline rows, a
   `tint-soft` icon chip, a switch, and under it what was found in counts
   (watched, resume points, ratings, plays; collections and smart ones,
-  playlists; matches, edits, chosen posters; recording rules), then
-  **Always comes** (labels, dates added, markers) as a line.
+  playlists; matches, edits, chosen posters; recording rules).
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
-  behind** as icon lists built from the choices, then a `sunken` block of
-  what happens: the backup first, Plex not changed, how long (naming the
-  libraries whose files it reads). **Move in now**. If Bosh restarted
+  behind** as icon lists built from the choices (the libraries and people
+  coming by name, the first three and "N more" past four), then a
+  `sunken` block of what happens: the backup first, so it can be undone;
+  Plex not changed; that it can take a while, and the page can be left.
+  **Move in now**. If Bosh restarted
   while choosing, a `trouble` notice with a key asks to sign in with Plex
   again, choices kept, and Move in now is disabled with why under it.
 - **Under way** (`#settings/moving-in` while it runs): **Stop** in the
@@ -2885,8 +2914,8 @@ What the mockup uses, and the rules for the client:
      with the queue's rows), `CardMenu`, `PlaylistPicker`, and, loaded on
      demand, `RuleBuilder` and `RowsEditor`.
   4. Sign-in and setup: `SignInForm`, `SetupSteps`, `LibraryForm` with
-     `FolderPicker` (one, in `web/src/ui/`, for adding a library and for
-     Settings' folders).
+     `FolderPicker` (one, in `web/src/ui/`, for adding a library, for
+     Settings' folders, and for moving in).
   5. The player, loaded on demand: `Player`, `SeekBar`, `PlayerMenu`,
      `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,

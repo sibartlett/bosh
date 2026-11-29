@@ -82,7 +82,9 @@
   "list": {
     "and": "{{items}} and {{last}}",
     "or": "{{items}} or {{last}}",
-    "separator": ", "
+    "separator": ", ",
+    "more_one": "{{n}} more",
+    "more_other": "{{n}} more"
   },
   "size": {
     "bytes_one": "{{n}} byte",

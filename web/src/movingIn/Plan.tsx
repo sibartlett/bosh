@@ -8,9 +8,9 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Me } from "../api";
-import { andList, count } from "../format";
+import { andList, count, someNames } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
-import { Badge, Button, cx, Field, Icon, kindIcon, Notice, Problem, Spinner, Switch, type IconName } from "../ui";
+import { Badge, Button, cx, Field, FolderPicker, Icon, kindIcon, Notice, Problem, Spinner, Switch, type IconName } from "../ui";
 import {
   aboutOf,
   area,
@@ -177,6 +177,10 @@ function Libraries({ plan }: { plan: Plan }) {
   const found = plan.libraries.filter((l) => l.status === "new").length;
   const look = plan.libraries.filter((l) => l.status === "check_this").length;
   const ask = plan.libraries.filter((l) => l.status === "where_is_it").length;
+  const list = useRef<HTMLUListElement>(null);
+  const [tried, setTried] = useState(false);
+  // Brought without its folder found: the move would leave it out.
+  const unplaced = plan.libraries.filter((l) => l.status === "where_is_it" && libraryChoice(l, chosen).bring).length;
   const lines = [found ? t("libraries.found", { count: found }) : null, look ? t("libraries.needLook", { count: look }) : null, ask ? t("libraries.notFound", { count: ask }) : null].filter((x): x is string => Boolean(x));
   return (
     <>
@@ -197,18 +201,31 @@ function Libraries({ plan }: { plan: Plan }) {
       {plan.libraries.length === 0 ? (
         <p className="text-base text-muted">{t("libraries.none")}</p>
       ) : (
-        <ul className="flex max-w-[52rem] flex-col gap-3">
+        <ul ref={list} className="flex max-w-[52rem] flex-col gap-3">
           {plan.libraries.map((library) => (
-            <LibraryCard key={library.section} library={library} chosen={chosen} />
+            <LibraryCard key={library.section} library={library} chosen={chosen} tried={tried} />
           ))}
         </ul>
       )}
-      <PlanFoot back={`${area}/server`} next={{ to: `${area}/plan/people`, label: t("continue") }} />
+      <PlanFoot
+        back={`${area}/server`}
+        next={{
+          to: `${area}/plan/people`,
+          label: t("continue"),
+          onClick: (event) => {
+            if (unplaced === 0) return;
+            event.preventDefault();
+            setTried(true);
+            list.current?.querySelector<HTMLElement>("[data-folder-ask] button[aria-expanded]")?.focus();
+          },
+        }}
+        status={tried && unplaced > 0 ? t("libraries.unplaced", { count: unplaced }) : ""}
+      />
     </>
   );
 }
 
-function LibraryCard({ library, chosen }: { library: PlanLibrary; chosen: Choices }) {
+function LibraryCard({ library, chosen, tried }: { library: PlanLibrary; chosen: Choices; tried: boolean }) {
   const { t } = useTranslation("movingIn");
   const choice = libraryChoice(library, chosen);
   const behind = library.status === "stays_behind";
@@ -260,7 +277,7 @@ function LibraryCard({ library, chosen }: { library: PlanLibrary; chosen: Choice
             {t("libraries.leftOut")}
           </Dest>
         ) : (
-          <Where library={library} chosen={chosen} />
+          <Where library={library} chosen={chosen} tried={tried} />
         )}
       </div>
     </li>
@@ -276,7 +293,7 @@ function Dest({ icon, children, caution, quiet }: { icon: IconName; children: Re
   );
 }
 
-function Where({ library, chosen }: { library: PlanLibrary; chosen: Choices }) {
+function Where({ library, chosen, tried }: { library: PlanLibrary; chosen: Choices; tried: boolean }) {
   const { t } = useTranslation("movingIn");
   const choice = libraryChoice(library, chosen);
   const plexPaths = andList(library.folders.map((f) => f.plex_path));
@@ -338,7 +355,7 @@ function Where({ library, chosen }: { library: PlanLibrary; chosen: Choices }) {
             {t("libraries.cantFind")}
           </Dest>
           {library.folders.map((folder) =>
-            folder.path ? <FolderPair key={folder.plex_path} folder={folder} /> : <FolderAsk key={folder.plex_path} folder={folder} example={library.example} />,
+            folder.path ? <FolderPair key={folder.plex_path} folder={folder} /> : <FolderAsk key={folder.plex_path} folder={folder} example={library.example} required={tried} />,
           )}
         </>
       );
@@ -379,35 +396,35 @@ export function FolderPair({ folder }: { folder: PlanFolder }) {
   );
 }
 
-/** A folder Bosh couldn't find, asked for, and checked by Plex's own files. */
-export function FolderAsk({ folder, example }: { folder: PlanFolder; example?: string | null }) {
+/** A folder Bosh couldn't find, chosen on the server's disk, and checked by Plex's own files. */
+export function FolderAsk({ folder, example, required }: { folder: PlanFolder; example?: string | null; required?: boolean }) {
   const { t } = useTranslation("movingIn");
   const client = useQueryClient();
   const say = useSay();
-  const [path, setPath] = useState("");
+  const id = useId();
+  const [path, setPath] = useState<string | null>(null);
   const [missing, setMissing] = useState(false);
   const [notThere, setNotThere] = useState<{ path: string; example?: string | null } | null>(null);
   const check = useMutation({
-    mutationFn: (typed: string) => call(api.POST("/api/v1/moving-in/plex/folder", { body: { plex_path: folder.plex_path, path: typed } })),
-    onSuccess: (result, typed) => {
+    mutationFn: (chosen: string) => call(api.POST("/api/v1/moving-in/plex/folder", { body: { plex_path: folder.plex_path, path: chosen } })),
+    onSuccess: (result, chosen) => {
       if (!result.found) {
-        setNotThere({ path: typed, example: result.example ?? example });
+        setNotThere({ path: chosen, example: result.example ?? example });
         return;
       }
       setNotThere(null);
-      say(t("libraries.foundSaid", { path: typed, count: result.sampled, checked: result.checked }));
+      say(t("libraries.foundSaid", { path: chosen, count: result.sampled, checked: result.checked }));
       void client.invalidateQueries({ queryKey: planQuery.queryKey });
     },
   });
-  const submit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    const typed = path.trim().replace(/(.)\/+$/, "$1");
-    if (!typed) return setMissing(true);
+  const choose = (chosen: string) => {
+    setPath(chosen);
     setMissing(false);
-    check.mutate(typed);
+    setNotThere(null);
+    check.mutate(chosen);
   };
   const fieldError = check.error instanceof Failure ? (check.error.fields.path ?? check.error.fields.plex_path) : undefined;
-  const error = missing
+  const error = missing || (required && path === null)
     ? t("libraries.askMissing")
     : notThere
       ? notThere.example
@@ -415,25 +432,21 @@ export function FolderAsk({ folder, example }: { folder: PlanFolder; example?: s
         : t("libraries.notThere", { path: notThere.path })
       : fieldError;
   return (
-    <form className="flex flex-col gap-2" noValidate onSubmit={submit}>
-      <div className="flex items-end gap-2 max-wide:flex-col max-wide:items-stretch">
-        <Field
-          label={t("libraries.ask", { path: folder.plex_path })}
-          value={path}
-          onChange={(event) => setPath(event.target.value)}
-          className="flex-1 [&_input]:font-mono"
-          autoComplete="off"
-          spellCheck={false}
-          autoCapitalize="none"
-          hint={t("libraries.askHint")}
-          error={error}
-        />
-        <Button type="submit" kind="secondary" busy={check.isPending && t("libraries.checking")} className="mb-[1.6rem] max-wide:mb-0">
-          {t("libraries.check")}
-        </Button>
-      </div>
+    <div role="group" aria-labelledby={`${id}-q`} data-folder-ask className="flex flex-col gap-2">
+      <p id={`${id}-q`} className="text-sm font-semibold text-ink-soft">
+        {t("libraries.ask", { path: folder.plex_path })}
+      </p>
+      <FolderPicker
+        label={t("libraries.ask", { path: folder.plex_path })}
+        near={path ?? folder.plex_path}
+        chosen={path}
+        error={error}
+        busy={check.isPending && t("libraries.checking")}
+        onChoose={choose}
+        onCancel={() => setMissing(path === null)}
+      />
       {check.error != null && !fieldError && <Problem error={asError(check.error)} />}
-    </form>
+    </div>
   );
 }
 
@@ -508,7 +521,7 @@ function PersonCard({ person, plan, chosen, checked, me }: { person: PlanPerson;
         {missingPin && <Badge className="bg-caution-soft text-ink">{t("people.needsPin")}</Badge>}
       </div>
       <div className="flex flex-col gap-3 pl-13 max-wide:pl-0">
-        {person.kind === "you" ? <You me={me} checked={checked} /> : <BecomesField person={person} choice={choice} />}
+        {person.kind === "you" ? <You me={me} checked={checked} pin={person.protected} /> : <BecomesField person={person} choice={choice} />}
         {!out && person.kind !== "you" && <Limits person={person} plan={plan} />}
         {!out && person.kind !== "you" && person.protected && <PinRow person={person} becomes={choice.becomes} joined={choice.becomes === "join" ? person.profile_name : null} checked={checked} />}
       </div>
@@ -516,7 +529,8 @@ function PersonCard({ person, plan, chosen, checked, me }: { person: PlanPerson;
   );
 }
 
-function You({ me, checked }: { me: Me; checked: Record<string, string> }) {
+/** The owner's own card: a PIN offered only where their Plex profile has one. */
+function You({ me, checked, pin }: { me: Me; checked: Record<string, string>; pin: boolean }) {
   const { t } = useTranslation("movingIn");
   const [open, setOpen] = useState(checked[""] !== undefined);
   const field = useRef<HTMLInputElement>(null);
@@ -528,7 +542,7 @@ function You({ me, checked }: { me: Me; checked: Record<string, string> }) {
       <Dest icon="person">
         <Trans t={t} i18nKey="people.yourProfile" values={{ name: me.profile.name }} components={{ strong: <strong className="font-semibold" /> }} />
       </Dest>
-      {open ? (
+      {!pin ? null : open ? (
         <Field
           ref={field}
           label={t("people.ownPin")}
@@ -543,7 +557,7 @@ function You({ me, checked }: { me: Me; checked: Record<string, string> }) {
         />
       ) : (
         <Button kind="quiet" icon="lock" className="-ml-2 self-start" onClick={() => setOpen(true)}>
-          {t("people.givePin")}
+          {t("people.giveOwnPin")}
         </Button>
       )}
     </>
@@ -722,12 +736,6 @@ function BringPage({ plan }: { plan: Plan }) {
           </li>
         ))}
       </ul>
-      <p className="flex max-w-[52rem] items-start gap-2 text-base text-ink-soft">
-        <Icon name="tag" className="mt-0.5 size-5 shrink-0 text-muted" />
-        <span>
-          <Trans t={t} i18nKey="bring.always" components={{ strong: <strong className="font-semibold text-ink" /> }} />
-        </span>
-      </p>
       <PlanFoot back={`${area}/plan/people`} next={{ to: `${area}/plan/check`, label: t("continue") }} />
     </>
   );
@@ -744,7 +752,6 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   const say = useSay();
   const c = coming(plan, chosen, checked);
   const libraries = plan.libraries.filter((l) => comes(l, chosen));
-  const newOnes = libraries.filter((l) => l.status === "new" || libraryChoice(l, chosen).asNew);
   const start = useMutation({
     mutationFn: () => call(api.POST("/api/v1/moving-in/plex/start", { body: startRequest(plan, chosen, checked) })),
     onSuccess: () => {
@@ -757,21 +764,9 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
       if (codeOf(error) === "move_running") navigate(area, { replace: true });
     },
   });
-  const libraryLine = (l: PlanLibrary) => {
-    const choice = libraryChoice(l, chosen);
-    if (l.status === "new" || choice.asNew) return t("check.libraryNew", { name: l.title });
-    const into = l.split?.find((s) => s.library === choice.into)?.name ?? l.into_name ?? "";
-    return t("check.libraryInto", { name: l.title, into });
-  };
-  const personLine = (p: PlanPerson) => {
-    const choice = personChoice(p, chosen);
-    if (choice.becomes === "account") return t("check.personAccount", { name: p.name });
-    if (choice.becomes === "join") return t("check.personJoin", { name: p.name, into: p.profile_name ?? "" });
-    return p.name;
-  };
   const comesList: { icon: IconName; text: string }[] = [
-    { icon: "movie", text: t("check.libraries", { count: libraries.length, n: count(libraries.length), list: andList(libraries.map(libraryLine)) }) },
-    { icon: "person", text: t("check.people", { count: c.people.length, n: count(c.people.length), list: andList(c.people.map(personLine)) }) },
+    ...(libraries.length ? [{ icon: "movie" as const, text: someNames(libraries.map((l) => l.title)) }] : []),
+    ...(c.people.length ? [{ icon: "person" as const, text: someNames(c.people.map((p) => p.name)) }] : []),
   ];
   if (chosen.bring.watch_history) comesList.push({ icon: "played", text: t("check.history", { watched: count(c.watched), inProgress: count(c.inProgress), ratings: count(c.ratings) }) });
   if (chosen.bring.collections_and_playlists) comesList.push({ icon: "stack", text: t("check.collections") });
@@ -810,7 +805,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
             <Trans t={t} i18nKey="check.plexUnchanged" components={{ strong: <strong className="font-semibold" /> }} />
           </SumItem>
           <SumItem icon="clock">
-            {newOnes.length ? t("check.timeNew", { libraries: andList(newOnes.map((l) => l.title)) }) : t("check.time")} {t("check.keepsGoing")}
+            {t("check.time")}
           </SumItem>
         </ul>
       </section>

@@ -141,7 +141,7 @@
         <ul class="lf-chosen" id="${id('chosen')}" aria-label="Chosen folders">${state.folders.map(p => `
           <li>${icon('folder')}<code class="lf-path">${esc(p)}</code><button type="button" class="lf-remove" data-remove="${esc(p)}" aria-label="Remove ${esc(p)}">${icon('remove')}</button></li>`).join('')}
         </ul>
-        ${state.browsing === null ? `<button type="button" class="lf-button lf-secondary lf-add" id="${id('add')}" aria-expanded="false" aria-controls="${id('picker')}">${icon('plus')}${state.folders.length ? 'Add another folder' : 'Choose a folder'}</button>` : ''}
+        ${state.browsing === null ? `<button type="button" class="lf-button lf-secondary lf-add" id="${id('add')}" aria-expanded="false" aria-controls="${id('picker')}">${icon('plus')}Choose folder…</button>` : ''}
         ${pickerHTML()}
         <p class="lf-hint" id="${id('folders-hint')}">Bosh reads these folders and everything in them. It only reads: your files stay as they are.</p>
       </fieldset>`;

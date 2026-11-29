@@ -409,6 +409,7 @@ test("a new library follows the server's language and country unless another is 
   );
   await userEvent.selectOptions(screen.getByLabelText("Country"), "IE");
   await userEvent.type(screen.getByLabelText("Name"), "Films");
+  await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
   await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
   await userEvent.click(screen.getByRole("button", { name: "Add library" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(1));
@@ -454,6 +455,7 @@ test("without the server's language and country, a new library shows none to cho
   expect(await screen.findByText("The settings can't be read.")).toBeTruthy();
   expect(screen.queryByLabelText("Language for titles and summaries")).toBeNull();
   await userEvent.type(screen.getByLabelText("Name"), "Films");
+  await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
   await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
   await userEvent.click(screen.getByRole("button", { name: "Add library" }));
   expect(sentTo(sent, "POST /api/v1/libraries")).toHaveLength(0);
@@ -473,7 +475,7 @@ test("a library's folder is added from the server's folders", async () => {
   });
   start("/settings/libraries/l1");
   expect(await screen.findByRole("heading", { level: 1, name: "Movies" })).toBeTruthy();
-  await userEvent.click(screen.getByRole("button", { name: "Add a folder" }));
+  await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
   await userEvent.click(await screen.findByRole("button", { name: "media" }));
   await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/libraries/l1/locations")[0]?.body).toEqual({ root: "/media" }));
@@ -488,6 +490,7 @@ test("a folder that can't be read is left the way it came", async () => {
         : { status: 200, body: { path: null, parent: null, items: [{ name: "locked", path: "/locked" }], more: false } },
   });
   start("/settings/libraries/new");
+  await userEvent.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await userEvent.click(await screen.findByRole("button", { name: "locked" }));
   expect(await screen.findByText("That folder isn't there, or can't be read.")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Go back" }));
@@ -724,6 +727,7 @@ test("going back from a top that can't be read", async () => {
           : { status: 500, body: { code: "internal", message: "The top can't be read." } },
   });
   start("/settings/libraries/new");
+  await userEvent.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await userEvent.click(await screen.findByRole("button", { name: "media" }));
   await userEvent.click(await screen.findByRole("button", { name: "Up" }));
   expect(await screen.findByText("The top can't be read.")).toBeTruthy();
@@ -745,7 +749,7 @@ test("a name typed back to what's saved follows a change from elsewhere", async 
   const field = (await screen.findByLabelText("Name")) as HTMLInputElement;
   await userEvent.type(field, "x{Backspace}");
   // Renamed elsewhere; read again when a folder's added.
-  await userEvent.click(screen.getByRole("button", { name: "Add a folder" }));
+  await userEvent.click(screen.getByRole("button", { name: "Choose folder…" }));
   await userEvent.click(await screen.findByRole("button", { name: "Use this folder" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Films" })).toBeTruthy();
   await waitFor(() => expect(field.value).toBe("Films"));

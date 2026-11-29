@@ -1,68 +1,239 @@
 // The server's folders, one level at a time, to choose one from
-// (DESIGN.md#mapping-to-the-stack): for a new library's folders, and one
-// added to a library. The one picker in the client.
-import { useQuery } from "@tanstack/react-query";
-import { useId, useState } from "react";
+// (DESIGN.md#folder-picker): for a new library's folders, one added to a
+// library, and a Plex library's folder when moving in. The one picker in
+// the client. Closed, it shows the choice and a button that opens it in
+// place; choosing, Cancel or Esc closes it, and focus goes back to the button.
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
 import { Problem } from "./Notice";
+import { Spinner } from "./Spinner";
 
 const row = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm px-3 text-left hover:bg-well";
 
+type Listing = Awaited<ReturnType<typeof listFolders>>;
+
+function listFolders(path: string | undefined) {
+  return call(api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } } }));
+}
+
+/** The folders above `path`, deepest first, short of the top. */
+export function parentsOf(path: string): string[] {
+  const parts = path.split("/").filter(Boolean);
+  if (!path.startsWith("/")) return [];
+  return parts.slice(0, -1).map((_, i, all) => `/${all.slice(0, all.length - i).join("/")}`);
+}
+
 export function FolderPicker(props: {
   onChoose: (path: string) => void;
-  /** What Use this folder says while the choice is sent. */
+  /** What the button says while the choice is sent. */
   busy?: string | false;
   /** The folder chosen so far, when the picker holds the choice. */
   chosen?: string | null;
   /** Why the choice was refused. */
   error?: string;
+  /** What the opened picker is called; Choose a folder if not said. */
+  label?: string;
+  /** A folder to start near: its deepest parent that's there, else the top. */
+  near?: string;
+  /** Closed without a choice. */
+  onCancel?: () => void;
 }) {
-  const [path, setPath] = useState<string | undefined>(undefined);
+  const { t } = useTranslation("ui");
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!open && refocus.current) {
+      refocus.current = false;
+      button.current?.focus();
+    }
+  }, [open]);
+  const close = () => {
+    refocus.current = true;
+    setOpen(false);
+  };
+  const holds = props.chosen !== undefined;
+  const described = [holds ? `${id}-c` : null, props.error ? `${id}-e` : null].filter(Boolean).join(" ") || undefined;
+  return (
+    <div className="flex flex-col gap-2">
+      <div
+        className={cx(
+          "flex flex-wrap items-center gap-3",
+          holds && "min-h-12 rounded-md border bg-paper py-1.5 pr-1.5 pl-3",
+          holds && (props.error ? "border-danger" : "border-line-control"),
+        )}
+      >
+        {holds && (
+          <p id={`${id}-c`} className="flex min-w-0 flex-1 items-center gap-2 text-base">
+            <Icon name="libraries" className="size-5 shrink-0 text-muted" />
+            {props.chosen ? (
+              <span className="font-mono text-sm break-all text-ink">{props.chosen}</span>
+            ) : (
+              <span className="text-muted">{t("folders.noneChosen")}</span>
+            )}
+          </p>
+        )}
+        <Button
+          ref={button}
+          kind="secondary"
+          className={cx(!holds && "self-start")}
+          aria-expanded={open}
+          aria-controls={open ? `${id}-p` : undefined}
+          aria-describedby={described}
+          aria-disabled={props.busy ? true : undefined}
+          onClick={() => {
+            if (props.busy) return;
+            if (!open) return setOpen(true);
+            close();
+            props.onCancel?.();
+          }}
+        >
+          {props.chosen ? t("folders.change") : t("folders.choose")}
+        </Button>
+        {/* Where a choice is sent, mounted while idle too, so what it says as it fills is heard. */}
+        {props.busy !== undefined && (
+          <span role="status" className={cx("flex items-center gap-2 text-sm text-ink-soft", !props.busy && "sr-only")}>
+            {props.busy && (
+              <>
+                <Spinner />
+                {props.busy}
+              </>
+            )}
+          </span>
+        )}
+      </div>
+      {props.error && (
+        <span id={`${id}-e`} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
+          <Icon name="alert" className="mt-px size-4" />
+          {props.error}
+        </span>
+      )}
+      {open && (
+        <Browser
+          id={`${id}-p`}
+          label={props.label ?? t("folders.title")}
+          near={props.near}
+          onChoose={(path) => {
+            close();
+            props.onChoose(path);
+          }}
+          onCancel={() => {
+            close();
+            props.onCancel?.();
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+/** Where to start: the deepest parent of `near` that can be listed, else the top. */
+function useStart(near: string | undefined) {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: ["folders-near", near ?? ""],
+    enabled: near !== undefined,
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async (): Promise<string | null> => {
+      for (const path of parentsOf(near ?? "")) {
+        try {
+          const listed: Listing = await listFolders(path);
+          client.setQueryData(["folders", path], listed);
+          return path;
+        } catch {
+          // Not here: one up.
+        }
+      }
+      return null;
+    },
+  });
+}
+
+function Browser(props: { id: string; label: string; near?: string; onChoose: (path: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation("ui");
+  const start = useStart(props.near);
+  const panel = useRef<HTMLElement>(null);
+  const finding = props.near !== undefined && start.isPending;
+  // On opening; and once the start is found, if focus went with the loading
+  // row's Cancel, never taking it from somewhere else.
+  const opened = useRef(false);
+  useEffect(() => {
+    const here = document.activeElement;
+    if (!opened.current || here === document.body || panel.current?.contains(here)) panel.current?.focus();
+    opened.current = true;
+  }, [finding]);
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Escape") return;
+    // Only the picker closes, not a dialog it's in.
+    event.preventDefault();
+    event.stopPropagation();
+    props.onCancel();
+  };
+  return (
+    <section
+      ref={panel}
+      id={props.id}
+      tabIndex={-1}
+      aria-label={props.label}
+      onKeyDown={onKeyDown}
+      className="flex flex-col gap-2 rounded-md border border-line-control bg-paper p-3"
+    >
+      {finding ? (
+        <div className="flex items-center justify-between gap-3">
+          <Spinner />
+          <Button kind="quiet" onClick={props.onCancel}>
+            {t("folders.cancel")}
+          </Button>
+        </div>
+      ) : (
+        <Folders start={start.data ?? undefined} onChoose={props.onChoose} onCancel={props.onCancel} onMove={() => panel.current?.focus()} />
+      )}
+    </section>
+  );
+}
+
+function Folders(props: { start?: string; onChoose: (path: string) => void; onCancel: () => void; onMove: () => void }) {
+  const { t } = useTranslation("ui");
+  const [path, setPath] = useState<string | undefined>(props.start);
   // Where it was before: a folder that can't be read is left the way it came.
   const [before, setBefore] = useState<(string | undefined)[]>([]);
+  // The row pressed goes with the list it was in: focus stays in the
+  // picker, so Esc still closes it and the arrows start from there.
   const open = (next: string | undefined) => {
     setBefore((was) => [...was, path]);
     setPath(next);
+    props.onMove();
   };
   const goBack = () => {
     setPath(before.at(-1));
     setBefore((was) => was.slice(0, -1));
+    props.onMove();
   };
-  const id = useId();
-  const { t } = useTranslation("ui");
-  const folders = useQuery({
-    queryKey: ["folders", path ?? ""],
-    queryFn: () => call(api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } } })),
-  });
+  const folders = useQuery({ queryKey: ["folders", path ?? ""], queryFn: () => listFolders(path) });
   const here = folders.data?.path ?? null;
   return (
-    <section
-      aria-labelledby={`${id}-h`}
-      aria-describedby={props.error ? `${id}-e` : undefined}
-      className={cx("flex flex-col gap-2 rounded-md border bg-paper p-3", props.error ? "border-danger" : "border-line-control")}
-    >
-      {props.chosen !== undefined && (
-        <p className="text-sm font-semibold text-ink-soft">
-          <Trans
-            t={t}
-            i18nKey="folders.chosen"
-            components={{ folder: <strong className="font-mono font-normal text-ink">{props.chosen ?? t("folders.noneChosen")}</strong> }}
-          />
-        </p>
-      )}
+    <>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p id={`${id}-h`} className="text-sm text-ink-soft">
+        <p className="text-sm text-ink-soft">
           <Trans t={t} i18nKey="folders.here" components={{ folder: <span className="font-mono text-ink">{here ?? t("folders.top")}</span> }} />
         </p>
-        {here && (
-          <Button kind="secondary" busy={props.busy} onClick={() => props.onChoose(here)}>
-            {t("folders.use")}
+        <div className="flex flex-wrap gap-2">
+          {here && (
+            <Button kind="secondary" onClick={() => props.onChoose(here)}>
+              {t("folders.use")}
+            </Button>
+          )}
+          <Button kind="quiet" onClick={props.onCancel}>
+            {t("folders.cancel")}
           </Button>
-        )}
+        </div>
       </div>
       {folders.error && (
         <>
@@ -74,7 +245,7 @@ export function FolderPicker(props: {
           )}
         </>
       )}
-      <ul className="max-h-72 overflow-y-auto">
+      <ul key={path ?? ""} className="max-h-72 overflow-y-auto">
         {here !== null && (
           <li>
             <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>
@@ -94,12 +265,6 @@ export function FolderPicker(props: {
       </ul>
       {folders.data && folders.data.items.length === 0 && <p className="text-sm text-muted">{t("folders.none")}</p>}
       {folders.data?.more && <p className="text-sm text-muted">{t("folders.more")}</p>}
-      {props.error && (
-        <span id={`${id}-e`} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
-          <Icon name="alert" className="mt-px size-4" />
-          {props.error}
-        </span>
-      )}
-    </section>
+    </>
   );
 }

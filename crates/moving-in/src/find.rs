@@ -360,7 +360,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
             name,
             kind,
             restriction: user.restriction_profile.clone().filter(|r| !r.is_empty()),
-            protected: user.protected && !owner,
+            protected: user.protected,
             can_be_account: kind == PersonKind::Member,
             becomes,
             profile: profile.as_ref().map(|p| p.0),

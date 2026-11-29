@@ -60,10 +60,12 @@ test("an administrator adds a library from a folder on the server", async () => 
   start();
 
   await user.click(await screen.findByRole("button", { name: "Add a library" }));
+  await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await user.click(await screen.findByRole("button", { name: "volume1" }));
   await user.click(await screen.findByRole("button", { name: "Movies" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
-  expect(screen.getByText("/volume1/Movies", { selector: "strong" })).toBeTruthy();
+  expect(screen.getByText("/volume1/Movies")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Change…" }).getAttribute("aria-expanded")).toBe("false");
   await user.selectOptions(screen.getByLabelText("Kind"), "movies");
   // A blank name can't be sent by the form, so the server's check is shown
   // by sending spaces.

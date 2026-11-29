@@ -402,6 +402,7 @@ test("Libraries: one added with the folder picker is listed with its folder, the
   expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
   expect(await screen.findByText("Home stays empty until you add a library in Settings.")).toBeTruthy();
   await user.type(await screen.findByLabelText("Name"), "Movies");
+  await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   await user.click(screen.getByRole("button", { name: "Add library" }));
   expect(await screen.findByRole("heading", { name: "Your libraries" })).toBeTruthy();
@@ -718,6 +719,7 @@ test("a library added closes its form at once, so it isn't sent twice", async ()
   const user = userEvent.setup();
   start("/setup/libraries");
   await user.type(await screen.findByLabelText("Name"), "Movies");
+  await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   await user.click(screen.getByRole("button", { name: "Add library" }));
   await waitFor(() => expect(screen.queryByRole("button", { name: "Add library" })).toBeNull());
@@ -731,6 +733,7 @@ test("a shows library added says it fills later, and the end doesn't say it's be
   start("/setup/libraries");
   await user.type(await screen.findByLabelText("Name"), "Shows");
   await user.selectOptions(screen.getByLabelText("Kind"), "shows");
+  await user.click(await screen.findByRole("button", { name: "Choose folder…" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   await user.click(screen.getByRole("button", { name: "Add library" }));
   expect(await within(screen.getByRole("main")).findByText(/Bosh reads movie libraries for now/)).toBeTruthy();

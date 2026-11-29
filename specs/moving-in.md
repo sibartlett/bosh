@@ -94,8 +94,9 @@ was found.
    gains Plex's history); a Home member with a Plex account of their own
    can instead become an account of their own, made by the move with a
    link to choose a password, as an administrator makes one
-   ([accounts.md](accounts.md#moving-in)). The administrator's profile may be given a PIN here, so
-   the Home users can't switch to it; it's optional
+   ([accounts.md](accounts.md#moving-in)). Where the administrator's own Plex profile has a PIN, their
+   profile here may be given one too, so the Home users can't switch to
+   it; it's optional
    ([accounts.md](accounts.md#switching-profile)). A protected Home user's
    Plex PIN can be typed for their profile to keep it.
 5. **What to bring.** Watch history, collections and playlists, matches
@@ -120,8 +121,12 @@ Docker with `/data/media`, this server with `/media`):
   (`media/movies`, then `movies`), and takes a folder only when one of
   Plex's files is there with the same size. Names compare after Unicode
   normalization and case folding ([scanning.md](scanning.md#paths)).
-- **Asked**: a folder still not found is asked for ("Plex sees
-  `/data/media/tv`. Where does this server see it?"). One answer says where
+- **Asked**: a folder still not found is asked for ("Where is
+  `/data/media/tv` on this server?"), chosen with the folder picker on
+  the server's own disk. It opens at the deepest folder above Plex's path
+  that's here, else the top. A library brought without its folder found
+  can't go on to People: Continue says how many still need one, until each
+  is found or left out. One answer says where
   the others are too: `/data/media/movies` at `/media/movies` puts
   `/data/media/tv` at `/media/tv`, and the server checks each.
 - **On a source**: a Plex folder whose files this server reaches through

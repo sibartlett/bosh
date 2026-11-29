@@ -28582,7 +28582,7 @@
           },
           "protected": {
             "type": "boolean",
-            "description": "Switching to them on Plex asks for their PIN: typed, it becomes\ntheir profile's."
+            "description": "Switching to them on Plex asks for their PIN: typed, it becomes\ntheir profile's. For the owner, whether their own Plex profile has\na PIN, so one is offered for their profile here."
           },
           "restriction": {
             "type": [

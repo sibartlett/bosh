@@ -2,7 +2,7 @@
 // tokens, Settings' boundary left behind on moving on, the one folder
 // picker, and a page that couldn't be brought up to date.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, useLocation } from "react-router";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -86,30 +86,79 @@ function picker(node: React.ReactNode) {
     },
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  render(<QueryClientProvider client={client}>{node}</QueryClientProvider>);
+  const wrap = (inner: React.ReactNode) => <QueryClientProvider client={client}>{inner}</QueryClientProvider>;
+  const view = render(wrap(node));
+  return { rerender: (next: React.ReactNode) => view.rerender(wrap(next)) };
 }
 
-test("the folder picker goes in and back, and chooses where it is", async () => {
+test("the folder picker is closed until asked, then goes in and back, and chooses where it is", async () => {
   const chosen = vi.fn();
   const user = userEvent.setup();
   picker(<FolderPicker onChoose={chosen} />);
+  const open = screen.getByRole("button", { name: "Choose folder…" });
+  expect(open.getAttribute("aria-expanded")).toBe("false");
+  expect(screen.queryByRole("region")).toBeNull();
+  // It shows no choice of its own unless it holds one.
+  expect(screen.queryByText("No folder chosen")).toBeNull();
+  await user.click(open);
+  expect(open.getAttribute("aria-expanded")).toBe("true");
+  const region = screen.getByRole("region", { name: "Choose a folder" });
+  expect(open.getAttribute("aria-controls")).toBe(region.id);
+  expect(document.activeElement).toBe(region);
   await user.click(await screen.findByRole("button", { name: "media" }));
   await user.click(await screen.findByRole("button", { name: "locked" }));
   expect(await screen.findByText("It can't be read.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Go back" }));
   await user.click(await screen.findByRole("button", { name: "Use this folder" }));
   expect(chosen).toHaveBeenCalledWith("/media");
-  // It shows no choice of its own unless it holds one.
-  expect(screen.queryByText(/none chosen yet/)).toBeNull();
+  // Choosing closes it, and focus goes back to the button.
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(document.activeElement).toBe(open);
+  expect(open.getAttribute("aria-expanded")).toBe("false");
 });
 
-test("a folder picker holding the choice shows it, and why it was refused", async () => {
-  picker(<FolderPicker onChoose={() => {}} chosen={null} error="It isn't a folder this server can read." />);
-  expect(await screen.findByText("none chosen yet")).toBeTruthy();
-  const region = screen.getByRole("region");
-  expect(region.className).toContain("border-danger");
+test("Cancel and Esc close the folder picker without a choice", async () => {
+  const chosen = vi.fn();
+  const cancelled = vi.fn();
+  const user = userEvent.setup();
+  picker(<FolderPicker onChoose={chosen} onCancel={cancelled} label="Add a folder" />);
+  const open = screen.getByRole("button", { name: "Choose folder…" });
+  await user.click(open);
+  await user.click(within(screen.getByRole("region", { name: "Add a folder" })).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(document.activeElement).toBe(open);
+  await user.click(open);
+  // Focus stays in the picker as it moves, so Esc still closes it.
+  await user.click(await screen.findByRole("button", { name: "media" }));
+  await screen.findByRole("button", { name: "locked" });
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Add a folder" }));
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("region")).toBeNull();
+  expect(document.activeElement).toBe(open);
+  expect(cancelled).toHaveBeenCalledTimes(2);
+  expect(chosen).not.toHaveBeenCalled();
+});
+
+test("a folder picker holding the choice shows it, Change… for one made, and why it was refused", async () => {
+  const { rerender } = picker(<FolderPicker onChoose={() => {}} chosen={null} error="It isn't a folder this server can read." />);
+  expect(screen.getByText("No folder chosen")).toBeTruthy();
+  const button = screen.getByRole("button", { name: "Choose folder…" });
   expect(screen.getByRole("alert").textContent).toBe("It isn't a folder this server can read.");
-  expect(region.getAttribute("aria-describedby")).toBe(screen.getByRole("alert").id);
+  expect(button.getAttribute("aria-describedby")).toContain(screen.getByRole("alert").id);
+  rerender(<FolderPicker onChoose={() => {}} chosen="/media/Movies" />);
+  expect(screen.getByText("/media/Movies")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Change…" })).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a folder picker that sends its choice says so in a region that's already there", () => {
+  const { rerender } = picker(<FolderPicker onChoose={() => {}} busy={false} />);
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe("");
+  rerender(<FolderPicker onChoose={() => {}} busy="Adding…" />);
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status.textContent).toBe("Adding…");
+  expect(screen.getByRole("button", { name: "Choose folder…" }).getAttribute("aria-disabled")).toBe("true");
 });
 
 test("a page that couldn't be brought up to date says so quietly, with Retry", async () => {
