@@ -166,6 +166,8 @@ test("History lists plays by day, filters them in the address, shows earlier one
             }),
             // Brought from Plex when the household moved in.
             play("4", yesterday - hour, { device: { name: "Living Room TV", kind: "plex", app: "Plex", version: "" }, method: "direct" }),
+            // And one whose copy's length wasn't known.
+            play("5", yesterday - 2 * hour, { device: { name: "iOS", kind: "plex", app: "Plex", version: "" }, method: "direct", played_ms: 0, position_ms: null, duration_ms: null }),
           ],
           next: "1700000000000.abc",
           choices,
@@ -182,6 +184,8 @@ test("History lists plays by day, filters them in the address, shows earlier one
   expect(rows[1]?.textContent).toMatch(/Slow Horses.*S5 E1 · “Bad Dates” · Shows.*As it is.*Stopped at 41%/);
   expect(rows[2]?.textContent).toMatch(/Film 4.*Living Room TV.*Played on Plex.*47 min.*Finished/);
   expect(rows[2]?.textContent).not.toMatch(/As it is/);
+  expect(rows[3]?.textContent).toMatch(/Film 5.*iOS.*Played on Plex.*Finished/);
+  expect(rows[3]?.textContent).not.toMatch(/Under a minute/);
   // A row's title is a link to its work; an episode's own address opens its row on its show's page.
   expect(within(rows[0]!).getByRole("link", { name: "Film 1" }).getAttribute("href")).toBe("/works/w1");
   expect(within(rows[1]!).getByRole("link", { name: "Slow Horses" }).getAttribute("href")).toBe("/works/w2");

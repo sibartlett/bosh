@@ -197,7 +197,8 @@ function Row({ play }: { play: Play }) {
         <small>{play.device.kind === "plex" ? t("history.playedOnPlex") : t(`methods.${method}`)}</small>
       </span>
       <span className="hist-len">
-        {duration(play.played_ms)}
+        {/* A play brought from Plex of a copy whose length wasn't known says none. */}
+        {play.device.kind === "plex" && play.played_ms === 0 ? null : duration(play.played_ms)}
         {end && <small>{end}</small>}
       </span>
     </li>

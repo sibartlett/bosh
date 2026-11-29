@@ -209,8 +209,10 @@ each Plex title among the server's works:
   it was watched, on the device Plex names (by its platform where it has
   no name), played with Plex: History says "Played on Plex", and the
   Dashboard's plays leave them out (this server never streamed them),
-  while learned quiet hours count them, as when the household watches. Read as the administrator, a protected Home
-  user's plays come without their PIN. Plays older than History keeps
+  while learned quiet hours count them, as when the household watches.
+  A copy whose length isn't known yet leaves the play's length unsaid.
+  Read as the administrator, a protected Home user's plays come without
+  their PIN. Plays older than History keeps
   ([ops.md](ops.md#history-and-the-dashboards-numbers)) aren't brought;
   a play of a title not found here, or no longer on Plex, in a library
   brought stays behind and is counted so in the report; one in a library
