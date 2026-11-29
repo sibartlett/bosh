@@ -386,6 +386,37 @@ pub(crate) struct Decision {
     /// copy of several parts. Previews made while it plays come as
     /// `previews_ready` on the event stream.
     previews: Option<PreviewsAnswer>,
+    /// The copy's intro and credits, in order, in the timeline of `parts`
+    /// (playback.md#progress-and-markers): the owner's, else from its
+    /// named chapters, else brought from Plex. Players offer Skip intro in
+    /// the intro; watched and Up next come at the last credits in the
+    /// copy's second half.
+    markers: Vec<MarkerAnswer>,
+    /// The copy's chapters, in order, in the same timeline; a chapter's
+    /// `name` is empty where the file names none.
+    chapters: Vec<ChapterAnswer>,
+}
+
+/// An intro or the credits.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MarkerAnswer {
+    kind: MarkerKind,
+    start_ms: i64,
+    end_ms: i64,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum MarkerKind {
+    Intro,
+    Credits,
+}
+
+/// A chapter.
+#[derive(Serialize, ToSchema, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct ChapterAnswer {
+    start_ms: i64,
+    name: String,
 }
 
 /// Seek previews: thumbnails tiled into JPEG sheets
@@ -639,6 +670,23 @@ impl Decision {
             output: played.output.as_ref().map(OutputAnswer::from),
             queue_kept: played.queue_kept,
             previews: played.previews.as_ref().map(|set| crate::background::previews_answer(STREAMS, &played.key, set)),
+            markers: played
+                .markers
+                .iter()
+                .map(|m| MarkerAnswer {
+                    kind: match m.kind {
+                        catalog::MarkerKind::Intro => MarkerKind::Intro,
+                        catalog::MarkerKind::Credits => MarkerKind::Credits,
+                    },
+                    start_ms: m.start,
+                    end_ms: m.end,
+                })
+                .collect(),
+            chapters: played
+                .chapters
+                .iter()
+                .map(|c| ChapterAnswer { start_ms: c.start, name: c.name.clone() })
+                .collect(),
         }
     }
 }

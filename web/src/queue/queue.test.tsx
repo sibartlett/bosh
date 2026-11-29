@@ -554,6 +554,35 @@ test("a report answered without what's next keeps Up next near the end, and drop
   await vi.waitFor(() => expect(screen.queryByRole("region", { name: "The Thing" })).toBeNull());
 });
 
+test("Up next named at the credits is kept there, well before the last 30 seconds", async () => {
+  const server = queueServer([thing]);
+  let answer: Record<string, unknown> = { next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false } };
+  let reports = 0;
+  signedIn({
+    ...server.routes,
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, start_ms: 5_200_000, markers: [{ kind: "credits", start_ms: 5_000_000, end_ms: 5_900_000 }], chapters: [] },
+    }),
+    "POST /api/v1/playback/s1/report": () => {
+      reports += 1;
+      return { status: 200, body: answer };
+    },
+  });
+  start("/play/w1", { state: { title: "Heat" } });
+  await vi.waitFor(() => expect(video().src).not.toBe(""));
+  video().dispatchEvent(new Event("loadedmetadata"));
+  video().dispatchEvent(new Event("playing"));
+  await screen.findByRole("region", { name: "The Thing" });
+  // Past the credits, 13 minutes from the end: an answer without it keeps the card.
+  answer = {};
+  const before = reports;
+  video().dispatchEvent(new Event("pause"));
+  await vi.waitFor(() => expect(reports).toBe(before + 1));
+  await act(async () => {});
+  expect(screen.getByRole("region", { name: "The Thing" })).toBeTruthy();
+});
+
 test("Undo after Clear that the server refuses keeps Undo, to try again", async () => {
   const server = queueServer();
   let refuse = true;

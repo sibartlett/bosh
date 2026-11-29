@@ -9,7 +9,7 @@ mod common;
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};
 
-use catalog::{Catalog, NewLibrary, NewLocation};
+use catalog::{Catalog, MarkerKind, NewLibrary, NewLocation};
 use common::Fake;
 use context::{Context, ManualClock, SeededRandom};
 use futures_util::TryStreamExt;
@@ -1555,6 +1555,43 @@ async fn a_copy_of_two_parts_is_watched_at_ninety_percent_of_both() {
     s.later(10);
     s.report(sam_on(PHONE), &played, 2 * HOUR * 9 / 10, PlayState::Stopped).await.unwrap();
     assert_eq!(s.resume_point(SAM).await, None, "watched");
+}
+
+#[tokio::test]
+async fn a_copy_of_two_parts_gives_each_parts_markers_where_the_part_starts() {
+    let fake = Fake::new(TOKEN);
+    let s = two_parts(&fake).await;
+    let files: Vec<Uuid> =
+        sqlx::query_scalar("SELECT file_id FROM copy_parts ORDER BY position").fetch_all(s.db.read()).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    for (file, kind, start, end) in [(files[0], "intro", 30_000, 90_000), (files[1], "credits", 2_000_000, 3_500_000)] {
+        sqlx::query(r#"INSERT INTO markers (file_id, kind, start, "end", source) VALUES (?1, ?2, ?3, ?4, 'owner')"#)
+            .bind(file)
+            .bind(kind)
+            .bind(start)
+            .bind(end)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let played = s.playback.play(sam_on(TV), s.request(plays_lists())).await.unwrap();
+    let markers: Vec<(MarkerKind, i64, i64)> = played.markers.iter().map(|m| (m.kind, m.start, m.end)).collect();
+    assert_eq!(
+        markers,
+        [(MarkerKind::Intro, 30_000, 90_000), (MarkerKind::Credits, HOUR + 2_000_000, HOUR + 3_500_000)]
+    );
+
+    // Before the second part's credits, at 76 % of the whole, a resume
+    // point; past them, at 78 %, watched.
+    s.later(2);
+    s.report(sam_on(TV), &played, HOUR + 1_900_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    assert_eq!(s.resume_point(SAM).await, Some(HOUR + 1_900_000));
+    s.later(10);
+    s.report(sam_on(TV), &played, HOUR + 2_010_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    assert_eq!(s.resume_point(SAM).await, None, "watched at the credits");
 }
 
 #[tokio::test]

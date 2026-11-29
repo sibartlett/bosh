@@ -1,11 +1,10 @@
 // What the player knows about a work's timeline beyond its length
 // (specs/web.md#the-player): chapters, the intro and the credits, and
 // pictures for the seek bar's preview. The server's play answer carries
-// the pictures once they're made (`previews`, or later `previews_ready`
-// on the event stream), and none of the rest yet, so the player starts
-// from `NO_MARKERS`; the pieces that use them (the chapter ticks and list,
-// Skip intro) show as soon as it does. What plays next is the queue's: Up
-// next at the credits comes from a report's answer.
+// them (`markers`, `chapters`, and `previews` once they're made, or later
+// `previews_ready` on the event stream); the pieces that use them (the
+// chapter ticks and list, Skip intro) show where it has them. What plays
+// next is the queue's: Up next at the credits comes from a report's answer.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { Entry, NextUp } from "../queue/data";
@@ -44,8 +43,44 @@ export interface Markers {
   preview: ((ms: number) => Sprite | null) | null;
 }
 
-/** What the server gives today. */
+/** Before the server's answer. */
 export const NO_MARKERS: Markers = { chapters: [], intro: null, credits_ms: null, preview: null };
+
+type MarkerAnswer = components["schemas"]["MarkerAnswer"];
+type ChapterAnswer = components["schemas"]["ChapterAnswer"];
+
+/**
+ * The play answer's markers and chapters as the player uses them: the
+ * first intro; where the credits start, as the server takes them for
+ * watched and Up next (the last credits in the copy's second half,
+ * specs/playback.md#progress-and-markers); the chapters in order.
+ */
+export function markersFrom(
+  markers: MarkerAnswer[] | undefined,
+  chapters: ChapterAnswer[] | undefined,
+  length: number,
+  previews: Previews | null | undefined,
+): Markers {
+  const all = (markers ?? []).filter((m) => m.end_ms > m.start_ms && m.start_ms >= 0);
+  const intro = all.find((m) => m.kind === "intro") ?? null;
+  const credits = all.filter((m) => m.kind === "credits").map((m) => m.start_ms);
+  const last = credits.length > 0 ? Math.max(...credits) : null;
+  return {
+    chapters: [...(chapters ?? [])].sort((a, b) => a.start_ms - b.start_ms),
+    intro: intro && { start_ms: intro.start_ms, end_ms: intro.end_ms },
+    credits_ms: last !== null && length > 0 && last >= length / 2 && last < length ? last : null,
+    preview: spriteFrom(previews),
+  };
+}
+
+/** How long before the end the server names what's next where the credits don't say (specs/playback.md#the-queue). */
+export const NEXT_BEFORE_END_MS = 30_000;
+
+/** Where a report's answer starts naming what's next: the credits, else 30 seconds before the end, never later than that. */
+export function nextFrom(markers: Markers, length: number): number {
+  const beforeEnd = length - NEXT_BEFORE_END_MS;
+  return markers.credits_ms === null ? beforeEnd : Math.min(markers.credits_ms, beforeEnd);
+}
 
 /**
  * The picture at a time from a file's seek previews: thumbnail `k` shows
@@ -75,7 +110,7 @@ export function chapterAt(chapters: Chapter[], ms: number): Chapter | null {
 
 /**
  * Up next at the credits (specs/playback.md#the-queue), as a report's
- * answer names it from 30 seconds before the end: with autoplay, a count
+ * answer names it from the credits (else 30 seconds before the end): with autoplay, a count
  * of `count_s` seconds of playing, then what's next plays, unless the
  * person stays; without it (autoplay off, or Still watching? after three
  * in a row played on their own), the same card, waiting for a press. A

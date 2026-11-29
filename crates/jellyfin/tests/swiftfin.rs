@@ -1086,8 +1086,8 @@ async fn swiftfin_plays_with_subtitles_after_its_bitrate_test() {
     assert!(played.get("DefaultSubtitleStreamIndex").is_none());
     assert!(subtitle_tracks(played).iter().all(|t| t.1 == Some("Encode")), "{played}");
 
-    // Intro and credits to skip, as its player asks: the catalog keeps no
-    // markers yet, so none.
+    // Intro and credits to skip, as its player asks: none kept for this
+    // one, so none.
     let uri = format!("/MediaSegments/{}?includeSegmentTypes=Intro&includeSegmentTypes=Outro", hex(first));
     let segments = s.get(&token, &uri).await;
     shapes::check("MediaSegmentDtoQueryResult", &segments);
@@ -1563,6 +1563,83 @@ async fn file_of(db: &db::Db, episode: Uuid) -> Uuid {
         .fetch_one(db.read())
         .await
         .unwrap()
+}
+
+/// Keeps a marker on `file`, as moving in from Plex does.
+async fn mark(db: &db::Db, file: Uuid, kind: &str, start: i64, end: i64) {
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(r#"INSERT INTO markers (file_id, kind, start, "end", source) VALUES (?1, ?2, ?3, ?4, 'plex')"#)
+        .bind(file)
+        .bind(kind)
+        .bind(start)
+        .bind(end)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn swiftfin_is_given_the_intro_and_credits_to_skip_and_a_stop_in_the_credits_is_watched() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let first = work(&s.db, "episode", "Good News About Hell").await;
+    let file = file_of(&s.db, first).await;
+    mark(&s.db, file, "intro", 60_000, 150_000).await;
+    mark(&s.db, file, "credits", 1_300_000, 1_500_000).await;
+    mark(&s.db, file, "commercial", 600_000, 700_000).await;
+
+    // Swiftfin asks for every type, and offers to skip intros and outros.
+    let segments = s.get(&token, &format!("/MediaSegments/{}", hex(first))).await;
+    shapes::check("MediaSegmentDtoQueryResult", &segments);
+    let items = segments["Items"].as_array().unwrap();
+    for item in items {
+        shapes::check("MediaSegmentDto", item);
+        assert_eq!(item["ItemId"], hex(first));
+    }
+    let shown: Vec<(&str, i64, i64)> = items
+        .iter()
+        .map(|i| (i["Type"].as_str().unwrap(), i["StartTicks"].as_i64().unwrap(), i["EndTicks"].as_i64().unwrap()))
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            ("Intro", 60_000 * TICKS_PER_MS, 150_000 * TICKS_PER_MS),
+            ("Outro", 1_300_000 * TICKS_PER_MS, 1_500_000 * TICKS_PER_MS)
+        ]
+    );
+    assert_eq!(segments["TotalRecordCount"], 2);
+    assert_ne!(items[0]["Id"], items[1]["Id"]);
+    let again = s.get(&token, &format!("/MediaSegments/{}", hex(first))).await;
+    assert_eq!(again["Items"][0]["Id"], items[0]["Id"], "the same marker keeps its id");
+    // Other apps name the types, repeated or joined, in any case.
+    for query in ["includeSegmentTypes=Outro", "includeSegmentTypes=outro&includeSegmentTypes=Recap"] {
+        let only = s.get(&token, &format!("/MediaSegments/{}?{query}", hex(first))).await;
+        let types: Vec<&str> = only["Items"].as_array().unwrap().iter().map(|i| i["Type"].as_str().unwrap()).collect();
+        assert_eq!(types, ["Outro"], "{query}");
+    }
+    let both = s.get(&token, &format!("/MediaSegments/{}?includeSegmentTypes=Intro,Outro", hex(first))).await;
+    assert_eq!(both["TotalRecordCount"], 2);
+
+    // Stopped in the credits, before 90 %: watched.
+    assert!(!watched(&s.db, first).await);
+    s.play(&token, &user, first, 1_320_000).await;
+    assert!(watched(&s.db, first).await, "a stop past the credits marker is watched");
+
+    // A work the profile's limits hide is one there's no such item.
+    let severance = work(&s.db, "show", "Severance").await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO work_tags (work_id, kind, value) VALUES (?1, 'label', 'scary')")
+        .bind(severance)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    limit(&s, &user, hiding("scary")).await;
+    let hidden = s.send(Method::GET, &format!("/MediaSegments/{}", hex(first)), None, Some(&token)).await;
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    let unknown = s.send(Method::GET, &format!("/MediaSegments/{}", hex(Uuid::from_u128(9))), None, Some(&token)).await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

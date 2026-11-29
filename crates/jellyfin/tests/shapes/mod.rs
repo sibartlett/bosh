@@ -264,6 +264,16 @@ pub(crate) const MODELS: &[(&str, &[Field])] = &[
         ],
     ),
     (
+        "MediaSegmentDto",
+        &[
+            ("EndTicks", "number", None),
+            ("Id", "string", None),
+            ("ItemId", "string", None),
+            ("StartTicks", "number", None),
+            ("Type", "string", Some("MediaSegmentType")),
+        ],
+    ),
+    (
         "MediaSegmentDtoQueryResult",
         &[("Items", "array", None), ("StartIndex", "number", None), ("TotalRecordCount", "number", None)],
     ),
@@ -717,6 +727,7 @@ pub(crate) const ENUMS: &[(&str, &[&str])] = &[
     ("LiveTvServiceStatus", &["Ok", "Unavailable"]),
     ("LocationType", &["FileSystem", "Remote", "Virtual", "Offline"]),
     ("MediaProtocol", &["File", "Http", "Rtmp", "Rtsp", "Udp", "Rtp", "Ftp"]),
+    ("MediaSegmentType", &["Unknown", "Commercial", "Preview", "Recap", "Outro", "Intro"]),
     ("MediaSourceType", &["Default", "Grouping", "Placeholder"]),
     ("MediaStreamProtocol", &["http", "hls"]),
     ("MediaStreamType", &["Audio", "Video", "Subtitle", "EmbeddedImage", "Data", "Lyric"]),

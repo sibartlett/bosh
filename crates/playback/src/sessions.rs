@@ -32,7 +32,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use bytes::Bytes;
-use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, WATCHED_AT, WorkToPlay};
+use catalog::{Catalog, CatalogError, CopyToPlay, Kept, PlayedTo, SubtitleChoice, WorkToPlay};
 use context::Context;
 use futures_util::stream::BoxStream;
 use integrations::Connections;
@@ -246,6 +246,11 @@ struct Session {
     /// An extra or a trailer, after which nothing plays on its own.
     extra: bool,
     duration: Option<i64>,
+    /// The copy's intro and credits, and its chapters, in the stream's
+    /// timeline (playback.md#progress-and-markers).
+    timeline: catalog::Timeline,
+    /// Where the credits start: watched from there, and Up next.
+    credits: Option<i64>,
     method: Method,
     stream: Stream,
     position: i64,
@@ -525,6 +530,10 @@ pub struct Played {
     /// The copy's seek previews, once made; served at the stream's key as
     /// [`preview_sheet`]s.
     pub previews: Option<catalog::PreviewSet>,
+    /// The copy's intro and credits, in order, in its timeline.
+    pub markers: Vec<catalog::Marker>,
+    /// The copy's chapters, in order, in its timeline.
+    pub chapters: Vec<catalog::Chapter>,
 }
 
 /// The name, at a session's stream key, of sheet `n` of its seek previews.
@@ -1909,6 +1918,14 @@ impl Playback {
         }
         let duration =
             if several { lengths.iter().copied().sum::<Option<i64>>() } else { lengths[0] }.filter(|d| *d > 0);
+        let timeline = match self.inner.catalog.timeline_of(copy.id, Some(&starts)).await {
+            Ok(timeline) => timeline,
+            Err(err) => {
+                tracing::warn!(copy = %copy.id, "a copy's markers can't be read: {err}");
+                catalog::Timeline::default()
+            }
+        };
+        let credits = timeline.credits_from(duration);
         let first = &parts[0];
         let now = self.now();
         let session = Session {
@@ -1930,6 +1947,8 @@ impl Playback {
             queue_kind: QueueKind::of(&work.kind).unwrap_or(QueueKind::Video),
             extra: work.kind == "extra",
             duration,
+            timeline,
+            credits,
             method: decision.method,
             stream,
             position: start,
@@ -2110,6 +2129,8 @@ impl Playback {
             output: None,
             queue_kept: None,
             previews: self.previews_of(&session.parts).await,
+            markers: session.timeline.markers.clone(),
+            chapters: session.timeline.chapters.clone(),
         };
         let mut played = played;
         let (hold, jobs) = match &session.stream {
@@ -2141,11 +2162,11 @@ impl Playback {
                     // Taking up past 90 % a session this replaces (a retry,
                     // another track, played again from there) that is, or
                     // will be, marked watched: not watched twice.
-                    if past_watched(session.position, session.duration) {
+                    if past_watched(session.position, session.duration, session.credits) {
                         session.watched = state.sessions.values().any(|s| {
                             is_replaced(s, who, replaces)
                                 && s.work == session.work
-                                && (s.watched || past_watched(s.position, s.duration))
+                                && (s.watched || past_watched(s.position, s.duration, s.credits))
                         });
                     }
                     let replaced: Vec<Uuid> = state
@@ -2300,7 +2321,7 @@ impl Playback {
             // starts again.
             let touched = report.touched || (changed && report.state == PlayState::Paused);
             let near_end = report.state != PlayState::Stopped
-                && session.duration.is_some_and(|d| position >= d.saturating_sub(crate::queue::NEXT_BEFORE_END_MS));
+                && next_from(session.duration, session.credits).is_some_and(|from| position >= from);
             session.record.note(session.state, since);
             session.record.dirty |= changed || report.state == PlayState::Playing;
             session.record.shown |= report.state == PlayState::Playing;
@@ -3228,7 +3249,8 @@ impl Playback {
             let Some(session) = state.sessions.get_mut(&id) else { return };
             // Marked watched, nothing more is written past 90 %; back
             // before it (a seek), the position is.
-            if !session.dirty || (session.watched && past_watched(session.position, session.duration)) {
+            if !session.dirty || (session.watched && past_watched(session.position, session.duration, session.credits))
+            {
                 return;
             }
             session.dirty = false;
@@ -3288,7 +3310,7 @@ impl Playback {
                 played: record.played_at(session.state, since),
                 position: session.position,
                 duration: session.duration,
-                finished: session.watched || past_watched(session.position, session.duration),
+                finished: session.watched || past_watched(session.position, session.duration, session.credits),
                 ended,
                 updated: wall,
             };
@@ -3319,8 +3341,16 @@ impl Playback {
 }
 
 /// Whether `position` is past where a work counts as watched.
-fn past_watched(position: i64, duration: Option<i64>) -> bool {
-    duration.is_some_and(|d| d > 0 && position as f64 >= d as f64 * WATCHED_AT)
+/// Where what plays next is named from (playback.md#the-queue): the
+/// credits, else [`crate::queue::NEXT_BEFORE_END_MS`] before the end;
+/// never later than that, so its count has time to run.
+pub(crate) fn next_from(duration: Option<i64>, credits: Option<i64>) -> Option<i64> {
+    let before_end = duration.filter(|d| *d > 0)?.saturating_sub(crate::queue::NEXT_BEFORE_END_MS);
+    Some(credits.map_or(before_end, |c| c.min(before_end)))
+}
+
+fn past_watched(position: i64, duration: Option<i64>, credits: Option<i64>) -> bool {
+    catalog::past_watched(position, duration, credits)
 }
 
 /// Keeps why no stream started: a limit reached, which names the sessions

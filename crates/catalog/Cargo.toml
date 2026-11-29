@@ -12,6 +12,7 @@ context.workspace = true
 db.workspace = true
 i18n.workspace = true
 jobs.workspace = true
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

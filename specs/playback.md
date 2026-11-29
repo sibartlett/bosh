@@ -216,7 +216,8 @@ The answer is the **decision**:
                      external: boolean }[];   // for a menu; external: a file beside the video
   adaptive: boolean;              // the stream comes in several sizes
   original_only: boolean;         // the server converts no video (Quality)
-  markers: Marker[]; chapters: Chapter[];
+  markers: Marker[];              // { kind: "intro" | "credits"; start_ms; end_ms }, in the timeline of parts
+  chapters: Chapter[];            // { start_ms; name }, name "" where the file names none
   previews: { width: number; height: number; interval_ms: number; columns: number; rows: number;
               count: number; sheets: string[] } | null;   // seek previews, once made
   reasons: Reason[];              // why it plays this way, as keys the client translates
@@ -820,14 +821,30 @@ by the same decision, with these differences:
   For a copy of several parts, positions are in the whole copy: stopped
   ten minutes into its second part, it resumes there, on any player.
 - **Markers**: intro and credits, from chapters where they're named, from
-  audio fingerprints shared by a show's episodes (the transcoder's), from
-  Plex's when moving in ([moving-in.md](moving-in.md#the-librarys-care)),
-  or set by the owner. The decision gives them; players offer "Skip intro" and
+  audio fingerprints shared by a show's episodes (the transcoder's, not
+  built yet), from Plex's when moving in
+  ([moving-in.md](moving-in.md#the-librarys-care)), or set by the owner
+  (not built yet). For each kind a file gives the first source that has
+  one: the owner's, its chapters', Plex's, the fingerprints'. A chapter
+  counts by its name alone, in any case and punctuation: "Intro",
+  "Introduction", "Opening", "Opening Credits", "Opening Titles",
+  "Opening Theme", "Title Sequence", "Main Titles" or "Theme Song" is an
+  intro; "Credits", "End Credits", "Ending Credits", "Closing Credits",
+  "End Titles", "Ending" or "Outro" is the credits. A copy of several
+  parts gives each part's moved to where the part starts in the copy,
+  and a part that's a stretch of its file only what's in it. The
+  decision gives them (`markers`), with the copy's chapters
+  (`chapters`, 500 at most); players offer "Skip intro" in the intro and
   "Next episode" at the credits.
+- **The credits** that mark the end are the last credits marker's start,
+  where it's in the copy's second half: one earlier is a cold open's or
+  a mistake. Watched, Up next and autoplay come from there; a copy without
+  one keeps 90 % and 30 seconds before the end.
 - **Ad breaks**: markers of their own on recordings, under consideration
   ([below](#ad-breaks)). Players offer "Skip ad break" at each; a profile
   can choose to skip them without asking (off by default).
-- **Up next**: at the credits marker (else 30 seconds before the end) the
+- **Up next**: at the credits marker (else 30 seconds before the end, and
+  never later than that, so its count has time to run) the
   report's answer names what plays next, from the queue: what was added
   by hand, else the show's next episode by its order
   ([The queue](#the-queue)); players count down 10 seconds before playing
@@ -1015,8 +1032,8 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   decision says `queue_kept` when it picked up its device's queue from
   earlier, for the player to say so once; a play of one of that queue's
   entries knows it, and isn't told.
-- A report's answer names what plays next from 30 seconds before the end
-  (credits markers aren't kept yet): `next: { entry, from_source,
+- A report's answer names what plays next from the credits (else 30
+  seconds before the end, never later): `next: { entry, from_source,
   autoplay, count_s, still_watching }`, with `autoplay` false where the
   profile's is off or Still watching? waits. A report says `touched` when
   someone pressed a key or tapped since the last; a pause counts too, and

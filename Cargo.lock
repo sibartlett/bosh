@@ -640,6 +640,7 @@ dependencies = [
  "db",
  "i18n",
  "jobs",
+ "serde",
  "serde_json",
  "sqlx",
  "tempfile",

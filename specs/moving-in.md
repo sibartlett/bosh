@@ -44,7 +44,7 @@ Contents: [What comes over](#what-comes-over) ·
 | Posters, backgrounds and logos chosen or uploaded in Plex (locked), of movies, shows and seasons | The work's artwork, as an override | Matches and edits |
 | Labels | Labels on works, for profiles' label rules | Always, with the libraries |
 | Dates added | A work's date added, when Plex's is earlier (not yet built) | Always |
-| Intro and credits markers | The copy's markers, where it has none of its own ([playback.md](playback.md#progress-and-markers)), kept for when playback reads them | Always |
+| Intro and credits markers | The copy's markers, where it has none of its own, for Skip intro and the credits ([playback.md](playback.md#progress-and-markers)) | Always |
 | DVR recording rules | Live TV recording rules ([Recording rules](#recording-rules)) | Recording rules |
 
 ## What stays behind
@@ -286,8 +286,8 @@ finds Plex's shows and seasons through their episodes found.
   again, never one on top of another.
 - **Markers** (always): Plex's intro and credits markers go on the copies
   they were found for, where a copy's file has none from its chapters or
-  its owner, kept for "Skip intro" once playback reads markers (it reads
-  none yet). A copy of several files, or a part of a shared file, keeps none, as
+  its owner, for "Skip intro", Up next and watched at the credits
+  ([playback.md](playback.md#progress-and-markers)). A copy of several files, or a part of a shared file, keeps none, as
   Plex's positions are in the whole. Commercial markers stay behind.
 - **Matches** and **dates added** aren't built yet: a movie or show Plex
   matched to another entry keeps this server's match, and a work's date

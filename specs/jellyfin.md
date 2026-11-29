@@ -508,9 +508,17 @@ slow on an Apple TV.
   with its bitrate on Auto, sends that many bytes (102,400 unasked, as
   Jellyfin does, and at most 10 MB, its largest test, which
   `Content-Length` says), with a token.
-- **`/MediaSegments/{id}`** gives a work's intro and credits markers as
-  `Intro` and `Outro`. The catalog keeps no markers yet, so the list is
-  empty, which apps take as nothing to skip.
+- **`/MediaSegments/{itemId}`** gives a work's intro and credits markers
+  ([playback.md](playback.md#progress-and-markers)) as Jellyfin's
+  `MediaSegmentDto`s in a `QueryResult`: `Id` (the same while the marker
+  is), `ItemId`, `Type` (`Intro` for an intro, `Outro` for the credits),
+  `StartTicks` and `EndTicks`, of the copy the app plays (its latest play
+  of the work), else the first. `includeSegmentTypes` keeps only the
+  types named, repeated or joined by commas; unnamed, every type comes,
+  as Swiftfin asks. A work the profile doesn't see is `404`, as Jellyfin
+  answers an item it can't find. Swiftfin offers to skip both by
+  default. A report past the credits marks the work watched, as one past
+  90 % does.
 - **Copies on another server**: the app talks only to this server. Its
   stream is relayed, or, where the app follows redirects on a stream
   request, redirected to the source server's grant
