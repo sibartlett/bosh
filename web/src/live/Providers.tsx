@@ -9,7 +9,6 @@ import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
 import { count, size, when } from "../format";
-import { lookForLineup } from "../shell/liveEntry";
 import { AreaHead, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
 import { Badge, Button, buttonClass, cx, Dialog, EmptyState, Field, Icon, LaterBox, Notice, NumberStepper, Problem, Skeleton } from "../ui";
@@ -388,7 +387,6 @@ function EditProvider({ provider: p, connection, onClose, onRemoved }: { provide
       );
     },
     onSuccess: () => {
-      lookForLineup();
       void client.invalidateQueries({ queryKey: liveKey });
       void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
       say(t("providers.savedSaid", { name: name.trim() || p.name }));

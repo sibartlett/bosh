@@ -210,7 +210,7 @@ function useLiveEntry(): boolean {
     queryFn: () => call(api.GET("/api/v1/live/groups")),
     retry: false,
     staleTime: 60_000,
-    refetchInterval: (query) => lineupInterval(query.state.data?.items.length),
+    refetchInterval: (query) => lineupInterval(query.state.data?.items.length, query.state.status === "error"),
   });
   return (groups.data?.items.length ?? 0) > 0;
 }

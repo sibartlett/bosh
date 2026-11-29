@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
+import { LOOK_EVERY } from "../shell/liveEntry";
 import { at, me, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { everyPage } from "./data";
@@ -173,8 +174,8 @@ test("once a provider is added, Live TV comes into the sidebar when its lineup i
   await groupsAnswered(client);
   groups = lineup;
   const nav = screen.getByRole("navigation", { name: "Main navigation" });
-  expect(await within(nav).findByRole("link", { name: "Live TV" }, { timeout: 8000 })).toBeTruthy();
-}, 15_000);
+  expect(await within(nav).findByRole("link", { name: "Live TV" }, { timeout: LOOK_EVERY + 3000 })).toBeTruthy();
+}, LOOK_EVERY + 10_000);
 
 test("an Xtream provider is tested, then added", async () => {
   let providers: unknown[] = [];
