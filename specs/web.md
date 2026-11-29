@@ -313,7 +313,8 @@ time left on the end's status.
    over** first; or **Start fresh**. Your Plex server's foot offers
    Start fresh instead.
 5. **Libraries** (starting fresh): a kind and its folders, browsed on the
-   server's computer, with a plain note when the server runs in Docker
+   server's computer with the folder picker (closed until **Choose
+   folder…**, [DESIGN.md](../DESIGN.md#folder-picker)), with a plain note when the server runs in Docker
    (it sees only what's mounted). More can be added later.
 6. **Playback**: what the transcoder found (hardware encoder or not, its
    cores) and the conversion limits that follow

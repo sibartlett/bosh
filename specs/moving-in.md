@@ -120,8 +120,12 @@ Docker with `/data/media`, this server with `/media`):
   (`media/movies`, then `movies`), and takes a folder only when one of
   Plex's files is there with the same size. Names compare after Unicode
   normalization and case folding ([scanning.md](scanning.md#paths)).
-- **Asked**: a folder still not found is asked for ("Plex sees
-  `/data/media/tv`. Where does this server see it?"). One answer says where
+- **Asked**: a folder still not found is asked for ("Where is
+  `/data/media/tv` on this server?"), chosen with the folder picker on
+  the server's own disk. It opens at the deepest folder above Plex's path
+  that's here, else the top. A library brought without its folder found
+  can't go on to People: Continue says how many still need one, until each
+  is found or left out. One answer says where
   the others are too: `/data/media/movies` at `/media/movies` puts
   `/data/media/tv` at `/media/tv`, and the server checks each.
 - **On a source**: a Plex folder whose files this server reaches through

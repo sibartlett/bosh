@@ -1119,7 +1119,8 @@ impl MovingIn {
                 name: person.name.clone(),
                 username,
                 owner,
-                protected: person.protected,
+                // The owner's own PIN is typed, never checked with Plex.
+                protected: person.protected && !owner,
                 becomes,
                 profile: joined,
                 pin_hash,

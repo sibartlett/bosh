@@ -6,8 +6,11 @@
     "show": "Show"
   },
   "folders": {
-    "chosen": "Folder: <folder/>",
-    "noneChosen": "none chosen yet",
+    "title": "Choose a folder",
+    "choose": "Choose folder…",
+    "change": "Change…",
+    "noneChosen": "No folder chosen",
+    "cancel": "Cancel",
     "here": "Folders on the server: <folder/>",
     "top": "the top",
     "use": "Use this folder",

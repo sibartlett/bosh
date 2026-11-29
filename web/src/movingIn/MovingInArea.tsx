@@ -5,7 +5,7 @@
 // way and how it ended (Run.tsx); the report (Report.tsx); and moving in
 // again (Again.tsx).
 import { useMutation, useQuery } from "@tanstack/react-query";
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate } from "react-router";
 import type { Me } from "../api";
@@ -325,7 +325,13 @@ export function ChoosingSteps({ at }: { at: ChoosingStep }) {
 }
 
 /** A choosing page's foot: Back, and the next step. */
-export function PlanFoot(props: { back: string; next?: { to: string; label: string }; children?: ReactNode }) {
+export function PlanFoot(props: {
+  back: string;
+  next?: { to: string; label: string; onClick?: (event: MouseEvent<HTMLAnchorElement>) => void };
+  /** Said beside Continue as it changes: why it didn't go on. */
+  status?: string;
+  children?: ReactNode;
+}) {
   const { t } = useTranslation("movingIn");
   return (
     <div className="flex max-w-[52rem] flex-wrap items-center justify-between gap-3 border-t border-line pt-5 max-wide:flex-col-reverse max-wide:items-stretch">
@@ -334,9 +340,16 @@ export function PlanFoot(props: { back: string; next?: { to: string; label: stri
         {t("back")}
       </Link>
       {props.next && (
-        <Link className={buttonClass("primary", "max-wide:justify-center")} to={props.next.to}>
-          {props.next.label}
-        </Link>
+        <div className="flex flex-wrap items-center gap-3 max-wide:flex-col-reverse max-wide:items-stretch">
+          {props.status !== undefined && (
+            <p role="status" className="text-sm text-danger">
+              {props.status}
+            </p>
+          )}
+          <Link className={buttonClass("primary", "max-wide:justify-center")} to={props.next.to} onClick={props.next.onClick}>
+            {props.next.label}
+          </Link>
+        </div>
       )}
       {props.children}
     </div>

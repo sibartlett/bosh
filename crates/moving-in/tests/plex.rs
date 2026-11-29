@@ -321,6 +321,8 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     assert_eq!(robin.limits.hidden, vec!["Horror".to_owned()]);
     let sam = plan.people.iter().find(|p| p.name == "Sam").unwrap();
     assert!(sam.protected && sam.can_be_account);
+    let alex = plan.people.iter().find(|p| p.kind == moving_in::PersonKind::You).unwrap();
+    assert!(!alex.protected, "the owner's Plex profile has no PIN");
     assert_eq!(plan.friends, 1, "Pat");
     let profiles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM profiles").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(profiles, 1, "the dry run writes nothing");

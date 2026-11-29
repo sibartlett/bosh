@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
 import { forgetDoorShown } from "../signin/Door";
 import { at, me, serve, start, type Handler } from "../testing";
+import { someNames } from "../format";
 import { forgetChoices } from "./data";
 import { forgetSignInPage } from "./SignIn";
 import { libraryProblem, notFoundWhy, personNotKept, pinOutcome, stepName } from "./words";
@@ -161,8 +162,20 @@ function choosing(routes: Record<string, Handler> = {}) {
   });
 }
 
-test("libraries: each says where it goes, a missing folder is asked for and checked", async () => {
+const folderList = (path: string | null, names: string[]) => ({
+  status: 200,
+  body: { path, parent: path === null ? null : (path.split("/").slice(0, -1).join("/") || null), more: false, items: names.map((name) => ({ name, path: `${path ?? ""}/${name}` })) },
+});
+
+test("libraries: each says where it goes, a missing folder is chosen on the server and checked", async () => {
   const sent = choosing({
+    "GET /api/v1/folders": (_, url) => {
+      const path = url.searchParams.get("path");
+      if (path === null) return folderList(null, ["media"]);
+      if (path === "/media") return folderList("/media", ["anime", "elsewhere"]);
+      if (path === "/media/anime" || path === "/media/elsewhere") return folderList(path, []);
+      return { status: 404, body: { code: "not_found", message: "That folder isn't there, or can't be read." } };
+    },
     "POST /api/v1/moving-in/plex/folder": (body) =>
       (body as { path: string }).path === "/media/anime"
         ? { status: 200, body: { found: true, checked: 40, sampled: 40 } }
@@ -174,15 +187,137 @@ test("libraries: each says where it goes, a missing folder is asked for and chec
   expect(screen.getByText("Already here")).toBeTruthy();
   expect(screen.getByText("Where is it?")).toBeTruthy();
   expect(screen.getByText("Photo libraries stay behind: Bosh doesn't show photos.")).toBeTruthy();
-  const ask = screen.getByLabelText("Where is /data/anime on this server?");
-  await user.type(ask, "/media/elsewhere");
-  await user.click(screen.getByRole("button", { name: "Check" }));
-  expect(await screen.findByText(/None of Plex's files are in \/media\/elsewhere/)).toBeTruthy();
-  await user.clear(ask);
-  await user.type(ask, "/media/anime");
-  await user.click(screen.getByRole("button", { name: "Check" }));
+  const ask = screen.getByRole("group", { name: "Where is /data/anime on this server?" });
+  // Closed, with nothing said against it yet.
+  expect(within(ask).getByText("No folder chosen")).toBeTruthy();
+  expect(within(ask).queryByRole("alert")).toBeNull();
+  expect(screen.queryByRole("textbox", { name: /Where is/ })).toBeNull();
+  // /data isn't here, so it starts at the top.
+  await user.click(within(ask).getByRole("button", { name: "Choose folder…" }));
+  const picker = await screen.findByRole("region", { name: "Where is /data/anime on this server?" });
+  await user.click(await within(picker).findByRole("button", { name: "media" }));
+  await user.click(await within(picker).findByRole("button", { name: "elsewhere" }));
+  await user.click(await within(picker).findByRole("button", { name: "Use this folder" }));
+  expect(screen.queryByRole("region", { name: "Where is /data/anime on this server?" })).toBeNull();
+  expect(within(ask).getByText("/media/elsewhere")).toBeTruthy();
+  expect((await within(ask).findByRole("alert")).textContent).toMatch(/None of Plex's files are in \/media\/elsewhere/);
+  await user.click(within(ask).getByRole("button", { name: "Change…" }));
+  const again = await screen.findByRole("region", { name: "Where is /data/anime on this server?" });
+  // It opens again beside the folder chosen.
+  await user.click(await within(again).findByRole("button", { name: "anime" }));
+  await user.click(await within(again).findByRole("button", { name: "Use this folder" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/moving-in/plex/folder")).toHaveLength(2));
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/folder")[1]?.body).toEqual({ plex_path: "/data/anime", path: "/media/anime" });
+});
+
+test("a missing folder's picker starts at the deepest parent that's here, and closing it unchosen asks again", async () => {
+  choosing({
+    "GET /api/v1/folders": (_, url) => {
+      const path = url.searchParams.get("path");
+      if (path === "/data") return folderList("/data", ["films", "series"]);
+      if (path === null) return folderList(null, ["data"]);
+      return { status: 404, body: { code: "not_found", message: "That folder isn't there, or can't be read." } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/libraries");
+  const ask = await screen.findByRole("group", { name: "Where is /data/anime on this server?" });
+  const open = within(ask).getByRole("button", { name: "Choose folder…" });
+  await user.click(open);
+  const picker = await screen.findByRole("region", { name: "Where is /data/anime on this server?" });
+  expect(await within(picker).findByRole("button", { name: "series" })).toBeTruthy();
+  expect(within(picker).getByText("/data")).toBeTruthy();
+  await user.keyboard("{Escape}");
+  expect(screen.queryByRole("region", { name: "Where is /data/anime on this server?" })).toBeNull();
+  expect(document.activeElement).toBe(open);
+  expect(within(ask).getByRole("alert").textContent).toBe("Choose where its folder is, or turn Bring off.");
+});
+
+test("Continue doesn't go on while a library is brought without its folder", async () => {
+  choosing({ "GET /api/v1/folders": () => folderList(null, ["media"]) });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/libraries");
+  const ask = await screen.findByRole("group", { name: "Where is /data/anime on this server?" });
+  expect(within(ask).queryByRole("alert")).toBeNull();
+  expect(screen.queryByText(/still needs/)).toBeNull();
+  await user.click(screen.getByRole("link", { name: "Continue" }));
+  expect(screen.getByRole("heading", { level: 1, name: "Libraries on DS920" })).toBeTruthy();
+  expect(within(ask).getByRole("alert").textContent).toBe("Choose where its folder is, or turn Bring off.");
+  expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Choose folder…" }));
+  expect(screen.getByText("1 library still needs its folder.").getAttribute("role")).toBe("status");
+});
+
+test("Continue goes on once the missing folder is found", async () => {
+  let found = false;
+  choosing({
+    "GET /api/v1/folders": (_, url) => {
+      const path = url.searchParams.get("path");
+      if (path === null) return folderList(null, ["media"]);
+      if (path === "/media") return folderList("/media", ["anime"]);
+      if (path === "/media/anime") return folderList(path, []);
+      return { status: 404, body: { code: "not_found", message: "That folder isn't there, or can't be read." } };
+    },
+    "POST /api/v1/moving-in/plex/folder": () => {
+      found = true;
+      return { status: 200, body: { found: true, checked: 40, sampled: 40 } };
+    },
+    "GET /api/v1/moving-in/plex/plan": () => {
+      const body = plan();
+      if (found) {
+        body.plan.libraries[1] = library({ section: "2", title: "Anime", kind: "shows", items: 40, status: "new", into: null, into_name: null, folders: [{ plex_path: "/data/anime", path: "/media/anime", how: "known", checked: 40, sampled: 40 }] });
+      }
+      return { status: 200, body };
+    },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/libraries");
+  const ask = await screen.findByRole("group", { name: "Where is /data/anime on this server?" });
+  await user.click(screen.getByRole("link", { name: "Continue" }));
+  expect(within(ask).getByRole("alert")).toBeTruthy();
+  await user.click(within(ask).getByRole("button", { name: "Choose folder…" }));
+  await user.click(await screen.findByRole("button", { name: "media" }));
+  await user.click(await screen.findByRole("button", { name: "anime" }));
+  await user.click(await screen.findByRole("button", { name: "Use this folder" }));
+  await waitFor(() => expect(screen.queryByRole("group", { name: "Where is /data/anime on this server?" })).toBeNull());
+  expect(screen.queryByText(/still needs/)).toBeNull();
+  await user.click(screen.getByRole("link", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "People on DS920" })).toBeTruthy();
+});
+
+test("Continue goes on once the library without its folder isn't brought", async () => {
+  choosing();
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/libraries");
+  await screen.findByRole("group", { name: "Where is /data/anime on this server?" });
+  await user.click(screen.getByRole("link", { name: "Continue" }));
+  expect(screen.getByText("1 library still needs its folder.").getAttribute("role")).toBe("status");
+  await user.click(screen.getByRole("switch", { name: "Bring Anime" }));
+  expect(screen.queryByText(/still needs/)).toBeNull();
+  await user.click(screen.getByRole("link", { name: "Continue" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "People on DS920" })).toBeTruthy();
+});
+
+test("people: your own PIN isn't offered when your Plex profile has none", async () => {
+  choosing();
+  start("/settings/moving-in/plan/people");
+  expect(await screen.findByRole("heading", { level: 1, name: "People on DS920" })).toBeTruthy();
+  expect(screen.getByText(/Your Plex history comes to your profile/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Type your PIN" })).toBeNull();
+  expect(screen.queryByLabelText("Your profile's PIN (optional)")).toBeNull();
+});
+
+test("people: your own PIN is offered when your Plex profile has one", async () => {
+  choosing({
+    "GET /api/v1/moving-in/plex/plan": () => {
+      const body = plan();
+      body.plan.people[0] = { ...you, protected: true };
+      return { status: 200, body };
+    },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/people");
+  await user.click(await screen.findByRole("button", { name: "Type your PIN" }));
+  expect(document.activeElement).toBe(screen.getByLabelText("Your profile's PIN (optional)"));
 });
 
 test("people: a protected one's PIN is checked with Plex before it counts", async () => {
@@ -223,6 +358,14 @@ test("check and move in: the request carries the choices, then the move's progre
   const user = userEvent.setup();
   start("/settings/moving-in/plan/check");
   expect(await screen.findByRole("heading", { level: 1, name: "Check and move in" })).toBeTruthy();
+  expect(screen.getByText("What Bosh will bring from DS920.")).toBeTruthy();
+  const comesOver = screen.getByRole("heading", { name: "Comes over" }).parentElement!;
+  // The libraries and people coming, by name.
+  expect(within(comesOver).getByText("Movies")).toBeTruthy();
+  expect(within(comesOver).getByText("Sam, Robin, and Kids")).toBeTruthy();
+  expect(screen.getByText("A backup comes first").tagName).toBe("STRONG");
+  expect(screen.getByText(/, so the move can be undone\./)).toBeTruthy();
+  expect(screen.getByText("The move can take a while. You can leave this page; it carries on.")).toBeTruthy();
   const stays = screen.getByRole("heading", { name: "Stays behind" }).parentElement!;
   expect(within(stays).getByText("Anime: Bosh can't find its folders")).toBeTruthy();
   expect(within(stays).getByText("Kids's history: their PIN isn't typed")).toBeTruthy();
@@ -417,4 +560,11 @@ test("a catch-up whose server the server no longer has chosen asks to look throu
   await user.click(screen.getByRole("button", { name: "Look through DS920 again" }));
   await waitFor(() => expect(chosen).toBe(1));
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
+});
+
+test("names on the last check: all of up to four, else the first three and how many more", () => {
+  expect(someNames(["Movies"])).toBe("Movies");
+  expect(someNames(["Movies", "TV Shows"])).toBe("Movies and TV Shows");
+  expect(someNames(["A", "B", "C", "D"])).toBe("A, B, C, and D");
+  expect(someNames(["A", "B", "C", "D", "E", "F"])).toBe("A, B, C, and 3 more");
 });

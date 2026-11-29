@@ -202,7 +202,8 @@ pub struct PlanPerson {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub restriction: Option<String>,
     /// Switching to them on Plex asks for their PIN: typed, it becomes
-    /// their profile's.
+    /// their profile's. For the owner, whether their own Plex profile has
+    /// a PIN, so one is offered for their profile here.
     pub protected: bool,
     /// Whether they may become an account of their own.
     pub can_be_account: bool,

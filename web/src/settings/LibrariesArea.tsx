@@ -569,7 +569,7 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
             {foldersError}
           </p>
         )}
-        <FolderPicker onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))} />
+        <FolderPicker label={t("libraries.addFolder")} onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))} />
       </fieldset>
       {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
       <div className="flex flex-wrap gap-3">
@@ -607,7 +607,6 @@ function EditLibrary({ library }: { library: Detail }) {
   const [empty, setEmpty] = useState(false);
   const [saved, setSaved] = useState<{ name?: boolean; place?: boolean; folders?: boolean; collections?: boolean }>({});
   const [stopping, setStopping] = useState(false);
-  const [adding, setAdding] = useState(false);
   const [takingAway, setTakingAway] = useState<{ id: string; root: string } | null>(null);
   const [removing, setRemoving] = useState(false);
   const key = libraryQuery(library.id).queryKey;
@@ -658,7 +657,6 @@ function EditLibrary({ library }: { library: Detail }) {
     mutationFn: (root: string) =>
       call(api.POST("/api/v1/libraries/{id}/locations", { params: { path: { id: library.id } }, body: { root } })),
     onSuccess: (added) => {
-      setAdding(false);
       setSaved((s) => ({ ...s, folders: true }));
       refresh();
       say(scanned(library.kind) ? t("libraries.folderAddedScanning", { root: added.root }) : t("libraries.folderAdded", { root: added.root }));
@@ -789,26 +787,13 @@ function EditLibrary({ library }: { library: Detail }) {
             </FolderRow>
           ))}
         </ul>
-        {adding ? (
-          <>
-            <FolderPicker onChoose={(root) => addFolder.mutate(root)} busy={addFolder.isPending && t("libraries.adding")} />
-            {addFolder.error && <Problem error={asError(addFolder.error)} />}
-            <Button
-              kind="quiet"
-              className="self-start"
-              onClick={() => {
-                setAdding(false);
-                addFolder.reset();
-              }}
-            >
-              {t("cancel")}
-            </Button>
-          </>
-        ) : (
-          <Button kind="secondary" icon="plus" className="self-start" onClick={() => setAdding(true)}>
-            {t("libraries.addFolder")}
-          </Button>
-        )}
+        <FolderPicker
+          label={t("libraries.addFolder")}
+          onChoose={(root) => addFolder.mutate(root)}
+          onCancel={() => addFolder.reset()}
+          busy={addFolder.isPending && t("libraries.adding")}
+        />
+        {addFolder.error && <Problem error={asError(addFolder.error)} />}
       </Section>
       <LibraryBackground library={library} />
       <section aria-labelledby="library-remove" className="flex max-w-[44rem] flex-col gap-3 rounded-lg border border-danger p-4">
