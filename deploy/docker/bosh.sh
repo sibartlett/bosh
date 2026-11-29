@@ -1,6 +1,7 @@
 #!/bin/sh
 # From Pley's deploy/docker/pley.sh (https://github.com/pley-media-server/pley,
-# commit 3451249c2), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+# commit 3451249c2; the warning to the host's root from commit 8a060412d, #374),
+# Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
 #
 # `bosh` in the image (/usr/local/bin/bosh): runs Bosh, /usr/local/lib/bosh/bosh,
 # as an ordinary user whoever starts the container, so `bosh health` and
@@ -13,16 +14,57 @@
 # the config folder, which Docker created as root's; it adds the groups that
 # may open the GPUs passed in; and Bosh runs with no capabilities, unable to
 # gain any. PUID=0 keeps root, for rootless Docker, where root in the
-# container is the user who runs Docker.
+# container is the user who runs Docker; where it is the host's root and
+# could change the host's kernel settings, the log says so.
 set -eu
 
 bosh=/usr/local/lib/bosh/bosh
 
+say() { printf 'bosh: %s\n' "$*" >&2; }
+
+# Root here is the host's root too, unless Docker or Podman is rootless or
+# remaps users: /proc/self/uid_map then gives root another id outside.
+host_root() {
+    { read -r inside outside _ </proc/self/uid_map; } 2>/dev/null || return 0
+    [ "$inside" != 0 ] || [ "$outside" = 0 ]
+}
+
+# Docker mounts /proc/sys read-only, but not with systempaths=unconfined,
+# which Rockchip's MPP needs, nor in a privileged container: the host's root
+# can then write the kernel's settings from here. /proc/self/mountinfo tells:
+# a mount's fifth field is where it is and its sixth its options, ro or rw
+# first, and the last mount on /proc/sys is the one in force. Whether a
+# setting opens for writing wouldn't tell: AppArmor's profile for Docker
+# refuses most of them and leaves others open. Where the mounts can't be
+# read, nothing is known and nothing is said.
+kernel_settings_open() {
+    mounts='' options=''
+    {
+        while read -r _ _ _ _ mounted_on mount_options _; do
+            mounts=1
+            [ "$mounted_on" != /proc/sys ] || options=$mount_options
+        done </proc/self/mountinfo
+    } 2>/dev/null || return 1
+    [ -n "$mounts" ] || return 1
+    case $options in
+        ro | ro,*) return 1 ;;
+    esac
+}
+
+# Said when the server starts: `bosh`, `bosh run`, or flags and then either.
+case "${1:-run}" in run | -*) starting=true ;; *) starting=false ;; esac
+
 [ "$(id -u)" = 0 ] || exec "$bosh" "$@"
 uid=${PUID:-1000} gid=${PGID:-1000}
-[ "$uid" != 0 ] || exec "$bosh" "$@"
-
-say() { printf 'bosh: %s\n' "$*" >&2; }
+if [ "$uid" = 0 ]; then
+    # A warning, not a refusal, since a privileged container looks the same
+    # and may be meant; only as the server starts, so health checks stay
+    # quiet. Where the log can't be written, Bosh starts all the same.
+    if [ "$starting" = true ] && host_root && kernel_settings_open; then
+        say "warning: running as the host's root (PUID=0) where Docker doesn't keep the kernel's settings read-only (systempaths=unconfined, or a privileged container), so root can change the host's from here; run Bosh as an ordinary user (PUID and PGID, or BOSH_UID and BOSH_GID), or use rootless Docker" || :
+    fi
+    exec "$bosh" "$@"
+fi
 
 # setuid, setgid and setpcap: to become PUID:PGID and drop every capability.
 caps=$(sed -n 's/^CapEff:[[:space:]]*//p' /proc/self/status)
@@ -44,8 +86,6 @@ if [ -d "$data" ] && [ "$(stat -c %u:%g "$data")" != "$uid:$gid" ]; then
     }
 fi
 
-# Said when the server starts: `bosh`, `bosh run`, or flags and then either.
-case "${1:-run}" in run | -*) starting=true ;; *) starting=false ;; esac
 if [ "$starting" = true ]; then
     # A render node only root's group may open stays out of reach: joining
     # root's group would give far more than the GPU.

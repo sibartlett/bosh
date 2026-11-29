@@ -276,6 +276,10 @@ pub(crate) struct TranscoderView {
     cores: usize,
     /// Whether it draws picture subtitles into the video.
     burns_pictures: bool,
+    /// Rockchip's video engines can't read which chip they're on (a
+    /// container that hides the device tree), so they convert H.264 and
+    /// none of HEVC, VP9 or AV1.
+    rockchip_chip_unknown: bool,
 }
 
 /// A limit: what's in force, what an administrator set, and the default.
@@ -344,6 +348,7 @@ fn playback_view(playback: &playback::Playback, settings: playback::Settings) ->
             hardware: info.capabilities.encoders.iter().filter(|e| e.hardware).map(|e| e.name.clone()).collect(),
             cores: std::thread::available_parallelism().map_or(1, std::num::NonZero::get),
             burns_pictures: info.capabilities.subtitle_burn_image,
+            rockchip_chip_unknown: info.capabilities.rockchip_chip_unknown,
         }
     });
     let count = |n: usize| u32::try_from(n).ok();

@@ -1,10 +1,11 @@
 // Settings → Playback, whole for phase 1a: the transcoder as it reports
-// itself, its limits (the hardware's defaults, or numbers set here), video
-// conversion on or off, and what's done with picture subtitles a player
-// can't draw. Each saves when it changes; none needs a restart.
+// itself (and, on Rockchip in a container that hides the device tree, that
+// its engines convert H.264 alone, and the fix), its limits (the
+// hardware's defaults, or numbers set here), video conversion on or off,
+// and what's done with picture subtitles a player can't draw. Each saves when it changes; none needs a restart.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { useTranslation } from "react-i18next";
+import { Trans, useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { count } from "../format";
 import { t } from "../i18n";
@@ -14,6 +15,10 @@ import { aboutFields, AreaHead, asError, fieldError, Section, useSay } from "./c
 import { LimitStepper as Stepper } from "./limits";
 
 type View = components["schemas"]["PlaybackSettingsView"];
+
+/** Compose's options that show Rockchip's MPP the device tree (deploy/docker), as written in a file. */
+const SYSTEMPATHS = "security_opt: systempaths=unconfined";
+const APPARMOR = "apparmor=unconfined";
 type Change = components["schemas"]["PlaybackSettingsChange"];
 
 export const playbackQuery = {
@@ -102,6 +107,21 @@ function PlaybackForm({ view }: { view: View }) {
         ) : (
           <Notice tone="trouble" title={t("playback.down")}>
             {t("playback.downMore")}
+          </Notice>
+        )}
+        {transcoder?.rockchip_chip_unknown && (
+          <Notice tone="trouble" icon="alert" title={t("playback.chipUnknown")}>
+            {/* One paragraph: the notice lays its children out one under another. */}
+            <p>
+              <Trans
+                t={t}
+                i18nKey="playback.chipUnknownMore"
+                components={{
+                  systempaths: <code className="font-mono">{SYSTEMPATHS}</code>,
+                  apparmor: <code className="font-mono">{APPARMOR}</code>,
+                }}
+              />
+            </p>
           </Notice>
         )}
       </Section>

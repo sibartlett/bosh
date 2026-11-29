@@ -1,5 +1,6 @@
 # From Pley's deploy/docker/compose.rockchip.yaml (https://github.com/pley-media-server/pley,
-# commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
+# commit f1abe05b7, #361; the device tree from commits bd4ea9478, #371, and 8a060412d, #374),
+# Copyright (c) 2026 the Pley authors; AGPL-3.0-only.
 #
 # Add-on: Rockchip hardware transcoding (RK3588, RK3568 and the like, on
 # Rockchip's own kernel, which has /dev/mpp_service), on the arm64 image.
@@ -11,7 +12,9 @@
 # or put both files in COMPOSE_FILE (compose.yaml:compose.rockchip.yaml)
 # and BOSH_ROCKCHIP_GID in .env. Docker won't start the container if a
 # device below is missing: older vendor kernels (4.19, common on RK3568)
-# have no /dev/dma_heap. There, copy this file and drop that line.
+# have no /dev/dma_heap. There, copy this file and drop that line. A host
+# with AppArmor (`docker info` lists it among its security options, as on
+# Ubuntu) also needs compose.rockchip.apparmor.yaml after this file.
 services:
   bosh:
     devices:
@@ -21,3 +24,14 @@ services:
       - /dev/dri:/dev/dri
     group_add:
       - "${BOSH_ROCKCHIP_GID:?set BOSH_ROCKCHIP_GID to the group of Rockchip's devices, from: stat -c %g /dev/mpp_service}"
+    # MPP knows the chip, and so its codecs, only from the device tree
+    # (/proc/device-tree, in /sys/firmware), which Docker hides: without
+    # it, MPP takes the chip for one that has H.264 and none of HEVC, VP9
+    # or AV1. This shows Docker's hidden /proc and /sys files; Bosh still
+    # runs as a user without capabilities, which can't write them. Root
+    # could, the host's kernel settings among them: never with BOSH_UID=0
+    # outside rootless Docker (bosh.sh warns of it). On a host with
+    # AppArmor, Docker's profile still denies reading the device tree:
+    # compose.rockchip.apparmor.yaml, after this file, lifts that.
+    security_opt:
+      - systempaths=unconfined

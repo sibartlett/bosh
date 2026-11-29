@@ -231,7 +231,7 @@ test("a key TMDB refuses says why, and removing yours asks first", async () => {
 
 test("playback's limits stay within what they can be, and video conversion turns off", async () => {
   let view = {
-    transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv"], cores: 4, burns_pictures: true },
+    transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv"], cores: 4, burns_pictures: true, rockchip_chip_unknown: false },
     video_conversions: { value: 4, set: null as number | null, default: 4, at_most: 32 },
     streams: { value: 8, set: null as number | null, default: 8, at_most: 64 },
     convert_video: true,
@@ -265,6 +265,31 @@ test("playback's limits stay within what they can be, and video conversion turns
   await userEvent.click(screen.getByRole("switch", { name: "Convert video for devices that can't play it" }));
   await waitFor(() => expect(screen.getByText(/Off: devices play only copies/)).toBeTruthy());
   expect(sentTo(sent, "PATCH /api/v1/playback/settings").at(-1)?.body).toEqual({ convert_video: false });
+});
+
+test("playback says when Rockchip's engines can't tell their chip, and how to show it to them", async () => {
+  const view = (unknown: boolean) => ({
+    transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_rkmpp", "hevc_rkmpp"], cores: 8, burns_pictures: true, rockchip_chip_unknown: unknown },
+    video_conversions: { value: 4, set: null, default: 4, at_most: 32 },
+    streams: { value: 8, set: null, default: 8, at_most: 64 },
+    convert_video: true,
+    picture_subtitles: "burn",
+  });
+  let unknown = true;
+  signedIn({ "GET /api/v1/playback/settings": () => ({ status: 200, body: view(unknown) }) });
+  start("/settings/playback");
+  const notice = (await screen.findByText("Rockchip's video engines can't tell which chip they're on.")).closest("[role=status]") as HTMLElement;
+  expect(within(notice).getByText(/convert H\.264 here, but not HEVC, VP9 or AV1/)).toBeTruthy();
+  expect(within(notice).getByText("security_opt: systempaths=unconfined").tagName).toBe("CODE");
+  expect(within(notice).getByText("apparmor=unconfined").tagName).toBe("CODE");
+  expect(within(notice).getByText(/compose\.rockchip\.apparmor\.yaml/)).toBeTruthy();
+
+  // Shown the device tree: no notice.
+  cleanup();
+  unknown = false;
+  start("/settings/playback");
+  expect(await screen.findByText("h264_rkmpp, hevc_rkmpp")).toBeTruthy();
+  expect(screen.queryByText("Rockchip's video engines can't tell which chip they're on.")).toBeNull();
 });
 
 test("libraries move in order, and removing one asks first and says so once", async () => {
