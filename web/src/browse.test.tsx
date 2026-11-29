@@ -4,7 +4,7 @@ import { Shelf } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { scanEvery } from "./scanStatus";
-import { reopenAfter } from "./shell";
+import { reopenAfter, reopenAtMost } from "./shell";
 import { at, events, me, serve, start, type Handler } from "./testing";
 
 // The player's own work isn't tested here: it's asked to play, and fails.
@@ -756,6 +756,91 @@ test("a hidden page lets its stream go, and opens it again from where it was whe
   hidden = false;
   act(() => void document.dispatchEvent(new Event("visibilitychange")));
   expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${stream.seq}`]);
+});
+
+test("a page left for another address lets its stream go, and opens it again from where it was if it's shown again", async () => {
+  const stream = events();
+  signedIn();
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  stream.send("library_changed", { library: "l1" });
+  // Left by a full load: the browser may keep the page, to show again on Back.
+  act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+  expect(stream.opened[0]!.readyState).toBe(2);
+  expect(stream.opened).toHaveLength(1);
+  act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", `/api/v1/events?after=${stream.seq}`]);
+});
+
+test("a page left before its stream said anything asks again for what it shows when it's shown again", async () => {
+  const stream = events();
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/home": () => {
+      asked += 1;
+      return { status: 200, body: { rows: [] } };
+    },
+  });
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  expect(asked).toBe(1);
+  act(() => {
+    globalThis.dispatchEvent(new Event("pagehide"));
+    globalThis.dispatchEvent(new Event("pageshow"));
+  });
+  // Afresh, as it can't say what it missed: what's shown is asked for again.
+  expect(stream.opened.map((s) => s.url)).toEqual(["/api/v1/events", "/api/v1/events"]);
+  await vi.waitFor(() => expect(asked).toBe(2));
+});
+
+test("nothing opens the stream of a page that was left, until it's shown again", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const stream = events();
+  let down = false;
+  signedIn({
+    "GET /api/v1/server": () => (down ? { status: 502, raw: "Bad gateway" } : { status: 200, body: { version: "1" } }),
+  });
+  const { client } = start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  // Dropped, and left while the next try waits.
+  stream.giveUp();
+  act(() => void globalThis.dispatchEvent(new Event("pagehide")));
+  await vi.advanceTimersByTimeAsync(reopenAtMost * 2);
+  // Neither the server coming back nor the browser back online opens it.
+  down = true;
+  await client.refetchQueries({ queryKey: ["server"] });
+  down = false;
+  await client.refetchQueries({ queryKey: ["server"] });
+  act(() => void globalThis.dispatchEvent(new Event("online")));
+  expect(stream.opened).toHaveLength(1);
+  // Shown again: at once, the one stream.
+  act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+  expect(stream.opened).toHaveLength(2);
+  await vi.advanceTimersByTimeAsync(reopenAtMost);
+  expect(stream.opened).toHaveLength(2);
+});
+
+test("a page shown as it first loads keeps its one stream", async () => {
+  const stream = events();
+  signedIn();
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  act(() => void globalThis.dispatchEvent(new Event("pageshow")));
+  expect(stream.opened).toHaveLength(1);
+  expect(stream.opened[0]!.readyState).toBe(1);
+});
+
+test("a page left after it signed out opens nothing when it's shown again", async () => {
+  const stream = events();
+  signedIn();
+  start("/");
+  expect(await screen.findByText("Nothing here yet")).toBeTruthy();
+  cleanup();
+  act(() => {
+    globalThis.dispatchEvent(new Event("pagehide"));
+    globalThis.dispatchEvent(new Event("pageshow"));
+  });
+  expect(stream.opened).toHaveLength(1);
 });
 
 test("a scan asked for while another ran stays queued until one that starts after it ends", async () => {

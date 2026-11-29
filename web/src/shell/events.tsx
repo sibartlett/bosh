@@ -20,7 +20,12 @@
 // or the browser back online), it tries at once.
 // A hidden page lets its stream go and opens it again when it's shown:
 // browsers allow a server only a few connections at once over HTTP/1.1,
-// and a stream held by each tab left open would use them up.
+// and a stream held by each tab left open would use them up. A page left
+// for another address lets it go too (`pagehide`): Chrome and Edge may keep
+// it whole for a minute, to show again on Back, and its stream with it, so
+// a few such loads in a row left the next one no connection for its
+// requests. Shown again (`pageshow`), it opens the stream from the last
+// event seen, which brings what it missed; until then it counts as down.
 import { useQueryClient } from "@tanstack/react-query";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Me } from "../api";
@@ -144,6 +149,9 @@ export function Events({ profile, children }: { profile: string; children: React
     let wait = reopenAfter;
     // When the next try is due, while one waits.
     let due: number | null = null;
+    // Left for another address, and perhaps kept to show again on Back:
+    // nothing opens the stream until the page is shown again.
+    let away = false;
     const watched = watchChanges(client);
     const handle = (name: EventName, data: Record<string, unknown>) => {
       const { library, location } = data;
@@ -346,13 +354,13 @@ export function Events({ profile, children }: { profile: string; children: React
         close();
         return;
       }
-      if (source) return;
+      if (source || away) return;
       if (due !== null && due > Date.now()) later(due - Date.now());
       else open();
     };
     // The server answering again, while a try waits: now, from the start.
     const back = () => {
-      if (source || due === null || document.visibilityState === "hidden") return;
+      if (source || away || due === null || document.visibilityState === "hidden") return;
       wait = reopenAfter;
       open();
     };
@@ -369,17 +377,42 @@ export function Events({ profile, children }: { profile: string; children: React
     });
     // Activity's Try now: at once, from the last event seen.
     retry.current = () => {
-      if (source || document.visibilityState === "hidden") return;
+      if (source || away || document.visibilityState === "hidden") return;
+      wait = reopenAfter;
+      open();
+    };
+    // The page left for another address: its stream goes, and so does a
+    // try that was waiting. Activity's Live says it's down from now.
+    const left = () => {
+      away = true;
+      close();
+      due = null;
+      setLive((was) => (was.open ? { open: false, lostAt: Date.now() } : was));
+    };
+    // The page shown again after it was left (Back, from the browser's
+    // cache): at once, from the last event seen, as after any drop. A
+    // stream that had no event yet starts afresh and can't say what it
+    // missed, so what's shown is asked for again, as after `reset`.
+    const returned = () => {
+      if (!away) return;
+      away = false;
+      if (last === null) void client.invalidateQueries();
+      // Hidden still: opened as it's shown, as any hidden page's.
+      if (document.visibilityState === "hidden") return;
       wait = reopenAfter;
       open();
     };
     document.addEventListener("visibilitychange", shown);
     globalThis.addEventListener("online", back);
+    globalThis.addEventListener("pagehide", left);
+    globalThis.addEventListener("pageshow", returned);
     if (document.visibilityState !== "hidden") open();
     return () => {
       answered();
       document.removeEventListener("visibilitychange", shown);
       globalThis.removeEventListener("online", back);
+      globalThis.removeEventListener("pagehide", left);
+      globalThis.removeEventListener("pageshow", returned);
       close();
       watched.stop();
     };

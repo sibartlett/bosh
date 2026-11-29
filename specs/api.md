@@ -348,6 +348,12 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   or one the server hasn't reached, the first event is `reset`: the client
   reloads what it shows, then carries on from the `reset`'s `id`.
 - When the server stops, every stream gets `server_stopping`, then ends.
+- The web client holds one stream a page, and lets it go while the page
+  is hidden and as the page is left for another address (`pagehide`):
+  browsers allow six connections to a server over HTTP/1.1, and a page
+  kept for Back (Chrome and Edge keep one for about a minute) would keep
+  its stream. Shown again (`pageshow`), the page opens it again with
+  `after` ([web.md](web.md#shape)).
 - Administrators with administration confirmed get Activity's events
   ([web.md](web.md#activity)): `activity_session` as a session starts,
   changes (a pause, a seek, a new decision) or ends, only for the sessions

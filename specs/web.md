@@ -51,7 +51,12 @@ library it shows is scanned, a library its first page only, and the end
 refreshes it once; the client opens the stream again itself from the
 last event seen, waiting longer each time it's refused, and a hidden page
 lets it go until it's shown, as HTTP/1.1 allows a server only a few
-connections per browser); a page that can't be brought up to date stays
+connections per browser; so does a page left for another address
+(`pagehide`), which Chrome and Edge may keep for a minute to show again on
+Back, and the fifth or sixth full load in that minute would wait about
+50 s for a connection: shown again (`pageshow`), it opens the stream from
+the last event seen, or asks again for what it shows if it had none, and
+counts as down until it's open); a page that can't be brought up to date stays
 as it was, under a notice with Retry. The player, loaded on demand, as
 DESIGN.md draws it: over the whole window on night, its controls hiding
 while it plays; the seek bar with its value said; quality, speed, audio and
@@ -194,7 +199,9 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   opening a list that links to each.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
-  watched mark from the TV, a connection's health) without reloading.
+  watched mark from the TV, a connection's health) without reloading. It
+  lets the stream go while the page is hidden or left for another
+  address, and opens it again, caught up, as the page is shown.
 - **Phone widths**: every screen works at 360 pixels wide; navigation
   becomes a bottom bar; the player goes full screen.
 - **Installable**: a web app manifest and icons, so it can be added to a
