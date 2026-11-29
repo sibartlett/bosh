@@ -199,7 +199,7 @@ test("TMDB says whose key it uses, never more than its last four characters", as
   builtIn = [];
   connections = [];
   start("/settings/connections");
-  expect(await screen.findByText(/built without a TMDB key/)).toBeTruthy();
+  expect(await screen.findByText("TMDB needs a key.")).toBeTruthy();
   expect(screen.getByText("No key")).toBeTruthy();
   expect(screen.getByText(/not endorsed or certified by TMDB/)).toBeTruthy();
 });

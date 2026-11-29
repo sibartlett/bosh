@@ -874,9 +874,9 @@ const setupScreens={
     ${setup.place?'':`<p class="from-browser" id="place-hint">${icon('info')}Found from this browser's settings.</p>`}
     ${noKey?`<section class="key-box" aria-labelledby="key-title">
      <h2 id="key-title">Details for movies and shows</h2>
-     <p>This copy of Bosh was built without a key for TMDB, the free movie and TV database that gives Bosh titles, summaries and artwork. Add your own key, free from TMDB.</p>
+     <p>Titles, summaries and artwork come from TMDB, the free movie and TV database. It needs a key, which TMDB gives you for free.</p>
      <p><a class="out-link" href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener">Get a key at themoviedb.org${icon('out')}<span class="sr-only"> (opens in a new tab)</span></a></p>
-     ${field({id:'tmdb-key',label:'TMDB API key',optional:true,type:'password',toggle:true,extra:'autocomplete="off" '+plain,hint:'Without one, shows match by name from TVmaze, and movies wait in Needs a match until you add a key in Settings → Connections.'}).replace('<span class="sr-only"> password</span>','<span class="sr-only"> key</span>')}
+     ${field({id:'tmdb-key',label:'TMDB API key',optional:true,type:'password',toggle:true,extra:'autocomplete="off" '+plain,hint:'Without one, shows still match through TVmaze, but movies stay unmatched until you add a key. You can add it later in Settings → Connections.'}).replace('<span class="sr-only"> password</span>','<span class="sr-only"> key</span>')}
     </section>`:''}
     ${stepActions('Continue','server')}
    </form>
