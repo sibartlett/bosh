@@ -193,7 +193,8 @@ function Row({ play }: { play: Play }) {
       </span>
       <span className="hist-dev">
         {play.device.name}
-        <small>{t(`methods.${method}`)}</small>
+        {/* A play brought from Plex: how Plex played it isn't known. */}
+        <small>{play.device.kind === "plex" ? t("history.playedOnPlex") : t(`methods.${method}`)}</small>
       </span>
       <span className="hist-len">
         {duration(play.played_ms)}

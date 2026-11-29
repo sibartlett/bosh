@@ -1134,7 +1134,9 @@ as an unknown one does.
   device, each a list of what's in the history; Show earlier plays. A
   profile deleted takes its history with it. Plays brought from Plex
   ([moving-in.md](moving-in.md#watch-state-and-history)) are finished
-  plays on the device Plex named, their kind `plex`. Plays are kept for a year by
+  plays on the device Plex named, their kind `plex`, saying "Played on
+  Plex" where others say how they played; the Dashboard doesn't count
+  them, as this server never streamed them. Plays are kept for a year by
   default, set in Settings → Server → History (3 months, 1 year, 2 years
   or Forever), and the page's foot says how long and links there
   ([ops.md](ops.md#history-and-the-dashboards-numbers)).

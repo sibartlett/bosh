@@ -1646,7 +1646,8 @@ to play.
   filters once one is set), then days (`subheading`: Today, Yesterday,
   then the date), each a list of hairline rows: the time, a 16:9 still
   (52px), the title in semibold with its year or episode and library,
-  the profile's picture and name, the device with how it played under it,
+  the profile's picture and name, the device with how it played under it
+  (a play brought from Plex says "Played on Plex" there instead),
   and how long with Finished or where it stopped. Show earlier plays at
   the foot. On phones a row is three lines beside the still, the time and
   length at the right.

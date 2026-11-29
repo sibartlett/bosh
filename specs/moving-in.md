@@ -207,7 +207,9 @@ each Plex title among the server's works:
   [History](web.md#activity) for the profile the person became: of the
   copy the title was found by, as long as that copy, ending when Plex says
   it was watched, on the device Plex names (by its platform where it has
-  no name), played with Plex. Read as the administrator, a protected Home
+  no name), played with Plex: History says "Played on Plex", and the
+  Dashboard's plays leave them out (this server never streamed them),
+  while learned quiet hours count them, as when the household watches. Read as the administrator, a protected Home
   user's plays come without their PIN. Plays older than History keeps
   ([ops.md](ops.md#history-and-the-dashboards-numbers)) aren't brought;
   a play of a title not found here, or no longer on Plex, in a library
