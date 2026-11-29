@@ -831,19 +831,19 @@ async fn a_move_brings_the_librarys_care_once() {
     assert_eq!(report["care"]["edits"]["not_kept"]["studio"], 1);
 
     // Pictures: Arrival's poster, the show's logo, the season's background.
-    assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().is_some());
+    assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().flatten().is_some());
     let show: Uuid = sqlx::query_scalar("SELECT root_id FROM works WHERE id = ?1")
         .bind(episode)
         .fetch_one(s.db.read())
         .await
         .unwrap();
-    assert!(s.catalog.owner_picture(show, "logo").await.unwrap().is_some());
+    assert!(s.catalog.owner_picture(show, "logo").await.unwrap().flatten().is_some());
     let season: Uuid = sqlx::query_scalar("SELECT parent_id FROM works WHERE id = ?1")
         .bind(episode)
         .fetch_one(s.db.read())
         .await
         .unwrap();
-    assert!(s.catalog.owner_picture(season, "backdrop").await.unwrap().is_some());
+    assert!(s.catalog.owner_picture(season, "backdrop").await.unwrap().flatten().is_some());
     assert_eq!(report["care"]["artwork"]["pictures"], 3);
 
     // Markers: intros and credits, not commercials.

@@ -475,9 +475,13 @@ fn condition(
             }
             // Plex's are strict, as everywhere: ratings have a decimal
             // or two, so just past it.
+            let just = |v: f64| json!((v * 100.0).round() / 100.0);
             match op {
-                Op::Greater => Ok(vec![c(ours, "at_least", vec![json!(((n + 0.01) * 100.0).round() / 100.0)])]),
-                Op::Less => Ok(vec![c(ours, "at_most", vec![json!(((n - 0.01).max(0.0) * 100.0).round() / 100.0)])]),
+                // Nothing is past 10, or under 0: kept as Plex lists it.
+                Op::Greater if n >= 10.0 => Err(bad(&n.to_string())),
+                Op::Less if n <= 0.0 => Err(bad(&n.to_string())),
+                Op::Greater => Ok(vec![c(ours, "at_least", vec![just((n + 0.01).min(10.0))])]),
+                Op::Less => Ok(vec![c(ours, "at_most", vec![just((n - 0.01).max(0.0))])]),
                 Op::Is => Ok(vec![c(ours, "between", vec![json!(n), json!(n)])]),
                 _ => Err(no_op()),
             }

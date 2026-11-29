@@ -81,6 +81,13 @@ pub enum PlexError {
     /// Plex's answer can't be read.
     #[error("Plex's answer can't be read: {0}")]
     Unreadable(String),
+    /// Plex won't give this one thing (a 403) to a token it takes for the
+    /// rest: a DVR that needs a Plex Pass the account hasn't. Only a part's
+    /// own reads ([`PlexServer::subscriptions`], [`PlexServer::metadata`],
+    /// [`PlexServer::picture`]) say so; elsewhere a 403 is
+    /// [`PlexError::Refused`].
+    #[error("Plex won't give this")]
+    Forbidden,
 }
 
 impl From<OutsideError> for PlexError {
@@ -894,7 +901,7 @@ impl PlexServer {
     /// One item, whole: every genre and label, its locked fields.
     pub async fn metadata(&self, token: &Secret, key: &str) -> Result<Option<Item>, PlexError> {
         let path = format!("library/metadata/{}", encode(key));
-        let page: Container<Page> = read_json(self.http.send(self.call(&path, token)?).await?)?;
+        let page: Container<Page> = read_json(part(self.http.send(self.call(&path, token)?).await?)?)?;
         Ok(page.media_container.metadata.into_iter().next())
     }
 
@@ -911,7 +918,7 @@ impl PlexServer {
     /// The DVR's recording rules.
     pub async fn subscriptions(&self, token: &Secret) -> Result<Vec<Subscription>, PlexError> {
         let call = self.call("media/subscriptions", token)?;
-        let subscriptions: Container<Subscriptions> = read_json(self.http.send(call).await?)?;
+        let subscriptions: Container<Subscriptions> = read_json(part(self.http.send(call).await?)?)?;
         let mut rules = subscriptions.media_container.media_subscription;
         rules.truncate(PAGE as usize);
         Ok(rules)
@@ -932,7 +939,7 @@ impl PlexServer {
         let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(PICTURE_AT_MOST);
         headers(&mut call, &self.client_id, Some(token), "image/*");
         match self.http.send(call).await {
-            Ok(answer) => Ok(checked(answer)?.body),
+            Ok(answer) => Ok(checked(part(answer)?)?.body),
             Err(err @ OutsideError::TooLarge { .. }) => Err(PlexError::Unreadable(err.to_string())),
             Err(err) => Err(err.into()),
         }
@@ -975,6 +982,14 @@ fn checked(answer: integrations::Answer) -> Result<integrations::Answer, PlexErr
         }
         s => Err(PlexError::Unreadable(format!("Plex answered {}", s.as_u16()))),
     }
+}
+
+/// A part's own answer: a 403 is that part refused, not the token.
+fn part(answer: integrations::Answer) -> Result<integrations::Answer, PlexError> {
+    if answer.status == StatusCode::FORBIDDEN {
+        return Err(PlexError::Forbidden);
+    }
+    Ok(answer)
 }
 
 fn read_json<T: DeserializeOwned>(answer: integrations::Answer) -> Result<T, PlexError> {

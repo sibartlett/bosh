@@ -30,15 +30,16 @@ impl MovingIn {
         run.progress.care.problems.retain(|p| p != "recording_rules_unread");
         let rules = match server.subscriptions(&token).await {
             Ok(rules) => rules,
+            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
             Err(PlexError::Unreachable(err)) => {
                 tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
                 return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
             }
             // A server without a DVR has no rules to give.
             Err(PlexError::NotFound) => Vec::new(),
-            // Refused (a server whose DVR needs what the account hasn't,
-            // the token good for the rest), or not read: the report says
-            // so, rather than the rules going without a word.
+            // Forbidden (a server whose DVR needs a Plex Pass the account
+            // hasn't, the token good for the rest), or not read: the
+            // report says so, rather than the rules going without a word.
             Err(err) => {
                 tracing::info!("Plex's recording rules can't be read, and stay behind: {err}");
                 run.progress.care.problems.push("recording_rules_unread".to_owned());

@@ -109,7 +109,7 @@ pub enum MoveError {
 impl From<PlexError> for MoveError {
     fn from(err: PlexError) -> Self {
         match err {
-            PlexError::Refused => Self::Refused,
+            PlexError::Refused | PlexError::Forbidden => Self::Refused,
             PlexError::NotFound => Self::NotFound,
             PlexError::Unreachable(_) | PlexError::Unreadable(_) => {
                 tracing::warn!("Plex didn't answer as hoped: {err}");
