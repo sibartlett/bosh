@@ -2286,11 +2286,11 @@ Family".
 
 **Empty and limited.**
 
-- **No provider**: administrators get the empty state, "Set up Live TV",
-  "Add an IPTV subscription (M3U or Xtream) or an HDHomeRun tuner, and its
-  channels and guide show here for everyone you let watch", with **Add a
-  provider**, at its address; no one has Live TV in the sidebar, and for
-  others its address says "Live TV isn't set up yet. When Simon adds a provider, the channels
+- **No provider**: no one has Live TV in the sidebar. Its address takes
+  administrators to Settings → Live TV, with the empty state "Set up Live
+  TV", "Add an IPTV subscription (M3U or Xtream) or an HDHomeRun tuner, and
+  its channels and guide show here for everyone you let watch", and **Add a
+  provider**; for others it says "Live TV isn't set up yet. When Simon adds a provider, the channels
   and their guide show here."
 - **Live TV off** for the profile: "Live TV isn't on for Theo. Whoever
   manages your profile can turn it on", with Go to Home.

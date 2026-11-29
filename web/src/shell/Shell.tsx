@@ -12,6 +12,7 @@ import { api, call, Failure, type Library, type Me } from "../api";
 import { locale } from "../i18n";
 import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
 import { Events } from "./events";
+import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, onTv, toggleSidebar, useSidebarCollapsed } from "./sidebar";
 import "./sidebar.css";
@@ -61,6 +62,7 @@ let shellShown = false;
 /** Forgets the shell was shown, as a newly loaded page would: for tests. */
 export function forgetShellShown() {
   shellShown = false;
+  stopLookingForLineup();
 }
 
 export function Shell({ me, children }: { me: Me; children: ReactNode }) {
@@ -196,11 +198,10 @@ const navItem =
   "flex min-h-11 items-center gap-3 rounded-md px-3 text-base text-ink-soft no-underline hover:bg-well hover:text-ink [&[aria-current]]:bg-tint [&[aria-current]]:font-semibold [&[aria-current]]:text-primary-strong";
 
 /**
- * Whether Live TV is in the sidebar and the phones' menu (DESIGN.md#live-tv):
- * once there's a lineup the profile may watch, for administrators too, who
- * set Live TV up from Settings. No provider answers no groups, a server
- * without Live TV 503, and a profile Live TV is off for 403. Asked as the
- * profile, so it never asks to confirm administration.
+ * Whether Live TV is in the sidebar and the phones' menu (liveEntry.ts). No
+ * provider answers no groups, a server without Live TV 503, and a profile
+ * Live TV is off for 403. Asked as the profile, so it never asks to confirm
+ * administration.
  */
 function useLiveEntry(): boolean {
   const groups = useQuery({
@@ -208,6 +209,7 @@ function useLiveEntry(): boolean {
     queryFn: () => call(api.GET("/api/v1/live/groups")),
     retry: false,
     staleTime: 60_000,
+    refetchInterval: (query) => lineupInterval(query.state.data?.items.length),
   });
   return (groups.data?.items.length ?? 0) > 0;
 }

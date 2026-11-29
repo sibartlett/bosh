@@ -414,7 +414,7 @@
   // once there's a lineup; administrators set it up from Settings.
   window.boshLiveNav = () => {
     if (!limits().live) return '';
-    if (S.noProviders) return '';
+    if (S.noProviders || !visibleGroups().length) return '';
     return `<a href="#live" data-destination="live"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${I.live}"/></svg><span class="rail-name">Live TV</span></a>`;
   };
 

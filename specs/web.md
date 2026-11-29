@@ -839,8 +839,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     ([jellyfin.md](jellyfin.md)).
 - **Without a provider**: no one has Live TV in the navigation;
   administrators add one from Settings → Live TV. An address to Live TV
-  shows administrators its empty page with Add a provider, and others
-  that it isn't set up yet.
+  takes administrators there, to Add a provider, and tells others it
+  isn't set up yet.
 
 ## Requests and the calendar
 
