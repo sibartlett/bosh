@@ -308,6 +308,7 @@ export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) 
       ref={button}
       type="button"
       className="p-pill p-skip-intro"
+      title={t("ui.withKey", { what: t("ui.skipIntro"), key: "S" })}
       onClick={props.onSkip}
       onPointerEnter={() => hover(true)}
       onPointerLeave={() => hover(false)}

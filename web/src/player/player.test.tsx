@@ -1437,7 +1437,7 @@ describe("Skip intro, as it plays", () => {
     const sent = await playingFromStart();
     const press = (key: string, more: KeyboardEventInit = {}) => {
       const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...more });
-      act(() => void document.body.dispatchEvent(event));
+      act(() => void (document.activeElement ?? document.body).dispatchEvent(event));
       return event;
     };
     // Outside an intro: left alone.
@@ -1449,9 +1449,13 @@ describe("Skip intro, as it plays", () => {
     expect(skip()).toBeNull();
     // A modified S is someone else's.
     expect(press("s", { ctrlKey: true }).defaultPrevented).toBe(false);
+    const focused = screen.getByRole("slider", { name: "Seek" });
+    act(() => focused.focus());
     expect(press("S").defaultPrevented).toBe(true);
     expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
     expect(said()).toBe("Intro skipped");
+    // The focus stays where it was: S is pressed from anywhere, an open panel among them.
+    expect(document.activeElement).toBe(focused);
     // A key pressed, it counts against Still watching?
     wait(30_000);
     await act(async () => {});
