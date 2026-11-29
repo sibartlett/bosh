@@ -2139,10 +2139,8 @@ async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
     assert!(scanned.stopped);
     assert_eq!((scanned.added, scanned.nfos), (3, 3), "{scanned:?}");
     assert!(written.try_recv().is_ok(), "told of the NFOs written");
-    // Which three is the listing's order.
-    let works = s.works().await;
-    assert_eq!(works.len(), 3, "{works:?}");
-    assert!(works.iter().all(|w| w.ends_with(": 1/1")), "{works:?}");
+    // The first three by path.
+    assert_eq!(s.works().await, ["Alien (1990): 1/1", "Brazil (1991): 1/1", "Casino (1992): 1/1"]);
 
     // The next goes on, and makes no copy twice.
     let scanned = s.scan().await;
@@ -2178,7 +2176,7 @@ async fn a_stack_read_across_batches_is_one_copy() {
 #[tokio::test]
 async fn a_file_moved_among_new_ones_keeps_its_copy() {
     // The disc moved is read before the new one, or after it, by its
-    // name: the listing's order.
+    // name.
     for (moved, new) in [(1, 2), (2, 1)] {
         let s = setup().await;
         s.scanner.set_batch_files(1);
@@ -2200,4 +2198,21 @@ async fn a_file_moved_among_new_ones_keeps_its_copy() {
         assert_eq!(s.works().await, ["Alien (1979): 1/1", "Heat (2003): 1/1", "Zodiac (2007): 1/1"]);
         assert_eq!(s.parts("Heat").await, [2], "cd{moved} moved");
     }
+}
+
+#[tokio::test]
+async fn a_location_back_with_files_gone_isnt_playable_until_theyre_missing() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.file("Ronin (1998)/Ronin (1998).mkv", 200_000);
+    s.scan().await;
+    // Offline, then back with Ronin gone and new films.
+    s.catalog.set_reachable(s.location, false).await.unwrap();
+    std::fs::remove_file(s.media.path().join("Ronin (1998)/Ronin (1998).mkv")).unwrap();
+    six_films(&s);
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 4);
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert!(scanned.stopped);
+    let works = s.works().await;
+    assert!(works.contains(&"Ronin (1998): 1/0".to_owned()), "gone, so not playable: {works:?}");
 }

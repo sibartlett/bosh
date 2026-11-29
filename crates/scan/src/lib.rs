@@ -477,9 +477,9 @@ impl Scanner {
         let mut gone_by_print: HashMap<(Vec<u8>, i64), Uuid> =
             gone.iter().filter_map(|k| Some(((k.fingerprint.clone()?, k.size), k.id))).collect();
 
-        // Read in the order of their paths, whatever the listing's: a
-        // folder's files together, and the same order each time.
-        new.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
+        // Read by folder, then name, whatever the listing's order: a
+        // folder's own files together, and the same order each time.
+        new.sort_by(|a, b| folder_and_name(a.path.as_str()).cmp(&folder_and_name(b.path.as_str())));
         let max_year = self.max_year();
         let gone_by_id: HashMap<Uuid, &KnownFile> = gone.iter().map(|k| (k.id, *k)).collect();
         let mut moves: Vec<(&KnownFile, ReadFile<'_>)> = Vec::new();
@@ -515,7 +515,9 @@ impl Scanner {
         let batch_files = self.batch_files.load(std::sync::atomic::Ordering::Relaxed);
         let mut since_batch = 0_usize;
         let mut batch_at = self.now_ms();
-        let mut reachable = false;
+        // A location found again is reachable once its gone files are
+        // missing, at the end: before, their works would show as playable.
+        let mut reachable = !gone.is_empty();
         // Files there as they were, and those left to settle, are as done
         // as they'll be: in their copies, or for a later scan.
         let new_count = u64::try_from(new.len()).unwrap_or(u64::MAX);
@@ -1194,6 +1196,11 @@ async fn read_fingerprint(source: &dyn Source, entry: &Entry) -> Option<Vec<u8>>
     }
 }
 
+/// A path's folder and name, the folder empty at the root.
+fn folder_and_name(path: &str) -> (&str, &str) {
+    path.rsplit_once('/').unwrap_or(("", path))
+}
+
 fn path_within(path: &str, folder: &SourcePath) -> bool {
     SourcePath::new(path).is_ok_and(|path| path.is_within(folder))
 }
@@ -1611,7 +1618,6 @@ async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<Read
     Ok(ReadNfo { sidecar, fields: Some(local) })
 }
 
-/// An episode's title as its name gives it, as a new one is called.
 /// The title and year a file's name gives, for what its NFO leaves out.
 fn named(kind: Kind, path: &str, max_year: i32) -> Named {
     match kind.parse(path, max_year) {
@@ -1621,6 +1627,7 @@ fn named(kind: Kind, path: &str, max_year: i32) -> Named {
     }
 }
 
+/// An episode's title as its name gives it, as a new one is called.
 fn episode_title(name: &episodes::EpisodeName) -> String {
     if let Some(title) = name.title.clone().or_else(|| name.date.clone()) {
         return title;
