@@ -934,7 +934,6 @@ const setupScreens={
  start(route){
   return `<div class="panel">
    <h1 tabindex="-1">How do you want to start?</h1>
-   <p class="lede">Bring over what your Plex server knows, or start with your folders.</p>
    <div class="start-choices">
     <button type="button" class="start-choice" data-go="#setup/libraries"><span class="added-icon">${icon('fresh')}</span><span class="start-text"><span class="start-name">Start fresh</span><span class="start-about">Add your folders, and Bosh finds what's in them.</span></span></button>
     <button type="button" class="start-choice" data-plex-start><span class="added-icon">${icon('move')}</span><span class="start-text"><span class="start-name">Bring over my Plex server</span><span class="start-about">Its libraries, its people and what each of them watched, collections and playlists. Plex keeps working: Bosh only reads it.</span></span></button>

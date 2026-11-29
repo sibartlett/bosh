@@ -154,7 +154,6 @@
   },
   "start": {
     "title": "How do you want to start?",
-    "lede": "Bring over what your Plex server knows, or start with your folders.",
     "fresh": "Start fresh",
     "freshLine": "Add your folders, and Bosh finds what's in them.",
     "plex": "Bring over my Plex server",
