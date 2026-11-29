@@ -274,7 +274,7 @@ test("the link in the server's log opens at the account, its code done", async (
   newServer();
   start(`/setup?code=${code}`);
   expect(await screen.findByRole("heading", { name: "Create your account" })).toBeTruthy();
-  expect(screen.getByText("The setup code came with the link, so that step is done.")).toBeTruthy();
+  expect(screen.queryByLabelText("Setup code")).toBeNull();
   await waitFor(() => expect(at.current).toBe("/setup"));
 });
 

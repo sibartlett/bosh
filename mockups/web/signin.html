@@ -863,7 +863,7 @@ const setupScreens={
   const noKey=!mock.tmdb||route.extra==='nokey';
   return `<div class="panel">
    <h1 tabindex="-1">Your server</h1>
-   <p class="lede">Name it, and choose the language and country Bosh uses for titles, summaries, age ratings and streaming services.</p>
+   <p class="lede">A few basics. You can change them later in Settings.</p>
    ${setupNotice(route)}
    <form id="server-form" novalidate>
     ${field({id:'server-name',label:'Name',value:setup.place?.name||server.name,hint:'People see it when they sign in, and in their apps.',extra:'autocomplete="off"'})}
@@ -912,7 +912,7 @@ const setupScreens={
   </section>`;
   return `<div class="panel">
    <h1 tabindex="-1">Playback</h1>
-   <p class="lede">When a device can't play a file as it is, Bosh converts it as it plays. Here's what this computer can do, and how much Bosh will take on at once.</p>
+   <p class="lede">How Bosh converts what a device can't play as it is.</p>
    ${setupNotice(route)}
    ${failed?`<div class="notice problem" id="playback-notice" role="alert" data-say="${esc(`${icon('alert')}<div class="notice-body"><p>The transcoder isn't answering at 127.0.0.1:2675. Bosh started it, and it stopped soon after. Files a device can play as they are still play.</p><button type="button" class="button ghost" data-retry-transcoder>Try again</button></div>`)}"></div>`:''}
    ${!hw&&!failed?`<div class="notice trouble" role="status">${icon('info')}<p>Converting 4K is slow without a hardware encoder. If this computer has Intel Quick Sync or a graphics card, the transcoder may not reach it: in Docker, pass it in with <code>--device /dev/dri</code> (Intel and AMD) or <code>--gpus all</code> (NVIDIA).</p></div>`:''}
@@ -948,7 +948,6 @@ function accountScreen({title,lede,profile,button,errors,invite,fromLink}){
  return `<div class="panel">
   <h1 tabindex="-1">${esc(title)}</h1>
   <p class="lede">${lede}</p>
-  ${fromLink?`<div class="notice good" role="status">${icon('check')}<p>The setup code came with the link, so that step is done.</p></div>`:''}
   ${invite?ssoBlock().replace('Sign in with','Continue with'):''}
   <form id="account-form" novalidate>
    <div class="field"><label for="new-name">Sign-in name</label><div class="control"><input id="new-name" autocomplete="username" ${plain} aria-describedby="new-name-hint" value="${errors?'simon':''}"></div><p class="hint" id="new-name-hint">You'll type it to sign in. Capitals don't matter.</p></div>
@@ -956,7 +955,7 @@ function accountScreen({title,lede,profile,button,errors,invite,fromLink}){
     ${errors?`<p class="field-error" id="new-password-error">${icon('alert')}That's a common password, so it's easy to guess. Choose another.</p>`:''}
     <ul class="rules" id="new-password-rules" aria-label="Password rules"></ul>
    </div>
-   ${profile?`<div class="field"><label for="profile-name">Profile name <span class="optional">(optional)</span></label><div class="control"><input id="profile-name" autocomplete="nickname" aria-describedby="profile-name-hint"></div><p class="hint" id="profile-name-hint">What Home calls you. Leave it empty to use your sign-in name.</p></div>`:''}
+   ${profile?`<div class="field"><label for="profile-name">Profile name <span class="optional">(optional)</span></label><div class="control"><input id="profile-name" autocomplete="nickname" placeholder="Your sign-in name"></div></div>`:''}
    <div class="actions"><button class="button" id="account-button">${button}</button></div>
   </form>
  </div>`;

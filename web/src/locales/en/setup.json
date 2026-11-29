@@ -9,7 +9,7 @@
   "playback": {
     "skipped": "You skipped {{steps}}. Skipped steps wait in Settings.",
     "title": "Playback",
-    "lede": "When a device can't play a file as it is, Bosh converts it as it plays. Here's what this computer can do, and how much Bosh will take on at once.",
+    "lede": "How Bosh converts what a device can't play as it is.",
     "finish": "Finish setup",
     "finishing": "Finishing setup…",
     "noTranscoder": "The transcoder isn't answering.",
@@ -72,7 +72,7 @@
   },
   "server": {
     "title": "Your server",
-    "lede": "Name it, then choose the language and country for titles, summaries, age ratings and streaming services, and its time zone.",
+    "lede": "A few basics. You can change them later in Settings.",
     "fanart": "Artwork also comes from fanart.tv.",
     "suggested": "{{name}}'s server",
     "name": "Name",

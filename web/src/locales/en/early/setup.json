@@ -46,12 +46,10 @@
     "common": "That's a common password, so it's easy to guess. Choose another.",
     "title": "Create your account",
     "lede": "This is the owner's account. It manages the server and everyone you invite.",
-    "fromLink": "The setup code came with the link, so that step is done.",
     "name": "Sign-in name",
     "nameHint": "You'll type it to sign in. Capitals don't matter.",
     "password": "Password",
     "profile": "Profile name (optional)",
-    "profileHint": "What Home calls you. Leave it empty to use your sign-in name.",
     "creating": "Creating your account…",
     "create": "Create account",
     "codePlaceholder": "XXXX-XXXX-XXXX"
