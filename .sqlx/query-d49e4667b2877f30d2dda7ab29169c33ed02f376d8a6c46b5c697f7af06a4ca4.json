@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rating_key, section, kind, title, year, ids, show_ids, show_title, season, episode, files\n             FROM moving_in_titles WHERE run_id = ?1 AND found = 'pending' AND rating_key > ?2\n             ORDER BY rating_key LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "rating_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "rating_key"
+          }
+        }
+      },
+      {
+        "name": "section",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "section"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "ids",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "ids"
+          }
+        }
+      },
+      {
+        "name": "show_ids",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "show_ids"
+          }
+        }
+      },
+      {
+        "name": "show_title",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "show_title"
+          }
+        }
+      },
+      {
+        "name": "season",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "season"
+          }
+        }
+      },
+      {
+        "name": "episode",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "episode"
+          }
+        }
+      },
+      {
+        "name": "files",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "files"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "d49e4667b2877f30d2dda7ab29169c33ed02f376d8a6c46b5c697f7af06a4ca4"
+}

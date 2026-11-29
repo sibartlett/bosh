@@ -93,6 +93,17 @@ pub enum ErrorCode {
     /// `details.connections` says what holds each, and whether the caller
     /// may take one over.
     NoConnectionFree,
+    /// Not signed in with Plex, or the sign-in was forgotten
+    /// (moving-in.md#errors).
+    PlexSignedOut,
+    /// Plex refused the token.
+    PlexRefused,
+    /// The Plex server chosen isn't the account's own.
+    PlexNotOwned,
+    /// Plex can't be reached at any address.
+    PlexUnreachable,
+    /// A move from Plex is already running.
+    MoveRunning,
 }
 
 impl ErrorCode {
@@ -108,7 +119,9 @@ impl ErrorCode {
             | Self::BackupNewer
             | Self::PassphraseNeeded
             | Self::WrongPassphrase
-            | Self::WrongPassword => StatusCode::UNPROCESSABLE_ENTITY,
+            | Self::WrongPassword
+            | Self::PlexRefused
+            | Self::PlexNotOwned => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Unauthorized | Self::TwoStep => StatusCode::UNAUTHORIZED,
             Self::Forbidden
             | Self::InsufficientScope
@@ -118,15 +131,21 @@ impl ErrorCode {
             | Self::PinLocked => StatusCode::FORBIDDEN,
             Self::NotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Conflict | Self::PairingNeeded | Self::QueueKind | Self::QueueFull | Self::NoConnectionFree => {
-                StatusCode::CONFLICT
-            }
+            Self::Conflict
+            | Self::PairingNeeded
+            | Self::QueueKind
+            | Self::QueueFull
+            | Self::NoConnectionFree
+            | Self::PlexSignedOut
+            | Self::MoveRunning => StatusCode::CONFLICT,
             Self::Gone => StatusCode::GONE,
             Self::PreconditionFailed => StatusCode::PRECONDITION_FAILED,
             Self::TooLarge => StatusCode::PAYLOAD_TOO_LARGE,
             Self::TooManyRequests | Self::LimitReached => StatusCode::TOO_MANY_REQUESTS,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
-            Self::Unavailable | Self::CastUnreachable | Self::CastFailed => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Unavailable | Self::CastUnreachable | Self::CastFailed | Self::PlexUnreachable => {
+                StatusCode::SERVICE_UNAVAILABLE
+            }
         }
     }
 }

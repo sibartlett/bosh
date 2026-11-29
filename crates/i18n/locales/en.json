@@ -735,5 +735,29 @@
     "highlights": "Highlights",
     "box_sets": "Box Sets",
     "upNext": "Up next, {{date}}"
+  },
+  "movingIn": {
+    "signedOut": "Sign in with Plex first. The sign-in is forgotten when the server restarts or the move ends.",
+    "refused": "Plex refused that sign-in. Sign in with Plex again.",
+    "notOwned": "That Plex server isn't this account's own. Sign in with the account that owns it.",
+    "unreachable": "Plex can't be reached. Check that it's running, then try again.",
+    "running": "A move from Plex is already running.",
+    "noServer": "Choose the Plex server to move in from first.",
+    "failed": "Moving in from Plex failed. The server's log says why.",
+    "ownSessionOnly": "Only the web client's own session can move in from Plex.",
+    "tokenUnusable": "That isn't a Plex token.",
+    "whichServer": "Choose a server, or type its address.",
+    "badAddress": "That isn't a server's address. Type it as http://192.168.1.20:32400.",
+    "wholePath": "Type the folder's whole path, as this server sees it.",
+    "stillLooking": "Plex is still being looked through. Try again in a moment.",
+    "noSuchFolder": "That isn't one of Plex's folders.",
+    "staysBehind": "That library's files aren't where this server can see them, so it stays behind.",
+    "whereIsIt": "Say where this server sees each of that library's folders, or leave it behind.",
+    "notThatLibrary": "That library isn't the same kind as the Plex library.",
+    "nothingToBring": "Choose at least one library to bring.",
+    "cantBeAccount": "Only a Home member with a Plex account of their own can become an account.",
+    "joinWhich": "Choose the profile they join.",
+    "wrongPin": "Plex says that PIN is wrong.",
+    "noSuchPerson": "That isn't one of the people the last move brought."
   }
 }

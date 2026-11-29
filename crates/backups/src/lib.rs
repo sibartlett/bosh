@@ -48,6 +48,8 @@ pub const FOLDER: &str = "backups";
 /// Runs and failures kept in the database.
 const RUNS_KEPT: i64 = 50;
 const DAY_MS: i64 = 86_400_000;
+/// How long a backup made before moving in, or a catch-up, is kept.
+pub const MOVING_IN_KEPT_MS: i64 = 30 * DAY_MS;
 
 /// Why a backup was made.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -60,6 +62,12 @@ pub enum Kind {
     BeforeUpgrade,
     /// Before a restore replaced everything.
     BeforeRestore,
+    /// Before moving in from Plex wrote anything (moving-in.md): kept a
+    /// month, so the move can be undone.
+    BeforeMovingIn,
+    /// Before a catch-up with Plex (moving in again): kept a month, so it
+    /// can be undone on its own.
+    BeforeCatchingUp,
 }
 
 impl Kind {
@@ -69,6 +77,8 @@ impl Kind {
             Self::Manual => "manual",
             Self::BeforeUpgrade => "before_upgrade",
             Self::BeforeRestore => "before_restore",
+            Self::BeforeMovingIn => "before_moving_in",
+            Self::BeforeCatchingUp => "before_catching_up",
         }
     }
 
@@ -78,6 +88,8 @@ impl Kind {
             "manual" => Self::Manual,
             "before_upgrade" => Self::BeforeUpgrade,
             "before_restore" => Self::BeforeRestore,
+            "before_moving_in" => Self::BeforeMovingIn,
+            "before_catching_up" => Self::BeforeCatchingUp,
             _ => return None,
         })
     }
@@ -99,6 +111,9 @@ pub enum KeptAs {
     /// next backup's rotation, then rotated as the others are. It never
     /// takes the place of the day's scheduled backup.
     UntilNextBackup,
+    /// Made before moving in from Plex, or before a catch-up: kept a month
+    /// from when it was made (moving-in.md#progress-and-the-report).
+    AMonth,
     /// Not one Bosh rotates (a file it can't read): left alone.
     LeftAlone,
 }
@@ -1058,6 +1073,9 @@ pub fn plan_rotation(
     listed.sort_by(|a, b| {
         is_newest(b).cmp(&is_newest(a)).then_with(|| b.made().cmp(&a.made())).then_with(|| b.name.cmp(&a.name))
     });
+    // The newest backup's time: a month before-moving-in backups are kept
+    // is counted back from it.
+    let newest_made = listed.iter().filter(|l| l.info.is_ok()).map(Listed::made).max().unwrap_or(i64::MIN);
     let mut gone = Vec::new();
     let mut upgrade = false;
     let mut restore = false;
@@ -1086,6 +1104,15 @@ pub fn plan_rotation(
             Some(Kind::BeforeRestore) if !restore => {
                 restore = true;
                 KeptAs::UntilNextRestore
+            }
+            // A month from when it was made, by the newest backup's time:
+            // the rotation has no clock of its own.
+            Some(Kind::BeforeMovingIn | Kind::BeforeCatchingUp) if newest_made - entry.made() < MOVING_IN_KEPT_MS => {
+                KeptAs::AMonth
+            }
+            Some(Kind::BeforeMovingIn | Kind::BeforeCatchingUp) => {
+                gone.push(entry.name.clone());
+                continue;
             }
             // Unreadable, or a copy that doesn't say what it is.
             None => KeptAs::LeftAlone,
@@ -1277,6 +1304,22 @@ mod tests {
             ],
             "the newest apart, then the newest of today, then one a day"
         );
+    }
+
+    #[test]
+    fn backups_before_moving_in_are_kept_a_month() {
+        let today = 20_000 * DAY_MS + 3 * HOUR;
+        let daily = |n: i64| listed(&format!("bosh-d{n}.backup"), Kind::Daily, today - n * DAY_MS);
+        let mut all: Vec<Listed> = (0..7).map(daily).collect();
+        all.push(listed("bosh-moving.backup", Kind::BeforeMovingIn, today - 29 * DAY_MS));
+        all.push(listed("bosh-catching.backup", Kind::BeforeCatchingUp, today - 3 * DAY_MS - HOUR));
+        all.push(listed("bosh-old.backup", Kind::BeforeMovingIn, today - 31 * DAY_MS));
+        let gone = plan_rotation(&mut all, 7, 0, None, &Zone::utc());
+        assert_eq!(gone, ["bosh-old.backup"], "a month after it was made, it goes");
+        let kept_as = |name: &str| all.iter().find(|l| l.name == name).unwrap().kept_as;
+        assert_eq!(kept_as("bosh-moving.backup"), KeptAs::AMonth);
+        assert_eq!(kept_as("bosh-catching.backup"), KeptAs::AMonth, "never a day's place");
+        assert_eq!(kept_as("bosh-d3.backup"), KeptAs::Daily, "the day's daily one stays");
     }
 
     #[test]

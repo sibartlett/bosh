@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_titles SET found = 'found', work_id = ?3, copy_id = ?4, how = ?5\n             WHERE run_id = ?1 AND rating_key = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "062d8d9d9ab3c00f768aed23883a6c492d1912111d5a35c332611b959af90d08"
+}

@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT e.id AS \"id!: Uuid\" FROM works s JOIN works e ON e.parent_id = s.id\n               WHERE s.parent_id = ?1 AND s.kind = 'season' AND s.\"index\" = ?2\n                 AND e.kind = 'episode' AND e.\"index\" = ?3\n               LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "7dca0c00178f17915444c72d9f1a9712cd7747dd5dd1baa404aa24956af35b53"
+}

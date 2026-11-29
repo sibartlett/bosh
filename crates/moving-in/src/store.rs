@@ -1,0 +1,678 @@
+//! The move's tables (`20270129000000_moving_in.sql`): its runs, what a run
+//! read of Plex until it's brought, and who and where each Plex person and
+//! library went, for moving in again.
+
+use db::Db;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::types::{Becomes, Bring, PlanLimits, Progress};
+
+/// A Plex library brought, as the move keeps the choice.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct LibraryChoice {
+    pub section: String,
+    pub title: String,
+    /// `movies`, `shows` or `music`.
+    pub kind: String,
+    /// The library it goes into; none for a new one.
+    pub into: Option<Uuid>,
+    /// A new library's name.
+    pub name: String,
+    /// Its folders: Plex's, and where this server sees each.
+    pub folders: Vec<(String, String)>,
+}
+
+/// A Plex person, as the move keeps the choice. Never a PIN: only its hash.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct PersonChoice {
+    pub plex_user: String,
+    /// Plex's uuid for them, to switch to them.
+    pub uuid: String,
+    pub name: String,
+    /// The Plex account's own name, for an account of their own.
+    pub username: Option<String>,
+    pub owner: bool,
+    pub protected: bool,
+    pub becomes: Becomes,
+    /// The profile they join, or an earlier move made.
+    pub profile: Option<Uuid>,
+    pub pin_hash: Option<String>,
+    pub limits: PlanLimits,
+}
+
+/// What a run was started with.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Choices {
+    pub libraries: Vec<LibraryChoice>,
+    pub people: Vec<PersonChoice>,
+    pub bring: Bring,
+    /// The administrator's own profile's new PIN, hashed.
+    pub admin_pin: Option<String>,
+}
+
+/// A run, as kept.
+#[derive(Debug, Clone)]
+pub(crate) struct Run {
+    pub id: Uuid,
+    pub kind: String,
+    pub state: String,
+    pub step: String,
+    pub server_id: String,
+    pub server_name: String,
+    pub address: String,
+    pub account: Uuid,
+    pub profile: Uuid,
+    pub choices: Choices,
+    pub backup: Option<String>,
+    pub why: Option<String>,
+    pub progress: Progress,
+    pub has_report: bool,
+    pub started: i64,
+    pub ended: Option<i64>,
+}
+
+pub(crate) const RUNNING: &str = "running";
+pub(crate) const STOPPED: &str = "stopped";
+
+/// A Plex title, as read.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Title {
+    pub rating_key: String,
+    pub section: String,
+    pub kind: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub ids: Vec<String>,
+    pub show_ids: Vec<String>,
+    pub show_title: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    pub files: Vec<(String, i64)>,
+}
+
+/// A person's state on a title, as read.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct State {
+    pub rating_key: String,
+    pub views: i64,
+    pub last_viewed: Option<i64>,
+    pub position: Option<i64>,
+    pub rating: Option<i64>,
+}
+
+/// A title found, with the states still to bring to it.
+#[derive(Debug, Clone)]
+pub(crate) struct ToBring {
+    pub rating_key: String,
+    pub person: String,
+    pub work: Uuid,
+    pub copy: Option<Uuid>,
+    pub views: i64,
+    pub last_viewed: Option<i64>,
+    pub position: Option<i64>,
+    pub rating: Option<i64>,
+}
+
+/// A title not found, for the report.
+#[derive(Debug, Clone)]
+pub(crate) struct NotFound {
+    pub section: String,
+    pub kind: String,
+    pub title: String,
+    pub year: Option<i64>,
+    pub show_title: Option<String>,
+    pub season: Option<i64>,
+    pub episode: Option<i64>,
+    pub had_files: bool,
+    pub had_ids: bool,
+}
+
+#[derive(Clone)]
+pub(crate) struct Store {
+    db: Db,
+}
+
+fn json<T: Serialize>(value: &T) -> String {
+    serde_json::to_string(value).unwrap_or_else(|_| "null".to_owned())
+}
+
+impl Store {
+    pub fn new(db: Db) -> Self {
+        Self { db }
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "a run's columns")]
+    pub async fn add_run(
+        &self,
+        id: Uuid,
+        kind: &str,
+        server_id: &str,
+        server_name: &str,
+        address: &str,
+        account: Uuid,
+        profile: Uuid,
+        choices: &Choices,
+        first_step: &str,
+        now: i64,
+    ) -> Result<bool, db::DbError> {
+        let choices = json(choices);
+        let progress = json(&Progress::default());
+        // One writer: the check and the insert are one step, so two starts
+        // at once make one run.
+        let mut tx = self.db.write().await?;
+        let added = sqlx::query!(
+            "INSERT INTO moving_in_runs (id, kind, state, step, server_id, server_name, address, account_id,
+                 profile_id, choices, progress, started)
+             SELECT ?1, ?2, 'running', ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11
+             WHERE NOT EXISTS (SELECT 1 FROM moving_in_runs WHERE state = 'running')",
+            id,
+            kind,
+            first_step,
+            server_id,
+            server_name,
+            address,
+            account,
+            profile,
+            choices,
+            progress,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        // What a stopped run read, never picked up, goes with the new one.
+        if added.rows_affected() > 0 {
+            sqlx::query!("DELETE FROM moving_in_states WHERE run_id <> ?1", id).execute(&mut *tx).await?;
+            sqlx::query!("DELETE FROM moving_in_titles WHERE run_id <> ?1", id).execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        Ok(added.rows_affected() > 0)
+    }
+
+    /// Picks up a stopped run, while no other runs: whether it did. It goes
+    /// on at `step`, with `progress` and `choices` (PINs typed again).
+    pub async fn resume(
+        &self,
+        id: Uuid,
+        step: &str,
+        progress: &Progress,
+        choices: &Choices,
+    ) -> Result<bool, db::DbError> {
+        let progress = json(progress);
+        let choices = json(choices);
+        let mut tx = self.db.write().await?;
+        let set = sqlx::query!(
+            "UPDATE moving_in_runs SET state = 'running', why = NULL, ended = NULL, step = ?2, progress = ?3,
+                 choices = ?4
+             WHERE id = ?1 AND state = 'stopped'
+                 AND NOT EXISTS (SELECT 1 FROM moving_in_runs WHERE state = 'running')",
+            id,
+            step,
+            progress,
+            choices
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(set.rows_affected() > 0)
+    }
+
+    /// The latest run, if any.
+    pub async fn latest(&self) -> Result<Option<Run>, db::DbError> {
+        let id = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM moving_in_runs ORDER BY started DESC, rowid DESC LIMIT 1"#
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        match id {
+            Some(id) => self.run(id).await,
+            None => Ok(None),
+        }
+    }
+
+    pub async fn run(&self, id: Uuid) -> Result<Option<Run>, db::DbError> {
+        let row = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", kind, state, step, server_id, server_name, address,
+                      account_id AS "account!: Uuid", profile_id AS "profile!: Uuid", choices, backup, why,
+                      progress, report IS NOT NULL AS "has_report!: bool", started, ended
+               FROM moving_in_runs WHERE id = ?1"#,
+            id
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        let Some(r) = row else { return Ok(None) };
+        let Ok(choices) = serde_json::from_str(&r.choices) else {
+            tracing::error!(run = %r.id, "a move's choices can't be read");
+            return Ok(None);
+        };
+        Ok(Some(Run {
+            id: r.id,
+            kind: r.kind,
+            state: r.state,
+            step: r.step,
+            server_id: r.server_id,
+            server_name: r.server_name,
+            address: r.address,
+            account: r.account,
+            profile: r.profile,
+            choices,
+            backup: r.backup,
+            why: r.why,
+            progress: serde_json::from_str(&r.progress).unwrap_or_default(),
+            has_report: r.has_report,
+            started: r.started,
+            ended: r.ended,
+        }))
+    }
+
+    pub async fn save_progress(&self, id: Uuid, step: &str, progress: &Progress) -> Result<(), db::DbError> {
+        let progress = json(progress);
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE moving_in_runs SET step = ?2, progress = ?3 WHERE id = ?1", id, step, progress)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Keeps the backup a run made, with its progress, at once.
+    pub async fn set_backup(&self, id: Uuid, backup: &str, progress: &Progress) -> Result<(), db::DbError> {
+        let progress = json(progress);
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE moving_in_runs SET backup = ?2, progress = ?3 WHERE id = ?1", id, backup, progress)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Sets a run's state: running again (`why` none), stopped with why, or
+    /// finished; it ends unless it runs.
+    pub async fn set_state(&self, id: Uuid, state: &str, why: Option<&str>, now: i64) -> Result<bool, db::DbError> {
+        let ended = (state != RUNNING).then_some(now);
+        let mut tx = self.db.write().await?;
+        let set = sqlx::query!(
+            "UPDATE moving_in_runs SET state = ?2, why = ?3, ended = ?4 WHERE id = ?1",
+            id,
+            state,
+            why,
+            ended
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(set.rows_affected() > 0)
+    }
+
+    /// Stops `id` if it's running: whether it was.
+    pub async fn stop_running(&self, id: Uuid, why: &str, now: i64) -> Result<bool, db::DbError> {
+        let mut tx = self.db.write().await?;
+        let set = sqlx::query!(
+            "UPDATE moving_in_runs SET state = 'stopped', why = ?2, ended = ?3 WHERE id = ?1 AND state = 'running'",
+            id,
+            why,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(set.rows_affected() > 0)
+    }
+
+    /// Ends a run with its report, and lets go of what it read.
+    /// Whether it finished: not when it was stopped meanwhile.
+    pub async fn finish(&self, id: Uuid, report: &serde_json::Value, now: i64) -> Result<bool, db::DbError> {
+        let report = report.to_string();
+        let mut tx = self.db.write().await?;
+        let set = sqlx::query!(
+            "UPDATE moving_in_runs SET state = 'finished', why = NULL, step = 'report', report = ?2, ended = ?3
+             WHERE id = ?1 AND state = 'running'",
+            id,
+            report,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        if set.rows_affected() == 0 {
+            return Ok(false);
+        }
+        sqlx::query!("DELETE FROM moving_in_states WHERE run_id = ?1", id).execute(&mut *tx).await?;
+        sqlx::query!("DELETE FROM moving_in_titles WHERE run_id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// Whether a move from `server` finished before: the next is a
+    /// catch-up.
+    pub async fn finished_from(&self, server: &str) -> Result<bool, db::DbError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM moving_in_runs WHERE server_id = ?1 AND state = 'finished') AS "x!: bool""#,
+            server
+        )
+        .fetch_one(self.db.read())
+        .await?)
+    }
+
+    /// The run's report, unless it ended before `since`.
+    pub async fn report(&self, id: Uuid, since: i64) -> Result<Option<serde_json::Value>, db::DbError> {
+        let row = sqlx::query!("SELECT report, ended FROM moving_in_runs WHERE id = ?1", id)
+            .fetch_optional(self.db.read())
+            .await?;
+        Ok(row
+            .filter(|r| r.ended.is_some_and(|e| e >= since))
+            .and_then(|r| r.report)
+            .and_then(|r| serde_json::from_str(&r).ok()))
+    }
+
+    /// Clears reports of runs that ended before `before`: kept a week.
+    pub async fn forget_reports(&self, before: i64) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE moving_in_runs SET report = NULL WHERE report IS NOT NULL AND ended < ?1", before)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    // What was read -----------------------------------------------------------
+
+    pub async fn add_titles(&self, run: Uuid, titles: &[Title]) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        for t in titles {
+            let (ids, show_ids, files) = (json(&t.ids), json(&t.show_ids), json(&t.files));
+            sqlx::query!(
+                "INSERT INTO moving_in_titles (run_id, rating_key, section, kind, title, year, ids, show_ids,
+                     show_title, season, episode, files)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                 ON CONFLICT (run_id, rating_key) DO UPDATE SET
+                     section = excluded.section, kind = excluded.kind, title = excluded.title,
+                     year = excluded.year, ids = excluded.ids, show_ids = excluded.show_ids,
+                     show_title = excluded.show_title, season = excluded.season, episode = excluded.episode,
+                     files = excluded.files",
+                run,
+                t.rating_key,
+                t.section,
+                t.kind,
+                t.title,
+                t.year,
+                ids,
+                show_ids,
+                t.show_title,
+                t.season,
+                t.episode,
+                files
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Keeps `person`'s states; one read again replaces the one before,
+    /// unless it was brought.
+    pub async fn add_states(&self, run: Uuid, person: &str, states: &[State]) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        for s in states {
+            sqlx::query!(
+                "INSERT INTO moving_in_states (run_id, rating_key, person, views, last_viewed, position, rating)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (run_id, rating_key, person) DO UPDATE SET
+                     views = excluded.views, last_viewed = excluded.last_viewed,
+                     position = excluded.position, rating = excluded.rating
+                 WHERE brought = 0",
+                run,
+                s.rating_key,
+                person,
+                s.views,
+                s.last_viewed,
+                s.position,
+                s.rating
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Titles still to find, a batch at a time.
+    pub async fn pending(&self, run: Uuid, after: &str, limit: i64) -> Result<Vec<Title>, db::DbError> {
+        let rows = sqlx::query!(
+            "SELECT rating_key, section, kind, title, year, ids, show_ids, show_title, season, episode, files
+             FROM moving_in_titles WHERE run_id = ?1 AND found = 'pending' AND rating_key > ?2
+             ORDER BY rating_key LIMIT ?3",
+            run,
+            after,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Title {
+                rating_key: r.rating_key,
+                section: r.section,
+                kind: r.kind,
+                title: r.title,
+                year: r.year,
+                ids: serde_json::from_str(&r.ids).unwrap_or_default(),
+                show_ids: serde_json::from_str(&r.show_ids).unwrap_or_default(),
+                show_title: r.show_title,
+                season: r.season,
+                episode: r.episode,
+                files: serde_json::from_str(&r.files).unwrap_or_default(),
+            })
+            .collect())
+    }
+
+    pub async fn found(
+        &self,
+        run: Uuid,
+        rating_key: &str,
+        work: Uuid,
+        copy: Option<Uuid>,
+        how: &str,
+    ) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "UPDATE moving_in_titles SET found = 'found', work_id = ?3, copy_id = ?4, how = ?5
+             WHERE run_id = ?1 AND rating_key = ?2",
+            run,
+            rating_key,
+            work,
+            copy,
+            how
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Titles still pending are not found: what they wait for won't come.
+    pub async fn not_found_rest(&self, run: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE moving_in_titles SET found = 'not_found' WHERE run_id = ?1 AND found = 'pending'", run)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// How many titles were read, found, and are still pending.
+    pub async fn title_counts(&self, run: Uuid) -> Result<(u64, u64, u64), db::DbError> {
+        let r = sqlx::query!(
+            r#"SELECT COUNT(*) AS "all!: i64",
+                      COALESCE(SUM(found = 'found'), 0) AS "found!: i64",
+                      COALESCE(SUM(found = 'pending'), 0) AS "pending!: i64"
+               FROM moving_in_titles WHERE run_id = ?1"#,
+            run
+        )
+        .fetch_one(self.db.read())
+        .await?;
+        let n = |v: i64| u64::try_from(v).unwrap_or(0);
+        Ok((n(r.all), n(r.found), n(r.pending)))
+    }
+
+    /// Per Plex library: titles read and found.
+    pub async fn section_counts(&self, run: Uuid) -> Result<Vec<(String, u64, u64)>, db::DbError> {
+        let rows = sqlx::query!(
+            r#"SELECT section, COUNT(*) AS "all!: i64", COALESCE(SUM(found = 'found'), 0) AS "found!: i64"
+               FROM moving_in_titles WHERE run_id = ?1 GROUP BY section"#,
+            run
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.section, u64::try_from(r.all).unwrap_or(0), u64::try_from(r.found).unwrap_or(0)))
+            .collect())
+    }
+
+    pub async fn not_found(&self, run: Uuid, limit: i64) -> Result<Vec<NotFound>, db::DbError> {
+        let rows = sqlx::query!(
+            "SELECT section, kind, title, year, show_title, season, episode, files, ids, show_ids
+             FROM moving_in_titles WHERE run_id = ?1 AND found = 'not_found'
+             ORDER BY section, show_title, title, season, episode LIMIT ?2",
+            run,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| NotFound {
+                section: r.section,
+                kind: r.kind,
+                title: r.title,
+                year: r.year,
+                show_title: r.show_title,
+                season: r.season,
+                episode: r.episode,
+                had_files: r.files != "[]",
+                had_ids: r.ids != "[]" || r.show_ids != "[]",
+            })
+            .collect())
+    }
+
+    /// States on titles found that aren't brought yet, a batch at a time.
+    pub async fn to_bring(&self, run: Uuid, limit: i64) -> Result<Vec<ToBring>, db::DbError> {
+        let rows = sqlx::query!(
+            r#"SELECT s.rating_key, s.person, t.work_id AS "work!: Uuid", t.copy_id AS "copy: Uuid",
+                      s.views, s.last_viewed, s.position, s.rating
+               FROM moving_in_states s JOIN moving_in_titles t
+                 ON t.run_id = s.run_id AND t.rating_key = s.rating_key
+               WHERE s.run_id = ?1 AND s.brought = 0 AND t.found = 'found' AND t.work_id IS NOT NULL
+               ORDER BY s.person LIMIT ?2"#,
+            run,
+            limit
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ToBring {
+                rating_key: r.rating_key,
+                person: r.person,
+                work: r.work,
+                copy: r.copy,
+                views: r.views,
+                last_viewed: r.last_viewed,
+                position: r.position,
+                rating: r.rating,
+            })
+            .collect())
+    }
+
+    pub async fn brought(&self, run: Uuid, items: &[(String, String)]) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        for (rating_key, person) in items {
+            sqlx::query!(
+                "UPDATE moving_in_states SET brought = 1 WHERE run_id = ?1 AND rating_key = ?2 AND person = ?3",
+                run,
+                rating_key,
+                person
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Whether any of `person`'s states are still to bring, in a running
+    /// run: what Home's quiet line says.
+    pub async fn coming_for(&self, run: Uuid, person: &str) -> Result<bool, db::DbError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM moving_in_states WHERE run_id = ?1 AND person = ?2 AND brought = 0)
+               AS "x!: bool""#,
+            run,
+            person
+        )
+        .fetch_one(self.db.read())
+        .await?)
+    }
+
+    // Who and where, for moving in again --------------------------------------
+
+    pub async fn person(&self, server: &str, plex_user: &str) -> Result<Option<(Uuid, Uuid)>, db::DbError> {
+        let row = sqlx::query!(
+            r#"SELECT account_id AS "account!: Uuid", profile_id AS "profile!: Uuid" FROM moving_in_people
+               WHERE server_id = ?1 AND plex_user = ?2"#,
+            server,
+            plex_user
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map(|r| (r.account, r.profile)))
+    }
+
+    pub async fn set_person(
+        &self,
+        server: &str,
+        plex_user: &str,
+        account: Uuid,
+        profile: Uuid,
+    ) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO moving_in_people (server_id, plex_user, account_id, profile_id) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (server_id, plex_user) DO UPDATE SET
+                 account_id = excluded.account_id, profile_id = excluded.profile_id",
+            server,
+            plex_user,
+            account,
+            profile
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub async fn library(&self, server: &str, section: &str) -> Result<Option<Uuid>, db::DbError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT library_id AS "library!: Uuid" FROM moving_in_libraries WHERE server_id = ?1 AND section = ?2"#,
+            server,
+            section
+        )
+        .fetch_optional(self.db.read())
+        .await?)
+    }
+
+    pub async fn set_library(&self, server: &str, section: &str, library: Uuid) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO moving_in_libraries (server_id, section, library_id) VALUES (?1, ?2, ?3)
+             ON CONFLICT (server_id, section) DO UPDATE SET library_id = excluded.library_id",
+            server,
+            section,
+            library
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+}

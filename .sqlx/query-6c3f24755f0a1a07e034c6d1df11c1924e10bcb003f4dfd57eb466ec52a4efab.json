@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM moving_in_titles WHERE run_id <> ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "6c3f24755f0a1a07e034c6d1df11c1924e10bcb003f4dfd57eb466ec52a4efab"
+}

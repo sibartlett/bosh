@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE moving_in_states SET brought = 1 WHERE run_id = ?1 AND rating_key = ?2 AND person = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "d5625428f11ebc0dbe28dd616e54c83a7b6f902ee6003484bc7d0bf3f3778fad"
+}

@@ -162,11 +162,29 @@ each Plex title among the server's works:
   anything else is brought, each with Plex's name and picture (an
   initial-only picture gives its color). A new profile opens the
   libraries they could open on Plex; a library here that holds more than
-  Plex shared with them stays closed, and the report says so.
+  Plex shared with them stays closed, and the report says so. One Plex
+  shared every library with opens every library brought from Plex, not
+  every library here: a library that never was on Plex stays closed to
+  them until it's opened in their limits, and the report says so
+  ("Plex shared every library with them; here they open the libraries
+  brought").
 - **PINs**: the server can't read a Plex PIN. A PIN typed in step 4 is
-  checked by switching to that user on Plex, and becomes the profile's; a
-  user whose PIN Plex asks for and none was typed is skipped, and the
-  report says why.
+  checked by switching to that user on Plex, and becomes the profile's,
+  as Pley's import does, only where the profile has no PIN of its own (one
+  set here, or set while the move ran, stays) and only on a member's
+  profile that isn't an account's own sign-in: an account of their own
+  signs in with a password, and an administrator's profile isn't guarded
+  by a 4-digit PIN. The report gives each protected person's outcome:
+  kept, the profile had one already, not typed, or not taken (an account
+  of their own or an administrator's profile).
+- **A PIN Plex asks for, not at hand**: PINs typed aren't kept (only their
+  hashes, for the profile), so after a restart, or on a catch-up, Plex
+  asks for them again. That person's history stays behind, marked as
+  needing their PIN, and the report says what to do: type it and choose
+  **Move in again**. That takes only the PINs typed
+  (`{ again: true, people: [{ plex_user, pin }] }`), checks each with
+  Plex, and keeps every other choice as it was: a stopped move picks up
+  and reads their history; a catch-up brings it then.
 - **Restrictions** become [limits](accounts.md#limits), as Pley's import
   makes them: an age limit from the ratings Plex allows (Plex's managed
   presets: 5 for Little kid, 11 for Older kid, 14 for Teen), and label
@@ -330,7 +348,7 @@ anything away:
 - A collection or playlist found again by its title gets the titles it
   lacks; nothing is reordered or removed.
 - Profiles made by an earlier move are found again; they keep the limits
-  set here, gaining Plex's new labels.
+  set here, gaining Plex's new labels, and the PIN they have.
 - Each move starts by signing in to Plex again: the sign-in is kept in
   memory only, and forgotten when the move ends or the server restarts.
 - Each catch-up makes its own backup first, as the first move does (Before
@@ -351,9 +369,16 @@ Administrators only, in the web client's own session
 | POST | `/api/v1/moving-in/plex/server` | `{ id }` or `{ address }` → the server chosen |
 | GET | `/api/v1/moving-in/plex/plan` | Libraries with their folders and where they go; Home users with what they'll get |
 | POST | `/api/v1/moving-in/plex/folder` | Checks where this server sees one of Plex's folders |
-| POST | `/api/v1/moving-in/plex/start` | The choices → `202` |
-| GET | `/api/v1/moving-in/plex` | The move's progress, or the last one's report |
+| POST | `/api/v1/moving-in/plex/start` | The choices → `202`; `{ again: true }` is Move in again, with any PINs typed again in `people` (only `plex_user` and `pin` are read; each is checked with Plex, so it needs the sign-in) |
+| GET | `/api/v1/moving-in/plex` | The move's state and progress, and the backup Undo restores |
+| GET | `/api/v1/moving-in/plex/report` | The last move's report, for a week |
 | DELETE | `/api/v1/moving-in/plex` | Stops it, and forgets the sign-in |
+
+Undo is a restore of the backup the state names, through Backups' own
+route (`POST /api/v1/server/backups/restore`), with its question. Home's
+answer carries the move's line (`moving_in`) for administrators and for
+profiles whose history is coming; canceling the move's job in Activity →
+Tasks stops it as Stop does.
 
 Progress also comes on the event stream ([api.md](api.md#events)). The
 shapes follow Pley's (its API doc's Moving from Plex), with this server's
@@ -379,11 +404,11 @@ In the API's shape ([api.md](api.md#errors)):
 
 | Code | When |
 |---|---|
-| `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten |
-| `plex_refused` | Plex refused the token |
-| `plex_not_owned` | The server chosen isn't the account's own |
+| `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten (`409`) |
+| `plex_refused` | Plex refused the token (`422`) |
+| `plex_not_owned` | The server chosen isn't the account's own (`422`) |
 | `plex_unreachable` | Plex can't be reached at any address (`503`) |
-| `move_running` | A move is already running |
+| `move_running` | A move is already running (`409`) |
 
 ## Limits
 
@@ -402,7 +427,9 @@ In the API's shape ([api.md](api.md#errors)):
   user is a read of Plex's.
 - Only a server the account owns can be moved in, and only by this
   server's administrator.
-- PINs typed are checked by Plex and stored as any profile PIN, hashed.
+- PINs typed are checked by Plex and stored as any profile PIN, hashed,
+  only on a member's profile with none of its own
+  ([above](#people-and-limits)), never over a password or another PIN.
 - Plex's addresses go through `OutsideClient`'s rules
   ([integrations.md](integrations.md#outside-requests)): plex.tv over HTTPS,
   the chosen server at the address plex.tv or the administrator gave.

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moving_in_people (server_id, plex_user, account_id, profile_id) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT (server_id, plex_user) DO UPDATE SET\n                 account_id = excluded.account_id, profile_id = excluded.profile_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "08d91b37b7f9c6988c8740d8ee8a162069691e309e53f3dd5169c63fdf21c88d"
+}

@@ -1,0 +1,1225 @@
+//! Moving in from Plex ([moving-in.md](../../../specs/moving-in.md)):
+//! signing in with Plex, choosing the server, looking through it (a dry
+//! run: nothing is written), the choices, and the move itself, a job in the
+//! server's queue that survives a restart.
+//!
+//! The Plex token is kept in memory only, for the move: never stored,
+//! logged or shown, and forgotten when the move ends, is stopped, or the
+//! server restarts (moving-in.md#security). A move that needs Plex after a
+//! restart waits for a fresh sign-in, while what needs no Plex goes on.
+//!
+//! The move is a list of steps ([`STEPS`]), each done once and saved as
+//! it's done, so a stop or a restart goes on from the step it was on. This
+//! version brings libraries, people and their watch state, resume points
+//! and ratings; collections, playlists, edits, artwork, markers and
+//! recording rules join as steps of their own between `finding` and
+//! `report`, reading the titles `reading` keeps.
+
+pub mod folders;
+pub mod plex;
+pub mod types;
+
+#[cfg(feature = "test-util")]
+pub mod fake;
+mod find;
+mod run;
+mod store;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::UNIX_EPOCH;
+
+use accounts::Accounts;
+use backups::Backups;
+use catalog::Catalog;
+use context::Context;
+use db::Db;
+use integrations::{Budget, Connections, Secret};
+use jobs::{Class, Handler, Jobs};
+use tokio::sync::broadcast;
+use url::Url;
+use uuid::Uuid;
+
+pub use plex::{PlexError, PlexUrls};
+pub use types::*;
+
+use crate::folders::Sample;
+use crate::plex::{PlexServer, PlexTv, Resource};
+use crate::store::{Choices, LibraryChoice, PersonChoice, Store};
+
+/// The move's job kind: one job per run, listed in Activity → Tasks as the
+/// move, which is stopped in Moving in (moving-in.md#progress-and-the-report).
+pub const MOVE: &str = "moving_in.plex";
+
+/// The move's steps, in order. Part of the API: a client shows them.
+pub const STEPS: &[&str] = &["backup", "libraries", "people", "reading", "finding", "report"];
+
+/// A report is kept a week (moving-in.md#progress-and-the-report).
+pub const REPORT_KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
+
+/// Something the move can't do now.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub enum MoveError {
+    /// Not signed in to Plex, or the sign-in was forgotten.
+    #[error("not signed in to Plex")]
+    SignedOut,
+    /// Plex refused the token.
+    #[error("Plex refused the sign-in")]
+    Refused,
+    /// The server chosen isn't the account's own.
+    #[error("the Plex server chosen isn't the account's own")]
+    NotOwned,
+    /// Plex can't be reached at any address.
+    #[error("Plex can't be reached")]
+    Unreachable,
+    /// A move is already running.
+    #[error("a move is already running")]
+    Running,
+    /// No server is chosen yet.
+    #[error("no Plex server is chosen")]
+    NoServer,
+    /// A choice that can't be used: which field, why (a key of the
+    /// server's catalogs), and which Plex person or library.
+    #[error("{field} can't be used: {why}")]
+    Invalid { field: &'static str, why: &'static str, about: Option<String> },
+    #[error("there's no such thing")]
+    NotFound,
+    #[error("{0}")]
+    Internal(String),
+}
+
+impl From<PlexError> for MoveError {
+    fn from(err: PlexError) -> Self {
+        match err {
+            PlexError::Refused => Self::Refused,
+            PlexError::NotFound => Self::NotFound,
+            PlexError::Unreachable(_) | PlexError::Unreadable(_) => {
+                tracing::warn!("Plex didn't answer as hoped: {err}");
+                Self::Unreachable
+            }
+        }
+    }
+}
+
+impl From<db::DbError> for MoveError {
+    fn from(err: db::DbError) -> Self {
+        Self::Internal(err.to_string())
+    }
+}
+
+impl From<catalog::CatalogError> for MoveError {
+    fn from(err: catalog::CatalogError) -> Self {
+        Self::Internal(err.to_string())
+    }
+}
+
+impl From<accounts::AccountsError> for MoveError {
+    fn from(err: accounts::AccountsError) -> Self {
+        Self::Internal(err.to_string())
+    }
+}
+
+fn invalid(field: &'static str, why: &'static str, about: impl Into<Option<String>>) -> MoveError {
+    MoveError::Invalid { field, why, about: about.into() }
+}
+
+/// A change to the move, for the event stream (administrators only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Change {
+    pub state: MoveStateName,
+    pub step: Option<String>,
+}
+
+/// The server chosen, and how it's reached.
+#[derive(Clone)]
+struct Chosen {
+    info: ServerInfo,
+    address: Url,
+    server: PlexServer,
+    /// The token the server is read with: the owner's.
+    token: Secret,
+}
+
+/// What looking through Plex found, with what checking folders needs.
+#[derive(Clone)]
+struct Looked {
+    plan: Plan,
+    /// Plex's files sampled in each of its folders, by Plex's library and
+    /// folder.
+    samples: HashMap<(String, String), Vec<Sample>>,
+    /// Each person's Plex uuid and account name, by their id.
+    users: HashMap<String, (String, Option<String>)>,
+}
+
+#[derive(Clone, Default)]
+enum Looking {
+    #[default]
+    Not,
+    Busy(Checks),
+    Ready(Box<Looked>),
+    Failed(MoveError),
+}
+
+/// The sign-in, held in memory only.
+#[derive(Default)]
+struct Session {
+    pin: Option<i64>,
+    token: Option<Secret>,
+    account: Option<plex::Account>,
+    resources: Vec<Resource>,
+    chosen: Option<Chosen>,
+    looking: Looking,
+    /// Each Home user's token for the chosen server, by their id.
+    people: HashMap<String, Secret>,
+    /// The account of the administrator moving in.
+    admin: Option<Uuid>,
+    /// Raised each time the sign-in changes, so what was started for an
+    /// earlier one is dropped.
+    generation: u64,
+}
+
+struct Inner {
+    context: Context,
+    store: Store,
+    catalog: Catalog,
+    accounts: Accounts,
+    limits: limits::ProfileLimits,
+    backups: Backups,
+    connections: Connections,
+    jobs: OnceLock<Jobs>,
+    urls: PlexUrls,
+    /// The server's client id to Plex: the same while it runs.
+    client_id: String,
+    /// Plex Media Server's budget, shared by every call to it.
+    budget: Budget,
+    session: Mutex<Session>,
+    changes: broadcast::Sender<Change>,
+    /// Where else to look for Plex's folders (tests): the usual places
+    /// otherwise.
+    bases: Option<Vec<PathBuf>>,
+}
+
+/// Moving in. Cheap to clone.
+#[derive(Clone)]
+pub struct MovingIn {
+    inner: Arc<Inner>,
+}
+
+impl MovingIn {
+    #[expect(clippy::too_many_arguments, reason = "the parts the move uses")]
+    pub fn new(
+        context: Context,
+        db: Db,
+        catalog: Catalog,
+        accounts: Accounts,
+        limits: limits::ProfileLimits,
+        backups: Backups,
+        connections: Connections,
+        urls: PlexUrls,
+    ) -> Self {
+        let client_id = context.new_id().to_string();
+        let budget = Budget::new(context.clone(), plex::limits());
+        let (changes, _) = broadcast::channel(64);
+        Self {
+            inner: Arc::new(Inner {
+                store: Store::new(db),
+                context,
+                catalog,
+                accounts,
+                limits,
+                backups,
+                connections,
+                jobs: OnceLock::new(),
+                urls,
+                client_id,
+                budget,
+                session: Mutex::new(Session::default()),
+                changes,
+                bases: None,
+            }),
+        }
+    }
+
+    /// Looks for Plex's folders under `bases` only: for tests.
+    #[cfg(feature = "test-util")]
+    pub fn with_bases(self, bases: Vec<PathBuf>) -> Self {
+        let mut inner = Arc::try_unwrap(self.inner).unwrap_or_else(|_| unreachable!("not shared yet"));
+        inner.bases = Some(bases);
+        Self { inner: Arc::new(inner) }
+    }
+
+    /// Queues the move's job through `jobs`, given once the queue is made
+    /// (the queue is made with the move's handler).
+    pub fn set_jobs(&self, jobs: Jobs) {
+        let _ = self.inner.jobs.set(jobs);
+    }
+
+    /// The move's job's handler.
+    pub fn handler(&self) -> Arc<dyn Handler> {
+        Arc::new(run::Mover(self.clone()))
+    }
+
+    /// Each change to the move from now on.
+    pub fn changes(&self) -> broadcast::Receiver<Change> {
+        self.inner.changes.subscribe()
+    }
+
+    fn changed(&self, state: MoveStateName, step: Option<&str>) {
+        let _ = self.inner.changes.send(Change { state, step: step.map(str::to_owned) });
+    }
+
+    fn session(&self) -> MutexGuard<'_, Session> {
+        self.inner.session.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn now(&self) -> i64 {
+        let since = self.inner.context.clock().now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since.as_millis()).unwrap_or(i64::MAX)
+    }
+
+    /// plex.tv's client, with every token held in its redactor.
+    fn tv(&self) -> Result<PlexTv, MoveError> {
+        let session = self.session();
+        let mut tokens: Vec<&Secret> = session.token.iter().collect();
+        tokens.extend(session.people.values());
+        Ok(PlexTv::new(self.inner.context.clone(), self.inner.urls.clone(), self.inner.client_id.clone(), &tokens)?)
+    }
+
+    fn token(&self) -> Result<(Secret, u64), MoveError> {
+        let session = self.session();
+        session.token.clone().map(|t| (t, session.generation)).ok_or(MoveError::SignedOut)
+    }
+
+    /// Forgets the sign-in, and everything found with it.
+    pub fn forget(&self) {
+        let mut session = self.session();
+        let generation = session.generation + 1;
+        *session = Session { generation, ..Session::default() };
+    }
+
+    // Signing in ----------------------------------------------------------------
+
+    /// Starts Plex's PIN flow: the code, and the page to allow the server
+    /// on. A sign-in before holds until this one is allowed.
+    pub async fn start_sign_in(&self) -> Result<SignInStarted, MoveError> {
+        let (pin, url) = self.tv()?.start_pin().await?;
+        let mut session = self.session();
+        session.pin = Some(pin.id);
+        Ok(SignInStarted { code: pin.code, url: url.to_string() })
+    }
+
+    /// Signed in with `token`, as `account`: it takes the place of a
+    /// sign-in before, and of what was found with it.
+    fn signed_in(&self, token: Secret, account: plex::Account, admin: Option<Uuid>) {
+        {
+            let mut session = self.session();
+            let generation = session.generation + 1;
+            let admin = admin.or(session.admin);
+            *session = Session { generation, token: Some(token), account: Some(account), admin, ..Session::default() };
+        }
+        self.resumed();
+    }
+
+    /// Signs in with a token typed: checked with plex.tv. With an address,
+    /// the server there is chosen too.
+    pub async fn sign_in_with_token(
+        &self,
+        admin: Uuid,
+        token: &str,
+        address: Option<&str>,
+    ) -> Result<SignInState, MoveError> {
+        let token = token.trim();
+        if token.is_empty() || token.len() > 256 || token.chars().any(|c| c.is_control() || c.is_whitespace()) {
+            return Err(invalid("token", "movingIn.tokenUnusable", None));
+        }
+        let address = match address.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(address) => Some(parse_address(address)?),
+            None => None,
+        };
+        let token = Secret::new(token.to_owned());
+        let tv =
+            PlexTv::new(self.inner.context.clone(), self.inner.urls.clone(), self.inner.client_id.clone(), &[&token])?;
+        // Checked first: one Plex refuses leaves the sign-in before as it is.
+        let account = tv.account(&token).await?;
+        self.signed_in(token, account, Some(admin));
+        if let Some(address) = address {
+            self.choose(None, Some(address)).await?;
+        }
+        self.sign_in_state().await
+    }
+
+    /// Whether the server is signed in to Plex: asks plex.tv whether the
+    /// PIN was allowed, while one waits.
+    pub async fn sign_in_state(&self) -> Result<SignInState, MoveError> {
+        let pin = {
+            let session = self.session();
+            match session.pin {
+                // A new sign-in waits to be allowed.
+                Some(pin) => pin,
+                None => {
+                    return Ok(SignInState {
+                        signed_in: session.token.is_some(),
+                        account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
+                        server: session.chosen.as_ref().map(|c| c.info.clone()),
+                    });
+                }
+            }
+        };
+        let tv = self.tv()?;
+        let Some(token) = tv.check_pin(pin).await? else {
+            // Not allowed yet: a sign-in before still holds.
+            let session = self.session();
+            return Ok(SignInState {
+                signed_in: session.token.is_some(),
+                account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
+                server: session.chosen.as_ref().map(|c| c.info.clone()),
+            });
+        };
+        let account = tv.with_tokens(self.inner.context.clone(), &[&token])?.account(&token).await?;
+        let name = Some(account.title.clone()).filter(|t| !t.is_empty());
+        // Another sign-in started meanwhile: this one is dropped.
+        if self.session().pin != Some(pin) {
+            return Ok(SignInState { signed_in: false, account: None, server: None });
+        }
+        self.signed_in(token, account, None);
+        Ok(SignInState { signed_in: true, account: name, server: None })
+    }
+
+    /// A run waiting for a sign-in goes on once there's one.
+    fn resumed(&self) {
+        if let Some(jobs) = self.inner.jobs.get() {
+            jobs.wake();
+        }
+        let this = self.clone();
+        tokio::spawn(async move {
+            if let Ok(Some(run)) = this.inner.store.latest().await
+                && run.state == store::RUNNING
+                && let Some(jobs) = this.inner.jobs.get()
+            {
+                let _ = jobs.hurry(MOVE, Some(&run.id.to_string())).await;
+            }
+        });
+    }
+
+    // The server ----------------------------------------------------------------
+
+    /// The account's servers; owned ones are tried at the addresses plex.tv
+    /// gives, briefly, to say whether they answer.
+    pub async fn servers(&self) -> Result<Vec<ServerInfo>, MoveError> {
+        let (token, _) = self.token()?;
+        let resources = self.tv()?.servers(&token).await?;
+        let mut tries = tokio::task::JoinSet::new();
+        for (index, resource) in resources.iter().enumerate() {
+            if !resource.owned {
+                continue;
+            }
+            let (this, resource, token) = (self.clone(), resource.clone(), server_token(resource, &token));
+            tries.spawn(async move { (index, this.reach(&resource, &token, None).await.is_some()) });
+        }
+        let mut reachable = vec![false; resources.len()];
+        while let Some(done) = tries.join_next().await {
+            if let Ok((index, yes)) = done {
+                reachable[index] = yes;
+            }
+        }
+        let mut servers: Vec<ServerInfo> = resources
+            .iter()
+            .zip(reachable)
+            .map(|(r, reachable)| ServerInfo {
+                id: r.client_identifier.clone(),
+                name: plex::trimmed(&r.name),
+                owned: r.owned,
+                reachable,
+                version: r.product_version.clone(),
+            })
+            .collect();
+        servers.sort_by_key(|s| !s.owned);
+        self.session().resources = resources;
+        Ok(servers)
+    }
+
+    /// The first of `resource`'s addresses (or `address`) where it answers
+    /// as itself: local ones first, the relay last.
+    async fn reach(&self, resource: &Resource, token: &Secret, address: Option<&Url>) -> Option<(Url, PlexServer)> {
+        let mut connections: Vec<&plex::Connection> = resource.connections.iter().collect();
+        connections.sort_by_key(|c| (c.relay, !c.local));
+        let addresses: Vec<Url> = match address {
+            Some(address) => vec![address.clone()],
+            None => connections.iter().filter_map(|c| parse_address(&c.uri).ok()).collect(),
+        };
+        for address in addresses {
+            let Ok(server) = PlexServer::new(
+                self.inner.context.clone(),
+                address.clone(),
+                self.inner.client_id.clone(),
+                self.inner.budget.clone(),
+                &[token],
+            )
+            .await
+            else {
+                continue;
+            };
+            if server.identity().await.is_ok_and(|id| id == resource.client_identifier) {
+                return Some((address, server));
+            }
+        }
+        None
+    }
+
+    /// Chooses the server by its id (one of the account's, which it must
+    /// own), or by its address (a server not reachable at the addresses
+    /// plex.tv gives), and starts looking through it.
+    pub async fn choose_server(
+        &self,
+        admin: Uuid,
+        id: Option<&str>,
+        address: Option<&str>,
+    ) -> Result<ServerInfo, MoveError> {
+        self.session().admin = Some(admin);
+        let address = match address.map(str::trim).filter(|a| !a.is_empty()) {
+            Some(address) => Some(parse_address(address)?),
+            None => None,
+        };
+        if id.is_none() && address.is_none() {
+            return Err(invalid("id", "movingIn.whichServer", None));
+        }
+        self.choose(id, address).await
+    }
+
+    async fn choose(&self, id: Option<&str>, address: Option<Url>) -> Result<ServerInfo, MoveError> {
+        let (token, generation) = self.token()?;
+        let mut resources = self.session().resources.clone();
+        if resources.is_empty() {
+            resources = self.tv()?.servers(&token).await?;
+            self.session().resources = resources.clone();
+        }
+        let (resource, address, server) = match (id, address) {
+            (Some(id), address) => {
+                let resource = resources
+                    .iter()
+                    .find(|r| r.client_identifier == id)
+                    .ok_or_else(|| invalid("id", "movingIn.whichServer", None))?;
+                if !resource.owned {
+                    return Err(MoveError::NotOwned);
+                }
+                let token = server_token(resource, &token);
+                let (address, server) =
+                    self.reach(resource, &token, address.as_ref()).await.ok_or(MoveError::Unreachable)?;
+                (resource.clone(), address, server)
+            }
+            (None, Some(address)) => {
+                // Which server is there, asked without a token: the token
+                // goes to it only once it's the account's own.
+                let unknown = PlexServer::new(
+                    self.inner.context.clone(),
+                    address.clone(),
+                    self.inner.client_id.clone(),
+                    self.inner.budget.clone(),
+                    &[],
+                )
+                .await?;
+                let machine = unknown.identity().await?;
+                let resource = resources.iter().find(|r| r.client_identifier == machine).ok_or(MoveError::NotOwned)?;
+                if !resource.owned {
+                    return Err(MoveError::NotOwned);
+                }
+                let token = server_token(resource, &token);
+                let server = PlexServer::new(
+                    self.inner.context.clone(),
+                    address.clone(),
+                    self.inner.client_id.clone(),
+                    self.inner.budget.clone(),
+                    &[&token],
+                )
+                .await?;
+                (resource.clone(), address, server)
+            }
+            (None, None) => return Err(invalid("id", "movingIn.whichServer", None)),
+        };
+        let info = ServerInfo {
+            id: resource.client_identifier.clone(),
+            name: plex::trimmed(&resource.name),
+            owned: true,
+            reachable: true,
+            version: resource.product_version.clone(),
+        };
+        let chosen = Chosen { info: info.clone(), address, server, token: server_token(&resource, &token) };
+        let generation = {
+            let mut session = self.session();
+            if session.generation != generation {
+                return Err(MoveError::SignedOut);
+            }
+            // A look at a server chosen before, still going, writes nothing
+            // more: what it found isn't this one's.
+            session.generation += 1;
+            session.chosen = Some(chosen);
+            session.looking = Looking::Busy(Checks::default());
+            session.people.clear();
+            session.generation
+        };
+        self.look(generation);
+        Ok(info)
+    }
+
+    /// Looks through the chosen server in the background: the dry run.
+    fn look(&self, generation: u64) {
+        let this = self.clone();
+        tokio::spawn(async move {
+            let found = find::find(&this, generation).await;
+            let mut session = this.session();
+            if session.generation != generation {
+                return;
+            }
+            session.looking = match found {
+                Ok(looked) => Looking::Ready(Box::new(looked)),
+                Err(err) => {
+                    tracing::warn!("Plex couldn't be looked through: {err}");
+                    Looking::Failed(err)
+                }
+            };
+        });
+    }
+
+    /// Notes how far looking has got.
+    fn checked(&self, generation: u64, check: impl FnOnce(&mut Checks)) {
+        let mut session = self.session();
+        if session.generation == generation
+            && let Looking::Busy(checks) = &mut session.looking
+        {
+            check(checks);
+        }
+    }
+
+    /// What was found, or how far looking has got.
+    pub async fn plan(&self) -> Result<PlanAnswer, MoveError> {
+        let generation = {
+            let session = self.session();
+            if session.token.is_none() {
+                return Err(MoveError::SignedOut);
+            }
+            if session.chosen.is_none() {
+                return Err(MoveError::NoServer);
+            }
+            match &session.looking {
+                Looking::Busy(checks) => return Ok(PlanAnswer { ready: false, checks: *checks, plan: None }),
+                Looking::Ready(looked) => {
+                    let checks = Checks { libraries: true, folders: true, people: true, watched: true };
+                    return Ok(PlanAnswer { ready: true, checks, plan: Some(looked.plan.clone()) });
+                }
+                Looking::Failed(err) => return Err(err.clone()),
+                Looking::Not => session.generation,
+            }
+        };
+        self.session().looking = Looking::Busy(Checks::default());
+        self.look(generation);
+        Ok(PlanAnswer { ready: false, checks: Checks::default(), plan: None })
+    }
+
+    /// Checks where this server sees `plex_path`, one of Plex's folders:
+    /// taken when one of Plex's files is there with its size. The other
+    /// folders not found yet are looked for from it.
+    pub async fn check_folder(&self, plex_path: &str, path: &str) -> Result<FolderCheck, MoveError> {
+        let path = path.trim();
+        let here = PathBuf::from(path);
+        if path.is_empty() || !here.is_absolute() || path.contains('\0') || path.len() > 4096 {
+            return Err(invalid("path", "movingIn.wholePath", None));
+        }
+        let (mut looked, generation) = {
+            let session = self.session();
+            let looked = match &session.looking {
+                Looking::Ready(looked) => looked.as_ref().clone(),
+                Looking::Busy(_) | Looking::Not => return Err(invalid("plex_path", "movingIn.stillLooking", None)),
+                Looking::Failed(err) => return Err(err.clone()),
+            };
+            (looked, session.generation)
+        };
+        let (section, samples) = looked
+            .samples
+            .iter()
+            .find(|((_, p), _)| p == plex_path)
+            .map(|((s, _), samples)| (s.clone(), samples.clone()))
+            .ok_or_else(|| invalid("plex_path", "movingIn.noSuchFolder", None))?;
+        let checked = folders::check(&here, &samples).await;
+        let example = looked.plan.libraries.iter().find(|l| l.section == section).and_then(|l| l.example.clone());
+        let sampled = samples.len().min(folders::SAMPLES_AT_MOST);
+        // With none of Plex's files to check by, the folder must at least
+        // be there.
+        let there = tokio::fs::metadata(&here).await.is_ok_and(|m| m.is_dir());
+        if (checked == 0 && sampled > 0) || !there {
+            return Ok(FolderCheck { found: false, checked: 0, sampled: sampled as u32, example, also: Vec::new() });
+        }
+        let answered = (plex_path.to_owned(), path.to_owned());
+        set_folder(&mut looked.plan, plex_path, path, checked as u32, sampled as u32, FolderHow::Answered);
+        let mut also = Vec::new();
+        let unfound: Vec<(String, String)> = looked
+            .plan
+            .libraries
+            .iter()
+            .flat_map(|l| {
+                l.folders.iter().filter(|f| f.path.is_none()).map(|f| (l.section.clone(), f.plex_path.clone()))
+            })
+            .collect();
+        for (other_section, other) in unfound {
+            let samples = looked.samples.get(&(other_section, other.clone())).cloned().unwrap_or_default();
+            for candidate in folders::derived(&other, std::slice::from_ref(&answered)) {
+                let n = folders::check(&candidate, &samples).await;
+                let there = tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_dir());
+                if there && (n > 0 || samples.is_empty()) {
+                    let candidate = candidate.to_string_lossy().into_owned();
+                    let sampled = samples.len().min(folders::SAMPLES_AT_MOST) as u32;
+                    set_folder(&mut looked.plan, &other, &candidate, n as u32, sampled, FolderHow::Derived);
+                    also.push(PlanFolder {
+                        plex_path: other.clone(),
+                        path: Some(candidate),
+                        checked: n as u32,
+                        sampled,
+                        how: FolderHow::Derived,
+                    });
+                    break;
+                }
+            }
+        }
+        let here_libraries = self.libraries_here().await?;
+        let mut session = self.session();
+        if session.generation != generation {
+            // Another server was chosen meanwhile, or the sign-in forgotten.
+            return Err(invalid("plex_path", "movingIn.stillLooking", None));
+        }
+        // Into the plan as it is now: another check may have answered
+        // meanwhile, and keeps its answer.
+        if let Looking::Ready(current) = &mut session.looking {
+            let current = current.as_mut();
+            set_folder(&mut current.plan, plex_path, path, checked as u32, sampled as u32, FolderHow::Answered);
+            for folder in &also {
+                let open = current
+                    .plan
+                    .libraries
+                    .iter()
+                    .any(|l| l.folders.iter().any(|f| f.plex_path == folder.plex_path && f.path.is_none()));
+                if open && let Some(found) = &folder.path {
+                    set_folder(
+                        &mut current.plan,
+                        &folder.plex_path,
+                        found,
+                        folder.checked,
+                        folder.sampled,
+                        FolderHow::Derived,
+                    );
+                }
+            }
+            for library in &mut current.plan.libraries {
+                find::classify(library, &here_libraries, &current.samples);
+            }
+        }
+        drop(session);
+        Ok(FolderCheck { found: true, checked: checked as u32, sampled: sampled as u32, example: None, also })
+    }
+
+    /// This server's libraries on this computer: their ids, names and
+    /// folders.
+    async fn libraries_here(&self) -> Result<Vec<find::Here>, MoveError> {
+        let this_computer = sources_local::this_computer(&self.inner.connections)
+            .await
+            .map_err(|err| MoveError::Internal(err.to_string()))?;
+        let mut out = Vec::new();
+        for library in self.inner.catalog.libraries().await? {
+            if let Some(detail) = self.inner.catalog.library(library.id).await? {
+                let roots = detail
+                    .locations
+                    .iter()
+                    .filter(|l| l.connection == this_computer)
+                    .map(|l| (l.id, PathBuf::from(&l.root)))
+                    .collect();
+                out.push(find::Here { id: library.id, name: library.name, kind: library.kind, roots });
+            }
+        }
+        Ok(out)
+    }
+
+    // Starting ------------------------------------------------------------------
+
+    /// Starts the move with `request`'s choices, for the administrator of
+    /// `account` and `profile`: checked against what was found, PINs typed
+    /// checked with Plex. With `again`, Move in again: picks up a stopped
+    /// move, or catches up with the last move's choices. The run's id.
+    pub async fn start(&self, account: Uuid, profile: Uuid, request: StartRequest) -> Result<Uuid, MoveError> {
+        let latest = self.inner.store.latest().await?;
+        if latest.as_ref().is_some_and(|r| r.state == store::RUNNING) {
+            return Err(MoveError::Running);
+        }
+        if request.again {
+            let latest = latest.ok_or(MoveError::NotFound)?;
+            // PINs typed again, a restart or a catch-up having forgotten
+            // them: checked with Plex, so they need the sign-in.
+            let pins = self.pins_again(&latest, &request).await?;
+            // Picking up needs no sign-in to start otherwise: a step that
+            // reads Plex waits for one.
+            if latest.state == store::STOPPED {
+                // Picking up a stopped move: its backup still stands for it;
+                // one stopped before it had one makes it now.
+                let mut progress = latest.progress.clone();
+                progress.backing_up = None;
+                progress.waiting = None;
+                let mut choices = latest.choices.clone();
+                let mut step = latest.step.clone();
+                for (plex_user, hash) in pins {
+                    if let Some(choice) = choices.people.iter_mut().find(|p| p.plex_user == plex_user) {
+                        choice.pin_hash = Some(hash);
+                    }
+                    // Theirs is read again, now Plex lets it be.
+                    if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+                        && person.state == PersonState::Incomplete
+                        && person.why.as_deref() == Some("needs_pin")
+                    {
+                        person.state = PersonState::Next;
+                        person.why = None;
+                        let at = |s: &str| STEPS.iter().position(|n| *n == s);
+                        if at(&step) > at("reading") {
+                            step = "reading".to_owned();
+                        }
+                    }
+                }
+                if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
+                    return Err(MoveError::Running);
+                }
+                self.queue(latest.id).await?;
+                self.changed(MoveStateName::Running, Some(&step));
+                return Ok(latest.id);
+            }
+            // A catch-up, with the last move's choices, at the server it
+            // was read at, and the PINs typed again.
+            self.token()?;
+            let mut choices = latest.choices.clone();
+            for person in &mut choices.people {
+                person.pin_hash = pins.iter().find(|(u, _)| *u == person.plex_user).map(|(_, h)| h.clone());
+            }
+            choices.admin_pin = None;
+            return self
+                .add_run(
+                    "catch_up",
+                    &latest.server_id,
+                    &latest.server_name,
+                    &latest.address,
+                    account,
+                    profile,
+                    &choices,
+                )
+                .await;
+        }
+        let (token, generation) = self.token()?;
+        let (chosen, looked) = {
+            let session = self.session();
+            let chosen = session.chosen.clone().ok_or(MoveError::NoServer)?;
+            let looked = match &session.looking {
+                Looking::Ready(looked) => looked.as_ref().clone(),
+                Looking::Failed(err) => return Err(err.clone()),
+                _ => return Err(invalid("libraries", "movingIn.stillLooking", None)),
+            };
+            (chosen, looked)
+        };
+        let choices = self.choices(&chosen, &looked, &token, generation, profile, account, &request).await?;
+        let kind = if self.inner.store.finished_from(&chosen.info.id).await? { "catch_up" } else { "first" };
+        self.add_run(kind, &chosen.info.id, &chosen.info.name, chosen.address.as_str(), account, profile, &choices)
+            .await
+    }
+
+    /// The PINs `request` types again for `latest`'s protected people, each
+    /// checked by switching to them on Plex (which keeps their token, to
+    /// read their history with): by Plex user, hashed. The rest of the
+    /// request is the last move's.
+    async fn pins_again(
+        &self,
+        latest: &store::Run,
+        request: &StartRequest,
+    ) -> Result<Vec<(String, String)>, MoveError> {
+        let typed: Vec<(&PersonRequest, &str)> = request
+            .people
+            .iter()
+            .filter_map(|r| Some((r, r.pin.as_deref().map(str::trim).filter(|p| !p.is_empty())?)))
+            .collect();
+        if typed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let (token, generation) = self.token()?;
+        let mut pins = Vec::new();
+        for (asked, pin) in typed {
+            let choice = latest
+                .choices
+                .people
+                .iter()
+                .find(|p| p.plex_user == asked.plex_user && !p.owner && p.becomes != Becomes::LeaveOut)
+                .ok_or_else(|| invalid("people", "movingIn.noSuchPerson", asked.plex_user.clone()))?;
+            let hash = self
+                .inner
+                .accounts
+                .hash_pin(pin)
+                .await
+                .map_err(|_| invalid("people", "auth.pinDigits", asked.plex_user.clone()))?;
+            self.switch_to(&token, generation, &latest.server_id, &choice.plex_user, &choice.uuid, Some(pin))
+                .await
+                .map_err(|err| match err {
+                    MoveError::Refused => invalid("people", "movingIn.wrongPin", asked.plex_user.clone()),
+                    err => err,
+                })?;
+            pins.push((choice.plex_user.clone(), hash));
+        }
+        Ok(pins)
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "a run's columns")]
+    async fn add_run(
+        &self,
+        kind: &str,
+        server_id: &str,
+        server_name: &str,
+        address: &str,
+        account: Uuid,
+        profile: Uuid,
+        choices: &Choices,
+    ) -> Result<Uuid, MoveError> {
+        let id = self.inner.context.new_id();
+        let now = self.now();
+        let store = &self.inner.store;
+        if !store.add_run(id, kind, server_id, server_name, address, account, profile, choices, STEPS[0], now).await? {
+            return Err(MoveError::Running);
+        }
+        self.queue(id).await?;
+        tracing::info!(run = %id, kind, "moving in from Plex started");
+        self.changed(MoveStateName::Running, Some(STEPS[0]));
+        Ok(id)
+    }
+
+    async fn queue(&self, run: Uuid) -> Result<(), MoveError> {
+        let jobs = self.inner.jobs.get().ok_or_else(|| MoveError::Internal("the queue isn't there".into()))?;
+        jobs.queue(MOVE, &run.to_string(), Class::Upkeep, true).await?;
+        Ok(())
+    }
+
+    /// The choices, from what was found and what the request says, checked.
+    #[expect(clippy::too_many_arguments, reason = "what checking the choices needs")]
+    async fn choices(
+        &self,
+        chosen: &Chosen,
+        looked: &Looked,
+        token: &Secret,
+        generation: u64,
+        profile: Uuid,
+        account: Uuid,
+        request: &StartRequest,
+    ) -> Result<Choices, MoveError> {
+        let here = self.libraries_here().await?;
+        let mut libraries = Vec::new();
+        for library in &looked.plan.libraries {
+            let asked = request.libraries.iter().find(|r| r.section == library.section);
+            let bring = asked.map_or(
+                library.status != LibraryStatus::StaysBehind && library.status != LibraryStatus::WhereIsIt,
+                |r| r.bring,
+            );
+            if !bring {
+                continue;
+            }
+            if library.status == LibraryStatus::StaysBehind {
+                return Err(invalid("libraries", "movingIn.staysBehind", library.section.clone()));
+            }
+            let folders: Vec<(String, String)> =
+                library.folders.iter().filter_map(|f| Some((f.plex_path.clone(), f.path.clone()?))).collect();
+            if folders.len() < library.folders.len() {
+                return Err(invalid("libraries", "movingIn.whereIsIt", library.section.clone()));
+            }
+            let into = match asked {
+                Some(r) if r.into.is_some() => r.into,
+                Some(r) if r.new => None,
+                _ => library.into,
+            };
+            if let Some(into) = into {
+                let target = here.iter().find(|h| h.id == into);
+                if target.is_none_or(|t| t.kind != library.kind) {
+                    return Err(invalid("libraries", "movingIn.notThatLibrary", library.section.clone()));
+                }
+            }
+            let name = asked.and_then(|r| r.name.clone()).map(|n| plex::trimmed(&n)).unwrap_or(library.title.clone());
+            if into.is_none() && name.is_empty() {
+                return Err(invalid("libraries", "catalog.invalid.nameEmpty", library.section.clone()));
+            }
+            libraries.push(LibraryChoice {
+                section: library.section.clone(),
+                title: library.title.clone(),
+                kind: library.kind.clone(),
+                into,
+                name,
+                folders,
+            });
+        }
+        if libraries.is_empty() {
+            return Err(invalid("libraries", "movingIn.nothingToBring", None));
+        }
+        let own_profiles = self.inner.accounts.account_profiles(account).await?;
+        let mut people = Vec::new();
+        for person in &looked.plan.people {
+            let asked = request.people.iter().find(|r| r.plex_user == person.plex_user);
+            let (uuid, username) = looked.users.get(&person.plex_user).cloned().unwrap_or_default();
+            let owner = person.kind == PersonKind::You;
+            let mut becomes = asked.map_or(person.becomes, |r| r.becomes);
+            if owner && becomes != Becomes::LeaveOut {
+                becomes = Becomes::Profile;
+            }
+            let mut joined = None;
+            match becomes {
+                Becomes::Account if !person.can_be_account => {
+                    return Err(invalid("people", "movingIn.cantBeAccount", person.plex_user.clone()));
+                }
+                Becomes::Join => {
+                    let target = asked.and_then(|r| r.profile).or(person.profile);
+                    let target = target.filter(|t| own_profiles.iter().any(|p| p.id == *t && *t != profile));
+                    joined =
+                        Some(target.ok_or_else(|| invalid("people", "movingIn.joinWhich", person.plex_user.clone()))?);
+                }
+                _ => {}
+            }
+            if becomes == Becomes::Profile && person.found_again {
+                joined = person.profile;
+            }
+            let pin = asked.and_then(|r| r.pin.as_deref()).map(str::trim).filter(|p| !p.is_empty());
+            let mut pin_hash = None;
+            if let Some(pin) = pin
+                && becomes != Becomes::LeaveOut
+                && !owner
+            {
+                let hash = self
+                    .inner
+                    .accounts
+                    .hash_pin(pin)
+                    .await
+                    .map_err(|_| invalid("people", "auth.pinDigits", person.plex_user.clone()))?;
+                // Checked by switching to them on Plex: the token it gives
+                // reads their history.
+                self.switch_to(token, generation, &chosen.info.id, &person.plex_user, &uuid, Some(pin)).await.map_err(
+                    |err| match err {
+                        MoveError::Refused => invalid("people", "movingIn.wrongPin", person.plex_user.clone()),
+                        err => err,
+                    },
+                )?;
+                pin_hash = Some(hash);
+            }
+            people.push(PersonChoice {
+                plex_user: person.plex_user.clone(),
+                uuid,
+                name: person.name.clone(),
+                username,
+                owner,
+                protected: person.protected,
+                becomes,
+                profile: joined,
+                pin_hash,
+                limits: person.limits.clone(),
+            });
+        }
+        let admin_pin = match request.pin.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+            Some(pin) => {
+                Some(self.inner.accounts.hash_pin(pin).await.map_err(|_| invalid("pin", "auth.pinDigits", None))?)
+            }
+            None => None,
+        };
+        let _ = profile;
+        Ok(Choices { libraries, people, bring: request.bring.unwrap_or_default(), admin_pin })
+    }
+
+    /// Switches to a Home user on Plex (with their PIN, where it's asked
+    /// for), and keeps their token for the server: their history is read
+    /// with it.
+    async fn switch_to(
+        &self,
+        token: &Secret,
+        generation: u64,
+        server: &str,
+        plex_user: &str,
+        uuid: &str,
+        pin: Option<&str>,
+    ) -> Result<Secret, MoveError> {
+        let tv = self.tv()?;
+        let theirs = tv.switch(token, if uuid.is_empty() { plex_user } else { uuid }, pin).await?;
+        let tv = tv.with_tokens(self.inner.context.clone(), &[token, &theirs])?;
+        let resources = tv.servers(&theirs).await?;
+        let for_server = resources
+            .iter()
+            .find(|r| r.client_identifier == server)
+            .and_then(|r| r.access_token.clone())
+            .map(Secret::new)
+            .unwrap_or(theirs);
+        let mut session = self.session();
+        if session.generation == generation {
+            session.people.insert(plex_user.to_owned(), for_server.clone());
+        }
+        Ok(for_server)
+    }
+
+    // The move as it is ---------------------------------------------------------
+
+    /// The move's state, the latest run's progress, and what Undo restores.
+    pub async fn state(&self) -> Result<MoveState, MoveError> {
+        let signed_in = self.session().token.is_some();
+        let Some(run) = self.inner.store.latest().await? else {
+            return Ok(MoveState { state: MoveStateName::None, signed_in, run: None, report: false, undo: None });
+        };
+        let state = state_name(&run);
+        let report = run.has_report && run.ended.is_some_and(|e| e >= self.now() - REPORT_KEPT_MS);
+        let undo = match &run.backup {
+            Some(backup) if run.state != store::RUNNING => match self.inner.backups.path_of(backup).await {
+                Ok(Some(_)) => Some(UndoInfo {
+                    backup: backup.clone(),
+                    kind: if run.kind == "first" { "before_moving_in" } else { "before_catching_up" }.to_owned(),
+                    run_kind: run.kind.clone(),
+                    started: run.started,
+                }),
+                _ => None,
+            },
+            _ => None,
+        };
+        let info = RunInfo {
+            id: run.id,
+            kind: run.kind.clone(),
+            server_name: run.server_name.clone(),
+            step: run.step.clone(),
+            steps: STEPS.iter().map(|s| (*s).to_owned()).collect(),
+            started: run.started,
+            ended: run.ended,
+            why: run.why.clone(),
+            progress: run.progress.clone(),
+        };
+        Ok(MoveState { state, signed_in, run: Some(info), report, undo })
+    }
+
+    /// The last run's report, for a week after it ended.
+    pub async fn report(&self) -> Result<Option<serde_json::Value>, MoveError> {
+        let now = self.now();
+        self.inner.store.forget_reports(now - REPORT_KEPT_MS).await?;
+        let Some(run) = self.inner.store.latest().await? else { return Ok(None) };
+        Ok(self.inner.store.report(run.id, now - REPORT_KEPT_MS).await?)
+    }
+
+    /// Stops the move, keeping what came over, and forgets the sign-in.
+    pub async fn stop(&self) -> Result<(), MoveError> {
+        self.forget();
+        let Some(run) = self.inner.store.latest().await? else { return Ok(()) };
+        self.stop_run(run.id).await
+    }
+
+    /// Stops run `id` if it's the one running, as Stop does (Activity →
+    /// Tasks cancels the move's job so); its jobs waiting go.
+    pub async fn stop_run(&self, id: Uuid) -> Result<(), MoveError> {
+        if !self.inner.store.stop_running(id, "stopped", self.now()).await? {
+            return Ok(());
+        }
+        self.forget();
+        if let Some(jobs) = self.inner.jobs.get() {
+            // Its job, waiting or running (asked to stop, which it does
+            // between items).
+            let (waiting, _) = jobs.of_kind(MOVE, None, 50).await?;
+            let listed = jobs.list(200).await?;
+            for job in waiting.iter().chain(&listed).filter(|j| j.kind == MOVE && j.subject == id.to_string()) {
+                let _ = jobs.cancel(job.id).await;
+            }
+        }
+        tracing::info!(run = %id, "moving in from Plex was stopped");
+        let step = self.inner.store.run(id).await?.map(|r| r.step);
+        self.changed(MoveStateName::Stopped, step.as_deref());
+        Ok(())
+    }
+
+    /// Home's line about the move for `profile`: an administrator's, while
+    /// it runs; a profile's whose history is coming, one quiet line.
+    pub async fn home_line(&self, profile: Uuid, admin: bool) -> Result<Option<HomeLine>, MoveError> {
+        let Some(run) = self.inner.store.latest().await? else { return Ok(None) };
+        if run.state != store::RUNNING {
+            return Ok(None);
+        }
+        if admin {
+            let done = STEPS.iter().position(|s| *s == run.step).unwrap_or(0) as u32;
+            return Ok(Some(HomeLine {
+                step: Some(run.step.clone()),
+                waiting: run.progress.waiting.clone(),
+                steps_done: Some(done),
+                steps: Some(STEPS.len() as u32),
+                history_coming: false,
+            }));
+        }
+        if !run.choices.bring.watch_history {
+            return Ok(None);
+        }
+        let Some(person) = run.progress.people.iter().find(|p| p.profile == Some(profile)) else {
+            return Ok(None);
+        };
+        let coming = match person.state {
+            PersonState::LeftOut | PersonState::Incomplete => false,
+            PersonState::Next | PersonState::Reading => true,
+            PersonState::Read => self.inner.store.coming_for(run.id, &person.plex_user).await?,
+        };
+        Ok(coming.then_some(HomeLine {
+            step: None,
+            waiting: None,
+            steps_done: None,
+            steps: None,
+            history_coming: true,
+        }))
+    }
+}
+
+/// A run's state as the API names it.
+fn state_name(run: &store::Run) -> MoveStateName {
+    match run.state.as_str() {
+        store::RUNNING => match run.progress.waiting.as_deref() {
+            Some("sign_in") => MoveStateName::NeedsSignIn,
+            Some("plex") => MoveStateName::WaitingForPlex,
+            _ => MoveStateName::Running,
+        },
+        store::STOPPED => MoveStateName::Stopped,
+        _ => MoveStateName::Finished,
+    }
+}
+
+/// The token a server is read with: its own access token for the account,
+/// where plex.tv gives one, else the account's.
+fn server_token(resource: &Resource, token: &Secret) -> Secret {
+    resource.access_token.clone().filter(|t| !t.is_empty()).map(Secret::new).unwrap_or_else(|| token.clone())
+}
+
+/// A server's address: http or https, with a host.
+fn parse_address(address: &str) -> Result<Url, MoveError> {
+    let with_scheme = if address.contains("://") { address.to_owned() } else { format!("http://{address}") };
+    let url = Url::parse(&with_scheme).map_err(|_| invalid("address", "movingIn.badAddress", None))?;
+    if !matches!(url.scheme(), "http" | "https") || url.host().is_none() || url.cannot_be_a_base() {
+        return Err(invalid("address", "movingIn.badAddress", None));
+    }
+    let mut url = url;
+    url.set_query(None);
+    url.set_fragment(None);
+    if !url.path().ends_with('/') {
+        let path = format!("{}/", url.path());
+        url.set_path(&path);
+    }
+    Ok(url)
+}
+
+/// Sets where this server sees Plex's `plex_path`, wherever it's a folder.
+fn set_folder(plan: &mut Plan, plex_path: &str, path: &str, checked: u32, sampled: u32, how: FolderHow) {
+    for folder in plan.libraries.iter_mut().flat_map(|l| l.folders.iter_mut()).filter(|f| f.plex_path == plex_path) {
+        folder.path = Some(path.to_owned());
+        folder.checked = checked;
+        folder.sampled = sampled;
+        folder.how = how;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_servers_address_is_read_as_a_base() {
+        assert_eq!(parse_address("192.168.1.5:32400").unwrap().as_str(), "http://192.168.1.5:32400/");
+        assert_eq!(parse_address("https://plex.example:32400/?x=1").unwrap().as_str(), "https://plex.example:32400/");
+        assert!(parse_address("ftp://x").is_err());
+        assert!(parse_address("").is_err());
+    }
+}

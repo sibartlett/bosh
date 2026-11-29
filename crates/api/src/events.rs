@@ -116,6 +116,10 @@ pub enum EventType {
     /// made its `file`, or failed with an `error`; a restore reached a
     /// stage (`restore`); or their settings changed, with none of those.
     BackupsChanged,
+    /// Moving in from Plex changed (administrators only): its `state`
+    /// (`running`, `waiting_for_plex`, `needs_sign_in`, `stopped`,
+    /// `finished`) and the `step` it's on (moving-in.md#progress-and-the-report).
+    MovingInChanged,
     /// The profile's own settings changed (sent to that profile alone):
     /// its `profile` id and its `appearance`, so its other open clients
     /// redraw in it (accounts.md#appearance).
@@ -180,6 +184,7 @@ impl EventType {
             Self::ScanFinished => "scan_finished",
             Self::WorkChanged => "work_changed",
             Self::BackupsChanged => "backups_changed",
+            Self::MovingInChanged => "moving_in_changed",
             Self::ProfileChanged => "profile_changed",
             Self::ActivitySession => "activity_session",
             Self::PlaybackStopped => "playback_stopped",

@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 
 use accounts::invitations::NewInvitation;
 use accounts::{
-    Accounts, AccountsError, AgeLimit, Device, InvitationLimits, LimitsFuture, ProfileLimitsSink, Role, SessionViewer,
-    ShowMode,
+    Accounts, AccountsError, AgeLimit, Device, InvitationLimits, LimitsFuture, MovedPin, ProfileLimitsSink, Role,
+    SessionViewer, ShowMode,
 };
 use context::{Context, ManualClock, SeededRandom};
 use sqlx::SqliteConnection;
@@ -205,4 +205,37 @@ async fn a_profiles_data_goes_with_it() {
         let left: i64 = sqlx::query_scalar(count).fetch_one(s.db.read()).await.unwrap();
         assert_eq!(left, 0, "{count}");
     }
+}
+
+/// A Plex PIN brought by moving in (moving-in.md#people-and-limits) goes
+/// only to a member's profile with no PIN of its own: never over one, nor
+/// to an account's own sign-in or an administrator's profile.
+#[tokio::test]
+async fn a_moved_pin_goes_only_where_a_profile_has_none() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let hash = s.accounts.hash_pin("1234").await.unwrap();
+    let other = s.accounts.hash_pin("5678").await.unwrap();
+
+    let kid = s.accounts.add_moved_profile(Uuid::from_u128(11), sam.account, "Robin").await.unwrap();
+    assert_eq!(s.accounts.give_moved_pin(kid.id, None).await.unwrap(), MovedPin::NotTyped);
+    assert_eq!(s.accounts.give_moved_pin(kid.id, Some(&hash)).await.unwrap(), MovedPin::Kept);
+    assert_eq!(s.accounts.give_moved_pin(kid.id, Some(&other)).await.unwrap(), MovedPin::HadOne);
+    let kept: String = sqlx::query_scalar("SELECT pin_hash FROM profiles WHERE id = ?1")
+        .bind(kid.id)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(kept, hash, "the first PIN stays");
+
+    // The owner's own profile, and an administrator's.
+    assert_eq!(s.accounts.give_moved_pin(sam.profile, Some(&hash)).await.unwrap(), MovedPin::NotThisProfile);
+    let grown = s.accounts.add_moved_profile(Uuid::from_u128(12), sam.account, "Jo").await.unwrap();
+    s.accounts.set_role(&sam, grown.id, Role::Administrator).await.unwrap();
+    assert_eq!(s.accounts.give_moved_pin(grown.id, Some(&hash)).await.unwrap(), MovedPin::NotThisProfile);
+    let pins: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM profiles WHERE pin_hash IS NOT NULL")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(pins, 1, "only Robin's");
 }

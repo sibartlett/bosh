@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT edition_key AS \"edition!: String\", duration FROM copies WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "edition!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "edition_key"
+          }
+        }
+      },
+      {
+        "name": "duration",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "duration"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "d02757424f878aa0995d4497398fffbe793eeb5937431bd0cc85ea68bd52a3b5"
+}

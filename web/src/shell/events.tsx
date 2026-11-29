@@ -50,6 +50,7 @@ const names: Record<EventName, true> = {
   scan_finished: true,
   work_changed: true,
   backups_changed: true,
+  moving_in_changed: true,
   profile_changed: true,
   activity_session: true,
   playback_stopped: true,

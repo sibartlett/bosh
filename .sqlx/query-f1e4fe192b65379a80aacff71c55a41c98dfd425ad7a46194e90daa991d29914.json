@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)\n                         VALUES (?1, ?2, 1, ?3, ?4, ?5)\n                         ON CONFLICT (profile_id, work_id) DO UPDATE SET\n                             watched = 1, times_watched = MAX(times_watched, excluded.times_watched),\n                             last_watched = excluded.last_watched, seq = excluded.seq",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "f1e4fe192b65379a80aacff71c55a41c98dfd425ad7a46194e90daa991d29914"
+}

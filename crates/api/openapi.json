@@ -11923,6 +11923,624 @@
         "x-access": "session"
       }
     },
+    "/api/v1/moving-in/plex": {
+      "get": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "The move as it is: running (on which step, how far), waiting for Plex\nor a sign-in, stopped, or finished; with the backup Undo restores.",
+        "operationId": "get_moving_in",
+        "responses": {
+          "200": {
+            "description": "The move",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MoveState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "Stops the move, keeping what came over, and forgets the sign-in. Move\nin again picks it up.",
+        "operationId": "stop_moving_in",
+        "responses": {
+          "204": {
+            "description": "Stopped, and the sign-in forgotten"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/moving-in/plex/folder": {
+      "post": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "Checks where this server sees one of Plex's folders: taken when Plex's\nfiles are there with their sizes; the other folders not found yet are\nlooked for from it.",
+        "operationId": "check_plex_folder",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FolderRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "What was found there",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FolderCheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No server chosen, or not signed in with Plex",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not one of Plex's folders, or not a whole path",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/moving-in/plex/plan": {
+      "get": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "What the dry run found, and the plan it makes; while it's still\nlooking, how far it has got (`ready` false).",
+        "operationId": "get_plex_plan",
+        "responses": {
+          "200": {
+            "description": "The plan, or how far looking has got",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No server chosen, or not signed in with Plex",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Plex can't be reached (plex_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/moving-in/plex/report": {
+      "get": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "The last move's report, for a week after it ended: per library, titles\nfound and not (listed, with `why`: `file_not_here`, `not_identified`\nor `nothing_to_find_by`, more may come); per person, their profile,\nlimits not kept, and what came over; each step and how long it took.",
+        "operationId": "get_moving_in_report",
+        "responses": {
+          "200": {
+            "description": "The report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No report, or it's over a week old",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/moving-in/plex/server": {
+      "post": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "Chooses the server, by its id or its address, and starts looking\nthrough it: the dry run, which writes nothing.",
+        "operationId": "choose_plex_server",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The server chosen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServerInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not signed in with Plex (plex_signed_out)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not the account's own server (plex_not_owned), or no server named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server can't be reached at any address (plex_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/moving-in/plex/servers": {
+      "get": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "The account's Plex servers: those it owns can be chosen.",
+        "operationId": "list_plex_servers",
+        "responses": {
+          "200": {
+            "description": "The servers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ServerInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not signed in with Plex (plex_signed_out)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Plex can't be reached (plex_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/moving-in/plex/sign-in": {
+      "get": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "Whether the sign-in is allowed yet: asked every few seconds until\n`signed_in`.",
+        "operationId": "get_plex_sign_in",
+        "responses": {
+          "200": {
+            "description": "The sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInState"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Plex can't be reached (plex_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "Starts Plex's PIN flow (`{ code, url }`: the administrator allows the\nserver at `url`, where `code` is shown), or signs in with a token\n(`{ signed_in, … }`). A sign-in before is forgotten.",
+        "operationId": "sign_in_with_plex",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/SignInRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The PIN flow started, or signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignInAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Plex refused the token (plex_refused), or it isn't one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Plex can't be reached (plex_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/moving-in/plex/start": {
+      "post": {
+        "tags": [
+          "moving_in"
+        ],
+        "summary": "Starts the move with the choices: a backup first, then each step in\nthe background. With `again`, Move in again: picks up a stopped move,\nor catches up with the last move's choices.",
+        "operationId": "start_moving_in",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Started"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or not the web client's own session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A move is running (move_running), no server chosen, or not signed in with Plex",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A choice can't be used; `details.about` names the Plex person or library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Plex can't be reached (plex_unreachable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/my-list": {
       "get": {
         "tags": [
@@ -20089,7 +20707,7 @@
           },
           "kept_as": {
             "type": "string",
-            "description": "Why it's kept: `daily`, `weekly`, `until_next_upgrade`,\n`until_next_restore`, `until_next_backup` for the newest when it was\nasked for (`kind` is `manual`: it never takes the day's scheduled\nbackup's place, and the next backup's rotation treats it as the\nothers), or `left_alone` for a file Bosh can't read and doesn't\nremove."
+            "description": "Why it's kept: `daily`, `weekly`, `until_next_upgrade`,\n`until_next_restore`, `until_next_backup` for the newest when it was\nasked for (`kind` is `manual`: it never takes the day's scheduled\nbackup's place, and the next backup's rotation treats it as the\nothers), `a_month` for one made before moving in from Plex or a\ncatch-up (kept a month from when it was made), or `left_alone` for\na file Bosh can't read and doesn't remove."
           },
           "keys": {
             "type": "boolean",
@@ -20100,7 +20718,7 @@
               "string",
               "null"
             ],
-            "description": "`daily`, `manual`, `before_upgrade` or `before_restore`; left out\nfor a copy that doesn't say. More may come."
+            "description": "`daily`, `manual`, `before_upgrade`, `before_restore`,\n`before_moving_in` or `before_catching_up` (moving in from Plex, and\neach catch-up); left out for a copy that doesn't say. More may come."
           },
           "made": {
             "type": "string",
@@ -20387,6 +21005,38 @@
             "format": "int32",
             "description": "How many people are watching now, for the restore's warning: their\nplayback stops when the server restarts on a backup. A count, never\nwho.",
             "minimum": 0
+          }
+        }
+      },
+      "Becomes": {
+        "type": "string",
+        "description": "What a Plex person becomes here.",
+        "enum": [
+          "profile",
+          "join",
+          "account",
+          "leave_out"
+        ]
+      },
+      "Bring": {
+        "type": "object",
+        "description": "What to bring (moving-in.md#the-steps, step 5): each on at first. Only\nwatch history comes in this version; the rest are kept for when they\ndo.",
+        "properties": {
+          "collections_and_playlists": {
+            "type": "boolean",
+            "default": true
+          },
+          "matches_and_edits": {
+            "type": "boolean",
+            "default": true
+          },
+          "recording_rules": {
+            "type": "boolean",
+            "default": true
+          },
+          "watch_history": {
+            "type": "boolean",
+            "default": true
           }
         }
       },
@@ -21179,6 +21829,30 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "Checks": {
+        "type": "object",
+        "description": "Where looking through Plex has got to, while it does.",
+        "required": [
+          "libraries",
+          "folders",
+          "people",
+          "watched"
+        ],
+        "properties": {
+          "folders": {
+            "type": "boolean"
+          },
+          "libraries": {
+            "type": "boolean"
+          },
+          "people": {
+            "type": "boolean"
+          },
+          "watched": {
+            "type": "boolean"
           }
         }
       },
@@ -22123,6 +22797,30 @@
           }
         },
         "additionalProperties": false
+      },
+      "Counts": {
+        "type": "object",
+        "description": "What a person has on Plex, in counts.",
+        "properties": {
+          "in_progress": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "minimum": 0
+          },
+          "ratings": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "minimum": 0
+          },
+          "watched": {
+            "type": "integer",
+            "format": "int32",
+            "default": 0,
+            "minimum": 0
+          }
+        }
       },
       "CreditInfo": {
         "type": "object",
@@ -23082,7 +23780,12 @@
           "pin_locked",
           "queue_kind",
           "queue_full",
-          "no_connection_free"
+          "no_connection_free",
+          "plex_signed_out",
+          "plex_refused",
+          "plex_not_owned",
+          "plex_unreachable",
+          "move_running"
         ]
       },
       "EventType": {
@@ -23098,6 +23801,7 @@
           "scan_finished",
           "work_changed",
           "backups_changed",
+          "moving_in_changed",
           "profile_changed",
           "activity_session",
           "playback_stopped",
@@ -23219,6 +23923,56 @@
           }
         }
       },
+      "FolderCheck": {
+        "type": "object",
+        "description": "Checking where this server sees one of Plex's folders.",
+        "required": [
+          "found",
+          "checked",
+          "sampled",
+          "also"
+        ],
+        "properties": {
+          "also": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanFolder"
+            },
+            "description": "The other folders this answer found, worked out from it."
+          },
+          "checked": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "example": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A title of Plex's to look for there, when it isn't."
+          },
+          "found": {
+            "type": "boolean"
+          },
+          "sampled": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "FolderHow": {
+        "type": "string",
+        "description": "How a folder was found.",
+        "enum": [
+          "known",
+          "looked_for",
+          "answered",
+          "derived",
+          "not_found"
+        ]
+      },
       "FolderInfo": {
         "type": "object",
         "required": [
@@ -23269,6 +24023,25 @@
           }
         }
       },
+      "FolderRequest": {
+        "type": "object",
+        "description": "One of Plex's folders, and where this server sees it.",
+        "required": [
+          "plex_path",
+          "path"
+        ],
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Its whole path as this server sees it."
+          },
+          "plex_path": {
+            "type": "string",
+            "description": "The folder as Plex sees it, from the plan."
+          }
+        },
+        "additionalProperties": false
+      },
       "FontSetName": {
         "type": "string",
         "description": "A profile's font set. A client that doesn't know a name draws Bosh's.",
@@ -23289,6 +24062,32 @@
           "files": {
             "type": "integer",
             "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Found": {
+        "type": "object",
+        "description": "What was found on Plex, in all.",
+        "required": [
+          "watched",
+          "in_progress",
+          "ratings"
+        ],
+        "properties": {
+          "in_progress": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "ratings": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "watched": {
+            "type": "integer",
+            "format": "int32",
             "minimum": 0
           }
         }
@@ -23877,11 +24676,65 @@
           "rows"
         ],
         "properties": {
+          "moving_in": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HomeLine",
+                "description": "The line above the rows while a move from Plex runs\n(moving-in.md#progress-and-the-report): for administrators, the\nmove's step and state; for a profile whose history is coming, only\nthat it is. Left out otherwise, and on a library's Home."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "rows": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/HomeRow"
             }
+          }
+        }
+      },
+      "HomeLine": {
+        "type": "object",
+        "description": "Home's line about the move.",
+        "required": [
+          "history_coming"
+        ],
+        "properties": {
+          "history_coming": {
+            "type": "boolean",
+            "description": "For a profile whose history is coming: \"What you watched on Plex is\non its way\"."
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For administrators: the step it's on; for a profile whose history\nis coming, null."
+          },
+          "steps": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "steps_done": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "waiting": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For administrators: what it waits for (`sign_in`, `plex`)."
           }
         }
       },
@@ -24822,6 +25675,87 @@
         },
         "additionalProperties": false
       },
+      "LibraryProgress": {
+        "type": "object",
+        "description": "A library's part in the move.",
+        "properties": {
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null
+          },
+          "made": {
+            "type": "boolean",
+            "description": "Made by the move.",
+            "default": false
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it couldn't be made or used, as a code: `folder_missing`,\n`library_gone`, `cant_make`.",
+            "default": null
+          },
+          "section": {
+            "type": "string",
+            "default": ""
+          },
+          "title": {
+            "type": "string",
+            "default": ""
+          }
+        }
+      },
+      "LibraryRequest": {
+        "type": "object",
+        "description": "A Plex library's choice.",
+        "required": [
+          "section",
+          "bring"
+        ],
+        "properties": {
+          "bring": {
+            "type": "boolean"
+          },
+          "into": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The library it goes into; left out, where the plan says."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new library's name; Plex's if not sent."
+          },
+          "new": {
+            "type": "boolean",
+            "description": "A new library made from Plex's folders, even where the plan puts\nit into one here."
+          },
+          "section": {
+            "type": "string"
+          }
+        }
+      },
+      "LibraryStatus": {
+        "type": "string",
+        "description": "What a Plex library becomes.",
+        "enum": [
+          "already_here",
+          "check_this",
+          "new",
+          "where_is_it",
+          "stays_behind"
+        ]
+      },
       "LimitView": {
         "type": "object",
         "description": "A limit: what's in force, what an administrator set, and the default.",
@@ -25403,6 +26337,32 @@
           }
         }
       },
+      "Making": {
+        "type": "object",
+        "description": "A library, profile or account the move is making: which (`library:`\nand a Plex library's key, or `person:` and a Plex person's id), and the\nids chosen for it.",
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null
+          },
+          "key": {
+            "type": "string",
+            "default": ""
+          },
+          "profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null
+          }
+        }
+      },
       "MatchRequest": {
         "type": "object",
         "description": "Which work a work is, by a provider's id.",
@@ -25573,6 +26533,59 @@
           }
         },
         "additionalProperties": false
+      },
+      "MoveState": {
+        "type": "object",
+        "description": "The move's state, its progress, and what Undo restores.",
+        "required": [
+          "state",
+          "signed_in",
+          "report"
+        ],
+        "properties": {
+          "report": {
+            "type": "boolean",
+            "description": "Whether the last run's report can still be read (a week)."
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signed_in": {
+            "type": "boolean"
+          },
+          "state": {
+            "$ref": "#/components/schemas/MoveStateName"
+          },
+          "undo": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UndoInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "MoveStateName": {
+        "type": "string",
+        "description": "The move as it is: running, waiting, stopped or done.",
+        "enum": [
+          "none",
+          "running",
+          "waiting_for_plex",
+          "needs_sign_in",
+          "stopped",
+          "finished"
+        ]
       },
       "MyList": {
         "type": "object",
@@ -26458,6 +27471,161 @@
           }
         }
       },
+      "PersonKind": {
+        "type": "string",
+        "description": "What a Plex person is.",
+        "enum": [
+          "you",
+          "managed",
+          "member"
+        ]
+      },
+      "PersonProgress": {
+        "type": "object",
+        "description": "A person's part in the move.",
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null
+          },
+          "becomes": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Becomes"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "name": {
+            "type": "string",
+            "default": ""
+          },
+          "not_kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What of their Plex restrictions couldn't be kept.",
+            "default": []
+          },
+          "password_needed": {
+            "type": "boolean",
+            "description": "An account made for them, whose password an administrator sets.",
+            "default": false
+          },
+          "pin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PinOutcome",
+                "description": "What became of their Plex PIN, for a protected Home user or one\nwhose PIN was typed."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "plex_user": {
+            "type": "string",
+            "default": ""
+          },
+          "profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "default": null
+          },
+          "ratings": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          },
+          "resume_points": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          },
+          "sections_read": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The Plex libraries whose history of theirs is read.",
+            "default": []
+          },
+          "state": {
+            "$ref": "#/components/schemas/PersonState",
+            "default": "next"
+          },
+          "watched": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it's incomplete, or why they couldn't be made, as a code:\n`needs_pin` (Plex asks for their PIN, which a restart or a\ncatch-up forgets: type it and Move in again),\n`plex_refused`, `too_many_profiles`, `cant_make`.",
+            "default": null
+          }
+        }
+      },
+      "PersonRequest": {
+        "type": "object",
+        "description": "A Plex person's choice.",
+        "required": [
+          "plex_user",
+          "becomes"
+        ],
+        "properties": {
+          "becomes": {
+            "$ref": "#/components/schemas/Becomes"
+          },
+          "pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their Plex PIN, for a protected user: checked by Plex, it becomes\ntheir profile's where it has none of its own. With `again`, only\nthe PIN is read: typed again for a catch-up or a stopped move, as\na restart forgets them, with the other choices as they were."
+          },
+          "plex_user": {
+            "type": "string"
+          },
+          "profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The profile to join, for `join`."
+          }
+        }
+      },
+      "PersonState": {
+        "type": "string",
+        "description": "Where a person's part is.",
+        "enum": [
+          "next",
+          "reading",
+          "read",
+          "incomplete",
+          "left_out"
+        ]
+      },
       "PersonWorkInfo": {
         "type": "object",
         "description": "One of a person's works, and their part in it.",
@@ -26574,6 +27742,16 @@
           }
         }
       },
+      "PinOutcome": {
+        "type": "string",
+        "description": "What became of a Home user's Plex PIN (moving-in.md#people-and-limits).",
+        "enum": [
+          "kept",
+          "had_one",
+          "not_typed",
+          "not_this_profile"
+        ]
+      },
       "PinRequest": {
         "type": "object",
         "required": [
@@ -26614,6 +27792,302 @@
             ],
             "format": "int64",
             "description": "The channel's place in the view, from 0; null when it isn't in it."
+          }
+        }
+      },
+      "Plan": {
+        "type": "object",
+        "description": "What was found on Plex: the dry run, with nothing written.",
+        "required": [
+          "server",
+          "libraries",
+          "people",
+          "friends",
+          "found"
+        ],
+        "properties": {
+          "found": {
+            "$ref": "#/components/schemas/Found"
+          },
+          "friends": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Friends the server shares with, outside its Home: they don't come\nover (moving-in.md#what-stays-behind).",
+            "minimum": 0
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanLibrary"
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanPerson"
+            }
+          },
+          "server": {
+            "$ref": "#/components/schemas/ServerInfo"
+          }
+        }
+      },
+      "PlanAnswer": {
+        "type": "object",
+        "description": "The plan, or where looking has got to.",
+        "required": [
+          "ready",
+          "checks"
+        ],
+        "properties": {
+          "checks": {
+            "$ref": "#/components/schemas/Checks"
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Plan"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Whether looking through Plex is done."
+          }
+        }
+      },
+      "PlanFolder": {
+        "type": "object",
+        "description": "One of a Plex library's folders, and where this server sees it.",
+        "required": [
+          "plex_path",
+          "checked",
+          "sampled",
+          "how"
+        ],
+        "properties": {
+          "checked": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of Plex's files checked there, how many were there by name and size.",
+            "minimum": 0
+          },
+          "how": {
+            "$ref": "#/components/schemas/FolderHow"
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where this server sees it; null until found."
+          },
+          "plex_path": {
+            "type": "string"
+          },
+          "sampled": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "PlanLibrary": {
+        "type": "object",
+        "description": "A Plex library, what it holds and where it goes.",
+        "required": [
+          "section",
+          "title",
+          "kind",
+          "items",
+          "status",
+          "folders"
+        ],
+        "properties": {
+          "example": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A title of Plex's in it, for the administrator to look for when a\nfolder is asked for."
+          },
+          "folders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanFolder"
+            }
+          },
+          "into": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The library it goes into, when it's already here (or the one with\nmost, to check)."
+          },
+          "into_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "items": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How many titles it holds (movies, shows, artists).",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string",
+            "description": "`movies`, `shows`, `music` or `photos`."
+          },
+          "section": {
+            "type": "string",
+            "description": "Plex's key for it."
+          },
+          "split": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SplitInto"
+            },
+            "description": "For `check_this`: the libraries its files are in."
+          },
+          "status": {
+            "$ref": "#/components/schemas/LibraryStatus"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "PlanLimits": {
+        "type": "object",
+        "description": "The limits a profile gets from Plex's restrictions\n(moving-in.md#people-and-limits).",
+        "properties": {
+          "age": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "An age limit, from Plex's preset (5 for Little kid, 11 for Older\nkid, 14 for Teen).",
+            "default": null,
+            "minimum": 0
+          },
+          "hidden": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Labels never shown.",
+            "default": []
+          },
+          "not_kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What of Plex's restrictions can't be kept, as codes:\n`content_rating_filter` (kept as the strictest age it allows, or the\npreset's), `other_filter`.",
+            "default": []
+          },
+          "sections": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "The Plex libraries shared with them (Plex's keys); null for every\nlibrary.",
+            "default": null
+          },
+          "shown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Labels shown alone.",
+            "default": []
+          }
+        }
+      },
+      "PlanPerson": {
+        "type": "object",
+        "description": "A Plex Home user, and what they'll get.",
+        "required": [
+          "plex_user",
+          "name",
+          "kind",
+          "protected",
+          "can_be_account",
+          "becomes",
+          "found_again",
+          "limits"
+        ],
+        "properties": {
+          "becomes": {
+            "$ref": "#/components/schemas/Becomes",
+            "description": "What they become unless chosen otherwise."
+          },
+          "can_be_account": {
+            "type": "boolean",
+            "description": "Whether they may become an account of their own."
+          },
+          "counts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Counts",
+                "description": "What they watched on Plex; null when it can't be read now (their\nPIN is needed)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "found_again": {
+            "type": "boolean",
+            "description": "Made by an earlier move: found again, keeping its limits."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PersonKind"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/PlanLimits"
+          },
+          "name": {
+            "type": "string"
+          },
+          "plex_user": {
+            "type": "string",
+            "description": "Plex's id for them."
+          },
+          "profile": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A profile of the administrator's account named as they are, offered\nto join; or the profile an earlier move made for them."
+          },
+          "profile_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "protected": {
+            "type": "boolean",
+            "description": "Switching to them on Plex asks for their PIN: typed, it becomes\ntheir profile's."
+          },
+          "restriction": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Plex's preset for a managed user: `little_kid`, `older_kid`, `teen`."
           }
         }
       },
@@ -27753,6 +29227,95 @@
               "null"
             ],
             "format": "int64"
+          }
+        }
+      },
+      "Progress": {
+        "type": "object",
+        "description": "A run's progress.",
+        "properties": {
+          "backing_up": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When the backup started, set as it does, so the backup holds it: a\nrun found at the backup with this set and no backup is one a\nrestore of that backup brought back (Undo), which doesn't start\nagain, or one the server stopped during.",
+            "default": null
+          },
+          "backup_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the backup couldn't be made, as the backups' reason code.",
+            "default": null
+          },
+          "finding_since": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When finding titles began, to stop waiting for files after a while.",
+            "default": null
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryProgress"
+            },
+            "default": []
+          },
+          "making": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Making",
+                "description": "What's being made, kept before it is, so a retry finds it made."
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonProgress"
+            },
+            "default": []
+          },
+          "sections_read": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The Plex libraries whose titles are read.",
+            "default": []
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StepProgress"
+            },
+            "default": []
+          },
+          "titles": {
+            "$ref": "#/components/schemas/TitleCounts",
+            "default": {
+              "found": 0,
+              "not_found": 0,
+              "read": 0
+            }
+          },
+          "waiting": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it waits for: `sign_in` (the server restarted, and Plex's\nsign-in with it), `plex` (Plex can't be reached, asked every\nminute), `files` (new libraries' files being read, to find titles\nby).",
+            "default": null
           }
         }
       },
@@ -29619,6 +31182,64 @@
           }
         }
       },
+      "RunInfo": {
+        "type": "object",
+        "description": "A run of the move.",
+        "required": [
+          "id",
+          "kind",
+          "server_name",
+          "step",
+          "steps",
+          "started",
+          "progress"
+        ],
+        "properties": {
+          "ended": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`first`, or `catch_up` (Move in again)."
+          },
+          "progress": {
+            "$ref": "#/components/schemas/Progress"
+          },
+          "server_name": {
+            "type": "string"
+          },
+          "started": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "step": {
+            "type": "string",
+            "description": "The step it's on."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The steps, in order."
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it stopped, as a code: `stopped` (asked), `backup_failed`,\n`failed` (it kept failing; the log says why), or `undone` (the\nbackup made before it was restored). More may come."
+          }
+        }
+      },
       "RunningView": {
         "type": "object",
         "description": "A job running.",
@@ -30452,6 +32073,27 @@
           }
         }
       },
+      "ServerRequest": {
+        "type": "object",
+        "description": "The server to move in from.",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Or its address, as this server reaches it."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of the account's servers, by its id."
+          }
+        },
+        "additionalProperties": false
+      },
       "ServerSettings": {
         "type": "object",
         "description": "The server's name, language, country and time zone.",
@@ -31131,6 +32773,17 @@
           }
         }
       },
+      "SignInAnswer": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SignInStarted"
+          },
+          {
+            "$ref": "#/components/schemas/SignInState"
+          }
+        ],
+        "description": "The sign-in: Plex's PIN flow started, or signed in with a token."
+      },
       "SignInRequest": {
         "type": "object",
         "required": [
@@ -31143,6 +32796,52 @@
           },
           "password": {
             "type": "string"
+          }
+        }
+      },
+      "SignInStarted": {
+        "type": "object",
+        "description": "Signing in with Plex's PIN flow: the code, and the page to allow the\nserver on.",
+        "required": [
+          "code",
+          "url"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "SignInState": {
+        "type": "object",
+        "description": "Whether the server is signed in to Plex now.",
+        "required": [
+          "signed_in"
+        ],
+        "properties": {
+          "account": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Plex account's name, once signed in."
+          },
+          "server": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServerInfo",
+                "description": "The server chosen, once one is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signed_in": {
+            "type": "boolean"
           }
         }
       },
@@ -31400,6 +33099,30 @@
         },
         "additionalProperties": false
       },
+      "SplitInto": {
+        "type": "object",
+        "description": "One of the libraries a Plex library's files are split across.",
+        "required": [
+          "library",
+          "name",
+          "files"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Of Plex's files checked, how many are in it.",
+            "minimum": 0
+          },
+          "library": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
       "Start": {
         "type": "object",
         "description": "Where a profile's guide and channel list open.",
@@ -31430,12 +33153,112 @@
           }
         }
       },
+      "StartRequest": {
+        "type": "object",
+        "description": "The choices that start a move; or, with `again`, Move in again: a\ncatch-up with the last move's choices, or picking up a stopped move,\nwith any PINs typed again in `people`.",
+        "properties": {
+          "again": {
+            "type": "boolean",
+            "default": false
+          },
+          "bring": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Bring"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "libraries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryRequest"
+            },
+            "description": "Libraries not named go as the plan says.",
+            "default": []
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonRequest"
+            },
+            "description": "People not named become what the plan says.",
+            "default": []
+          },
+          "pin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A PIN for the administrator's own profile, so the Home's users\ncan't switch to it; optional.",
+            "default": null
+          }
+        }
+      },
+      "Started": {
+        "type": "object",
+        "description": "The move started.",
+        "required": [
+          "run"
+        ],
+        "properties": {
+          "run": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The run's id."
+          }
+        }
+      },
       "StepDirection": {
         "type": "string",
         "enum": [
           "next",
           "previous"
         ]
+      },
+      "StepProgress": {
+        "type": "object",
+        "description": "A step's progress.",
+        "properties": {
+          "brought": {
+            "type": "object",
+            "description": "What it brought, in counts, by name.",
+            "default": {},
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "ended": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "default": null
+          },
+          "started": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it started and ended (milliseconds since 1970).",
+            "default": null
+          },
+          "step": {
+            "type": "string",
+            "description": "`backup`, `libraries`, `people`, `reading`, `finding`, `report`;\nmore may come.",
+            "default": ""
+          }
+        }
       },
       "StopBody": {
         "type": "object",
@@ -31868,6 +33691,30 @@
           "slate"
         ]
       },
+      "TitleCounts": {
+        "type": "object",
+        "description": "Titles found so far.",
+        "properties": {
+          "found": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          },
+          "not_found": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          },
+          "read": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
       "TitleFound": {
         "type": "object",
         "description": "A work a search found.",
@@ -32047,6 +33894,35 @@
           "version": {
             "type": "string",
             "description": "Its program's version."
+          }
+        }
+      },
+      "UndoInfo": {
+        "type": "object",
+        "description": "What Undo restores: the latest run's backup, through Backups' restore.",
+        "required": [
+          "backup",
+          "kind",
+          "run_kind",
+          "started"
+        ],
+        "properties": {
+          "backup": {
+            "type": "string",
+            "description": "The backup's id, as Backups lists it."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`before_moving_in` or `before_catching_up`."
+          },
+          "run_kind": {
+            "type": "string",
+            "description": "The run it undoes: `first` or `catch_up`."
+          },
+          "started": {
+            "type": "integer",
+            "format": "int64",
+            "description": "When the run started (milliseconds since 1970)."
           }
         }
       },
@@ -32996,6 +34872,10 @@
     {
       "name": "activity",
       "description": "Activity, for administrators: the play sessions now and stopping one, the job queue, the server's numbers, the dashboard and History"
+    },
+    {
+      "name": "moving_in",
+      "description": "Moving in from Plex, for administrators: signing in with Plex, the plan, the move, its progress and report"
     }
   ],
   "x-websockets": {

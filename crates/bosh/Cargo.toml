@@ -34,6 +34,7 @@ live-xmltv = { workspace = true, optional = true }
 live-xtream = { workspace = true, optional = true }
 metadata.workspace = true
 metadata-tmdb.workspace = true
+moving-in.workspace = true
 rpassword = "7.4.0"
 playback.workspace = true
 scan.workspace = true

@@ -41,6 +41,12 @@ const ROW_AT_MOST: u32 = 30;
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Home {
     rows: Vec<HomeRow>,
+    /// The line above the rows while a move from Plex runs
+    /// (moving-in.md#progress-and-the-report): for administrators, the
+    /// move's step and state; for a profile whose history is coming, only
+    /// that it is. Left out otherwise, and on a library's Home.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    moving_in: Option<moving_in::HomeLine>,
 }
 
 /// A row of Home.
@@ -123,8 +129,15 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
     // The rows' libraries, in the profile's order: those it sees and shows.
     let shown: Vec<_> =
         libraries.into_iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library).collect();
+    let moving_in = match state.moving_in.get() {
+        Some(mi) => mi.home_line(viewer.profile, viewer.admin).await.unwrap_or_else(|err| {
+            tracing::warn!("Home can't say how moving in from Plex is going: {err}");
+            None
+        }),
+        None => None,
+    };
     match rows(&state, language, viewer.profile, &access, shown).await {
-        Ok(rows) => Json(Home { rows }).into_response(),
+        Ok(rows) => Json(Home { rows, moving_in }).into_response(),
         Err(err) => internal(&err),
     }
 }
@@ -319,7 +332,7 @@ pub(crate) async fn library_home(
     }
     let access = Access::new(Some(vec![library]), effective.access.rules().to_vec());
     match library_rows(&state, language, viewer.profile, &access, &detail.library).await {
-        Ok(rows) => Json(Home { rows }).into_response(),
+        Ok(rows) => Json(Home { rows, moving_in: None }).into_response(),
         Err(err) => internal(&err),
     }
 }
