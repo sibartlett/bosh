@@ -101,7 +101,7 @@ impl Server {
                 ..Metadata::default()
             };
             self.catalog.write_match(&unmatched, "tmdb", &found).await.unwrap();
-            let to_fetch = self.catalog.artwork_to_fetch(&[], 100).await.unwrap();
+            let to_fetch = self.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 100).await.unwrap();
             let to_fetch = to_fetch.into_iter().find(|p| p.work == work).unwrap();
             let hash = self.blobs.put(b"\x89PNG\r\n\x1a\n".to_vec()).await.unwrap();
             assert!(self.catalog.artwork_fetched(&to_fetch, &hash, Some(780), Some(1170)).await.unwrap());

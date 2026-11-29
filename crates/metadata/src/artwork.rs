@@ -6,8 +6,7 @@
 //! and shows, then their other pictures, then seasons', then episodes'
 //! stills ([`Catalog::artwork_to_fetch`]); each page is read from the top,
 //! so posters recorded during a run come ahead of the stills it has left.
-//! A picture an
-//! administrator looks at to choose is fetched as they wait
+//! A picture an administrator looks at to choose is fetched as they wait
 //! ([`Fetcher::fetch_now`]).
 //!
 //! Pictures come from where the provider said, which is untrusted: each is
@@ -253,15 +252,16 @@ impl Fetcher {
 
     async fn fetch_works(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
         // Each page is read from the top (catalog.md#artwork): what was
-        // written leaves the list, and what was left as it was, having
-        // changed meanwhile, isn't read again this run.
-        let mut unchanged = Vec::new();
+        // fetched leaves the list, what failed waits past the run's start,
+        // and what was left as it was, having changed meanwhile, isn't read
+        // again this run.
+        let mut pass = self.catalog.fetch_pass();
         loop {
             if stop() {
                 fetched.stopped = true;
                 return Ok(());
             }
-            let page = self.catalog.artwork_to_fetch(&unchanged, PAGE).await?;
+            let page = self.catalog.artwork_to_fetch(&pass, PAGE).await?;
             if page.is_empty() {
                 return Ok(());
             }
@@ -294,7 +294,7 @@ impl Fetcher {
                     store = store.or_else(|| Some(why.clone()));
                 }
                 if self.write(picture, outcome, fetched).await? {
-                    unchanged.push(picture.id);
+                    pass.left.push(picture.id);
                 }
             }
             if let Some(why) = store {

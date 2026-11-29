@@ -335,7 +335,7 @@ async fn a_redirect_to_the_local_network_is_refused() {
 async fn a_picture_replaced_while_it_was_fetched_keeps_nothing() {
     let s = setup().await;
     s.matched("Heat", &[("poster", "http://pictures.test/poster.png")]).await;
-    let to_fetch = s.catalog.artwork_to_fetch(&[], 10).await.unwrap();
+    let to_fetch = s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("UPDATE artwork SET url = 'http://pictures.test/new.png'").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -561,8 +561,9 @@ impl Setup {
     }
 
     /// The paths of the next `limit` pictures to fetch.
-    async fn next_paths(&self, except: &[Uuid], limit: u32) -> Vec<String> {
-        let to_fetch = self.catalog.artwork_to_fetch(except, limit).await.unwrap();
+    async fn next_paths(&self, left: &[Uuid], limit: u32) -> Vec<String> {
+        let pass = catalog::FetchPass { started: None, left: left.to_vec() };
+        let to_fetch = self.catalog.artwork_to_fetch(&pass, limit).await.unwrap();
         to_fetch.into_iter().map(|p| p.url.trim_start_matches("http://pictures.test").to_owned()).collect()
     }
 }
@@ -573,16 +574,16 @@ async fn posters_come_before_episodes_stills() {
     let ids = Recorded::new();
     // More stills than a page, and a second show's poster recorded after
     // all of them.
-    s.show(&ids, "a", 40).await;
+    s.show(&ids, "a", 150).await;
     let b = s.work(&ids, "show", None, None).await;
     s.picture(&ids, b, "poster", "/b/poster.png").await;
 
-    let order = s.next_paths(&[], 100).await;
+    let order = s.next_paths(&[], 200).await;
     let mut expected: Vec<String> =
         ["/a/poster.png", "/b/poster.png", "/a/backdrop.png", "/a/season1.png", "/a/season2.png"]
             .map(str::to_owned)
             .to_vec();
-    expected.extend((0..40).map(|n| format!("/a/still{n:03}.png")));
+    expected.extend((0..150).map(|n| format!("/a/still{n:03}.png")));
     assert_eq!(order, expected, "posters, then the rest of the shows', then seasons', then stills");
 
     // The first page alone: both posters are in it, with only some stills.
@@ -592,7 +593,7 @@ async fn posters_come_before_episodes_stills() {
     assert!(s.catalog.chosen_picture(b, "poster").await.unwrap().is_some(), "the second show's poster is fetched");
     let asked = s.pictures.asked();
     assert!(asked.iter().any(|p| p == "/a/poster.png"), "{asked:?}");
-    assert!(!asked.iter().any(|p| p == "/a/still039.png"), "the last stills wait: {asked:?}");
+    assert!(!asked.iter().any(|p| p == "/a/still149.png"), "the last stills wait: {asked:?}");
 }
 
 #[tokio::test]
@@ -618,7 +619,7 @@ async fn a_poster_recorded_during_a_run_comes_before_the_stills_left() {
     let ids = Recorded::new();
     s.show(&ids, "a", 10).await;
     // A page fetched, down into the stills.
-    for picture in s.catalog.artwork_to_fetch(&[], 6).await.unwrap() {
+    for picture in s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 6).await.unwrap() {
         assert!(s.catalog.artwork_fetched(&picture, &"a".repeat(64), Some(1), Some(1)).await.unwrap());
     }
     let b = s.work(&ids, "show", None, None).await;
@@ -649,7 +650,72 @@ async fn a_picture_left_as_it_was_isnt_read_again() {
     let s = setup().await;
     let ids = Recorded::new();
     s.show(&ids, "a", 1).await;
-    let first = s.catalog.artwork_to_fetch(&[], 1).await.unwrap().remove(0);
+    let first = s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 1).await.unwrap().remove(0);
     assert_eq!(first.url, "http://pictures.test/a/poster.png");
     assert_eq!(s.next_paths(&[first.id], 1).await, ["/a/backdrop.png"]);
+}
+
+#[tokio::test]
+async fn what_failed_in_a_run_isnt_read_again_in_it() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 1).await;
+    let pass = s.catalog.fetch_pass();
+    let poster = s.catalog.artwork_to_fetch(&pass, 1).await.unwrap().remove(0);
+    assert_eq!(s.catalog.fetch_later(&poster, "why", false).await.unwrap(), 1);
+    // A long run: its wait is over, but it was set during the run.
+    s.clock.advance(FETCH_AGAIN_FIRST * 2);
+    assert_eq!(s.catalog.artwork_to_fetch(&pass, 1).await.unwrap()[0].url, "http://pictures.test/a/backdrop.png");
+    assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "the next run tries it again");
+}
+
+#[tokio::test]
+async fn a_picture_that_changed_while_it_was_fetched_isnt_fetched_again_in_the_run() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 40).await;
+    // Asked for the poster, the provider's address for it changes.
+    let db = s.db.clone();
+    let asked = Arc::new(Mutex::new(0));
+    let counted = asked.clone();
+    let changing = axum::Router::new().fallback(move || {
+        let (db, counted) = (db.clone(), counted.clone());
+        async move {
+            *counted.lock().unwrap() += 1;
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(
+                "UPDATE artwork SET url = 'http://changing.test/new.png' WHERE url = 'http://changing.test/poster.png'",
+            )
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            (StatusCode::OK, png(10, 10)).into_response()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, changing).await.unwrap() });
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE artwork SET url = 'http://changing.test/poster.png' WHERE url = 'http://pictures.test/a/poster.png'",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let system = Context::system();
+    let http = OutsideClient::pinned(
+        system.clone(),
+        Reach::Public,
+        Budget::new(system, Limits::default()),
+        Redactor::default(),
+        &[("changing.test", addr), ("pictures.test", s.pictures.clone().serve().await)],
+    )
+    .unwrap();
+    let fetcher = Fetcher::new(s.catalog.clone(), Blobs::new(s.dir.path().join("blobs")), http);
+    let fetched = fetcher.fetch_all(|| false).await.unwrap();
+    assert_eq!((fetched.fetched, fetched.stale), (43, 1), "{fetched:?}");
+    assert_eq!(*asked.lock().unwrap(), 1, "asked once in the run, across pages");
+    assert_eq!(s.next_paths(&[], 1).await, ["http://changing.test/new.png"], "its new address is left for the next");
 }

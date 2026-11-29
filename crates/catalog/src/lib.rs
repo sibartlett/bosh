@@ -48,8 +48,8 @@ mod watched;
 pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
 pub use activity::ActivityWork;
 pub use artwork::{
-    BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
-    fetch_again_after,
+    BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, FetchPass, Picture,
+    ToFetch, fetch_again_after,
 };
 pub use attention::{
     LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, RetryProbe, WAITING_AT_MOST, Waiting,

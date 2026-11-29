@@ -412,3 +412,36 @@ async fn works_waiting_before_close_calls_are_decided_again() {
     assert_eq!(tried, [0], "tried again at the matcher's next run");
     db.close().await;
 }
+
+async fn tiers(tx: &mut Transaction<'static, Sqlite>) -> Vec<i64> {
+    sqlx::query_scalar("SELECT fetch_tier FROM artwork ORDER BY id").fetch_all(&mut **tx).await.unwrap()
+}
+
+#[tokio::test]
+async fn pictures_keep_the_tier_they_are_fetched_in() {
+    let (_dir, db) = migrated().await;
+    let mut tx = db.write().await.unwrap();
+    // A home video and a group, both at the top.
+    for (sql, ids) in [
+        (
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'video', ?1, 'en', 't', 't', 'provider', 1)",
+            &[1][..],
+        ),
+        (
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'video_group', ?1, 'en', 't', 't', 'provider', 1)",
+            &[2],
+        ),
+        ("INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'poster', 'provider', 'u')", &[10, 1]),
+        ("INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'backdrop', 'provider', 'u')", &[11, 1]),
+    ] {
+        exec(&mut tx, sql, ids).await;
+    }
+    assert_eq!(tiers(&mut tx).await, [0, 1], "a top-level work's poster, then its other pictures");
+    exec(&mut tx, "UPDATE works SET parent_id = ?2, root_id = ?2 WHERE id = ?1", &[1, 2]).await;
+    assert_eq!(tiers(&mut tx).await, [4, 4], "moved into a group, the rest");
+    exec(&mut tx, "UPDATE artwork SET kind = 'poster' WHERE id = ?", &[11]).await;
+    exec(&mut tx, "UPDATE works SET parent_id = NULL, root_id = id WHERE id = ?", &[1]).await;
+    assert_eq!(tiers(&mut tx).await, [0, 0], "back at the top, a poster each");
+}

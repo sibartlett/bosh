@@ -784,7 +784,7 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
     let fetch_all = |s: &Setup| {
         let catalog = s.catalog.clone();
         async move {
-            let to_fetch = catalog.artwork_to_fetch(&[], 10).await.unwrap();
+            let to_fetch = catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap();
             for (n, picture) in to_fetch.iter().enumerate() {
                 let hash = format!("{n:064x}");
                 assert!(catalog.artwork_fetched(picture, &hash, Some(1), Some(1)).await.unwrap());
@@ -801,7 +801,7 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
     assert_eq!(chosen(&s).await, [Some("en".to_owned())]);
     assert_eq!(fetch_all(&s).await, [("poster".to_owned(), "heat-fr.jpg".to_owned())]);
     assert_eq!(chosen(&s).await, [Some("fr".to_owned())], "fetched, it takes over");
-    assert!(s.catalog.artwork_to_fetch(&[], 10).await.unwrap().is_empty());
+    assert!(s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap().is_empty());
 
     // Back to the English one first, fetched already: it's chosen at once.
     s.refresh(work, "949", |_| {}).await;
@@ -821,7 +821,7 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
     s.catalog.blob_missing(shown.trim_start_matches("blob:")).await.unwrap();
     let mut to_fetch: Vec<String> = s
         .catalog
-        .artwork_to_fetch(&[], 10)
+        .artwork_to_fetch(&catalog::FetchPass::default(), 10)
         .await
         .unwrap()
         .into_iter()
@@ -829,7 +829,13 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
         .collect();
     to_fetch.sort();
     assert_eq!(to_fetch, ["heat-plain.jpg", "poster949.jpg"]);
-    let plain = s.catalog.artwork_to_fetch(&[], 10).await.unwrap().into_iter().find(|p| p.url.ends_with("plain.jpg"));
+    let plain = s
+        .catalog
+        .artwork_to_fetch(&catalog::FetchPass::default(), 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|p| p.url.ends_with("plain.jpg"));
     assert!(s.catalog.artwork_fetched(&plain.unwrap(), &"f".repeat(64), Some(1), Some(1)).await.unwrap());
     let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
     assert_eq!(chosen(&s).await, [None]);
@@ -849,7 +855,14 @@ async fn the_providers_new_best_picture_takes_over_once_its_fetched() {
         .unwrap();
     assert!(s.catalog.choose_artwork(work, "poster", Some(french.id)).await.unwrap());
     s.refresh(work, "949", |found| found.artwork.sort_by_key(|a| a.language.is_some())).await;
-    let to_fetch: Vec<String> = s.catalog.artwork_to_fetch(&[], 10).await.unwrap().into_iter().map(|p| p.url).collect();
+    let to_fetch: Vec<String> = s
+        .catalog
+        .artwork_to_fetch(&catalog::FetchPass::default(), 10)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|p| p.url)
+        .collect();
     assert!(to_fetch.iter().all(|url| url.ends_with("heat-fr.jpg")), "only the owner's choice: {to_fetch:?}");
     let posters = s.catalog.artwork_options(work, &["poster"]).await.unwrap();
     assert!(posters.iter().any(|o| o.chosen && o.by_owner), "{posters:?}");
@@ -863,7 +876,7 @@ async fn each_kinds_best_is_ranked_first_and_takes_over_in_its_kind() {
     let fetch_all = |s: &Setup| {
         let catalog = s.catalog.clone();
         async move {
-            let to_fetch = catalog.artwork_to_fetch(&[], 10).await.unwrap();
+            let to_fetch = catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap();
             for (n, picture) in to_fetch.iter().enumerate() {
                 assert!(catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
             }
@@ -905,7 +918,7 @@ async fn each_kinds_best_is_ranked_first_and_takes_over_in_its_kind() {
         [("backdrop".into(), "backdrop-new.jpg".into(), 0), ("poster".into(), "poster949.jpg".into(), 0)],
         "fetched, it takes over"
     );
-    assert!(s.catalog.artwork_to_fetch(&[], 10).await.unwrap().is_empty());
+    assert!(s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -913,7 +926,8 @@ async fn a_picture_listed_only_under_another_kind_isnt_listed_in_its_own() {
     let s = setup().await;
     let work = s.add(1, "Heat", 1995).await;
     s.run().await;
-    for (n, picture) in s.catalog.artwork_to_fetch(&[], 10).await.unwrap().iter().enumerate() {
+    for (n, picture) in s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap().iter().enumerate()
+    {
         assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
     }
     // TMDB lists the poster shown as a backdrop now, and not as a poster.
@@ -938,7 +952,7 @@ async fn a_picture_listed_only_under_another_kind_isnt_listed_in_its_own() {
     assert_eq!(posters.len(), 3, "the others listed stay: {posters:?}");
     let mut to_fetch: Vec<(String, String)> = s
         .catalog
-        .artwork_to_fetch(&[], 10)
+        .artwork_to_fetch(&catalog::FetchPass::default(), 10)
         .await
         .unwrap()
         .into_iter()
@@ -957,7 +971,8 @@ async fn a_picture_shown_stays_when_the_provider_lists_none_of_its_kind() {
     let s = setup().await;
     let work = s.add(1, "Heat", 1995).await;
     s.run().await;
-    for (n, picture) in s.catalog.artwork_to_fetch(&[], 10).await.unwrap().iter().enumerate() {
+    for (n, picture) in s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap().iter().enumerate()
+    {
         assert!(s.catalog.artwork_fetched(picture, &format!("{n:064x}"), Some(1), Some(1)).await.unwrap());
     }
     // Asked in a language TMDB has no backdrops in, say.
@@ -966,7 +981,10 @@ async fn a_picture_shown_stays_when_the_provider_lists_none_of_its_kind() {
     assert_eq!(backdrops.len(), 1);
     assert!(backdrops[0].chosen, "it's kept, not swapped for nothing");
     assert!(s.catalog.chosen_picture(work, "backdrop").await.unwrap().is_some(), "and still shown");
-    assert!(s.catalog.artwork_to_fetch(&[], 10).await.unwrap().is_empty(), "with nothing to fetch");
+    assert!(
+        s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap().is_empty(),
+        "with nothing to fetch"
+    );
     // Once the provider lists the kind again, its best is chosen as ever.
     s.refresh(work, "949", |_| {}).await;
     let backdrops = s.catalog.artwork_options(work, &["backdrop"]).await.unwrap();
@@ -990,7 +1008,7 @@ async fn a_refresh_leaves_a_picture_that_failed_for_good_to_its_wait() {
             .unwrap()
         }
     };
-    let to_fetch = s.catalog.artwork_to_fetch(&[], 10).await.unwrap();
+    let to_fetch = s.catalog.artwork_to_fetch(&catalog::FetchPass::default(), 10).await.unwrap();
     for picture in &to_fetch {
         // The poster isn't there (a 404); the backdrop's server is down.
         let for_good = picture.kind == "poster";
