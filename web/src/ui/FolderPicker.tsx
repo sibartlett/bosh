@@ -96,12 +96,15 @@ export function FolderPicker(props: {
         >
           {props.chosen ? t("folders.change") : t("folders.choose")}
         </Button>
-        {props.busy && (
-          <span role="status" className="flex items-center gap-2 text-sm text-ink-soft">
-            <Spinner />
-            {props.busy}
-          </span>
-        )}
+        {/* Mounted while idle too, so what it says as it fills is heard. */}
+        <span role="status" className={cx("flex items-center gap-2 text-sm text-ink-soft", !props.busy && "sr-only")}>
+          {props.busy && (
+            <>
+              <Spinner />
+              {props.busy}
+            </>
+          )}
+        </span>
       </div>
       {props.error && (
         <span id={`${id}-e`} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
@@ -155,7 +158,10 @@ function Browser(props: { id: string; label: string; near?: string; onChoose: (p
   const { t } = useTranslation("ui");
   const start = useStart(props.near);
   const panel = useRef<HTMLElement>(null);
-  useEffect(() => panel.current?.focus(), []);
+  const finding = props.near !== undefined && start.isPending;
+  // On opening, and again once the start is found, as the loading row's
+  // Cancel goes and focus would go with it.
+  useEffect(() => panel.current?.focus(), [finding]);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     // Only the picker closes, not a dialog it's in.
@@ -172,7 +178,7 @@ function Browser(props: { id: string; label: string; near?: string; onChoose: (p
       onKeyDown={onKeyDown}
       className="flex flex-col gap-2 rounded-md border border-line-control bg-paper p-3"
     >
-      {props.near !== undefined && start.isPending ? (
+      {finding ? (
         <div className="flex items-center justify-between gap-3">
           <Spinner />
           <Button kind="quiet" onClick={props.onCancel}>
@@ -232,7 +238,7 @@ function Folders(props: { start?: string; onChoose: (path: string) => void; onCa
           )}
         </>
       )}
-      <ul className="max-h-72 overflow-y-auto">
+      <ul key={path ?? ""} className="max-h-72 overflow-y-auto">
         {here !== null && (
           <li>
             <button type="button" className={row} onClick={() => open(folders.data?.parent ?? undefined)}>

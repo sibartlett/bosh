@@ -341,8 +341,8 @@
       ['mvTag', 'Nothing twice: what was brought before, and what changed here since, stays as it is'],
     ] : [
       // Names, the first three and how many more past four.
-      ['film', some(libs.map(l => esc(l.name)))],
-      ['mvPerson', some(c.people.map(p => esc(p.name)))],
+      libs.length ? ['film', some(libs.map(l => esc(l.name)))] : null,
+      c.people.length ? ['mvPerson', some(c.people.map(p => esc(p.name)))] : null,
       M.bring.history ? ['mvPlayed', `${num(c.watched)} watched, ${num(c.resume)} resume points, ${num(c.ratings)} ratings, ${num(c.plays)} plays`] : null,
       M.bring.collections ? ['mvStack', `31 collections and ${c.playlists} playlists`] : null,
       M.bring.edits ? ['mvPen', '23 matches, 418 edited details, 61 chosen posters and backgrounds'] : null,

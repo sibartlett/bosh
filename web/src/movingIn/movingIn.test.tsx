@@ -226,6 +226,8 @@ test("a missing folder's picker starts at the deepest parent that's here, and cl
   await user.click(open);
   const picker = await screen.findByRole("region", { name: "Where is /data/anime on this server?" });
   expect(await within(picker).findByRole("button", { name: "series" })).toBeTruthy();
+  // Focus is on the picker once its start is found, so Esc reaches it.
+  expect(document.activeElement).toBe(picker);
   expect(within(picker).getByText("/data")).toBeTruthy();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("region", { name: "Where is /data/anime on this server?" })).toBeNull();
