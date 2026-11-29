@@ -73,6 +73,7 @@ pub(crate) fn limits_of(
             (Some(preset), Some(age)) => Some(preset.min(age)),
             (preset, age) => preset.or(age),
         };
+        limits.unrated = read.unrated;
         limits.shown = read.shown;
         limits.hidden = read.hidden;
         limits.not_kept = read.not_kept.into_iter().map(str::to_owned).collect();

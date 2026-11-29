@@ -275,7 +275,6 @@ impl FakePlex {
         self.inner.store.lock().unwrap().pictures.insert(path.to_owned(), bytes);
     }
 
-    /// Has the server refuse its history, as a 403.
     /// Sets a Home user's filters for movies and TV, as Plex writes them
     /// (`contentRating=G%2CPG`).
     pub fn set_filters(&self, person: &str, movies: &str, television: &str) {
@@ -283,6 +282,7 @@ impl FakePlex {
         store.filters.insert(person.to_owned(), (movies.to_owned(), television.to_owned()));
     }
 
+    /// Has the server refuse its history, as a 403.
     pub fn refuse_history(&self) {
         self.inner.history_refused.store(true, Ordering::SeqCst);
     }

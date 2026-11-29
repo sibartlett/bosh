@@ -1375,6 +1375,7 @@ fn limits_for(
             ids
         }),
         age: plan.age.map(|age| limits::AgeLimit::Age { age }),
+        unrated: plan.age.is_some() && plan.unrated,
         hidden: plan.hidden.clone(),
         shown: plan.shown.clone(),
         ..limits::Limits::default()

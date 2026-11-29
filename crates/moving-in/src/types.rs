@@ -167,6 +167,9 @@ pub struct PlanLimits {
     /// rating allowed, or under the youngest denied).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub age: Option<u8>,
+    /// With the age, whether unrated works show: where Plex's rating
+    /// filters let them through.
+    pub unrated: bool,
     /// The Plex libraries shared with them (Plex's keys); null for every
     /// library.
     pub sections: Option<Vec<String>>,

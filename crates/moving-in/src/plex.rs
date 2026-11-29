@@ -212,9 +212,26 @@ pub struct UserFilters {
 }
 
 impl UserFilters {
-    /// Whether movies' and TV's filters aren't the same.
+    /// Whether movies' and TV's filters aren't the same, read: parts in
+    /// another order, or written another way, are the same.
     pub fn by_type_differ(&self) -> bool {
-        self.movies != self.television
+        fn parts(filter: &str) -> Vec<Vec<String>> {
+            let decoded =
+                |t: &str| url::form_urlencoded::parse(t.as_bytes()).map(|(k, v)| format!("{k}={v}")).collect();
+            let mut parts: Vec<Vec<String>> = filter
+                .split('&')
+                .filter(|p| !p.trim().is_empty())
+                .map(|p| {
+                    let mut terms: Vec<String> = p.split('|').map(decoded).collect();
+                    terms.sort();
+                    terms
+                })
+                .collect();
+            parts.sort();
+            parts.dedup();
+            parts
+        }
+        parts(&self.movies) != parts(&self.television)
     }
 }
 
@@ -1236,6 +1253,13 @@ mod tests {
             ("label=Kids&contentRating=G", "label!=Scary")
         );
         assert!(users[0].home && !users[0].all_libraries && users[0].by_type_differ());
+        // The same filter, its parts in another order and written another way.
+        let same = UserFilters {
+            movies: "contentRating=G%2CPG&label!=Scary".into(),
+            television: "label!=Scary&contentRating=G,PG".into(),
+            ..UserFilters::default()
+        };
+        assert!(!same.by_type_differ());
         assert!(!users[1].home && users[1].all_libraries);
         let shares = br#"<MediaContainer><SharedServer userID="7"><Section key="1" shared="1"/><Section key="2" shared="0"/></SharedServer></MediaContainer>"#;
         assert_eq!(read_shares(shares).get(&7), Some(&vec!["1".to_owned()]));

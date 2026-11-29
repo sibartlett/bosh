@@ -190,25 +190,35 @@ each Plex title among the server's works:
   from Plex's labels. A rule that can't be kept becomes the strictest that
   can, and the plan and the report say which. Plex writes a filter for
   each kind of library (movies, TV, music): parts joined by `&` that must
-  all hold, each a choice of terms joined by `|`. The age is:
+  all hold, each a choice of terms joined by `|` of which one must (a
+  rating is out only where every denial in the part has it and no list in
+  it allows it). Music's filter isn't kept, and it's said: labels and
+  ages here hold for movies and TV. The age is:
   - **From a list of ratings allowed** (`contentRating=G,PG,PG-13`): the
-    oldest one's age, 13. Where the list skips a rating between two it
-    allows (G and R, not PG), the age stops below the gap (0), which hides
-    titles Plex showed, and it's said. Ratings younger than every one
-    allowed are left alone: no age limit hides them. Two lists that must
-    both hold are the ratings on both. An empty list allows nothing rated:
-    age 0. A list none of whose ratings reads as an age is age 0, said.
+    oldest one's age, 13. Where the list skips a rating of the library's
+    kind between the youngest of that kind it allows and the oldest on
+    the list (G and R, not PG; or G, PG and TV-14, not PG-13), the age
+    stops below the gap (0; 10), which hides titles Plex showed, and it's
+    said. Ratings younger than every one allowed are left alone: no age
+    limit hides them. Two lists that must both hold are the ratings on
+    both. An empty list allows nothing rated: age 0. A list none of
+    whose ratings reads as an age is age 0, said.
   - **From ratings denied** (`contentRating!=R,NC-17`): the oldest rating
     under the youngest denied, 13. Where Plex still showed an older
     rating (it denies PG-13 alone, so R showed), the age is kept that
     strict and it's said. A denied rating not known here could be any
-    age: age 0, said. Denying unrated titles is what any age limit does,
-    so alone it's the system's oldest age (18 in the US).
+    age: age 0, said. So is denying one for all ages, which no age limit
+    hides. Denying unrated titles is what any age limit does, so alone
+    it's the system's oldest age (18 in the US).
+  - **Unrated works** show with the age where every filter with ratings
+    let them through on Plex: ratings denied but not unrated ones, or a
+    list that names them (`NR`).
   - **Ratings are read** by Bosh's tables
     ([accounts.md](accounts.md#age-limits)), in the system most of the
     filters' ratings are in: a country written before them (`gb/15`,
-    `UK: 15`), else the country with most of the bare names, the server's
-    country when it's as good as any. One written with its country is read
+    `UK: 15`), else the country with most of the bare names; in a tie the
+    server's country, then the US's (Plex writes another country's ratings
+    with the country), then the first. One written with its country is read
     by that country's ratings only (Korea's `kr/A`, for all ages, is never
     India's adults-only "A"). Plain numbers ("12", "CSM 5") are ages, and
     when most of the ratings are, no gaps are looked for.
@@ -222,8 +232,9 @@ each Plex title among the server's works:
   works with these labels", which is exact for Plex's "only titles with
   these labels". A rating beside a `label=` label isn't kept exactly
   (only these labels shows a labeled work whatever its rating), and it's
-  said. A part naming a field there's no match for (`genre!=Horror`) is
-  said; alone, every title had to pass it, so it's age 0.
+  said. More than 50 labels never shown keep the first 50, said. A part
+  naming a field there's no match for (`genre!=Horror`) is said; alone,
+  every title had to pass it, so it's age 0.
 
 ## Watch state and history
 

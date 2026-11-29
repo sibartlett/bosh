@@ -28508,6 +28508,11 @@
             },
             "description": "Labels shown alone.",
             "default": []
+          },
+          "unrated": {
+            "type": "boolean",
+            "description": "With the age, whether unrated works show: where Plex's rating\nfilters let them through.",
+            "default": false
           }
         }
       },
