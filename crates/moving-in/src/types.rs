@@ -183,7 +183,8 @@ pub struct PlanLimits {
     /// `content_rating_filter` (a rating filter no age keeps exactly),
     /// `rating_gap` (ratings skipped, so the age stops below the gap),
     /// `rating_unknown` (a denied rating not known here: titles for all
-    /// ages only), `other_filter`, `filters_by_type`.
+    /// ages only), `unrated_hidden` (Plex showed titles rated "NR", or
+    /// with no rating, that stay hidden), `other_filter`, `filters_by_type`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_kept: Vec<String>,
 }

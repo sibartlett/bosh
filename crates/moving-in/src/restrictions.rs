@@ -27,8 +27,8 @@ pub(crate) struct Read {
     /// The age of the oldest rating allowed; `None` for no age limit.
     pub age: Option<u8>,
     /// With the age, whether unrated titles show: Plex showed them where
-    /// every filter with ratings let them through (ratings denied, not
-    /// unrated ones; or a list that names them).
+    /// every filter with ratings let them through, denying ratings but
+    /// not unrated ones.
     pub unrated: bool,
     /// Labels shown alone (`label=`).
     pub shown: Vec<String>,
@@ -77,7 +77,11 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
     let music = rule(&filters.music);
     let mut out = Read::default();
     out.hidden.extend(music.hidden.iter().cloned());
-    if music.limits_ratings() || !music.shown.is_empty() || music.other {
+    // Each would hide movies and shows Plex showed, unless their own
+    // filters hide it too.
+    let hidden_elsewhere =
+        |label: &String| rules.iter().all(|(r, _)| r.hidden.iter().any(|h| h.eq_ignore_ascii_case(label)));
+    if music.limits_ratings() || !music.shown.is_empty() || music.other || !music.hidden.iter().all(hidden_elsewhere) {
         note(&mut out.not_kept, "other_filter");
     }
     let all: Vec<&str> =
@@ -90,11 +94,14 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         .filter_map(|(rule, kind)| {
             let allowed = rule.ratings.as_ref().map(|list| {
                 let known: Vec<u8> = list.iter().filter_map(|r| age_on_list(r, country, kind)).collect();
-                let names_unrated = list.iter().any(|r| ratings::is_unrated(without_country(r)));
-                if names_unrated || (!list.is_empty() && known.is_empty()) {
-                    // Plex showed titles rated as listed: here none of
-                    // those ratings reads as an age, or titles rated "NR"
-                    // stay hidden with every other unrated one.
+                if list.iter().any(|r| ratings::is_unrated(without_country(r))) {
+                    // Plex showed titles rated "NR"; here they stay hidden
+                    // with every other unrated one.
+                    note(&mut out.not_kept, "unrated_hidden");
+                }
+                if list.iter().any(|r| !ratings::is_unrated(without_country(r))) && known.is_empty() {
+                    // Plex showed titles rated as listed; here none of
+                    // those ratings reads as an age.
                     note(&mut out.not_kept, "content_rating_filter");
                 }
                 // An empty list allows nothing rated: the youngest age.
@@ -147,7 +154,12 @@ fn note(not_kept: &mut Vec<&'static str>, code: &'static str) {
 /// same country, or neither with one.
 fn same_listed(a: &str, b: &str) -> bool {
     let country = |r: &str| with_country(r).map(|(c, _)| c);
-    country(a) == country(b) && ratings::same_rating(without_country(a), without_country(b))
+    // A bare one may be any country's: the system's, read later.
+    let countries = match (country(a), country(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => true,
+    };
+    countries && ratings::same_rating(without_country(a), without_country(b))
 }
 
 /// Whether a rating on Plex's list is `country`'s `rating`: one written
@@ -238,6 +250,11 @@ fn rule(filter: &str) -> Rule {
 fn below_denied(rule: &Rule, country: &str, by_age: bool, kind: &str, not_kept: &mut Vec<&'static str>) -> Option<u8> {
     if rule.denied.is_empty() {
         return None;
+    }
+    if rule.denied.iter().any(|r| ratings::is_unrated(without_country(r))) {
+        // Plex hid titles rated "NR", never those with no rating, which
+        // stay hidden here with them.
+        note(not_kept, "unrated_hidden");
     }
     let (mut ages, mut unknown) = (Vec::new(), false);
     for rating in rule.denied.iter().filter(|r| !ratings::is_unrated(without_country(r))) {
@@ -473,7 +490,8 @@ mod tests {
     fn denying_unrated_titles_is_any_age_limit() {
         let r = read_as("contentRating!=NR", "contentRating!=Not%20Rated", "", "US");
         assert_eq!(r.age, Some(18));
-        assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
+        // Plex hid titles rated so; those with no rating showed.
+        assert_eq!(r.not_kept, ["unrated_hidden"]);
         let r = read_as("contentRating!=NR,R,NC-17", "", "", "US");
         assert_eq!(r.age, Some(13));
     }
@@ -555,7 +573,7 @@ mod tests {
         assert!(!read_as("contentRating!=NR,R", "", "", "US").unrated);
         let r = read_as("contentRating=G,NR", "", "", "US");
         assert!(!r.unrated, "a list naming NR shows titles rated so, not those with none");
-        assert_eq!(r.not_kept, ["content_rating_filter"]);
+        assert_eq!(r.not_kept, ["unrated_hidden"]);
         assert!(!read_as("contentRating=G,PG", "", "", "US").unrated);
         // Every filter with ratings has to.
         assert!(!read_as("contentRating!=R", "contentRating=TV-Y", "", "US").unrated);
@@ -566,8 +584,14 @@ mod tests {
     fn musics_filter_keeps_only_labels_never_shown() {
         let r = read_as("", "", "label=Kids", "US");
         assert_eq!((r.age, r.shown.len(), r.not_kept.as_slice()), (None, 0, ["other_filter"].as_slice()));
+        // Kept, and said: it hides movies and shows Plex showed.
         let r = read_as("", "", "label!=Explicit", "US");
-        assert_eq!((r.hidden.as_slice(), r.not_kept.len()), (["Explicit".to_owned()].as_slice(), 0));
+        assert_eq!(
+            (r.hidden.as_slice(), r.not_kept.as_slice()),
+            (["Explicit".to_owned()].as_slice(), ["other_filter"].as_slice())
+        );
+        let r = read_as("label!=Explicit", "label!=Explicit", "label!=Explicit", "US");
+        assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
     }
 
     #[test]

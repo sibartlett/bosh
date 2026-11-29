@@ -69,12 +69,14 @@ pub(crate) fn limits_of(
         PlanLimits { age: user.restriction_profile.as_deref().and_then(preset_age), ..PlanLimits::default() };
     if let Some(filters) = filters {
         let read = restrictions::read(filters, region);
-        limits.age = match (limits.age, read.age) {
+        let preset = limits.age;
+        limits.age = match (preset, read.age) {
             (Some(preset), Some(age)) => Some(preset.min(age)),
             (preset, age) => preset.or(age),
         };
-        // Unrated works show only where the filters' age is the one kept.
-        limits.unrated = read.unrated && read.age.is_some() && limits.age == read.age;
+        // Unrated works show only where the filters' age is the one kept,
+        // lower than any preset's.
+        limits.unrated = read.unrated && read.age.is_some_and(|age| preset.is_none_or(|p| age < p));
         limits.shown = read.shown;
         limits.hidden = read.hidden;
         limits.not_kept = read.not_kept.into_iter().map(str::to_owned).collect();
@@ -502,7 +504,11 @@ mod tests {
         // No preset: the filter's.
         let limits = limits_of(&kid(None), Some(&filters("contentRating!=R,NC-17")), None, "US");
         assert_eq!((limits.age, limits.sections, limits.unrated), (Some(13), None, true));
-        // The preset's age kept: its unrated works stay hidden.
+        // The preset's age kept, or the same: its unrated works stay hidden.
+        let limits = limits_of(&kid(Some("teen")), Some(&filters("contentRating!=TV-MA,R")), None, "US");
+        assert_eq!((limits.age, limits.unrated), (Some(13), true));
+        let limits = limits_of(&kid(Some("teen")), Some(&filters("contentRating!=15")), None, "US");
+        assert_eq!((limits.age, limits.unrated), (Some(14), false), "a tie: the preset's");
         let limits = limits_of(&kid(Some("little_kid")), Some(&filters("contentRating!=R,NC-17")), None, "US");
         assert_eq!((limits.age, limits.unrated), (Some(5), false));
         // Movies and TV apart: the lower, and said.

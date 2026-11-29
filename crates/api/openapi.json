@@ -28487,7 +28487,7 @@
             "items": {
               "type": "string"
             },
-            "description": "What of Plex's restrictions can't be kept, as codes:\n`content_rating_filter` (a rating filter no age keeps exactly),\n`rating_gap` (ratings skipped, so the age stops below the gap),\n`rating_unknown` (a denied rating not known here: titles for all\nages only), `other_filter`, `filters_by_type`.",
+            "description": "What of Plex's restrictions can't be kept, as codes:\n`content_rating_filter` (a rating filter no age keeps exactly),\n`rating_gap` (ratings skipped, so the age stops below the gap),\n`rating_unknown` (a denied rating not known here: titles for all\nages only), `unrated_hidden` (Plex showed titles rated \"NR\", or\nwith no rating, that stay hidden), `other_filter`, `filters_by_type`.",
             "default": []
           },
           "sections": {

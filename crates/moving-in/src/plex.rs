@@ -219,8 +219,9 @@ impl UserFilters {
             let decoded = |t: &str| -> String {
                 url::form_urlencoded::parse(t.as_bytes())
                     .map(|(k, v)| {
-                        let mut values: Vec<&str> = v.split(',').map(str::trim).collect();
+                        let mut values: Vec<String> = v.split(',').map(|v| v.trim().to_lowercase()).collect();
                         values.sort_unstable();
+                        values.dedup();
                         format!("{k}={}", values.join(","))
                     })
                     .collect()
@@ -1263,7 +1264,7 @@ mod tests {
         // The same filter, its parts in another order and written another way.
         let same = UserFilters {
             movies: "contentRating=G%2CPG&label!=Scary".into(),
-            television: "label!=Scary&contentRating=PG,G".into(),
+            television: "label!=Scary&contentRating=pg,G,G".into(),
             ..UserFilters::default()
         };
         assert!(!same.by_type_differ());

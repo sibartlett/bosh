@@ -215,7 +215,9 @@ each Plex title among the server's works:
     let them through on Plex, denying ratings but not unrated ones, and
     the filters' age is the one kept (not a preset's lower one). A list
     naming `NR` shows titles rated so on Plex, never those with no rating,
-    so unrated works stay hidden, and it's said.
+    so unrated works stay hidden, and it's said; so does a denial naming
+    `NR`, since Plex still showed titles with no rating. A preset's age
+    as low as the filters' keeps unrated works hidden.
   - **Ratings are read** by Bosh's tables
     ([accounts.md](accounts.md#age-limits)), in the system most of the
     filters' ratings are in: a country written before them (`gb/15`,
