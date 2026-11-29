@@ -116,7 +116,10 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         })
         .min();
     let limiting: Vec<&Rule> = rules.iter().map(|(r, _)| r).filter(|r| r.limits_ratings()).collect();
-    out.unrated = !limiting.is_empty() && limiting.iter().all(|r| r.lets_unrated());
+    out.unrated = !limiting.is_empty() && limiting.iter().all(|r| r.lets_unrated())
+        // A denied rating Bosh can't read is a title with no age here, which
+        // `unrated` would show: Plex hid it, so unrated titles stay hidden.
+        && !out.not_kept.contains(&"rating_unknown");
     for (rule, _) in &rules {
         out.shown.extend(rule.shown.iter().cloned());
         out.hidden.extend(rule.hidden.iter().cloned());
@@ -578,6 +581,7 @@ mod tests {
         // Every filter with ratings has to.
         assert!(!read_as("contentRating!=R", "contentRating=TV-Y", "", "US").unrated);
         assert!(!read_as("genre!=Horror", "", "", "US").unrated);
+        assert!(!read_as("contentRating!=R,NC-17,X", "", "", "US").unrated, "X has no age here, so it stays hidden");
     }
 
     #[test]
