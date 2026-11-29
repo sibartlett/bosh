@@ -15,9 +15,15 @@ backups.workspace = true
 catalog.workspace = true
 context.workspace = true
 db.workspace = true
+# Pictures chosen on Plex are checked as pictures, and their sizes read.
+image.workspace = true
 integrations.workspace = true
 jobs.workspace = true
 limits.workspace = true
+# Plex's DVR rules become Live TV's recording rules.
+live.workspace = true
+# Pictures are kept in the blob store.
+metadata.workspace = true
 # Plex's older answers (its users and their shares) are XML.
 quick-xml.workspace = true
 reqwest.workspace = true

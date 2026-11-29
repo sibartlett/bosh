@@ -59,12 +59,12 @@ pub fn fetch_again_after(tries: u32) -> Duration {
 }
 
 /// `blob:<sha256>`, as the database keeps a picture.
-fn blob_of(hash: &str) -> String {
+pub(crate) fn blob_of(hash: &str) -> String {
     format!("blob:{hash}")
 }
 
 /// The hash in a `blob:<sha256>`; `None` for anything else.
-fn hash_of(blob: &str) -> Option<&str> {
+pub(crate) fn hash_of(blob: &str) -> Option<&str> {
     blob.strip_prefix("blob:")
 }
 

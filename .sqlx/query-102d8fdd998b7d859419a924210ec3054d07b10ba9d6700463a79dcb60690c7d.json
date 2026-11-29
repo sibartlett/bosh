@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"channel!: Uuid\", p.start FROM live_channels c\n               JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.shown = 1 AND (?1 IS NULL OR c.id = ?1) AND p.stop > ?2\n                 AND ((?3 IS NOT NULL AND p.series_id = ?3) OR p.title = ?4 COLLATE NOCASE)\n               ORDER BY (?3 IS NOT NULL AND p.series_id = ?3) DESC, p.start LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "channel!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_programs",
+            "name": "start"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "102d8fdd998b7d859419a924210ec3054d07b10ba9d6700463a79dcb60690c7d"
+}

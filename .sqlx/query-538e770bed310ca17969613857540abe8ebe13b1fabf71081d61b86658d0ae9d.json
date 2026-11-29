@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM markers WHERE file_id = ?1 AND source = 'plex'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "538e770bed310ca17969613857540abe8ebe13b1fabf71081d61b86658d0ae9d"
+}

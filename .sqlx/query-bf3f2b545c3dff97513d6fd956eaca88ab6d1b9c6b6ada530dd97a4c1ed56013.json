@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id!: Uuid\" FROM live_channels c\n                   JOIN live_guide_channels g ON g.guide = c.guide AND g.channel = c.guide_channel\n                   WHERE c.shown = 1 AND g.call_sign = ?1 COLLATE NOCASE ORDER BY c.rank LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bf3f2b545c3dff97513d6fd956eaca88ab6d1b9c6b6ada530dd97a4c1ed56013"
+}

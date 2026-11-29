@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moving_in_titles (run_id, rating_key, section, kind, title, year, ids, show_ids,\n                     show_title, season, episode, files, show_key, season_key)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)\n                 ON CONFLICT (run_id, rating_key) DO UPDATE SET\n                     section = excluded.section, kind = excluded.kind, title = excluded.title,\n                     year = excluded.year, ids = excluded.ids, show_ids = excluded.show_ids,\n                     show_title = excluded.show_title, season = excluded.season, episode = excluded.episode,\n                     files = excluded.files, show_key = excluded.show_key, season_key = excluded.season_key",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 14
+    },
+    "nullable": []
+  },
+  "hash": "cd81418ec054fb67f54b80718b5f8110924ca706ed20b13b2fcfd3d0db5c9702"
+}

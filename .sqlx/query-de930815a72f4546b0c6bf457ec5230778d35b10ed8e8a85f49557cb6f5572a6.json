@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO markers (file_id, kind, start, \"end\", source) VALUES (?1, ?2, ?3, ?4, 'plex')\n                   ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "de930815a72f4546b0c6bf457ec5230778d35b10ed8e8a85f49557cb6f5572a6"
+}

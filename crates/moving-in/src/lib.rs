@@ -9,18 +9,22 @@
 //! restart waits for a fresh sign-in, while what needs no Plex goes on.
 //!
 //! The move is a list of steps ([`STEPS`]), each done once and saved as
-//! it's done, so a stop or a restart goes on from the step it was on. This
-//! version brings libraries, people and their watch state, resume points
-//! and ratings; collections, playlists, edits, artwork, markers and
-//! recording rules join as steps of their own between `finding` and
-//! `report`, reading the titles `reading` keeps.
+//! it's done, so a stop or a restart goes on from the step it was on: the
+//! libraries, the people and their watch state, resume points and ratings;
+//! then the library's care (collections, playlists, edits and labels,
+//! artwork, markers and recording rules), each a step of its own between
+//! `finding` and `report`, reading the titles `reading` keeps with the
+//! works `finding` found for them.
 
 pub mod folders;
 pub mod plex;
 pub mod types;
 
+mod care;
+mod dvr;
 #[cfg(feature = "test-util")]
 pub mod fake;
+pub mod filters;
 mod find;
 mod run;
 mod store;
@@ -53,7 +57,20 @@ use crate::store::{Choices, LibraryChoice, PersonChoice, Store};
 pub const MOVE: &str = "moving_in.plex";
 
 /// The move's steps, in order. Part of the API: a client shows them.
-pub const STEPS: &[&str] = &["backup", "libraries", "people", "reading", "finding", "report"];
+pub const STEPS: &[&str] = &[
+    "backup",
+    "libraries",
+    "people",
+    "reading",
+    "finding",
+    "collections",
+    "playlists",
+    "edits",
+    "artwork",
+    "markers",
+    "recordings",
+    "report",
+];
 
 /// A report is kept a week (moving-in.md#progress-and-the-report).
 pub const REPORT_KEPT_MS: i64 = 7 * 24 * 60 * 60 * 1000;
@@ -92,7 +109,7 @@ pub enum MoveError {
 impl From<PlexError> for MoveError {
     fn from(err: PlexError) -> Self {
         match err {
-            PlexError::Refused => Self::Refused,
+            PlexError::Refused | PlexError::Forbidden => Self::Refused,
             PlexError::NotFound => Self::NotFound,
             PlexError::Unreachable(_) | PlexError::Unreadable(_) => {
                 tracing::warn!("Plex didn't answer as hoped: {err}");
@@ -198,6 +215,10 @@ struct Inner {
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
     bases: Option<Vec<PathBuf>>,
+    /// The blob store, for pictures chosen on Plex: given once it's made.
+    blobs: OnceLock<metadata::Blobs>,
+    /// Live TV's recordings, for Plex's DVR rules: given once they're made.
+    recordings: OnceLock<live::recordings::Recordings>,
 }
 
 /// Moving in. Cheap to clone.
@@ -237,6 +258,8 @@ impl MovingIn {
                 session: Mutex::new(Session::default()),
                 changes,
                 bases: None,
+                blobs: OnceLock::new(),
+                recordings: OnceLock::new(),
             }),
         }
     }
@@ -253,6 +276,18 @@ impl MovingIn {
     /// (the queue is made with the move's handler).
     pub fn set_jobs(&self, jobs: Jobs) {
         let _ = self.inner.jobs.set(jobs);
+    }
+
+    /// Keeps pictures chosen on Plex in `blobs`. Without it, they stay
+    /// behind.
+    pub fn set_blobs(&self, blobs: metadata::Blobs) {
+        let _ = self.inner.blobs.set(blobs);
+    }
+
+    /// Brings Plex's DVR rules into `recordings`. Without it, they're
+    /// listed in the report as Live TV not set up.
+    pub fn set_recordings(&self, recordings: live::recordings::Recordings) {
+        let _ = self.inner.recordings.set(recordings);
     }
 
     /// The move's job's handler.
@@ -766,6 +801,19 @@ impl MovingIn {
                 for (plex_user, hash) in pins {
                     if let Some(choice) = choices.people.iter_mut().find(|p| p.plex_user == plex_user) {
                         choice.pin_hash = Some(hash);
+                    }
+                    // Their playlists are read again too, now they can be.
+                    let theirs = format!("playlists:{plex_user}");
+                    if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+                        && person.not_kept.iter().any(|n| n == "playlists_unread")
+                    {
+                        person.not_kept.retain(|n| n != "playlists_unread");
+                        progress.care.done.retain(|d| *d != theirs);
+                        progress.care.playlists.retain(|p| p.plex_user != plex_user);
+                        let at = |s: &str| STEPS.iter().position(|n| *n == s);
+                        if at(&step) > at("playlists") {
+                            step = "playlists".to_owned();
+                        }
                     }
                     // Theirs is read again, now Plex lets it be.
                     if let Some(person) = progress.people.iter_mut().find(|p| p.plex_user == plex_user)

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT EXISTS (SELECT 1 FROM markers WHERE file_id = ?1 AND source IN ('owner', 'chapter')\n                              AND kind IN ('intro', 'credits')) AS \"o!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "o!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8c309329d05ea2239b0710b599b0ff07f3f8162ce09f1e17a18f359ab0600993"
+}

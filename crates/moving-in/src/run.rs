@@ -5,9 +5,10 @@
 //! restart) waits for one; one that can't reach Plex waits too, asking
 //! every minute.
 //!
-//! Steps to come (collections and playlists, matches and edits, artwork,
-//! markers, recording rules) go between `finding` and `report`: each reads
-//! the titles `reading` keeps, with the works `finding` found for them.
+//! The library's care (collections, playlists, edits, artwork, markers,
+//! recording rules: [`crate::care`], [`crate::dvr`]) goes between `finding`
+//! and `report`: each reads the titles `reading` keeps, with the works
+//! `finding` found for them.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
@@ -27,7 +28,7 @@ use crate::types::{Becomes, LibraryProgress, MoveStateName, PersonProgress, Pers
 use crate::{MOVE, MovingIn, STEPS, find};
 
 /// How long a step waits for Plex, or a sign-in, before it asks again.
-const ASK_AGAIN: Duration = Duration::from_secs(60);
+pub(crate) const ASK_AGAIN: Duration = Duration::from_secs(60);
 /// How long finding waits for new libraries' files to be read and
 /// identified, between looks.
 const LOOK_AGAIN: Duration = Duration::from_secs(30);
@@ -47,7 +48,7 @@ const MATCH: &str = "metadata.match";
 pub(crate) struct Mover(pub(crate) MovingIn);
 
 /// The Plex server a run reads, as it can be reached now.
-enum Reached {
+pub(crate) enum Reached {
     Server(Box<(PlexServer, Secret)>),
     /// No sign-in (a restart forgot it), or not the account's server.
     NeedsSignIn,
@@ -56,7 +57,7 @@ enum Reached {
 }
 
 /// How a step ended.
-enum Step {
+pub(crate) enum Step {
     /// Done: on to the next.
     Next,
     /// Waits, then goes on from where it was.
@@ -96,7 +97,7 @@ impl Handler for Mover {
     }
 }
 
-fn failed(err: impl std::fmt::Display) -> JobError {
+pub(crate) fn failed(err: impl std::fmt::Display) -> JobError {
     JobError::retry(format!("moving in from Plex: {err}"))
 }
 
@@ -117,6 +118,12 @@ impl MovingIn {
                 "people" => self.people(&mut run).await?,
                 "reading" => self.reading(&mut run, job).await?,
                 "finding" => self.finding(&mut run, job).await?,
+                "collections" => self.collections(&mut run, job).await?,
+                "playlists" => self.playlists(&mut run, job).await?,
+                "edits" => self.edits(&mut run, job).await?,
+                "artwork" => self.artwork(&mut run, job).await?,
+                "markers" => self.markers(&mut run, job).await?,
+                "recordings" => self.recordings(&mut run).await?,
                 "report" => {
                     self.write_report(&mut run).await?;
                     return Ok(Done::Finished);
@@ -155,12 +162,12 @@ impl MovingIn {
         }
     }
 
-    async fn save(&self, run: &Run) -> Result<(), JobError> {
+    pub(crate) async fn save(&self, run: &Run) -> Result<(), JobError> {
         self.inner.store.save_progress(run.id, &run.step, &run.progress).await.map_err(failed)
     }
 
     /// Whether the run was stopped meanwhile.
-    async fn stopped(&self, run: &Run) -> Result<bool, JobError> {
+    pub(crate) async fn stopped(&self, run: &Run) -> Result<bool, JobError> {
         let now = self.inner.store.run(run.id).await.map_err(failed)?;
         Ok(now.is_none_or(|r| r.state != store::RUNNING))
     }
@@ -556,7 +563,7 @@ impl MovingIn {
 
     /// The server, and the token it's read with, for this run: the
     /// sign-in's, which a restart forgets.
-    async fn server_for(&self, run: &Run) -> Result<Reached, JobError> {
+    pub(crate) async fn server_for(&self, run: &Run) -> Result<Reached, JobError> {
         let (token, chosen, resources) = {
             let session = self.session();
             (session.token.clone(), session.chosen.clone(), session.resources.clone())
@@ -767,7 +774,7 @@ impl MovingIn {
     /// A Home user's token for the server: kept from when their PIN was
     /// checked, or switched to again (one whose PIN Plex asks for can't
     /// be, after a restart: none).
-    async fn person_token(
+    pub(crate) async fn person_token(
         &self,
         run: &Run,
         choice: &store::PersonChoice,
@@ -851,6 +858,8 @@ impl MovingIn {
                 season,
                 episode,
                 files,
+                show_key: item.grandparent_rating_key.clone(),
+                season_key: item.parent_rating_key.clone(),
             });
         }
         Ok((titles, states))
@@ -1050,6 +1059,7 @@ impl MovingIn {
                     "section": l.section, "title": l.title, "library": l.library, "made": l.made,
                     "problem": l.problem, "titles": titles, "found": found,
                     "not_found": titles.saturating_sub(found), "titles_not_found": missing,
+                    "collections": l.collections, "edited": l.edited, "pictures": l.pictures, "markers": l.markers,
                 })
             })
             .collect();
@@ -1065,6 +1075,7 @@ impl MovingIn {
             "titles": run.progress.titles,
             "steps": run.progress.steps,
             "bring": run.choices.bring,
+            "care": care_report(&run.progress.care),
         });
         self.save(run).await?;
         if !self.inner.store.finish(run.id, &report, self.now()).await.map_err(failed)? {
@@ -1078,8 +1089,17 @@ impl MovingIn {
     }
 }
 
+/// What the care steps brought, for the report: `done` is the steps' own.
+fn care_report(care: &crate::types::Care) -> serde_json::Value {
+    let mut care = serde_json::to_value(care).unwrap_or_default();
+    if let Some(care) = care.as_object_mut() {
+        care.remove("done");
+    }
+    care
+}
+
 /// Every item of `kind` in a library, a page at a time.
-async fn all_items(
+pub(crate) async fn all_items(
     server: &PlexServer,
     token: &Secret,
     section: &str,
@@ -1145,7 +1165,7 @@ fn ended(run: &mut Run, now: i64) {
     }
 }
 
-fn brought(run: &mut Run, what: &str, n: u64) {
+pub(crate) fn brought(run: &mut Run, what: &str, n: u64) {
     if let Some(step) = run.progress.steps.iter_mut().find(|s| s.step == run.step) {
         step.brought.insert(what.to_owned(), n);
     }

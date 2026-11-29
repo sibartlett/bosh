@@ -14,6 +14,7 @@
 //! follows its airing: `wanted`, `recording`, then `met` or `missed`.
 
 mod apps;
+mod brought;
 mod plan;
 pub(crate) mod programs;
 mod recorder;
@@ -32,6 +33,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 pub use apps::{FINISHED_AT_MOST, Finished, ProgramMark, RuleAiring, SCHEDULE_AT_MOST};
+pub use brought::{RuleMatch, WantedRule};
 pub use plan::{Airing, Capacity, Placed, Wanted, place};
 pub use programs::{same_series, title_key};
 
