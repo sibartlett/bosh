@@ -18,7 +18,8 @@ END;
 -- of one program at its next working out), with the highest priority, the
 -- widest padding and the keeping that deletes least among them, so
 -- nothing records less, or keeps less, than it did: one keeping as all
--- did keeps the same (the latest the most of theirs); else all.
+-- did keeps the same (the latest as many as theirs together, since it
+-- holds what each kept; all past 1,000); else all.
 CREATE TEMP TABLE live_rules_folded AS
 SELECT r.id AS id,
        (SELECT k.id FROM live_rules k
@@ -34,18 +35,21 @@ UPDATE live_rules SET
     padding_after = MAX(padding_after, (SELECT MAX(o.padding_after) FROM live_rules o
                                         JOIN live_rules_folded f ON f.id = o.id WHERE f.keeper = live_rules.id))
 WHERE id IN (SELECT keeper FROM live_rules_folded);
+CREATE TEMP TABLE live_rules_kept AS
+SELECT k.id AS id,
+       EXISTS (SELECT 1 FROM live_rules o JOIN live_rules_folded f ON f.id = o.id
+               WHERE f.keeper = k.id AND o.keep != k.keep) AS mixed,
+       k.keep_count + (SELECT SUM(o.keep_count) FROM live_rules o JOIN live_rules_folded f ON f.id = o.id
+                       WHERE f.keeper = k.id) AS together
+FROM live_rules k WHERE k.id IN (SELECT keeper FROM live_rules_folded);
 UPDATE live_rules SET
-    keep = CASE WHEN EXISTS (SELECT 1 FROM live_rules o JOIN live_rules_folded f ON f.id = o.id
-                             WHERE f.keeper = live_rules.id AND o.keep != live_rules.keep)
-                THEN 'all' ELSE keep END,
+    keep = CASE WHEN x.mixed OR (live_rules.keep = 'latest' AND x.together > 1000) THEN 'all' ELSE live_rules.keep END,
     keep_count = CASE
-        WHEN EXISTS (SELECT 1 FROM live_rules o JOIN live_rules_folded f ON f.id = o.id
-                     WHERE f.keeper = live_rules.id AND o.keep != live_rules.keep) THEN NULL
-        WHEN keep = 'latest' THEN MAX(keep_count, (SELECT MAX(o.keep_count) FROM live_rules o
-                                                   JOIN live_rules_folded f ON f.id = o.id
-                                                   WHERE f.keeper = live_rules.id))
-        ELSE keep_count END
-WHERE id IN (SELECT keeper FROM live_rules_folded);
+        WHEN x.mixed OR (live_rules.keep = 'latest' AND x.together > 1000) THEN NULL
+        WHEN live_rules.keep = 'latest' THEN x.together
+        ELSE live_rules.keep_count END
+FROM live_rules_kept x WHERE x.id = live_rules.id;
+DROP TABLE live_rules_kept;
 UPDATE live_recordings SET rule_id = (SELECT f.keeper FROM live_rules_folded f WHERE f.id = live_recordings.rule_id)
 WHERE rule_id IN (SELECT id FROM live_rules_folded);
 UPDATE wants SET rule_id = (SELECT f.keeper FROM live_rules_folded f WHERE f.id = wants.rule_id)

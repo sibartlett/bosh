@@ -149,7 +149,7 @@ async fn duplicate_rules_fold_into_the_oldest_and_recordings_follow_removed_work
         [
             (id(10), 2, 60_000, "all".into(), None),
             (id(12), 0, 0, "all".into(), None),
-            (id(13), 0, 0, "latest".into(), Some(5)),
+            (id(13), 0, 0, "latest".into(), Some(7)),
         ],
         "the oldest kept, with the highest priority, the widest padding and the keeping that deletes least; \
          one only on a channel is another"

@@ -27,13 +27,14 @@ const LATE_AFTER: i64 = 60_000;
 /// The longest name of one folder or file written.
 const NAME_AT_MOST: usize = 120;
 
-/// What became of an import.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What became of an import, with the recordings sharing it that were
+/// written recorded with it, and their profiles.
+#[derive(Debug, Clone, PartialEq, Eq)]
 enum Imported {
     /// Recorded, with those sharing it.
-    Recorded,
+    Recorded(Vec<(Uuid, Uuid)>),
     /// Deleted meanwhile: those sharing it have it, recorded.
-    Shared,
+    Shared(Vec<(Uuid, Uuid)>),
     /// Deleted meanwhile, shared by none: nothing of it stays.
     Gone,
 }
@@ -267,22 +268,20 @@ impl Recordings {
         // Those sharing it, still waiting for it, follow it.
         let shared = inner.shared_with(job.id).await.unwrap_or_default();
         let size = tokio::fs::metadata(path).await.map(|m| m.len()).unwrap_or(0);
-        let result = if size == 0 {
+        let why = if size == 0 {
             let _ = tokio::fs::remove_file(path).await;
-            Err(reason.unwrap_or("no_data"))
+            reason.unwrap_or("no_data")
         } else {
             match self.import(job.id, path, incomplete).await {
-                Ok(Imported::Recorded) => Ok(()),
+                Ok(Imported::Recorded(sharing)) => {
+                    inner.changed(job.id, job.profile, RecordingState::Recorded);
+                    inner.recorded(&sharing).await;
+                    inner.keep_of(job.id).await;
+                    return;
+                }
                 // Deleted while it was imported: those sharing it keep it.
-                Ok(Imported::Shared) => {
-                    for &(other, profile) in &shared {
-                        inner.changed(other, profile, RecordingState::Recorded);
-                        if let Ok(Some(rule)) = inner.rule_of(other).await
-                            && let Err(err) = inner.keep(rule).await
-                        {
-                            tracing::warn!("a rule's recordings can't be kept as it says: {err}");
-                        }
-                    }
+                Ok(Imported::Shared(sharing)) => {
+                    inner.recorded(&sharing).await;
                     self.canceled(job).await;
                     return;
                 }
@@ -295,38 +294,26 @@ impl Recordings {
                     // What it wrote stays where it was written, for its
                     // owner to keep or delete.
                     tracing::error!(recording = %job.id, "a recording can't be imported, so it stays in {}: {err}", path.display());
-                    Err("import")
+                    "import"
                 }
             }
         };
-        let state = match result {
-            Ok(()) => RecordingState::Recorded,
-            Err(why) => {
-                let kept = (why == "import").then(|| path.to_string_lossy().into_owned());
-                match self.failed(job.id, why, kept.as_deref()).await {
-                    Ok(true) => {}
-                    // Deleted as it ended: what it wrote goes with it.
-                    Ok(false) => {
-                        if kept.is_some() {
-                            let _ = tokio::fs::remove_file(path).await;
-                        }
-                        self.canceled(job).await;
-                        return;
-                    }
-                    Err(err) => tracing::error!("a failed recording can't be written: {err}"),
+        let kept = (why == "import").then(|| path.to_string_lossy().into_owned());
+        match self.failed(job.id, why, kept.as_deref()).await {
+            Ok(true) => {}
+            // Deleted as it ended: what it wrote goes with it.
+            Ok(false) => {
+                if kept.is_some() {
+                    let _ = tokio::fs::remove_file(path).await;
                 }
-                RecordingState::Failed
+                self.canceled(job).await;
+                return;
             }
-        };
-        inner.changed(job.id, job.profile, state);
-        for (other, profile) in shared {
-            inner.changed(other, profile, state);
+            Err(err) => tracing::error!("a failed recording can't be written: {err}"),
         }
-        if state == RecordingState::Recorded
-            && let Ok(Some(rule)) = inner.rule_of(job.id).await
-            && let Err(err) = inner.keep(rule).await
-        {
-            tracing::warn!("a rule's recordings can't be kept as it says: {err}");
+        inner.changed(job.id, job.profile, RecordingState::Failed);
+        for (other, profile) in shared {
+            inner.changed(other, profile, RecordingState::Failed);
         }
     }
 
@@ -494,24 +481,28 @@ impl Recordings {
             .execute(&mut *tx)
             .await?
             .rows_affected();
-            let shared = sqlx::query!(
-                "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,
-                     path = ?5, work_id = ?6
-                 WHERE shares = ?1 AND state = 'scheduled'",
+            let sharing: Vec<(Uuid, Uuid)> = sqlx::query!(
+                r#"UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,
+                       path = ?5, work_id = ?6, incomplete = incomplete OR ?7
+                   WHERE shares = ?1 AND state = 'scheduled'
+                   RETURNING id AS "id: Uuid", profile_id AS "profile: Uuid""#,
                 id,
                 now,
                 facts.size,
                 copy,
                 target_s,
-                work
+                work,
+                incomplete
             )
-            .execute(&mut *tx)
+            .fetch_all(&mut *tx)
             .await?
-            .rows_affected();
-            let imported = match (written, shared) {
-                (0, 0) => return Ok((location, Imported::Gone)),
-                (0, _) => Imported::Shared,
-                _ => Imported::Recorded,
+            .into_iter()
+            .map(|r| (r.id, r.profile))
+            .collect();
+            let imported = match (written, sharing.is_empty()) {
+                (0, true) => return Ok((location, Imported::Gone)),
+                (0, false) => Imported::Shared(sharing),
+                _ => Imported::Recorded(sharing),
             };
             tx.commit().await?;
             drop(held);
@@ -520,10 +511,13 @@ impl Recordings {
         .await;
         let (location, imported) = match added {
             Ok((_, Imported::Gone)) => {
+                // Not while another import names its file there.
+                let naming = inner.importing.lock().await;
                 if let Err(err) = tokio::fs::remove_file(&target).await {
                     tracing::warn!("a recording deleted as it was imported stays at {}: {err}", target.display());
                 }
                 remove_empty(&root_dir, &target).await;
+                drop(naming);
                 if let Some(want) = made_want {
                     let _ = inner.catalog.drop_want(want).await;
                 }
@@ -553,6 +547,23 @@ impl Recordings {
 }
 
 impl Inner {
+    /// Tells of `sharing` recorded, and applies their rules' keeping.
+    async fn recorded(&self, sharing: &[(Uuid, Uuid)]) {
+        for &(other, profile) in sharing {
+            self.changed(other, profile, RecordingState::Recorded);
+            self.keep_of(other).await;
+        }
+    }
+
+    /// Applies the keeping of recording `id`'s rule.
+    async fn keep_of(&self, id: Uuid) {
+        if let Ok(Some(rule)) = self.rule_of(id).await
+            && let Err(err) = self.keep(rule).await
+        {
+            tracing::warn!("a rule's recordings can't be kept as it says: {err}");
+        }
+    }
+
     /// The recordings sharing `id`, and their profiles.
     async fn shared_with(&self, id: Uuid) -> Result<Vec<(Uuid, Uuid)>, LiveError> {
         let rows = sqlx::query!(

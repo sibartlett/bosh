@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,\n                       path = ?5, work_id = ?6, incomplete = incomplete OR ?7\n                   WHERE shares = ?1 AND state = 'scheduled'\n                   RETURNING id AS \"id: Uuid\", profile_id AS \"profile: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "profile_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "00bde3c488ccff1c41961d91985c0513f162d45568d04f0d2869b92fa7963e7d"
+}
