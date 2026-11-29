@@ -513,7 +513,8 @@ impl MovingIn {
         outcome.not_found = not_found;
         let seasons = items.iter().filter(|i| i.kind == "season").count();
         if seasons > 0 {
-            let words = format!("{seasons} seasons stay behind: collections here hold movies, shows and episodes");
+            let what = if seasons == 1 { "1 season stays".to_owned() } else { format!("{seasons} seasons stay") };
+            let words = format!("{what} behind: collections here hold movies, shows and episodes");
             outcome.not_kept.push(not_kept("season", "kind", &words));
         }
         // Made by this move before it halted: as it was, finished if it
@@ -560,7 +561,7 @@ impl MovingIn {
                             Ok(parsed) => rule = Some(parsed),
                             Err(problem) => outcome.not_kept.push(not_kept("rule", "value", &problem.to_string())),
                         },
-                        Err(problems) => outcome.not_kept = problems,
+                        Err(problems) => outcome.not_kept.extend(problems),
                     }
                 }
                 None => outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the collection's filter")),
@@ -628,11 +629,8 @@ impl MovingIn {
         let catalog = &self.inner.catalog;
         match &made.rule {
             None => {
-                if !self.add_works(made.id, works, &mut outcome).await? {
-                    // Refused: kept as far as it got, and said.
-                    self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, true).await?;
-                    return Ok(outcome);
-                }
+                // Refused, it's kept as far as it got, `problem` saying why.
+                self.add_works(made.id, works, &mut outcome).await?;
                 let sort = match item.collection_sort.as_deref() {
                     Some("0") => Some("release"),
                     Some("1") => Some("title"),
@@ -867,7 +865,13 @@ impl MovingIn {
             if let Some(id) = made.playlist
                 && let Some(playlist) = catalog.playlist(profile, id).await?
             {
-                self.fill_playlist(profile, &playlist, &works).await?;
+                // On from the entries added before the halt, repeats kept.
+                if playlist.rule.is_none() {
+                    let held = catalog.playlist_entries(&everything, &playlist).await?.len();
+                    for chunk in works.get(held..).unwrap_or_default().chunks(catalog::ADDED_AT_MOST) {
+                        catalog.add_to_playlist(&everything, profile, id, chunk, None).await?;
+                    }
+                }
                 self.set_made(run, "playlist", &key, id, profile, &made, true).await?;
                 return Ok(made);
             }
