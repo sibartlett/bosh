@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO moving_in_brought (server_id, kind, plex_key, target, value) VALUES (?1, ?2, ?3, ?4, ?5)\n             ON CONFLICT (server_id, kind, plex_key) DO UPDATE SET target = excluded.target, value = excluded.value",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "649bdefc7621db3f0ca34b59d6cd00f09d7129857b7b23d030683e91898ddaad"
+}

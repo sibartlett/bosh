@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT file_id AS \"f!: Uuid\", start FROM copy_parts WHERE copy_id = ?1 ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "f!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "file_id"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "start"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "020939d7ff9055546adfaa7116646d59dcd7ea5b0d1b9143fa123c6786078332"
+}

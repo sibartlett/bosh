@@ -20143,6 +20143,39 @@
           }
         }
       },
+      "ArtworkCounts": {
+        "type": "object",
+        "description": "Pictures chosen or uploaded on Plex, in counts.",
+        "properties": {
+          "kept_here": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pictures chosen here since, which stay.",
+            "default": 0,
+            "minimum": 0
+          },
+          "overlays_left": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Posters a tool drew its overlays on, left behind so it draws them\nagain here.",
+            "default": 0,
+            "minimum": 0
+          },
+          "pictures": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          },
+          "unreadable": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pictures Plex didn't give, or that weren't pictures.",
+            "default": 0,
+            "minimum": 0
+          }
+        }
+      },
       "ArtworkKind": {
         "type": "object",
         "description": "The pictures of one kind.",
@@ -21020,7 +21053,7 @@
       },
       "Bring": {
         "type": "object",
-        "description": "What to bring (moving-in.md#the-steps, step 5): each on at first. Only\nwatch history comes in this version; the rest are kept for when they\ndo.",
+        "description": "What to bring (moving-in.md#the-steps, step 5): each on at first.\nLabels and markers come whatever's chosen; collections and playlists,\nedits and artwork, and recording rules as chosen.",
         "properties": {
           "collections_and_playlists": {
             "type": "boolean",
@@ -21039,6 +21072,17 @@
             "default": true
           }
         }
+      },
+      "BroughtAs": {
+        "type": "string",
+        "description": "How a Plex collection or playlist came over.",
+        "enum": [
+          "manual",
+          "smart",
+          "as_listed",
+          "found_again",
+          "not_made"
+        ]
       },
       "Browser": {
         "type": "string",
@@ -21333,6 +21377,67 @@
           "stop",
           "volume"
         ]
+      },
+      "Care": {
+        "type": "object",
+        "description": "What the steps after finding brought, and what they couldn't\n(moving-in.md#the-librarys-care).",
+        "properties": {
+          "artwork": {
+            "$ref": "#/components/schemas/ArtworkCounts",
+            "default": {
+              "kept_here": 0,
+              "overlays_left": 0,
+              "pictures": 0,
+              "unreadable": 0
+            }
+          },
+          "collections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CollectionBrought"
+            },
+            "default": []
+          },
+          "done": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What's done, by step and Plex library or person (`collections:1`,\n`playlists:3`), so a stop goes on from the next.",
+            "default": []
+          },
+          "edits": {
+            "$ref": "#/components/schemas/EditCounts",
+            "default": {
+              "fields": 0,
+              "kept_here": 0,
+              "labeled": 0,
+              "works": 0
+            }
+          },
+          "markers": {
+            "$ref": "#/components/schemas/MarkerCounts",
+            "default": {
+              "copies": 0,
+              "had_own": 0,
+              "parts": 0
+            }
+          },
+          "playlists": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlaylistBrought"
+            },
+            "default": []
+          },
+          "recording_rules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RuleBrought"
+            },
+            "default": []
+          }
+        }
       },
       "CastBody": {
         "type": "object",
@@ -22045,6 +22150,85 @@
           "total": {
             "type": "integer",
             "description": "Every close call: more than are listed when there are over 100.",
+            "minimum": 0
+          }
+        }
+      },
+      "CollectionBrought": {
+        "type": "object",
+        "description": "A Plex collection, and what it became.",
+        "required": [
+          "section",
+          "plex_key",
+          "title",
+          "how",
+          "works",
+          "not_found"
+        ],
+        "properties": {
+          "by_a_tool": {
+            "type": "boolean",
+            "description": "Plex marks it as kept by a tool: that tool puts it back on its next\nrun, once pointed at this server."
+          },
+          "collection": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "differs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Differs"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "how": {
+            "$ref": "#/components/schemas/BroughtAs"
+          },
+          "not_found": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "not_kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotKept"
+            }
+          },
+          "plex_key": {
+            "type": "string"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it couldn't be made, as the catalog's reason."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The rows it's on, as it was promoted on Plex: `home`, `library`."
+          },
+          "section": {
+            "type": "string",
+            "description": "Plex's library, and the collection's rating key there."
+          },
+          "title": {
+            "type": "string"
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Titles it holds that were found here, and those that weren't.",
             "minimum": 0
           }
         }
@@ -23063,6 +23247,28 @@
           "airplay"
         ]
       },
+      "Differs": {
+        "type": "object",
+        "description": "How a translated filter's titles compare with Plex's, by the works\nfound: a difference beyond titles not found here.",
+        "required": [
+          "only_here",
+          "only_on_plex"
+        ],
+        "properties": {
+          "only_here": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Titles the rule lists here that Plex didn't.",
+            "minimum": 0
+          },
+          "only_on_plex": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Titles found here that Plex listed and the rule doesn't.",
+            "minimum": 0
+          }
+        }
+      },
       "Discovered": {
         "type": "object",
         "required": [
@@ -23167,6 +23373,52 @@
           "ms": {
             "type": "integer",
             "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "EditCounts": {
+        "type": "object",
+        "description": "Plex's edits and labels, in counts.",
+        "properties": {
+          "fields": {
+            "type": "integer",
+            "format": "int64",
+            "default": 0,
+            "minimum": 0
+          },
+          "kept_here": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Fields edited here since an earlier move, which stay.",
+            "default": 0,
+            "minimum": 0
+          },
+          "labeled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Works given labels from Plex.",
+            "default": 0,
+            "minimum": 0
+          },
+          "not_kept": {
+            "type": "object",
+            "description": "Locked fields that can't be kept, by field: `studio`, `year` (a\nyear alone, without a date).",
+            "default": {},
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Works given one of Plex's locked fields, and the fields given.",
+            "default": 0,
             "minimum": 0
           }
         }
@@ -25679,6 +25931,20 @@
         "type": "object",
         "description": "A library's part in the move.",
         "properties": {
+          "collections": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Plex's collections brought into it (made, or found again).",
+            "default": 0,
+            "minimum": 0
+          },
+          "edited": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Works given Plex's edits, and Plex's labels.",
+            "default": 0,
+            "minimum": 0
+          },
           "library": {
             "type": [
               "string",
@@ -25692,12 +25958,26 @@
             "description": "Made by the move.",
             "default": false
           },
+          "markers": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Copies given Plex's intro and credits markers.",
+            "default": 0,
+            "minimum": 0
+          },
+          "pictures": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Pictures chosen or uploaded on Plex brought to its works.",
+            "default": 0,
+            "minimum": 0
+          },
           "problem": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Why it couldn't be made or used, as a code: `folder_missing`,\n`library_gone`, `cant_make`.",
+            "description": "Why it couldn't be made or used, as a code: `folder_missing`,\n`library_gone`, `cant_make`, `plex_unreadable`.",
             "default": null
           },
           "section": {
@@ -26360,6 +26640,33 @@
             ],
             "format": "uuid",
             "default": null
+          }
+        }
+      },
+      "MarkerCounts": {
+        "type": "object",
+        "description": "Plex's intro and credits markers, in counts.",
+        "properties": {
+          "copies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Copies given Plex's markers.",
+            "default": 0,
+            "minimum": 0
+          },
+          "had_own": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Copies with markers of their own (from chapters or set here), kept.",
+            "default": 0,
+            "minimum": 0
+          },
+          "parts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Copies of several files, whose markers aren't split between them.",
+            "default": 0,
+            "minimum": 0
           }
         }
       },
@@ -27054,6 +27361,29 @@
           "caught_up"
         ]
       },
+      "NotKept": {
+        "type": "object",
+        "description": "A part of a Plex filter that couldn't be kept, and why\n(moving-in.md#smart-collections-and-playlists).",
+        "required": [
+          "part",
+          "why",
+          "words"
+        ],
+        "properties": {
+          "part": {
+            "type": "string",
+            "description": "The part, as Plex writes it (`show.unwatched`, `sort`, `limit`)."
+          },
+          "why": {
+            "type": "string",
+            "description": "As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,\n`kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`."
+          },
+          "words": {
+            "type": "string",
+            "description": "The same, in plain words."
+          }
+        }
+      },
       "OfferedQuality": {
         "type": "object",
         "description": "A quality a copy offers.",
@@ -27531,6 +27861,13 @@
               }
             ],
             "default": null
+          },
+          "playlists": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their Plex playlists brought (made, or found again).",
+            "default": 0,
+            "minimum": 0
           },
           "plex_user": {
             "type": "string",
@@ -28530,6 +28867,61 @@
           }
         }
       },
+      "PlaylistBrought": {
+        "type": "object",
+        "description": "A person's Plex playlist, and what it became.",
+        "required": [
+          "plex_user",
+          "plex_key",
+          "title",
+          "how",
+          "works",
+          "not_found"
+        ],
+        "properties": {
+          "how": {
+            "$ref": "#/components/schemas/BroughtAs"
+          },
+          "not_found": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "not_kept": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotKept"
+            }
+          },
+          "playlist": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "plex_key": {
+            "type": "string"
+          },
+          "plex_user": {
+            "type": "string"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "works": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "PlaylistChangeRequest": {
         "type": "object",
         "description": "What changes in a playlist; a field not sent stays.",
@@ -29250,6 +29642,33 @@
             ],
             "description": "Why the backup couldn't be made, as the backups' reason code.",
             "default": null
+          },
+          "care": {
+            "$ref": "#/components/schemas/Care",
+            "description": "What the library's care brought: collections, playlists, edits,\nartwork, markers and recording rules.",
+            "default": {
+              "artwork": {
+                "kept_here": 0,
+                "overlays_left": 0,
+                "pictures": 0,
+                "unreadable": 0
+              },
+              "collections": [],
+              "done": [],
+              "edits": {
+                "fields": 0,
+                "kept_here": 0,
+                "labeled": 0,
+                "works": 0
+              },
+              "markers": {
+                "copies": 0,
+                "had_own": 0,
+                "parts": 0
+              },
+              "playlists": [],
+              "recording_rules": []
+            }
           },
           "finding_since": {
             "type": [
@@ -31090,6 +31509,61 @@
           "title": {
             "type": "string",
             "description": "The program's or series' title, as the guide has it."
+          }
+        }
+      },
+      "RuleBrought": {
+        "type": "object",
+        "description": "A Plex DVR recording rule, and what it became\n(moving-in.md#recording-rules).",
+        "required": [
+          "plex_key",
+          "title",
+          "made"
+        ],
+        "properties": {
+          "channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel Plex's rule names, as Plex names it."
+          },
+          "made": {
+            "type": "boolean",
+            "description": "Made, or found again from an earlier move."
+          },
+          "not_kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What of Plex's rule isn't kept: `prefer_hd`, `replace_lower`."
+          },
+          "plex_key": {
+            "type": "string"
+          },
+          "problem": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rule": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "why": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it wasn't made, as a code: `live_tv_not_set_up`,\n`channel_not_found`, `program_not_found`, `library_not_brought`,\n`not_kept` (the rule was refused; `problem` says why)."
           }
         }
       },
@@ -33255,7 +33729,7 @@
           },
           "step": {
             "type": "string",
-            "description": "`backup`, `libraries`, `people`, `reading`, `finding`, `report`;\nmore may come.",
+            "description": "`backup`, `libraries`, `people`, `reading`, `finding`,\n`collections`, `playlists`, `edits`, `artwork`, `markers`,\n`recordings`, `report`; more may come.",
             "default": ""
           }
         }

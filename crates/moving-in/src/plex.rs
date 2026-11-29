@@ -34,6 +34,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 pub const TRY_TIMEOUT: Duration = Duration::from_secs(4);
 /// What the server says it is to Plex.
 const PRODUCT: &str = "Bosh";
+/// The largest picture read from Plex (moving-in.md#limits).
+pub const PICTURE_AT_MOST: usize = 20 * 1024 * 1024;
 
 /// Where Plex is: plex.tv, its sign-in page, and what plex.tv may reach.
 /// Tests stand a fake in for them ([`crate::fake`]).
@@ -291,6 +293,195 @@ pub struct Item {
     pub index: Option<i64>,
     #[serde(rename = "Media", default)]
     pub media: Vec<Media>,
+    /// A season's or an episode's parent (its season, for an episode).
+    #[serde(default, deserialize_with = "maybe_text_or_number")]
+    pub parent_rating_key: Option<String>,
+    #[serde(default)]
+    pub title_sort: Option<String>,
+    #[serde(default)]
+    pub original_title: Option<String>,
+    #[serde(default)]
+    pub summary: Option<String>,
+    #[serde(default)]
+    pub tagline: Option<String>,
+    /// `YYYY-MM-DD`.
+    #[serde(default)]
+    pub originally_available_at: Option<String>,
+    #[serde(default)]
+    pub content_rating: Option<String>,
+    /// Its poster and background: paths on the server.
+    #[serde(default)]
+    pub thumb: Option<String>,
+    #[serde(default)]
+    pub art: Option<String>,
+    /// The fields someone edited, which Plex locks.
+    #[serde(rename = "Field", default)]
+    pub fields: Vec<FieldTag>,
+    #[serde(rename = "Label", default)]
+    pub labels: Vec<Tag>,
+    #[serde(rename = "Genre", default)]
+    pub genres: Vec<Tag>,
+    /// Intro and credits markers, where asked for.
+    #[serde(rename = "Marker", default)]
+    pub markers: Vec<MarkerTag>,
+    /// Its pictures by kind (a logo among them), on newer servers.
+    #[serde(rename = "Image", default)]
+    pub images: Vec<ImageTag>,
+    /// A collection or playlist made by a filter.
+    #[serde(default, deserialize_with = "flag")]
+    pub smart: bool,
+    /// A smart collection's or playlist's filter: a listing's address.
+    #[serde(default)]
+    pub content: Option<String>,
+    /// A collection's order: 0 by release, 1 by title, 2 its own.
+    #[serde(default, deserialize_with = "maybe_text_or_number")]
+    pub collection_sort: Option<String>,
+    /// `video`, `audio` or `photo`, for a playlist.
+    #[serde(default)]
+    pub playlist_type: Option<String>,
+    /// A DVR program's channel, as Plex's guide has it.
+    #[serde(default, deserialize_with = "maybe_text_or_number")]
+    pub channel_identifier: Option<String>,
+    #[serde(default)]
+    pub channel_call_sign: Option<String>,
+    #[serde(default, deserialize_with = "maybe_text_or_number")]
+    pub channel_vcn: Option<String>,
+}
+
+/// A field Plex keeps locked, because someone edited it.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct FieldTag {
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, deserialize_with = "flag")]
+    pub locked: bool,
+}
+
+/// A tag on an item: a genre, a label.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct Tag {
+    #[serde(default)]
+    pub tag: String,
+}
+
+/// A marker: `intro`, `credits` or `commercial`, in milliseconds.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MarkerTag {
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub start_time_offset: i64,
+    #[serde(default)]
+    pub end_time_offset: i64,
+}
+
+/// One of an item's pictures: `coverPoster`, `background`, `clearLogo`.
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct ImageTag {
+    #[serde(rename = "type", default)]
+    pub kind: String,
+    #[serde(default)]
+    pub url: String,
+}
+
+/// One of a library's tags (a genre, a person, a collection), by its id
+/// in filters.
+#[derive(Debug, Clone, Deserialize)]
+pub struct TagEntry {
+    #[serde(deserialize_with = "text_or_number")]
+    pub key: String,
+    #[serde(default)]
+    pub title: String,
+}
+
+#[derive(Deserialize)]
+struct Tags {
+    #[serde(rename = "Directory", default)]
+    directory: Vec<TagEntry>,
+}
+
+/// A library's row on Plex's home screens, as its managed hubs say: a
+/// collection's identifier ends with its rating key.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hub {
+    #[serde(default)]
+    pub identifier: String,
+    #[serde(default, deserialize_with = "flag")]
+    pub promoted_to_recommended: bool,
+    #[serde(default, deserialize_with = "flag")]
+    pub promoted_to_own_home: bool,
+    #[serde(default, deserialize_with = "flag")]
+    pub promoted_to_shared_home: bool,
+}
+
+impl Hub {
+    /// The collection it is, by its rating key: `custom.collection.1.123`.
+    pub fn collection(&self) -> Option<&str> {
+        let rest = self.identifier.strip_prefix("custom.collection.")?;
+        rest.rsplit('.').next().filter(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit()))
+    }
+}
+
+#[derive(Deserialize)]
+struct Hubs {
+    #[serde(rename = "Hub", default)]
+    hub: Vec<Hub>,
+}
+
+/// A DVR recording rule (Plex's recording schedule).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Subscription {
+    #[serde(deserialize_with = "text_or_number")]
+    pub key: String,
+    /// 1 a movie, 2 a show, 4 one airing.
+    #[serde(rename = "type", default)]
+    pub kind: Option<i64>,
+    #[serde(rename = "targetLibrarySectionID", default, deserialize_with = "maybe_text_or_number")]
+    pub target_section: Option<String>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(rename = "Setting", default)]
+    pub settings: Vec<Setting>,
+    /// What it records: a show, or a movie or airing.
+    #[serde(rename = "Directory", default)]
+    pub directory: Option<Item>,
+    #[serde(rename = "Video", default)]
+    pub video: Option<Item>,
+}
+
+impl Subscription {
+    /// A setting's value, as text.
+    pub fn setting(&self, id: &str) -> Option<String> {
+        let setting = self.settings.iter().find(|s| s.id == id)?;
+        match &setting.value {
+            serde_json::Value::String(s) => Some(s.clone()),
+            serde_json::Value::Number(n) => Some(n.to_string()),
+            serde_json::Value::Bool(b) => Some(if *b { "1" } else { "0" }.to_owned()),
+            _ => None,
+        }
+    }
+
+    /// The program it records.
+    pub fn program(&self) -> Option<&Item> {
+        self.directory.as_ref().or(self.video.as_ref())
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Setting {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub value: serde_json::Value,
+}
+
+#[derive(Deserialize)]
+struct Subscriptions {
+    #[serde(rename = "MediaSubscription", default)]
+    media_subscription: Vec<Subscription>,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -394,6 +585,16 @@ fn text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::E
     }
 }
 
+/// Plex's flags: `true`, `1` or `"1"`.
+fn flag<'de, D: serde::Deserializer<'de>>(d: D) -> Result<bool, D::Error> {
+    Ok(match serde_json::Value::deserialize(d)? {
+        serde_json::Value::Bool(b) => b,
+        serde_json::Value::Number(n) => n.as_i64().is_some_and(|n| n != 0),
+        serde_json::Value::String(s) => s == "1" || s.eq_ignore_ascii_case("true"),
+        _ => false,
+    })
+}
+
 fn maybe_text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
     Ok(match serde_json::Value::deserialize(d)? {
         serde_json::Value::String(s) => Some(s),
@@ -405,6 +606,12 @@ fn maybe_text_or_number<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option
 /// `text` cut to [`TEXT_AT_MOST`] characters, without control characters.
 pub fn trimmed(text: &str) -> String {
     text.chars().filter(|c| !c.is_control()).take(TEXT_AT_MOST).collect::<String>().trim().to_owned()
+}
+
+/// `text` cut to `at_most` characters, without control characters but
+/// line breaks.
+pub fn trimmed_to(text: &str, at_most: usize) -> String {
+    text.chars().filter(|c| !c.is_control() || *c == '\n').take(at_most).collect::<String>().trim().to_owned()
 }
 
 /// Asks plex.tv as the server's own client: its id stays the same for
@@ -625,13 +832,110 @@ impl PlexServer {
             path.push('&');
             path.push_str(filter);
         }
-        let mut call = self.call(&path, token)?;
+        self.page_of(token, &path, start, size).await
+    }
+
+    async fn page_of(&self, token: &Secret, path: &str, start: u32, size: u32) -> Result<Page, PlexError> {
+        let mut call = self.call(path, token)?;
         call.headers.insert("X-Plex-Container-Start", start.into());
         call.headers.insert("X-Plex-Container-Size", size.into());
         let page: Container<Page> = read_json(self.http.send(call).await?)?;
         let mut page = page.media_container;
         page.metadata.truncate(PAGE as usize);
         Ok(page)
+    }
+
+    /// Every item a listing at `path` holds, a page at a time, up to
+    /// [`ITEMS_AT_MOST`].
+    async fn all_of(&self, token: &Secret, path: &str) -> Result<Vec<Item>, PlexError> {
+        let mut items = Vec::new();
+        let mut start = 0u32;
+        loop {
+            let page = self.page_of(token, path, start, PAGE).await?;
+            let got = page.metadata.len() as u32;
+            let total = page.total_size.unwrap_or(if got >= PAGE { u32::MAX } else { start + got });
+            items.extend(page.metadata);
+            start += got;
+            if got == 0 || start >= total || start >= ITEMS_AT_MOST {
+                return Ok(items);
+            }
+        }
+    }
+
+    /// A library's tags of `field` (`genre`, `label`, `actor`,
+    /// `collection`…) for items of `kind`: their ids in filters, and their
+    /// names.
+    pub async fn tags(&self, token: &Secret, section: &str, field: &str, kind: u8) -> Result<Vec<TagEntry>, PlexError> {
+        let path = format!("library/sections/{}/{}?type={kind}", encode(section), encode(field));
+        let tags: Container<Tags> = read_json(self.http.send(self.call(&path, token)?).await?)?;
+        let mut tags = tags.media_container.directory;
+        tags.truncate(ITEMS_AT_MOST as usize);
+        Ok(tags)
+    }
+
+    /// A library's collections.
+    pub async fn collections(&self, token: &Secret, section: &str) -> Result<Vec<Item>, PlexError> {
+        self.all_of(token, &format!("library/sections/{}/collections?includeGuids=1", encode(section))).await
+    }
+
+    /// What a collection holds now, in its order (a smart one's, as its
+    /// filter finds it).
+    pub async fn collection_items(&self, token: &Secret, key: &str) -> Result<Vec<Item>, PlexError> {
+        self.all_of(token, &format!("library/collections/{}/children", encode(key))).await
+    }
+
+    /// A library's rows on Plex's home screens.
+    pub async fn hubs(&self, token: &Secret, section: &str) -> Result<Vec<Hub>, PlexError> {
+        let path = format!("hubs/sections/{}/manage", encode(section));
+        let hubs: Container<Hubs> = read_json(self.http.send(self.call(&path, token)?).await?)?;
+        Ok(hubs.media_container.hub)
+    }
+
+    /// One item, whole: every genre and label, its locked fields.
+    pub async fn metadata(&self, token: &Secret, key: &str) -> Result<Option<Item>, PlexError> {
+        let path = format!("library/metadata/{}", encode(key));
+        let page: Container<Page> = read_json(self.http.send(self.call(&path, token)?).await?)?;
+        Ok(page.media_container.metadata.into_iter().next())
+    }
+
+    /// The video playlists of the person `token` is.
+    pub async fn playlists(&self, token: &Secret) -> Result<Vec<Item>, PlexError> {
+        self.all_of(token, "playlists?playlistType=video").await
+    }
+
+    /// What a playlist holds now, in its order.
+    pub async fn playlist_items(&self, token: &Secret, key: &str) -> Result<Vec<Item>, PlexError> {
+        self.all_of(token, &format!("playlists/{}/items", encode(key))).await
+    }
+
+    /// The DVR's recording rules.
+    pub async fn subscriptions(&self, token: &Secret) -> Result<Vec<Subscription>, PlexError> {
+        let call = self.call("media/subscriptions", token)?;
+        let subscriptions: Container<Subscriptions> = read_json(self.http.send(call).await?)?;
+        let mut rules = subscriptions.media_container.media_subscription;
+        rules.truncate(PAGE as usize);
+        Ok(rules)
+    }
+
+    /// A picture of an item's, by its path on the server (`/library/
+    /// metadata/101/thumb/1700000000`): only on this server, at most
+    /// [`PICTURE_AT_MOST`].
+    pub async fn picture(&self, token: &Secret, path: &str) -> Result<Vec<u8>, PlexError> {
+        let path = path.trim();
+        if !path.starts_with('/') || path.starts_with("//") || path.contains('\\') {
+            return Err(PlexError::Unreadable("a picture's address".to_owned()));
+        }
+        let url = self.base.join(&path[1..]).map_err(|_| PlexError::Unreadable("an address".to_owned()))?;
+        if url.origin() != self.base.origin() {
+            return Err(PlexError::Unreadable("a picture's address".to_owned()));
+        }
+        let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(PICTURE_AT_MOST);
+        headers(&mut call, &self.client_id, Some(token), "image/*");
+        match self.http.send(call).await {
+            Ok(answer) => Ok(checked(answer)?.body),
+            Err(err @ OutsideError::TooLarge { .. }) => Err(PlexError::Unreadable(err.to_string())),
+            Err(err) => Err(err.into()),
+        }
     }
 }
 
@@ -657,7 +961,7 @@ fn accept(call: &mut Call, accept_type: &'static str) {
     call.headers.insert(reqwest::header::ACCEPT, reqwest::header::HeaderValue::from_static(accept_type));
 }
 
-fn encode(text: &str) -> String {
+pub(crate) fn encode(text: &str) -> String {
     url::form_urlencoded::byte_serialize(text.as_bytes()).collect()
 }
 

@@ -269,9 +269,9 @@ pub struct FolderCheck {
     pub also: Vec<PlanFolder>,
 }
 
-/// What to bring (moving-in.md#the-steps, step 5): each on at first. Only
-/// watch history comes in this version; the rest are kept for when they
-/// do.
+/// What to bring (moving-in.md#the-steps, step 5): each on at first.
+/// Labels and markers come whatever's chosen; collections and playlists,
+/// edits and artwork, and recording rules as chosen.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct Bring {
@@ -341,8 +341,9 @@ pub struct StartRequest {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct StepProgress {
-    /// `backup`, `libraries`, `people`, `reading`, `finding`, `report`;
-    /// more may come.
+    /// `backup`, `libraries`, `people`, `reading`, `finding`,
+    /// `collections`, `playlists`, `edits`, `artwork`, `markers`,
+    /// `recordings`, `report`; more may come.
     pub step: String,
     /// When it started and ended (milliseconds since 1970).
     pub started: Option<i64>,
@@ -362,9 +363,21 @@ pub struct LibraryProgress {
     /// Made by the move.
     pub made: bool,
     /// Why it couldn't be made or used, as a code: `folder_missing`,
-    /// `library_gone`, `cant_make`.
+    /// `library_gone`, `cant_make`, `plex_unreadable`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
+    /// Plex's collections brought into it (made, or found again).
+    #[serde(default)]
+    pub collections: u64,
+    /// Works given Plex's edits, and Plex's labels.
+    #[serde(default)]
+    pub edited: u64,
+    /// Pictures chosen or uploaded on Plex brought to its works.
+    #[serde(default)]
+    pub pictures: u64,
+    /// Copies given Plex's intro and credits markers.
+    #[serde(default)]
+    pub markers: u64,
 }
 
 /// Where a person's part is.
@@ -416,6 +429,9 @@ pub struct PersonProgress {
     /// whose PIN was typed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pin: Option<PinOutcome>,
+    /// Their Plex playlists brought (made, or found again).
+    #[serde(default)]
+    pub playlists: u64,
 }
 
 /// What became of a Home user's Plex PIN (moving-in.md#people-and-limits).
@@ -475,6 +491,178 @@ pub struct Progress {
     /// What's being made, kept before it is, so a retry finds it made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub making: Option<Making>,
+    /// What the library's care brought: collections, playlists, edits,
+    /// artwork, markers and recording rules.
+    #[serde(default)]
+    pub care: Care,
+}
+
+/// What the steps after finding brought, and what they couldn't
+/// (moving-in.md#the-librarys-care).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct Care {
+    /// What's done, by step and Plex library or person (`collections:1`,
+    /// `playlists:3`), so a stop goes on from the next.
+    pub done: Vec<String>,
+    pub collections: Vec<CollectionBrought>,
+    pub playlists: Vec<PlaylistBrought>,
+    pub edits: EditCounts,
+    pub artwork: ArtworkCounts,
+    pub markers: MarkerCounts,
+    pub recording_rules: Vec<RuleBrought>,
+}
+
+/// A part of a Plex filter that couldn't be kept, and why
+/// (moving-in.md#smart-collections-and-playlists).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct NotKept {
+    /// The part, as Plex writes it (`show.unwatched`, `sort`, `limit`).
+    pub part: String,
+    /// As a code: `no_such_field`, `no_such_comparison`, `groups_mixed`,
+    /// `kind`, `unit`, `value`, `limit`, `tag_unknown`, `other_libraries`.
+    pub why: String,
+    /// The same, in plain words.
+    pub words: String,
+}
+
+/// How a Plex collection or playlist came over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum BroughtAs {
+    /// An ordinary one, with its titles in Plex's order.
+    Manual,
+    /// A smart one, its filter translated.
+    Smart,
+    /// A smart one on Plex brought as an ordinary one holding what Plex
+    /// lists in it now: `not_kept` says why.
+    AsListed,
+    /// One here already (made by an earlier move, or of the same title):
+    /// it gets the titles it lacks; nothing is reordered or removed.
+    FoundAgain,
+    /// It couldn't be made: `problem` says why.
+    NotMade,
+}
+
+/// How a translated filter's titles compare with Plex's, by the works
+/// found: a difference beyond titles not found here.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Differs {
+    /// Titles the rule lists here that Plex didn't.
+    pub only_here: u64,
+    /// Titles found here that Plex listed and the rule doesn't.
+    pub only_on_plex: u64,
+}
+
+/// A Plex collection, and what it became.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct CollectionBrought {
+    /// Plex's library, and the collection's rating key there.
+    pub section: String,
+    pub plex_key: String,
+    pub title: String,
+    pub collection: Option<Uuid>,
+    pub how: BroughtAs,
+    /// Titles it holds that were found here, and those that weren't.
+    pub works: u64,
+    pub not_found: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_kept: Vec<NotKept>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub differs: Option<Differs>,
+    /// Plex marks it as kept by a tool: that tool puts it back on its next
+    /// run, once pointed at this server.
+    #[serde(default)]
+    pub by_a_tool: bool,
+    /// The rows it's on, as it was promoted on Plex: `home`, `library`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rows: Vec<String>,
+    /// Why it couldn't be made, as the catalog's reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+/// A person's Plex playlist, and what it became.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct PlaylistBrought {
+    pub plex_user: String,
+    pub plex_key: String,
+    pub title: String,
+    pub playlist: Option<Uuid>,
+    pub how: BroughtAs,
+    pub works: u64,
+    pub not_found: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_kept: Vec<NotKept>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
+/// Plex's edits and labels, in counts.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct EditCounts {
+    /// Works given one of Plex's locked fields, and the fields given.
+    pub works: u64,
+    pub fields: u64,
+    /// Works given labels from Plex.
+    pub labeled: u64,
+    /// Fields edited here since an earlier move, which stay.
+    pub kept_here: u64,
+    /// Locked fields that can't be kept, by field: `studio`, `year` (a
+    /// year alone, without a date).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub not_kept: BTreeMap<String, u64>,
+}
+
+/// Pictures chosen or uploaded on Plex, in counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct ArtworkCounts {
+    pub pictures: u64,
+    /// Posters a tool drew its overlays on, left behind so it draws them
+    /// again here.
+    pub overlays_left: u64,
+    /// Pictures chosen here since, which stay.
+    pub kept_here: u64,
+    /// Pictures Plex didn't give, or that weren't pictures.
+    pub unreadable: u64,
+}
+
+/// Plex's intro and credits markers, in counts.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(default)]
+pub struct MarkerCounts {
+    /// Copies given Plex's markers.
+    pub copies: u64,
+    /// Copies with markers of their own (from chapters or set here), kept.
+    pub had_own: u64,
+    /// Copies of several files, whose markers aren't split between them.
+    pub parts: u64,
+}
+
+/// A Plex DVR recording rule, and what it became
+/// (moving-in.md#recording-rules).
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct RuleBrought {
+    pub plex_key: String,
+    pub title: String,
+    pub rule: Option<Uuid>,
+    /// Made, or found again from an earlier move.
+    pub made: bool,
+    /// Why it wasn't made, as a code: `live_tv_not_set_up`,
+    /// `channel_not_found`, `program_not_found`, `library_not_brought`,
+    /// `not_kept` (the rule was refused; `problem` says why).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
+    /// The channel Plex's rule names, as Plex names it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub channel: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+    /// What of Plex's rule isn't kept: `prefer_hd`, `replace_lower`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub not_kept: Vec<String>,
 }
 
 /// A library, profile or account the move is making: which (`library:`

@@ -89,6 +89,28 @@ pub(crate) struct Title {
     pub season: Option<i64>,
     pub episode: Option<i64>,
     pub files: Vec<(String, i64)>,
+    /// An episode's show and season, by Plex's rating keys.
+    pub show_key: Option<String>,
+    pub season_key: Option<String>,
+}
+
+/// A title found: Plex's rating keys for it (and its show's and season's,
+/// for an episode), and the work and copy it is here.
+#[derive(Debug, Clone)]
+pub(crate) struct FoundTitle {
+    pub rating_key: String,
+    pub show_key: Option<String>,
+    pub season_key: Option<String>,
+    pub work: Uuid,
+    pub copy: Option<Uuid>,
+}
+
+/// Something a move brought from a Plex server, as kept for moving in
+/// again.
+#[derive(Debug, Clone)]
+pub(crate) struct BroughtThing {
+    pub target: Option<Uuid>,
+    pub value: Option<String>,
 }
 
 /// A person's state on a title, as read.
@@ -382,13 +404,13 @@ impl Store {
             let (ids, show_ids, files) = (json(&t.ids), json(&t.show_ids), json(&t.files));
             sqlx::query!(
                 "INSERT INTO moving_in_titles (run_id, rating_key, section, kind, title, year, ids, show_ids,
-                     show_title, season, episode, files)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+                     show_title, season, episode, files, show_key, season_key)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
                  ON CONFLICT (run_id, rating_key) DO UPDATE SET
                      section = excluded.section, kind = excluded.kind, title = excluded.title,
                      year = excluded.year, ids = excluded.ids, show_ids = excluded.show_ids,
                      show_title = excluded.show_title, season = excluded.season, episode = excluded.episode,
-                     files = excluded.files",
+                     files = excluded.files, show_key = excluded.show_key, season_key = excluded.season_key",
                 run,
                 t.rating_key,
                 t.section,
@@ -400,7 +422,9 @@ impl Store {
                 t.show_title,
                 t.season,
                 t.episode,
-                files
+                files,
+                t.show_key,
+                t.season_key
             )
             .execute(&mut *tx)
             .await?;
@@ -462,6 +486,29 @@ impl Store {
                 season: r.season,
                 episode: r.episode,
                 files: serde_json::from_str(&r.files).unwrap_or_default(),
+                show_key: None,
+                season_key: None,
+            })
+            .collect())
+    }
+
+    /// Every title the run found, with its work and copy.
+    pub async fn found_titles(&self, run: Uuid) -> Result<Vec<FoundTitle>, db::DbError> {
+        let rows = sqlx::query!(
+            r#"SELECT rating_key, show_key, season_key, work_id AS "work!: Uuid", copy_id AS "copy: Uuid"
+               FROM moving_in_titles WHERE run_id = ?1 AND found = 'found' AND work_id IS NOT NULL"#,
+            run
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| FoundTitle {
+                rating_key: r.rating_key,
+                show_key: r.show_key,
+                season_key: r.season_key,
+                work: r.work,
+                copy: r.copy,
             })
             .collect())
     }
@@ -644,6 +691,50 @@ impl Store {
             plex_user,
             account,
             profile
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    // What a move brought, for moving in again ------------------------------
+
+    pub async fn brought_thing(
+        &self,
+        server: &str,
+        kind: &str,
+        plex_key: &str,
+    ) -> Result<Option<BroughtThing>, db::DbError> {
+        let row = sqlx::query!(
+            r#"SELECT target AS "target: Uuid", value FROM moving_in_brought
+               WHERE server_id = ?1 AND kind = ?2 AND plex_key = ?3"#,
+            server,
+            kind,
+            plex_key
+        )
+        .fetch_optional(self.db.read())
+        .await?;
+        Ok(row.map(|r| BroughtThing { target: r.target, value: r.value }))
+    }
+
+    pub async fn set_brought(
+        &self,
+        server: &str,
+        kind: &str,
+        plex_key: &str,
+        target: Option<Uuid>,
+        value: Option<&str>,
+    ) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO moving_in_brought (server_id, kind, plex_key, target, value) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (server_id, kind, plex_key) DO UPDATE SET target = excluded.target, value = excluded.value",
+            server,
+            kind,
+            plex_key,
+            target,
+            value
         )
         .execute(&mut *tx)
         .await?;

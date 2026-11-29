@@ -2,7 +2,9 @@
 //! the PIN flow, choosing the server, the dry run's plan, a folder
 //! answered, the move itself (a backup, a library made, people made with
 //! Plex's limits, watch state found by file and by ids), the report, Undo's
-//! backup, a catch-up, and the sign-in forgotten as the move ends.
+//! backup, a catch-up, and the sign-in forgotten as the move ends; and the
+//! library's care: collections and their rows, playlists, edits, pictures,
+//! markers and DVR rules, brought once however often the move is made.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -12,7 +14,7 @@ use std::time::Duration;
 use backups::{Backups, KeyPair};
 use catalog::{NewLibrary, NewLocation};
 use context::{Context, ManualClock, SeededRandom};
-use moving_in::fake::{FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
+use moving_in::fake::{FakeCollection, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
 use moving_in::{Becomes, MoveStateName, MovingIn, PersonRequest, StartRequest};
 use sqlx::Row;
 use uuid::Uuid;
@@ -26,6 +28,8 @@ struct Server {
     backups: Backups,
     moving_in: MovingIn,
     limits: limits::ProfileLimits,
+    catalog: catalog::Catalog,
+    recordings: live::recordings::Recordings,
     account: Uuid,
     profile: Uuid,
     arrival: Uuid,
@@ -49,6 +53,7 @@ fn title(section: &str, key: &str, kind: u8, name: &str, guid: &str, file: Optio
         season: None,
         episode: None,
         file: file.map(|(f, s)| (f.to_owned(), s)),
+        ..FakeTitle::default()
     }
 }
 
@@ -181,6 +186,18 @@ async fn server(fake: &FakePlex) -> Server {
     .with_bases(vec![media.path().to_owned()]);
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(moving_in.handler()).handler(scanner).build();
     moving_in.set_jobs(jobs.clone());
+    moving_in.set_blobs(metadata::Blobs::new(dir.path().join("blobs")));
+    let live = live::Live::new(context.clone(), db.clone(), connections.clone());
+    let tuning = live::tuning::Tuning::new(live, dir.path().join("cache/live"), None, live::tuning::Timings::default());
+    let recordings = live::recordings::Recordings::new(
+        tuning,
+        catalog.clone(),
+        None,
+        None,
+        dir.path().join("recordings"),
+        live::recordings::RecordTimings::default(),
+    );
+    moving_in.set_recordings(recordings.clone());
     tokio::spawn({
         let jobs = jobs.clone();
         async move { jobs.run().await.unwrap() }
@@ -194,6 +211,8 @@ async fn server(fake: &FakePlex) -> Server {
         backups,
         moving_in,
         limits,
+        catalog,
+        recordings,
         account: me.account,
         profile: me.profile,
         arrival,
@@ -518,4 +537,357 @@ async fn a_pin_is_kept_only_where_the_profile_has_none() {
     let third = person(&s.until(MoveStateName::Finished).await.run.unwrap().progress);
     assert_eq!(third.pin, Some(moving_in::PinOutcome::HadOne));
     assert!(third.why.is_none(), "{third:?}");
+}
+
+/// A small picture, as Plex serves an uploaded one.
+fn picture() -> Vec<u8> {
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(4, 6).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    bytes.into_inner()
+}
+
+/// What the household did to its library on Plex: collections (one kept by
+/// a tool, a smart one that translates and one that doesn't) and the rows
+/// they're on, Alex's and Robin's playlists, Arrival's edits, labels,
+/// poster and markers, Severance's logo and its season's background, and
+/// two DVR rules, one on a channel this server doesn't have.
+fn care(fake: &FakePlex) {
+    fake.set_extra(
+        "101",
+        serde_json::json!({
+            "Field": [
+                { "name": "summary", "locked": true }, { "name": "contentRating", "locked": true },
+                { "name": "thumb", "locked": true }, { "name": "studio", "locked": true },
+            ],
+            "summary": "Edited on Plex", "contentRating": "gb/12A", "studio": "Ours",
+            "thumb": "/library/metadata/101/thumb/9",
+            "Label": [{ "id": 41, "tag": "Kids" }],
+            "Genre": [{ "id": 31, "tag": "Science Fiction" }],
+            "Marker": [
+                { "type": "intro", "startTimeOffset": 0, "endTimeOffset": 30000 },
+                { "type": "credits", "startTimeOffset": 6_000_000, "endTimeOffset": 6_500_000 },
+                { "type": "commercial", "startTimeOffset": 100_000, "endTimeOffset": 200_000 },
+            ],
+        }),
+    );
+    fake.set_extra(
+        "201",
+        serde_json::json!({
+            "Field": [{ "name": "clearLogo", "locked": true }],
+            "Image": [{ "type": "clearLogo", "url": "/library/metadata/201/clearLogo/3" }],
+        }),
+    );
+    fake.add_title(FakeTitle {
+        show: Some("201".to_owned()),
+        parent: Some("201".to_owned()),
+        extra: serde_json::json!({ "Field": [{ "name": "art", "locked": true }], "art": "/library/metadata/203/art/4" }),
+        ..title("2", "203", 3, "Season 1", "tvdb://1", None)
+    });
+    fake.set_extra(
+        "202",
+        serde_json::json!({
+            "parentRatingKey": "203",
+            "Marker": [{ "type": "intro", "startTimeOffset": 5000, "endTimeOffset": 60000 }],
+        }),
+    );
+    for path in [
+        "/library/metadata/101/thumb/9",
+        "/library/metadata/201/clearLogo/3",
+        "/library/metadata/203/art/4",
+        "/library/collections/501/thumb/1",
+    ] {
+        fake.add_picture(path, picture());
+    }
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "501".into(),
+        title: "Favorites".into(),
+        items: vec!["101".into(), "102".into()],
+        extra: serde_json::json!({
+            "titleSort": "Faves", "summary": "Ours", "collectionSort": 2,
+            "thumb": "/library/collections/501/thumb/1", "Field": [{ "name": "thumb", "locked": true }],
+            "Label": [{ "tag": "Kometa" }],
+        }),
+        ..FakeCollection::default()
+    });
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "502".into(),
+        title: "Science fiction".into(),
+        content: Some("/library/sections/1/all?type=1&genre=31".into()),
+        items: vec!["101".into()],
+        ..FakeCollection::default()
+    });
+    fake.add_collection(FakeCollection {
+        section: "1".into(),
+        rating_key: "503".into(),
+        title: "The T films".into(),
+        content: Some("/library/sections/1/all?type=1&title%3C=The".into()),
+        items: vec!["101".into()],
+        ..FakeCollection::default()
+    });
+    fake.add_hub(
+        "1",
+        serde_json::json!({ "identifier": "custom.collection.1.501", "promotedToRecommended": 1, "promotedToOwnHome": 1 }),
+    );
+    fake.add_hub("1", serde_json::json!({ "identifier": "custom.collection.1.502", "promotedToRecommended": 0 }));
+    let playlist = |person: &str, key: &str, title: &str, kind: &str, items: &[&str]| FakePlaylist {
+        person: person.into(),
+        rating_key: key.into(),
+        title: title.into(),
+        kind: kind.into(),
+        content: None,
+        items: items.iter().map(|i| (*i).to_owned()).collect(),
+    };
+    fake.add_playlist(playlist("1", "601", "Evening", "video", &["101", "202"]));
+    fake.add_playlist(playlist("1", "602", "Songs", "audio", &[]));
+    fake.add_playlist(FakePlaylist {
+        content: Some("/library/sections/1/all?type=1&unwatched=1".into()),
+        ..playlist("1", "605", "Not seen yet", "video", &["102"])
+    });
+    fake.add_playlist(playlist("2", "604", "Cartoons", "video", &["101"]));
+    fake.add_subscription(serde_json::json!({
+        "key": 701, "type": 2, "targetLibrarySectionID": 2, "title": "Severance",
+        "Setting": [
+            { "id": "lineupChannel", "value": "4.1" }, { "id": "startOffsetMinutes", "value": 2 },
+            { "id": "onlyNewAirings", "value": false },
+            { "id": "autoDeletionItemPolicyUnwatchedLibrary", "value": 5 },
+        ],
+        "Directory": { "ratingKey": "9001", "type": "show", "title": "Severance" },
+    }));
+    fake.add_subscription(serde_json::json!({
+        "key": 702, "type": 2, "targetLibrarySectionID": 2, "title": "Lost",
+        "Setting": [{ "id": "lineupChannel", "value": "9.9" }],
+        "Directory": { "ratingKey": "9002", "type": "show", "title": "Lost" },
+    }));
+}
+
+impl Server {
+    /// A Live TV channel, 4.1, with Severance in its guide tomorrow and
+    /// the day after.
+    async fn channel(&self) {
+        let guide = Uuid::from_u128(77);
+        let now = 1_795_000_000_000_i64;
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO connections (id, integration, name, roles, config, created, updated)
+             VALUES (?1, 'xmltv', 'Guide', '[]', '{}', 0, 0)",
+        )
+        .bind(guide)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO live_guides (connection_id, position) VALUES (?1, 0)")
+            .bind(guide)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO live_guide_channels (guide, channel, name, match_key, call_sign)
+             VALUES (?1, 'ch4', 'Four', 'four', 'WFOU')",
+        )
+        .bind(guide)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO live_channels (id, name, number, guide, guide_channel, shown, rank, created)
+             VALUES (?1, 'Four', '4.1', ?2, 'ch4', 1, 0, 0)",
+        )
+        .bind(Uuid::from_u128(78))
+        .bind(guide)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for day in [1, 2] {
+            let start = now + day * 86_400_000;
+            sqlx::query(
+                "INSERT INTO live_programs (guide, channel, start, stop, title, season, episode)
+                 VALUES (?1, 'ch4', ?2, ?3, 'Severance', 1, ?4)",
+            )
+            .bind(guide)
+            .bind(start)
+            .bind(start + 3_600_000)
+            .bind(day)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+    }
+
+    async fn collections(&self, library: Uuid) -> Vec<catalog::Collection> {
+        let mut all = self.catalog.library_collections(library).await.unwrap();
+        all.retain(|c| c.builtin.is_none());
+        all.sort_by(|a, b| a.title.cmp(&b.title));
+        all
+    }
+
+    async fn playlist(&self, profile: Uuid, title: &str) -> (catalog::Playlist, Vec<Uuid>) {
+        let playlists = self.catalog.playlists(profile).await.unwrap();
+        let playlist = playlists.into_iter().find(|p| p.title == title).unwrap_or_else(|| panic!("no {title}"));
+        let entries = self.catalog.playlist_entries(&catalog::Access::everything(), &playlist).await.unwrap();
+        (playlist, entries.into_iter().map(|e| e.work).collect())
+    }
+
+    async fn field(&self, work: Uuid, field: &str) -> (serde_json::Value, String) {
+        let fields = self.catalog.work_fields(work).await.unwrap().unwrap();
+        let f = fields.into_iter().find(|f| f.field == field).unwrap();
+        (f.value, f.source)
+    }
+
+    async fn works_of(&self, collection: &catalog::Collection) -> Vec<Uuid> {
+        let access = catalog::Access::everything();
+        self.catalog.collection_works(&access, self.profile, collection, None, 0, 100).await.unwrap().0
+    }
+
+    async fn count(&self, sql: &'static str) -> i64 {
+        sqlx::query_scalar(sql).fetch_one(self.db.read()).await.unwrap()
+    }
+}
+
+/// The library's care (moving-in.md#the-librarys-care), end to end, and
+/// brought once: moving in again finds what it made, and leaves what was
+/// changed here since.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_brings_the_librarys_care_once() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.channel().await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let report = s.moving_in.report().await.unwrap().expect("the report");
+    let text = report.to_string();
+    assert!(!text.contains("Kometa"), "the report never names the tool: {text}");
+    let films = s.library_named("Films").await;
+    let tv = s.library_named("TV").await;
+
+    // Collections: in Plex's order, the smart one translated, the other
+    // as Plex lists it with why; the tool's marked, with its sort title,
+    // its poster, and on the rows Plex promoted it to.
+    let collections = s.collections(films).await;
+    let titles: Vec<&str> = collections.iter().map(|c| c.title.as_str()).collect();
+    assert_eq!(titles, ["Favorites", "Science fiction", "The T films"], "{collections:?}");
+    let favorites = &collections[0];
+    assert_eq!(favorites.kind, catalog::CollectionKind::Manual);
+    assert_eq!(favorites.summary.as_deref(), Some("Ours"));
+    assert!(favorites.poster.is_some(), "the poster chosen on Plex");
+    let sort_title: Option<String> = sqlx::query_scalar("SELECT sort_title FROM collections WHERE id = ?1")
+        .bind(favorites.id)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(sort_title.as_deref(), Some("Faves"));
+    assert_eq!(s.works_of(favorites).await, vec![s.arrival], "Dune's file isn't here");
+    assert_eq!(collections[1].kind, catalog::CollectionKind::Smart);
+    let rule = format!("{:?}", collections[1].rule.as_ref().unwrap());
+    assert!(rule.contains("Science Fiction"), "{rule}");
+    assert_eq!(collections[2].kind, catalog::CollectionKind::Manual);
+    let brought = report["care"]["collections"].as_array().unwrap();
+    let outcome = |key: &str| brought.iter().find(|c| c["plex_key"] == key).unwrap().clone();
+    assert_eq!(outcome("501")["by_a_tool"], true);
+    assert_eq!(outcome("501")["not_found"], 1);
+    assert_eq!(outcome("502")["how"], "smart");
+    assert_eq!(outcome("503")["how"], "as_listed");
+    assert_eq!(outcome("503")["not_kept"][0]["why"], "no_such_comparison");
+    assert!(!outcome("503")["not_kept"][0]["words"].as_str().unwrap().is_empty(), "said in plain words");
+    let home = s.catalog.row_collections(catalog::RowPlace::Home).await.unwrap();
+    assert!(home.iter().any(|c| c.id == favorites.id), "on Home");
+    let library_rows = s.catalog.row_collections(catalog::RowPlace::Library(films)).await.unwrap();
+    assert!(library_rows.iter().any(|c| c.id == favorites.id), "on Films' home");
+    assert!(!library_rows.iter().any(|c| c.id == collections[1].id), "not promoted");
+
+    // Playlists: each person's, video only, a smart one that would look
+    // in Home videos too as Plex lists it.
+    let episode: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'episode'").fetch_one(s.db.read()).await.unwrap();
+    let (_, evening) = s.playlist(s.profile, "Evening").await;
+    assert_eq!(evening, vec![s.arrival, episode]);
+    let (not_seen, _) = s.playlist(s.profile, "Not seen yet").await;
+    assert!(not_seen.rule.is_none(), "another movies library is here");
+    assert!(s.catalog.playlists(s.profile).await.unwrap().iter().all(|p| p.title != "Songs"), "music stays behind");
+    let (robin, _) = s.profile_named("Robin").await.unwrap();
+    let (_, cartoons) = s.playlist(robin, "Cartoons").await;
+    assert_eq!(cartoons, vec![s.arrival]);
+    let playlists = report["care"]["playlists"].as_array().unwrap();
+    let not_seen = playlists.iter().find(|p| p["plex_key"] == "605").unwrap();
+    assert_eq!(not_seen["how"], "as_listed");
+    assert_eq!(not_seen["not_kept"][0]["why"], "other_libraries");
+
+    // Edits: the owner's, so refreshes keep them; a label; what has no
+    // field here counted.
+    assert_eq!(s.field(s.arrival, "summary").await, (serde_json::json!("Edited on Plex"), "owner".to_owned()));
+    assert_eq!(s.field(s.arrival, "content_rating").await.0, serde_json::json!("12A"));
+    assert_eq!(s.catalog.work_labels(s.arrival).await.unwrap(), ["Kids"]);
+    assert_eq!(report["care"]["edits"]["not_kept"]["studio"], 1);
+
+    // Pictures: Arrival's poster, the show's logo, the season's background.
+    assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().is_some());
+    let show: Uuid = sqlx::query_scalar("SELECT root_id FROM works WHERE id = ?1")
+        .bind(episode)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert!(s.catalog.owner_picture(show, "logo").await.unwrap().is_some());
+    let season: Uuid = sqlx::query_scalar("SELECT parent_id FROM works WHERE id = ?1")
+        .bind(episode)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert!(s.catalog.owner_picture(season, "backdrop").await.unwrap().is_some());
+    assert_eq!(report["care"]["artwork"]["pictures"], 3);
+
+    // Markers: intros and credits, not commercials.
+    assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE source = 'plex'").await, 3);
+    assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE kind = 'commercial'").await, 0);
+
+    // DVR rules: Severance's on 4.1, made; Lost's channel isn't here.
+    let owner = live::recordings::Asker { profile: s.profile, admin: true };
+    let rules = s.recordings.rules(&owner).await.unwrap();
+    assert_eq!(rules.len(), 1, "{rules:?}");
+    assert_eq!(rules[0].library, tv);
+    assert_eq!(rules[0].padding_before, 120);
+    let made = report["care"]["recording_rules"].as_array().unwrap();
+    let lost = made.iter().find(|r| r["plex_key"] == "702").unwrap();
+    assert_eq!(lost["why"], "channel_not_found");
+    assert_eq!(lost["channel"], "9.9");
+
+    // The library's summaries count what came.
+    let films_progress = report["libraries"].as_array().unwrap().iter().find(|l| l["section"] == "1").unwrap();
+    assert_eq!(films_progress["collections"], 3);
+    assert_eq!(films_progress["markers"], 1);
+
+    // Changed here since: the summary, and a collection taken off its row.
+    s.catalog
+        .edit_work(s.arrival, &[("summary".to_owned(), catalog::Edit::Set(serde_json::json!("Ours here")))])
+        .await
+        .unwrap();
+    s.catalog.set_rows(catalog::RowPlace::Home, &[]).await.unwrap();
+
+    // Move in again: nothing twice, and what changed here stays.
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.collections(films).await.len(), 3, "found again");
+    assert_eq!(s.works_of(favorites).await, vec![s.arrival]);
+    assert_eq!(s.playlist(s.profile, "Evening").await.1, vec![s.arrival, episode], "nothing added twice");
+    assert_eq!(s.catalog.playlists(robin).await.unwrap().len(), 1);
+    assert_eq!(s.field(s.arrival, "summary").await.0, serde_json::json!("Ours here"), "the edit made here stays");
+    assert!(s.catalog.row_collections(catalog::RowPlace::Home).await.unwrap().is_empty(), "a row taken off stays off");
+    assert_eq!(s.recordings.rules(&owner).await.unwrap().len(), 1, "the rule found again");
+    assert_eq!(s.count("SELECT COUNT(*) FROM markers WHERE source = 'plex'").await, 3);
+    let again = s.moving_in.report().await.unwrap().unwrap();
+    let again_brought = again["care"]["collections"].as_array().unwrap();
+    assert!(again_brought.iter().all(|c| c["how"] == "found_again"), "{again_brought:?}");
+    assert_eq!(again["care"]["artwork"]["pictures"], 0, "the same pictures aren't brought again");
+    assert_eq!(again["care"]["edits"]["kept_here"], 1);
 }

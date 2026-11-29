@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT rating_key, show_key, season_key, work_id AS \"work!: Uuid\", copy_id AS \"copy: Uuid\"\n               FROM moving_in_titles WHERE run_id = ?1 AND found = 'found' AND work_id IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "rating_key",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "rating_key"
+          }
+        }
+      },
+      {
+        "name": "show_key",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "show_key"
+          }
+        }
+      },
+      {
+        "name": "season_key",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "season_key"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "copy: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "moving_in_titles",
+            "name": "copy_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4a56e2a92ae50f874757de560e5e484523bf6bfc686cbe382ee63ec0bd86ed0a"
+}

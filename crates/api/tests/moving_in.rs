@@ -164,6 +164,7 @@ fn plex(fake: &FakePlex) {
         season: None,
         episode: None,
         file: Some(("/plex/media/Films/Arrival (2016)/Arrival (2016).mkv".into(), 7)),
+        ..FakeTitle::default()
     });
     fake.watched("1", "101", FakeState { views: 1, last_viewed: Some(1_790_000_000), ..FakeState::default() });
 }

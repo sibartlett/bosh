@@ -36,16 +36,16 @@ Contents: [What comes over](#what-comes-over) ·
 | Plex Home users | Profiles of the administrator's account, with their pictures, PINs (typed, checked by Plex) and limits; or joined to a profile already here with the same name; or, for a Home member with a Plex account of their own, an account of their own | Per person |
 | Watched state, resume points, ratings | People's data on works ([catalog.md](catalog.md#peoples-data)) | Watch history |
 | Each play, with its device | History | Watch history |
-| Collections, with their order and labels | Collections | Collections and playlists |
+| Collections, with their order, sort titles, summaries and posters | Collections, on the rows Plex promoted them to | Collections and playlists |
 | Smart collections | Smart collections, their filters translated ([Smart collections and playlists](#smart-collections-and-playlists)) | Collections and playlists |
-| Each person's playlists, smart ones included | Their playlists | Collections and playlists |
-| Matches Plex made differently | The work matched to Plex's choice, as an override | Matches and edits |
-| Fields edited in Plex (which Plex locks) | Metadata overrides: titles, sort titles, summaries, years, content ratings, genres | Matches and edits |
-| Posters and backgrounds chosen or uploaded in Plex (locked) | The work's artwork, as an override | Matches and edits |
+| Each person's video playlists, smart ones included | Their playlists | Collections and playlists |
+| Matches Plex made differently | The work matched to Plex's choice, as an override (not yet built) | Matches and edits |
+| Fields edited in Plex (which Plex locks) | Metadata overrides: titles, sort titles, original titles, summaries, taglines, release dates, content ratings, genres | Matches and edits |
+| Posters, backgrounds and logos chosen or uploaded in Plex (locked), of movies, shows and seasons | The work's artwork, as an override | Matches and edits |
 | Labels | Labels on works, for profiles' label rules | Always, with the libraries |
-| Dates added | A work's date added, when Plex's is earlier | Always |
+| Dates added | A work's date added, when Plex's is earlier (not yet built) | Always |
 | Intro and credits markers | The copy's markers, where it has none of its own ([playback.md](playback.md#progress-and-markers)) | Always |
-| DVR recording rules | Live TV recording rules, from phase 3 ([Recording rules](#recording-rules)) | Recording rules |
+| DVR recording rules | Live TV recording rules ([Recording rules](#recording-rules)) | Recording rules |
 
 ## What stays behind
 
@@ -206,9 +206,10 @@ each Plex title among the server's works:
 
 ## Recording rules
 
-In phase 3 ([PLAN.md](../PLAN.md#phases)), the move brings Plex's DVR
-recording rules (Plex's recording schedules) as [Live TV recording
-rules](live.md#recordings), which were built ahead of it:
+The move brings Plex's DVR recording rules (Plex's recording schedules)
+as [Live TV recording rules](live.md#recordings), each made from the
+program's next airing in this server's guide, as a rule made from the
+guide is, and as the administrator's:
 
 | Plex | Becomes |
 |---|---|
@@ -223,10 +224,14 @@ rules](live.md#recordings), which were built ahead of it:
 - **Channels** are matched to this server's by their guide id, then by
   number and call sign; **programs** by the guide's series id, then by
   title within the matched channels.
-- **Live TV not set up yet**: the rules are kept, and offered when it is
-  ("Bring 12 recording rules from Plex?").
-- A rule whose channel or program isn't found is listed in the report,
-  never dropped silently.
+- **Live TV not set up yet** (no channels shown): each rule is listed in
+  the report as waiting for Live TV; **Move in again** once it's set up
+  brings them.
+- A rule whose channel or program isn't found, or whose library wasn't
+  brought, is listed in the report with why and the channel Plex names,
+  never dropped silently; Move in again tries it again.
+- A rule made by an earlier move is found again, never made twice; one
+  removed here since is made again.
 - **Recordings Plex already made** are files in its libraries, so they
   come over as any episode or movie does, with their watched state.
 - **Testing**: Plex's DVR takes anything that answers as an HDHomeRun, so
@@ -236,30 +241,51 @@ rules](live.md#recordings), which were built ahead of it:
 
 ## The library's care
 
-What the household did to its library in Plex, with matches and edits on:
+What the household did to its library in Plex. These are the move's
+steps after finding Plex's titles, each in turn, library by library (or
+person by person), saving as it goes, so a stop or a restart goes on
+from the next library; each reads Plex again for what it needs, and
+finds Plex's shows and seasons through their episodes found.
 
-- **Matches**: a movie or show Plex matched to another entry than this
-  server would is matched to Plex's, as an override the owner can clear.
-- **Edits**: fields Plex locks, because someone edited them, come over as
-  overrides: titles, sort titles, original titles, summaries, taglines,
-  years, release dates, content ratings, studios, genres.
-- **Artwork** someone chose or uploaded in Plex (Plex locks the poster or
-  background) comes over as the work's own artwork, stored once by hash,
-  except posters Kometa drew overlays on (its mark in the picture, or its
-  `Overlay` label): those are left behind, so the work shows its own
-  poster until Kometa draws its overlays again, never one on top of
-  another.
-- **Collections** keep their order and labels. Kometa's collections are
-  collections like any; its overlay label stays behind, so it draws its
-  overlays again once pointed at this server's Plex-compatible API
-  ([plex.md](plex.md#kometa)), which takes the same config with a new
-  address and token.
-- **Labels** go on works, so label rules (and Kometa) carry on.
-- **Dates added** move earlier to Plex's, so Recently Added doesn't fill
-  with the whole library.
-- **Markers**: Plex's intro and credits markers go on the copies they were
-  found for, where a copy has none from its chapters or its owner, so
-  "Skip intro" works at once rather than after detection.
+- **Collections** (collections and playlists on): each movie or show
+  library's, ordinary ones first, then smart ones
+  ([below](#smart-collections-and-playlists)). Each keeps its title,
+  summary, sort title, order (Plex's by release or by title, else its own
+  order as Plex lists it) and a poster chosen on Plex (locked). Plex's
+  visibility becomes rows: *Recommended in library* puts it on its
+  library's home, *Home* (the owner's or shared) on Home, after the rows
+  there, within the 50 rows a place holds. A collection a tool keeps on
+  Plex (Kometa marks its own with a label) is a collection like any; the
+  report marks it as kept by a tool, never naming the tool, and the
+  tool's token marks it once the tool is pointed at this server
+  ([plex.md](plex.md#kometa)).
+- **Playlists** (collections and playlists on): each person's video
+  playlists, read as that person (a protected Home user's needs their
+  PIN typed for the move; without it, the report says theirs weren't
+  read). Music and photo playlists stay behind.
+- **Edits** (matches and edits on): fields Plex locks, because someone
+  edited them, become the owner's, so refreshes don't undo them: titles,
+  sort titles, original titles, summaries, taglines, release dates,
+  content ratings (Plex's `gb/15` is `15`), genres. Studios, and a year
+  locked without its date, have no field here, and the report counts
+  them.
+- **Labels** (always): go on works (a show's on the show), only ever
+  added, so label rules carry on. A tool's `Overlay` label stays behind.
+- **Artwork** (matches and edits on): posters, backgrounds and logos
+  someone chose or uploaded in Plex (Plex locks them), of movies, shows
+  and seasons, become the work's own artwork, stored once by hash, as
+  JPEG, PNG, WebP or GIF up to 20 MiB; the rest is counted unreadable.
+  Posters a tool drew overlays on (its `Overlay` label) are left behind,
+  so the work shows its own poster until the tool draws its overlays
+  again, never one on top of another.
+- **Markers** (always): Plex's intro and credits markers go on the copies
+  they were found for, where a copy's file has none from its chapters or
+  its owner, so "Skip intro" works at once rather than after detection.
+  A copy of several files, or a part of a shared file, keeps none, as
+  Plex's positions are in the whole. Commercial markers stay behind.
+- **Matches** and **dates added** aren't built yet: a movie or show Plex
+  matched to another entry keeps this server's match, and a work's date
+  added is this server's.
 
 ## Smart collections and playlists
 
@@ -290,7 +316,10 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   comes as an ordinary collection holding what Plex lists in it now, in
   Plex's order, and the report names it with the parts that couldn't be
   kept, so the owner can make it smart again by hand.
-- **Smart playlists** come the same way, as their owner's.
+- **Smart playlists** come the same way, as their owner's. A playlist's
+  rule here looks in every library the profile sees, so one whose Plex
+  library wasn't brought, or isn't the only library here of its kind,
+  comes as Plex lists it, and the report says why.
 - Each translated rule is checked by listing it here and comparing with
   what Plex lists, by the works found: a difference beyond titles not
   found here is noted in the report, so a surprising collection is
@@ -345,8 +374,12 @@ anything away:
 - Labels are only added; a date added only moves earlier; a work watched
   here stays watched; a resume point later than Plex's stays.
 - Overrides made here, and matches fixed here, stay.
-- A collection or playlist found again by its title gets the titles it
-  lacks; nothing is reordered or removed.
+- A collection or playlist found again (the one an earlier move made from
+  it, else one by its title) gets the titles it lacks; nothing is
+  reordered or removed, and a row it was taken off stays as it is.
+- An edit, a picture or a marker brought before and changed here since
+  stays as it was changed; one taken back here since isn't brought again.
+- A recording rule made before is found again.
 - Profiles made by an earlier move are found again; they keep the limits
   set here, gaining Plex's new labels, and the PIN they have.
 - Each move starts by signing in to Plex again: the sign-in is kept in

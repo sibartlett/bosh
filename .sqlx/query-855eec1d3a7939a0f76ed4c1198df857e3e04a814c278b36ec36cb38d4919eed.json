@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT blob FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner' LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "blob",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "blob"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "855eec1d3a7939a0f76ed4c1198df857e3e04a814c278b36ec36cb38d4919eed"
+}

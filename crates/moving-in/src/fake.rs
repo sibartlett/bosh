@@ -12,7 +12,13 @@
 //!
 //! Its libraries and titles are a test's: [`FakePlex::add_section`],
 //! [`FakePlex::add_title`], and each person's watch state on them,
-//! [`FakePlex::watched`].
+//! [`FakePlex::watched`]; and what the household did to them: collections
+//! ([`FakePlex::add_collection`]) and the rows they're on
+//! ([`FakePlex::add_hub`]), each person's playlists
+//! ([`FakePlex::add_playlist`]), pictures ([`FakePlex::add_picture`]), and
+//! DVR rules ([`FakePlex::add_subscription`]). A title's edits, labels,
+//! markers and pictures are in its [`FakeTitle::extra`], as Plex gives
+//! them; a library's tags are those its titles carry, with their ids.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, reason = "a test server")]
 
@@ -36,7 +42,7 @@ pub const MACHINE: &str = "fake-machine-1";
 pub const SAM_PIN: &str = "1234";
 
 /// A Plex title in a fake library.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct FakeTitle {
     pub section: String,
     pub rating_key: String,
@@ -52,6 +58,43 @@ pub struct FakeTitle {
     pub episode: Option<i64>,
     /// Its file as Plex sees it, with its size.
     pub file: Option<(String, i64)>,
+    /// A season's or an episode's parent (an episode's season), by its
+    /// rating key.
+    pub parent: Option<String>,
+    /// More of Plex's fields, as Plex gives them (`Field`, `Label` with
+    /// each tag's `id`, `Genre`, `Marker`, `Image`, `thumb`, `summary`…):
+    /// an object, merged into the title as listed. `Marker` is only given
+    /// where asked for.
+    pub extra: Value,
+}
+
+/// A collection in a fake library: what it holds, by rating key, in its
+/// order (a smart one's too, as Plex lists it now: the fake doesn't read
+/// filters).
+#[derive(Debug, Clone, Default)]
+pub struct FakeCollection {
+    pub section: String,
+    pub rating_key: String,
+    pub title: String,
+    /// A smart one's filter, as Plex's `content`.
+    pub content: Option<String>,
+    pub items: Vec<String>,
+    /// More of Plex's fields (`titleSort`, `summary`, `collectionSort`,
+    /// `thumb`, `Field`, `Label`).
+    pub extra: Value,
+}
+
+/// A person's playlist.
+#[derive(Debug, Clone, Default)]
+pub struct FakePlaylist {
+    /// Whose: a Home id.
+    pub person: String,
+    pub rating_key: String,
+    pub title: String,
+    /// `video`, `audio`, `photo`.
+    pub kind: String,
+    pub content: Option<String>,
+    pub items: Vec<String>,
 }
 
 /// A person's watch state on a title.
@@ -79,6 +122,14 @@ struct Store {
     titles: Vec<FakeTitle>,
     /// By person's id, then rating key.
     states: BTreeMap<String, BTreeMap<String, FakeState>>,
+    collections: Vec<FakeCollection>,
+    /// By library: its managed hubs, as Plex gives them.
+    hubs: Vec<(String, Value)>,
+    playlists: Vec<FakePlaylist>,
+    /// DVR rules, as Plex gives them.
+    subscriptions: Vec<Value>,
+    /// Pictures by path.
+    pictures: BTreeMap<String, Vec<u8>>,
     /// Each request's method and path (never its headers).
     requests: Vec<String>,
 }
@@ -175,6 +226,37 @@ impl FakePlex {
             .entry(person.to_owned())
             .or_default()
             .insert(rating_key.to_owned(), state);
+    }
+
+    pub fn add_collection(&self, collection: FakeCollection) {
+        self.inner.store.lock().unwrap().collections.push(collection);
+    }
+
+    /// A library's managed hub (`identifier`, `promotedToRecommended`…).
+    pub fn add_hub(&self, section: &str, hub: Value) {
+        self.inner.store.lock().unwrap().hubs.push((section.to_owned(), hub));
+    }
+
+    pub fn add_playlist(&self, playlist: FakePlaylist) {
+        self.inner.store.lock().unwrap().playlists.push(playlist);
+    }
+
+    /// A DVR rule, as Plex's `MediaSubscription`.
+    pub fn add_subscription(&self, rule: Value) {
+        self.inner.store.lock().unwrap().subscriptions.push(rule);
+    }
+
+    /// A picture at `path` (`/library/metadata/1/thumb/2`).
+    pub fn add_picture(&self, path: &str, bytes: Vec<u8>) {
+        self.inner.store.lock().unwrap().pictures.insert(path.to_owned(), bytes);
+    }
+
+    /// Changes a title's `extra`, as an edit on Plex does.
+    pub fn set_extra(&self, rating_key: &str, extra: Value) {
+        let mut store = self.inner.store.lock().unwrap();
+        if let Some(t) = store.titles.iter_mut().find(|t| t.rating_key == rating_key) {
+            t.extra = extra;
+        }
     }
 
     /// What was asked: method and path with its query.
@@ -324,6 +406,8 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         }
         (Method::GET, ["library", "sections", key, "all"]) => {
             let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let markers = query.get("includeMarkers").is_some_and(|v| v == "1");
+            let label = query.get("label").cloned();
             let kind: u8 = query.get("type").and_then(|t| t.parse().ok()).unwrap_or(1);
             let start: usize =
                 headers.get("X-Plex-Container-Start").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
@@ -340,19 +424,168 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                     let state = states.get(&t.rating_key).copied().unwrap_or_default();
                     let keep = (!query.contains_key("unwatched") || state.views > 0)
                         && (!query.contains_key("inProgress") || state.offset.is_some_and(|o| o > 0))
-                        && (!query.contains_key("userRating>>") || state.rating.is_some_and(|r| r > 0.0));
-                    keep.then(|| item(&store, t, state))
+                        && (!query.contains_key("userRating>>") || state.rating.is_some_and(|r| r > 0.0))
+                        && label.as_ref().is_none_or(|l| has_tag(t, "Label", l));
+                    keep.then(|| item(&store, t, state, markers))
                 })
                 .collect();
             let total = all.len();
             let page: Vec<Value> = all.into_iter().skip(start).take(size).collect();
             json_answer(json!({ "MediaContainer": { "size": page.len(), "totalSize": total, "Metadata": page } }))
         }
+        (Method::GET, ["library", "sections", key, "collections"]) => {
+            let Some((_, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let store = fake.inner.store.lock().unwrap();
+            let all: Vec<Value> = store
+                .collections
+                .iter()
+                .filter(|c| c.section == *key)
+                .map(|c| {
+                    let mut value = json!({
+                        "ratingKey": c.rating_key, "type": "collection", "title": c.title,
+                        "smart": if c.content.is_some() { "1" } else { "0" }, "childCount": c.items.len(),
+                    });
+                    if let Some(content) = &c.content {
+                        value["content"] = json!(content);
+                    }
+                    merge(&mut value, &c.extra, true);
+                    value
+                })
+                .collect();
+            paged(&headers, all)
+        }
+        (Method::GET, ["library", "sections", key, field]) => {
+            let Some((_, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let kind: u8 = query.get("type").and_then(|t| t.parse().ok()).unwrap_or(1);
+            let name = match *field {
+                "actor" => "Role".to_owned(),
+                f => f[..1].to_uppercase() + &f[1..],
+            };
+            let store = fake.inner.store.lock().unwrap();
+            let mut tags: BTreeMap<String, String> = BTreeMap::new();
+            for t in store.titles.iter().filter(|t| t.section == *key && t.kind == kind) {
+                for tag in t.extra.get(&name).and_then(Value::as_array).into_iter().flatten() {
+                    if let (Some(id), Some(title)) = (tag.get("id"), tag.get("tag").and_then(Value::as_str)) {
+                        tags.insert(id.to_string().trim_matches('"').to_owned(), title.to_owned());
+                    }
+                }
+            }
+            let directory: Vec<Value> =
+                tags.into_iter().map(|(key, title)| json!({ "key": key, "title": title })).collect();
+            json_answer(json!({ "MediaContainer": { "size": directory.len(), "Directory": directory } }))
+        }
+        (Method::GET, ["library", "collections", key, "children"]) => {
+            let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let store = fake.inner.store.lock().unwrap();
+            let Some(collection) = store.collections.iter().find(|c| c.rating_key == *key) else {
+                return status(StatusCode::NOT_FOUND);
+            };
+            let all = listed(&store, &collection.items, &person);
+            paged(&headers, all)
+        }
+        (Method::GET, ["library", "metadata", key]) => {
+            let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let store = fake.inner.store.lock().unwrap();
+            let all = listed(&store, &[(*key).to_owned()], &person);
+            if all.is_empty() {
+                return status(StatusCode::NOT_FOUND);
+            }
+            json_answer(json!({ "MediaContainer": { "size": 1, "Metadata": all } }))
+        }
+        (Method::GET, ["hubs", "sections", key, "manage"]) => {
+            let Some((_, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let store = fake.inner.store.lock().unwrap();
+            let hubs: Vec<Value> = store.hubs.iter().filter(|(s, _)| s == key).map(|(_, h)| h.clone()).collect();
+            json_answer(json!({ "MediaContainer": { "size": hubs.len(), "Hub": hubs } }))
+        }
+        (Method::GET, ["playlists"]) => {
+            let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let kind = query.get("playlistType").cloned();
+            let store = fake.inner.store.lock().unwrap();
+            let all: Vec<Value> = store
+                .playlists
+                .iter()
+                .filter(|p| p.person == person && kind.as_ref().is_none_or(|k| *k == p.kind))
+                .map(|p| {
+                    let mut value = json!({
+                        "ratingKey": p.rating_key, "type": "playlist", "title": p.title, "playlistType": p.kind,
+                        "smart": p.content.is_some(), "leafCount": p.items.len(),
+                    });
+                    if let Some(content) = &p.content {
+                        value["content"] = json!(content);
+                    }
+                    value
+                })
+                .collect();
+            paged(&headers, all)
+        }
+        (Method::GET, ["playlists", key, "items"]) => {
+            let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let store = fake.inner.store.lock().unwrap();
+            let Some(playlist) = store.playlists.iter().find(|p| p.rating_key == *key && p.person == person) else {
+                return status(StatusCode::NOT_FOUND);
+            };
+            let all = listed(&store, &playlist.items, &person);
+            paged(&headers, all)
+        }
+        (Method::GET, ["media", "subscriptions"]) => {
+            if !matches!(&who, Some((id, true)) if id == "1") {
+                return status(StatusCode::UNAUTHORIZED);
+            }
+            let rules = fake.inner.store.lock().unwrap().subscriptions.clone();
+            json_answer(json!({ "MediaContainer": { "size": rules.len(), "MediaSubscription": rules } }))
+        }
+        (Method::GET, _) => {
+            let Some((_, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            let picture = fake.inner.store.lock().unwrap().pictures.get(&format!("/{path}")).cloned();
+            match picture {
+                Some(bytes) => ([(header::CONTENT_TYPE, "image/png")], bytes).into_response(),
+                None => status(StatusCode::NOT_FOUND),
+            }
+        }
         _ => status(StatusCode::NOT_FOUND),
     }
 }
 
-fn item(store: &Store, t: &FakeTitle, state: FakeState) -> Value {
+/// A listing's page, as the request's container headers ask.
+fn paged(headers: &HeaderMap, all: Vec<Value>) -> Response {
+    let start: usize = headers.get("X-Plex-Container-Start").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(0);
+    let size: usize =
+        headers.get("X-Plex-Container-Size").and_then(|v| v.to_str().ok()?.parse().ok()).unwrap_or(usize::MAX);
+    let total = all.len();
+    let page: Vec<Value> = all.into_iter().skip(start).take(size).collect();
+    json_answer(json!({ "MediaContainer": { "size": page.len(), "totalSize": total, "Metadata": page } }))
+}
+
+/// Titles by rating key, in that order, as `person` sees them.
+fn listed(store: &Store, keys: &[String], person: &str) -> Vec<Value> {
+    let none = BTreeMap::new();
+    let states = store.states.get(person).unwrap_or(&none);
+    keys.iter()
+        .filter_map(|k| store.titles.iter().find(|t| t.rating_key == *k))
+        .map(|t| item(store, t, states.get(&t.rating_key).copied().unwrap_or_default(), true))
+        .collect()
+}
+
+/// Whether a title carries the tag of `field` with Plex's id `id`.
+fn has_tag(t: &FakeTitle, field: &str, id: &str) -> bool {
+    t.extra
+        .get(field)
+        .and_then(Value::as_array)
+        .is_some_and(|tags| tags.iter().any(|tag| tag.get("id").is_some_and(|v| v.to_string().trim_matches('"') == id)))
+}
+
+/// Merges `extra`'s fields into `value`, `Marker` only where asked for.
+fn merge(value: &mut Value, extra: &Value, markers: bool) {
+    let (Some(map), Some(extra)) = (value.as_object_mut(), extra.as_object()) else { return };
+    for (k, v) in extra {
+        if k != "Marker" || markers {
+            map.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+fn item(store: &Store, t: &FakeTitle, state: FakeState, markers: bool) -> Value {
     let show = t.show.as_ref().and_then(|k| store.titles.iter().find(|s| s.rating_key == *k));
     let guids: Vec<Value> = t.guids.iter().map(|g| json!({ "id": g })).collect();
     let media: Vec<Value> = t
@@ -363,7 +596,7 @@ fn item(store: &Store, t: &FakeTitle, state: FakeState) -> Value {
     let mut value = json!({
         // As Plex gives it: a number in text.
         "ratingKey": t.rating_key,
-        "type": match t.kind { 1 => "movie", 2 => "show", 4 => "episode", _ => "track" },
+        "type": match t.kind { 1 => "movie", 2 => "show", 3 => "season", 4 => "episode", _ => "track" },
         "title": t.title,
         "guid": format!("plex://{}/{}", t.kind, t.rating_key),
         "Guid": guids,
@@ -395,5 +628,9 @@ fn item(store: &Store, t: &FakeTitle, state: FakeState) -> Value {
     if let Some(rating) = state.rating {
         map.insert("userRating".to_owned(), json!(rating));
     }
+    if let Some(parent) = &t.parent {
+        map.insert("parentRatingKey".to_owned(), json!(parent));
+    }
+    merge(&mut value, &t.extra, markers);
     value
 }

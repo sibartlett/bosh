@@ -1,0 +1,1242 @@
+//! The library's care (moving-in.md#the-librarys-care): the steps after
+//! finding that bring what the household did to its library in Plex. Each
+//! reads Plex again for what it needs, finds Plex's titles among the works
+//! `finding` found (a show or a season through its episodes), and keeps
+//! what it brought in `moving_in_brought`, so moving in again brings what
+//! changed and nothing twice, and never undoes what was changed here since.
+//!
+//! - **collections**: each library's, in Plex's order, smart ones with
+//!   their filters translated ([`crate::filters`]) or, where a part can't
+//!   be, as Plex lists them now; their sort titles, summaries and posters;
+//!   and the rows Plex promoted them to.
+//! - **playlists**: each person's video playlists, as that person.
+//! - **edits**: the fields Plex locks, as the owner's, and Plex's labels.
+//! - **artwork**: posters, backgrounds and logos chosen or uploaded on Plex.
+//! - **markers**: Plex's intro and credits markers.
+//!
+//! Each step goes library by library (person by person for playlists),
+//! saving as it goes, so a stop goes on from the next.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Cursor;
+use std::time::Duration;
+
+use catalog::{
+    Access, CatalogError, Collection, CollectionChange, CollectionKind, Edit, MarkersBrought as Markers, NewCollection,
+    RowPlace, RuleScope, SmartRule,
+};
+use integrations::Secret;
+use jobs::{JobCx, JobError};
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::MovingIn;
+use crate::filters::{self, Collections, Tags};
+use crate::plex::{self, Item, PlexError, PlexServer};
+use crate::run::{ASK_AGAIN, Reached, Step, all_items, brought, failed};
+use crate::store::Run;
+use crate::types::{BroughtAs, CollectionBrought, Differs, MoveStateName, NotKept, PlaylistBrought};
+
+/// The labels a tool puts on the collections it keeps on Plex, by the
+/// tool's own names for itself: kept as collections like any, marked so.
+const TOOL_LABELS: &[&str] = &["Kometa", "PMM"];
+/// The label a tool puts on works whose posters it drew overlays on: the
+/// label stays behind, and so does the poster, so the tool draws them
+/// again here rather than on top of its own.
+const OVERLAY_LABEL: &str = "Overlay";
+
+/// Why a part of a step can't go on now.
+pub(crate) enum Halt {
+    /// It waits (for a sign-in, or for Plex), then goes on from where it was.
+    Wait(Step),
+    Failed(JobError),
+}
+
+impl From<JobError> for Halt {
+    fn from(err: JobError) -> Self {
+        Self::Failed(err)
+    }
+}
+
+impl From<CatalogError> for Halt {
+    fn from(err: CatalogError) -> Self {
+        Self::Failed(failed(err))
+    }
+}
+
+impl From<db::DbError> for Halt {
+    fn from(err: db::DbError) -> Self {
+        Self::Failed(failed(err))
+    }
+}
+
+/// Plex's answer, or how the step waits: for a sign-in when Plex refuses
+/// the server's token (`refused_waits`; a person's token refused is that
+/// person's alone), for Plex when it can't be reached. What Plex can't
+/// answer (gone, or unreadable) is none, and the step goes on past it.
+fn plex_ok<T>(answer: Result<T, PlexError>, refused_waits: bool) -> Result<Option<T>, Halt> {
+    match answer {
+        Ok(v) => Ok(Some(v)),
+        Err(PlexError::Refused) if refused_waits => Err(Halt::Wait(Step::Wait(ASK_AGAIN, Some("sign_in")))),
+        Err(PlexError::Unreachable(err)) => {
+            tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+            Err(Halt::Wait(Step::Wait(ASK_AGAIN, Some("plex"))))
+        }
+        Err(err) => {
+            tracing::warn!("a part of Plex can't be read while moving in, and stays behind: {err}");
+            Ok(None)
+        }
+    }
+}
+
+/// A step's outcome from a part's.
+macro_rules! halted {
+    ($e:expr) => {
+        match $e {
+            Ok(v) => v,
+            Err(Halt::Wait(step)) => return Ok(step),
+            Err(Halt::Failed(err)) => return Err(err),
+        }
+    };
+}
+
+/// The titles found, by Plex's rating keys: movies, episodes and tracks by
+/// their own, and shows and seasons through their episodes.
+pub(crate) struct Found {
+    works: HashMap<String, Uuid>,
+    copies: HashMap<String, Uuid>,
+}
+
+impl Found {
+    fn work(&self, key: &str) -> Option<Uuid> {
+        self.works.get(key).copied()
+    }
+}
+
+/// A Plex library brought: its key, its kind, and the library here.
+struct Brought {
+    section: String,
+    kind: String,
+    library: Uuid,
+}
+
+/// The Plex libraries whose titles were read, into a library here.
+fn sections(run: &Run) -> Vec<Brought> {
+    run.choices
+        .libraries
+        .iter()
+        .filter(|c| run.progress.sections_read.contains(&c.section))
+        .filter_map(|c| {
+            let progress = run.progress.libraries.iter().find(|l| l.section == c.section)?;
+            if progress.problem.is_some() {
+                return None;
+            }
+            Some(Brought { section: c.section.clone(), kind: c.kind.clone(), library: progress.library? })
+        })
+        .collect()
+}
+
+fn sign_in() -> Step {
+    Step::Wait(ASK_AGAIN, Some("sign_in"))
+}
+
+fn plex_down() -> Step {
+    Step::Wait(ASK_AGAIN, Some("plex"))
+}
+
+fn not_kept(part: &str, why: &str, words: &str) -> NotKept {
+    NotKept { part: part.to_owned(), why: why.to_owned(), words: words.to_owned() }
+}
+
+/// Whether a collection on Plex is marked as kept by a tool.
+fn by_a_tool(item: &Item) -> bool {
+    item.labels.iter().any(|l| TOOL_LABELS.iter().any(|t| l.tag.trim().eq_ignore_ascii_case(t)))
+}
+
+fn has_overlay(item: &Item) -> bool {
+    item.labels.iter().any(|l| l.tag.trim().eq_ignore_ascii_case(OVERLAY_LABEL))
+}
+
+/// The fields Plex has locked on an item.
+fn locked(item: &Item) -> HashSet<&str> {
+    item.fields.iter().filter(|f| f.locked).map(|f| f.name.as_str()).collect()
+}
+
+/// A picture as kept: its hash, and its size where it can be read.
+type Picture = (String, Option<u32>, Option<u32>);
+
+/// What became of one picture.
+enum PictureBrought {
+    Brought,
+    /// The same as before.
+    Same,
+    /// Chosen (or cleared) here since: it stays.
+    KeptHere,
+    Unreadable,
+}
+
+impl MovingIn {
+    /// The titles found, by Plex's rating keys.
+    async fn found_map(&self, run: &Run) -> Result<Found, JobError> {
+        let titles = self.inner.store.found_titles(run.id).await.map_err(failed)?;
+        let mut works = HashMap::with_capacity(titles.len());
+        let mut copies = HashMap::new();
+        // One episode of each show and season, for the show's and season's
+        // works.
+        let mut shows: HashMap<String, Uuid> = HashMap::new();
+        let mut seasons: HashMap<String, Uuid> = HashMap::new();
+        for t in &titles {
+            works.insert(t.rating_key.clone(), t.work);
+            if let Some(copy) = t.copy {
+                copies.insert(t.rating_key.clone(), copy);
+            }
+            if let Some(show) = &t.show_key {
+                shows.entry(show.clone()).or_insert(t.work);
+            }
+            if let Some(season) = &t.season_key {
+                seasons.entry(season.clone()).or_insert(t.work);
+            }
+        }
+        let episodes: Vec<Uuid> = shows.values().chain(seasons.values()).copied().collect();
+        let parents = self.inner.catalog.work_parents(&episodes).await.map_err(failed)?;
+        for (show, episode) in shows {
+            if let Some((_, root)) = parents.get(&episode)
+                && *root != episode
+            {
+                works.entry(show).or_insert(*root);
+            }
+        }
+        for (season, episode) in seasons {
+            if let Some((Some(parent), root)) = parents.get(&episode)
+                && parent != root
+            {
+                works.entry(season).or_insert(*parent);
+            }
+        }
+        Ok(Found { works, copies })
+    }
+
+    /// The works `items` are here, in their order, each once, those in
+    /// `library` only (`None` for any library); and how many weren't found.
+    async fn works_of(
+        &self,
+        found: &Found,
+        items: &[Item],
+        library: Option<Uuid>,
+        once: bool,
+    ) -> Result<(Vec<Uuid>, u64), JobError> {
+        let mut works = Vec::with_capacity(items.len());
+        let mut not_found = 0;
+        for item in items {
+            match found.work(&item.rating_key) {
+                Some(work) => works.push(work),
+                None => not_found += 1,
+            }
+        }
+        if let Some(library) = library {
+            let there = self.inner.catalog.works_in_library(library, &works).await.map_err(failed)?;
+            let before = works.len();
+            works.retain(|w| there.contains(w));
+            not_found += (before - works.len()) as u64;
+        }
+        if once {
+            let mut seen = HashSet::new();
+            works.retain(|w| seen.insert(*w));
+        }
+        Ok((works, not_found))
+    }
+
+    /// Reads a picture of Plex's at `path` into the blob store, checked as
+    /// a picture: none when Plex doesn't give it, it isn't one, or there's
+    /// no blob store.
+    async fn picture(&self, server: &PlexServer, token: &Secret, path: &str) -> Result<Option<Picture>, Halt> {
+        let Some(blobs) = self.inner.blobs.get() else { return Ok(None) };
+        let Some(bytes) = plex_ok(server.picture(token, path).await, true)? else { return Ok(None) };
+        let ok = matches!(
+            image::guess_format(&bytes),
+            Ok(image::ImageFormat::Jpeg | image::ImageFormat::Png | image::ImageFormat::WebP | image::ImageFormat::Gif)
+        );
+        if !ok {
+            return Ok(None);
+        }
+        let size = image::ImageReader::new(Cursor::new(&bytes))
+            .with_guessed_format()
+            .ok()
+            .and_then(|r| r.into_dimensions().ok());
+        let hash = blobs.put(bytes).await.map_err(failed)?;
+        Ok(Some((hash, size.map(|s| s.0), size.map(|s| s.1))))
+    }
+
+    /// The names of a library's tags a filter names, by field and Plex's
+    /// id, read once for each field.
+    async fn tags_for(
+        &self,
+        server: &PlexServer,
+        token: &Secret,
+        section: &str,
+        filter: &filters::Filter,
+        cache: &mut HashMap<(String, String), HashMap<String, String>>,
+    ) -> Result<Tags, Halt> {
+        let kind = filter.kind.unwrap_or(1);
+        let section = filter.section.clone().unwrap_or_else(|| section.to_owned());
+        let mut tags = Tags::new();
+        for field in filter.tag_fields() {
+            let key = (section.clone(), format!("{field}:{kind}"));
+            if !cache.contains_key(&key) {
+                let listed = plex_ok(server.tags(token, &section, &field, kind).await, true)?.unwrap_or_default();
+                cache.insert(key.clone(), listed.into_iter().map(|t| (t.key, plex::trimmed(&t.title))).collect());
+            }
+            if let Some(names) = cache.get(&key) {
+                tags.insert(field, names.clone());
+            }
+        }
+        Ok(tags)
+    }
+
+    /// A library's collections here, by their titles in lower case: their
+    /// ids, for a filter's `collection` conditions.
+    async fn collections_by_title(&self, library: Uuid) -> Result<Collections, JobError> {
+        let here = self.inner.catalog.library_collections(library).await.map_err(failed)?;
+        Ok(here.into_iter().map(|c| (c.title.to_lowercase(), c.id.simple().to_string())).collect())
+    }
+
+    // collections ---------------------------------------------------------------
+
+    /// Each brought library's collections.
+    pub(crate) async fn collections(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        if !run.choices.bring.collections_and_playlists {
+            return Ok(Step::Next);
+        }
+        let (server, token) = match self.server_for(run).await? {
+            Reached::Server(reached) => *reached,
+            Reached::NeedsSignIn => return Ok(sign_in()),
+            Reached::Unreachable => return Ok(plex_down()),
+        };
+        let found = self.found_map(run).await?;
+        for here in sections(run) {
+            let done = format!("collections:{}", here.section);
+            if run.progress.care.done.contains(&done) {
+                continue;
+            }
+            // Collections here hold movies and shows.
+            if here.kind == "movies" || here.kind == "shows" {
+                run.progress.care.collections.retain(|c| c.section != here.section);
+                let listed =
+                    halted!(plex_ok(server.collections(&token, &here.section).await, true)).unwrap_or_default();
+                let mut listed: Vec<&Item> = listed.iter().take(catalog::COLLECTIONS_AT_MOST).collect();
+                // Ordinary ones first: a smart one may name them.
+                listed.sort_by_key(|c| c.smart);
+                let mut tags = HashMap::new();
+                for plex_collection in listed {
+                    let outcome = halted!(
+                        self.bring_collection(run, &server, &token, &found, &here, plex_collection, &mut tags).await
+                    );
+                    if outcome.collection.is_some()
+                        && let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section)
+                    {
+                        l.collections += 1;
+                    }
+                    run.progress.care.collections.push(outcome);
+                }
+                halted!(self.promote(run, &server, &token, &here).await);
+            }
+            run.progress.care.done.push(done);
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("collections"));
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+        }
+        let count = |how: BroughtAs| run.progress.care.collections.iter().filter(|c| c.how == how).count() as u64;
+        let (manual, smart, as_listed, again, not_made) = (
+            count(BroughtAs::Manual),
+            count(BroughtAs::Smart),
+            count(BroughtAs::AsListed),
+            count(BroughtAs::FoundAgain),
+            count(BroughtAs::NotMade),
+        );
+        brought(run, "manual", manual);
+        brought(run, "smart", smart);
+        brought(run, "as_listed", as_listed);
+        brought(run, "found_again", again);
+        brought(run, "not_made", not_made);
+        Ok(Step::Next)
+    }
+
+    /// The collection made by an earlier move from Plex's `key`, or one of
+    /// `library`'s with its title.
+    async fn collection_here(
+        &self,
+        run: &Run,
+        library: Uuid,
+        key: &str,
+        title: &str,
+    ) -> Result<Option<Collection>, Halt> {
+        let catalog = &self.inner.catalog;
+        if let Some(earlier) = self.inner.store.brought_thing(&run.server_id, "collection", key).await?
+            && let Some(id) = earlier.target
+            && let Some(collection) = catalog.collection(id).await?
+            && collection.library == library
+        {
+            return Ok(Some(collection));
+        }
+        let here = catalog.library_collections(library).await?;
+        Ok(here.into_iter().find(|c| c.title.to_lowercase() == title.to_lowercase()))
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "what bringing a collection reads")]
+    async fn bring_collection(
+        &self,
+        run: &Run,
+        server: &PlexServer,
+        token: &Secret,
+        found: &Found,
+        here: &Brought,
+        item: &Item,
+        tags: &mut HashMap<(String, String), HashMap<String, String>>,
+    ) -> Result<CollectionBrought, Halt> {
+        let catalog = &self.inner.catalog;
+        let title: String = plex::trimmed(&item.title).chars().take(catalog::TITLE_AT_MOST).collect();
+        let mut outcome = CollectionBrought {
+            section: here.section.clone(),
+            plex_key: item.rating_key.clone(),
+            title: title.clone(),
+            collection: None,
+            how: BroughtAs::Manual,
+            works: 0,
+            not_found: 0,
+            not_kept: Vec::new(),
+            differs: None,
+            by_a_tool: by_a_tool(item),
+            rows: Vec::new(),
+            problem: None,
+        };
+        if title.is_empty() {
+            outcome.how = BroughtAs::NotMade;
+            outcome.problem = Some("catalog.collections.titleEmpty".to_owned());
+            return Ok(outcome);
+        }
+        // What it holds on Plex now, in its order, as found here.
+        let items = plex_ok(server.collection_items(token, &item.rating_key).await, true)?.unwrap_or_default();
+        let (works, not_found) = self.works_of(found, &items, Some(here.library), true).await?;
+        let works: Vec<Uuid> = works.into_iter().take(catalog::COLLECTION_WORKS_AT_MOST).collect();
+        outcome.works = works.len() as u64;
+        outcome.not_found = not_found;
+        if let Some(earlier) = self.collection_here(run, here.library, &item.rating_key, &title).await? {
+            // Found again: it gets the titles it lacks, and nothing else
+            // changes.
+            outcome.collection = Some(earlier.id);
+            outcome.how = BroughtAs::FoundAgain;
+            if earlier.kind == CollectionKind::Manual {
+                for chunk in works.chunks(catalog::CHANGED_AT_MOST) {
+                    catalog.add_to_collection(earlier.id, chunk, None).await?;
+                }
+            }
+            self.inner
+                .store
+                .set_brought(&run.server_id, "collection", &item.rating_key, Some(earlier.id), None)
+                .await?;
+            return Ok(outcome);
+        }
+        let mut rule = None;
+        if item.smart {
+            match item.content.as_deref() {
+                Some(content) => {
+                    let filter = filters::read(content);
+                    let names = self.tags_for(server, token, &here.section, &filter, tags).await?;
+                    let collections = self.collections_by_title(here.library).await?;
+                    match filters::translate(&filter, &names, &collections, Some(&here.kind)) {
+                        Ok(json) => match SmartRule::parse(&json) {
+                            Ok(parsed) => rule = Some(parsed),
+                            Err(problem) => outcome.not_kept.push(not_kept("rule", "value", &problem.to_string())),
+                        },
+                        Err(problems) => outcome.not_kept = problems,
+                    }
+                }
+                None => outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the collection's filter")),
+            }
+            outcome.how = if rule.is_some() { BroughtAs::Smart } else { BroughtAs::AsListed };
+        }
+        let summary =
+            item.summary.as_deref().map(|s| plex::trimmed_to(s, catalog::SUMMARY_AT_MOST)).filter(|s| !s.is_empty());
+        let new = |rule: Option<SmartRule>| NewCollection {
+            library: here.library,
+            title: title.clone(),
+            summary: summary.clone(),
+            category: None,
+            works: if rule.is_some() {
+                Vec::new()
+            } else {
+                works.iter().take(catalog::CHANGED_AT_MOST).copied().collect()
+            },
+            rule,
+            builtin: None,
+            kept_by: None,
+        };
+        let made = match catalog.add_collection(new(rule.clone())).await {
+            Ok(made) => Ok(made),
+            // The rule refused as a whole (its kind for this library): the
+            // collection comes as Plex lists it.
+            Err(CatalogError::Rule(problem)) if rule.is_some() => {
+                outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
+                outcome.how = BroughtAs::AsListed;
+                rule = None;
+                catalog.add_collection(new(None)).await
+            }
+            Err(err) => Err(err),
+        };
+        let made = match made {
+            Ok(made) => made,
+            Err(CatalogError::Invalid { why, .. }) => {
+                outcome.how = BroughtAs::NotMade;
+                outcome.problem = Some(why.to_owned());
+                return Ok(outcome);
+            }
+            Err(err) => return Err(err.into()),
+        };
+        outcome.collection = Some(made.id);
+        self.inner.store.set_brought(&run.server_id, "collection", &item.rating_key, Some(made.id), None).await?;
+        if rule.is_none() {
+            for chunk in works.chunks(catalog::CHANGED_AT_MOST).skip(1) {
+                catalog.add_to_collection(made.id, chunk, None).await?;
+            }
+            let sort = match item.collection_sort.as_deref() {
+                Some("0") => Some("release"),
+                Some("1") => Some("title"),
+                _ => None,
+            };
+            if let Some(sort) = sort {
+                let change = CollectionChange { sort: Some(sort.to_owned()), ..CollectionChange::default() };
+                catalog.change_collection(made.id, change).await?;
+            }
+        }
+        let sort_title = item.title_sort.as_deref().map(plex::trimmed).filter(|s| !s.eq_ignore_ascii_case(&title));
+        let poster = match (&item.thumb, locked(item).contains("thumb")) {
+            (Some(path), true) => self.picture(server, token, path).await?.map(|(hash, _, _)| hash),
+            _ => None,
+        };
+        if sort_title.is_some() || poster.is_some() {
+            catalog.set_collection_look(made.id, sort_title.as_deref(), poster.as_deref()).await?;
+        }
+        if let Some(hash) = &poster {
+            self.inner
+                .store
+                .set_brought(&run.server_id, "collection_picture", &item.rating_key, Some(made.id), Some(hash))
+                .await?;
+        }
+        // Checked against what Plex lists, by the works found here.
+        if let Some(rule) = &rule {
+            let at_most = catalog::COLLECTION_WORKS_AT_MOST as u32;
+            let listed = catalog
+                .evaluate_rule(&Access::everything(), run.profile, rule, RuleScope::Library(here.library), 0, at_most)
+                .await?;
+            let ours: HashSet<Uuid> = listed.items.iter().map(|w| w.id).collect();
+            let plex: HashSet<Uuid> = works.iter().copied().collect();
+            let differs = Differs {
+                only_here: ours.difference(&plex).count() as u64,
+                only_on_plex: plex.difference(&ours).count() as u64,
+            };
+            if differs != Differs::default() {
+                outcome.differs = Some(differs);
+            }
+        }
+        Ok(outcome)
+    }
+
+    /// The collections made from a library's, on the rows Plex promoted
+    /// them to: its library's home for Plex's library recommendations, and
+    /// Home for Plex's home screens, after the rows there.
+    async fn promote(&self, run: &mut Run, server: &PlexServer, token: &Secret, here: &Brought) -> Result<(), Halt> {
+        let catalog = &self.inner.catalog;
+        let made: HashMap<String, Uuid> = run
+            .progress
+            .care
+            .collections
+            .iter()
+            .filter(|c| c.section == here.section)
+            .filter(|c| matches!(c.how, BroughtAs::Manual | BroughtAs::Smart | BroughtAs::AsListed))
+            .filter_map(|c| Some((c.plex_key.clone(), c.collection?)))
+            .collect();
+        if made.is_empty() {
+            return Ok(());
+        }
+        let hubs = plex_ok(server.hubs(token, &here.section).await, true)?.unwrap_or_default();
+        let (mut library, mut home) = (Vec::new(), Vec::new());
+        for hub in &hubs {
+            let Some(key) = hub.collection() else { continue };
+            let Some(id) = made.get(key) else { continue };
+            if hub.promoted_to_recommended {
+                library.push((key.to_owned(), *id));
+            }
+            if hub.promoted_to_own_home || hub.promoted_to_shared_home {
+                home.push((key.to_owned(), *id));
+            }
+        }
+        for (place, promoted, name) in
+            [(RowPlace::Library(here.library), library, "library"), (RowPlace::Home, home, "home")]
+        {
+            if promoted.is_empty() {
+                continue;
+            }
+            let mut rows: Vec<Uuid> = catalog.row_collections(place).await?.iter().map(|c| c.id).collect();
+            let mut on = Vec::new();
+            for (key, id) in promoted {
+                if !rows.contains(&id) && rows.len() < catalog::ROWS_AT_MOST {
+                    rows.push(id);
+                    on.push(key);
+                }
+            }
+            if on.is_empty() {
+                continue;
+            }
+            catalog.set_rows(place, &rows).await?;
+            for c in run.progress.care.collections.iter_mut().filter(|c| c.section == here.section) {
+                if on.contains(&c.plex_key) {
+                    c.rows.push(name.to_owned());
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // playlists -----------------------------------------------------------------
+
+    /// Each person's video playlists, read as them.
+    pub(crate) async fn playlists(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        if !run.choices.bring.collections_and_playlists {
+            return Ok(Step::Next);
+        }
+        let (server, token) = match self.server_for(run).await? {
+            Reached::Server(reached) => *reached,
+            Reached::NeedsSignIn => return Ok(sign_in()),
+            Reached::Unreachable => return Ok(plex_down()),
+        };
+        let found = self.found_map(run).await?;
+        let people: Vec<(String, Uuid)> =
+            run.progress.people.iter().filter_map(|p| Some((p.plex_user.clone(), p.profile?))).collect();
+        let mut tags = HashMap::new();
+        for (plex_user, profile) in people {
+            let done = format!("playlists:{plex_user}");
+            if run.progress.care.done.contains(&done) {
+                continue;
+            }
+            run.progress.care.playlists.retain(|p| p.plex_user != plex_user);
+            let Some(choice) = run.choices.people.iter().find(|p| p.plex_user == plex_user).cloned() else {
+                continue;
+            };
+            let theirs = if choice.owner {
+                Some(token.clone())
+            } else {
+                match self.person_token(run, &choice, &token).await {
+                    Ok(theirs) => theirs,
+                    Err(PlexError::Refused) => None,
+                    Err(err) => {
+                        tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                        return Ok(plex_down());
+                    }
+                }
+            };
+            let listed = match &theirs {
+                Some(theirs) => halted!(plex_ok(server.playlists(theirs).await, false)),
+                None => None,
+            };
+            match (theirs, listed) {
+                (Some(theirs), Some(listed)) => {
+                    for item in listed.iter().filter(|p| p.playlist_type.as_deref().is_none_or(|t| t == "video")) {
+                        let outcome = halted!(
+                            self.bring_playlist(
+                                run, &server, &token, &theirs, &found, &plex_user, profile, item, &mut tags
+                            )
+                            .await
+                        );
+                        if outcome.playlist.is_some()
+                            && let Some(p) = run.progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+                        {
+                            p.playlists += 1;
+                        }
+                        run.progress.care.playlists.push(outcome);
+                    }
+                }
+                // Plex asks for their PIN, which a restart forgets, or
+                // won't let theirs be read: the report says so.
+                _ => {
+                    if let Some(p) = run.progress.people.iter_mut().find(|p| p.plex_user == plex_user)
+                        && !p.not_kept.iter().any(|n| n == "playlists_unread")
+                    {
+                        p.not_kept.push("playlists_unread".to_owned());
+                    }
+                }
+            }
+            run.progress.care.done.push(done);
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("playlists"));
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+        }
+        let count = |how: BroughtAs| run.progress.care.playlists.iter().filter(|c| c.how == how).count() as u64;
+        let counts = [
+            ("manual", count(BroughtAs::Manual)),
+            ("smart", count(BroughtAs::Smart)),
+            ("as_listed", count(BroughtAs::AsListed)),
+            ("found_again", count(BroughtAs::FoundAgain)),
+            ("not_made", count(BroughtAs::NotMade)),
+        ];
+        for (name, n) in counts {
+            brought(run, name, n);
+        }
+        Ok(Step::Next)
+    }
+
+    #[expect(clippy::too_many_arguments, reason = "what bringing a playlist reads")]
+    async fn bring_playlist(
+        &self,
+        run: &Run,
+        server: &PlexServer,
+        token: &Secret,
+        theirs: &Secret,
+        found: &Found,
+        plex_user: &str,
+        profile: Uuid,
+        item: &Item,
+        tags: &mut HashMap<(String, String), HashMap<String, String>>,
+    ) -> Result<PlaylistBrought, Halt> {
+        let catalog = &self.inner.catalog;
+        let title: String = plex::trimmed(&item.title).chars().take(catalog::PLAYLIST_TITLE_AT_MOST).collect();
+        let mut outcome = PlaylistBrought {
+            plex_user: plex_user.to_owned(),
+            plex_key: item.rating_key.clone(),
+            title: title.clone(),
+            playlist: None,
+            how: BroughtAs::Manual,
+            works: 0,
+            not_found: 0,
+            not_kept: Vec::new(),
+            problem: None,
+        };
+        if title.is_empty() {
+            outcome.how = BroughtAs::NotMade;
+            outcome.problem = Some("catalog.playlists.titleEmpty".to_owned());
+            return Ok(outcome);
+        }
+        let items = plex_ok(server.playlist_items(theirs, &item.rating_key).await, false)?.unwrap_or_default();
+        let (works, not_found) = self.works_of(found, &items, None, false).await?;
+        let works: Vec<Uuid> = works.into_iter().take(catalog::ENTRIES_AT_MOST).collect();
+        outcome.works = works.len() as u64;
+        outcome.not_found = not_found;
+        let key = format!("{plex_user}:{}", item.rating_key);
+        let everything = Access::everything();
+        let mut earlier = None;
+        if let Some(thing) = self.inner.store.brought_thing(&run.server_id, "playlist", &key).await?
+            && let Some(id) = thing.target
+        {
+            earlier = catalog.playlist(profile, id).await?;
+        }
+        if earlier.is_none() {
+            let lower = title.to_lowercase();
+            earlier = catalog.playlists(profile).await?.into_iter().find(|p| p.title.to_lowercase() == lower);
+        }
+        if let Some(earlier) = earlier {
+            outcome.playlist = Some(earlier.id);
+            outcome.how = BroughtAs::FoundAgain;
+            if earlier.rule.is_none() {
+                let held: HashSet<Uuid> =
+                    catalog.playlist_entries(&everything, &earlier).await?.into_iter().map(|e| e.work).collect();
+                let mut seen = HashSet::new();
+                let lacking: Vec<Uuid> =
+                    works.iter().copied().filter(|w| !held.contains(w) && seen.insert(*w)).collect();
+                for chunk in lacking.chunks(catalog::ADDED_AT_MOST) {
+                    catalog.add_to_playlist(&everything, profile, earlier.id, chunk, None).await?;
+                }
+            }
+            self.inner.store.set_brought(&run.server_id, "playlist", &key, Some(earlier.id), None).await?;
+            return Ok(outcome);
+        }
+        let mut rule = None;
+        if item.smart {
+            match item.content.as_deref() {
+                Some(content) => {
+                    let filter = filters::read(content);
+                    rule = self.playlist_rule(run, server, token, &filter, &mut outcome, tags).await?;
+                }
+                None => outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the playlist's filter")),
+            }
+            outcome.how = if rule.is_some() { BroughtAs::Smart } else { BroughtAs::AsListed };
+        }
+        let first: Vec<Uuid> =
+            if rule.is_some() { Vec::new() } else { works.iter().take(catalog::ADDED_AT_MOST).copied().collect() };
+        let made = match catalog.add_playlist(&everything, profile, &title, rule.as_ref(), &first).await {
+            Ok(made) => made,
+            Err(CatalogError::Invalid { why, .. }) => {
+                outcome.how = BroughtAs::NotMade;
+                outcome.problem = Some(why.to_owned());
+                return Ok(outcome);
+            }
+            Err(err) => return Err(err.into()),
+        };
+        outcome.playlist = Some(made.id);
+        if rule.is_none() {
+            for chunk in works.chunks(catalog::ADDED_AT_MOST).skip(1) {
+                catalog.add_to_playlist(&everything, profile, made.id, chunk, None).await?;
+            }
+        }
+        self.inner.store.set_brought(&run.server_id, "playlist", &key, Some(made.id), None).await?;
+        Ok(outcome)
+    }
+
+    /// A smart playlist's rule, where its filter translates and lists no
+    /// more than on Plex: a playlist's rule here looks in every library,
+    /// so one whose library isn't the only one of its kind here would list
+    /// more, and comes as Plex lists it.
+    async fn playlist_rule(
+        &self,
+        run: &Run,
+        server: &PlexServer,
+        token: &Secret,
+        filter: &filters::Filter,
+        outcome: &mut PlaylistBrought,
+        tags: &mut HashMap<(String, String), HashMap<String, String>>,
+    ) -> Result<Option<SmartRule>, Halt> {
+        let library = filter
+            .section
+            .as_ref()
+            .and_then(|s| run.progress.libraries.iter().find(|l| l.section == *s))
+            .and_then(|l| l.library);
+        let Some(library) = library else {
+            outcome.not_kept.push(not_kept(
+                "library",
+                "other_libraries",
+                "The library Plex's filter lists wasn't brought",
+            ));
+            return Ok(None);
+        };
+        let here = self.libraries_here().await.map_err(failed)?;
+        let kind = here.iter().find(|h| h.id == library).map(|h| h.kind.clone()).unwrap_or_default();
+        if here.iter().any(|h| h.id != library && h.kind == kind) {
+            outcome.not_kept.push(not_kept(
+                "library",
+                "other_libraries",
+                "A playlist's filter here looks in every library, and another library holds the same kind",
+            ));
+            return Ok(None);
+        }
+        let section = filter.section.clone().unwrap_or_default();
+        let names = self.tags_for(server, token, &section, filter, tags).await?;
+        let collections = self.collections_by_title(library).await?;
+        match filters::translate(filter, &names, &collections, Some(&kind)) {
+            Ok(json) => match SmartRule::parse(&json) {
+                Ok(rule) => Ok(Some(rule)),
+                Err(problem) => {
+                    outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
+                    Ok(None)
+                }
+            },
+            Err(problems) => {
+                outcome.not_kept = problems;
+                Ok(None)
+            }
+        }
+    }
+
+    // edits ---------------------------------------------------------------------
+
+    /// The fields Plex locks, as the owner's (with matches and edits), and
+    /// Plex's labels (always).
+    pub(crate) async fn edits(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        let (server, token) = match self.server_for(run).await? {
+            Reached::Server(reached) => *reached,
+            Reached::NeedsSignIn => return Ok(sign_in()),
+            Reached::Unreachable => return Ok(plex_down()),
+        };
+        let found = self.found_map(run).await?;
+        let fields_too = run.choices.bring.matches_and_edits;
+        for here in sections(run) {
+            let done = format!("edits:{}", here.section);
+            if run.progress.care.done.contains(&done) {
+                continue;
+            }
+            if here.kind == "movies" || here.kind == "shows" {
+                let mut edited: HashSet<Uuid> = HashSet::new();
+                if fields_too {
+                    let types: &[u8] = if here.kind == "movies" { &[1] } else { &[2, 3, 4] };
+                    for kind in types {
+                        let items =
+                            halted!(plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true))
+                                .unwrap_or_default();
+                        for item in items.iter().filter(|i| i.fields.iter().any(|f| f.locked)) {
+                            let Some(work) = found.work(&item.rating_key) else { continue };
+                            if halted!(self.bring_edits(run, &server, &token, work, item).await) {
+                                edited.insert(work);
+                            }
+                        }
+                        if job.should_stop() || self.stopped(run).await? {
+                            return Ok(Step::Wait(Duration::ZERO, None));
+                        }
+                    }
+                }
+                let top = if here.kind == "movies" { 1 } else { 2 };
+                for work in halted!(self.bring_labels(run, &server, &token, &found, &here.section, top).await) {
+                    edited.insert(work);
+                }
+                if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
+                    l.edited += edited.len() as u64;
+                }
+            }
+            run.progress.care.done.push(done);
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("edits"));
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+        }
+        let edits = &run.progress.care.edits;
+        let (works, fields, labeled) = (edits.works, edits.fields, edits.labeled);
+        brought(run, "works", works);
+        brought(run, "fields", fields);
+        brought(run, "labeled", labeled);
+        Ok(Step::Next)
+    }
+
+    /// One item's locked fields on its work, as the owner's: whether any
+    /// were brought. A field the owner changed here since an earlier move
+    /// brought it stays.
+    async fn bring_edits(
+        &self,
+        run: &mut Run,
+        server: &PlexServer,
+        token: &Secret,
+        work: Uuid,
+        item: &Item,
+    ) -> Result<bool, Halt> {
+        let catalog = &self.inner.catalog;
+        let locked = locked(item);
+        // Listings give a few genres; the item gives every one.
+        let whole = if locked.contains("genre") {
+            plex_ok(server.metadata(token, &item.rating_key).await, true)?.flatten()
+        } else {
+            None
+        };
+        let text = |v: &Option<String>, at_most: usize| -> Value {
+            v.as_deref()
+                .map(|s| plex::trimmed_to(s, at_most))
+                .filter(|s| !s.is_empty())
+                .map_or(Value::Null, Value::from)
+        };
+        let mut wanted: Vec<(&'static str, Value)> = Vec::new();
+        for field in &locked {
+            let value = match *field {
+                "title" => ("title", text(&Some(item.title.clone()), 500)),
+                "titleSort" => ("sort_title", text(&item.title_sort, 500)),
+                "originalTitle" => ("original_title", text(&item.original_title, 500)),
+                "summary" => ("summary", text(&item.summary, 10_000)),
+                "tagline" => ("tagline", text(&item.tagline, 500)),
+                "originallyAvailableAt" => {
+                    let day = item.originally_available_at.as_deref().map(|d| d.chars().take(10).collect::<String>());
+                    ("date", day.map_or(Value::Null, Value::from))
+                }
+                "contentRating" => {
+                    // Plex's `gb/15` is the rating `15`.
+                    let rating = item.content_rating.as_deref().map(|r| r.rsplit('/').next().unwrap_or(r).to_owned());
+                    ("content_rating", text(&rating, 16))
+                }
+                "genre" => {
+                    let genres = &whole.as_ref().unwrap_or(item).genres;
+                    let list: Vec<Value> = genres
+                        .iter()
+                        .map(|g| plex::trimmed(&g.tag))
+                        .filter(|g| !g.is_empty())
+                        .take(32)
+                        .map(Value::from)
+                        .collect();
+                    ("genres", Value::Array(list))
+                }
+                "studio" => {
+                    *run.progress.care.edits.not_kept.entry("studio".to_owned()).or_default() += 1;
+                    continue;
+                }
+                "year" if !locked.contains("originallyAvailableAt") => {
+                    *run.progress.care.edits.not_kept.entry("year".to_owned()).or_default() += 1;
+                    continue;
+                }
+                _ => continue,
+            };
+            // A title is never emptied.
+            if value.0 == "title" && value.1.is_null() {
+                continue;
+            }
+            wanted.push(value);
+        }
+        if wanted.is_empty() {
+            return Ok(false);
+        }
+        wanted.sort_by_key(|(f, _)| *f);
+        let Some(fields) = catalog.work_fields(work).await? else { return Ok(false) };
+        let mut any = false;
+        for (field, value) in wanted {
+            let Some(current) = fields.iter().find(|f| f.field == field) else { continue };
+            let key = format!("{work}:{field}");
+            let earlier = self.inner.store.brought_thing(&run.server_id, "edit", &key).await?.and_then(|e| e.value);
+            let text = value.to_string();
+            if current.source == "owner" {
+                if current.value == value {
+                    self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&text)).await?;
+                    continue;
+                }
+                // Edited here since the move brought it, or before: it stays.
+                if earlier.as_deref() != Some(current.value.to_string().as_str()) {
+                    run.progress.care.edits.kept_here += 1;
+                    continue;
+                }
+            } else if earlier.is_some() {
+                // Taken back here since the move brought it: it stays so.
+                run.progress.care.edits.kept_here += 1;
+                continue;
+            }
+            match catalog.edit_work(work, &[(field.to_owned(), Edit::Set(value.clone()))]).await {
+                Ok(Some(_)) => {
+                    run.progress.care.edits.fields += 1;
+                    any = true;
+                    self.inner.store.set_brought(&run.server_id, "edit", &key, Some(work), Some(&text)).await?;
+                }
+                Ok(None) => return Ok(false),
+                Err(CatalogError::Invalid { .. }) => {
+                    *run.progress.care.edits.not_kept.entry(field.to_owned()).or_default() += 1;
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+        if any {
+            run.progress.care.edits.works += 1;
+        }
+        Ok(any)
+    }
+
+    /// A library's labels on its works (a show's on the show), each label
+    /// read by Plex's filter for it: only added, never taken off. A tool's
+    /// overlay label stays behind.
+    async fn bring_labels(
+        &self,
+        run: &mut Run,
+        server: &PlexServer,
+        token: &Secret,
+        found: &Found,
+        section: &str,
+        kind: u8,
+    ) -> Result<Vec<Uuid>, Halt> {
+        let catalog = &self.inner.catalog;
+        let tags = plex_ok(server.tags(token, section, "label", kind).await, true)?.unwrap_or_default();
+        let mut labels: HashMap<Uuid, Vec<String>> = HashMap::new();
+        for tag in tags {
+            let name = plex::trimmed(&tag.title);
+            if name.is_empty()
+                || name.eq_ignore_ascii_case(OVERLAY_LABEL)
+                || catalog::clean_labels(std::slice::from_ref(&name)).is_err()
+            {
+                continue;
+            }
+            let filter = format!("label={}", plex::encode(&tag.key));
+            let items =
+                plex_ok(all_items(server, token, section, kind, Some(&filter)).await, true)?.unwrap_or_default();
+            for item in items {
+                if let Some(work) = found.work(&item.rating_key) {
+                    labels.entry(work).or_default().push(name.clone());
+                }
+            }
+        }
+        let mut labeled = Vec::new();
+        for (work, new) in labels {
+            let mut all = catalog.work_labels(work).await?;
+            let before = all.len();
+            for label in new {
+                if !all.iter().any(|l| l.eq_ignore_ascii_case(&label)) {
+                    all.push(label);
+                }
+            }
+            if all.len() == before {
+                continue;
+            }
+            match catalog.set_work_labels(work, &all).await {
+                Ok(Some(_)) => labeled.push(work),
+                Ok(None) => {}
+                Err(CatalogError::Invalid { .. }) => {
+                    *run.progress.care.edits.not_kept.entry("labels".to_owned()).or_default() += 1;
+                }
+                Err(err) => return Err(err.into()),
+            }
+        }
+        run.progress.care.edits.labeled += labeled.len() as u64;
+        Ok(labeled)
+    }
+
+    // artwork -------------------------------------------------------------------
+
+    /// Pictures chosen or uploaded on Plex (which Plex locks), as the
+    /// works' own: posters, backgrounds and logos, of movies, shows and
+    /// seasons.
+    pub(crate) async fn artwork(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        if !run.choices.bring.matches_and_edits || self.inner.blobs.get().is_none() {
+            return Ok(Step::Next);
+        }
+        let (server, token) = match self.server_for(run).await? {
+            Reached::Server(reached) => *reached,
+            Reached::NeedsSignIn => return Ok(sign_in()),
+            Reached::Unreachable => return Ok(plex_down()),
+        };
+        let found = self.found_map(run).await?;
+        for here in sections(run) {
+            let done = format!("artwork:{}", here.section);
+            if run.progress.care.done.contains(&done) {
+                continue;
+            }
+            let types: &[u8] = match here.kind.as_str() {
+                "movies" => &[1],
+                "shows" => &[2, 3],
+                _ => &[],
+            };
+            let mut pictures = 0;
+            for kind in types {
+                let items = halted!(plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true))
+                    .unwrap_or_default();
+                for item in &items {
+                    let locked = locked(item);
+                    let Some(work) = found.work(&item.rating_key) else { continue };
+                    let logo = item.images.iter().find(|i| i.kind == "clearLogo").map(|i| i.url.clone());
+                    for (field, kind, path) in [
+                        ("thumb", "poster", item.thumb.clone()),
+                        ("art", "backdrop", item.art.clone()),
+                        ("clearLogo", "logo", logo),
+                    ] {
+                        if !locked.contains(field) {
+                            continue;
+                        }
+                        if kind == "poster" && has_overlay(item) {
+                            run.progress.care.artwork.overlays_left += 1;
+                            continue;
+                        }
+                        let Some(path) = path else { continue };
+                        match halted!(self.bring_picture(run, &server, &token, work, kind, &path).await) {
+                            PictureBrought::Brought => {
+                                run.progress.care.artwork.pictures += 1;
+                                pictures += 1;
+                            }
+                            PictureBrought::Same => {}
+                            PictureBrought::KeptHere => run.progress.care.artwork.kept_here += 1,
+                            PictureBrought::Unreadable => run.progress.care.artwork.unreadable += 1,
+                        }
+                    }
+                }
+                if job.should_stop() || self.stopped(run).await? {
+                    return Ok(Step::Wait(Duration::ZERO, None));
+                }
+            }
+            if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
+                l.pictures += pictures;
+            }
+            run.progress.care.done.push(done);
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("artwork"));
+        }
+        let pictures = run.progress.care.artwork.pictures;
+        brought(run, "pictures", pictures);
+        Ok(Step::Next)
+    }
+
+    /// One picture of Plex's as `work`'s own of `kind`, unless one was
+    /// chosen (or the choice cleared) here since an earlier move brought
+    /// it. Plex's address for a picture changes with it, so one brought
+    /// before isn't read again.
+    async fn bring_picture(
+        &self,
+        run: &Run,
+        server: &PlexServer,
+        token: &Secret,
+        work: Uuid,
+        kind: &str,
+        path: &str,
+    ) -> Result<PictureBrought, Halt> {
+        let catalog = &self.inner.catalog;
+        let key = format!("{work}:{kind}");
+        let current = catalog.owner_picture(work, kind).await?;
+        let earlier = self.inner.store.brought_thing(&run.server_id, "picture", &key).await?.and_then(|e| e.value);
+        let earlier: Option<Value> = earlier.and_then(|v| serde_json::from_str(&v).ok());
+        let earlier_hash = earlier.as_ref().and_then(|e| e["hash"].as_str()).map(str::to_owned);
+        let earlier_path = earlier.as_ref().and_then(|e| e["path"].as_str()).map(str::to_owned);
+        match (&current, &earlier_hash) {
+            (Some(current), Some(hash)) if current != hash => return Ok(PictureBrought::KeptHere),
+            (Some(_), None) | (None, Some(_)) => return Ok(PictureBrought::KeptHere),
+            (Some(_), Some(_)) if earlier_path.as_deref() == Some(path) => return Ok(PictureBrought::Same),
+            _ => {}
+        }
+        let Some((hash, width, height)) = self.picture(server, token, path).await? else {
+            return Ok(PictureBrought::Unreadable);
+        };
+        let value = json!({ "hash": hash, "path": path }).to_string();
+        if current.as_deref() == Some(hash.as_str()) {
+            self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&value)).await?;
+            return Ok(PictureBrought::Same);
+        }
+        if !catalog.bring_picture(work, kind, &hash, width, height).await? {
+            return Ok(PictureBrought::Unreadable);
+        }
+        self.inner.store.set_brought(&run.server_id, "picture", &key, Some(work), Some(&value)).await?;
+        Ok(PictureBrought::Brought)
+    }
+
+    // markers -------------------------------------------------------------------
+
+    /// Plex's intro and credits markers, on the copies they were found for,
+    /// where a copy has none of its own.
+    pub(crate) async fn markers(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
+        let (server, token) = match self.server_for(run).await? {
+            Reached::Server(reached) => *reached,
+            Reached::NeedsSignIn => return Ok(sign_in()),
+            Reached::Unreachable => return Ok(plex_down()),
+        };
+        let found = self.found_map(run).await?;
+        for here in sections(run) {
+            let done = format!("markers:{}", here.section);
+            if run.progress.care.done.contains(&done) {
+                continue;
+            }
+            let kind = match here.kind.as_str() {
+                "movies" => Some(1),
+                "shows" => Some(4),
+                _ => None,
+            };
+            let mut copies = 0;
+            if let Some(kind) = kind {
+                let items = halted!(plex_ok(
+                    all_items(&server, &token, &here.section, kind, Some("includeMarkers=1")).await,
+                    true
+                ))
+                .unwrap_or_default();
+                for item in items.iter().filter(|i| !i.markers.is_empty()) {
+                    let Some(copy) = found.copies.get(&item.rating_key) else { continue };
+                    let markers: Vec<(String, i64, i64)> =
+                        item.markers.iter().map(|m| (m.kind.clone(), m.start_time_offset, m.end_time_offset)).collect();
+                    match self.inner.catalog.bring_markers(*copy, &markers).await.map_err(failed)? {
+                        Markers::Written => {
+                            run.progress.care.markers.copies += 1;
+                            copies += 1;
+                        }
+                        Markers::HasOwn => run.progress.care.markers.had_own += 1,
+                        Markers::Parts => run.progress.care.markers.parts += 1,
+                        Markers::Nothing => {}
+                    }
+                }
+            }
+            if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
+                l.markers += copies;
+            }
+            run.progress.care.done.push(done);
+            self.save(run).await?;
+            self.changed(MoveStateName::Running, Some("markers"));
+            if job.should_stop() || self.stopped(run).await? {
+                return Ok(Step::Wait(Duration::ZERO, None));
+            }
+        }
+        let copies = run.progress.care.markers.copies;
+        brought(run, "copies", copies);
+        Ok(Step::Next)
+    }
+}

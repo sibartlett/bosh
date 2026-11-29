@@ -396,6 +396,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             connections.clone(),
             moving_in::PlexUrls::default(),
         );
+        // Pictures chosen on Plex are kept in `blobs/`.
+        moving_in.set_blobs(blobs.clone());
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .cpu(cpu)
             .handler(moving_in.handler())
@@ -439,6 +441,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             folder.path().join("recordings"),
             live::recordings::RecordTimings::default(),
         );
+        // Plex's DVR rules are brought into these.
+        moving_in.set_recordings(recordings.clone());
         let (jellyfin_catalog, jellyfin_blobs, jellyfin_seer) = (catalog.clone(), blobs.clone(), seer.clone());
         // A restore, once it's ready, asks for this.
         let (restart, mut restarting) = tokio::sync::watch::channel(false);
