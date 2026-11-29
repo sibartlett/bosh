@@ -622,6 +622,35 @@ impl Recordings {
         self.rule(asker, id).await
     }
 
+    /// The rule of `profile` for what a rule of `kind`, made from the
+    /// airing at `start` on `channel`, would record (on that channel only,
+    /// for a series with `only_this_channel`): the one that new rule would
+    /// be refused for. `None` when it has none, or the guide has no such
+    /// airing.
+    pub async fn rule_like(
+        &self,
+        profile: Uuid,
+        kind: RuleKind,
+        (channel, start): (Uuid, i64),
+        only_this_channel: bool,
+    ) -> Result<Option<Uuid>, LiveError> {
+        let inner = &self.0;
+        let Some(airing) = inner.airing(channel, start).await? else { return Ok(None) };
+        let series_id = if kind.is_series() { airing.series_id.clone().filter(|s| !s.is_empty()) } else { None };
+        let program_key = (!kind.is_series()).then(|| airing.program_key());
+        let key = rule_key(kind, series_id.as_deref(), &airing.title, program_key.as_deref());
+        let only = (kind.is_series() && only_this_channel).then_some(channel);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT id AS "id: Uuid" FROM live_rules
+               WHERE profile_id = ?1 AND rule_key = ?2 AND only_channel IS ?3"#,
+            profile,
+            key,
+            only
+        )
+        .fetch_optional(inner.live.0.db.read())
+        .await?)
+    }
+
     /// Changes a rule `asker` sees, then works the schedule out again.
     pub async fn change_rule(&self, asker: &Asker, id: Uuid, change: RuleChange) -> Result<Rule, LiveError> {
         let inner = &self.0;
@@ -675,7 +704,14 @@ impl Recordings {
         .await?
         .rows_affected();
         if changed == 0 {
-            return Err(invalid("only_this_channel", RULE_EXISTS));
+            // Removed meanwhile, else onto another of its profile's rules.
+            let kept = sqlx::query_scalar!(r#"SELECT 1 AS "one!: i64" FROM live_rules WHERE id = ?1"#, id)
+                .fetch_optional(&mut *tx)
+                .await?;
+            return Err(match kept {
+                Some(_) => invalid("only_this_channel", RULE_EXISTS),
+                None => LiveError::NotFound("rule"),
+            });
         }
         // What's scheduled goes into the library it now names.
         if let Some(library) = change.library {
@@ -799,25 +835,23 @@ impl Recordings {
             }
             RecordingState::Recording => {
                 let stop = inner.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
-                if let Some(stop) = &stop {
-                    stop.store(CANCELED, Ordering::SeqCst);
-                }
                 // Written at once, so an import finishing meanwhile can't
                 // write it recorded; unless it ended first: then it's
                 // deleted as one recorded.
                 if !inner.cancel_recording(id).await? {
                     return Box::pin(self.remove_now(asker, id)).await;
                 }
+                // Its want goes now: its rule may go before its task stops.
+                if let Some(want) = inner.want_of(id).await? {
+                    let _ = inner.catalog.drop_want(want).await;
+                }
                 match stop {
-                    // Its task stops, and drops its file and want.
-                    Some(_) => {}
+                    // Its task stops, and drops its file.
+                    Some(stop) => stop.store(CANCELED, Ordering::SeqCst),
                     // Paused by a stop, not yet taken up: what it wrote goes.
                     None => {
                         if let Some(path) = inner.path_of(id).await? {
                             let _ = tokio::fs::remove_file(path).await;
-                        }
-                        if let Some(want) = inner.want_of(id).await? {
-                            let _ = inner.catalog.drop_want(want).await;
                         }
                         inner.changed(id, view.profile, RecordingState::Canceled);
                         self.reschedule_soon();
@@ -961,8 +995,9 @@ impl Recordings {
     pub async fn pause_all(&self) {
         let stops: Vec<Arc<AtomicU8>> =
             self.0.running.lock().unwrap_or_else(PoisonError::into_inner).values().cloned().collect();
+        // One being deleted stays deleted: its task drops its file.
         for stop in &stops {
-            stop.store(PAUSED, Ordering::SeqCst);
+            let _ = stop.compare_exchange(GOING, PAUSED, Ordering::SeqCst, Ordering::SeqCst);
         }
         // Each lets go within a poll.
         for _ in 0..200 {

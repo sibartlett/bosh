@@ -680,7 +680,10 @@ the routes in `crates/api/src/live_recordings.rs`.
   series, kept by the database: one program or movie by its program key,
   whatever its kind and airing; a series, or its new episodes, by its
   series id or title, on any channel or on one (two rules). A second is
-  refused (`liveTv.invalid.ruleExists`), as is a change onto another.
+  refused (`liveTv.invalid.ruleExists`), as is a change onto another. A
+  series rule made from an airing with the guide's series id and one made
+  from an airing without one are two, though both record the airings
+  matched by title.
   A rule whose library was removed stays, records nothing, and says why
   with `reason: library_gone` until it's given another library.
 - **Wants**, the minimal form of [automation.md](automation.md#wants):
@@ -730,8 +733,9 @@ the routes in `crates/api/src/live_recordings.rs`.
   location of the library, and the file is added as a `recorded` copy of
   the work that scans keep (`work_by_owner`), in the same transaction
   that writes the recording `recorded`, and only while it's still
-  `recording`: one deleted meanwhile stays canceled, its file goes, and
-  no copy is left. It is then probed and the
+  `recording`: one deleted meanwhile stays canceled, and its file and
+  copy go, unless another recording shares it: then that one is recorded
+  with them. It is then probed and the
   library's metadata matched, as a scan's new files are. A file that
   can't be imported stays in `.partial`, the recording `failed` with
   `reason: import`, until it's deleted.

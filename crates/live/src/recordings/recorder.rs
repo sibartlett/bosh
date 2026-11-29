@@ -27,6 +27,17 @@ const LATE_AFTER: i64 = 60_000;
 /// The longest name of one folder or file written.
 const NAME_AT_MOST: usize = 120;
 
+/// What became of an import.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Imported {
+    /// Recorded, with those sharing it.
+    Recorded,
+    /// Deleted meanwhile: those sharing it have it, recorded.
+    Shared,
+    /// Deleted meanwhile, shared by none: nothing of it stays.
+    Gone,
+}
+
 /// A recording to make, as its task reads it.
 struct Job {
     id: Uuid,
@@ -261,9 +272,22 @@ impl Recordings {
             Err(reason.unwrap_or("no_data"))
         } else {
             match self.import(job.id, path, incomplete).await {
-                Ok(true) => Ok(()),
+                Ok(Imported::Recorded) => Ok(()),
+                // Deleted while it was imported: those sharing it keep it.
+                Ok(Imported::Shared) => {
+                    for &(other, profile) in &shared {
+                        inner.changed(other, profile, RecordingState::Recorded);
+                        if let Ok(Some(rule)) = inner.rule_of(other).await
+                            && let Err(err) = inner.keep(rule).await
+                        {
+                            tracing::warn!("a rule's recordings can't be kept as it says: {err}");
+                        }
+                    }
+                    self.canceled(job).await;
+                    return;
+                }
                 // Deleted while it was imported: nothing of it stays.
-                Ok(false) => {
+                Ok(Imported::Gone) => {
                     self.canceled(job).await;
                     return;
                 }
@@ -349,9 +373,9 @@ impl Recordings {
     }
 
     /// Moves the finished file into its library's folder and adds it as a
-    /// copy of its work; false when it was deleted meanwhile, and nothing
-    /// of it stays.
-    async fn import(&self, id: Uuid, partial: &Path, incomplete: bool) -> Result<bool, LiveError> {
+    /// copy of its work, for it and those sharing it; unless it was deleted
+    /// meanwhile: then only for those sharing it, if any.
+    async fn import(&self, id: Uuid, partial: &Path, incomplete: bool) -> Result<Imported, LiveError> {
         let inner = &self.0;
         let r = sqlx::query!(
             r#"SELECT library_id AS "library: Uuid", work_id AS "work: Uuid", title, subtitle, season, episode, year,
@@ -368,8 +392,8 @@ impl Recordings {
             Some(work) if inner.catalog.work_exists(work).await? => Some(work),
             _ => None,
         };
-        let work = match known {
-            Some(work) => work,
+        let (work, made_want) = match known {
+            Some(work) => (work, None),
             None => {
                 // The want wasn't made when it was scheduled: its work now.
                 let zone = inner.live.0.context.zone();
@@ -393,7 +417,8 @@ impl Recordings {
                     by: Some(r.profile),
                     until: None,
                 };
-                inner.catalog.want(&new).await?.0
+                let (work, want) = inner.catalog.want(&new).await?;
+                (work, Some(want))
             }
         };
         let folder = inner.folder().await?;
@@ -416,7 +441,7 @@ impl Recordings {
         drop(naming);
         // Once moved, a failure takes the file back out of the library's
         // folder: nothing would keep it.
-        let added: Result<Option<Uuid>, LiveError> = async {
+        let added: Result<(Uuid, Imported), LiveError> = async {
             let connection = sources_local::this_computer(inner.live.connections())
                 .await
                 .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
@@ -469,10 +494,7 @@ impl Recordings {
             .execute(&mut *tx)
             .await?
             .rows_affected();
-            if written == 0 {
-                return Ok(None);
-            }
-            sqlx::query!(
+            let shared = sqlx::query!(
                 "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,
                      path = ?5, work_id = ?6
                  WHERE shares = ?1 AND state = 'scheduled'",
@@ -484,20 +506,30 @@ impl Recordings {
                 work
             )
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
+            let imported = match (written, shared) {
+                (0, 0) => return Ok((location, Imported::Gone)),
+                (0, _) => Imported::Shared,
+                _ => Imported::Recorded,
+            };
             tx.commit().await?;
             drop(held);
-            Ok(Some(location))
+            Ok((location, imported))
         }
         .await;
-        let location = match added {
-            Ok(Some(location)) => location,
-            Ok(None) => {
+        let (location, imported) = match added {
+            Ok((_, Imported::Gone)) => {
                 if let Err(err) = tokio::fs::remove_file(&target).await {
                     tracing::warn!("a recording deleted as it was imported stays at {}: {err}", target.display());
                 }
-                return Ok(false);
+                remove_empty(&root_dir, &target).await;
+                if let Some(want) = made_want {
+                    let _ = inner.catalog.drop_want(want).await;
+                }
+                return Ok(Imported::Gone);
             }
+            Ok(done) => done,
             Err(err) => {
                 // Back where it was written, so it isn't lost.
                 if tokio::fs::rename(&target, partial).await.is_err() {
@@ -516,7 +548,7 @@ impl Recordings {
                 tracing::warn!("a recording's match can't be queued: {err}");
             }
         }
-        Ok(true)
+        Ok(imported)
     }
 }
 
@@ -647,6 +679,17 @@ impl Inner {
         tx.commit().await?;
         self.changed(id, r.profile, RecordingState::Deleted);
         Ok(())
+    }
+}
+
+/// The folders `file` was in, up to `root`, that are empty now.
+async fn remove_empty(root: &Path, file: &Path) {
+    let mut dir = file.parent();
+    while let Some(d) = dir {
+        if d == root || !d.starts_with(root) || tokio::fs::remove_dir(d).await.is_err() {
+            break;
+        }
+        dir = d.parent();
     }
 }
 

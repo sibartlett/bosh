@@ -6,6 +6,9 @@
 
 use db::Db;
 
+/// A rule as folded: its id, priority, padding before, keep and count.
+type FoldedRule = (Vec<u8>, i64, i64, String, Option<i64>);
+
 fn id(n: u8) -> Vec<u8> {
     let mut id = vec![0; 16];
     id[15] = n;
@@ -86,7 +89,18 @@ async fn duplicate_rules_fold_into_the_oldest_and_recordings_follow_removed_work
     rule(&pool, 12, "series", "Quiz", None, None, Some(9), 0, 0, 3).await;
     rule(&pool, 13, "movie", "Heat", None, Some("m:heat:1995"), None, 0, 0, 4).await;
     rule(&pool, 14, "program", "Heat", None, Some("m:heat:1995"), None, -1, 0, 5).await;
-    // What the second Quiz recorded, and its want.
+    // The oldest Quiz keeps its latest 3, the second all; the movies
+    // their latest 2 and 5.
+    for (n, keep, count) in [(10u8, "latest", Some(3)), (13, "latest", Some(2)), (14, "latest", Some(5))] {
+        sqlx::query("UPDATE live_rules SET keep = ?2, keep_count = ?3 WHERE id = ?1")
+            .bind(id(n))
+            .bind(keep)
+            .bind(count)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+    // What the second Quiz recorded.
     sql(
         &pool,
         "INSERT INTO live_recordings (id, rule_id, profile_id, library_id, program_key, channel_id, channel_name,
@@ -125,15 +139,20 @@ async fn duplicate_rules_fold_into_the_oldest_and_recordings_follow_removed_work
 
     let db = Db::open(&path).await.unwrap();
     db.migrate().await.unwrap();
-    let rules: Vec<(Vec<u8>, i64, i64)> =
-        sqlx::query_as("SELECT id, priority, padding_before FROM live_rules ORDER BY created")
+    let rules: Vec<FoldedRule> =
+        sqlx::query_as("SELECT id, priority, padding_before, keep, keep_count FROM live_rules ORDER BY created")
             .fetch_all(db.read())
             .await
             .unwrap();
     assert_eq!(
         rules,
-        [(id(10), 2, 60_000), (id(12), 0, 0), (id(13), 0, 0)],
-        "the oldest kept, with the highest priority and widest padding; one only on a channel is another"
+        [
+            (id(10), 2, 60_000, "all".into(), None),
+            (id(12), 0, 0, "all".into(), None),
+            (id(13), 0, 0, "latest".into(), Some(5)),
+        ],
+        "the oldest kept, with the highest priority, the widest padding and the keeping that deletes least; \
+         one only on a channel is another"
     );
     let owner: Vec<u8> = sqlx::query_scalar("SELECT rule_id FROM live_recordings WHERE id = ?1")
         .bind(id(20))

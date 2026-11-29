@@ -793,6 +793,7 @@ async fn a_recording_deleted_while_it_is_imported_stays_deleted() {
     assert_eq!(copies, 0, "no copy of it");
     let left: Vec<_> = walk(&library);
     assert!(left.is_empty(), "its file went: {left:?}");
+    assert!(std::fs::read_dir(&library).map_or(true, |mut d| d.next().is_none()), "and its show's folders");
     let wants: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wants WHERE rule_id = ?1")
         .bind(rule.id)
         .fetch_one(s.db.read())
@@ -957,4 +958,70 @@ async fn a_profile_has_one_rule_a_program_or_series() {
     // Removed, it can be made again.
     s.recordings.remove_rule(&sam(), any.id).await.unwrap();
     s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, two, 300, s.shows)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shared_recording_deleted_while_it_is_imported_is_kept_for_those_sharing_it() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 10, 30, "Doctor Who", &format!("{EPISODE}<new/>"))]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::New, one, 10, s.shows)).await.unwrap();
+    let sams = s.schedule(&sam()).await[0].id;
+    let kims = s.schedule(&kim()).await[0].id;
+    let shares: Option<Uuid> = sqlx::query_scalar("SELECT shares FROM live_recordings WHERE id = ?1")
+        .bind(kims)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(shares, Some(sams), "Kim's shares Sam's");
+    s.at(10).await;
+    s.until_state(sams, RecordingState::Recording).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let held = s.recordings.hold_final_writes().await;
+    s.at(40).await;
+    let library = s.dir.path().join("recordings").join(s.shows.to_string());
+    for _ in 0..300 {
+        if !walk(&library).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    s.recordings.remove_recording(&sam(), sams).await.unwrap();
+    drop(held);
+
+    s.until_state(kims, RecordingState::Recorded).await;
+    s.until_stopped().await;
+    assert_eq!(s.state_of(sams).await, RecordingState::Canceled, "Sam's stays deleted");
+    let kept = s.recordings.recording(&kim(), kims).await.unwrap();
+    assert!(kept.copy.is_some(), "Kim's has the copy");
+    assert_eq!(walk(&library).len(), 1, "and the file");
+}
+
+#[tokio::test]
+async fn the_rule_a_new_one_would_be_refused_for_is_found_from_any_airing() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("one.uk", 120, 60, "Film Night", "<category>Movie</category><date>1995</date>"),
+        P("two.uk", 400, 60, "Film Night", "<category>Movie</category><date>1995</date>"),
+        P("one.uk", 60, 60, "Doctor Who", EPISODE),
+    ])
+    .await;
+    let (one, two) = (s.channel("One").await, s.channel("Two").await);
+    let movie = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 120, s.movies)).await.unwrap();
+    let like = |kind, at, only| s.recordings.rule_like(sam().profile, kind, at, only);
+    assert_eq!(like(RuleKind::Program, (two, T0 + 400 * MINUTE), false).await.unwrap(), Some(movie.id));
+    assert_eq!(
+        s.recordings.rule_like(kim().profile, RuleKind::Movie, (one, T0 + 120 * MINUTE), false).await.unwrap(),
+        None
+    );
+    let mut only = Setup::rule(RuleKind::Series, one, 60, s.shows);
+    only.only_this_channel = true;
+    let series = s.recordings.add_rule(&sam(), only).await.unwrap();
+    assert_eq!(like(RuleKind::Series, (one, T0 + 60 * MINUTE), true).await.unwrap(), Some(series.id));
+    assert_eq!(like(RuleKind::Series, (one, T0 + 60 * MINUTE), false).await.unwrap(), None);
+    assert_eq!(like(RuleKind::Series, (one, T0 + 61 * MINUTE), true).await.unwrap(), None, "no such airing");
 }

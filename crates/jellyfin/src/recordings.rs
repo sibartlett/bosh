@@ -382,9 +382,9 @@ async fn rules_of(recorder: &Recorder) -> JfResult<HashMap<Uuid, Rule>> {
 /// same series (by the guide's series id where both have one, else by
 /// title, as the schedule matches them) on its channel or any, whether it
 /// schedules this airing or not (an episode the library has, a repeat).
-/// For one program or a movie, a one-program or movie rule made from the
-/// same airing, unless its recording was taken off: then a new one
-/// replaces it, so the program records again.
+/// For one program or a movie, the one-program or movie rule for the same
+/// program, from any of its airings, unless its recording was taken off:
+/// then a new one replaces it, so the program records again.
 async fn has_rule(
     recorder: &Recorder,
     kind: RuleKind,
@@ -393,9 +393,9 @@ async fn has_rule(
     program: &Recordable,
 ) -> JfResult<(bool, Vec<Uuid>)> {
     let own = Asker { profile: recorder.asker.profile, admin: false };
-    let rules = recorder.recordings.rules(&own).await.map_err(failed)?;
-    let airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
     if matches!(kind, RuleKind::Series | RuleKind::New) {
+        let rules = recorder.recordings.rules(&own).await.map_err(failed)?;
+        let airings = recorder.recordings.rule_airings(&own).await.map_err(failed)?;
         let has = rules.iter().any(|r| {
             r.kind == kind
                 && r.channel.is_none_or(|only| only == channel)
@@ -408,17 +408,12 @@ async fn has_rule(
         });
         return Ok((has, Vec::new()));
     }
-    let made: Vec<Uuid> = rules
-        .iter()
-        .filter(|r| matches!(r.kind, RuleKind::Program | RuleKind::Movie))
-        .filter(|r| airings.get(&r.id).is_some_and(|a| a.channel == Some(channel) && a.start == Some(start)))
-        .map(|r| r.id)
-        .collect();
-    if made.is_empty() {
+    let Some(made) = recorder.recordings.rule_like(own.profile, kind, (channel, start), false).await.map_err(failed)?
+    else {
         return Ok((false, Vec::new()));
-    }
-    let taken_off = recorder.recordings.taken_off(&own, &made).await.map_err(failed)?;
-    Ok((taken_off.len() < made.len(), taken_off))
+    };
+    let taken_off = recorder.recordings.taken_off(&own, &[made]).await.map_err(failed)?;
+    Ok((taken_off.is_empty(), taken_off))
 }
 
 /// Makes a rule of `kind` for the program at `start` on `channel`, as
