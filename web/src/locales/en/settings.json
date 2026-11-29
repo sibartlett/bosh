@@ -159,7 +159,7 @@
     "down": "The transcoder isn't running.",
     "downMore": "Copies that need converting can't play. Bosh starts it again by itself; its log says why it stopped.",
     "chipUnknown": "Rockchip's video engines can't tell which chip they're on.",
-    "chipUnknownMore": "So they convert H.264 here, but not HEVC, VP9 or AV1. They read it from the device tree, which Docker hides: give the container <systempaths/> (compose.rockchip.yaml, or --security-opt with docker run), and on a host with AppArmor <apparmor/> too (compose.rockchip.apparmor.yaml).",
+    "chipUnknownMore": "So they convert H.264 here, but not HEVC, VP9 or AV1. They read it from the device tree, which Docker hides: give the container the security option <systempaths/> (<compose/> in Compose, as compose.rockchip.yaml has it, or <run/> with docker run), and on a host with AppArmor <apparmor/> too (compose.rockchip.apparmor.yaml).",
     "limits": "Limits",
     "limitsLine": "How much it does at once. The defaults follow the hardware: with a hardware encoder, 4 video conversions, else 1 for every 4 cores; all streams, twice that, since copying and converting audio are cheap.",
     "conversions": "Video conversions",

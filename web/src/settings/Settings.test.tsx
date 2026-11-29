@@ -280,7 +280,7 @@ test("playback says when Rockchip's engines can't tell their chip, and how to sh
   start("/settings/playback");
   const notice = (await screen.findByText("Rockchip's video engines can't tell which chip they're on.")).closest("[role=status]") as HTMLElement;
   expect(within(notice).getByText(/convert H\.264 here, but not HEVC, VP9 or AV1/)).toBeTruthy();
-  expect(within(notice).getByText("security_opt: systempaths=unconfined").tagName).toBe("CODE");
+  expect(within(notice).getByText("systempaths=unconfined").tagName).toBe("CODE");
   expect(within(notice).getByText("apparmor=unconfined").tagName).toBe("CODE");
   expect(within(notice).getByText(/compose\.rockchip\.apparmor\.yaml/)).toBeTruthy();
 

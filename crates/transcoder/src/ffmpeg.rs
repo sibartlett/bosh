@@ -26,7 +26,7 @@ use crate::devices::{self, ChipHidden};
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 32;
+const DETECTION_REVISION: u32 = 33;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -234,6 +234,16 @@ fn warn_of_unknown_chip(caps: &Capabilities) {
     {
         tracing::warn!("{}", unknown_chip_warning(cause));
     }
+}
+
+/// [`Capabilities::rockchip_chip_unknown`]: FFmpeg has MPP, MPP can't read
+/// the chip's name (`chip_hidden`), and HEVC failed its test for it. An MPP
+/// that tells the chip some other way passes HEVC and isn't said to lack
+/// it; one that fails H.264 too for another reason (its device's group not
+/// joined) still has the chip hidden, which is said, so it's fixed with
+/// the rest.
+fn chip_unknown(caps: &Capabilities, chip_hidden: bool) -> bool {
+    chip_hidden && caps.hwaccels.iter().any(|h| h == "rkmpp") && !caps.encoders.iter().any(|e| e.name == "hevc_rkmpp")
 }
 
 /// [`warn_of_unknown_chip`]'s words: the Docker option that is missing, by
@@ -913,14 +923,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.encoders =
         working.iter().filter(|e| e.hardware).cloned().chain(working.iter().filter(|e| !e.hardware).cloned()).collect();
     caps.hdr_transcode = caps.encoders.iter().any(|e| e.main10);
-    // MPP can't tell the chip, and took it for one with H.264 alone: H.264
-    // passed and HEVC didn't. An MPP that tells it some other way, or one
-    // that fails altogether (its device's group not joined), isn't this.
-    let encodes = |name: &str| caps.encoders.iter().any(|e| e.name == name);
-    caps.rockchip_chip_unknown = caps.hwaccels.iter().any(|h| h == "rkmpp")
-        && encodes("h264_rkmpp")
-        && !encodes("hevc_rkmpp")
-        && devices::rockchip_chip_hidden().is_some();
+    caps.rockchip_chip_unknown = chip_unknown(&caps, devices::rockchip_chip_hidden().is_some());
 
     // Rockchip's encoders write no sample aspect ratio: FFmpeg's metadata
     // filters write it after them, where they rewrote their stream here.
@@ -1507,6 +1510,25 @@ fn lists_option(help: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_chip_is_unknown_where_mpp_cant_read_it_and_hevc_failed() {
+        let encoder = |name: &str| enc(name, HwAccel::None);
+        let caps = |hwaccels: &[&str], encoders: &[&str]| Capabilities {
+            hwaccels: hwaccels.iter().map(|&h| h.to_owned()).collect(),
+            encoders: encoders.iter().map(|&e| encoder(e)).collect(),
+            ..Default::default()
+        };
+        // MPP took the chip for one with H.264 alone.
+        assert!(chip_unknown(&caps(&["rkmpp"], &["h264_rkmpp", "libx264"]), true));
+        // MPP failing altogether still has the chip hidden.
+        assert!(chip_unknown(&caps(&["rkmpp"], &["libx264"]), true));
+        // The chip's name read, or HEVC passing all the same: nothing to say.
+        assert!(!chip_unknown(&caps(&["rkmpp"], &["h264_rkmpp", "libx264"]), false));
+        assert!(!chip_unknown(&caps(&["rkmpp"], &["h264_rkmpp", "hevc_rkmpp", "libx264"]), true));
+        // An FFmpeg without MPP.
+        assert!(!chip_unknown(&caps(&["vaapi"], &["libx264"]), true));
+    }
 
     #[test]
     fn the_unknown_chip_warning_names_the_option_that_is_missing() {

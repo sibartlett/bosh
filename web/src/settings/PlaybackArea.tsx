@@ -16,8 +16,11 @@ import { LimitStepper as Stepper } from "./limits";
 
 type View = components["schemas"]["PlaybackSettingsView"];
 
-/** Compose's options that show Rockchip's MPP the device tree (deploy/docker), as written in a file. */
-const SYSTEMPATHS = "security_opt: systempaths=unconfined";
+/** The security options that show Rockchip's MPP the device tree (deploy/docker). */
+const SYSTEMPATHS = "systempaths=unconfined";
+/** Where they go: Compose's setting, and docker run's option. */
+const COMPOSE_OPTION = "security_opt";
+const RUN_OPTION = "--security-opt";
 const APPARMOR = "apparmor=unconfined";
 type Change = components["schemas"]["PlaybackSettingsChange"];
 
@@ -209,6 +212,8 @@ export function ChipUnknown({ className }: { className?: string }) {
           components={{
             systempaths: <code className="font-mono">{SYSTEMPATHS}</code>,
             apparmor: <code className="font-mono">{APPARMOR}</code>,
+            compose: <code className="font-mono">{COMPOSE_OPTION}</code>,
+            run: <code className="font-mono">{RUN_OPTION}</code>,
           }}
         />
       </p>

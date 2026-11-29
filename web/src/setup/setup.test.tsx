@@ -498,7 +498,7 @@ test("Rockchip's engines that can't tell their chip are said in Playback, with t
   );
   start("/setup/playback");
   expect(await screen.findByText("Rockchip's video engines can't tell which chip they're on.")).toBeTruthy();
-  expect(screen.getByText("security_opt: systempaths=unconfined").tagName).toBe("CODE");
+  expect(screen.getByText("systempaths=unconfined").tagName).toBe("CODE");
   expect(screen.queryByText("Converting 4K is slow without a hardware encoder.")).toBeNull();
 });
 

@@ -278,8 +278,8 @@ pub(crate) struct TranscoderView {
     burns_pictures: bool,
     /// Rockchip's video engines can't read which chip they're on (a
     /// container that hides the device tree), so they convert H.264 and
-    /// none of HEVC, VP9 or AV1: H.264 passed the transcoder's test on
-    /// them and HEVC failed.
+    /// none of HEVC, VP9 or AV1: HEVC failed the transcoder's test on
+    /// them.
     rockchip_chip_unknown: bool,
 }
 
