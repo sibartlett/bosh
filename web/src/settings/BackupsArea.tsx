@@ -104,15 +104,17 @@ export function BackupsArea() {
   const location = useLocation();
   const navigate = useNavigate();
   const wanted = (location.state as { restore?: unknown } | null)?.restore;
+  // Judged on a list asked for since this page opened: one cached from before may not have it yet.
+  const listedSince = page.isFetchedAfterMount && !page.isFetching;
   useEffect(() => {
-    if (typeof wanted !== "string" || !data) return;
+    if (typeof wanted !== "string" || !data || !listedSince) return;
     navigate(location.pathname, { replace: true, state: null });
     const entry = data.backups.find((b) => b.id === wanted && b.health === "checked");
     if (entry) {
       setStopped(false);
       setTarget({ backup: entry });
     } else setFlash(<Notice tone="problem" title={t("list.restoreGone")} live={false} />);
-  }, [wanted, data, navigate, location.pathname, t]);
+  }, [wanted, data, listedSince, navigate, location.pathname, t]);
 
   const running = Boolean(data?.running) || asked !== null || backUp.isPending;
   return (

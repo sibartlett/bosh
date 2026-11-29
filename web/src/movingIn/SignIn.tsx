@@ -43,13 +43,16 @@ export function PlexWaiting(props: { onSignedIn: (state: SignInState) => void; o
   const [asking, setAsking] = useState<unknown>(null);
   const [reopened, setReopened] = useState(false);
   const done = useRef(false);
+  // Only an answer since this began counts: a sign-in before holds until
+  // Plex allows the new one (`waiting`), and the cache may still have it.
+  const [since] = useState(() => Date.now());
   const { onSignedIn } = props;
   useEffect(() => {
-    if (sign.data?.signed_in && !done.current) {
+    if (sign.data?.signed_in && !sign.data.waiting && sign.dataUpdatedAt > since && !done.current) {
       done.current = true;
       onSignedIn(sign.data);
     }
-  }, [sign.data, onSignedIn]);
+  }, [sign.data, sign.dataUpdatedAt, since, onSignedIn]);
   const reopen = async () => {
     setAsking(null);
     if (signInPage) {

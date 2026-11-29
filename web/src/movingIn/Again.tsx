@@ -231,7 +231,7 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
           <SumItem icon="clock">{t("check.keepsGoing")}</SumItem>
         </ul>
       </section>
-      {start.error != null && !about && codeOf(start.error) !== "plex_signed_out" && <Problem error={start.error instanceof Error ? start.error : new Error(String(start.error))} className="max-w-[52rem]" />}
+      {start.error != null && !asked.some((p) => p.plex_user === about) && codeOf(start.error) !== "plex_signed_out" && <Problem error={start.error instanceof Error ? start.error : new Error(String(start.error))} className="max-w-[52rem]" />}
       {codeOf(start.error) === "plex_signed_out" && (
         <Notice tone="trouble" icon="key" title={t("again.signInTitle")} className="max-w-[52rem]" action={<div className="flex flex-wrap gap-3"><SignInButton after="again" /></div>}>
           {t("again.signInLine")}

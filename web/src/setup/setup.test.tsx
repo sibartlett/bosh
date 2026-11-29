@@ -913,3 +913,13 @@ test("Your Plex server's foot starts fresh instead, back on Libraries' path", as
   expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
   await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", skipped: ["plex"] }));
 });
+
+test("choosing to bring Plex over after Libraries was done leaves Libraries skipped, not done, and stays on Your Plex server", async () => {
+  midway({ at: "start", done: ["server", "start", "libraries"] }, { "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }) });
+  const user = userEvent.setup();
+  start("/setup/start");
+  await user.click(await screen.findByRole("button", { name: /Bring over my Plex server/ }));
+  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "plex", done: ["server", "start"], skipped: ["libraries"] }));
+  expect(await screen.findByRole("heading", { name: "Your Plex server" })).toBeTruthy();
+  expect(at.current).toBe("/setup/plex");
+});

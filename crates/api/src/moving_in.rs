@@ -71,6 +71,7 @@ pub(crate) struct FolderRequest {
 /// A Home user's Plex PIN, to check with Plex.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
+#[schema(as = PlexPinRequest)]
 pub(crate) struct PinRequest {
     /// Plex's id for them, from the plan.
     plex_user: String,

@@ -86,14 +86,7 @@ function Running({ data }: { data: Jobs }) {
                   <span>{holds.length ? t("tasks.using", { what: andList(holds) }) : t("tasks.working")}</span>
                 </span>
                 <span className="task-act">
-                  {job.kind === MOVING_IN ? (
-                    // Moving in is stopped where it's run (DESIGN.md#moving-in).
-                    <Link className="act-button no-underline" to="/settings/moving-in" aria-label={t("tasks.openLabel", { what: kind })}>
-                      {t("tasks.open")}
-                    </Link>
-                  ) : (
-                    <CancelButton id={job.id} kind={kind} what={what} running />
-                  )}
+                  <CancelButton id={job.id} jobKind={job.kind} kind={kind} what={what} running />
                 </span>
               </li>
             );
@@ -268,7 +261,7 @@ function JobRow({ job, first, kind, paused }: { job: Job; first: boolean; kind: 
       <span className="task-act">
         {/* Paused, nothing of the kind runs until it's resumed: Run now would say what isn't so. */}
         {!paused && <RunNowButton id={job.id} label={t("tasks.runNowLabel", { what })} />}
-        <CancelButton id={job.id} kind={kind} what={what} />
+        <CancelButton id={job.id} jobKind={job.kind} kind={kind} what={what} />
       </span>
     </li>
   );
@@ -294,7 +287,20 @@ function RunNowButton({ id, label, words }: { id: string; label: string; words?:
 }
 
 /** Cancel; on a job running, it asks once more (Yes, cancel), as the work done is lost. */
-function CancelButton({ id, kind, what, running }: { id: string; kind: string; what: string; running?: boolean }) {
+/** Cancel, or for the move from Plex, Open: it's stopped where it's run (DESIGN.md#moving-in), whether running, waiting or retrying. */
+function CancelButton(props: { id: string; jobKind: string; kind: string; what: string; running?: boolean }) {
+  const { t } = useTranslation("activity");
+  if (props.jobKind === MOVING_IN) {
+    return (
+      <Link className="act-button no-underline" to="/settings/moving-in" aria-label={t("tasks.openLabel", { what: props.kind })}>
+        {t("tasks.open")}
+      </Link>
+    );
+  }
+  return <CancelJob {...props} />;
+}
+
+function CancelJob({ id, kind, what, running }: { id: string; kind: string; what: string; running?: boolean }) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const changed = useQueueChange();
@@ -355,7 +361,7 @@ function Retrying({ data }: { data: Jobs }) {
               </span>
               <span className="task-act">
                 <RunNowButton id={job.id} label={t("tasks.runNowLabel", { what: what || kind })} words={t("tasks.retryNow")} />
-                <CancelButton id={job.id} kind={kind} what={what || kind} />
+                <CancelButton id={job.id} jobKind={job.kind} kind={kind} what={what || kind} />
               </span>
             </li>
           );

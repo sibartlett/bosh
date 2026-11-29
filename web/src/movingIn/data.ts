@@ -221,7 +221,9 @@ export function chooseBring(change: Partial<Bring>) {
 /** Keeps what looking through Plex found, for the server it's of. */
 export function keepPlan(plan: Plan) {
   if (choices.plan === plan) return;
-  choices = { ...choices, server: plan.server.id, plan };
+  // Choices are by Plex's section and user ids, which another server may use too.
+  const was = choices.server === plan.server.id ? choices : fresh;
+  choices = { ...was, server: plan.server.id, plan };
   changed();
 }
 

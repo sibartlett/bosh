@@ -182,7 +182,8 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
     const left = plex ? "libraries" : "plex";
     change((was) => ({
       ...was,
-      done: was.done.includes("start") ? was.done : [...was.done, "start"],
+      // The step left out is skipped, never done: the server keeps one or the other.
+      done: [...was.done.filter((s) => s !== left && s !== "start"), "start"],
       skipped: [...was.skipped.filter((s) => s !== "start" && s !== to && s !== left), left],
       lastSkipped: undefined,
       at: to,

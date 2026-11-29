@@ -25,7 +25,11 @@ export function PlexStep(props: StepProps) {
   const signIn = useMutation({ mutationFn: startPlexSignIn, onSuccess: () => setMode("waiting") });
   const signedIn = (state: SignInState) => {
     client.setQueryData(signInQuery.queryKey, state);
-    setMode("server");
+    // An address and a token choose the server as they sign in.
+    if (state.server) {
+      choicesFor(state.server.id);
+      setMode("start");
+    } else setMode("server");
   };
   const state = sign.data;
   const chosen = state?.signed_in ? state.server : null;
@@ -36,7 +40,9 @@ export function PlexStep(props: StepProps) {
   );
   let body;
   if (sign.isPending) body = <Skeleton className="mt-8 h-40 w-full" />;
-  else if (chosen && mode !== "server") {
+  else if (mode === "waiting") {
+    body = <PlexWaiting className="mt-8" onSignedIn={signedIn} onCancel={() => setMode("start")} tokenLink={tokenLink} />;
+  } else if (chosen && mode !== "server" && mode !== "token") {
     body = (
       <>
         <Notice tone="good" icon="move" title={t("plex.lookingTitle", { name: chosen.name })} className="mt-8" live={false}>
@@ -67,8 +73,6 @@ export function PlexStep(props: StepProps) {
         />
       </div>
     );
-  } else if (mode === "waiting") {
-    body = <PlexWaiting className="mt-8" onSignedIn={signedIn} onCancel={() => setMode("start")} tokenLink={tokenLink} />;
   } else if (mode === "token") {
     body = (
       <div className="mt-8">

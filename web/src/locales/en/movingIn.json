@@ -189,6 +189,7 @@
     "yourProfile": "Your Plex history comes to your profile, <strong>{{name}}</strong>.",
     "ownPin": "Your profile's PIN (optional)",
     "ownPinHint": "Plex doesn't say what yours is. Type one to keep your profile locked here too.",
+    "ownPinShape": "A PIN is 4 to 6 digits.",
     "kinds": {
       "you": "You: the Plex account that owns the server",
       "member": "Plex Home member",

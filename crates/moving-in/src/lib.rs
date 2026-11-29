@@ -395,6 +395,7 @@ impl MovingIn {
                 None => {
                     return Ok(SignInState {
                         signed_in: session.token.is_some(),
+                        waiting: false,
                         account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
                         server: session.chosen.as_ref().map(|c| c.info.clone()),
                     });
@@ -407,6 +408,7 @@ impl MovingIn {
             let session = self.session();
             return Ok(SignInState {
                 signed_in: session.token.is_some(),
+                waiting: true,
                 account: session.account.as_ref().map(|a| a.title.clone()).filter(|t| !t.is_empty()),
                 server: session.chosen.as_ref().map(|c| c.info.clone()),
             });
@@ -415,10 +417,10 @@ impl MovingIn {
         let name = Some(account.title.clone()).filter(|t| !t.is_empty());
         // Another sign-in started meanwhile: this one is dropped.
         if self.session().pin != Some(pin) {
-            return Ok(SignInState { signed_in: false, account: None, server: None });
+            return Ok(SignInState { signed_in: false, waiting: true, account: None, server: None });
         }
         self.signed_in(token, account, None);
-        Ok(SignInState { signed_in: true, account: name, server: None })
+        Ok(SignInState { signed_in: true, waiting: false, account: name, server: None })
     }
 
     /// A run waiting for a sign-in goes on once there's one.
@@ -539,8 +541,20 @@ impl MovingIn {
                     return Err(MoveError::NotOwned);
                 }
                 let token = server_token(resource, &token);
-                let (address, server) =
-                    self.reach(resource, &token, address.as_ref()).await.ok_or(MoveError::Unreachable)?;
+                let reached = match self.reach(resource, &token, address.as_ref()).await {
+                    Some(reached) => Some(reached),
+                    // Chosen again by id (a catch-up): the address the last
+                    // move reached it at, where plex.tv's don't answer.
+                    None if address.is_none() => match self.inner.store.latest().await? {
+                        Some(run) if run.server_id == id => match parse_address(&run.address) {
+                            Ok(last) => self.reach(resource, &token, Some(&last)).await,
+                            Err(_) => None,
+                        },
+                        _ => None,
+                    },
+                    None => None,
+                };
+                let (address, server) = reached.ok_or(MoveError::Unreachable)?;
                 (resource.clone(), address, server)
             }
             (None, Some(address)) => {
@@ -841,18 +855,26 @@ impl MovingIn {
             let mut choices = latest.choices.clone();
             // Plex libraries the last move didn't bring, chosen now: merged
             // with the earlier choices, from what looking through Plex found.
-            let wanted: Vec<&LibraryRequest> = request
-                .libraries
-                .iter()
-                .filter(|r| r.bring && !choices.libraries.iter().any(|l| l.section == r.section))
-                .collect();
+            let mut wanted: Vec<&LibraryRequest> = Vec::new();
+            for asked in &request.libraries {
+                if asked.bring
+                    && !choices.libraries.iter().any(|l| l.section == asked.section)
+                    && !wanted.iter().any(|w| w.section == asked.section)
+                {
+                    wanted.push(asked);
+                }
+            }
             if !wanted.is_empty() {
                 let looked = {
                     let session = self.session();
                     let same = session.chosen.as_ref().is_some_and(|c| c.info.id == latest.server_id);
+                    if !same {
+                        // Another server chosen since, or none (a restart): it's chosen again first.
+                        return Err(MoveError::NoServer);
+                    }
                     match &session.looking {
-                        Looking::Ready(looked) if same => looked.as_ref().clone(),
-                        Looking::Failed(err) if same => return Err(err.clone()),
+                        Looking::Ready(looked) => looked.as_ref().clone(),
+                        Looking::Failed(err) => return Err(err.clone()),
                         _ => return Err(invalid("libraries", "movingIn.stillLooking", None)),
                     }
                 };

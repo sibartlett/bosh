@@ -12081,7 +12081,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PinRequest"
+                "$ref": "#/components/schemas/PlexPinRequest"
               }
             }
           },
@@ -29158,6 +29158,25 @@
           }
         }
       },
+      "PlexPinRequest": {
+        "type": "object",
+        "description": "A Home user's Plex PIN, to check with Plex.",
+        "required": [
+          "plex_user",
+          "pin"
+        ],
+        "properties": {
+          "pin": {
+            "type": "string",
+            "description": "Their Plex PIN, as typed. Never kept, logged or shown again."
+          },
+          "plex_user": {
+            "type": "string",
+            "description": "Plex's id for them, from the plan."
+          }
+        },
+        "additionalProperties": false
+      },
       "PlexServer": {
         "type": "object",
         "description": "One of the Plex account's servers.",
@@ -33522,6 +33541,10 @@
           },
           "signed_in": {
             "type": "boolean"
+          },
+          "waiting": {
+            "type": "boolean",
+            "description": "A new sign-in with Plex's window waits to be allowed: a sign-in\nbefore still holds meanwhile, so `signed_in` alone isn't the new one."
           }
         }
       },

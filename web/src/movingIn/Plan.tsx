@@ -150,11 +150,13 @@ function Looking({ checks }: { checks: { libraries: boolean; folders: boolean; p
 // Libraries -------------------------------------------------------------
 
 /** Where Plex and Bosh see the same files, where they differ: Plex `/data/media`, Bosh `/volume1/media`. */
-function seenAt(plan: Plan): [string, string] | null {
-  for (const folder of plan.libraries.flatMap((l) => l.folders)) {
-    if (!folder.path || folder.path === folder.plex_path) continue;
-    const a = folder.plex_path.split("/");
-    const b = folder.path.split("/");
+function seenAt(plan: Plan): [string, string] | "same" | null {
+  const folders = plan.libraries.flatMap((l) => l.folders);
+  const trim = (path: string) => path.replace(/(.)\/+$/, "$1");
+  for (const folder of folders) {
+    if (!folder.path || trim(folder.path) === trim(folder.plex_path)) continue;
+    const a = trim(folder.plex_path).split("/");
+    const b = trim(folder.path).split("/");
     // Only a folder that ends alike says where the two see the same files.
     if (a.at(-1) !== b.at(-1)) continue;
     while (a.length > 1 && b.length > 1 && a.at(-1) === b.at(-1)) {
@@ -163,7 +165,8 @@ function seenAt(plan: Plan): [string, string] | null {
     }
     return [a.join("/") || "/", b.join("/") || "/"];
   }
-  return null;
+  // The same only where some folder says so; nothing said where none does.
+  return folders.some((f) => f.path && trim(f.path) === trim(f.plex_path)) ? "same" : null;
 }
 
 function Libraries({ plan }: { plan: Plan }) {
@@ -177,16 +180,17 @@ function Libraries({ plan }: { plan: Plan }) {
   return (
     <>
       <p className="max-w-[52rem] text-base text-ink-soft">
-        {paths ? (
+        {Array.isArray(paths) ? (
           <Trans
             t={t}
             i18nKey="libraries.paths"
             values={{ plex: paths[0], here: paths[1] }}
             components={{ code: <span className="font-mono text-sm" /> }}
           />
-        ) : (
-          t("libraries.samePaths")
-        )}{" "}
+        ) : paths === "same" ? (
+          `${t("libraries.samePaths")} `
+        ) : null}
+        {Array.isArray(paths) && " "}
         {lines.join(" ")}
       </p>
       {plan.libraries.length === 0 ? (
@@ -534,6 +538,7 @@ function You({ me, checked }: { me: Me; checked: Record<string, string> }) {
           autoComplete="off"
           className="max-w-[16rem] [&_input]:font-mono"
           hint={t("people.ownPinHint")}
+          error={(checked[""] ?? "").length > 0 && (checked[""] ?? "").length < 4 ? t("people.ownPinShape") : undefined}
         />
       ) : (
         <Button kind="quiet" icon="lock" className="-ml-2 self-start" onClick={() => setOpen(true)}>
@@ -785,7 +790,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   const about = aboutOf(error);
   const aboutName = about ? (plan.people.find((p) => p.plex_user === about)?.name ?? plan.libraries.find((l) => l.section === about)?.title) : undefined;
   const fields = error instanceof Failure ? error.fields : {};
-  const fixAt = fields.people ? "people" : fields.libraries ? "libraries" : null;
+  const fixAt = fields.people || fields.pin ? "people" : fields.libraries ? "libraries" : null;
   const signedOutNow = forgot || codeOf(error) === "plex_signed_out";
   return (
     <>

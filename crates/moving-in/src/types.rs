@@ -38,6 +38,10 @@ pub struct SignInStarted {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct SignInState {
     pub signed_in: bool,
+    /// A new sign-in with Plex's window waits to be allowed: a sign-in
+    /// before still holds meanwhile, so `signed_in` alone isn't the new one.
+    #[serde(default)]
+    pub waiting: bool,
     /// The Plex account's name, once signed in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub account: Option<String>,
