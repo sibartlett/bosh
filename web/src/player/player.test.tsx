@@ -1,17 +1,17 @@
 // The player (specs/web.md#the-player): what it asks the server, what it
 // reports, and its controls, panels, keys, cards and the small player.
-import { act, cleanup, render, renderHook, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { decodeFailure } from "../Player";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { at, events, me, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
-import { inIntro, markersFrom, nextFrom, NO_MARKERS, spriteFrom, UpNext, useUpNext, type Markers } from "./markers";
+import { inIntro, markersFrom, nextFrom, NO_MARKERS, SKIP_ALONE_MS, spriteFrom, UpNext, useSkipAlone, useUpNext, type Markers } from "./markers";
 import { namedChapter, SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
@@ -1268,6 +1268,129 @@ test("Skip intro comes from the play answer, skips to the intro's end, and takes
   } finally {
     document.documentElement.classList.remove("tv");
   }
+});
+
+test("Skip intro's 8 seconds by itself start as an intro is entered, once it can be seen, and again on entering it anew", () => {
+  vi.useFakeTimers();
+  try {
+    expect(SKIP_ALONE_MS).toBe(8_000);
+    const { result, rerender } = renderHook(({ entered, showable }) => useSkipAlone(entered, showable), {
+      initialProps: { entered: null as string | null, showable: true },
+    });
+    expect(result.current).toBe(false);
+    // Entered while a card covers the picture: the count waits for it to go.
+    rerender({ entered: "s1:100000", showable: false });
+    act(() => void vi.advanceTimersByTime(20_000));
+    expect(result.current).toBe(true);
+    rerender({ entered: "s1:100000", showable: true });
+    act(() => void vi.advanceTimersByTime(7_900));
+    expect(result.current).toBe(true);
+    act(() => void vi.advanceTimersByTime(200));
+    expect(result.current).toBe(false);
+    // Out of it and back in: a fresh count.
+    rerender({ entered: null, showable: true });
+    rerender({ entered: "s1:100000", showable: true });
+    expect(result.current).toBe(true);
+    act(() => void vi.advanceTimersByTime(8_000));
+    expect(result.current).toBe(false);
+    // Another intro (or the next title's) is entered anew too.
+    rerender({ entered: "s2:100000", showable: true });
+    expect(result.current).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+describe("Skip intro, as it plays", () => {
+  const intro = { kind: "intro", start_ms: 100_000, end_ms: 190_000 };
+  const skip = () => screen.queryByRole("button", { name: "Skip intro" });
+  const idle = () => document.querySelector(".player")!.classList.contains("p-idle");
+  const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
+  /** The playhead moves to `seconds`, by a seek or by playing. */
+  const reach = (seconds: number) =>
+    act(() => {
+      video().currentTime = seconds;
+      video().dispatchEvent(new Event("timeupdate"));
+    });
+  const moveMouse = () => act(() => void fireEvent.pointerMove(document.querySelector(".player")!));
+
+  /** Playing from the start, before the intro: the controls' hiding and Skip's count both on the fake clock. */
+  async function playing() {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
+    signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 0, markers: [intro] } }) });
+    start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+    await streaming();
+    act(() => {
+      video().dispatchEvent(new Event("loadedmetadata"));
+      video().dispatchEvent(new Event("playing"));
+    });
+    reach(30);
+    expect(skip()).toBeNull();
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  test("shows by itself for 8 seconds, then hides while the controls do", async () => {
+    await playing();
+    reach(101);
+    moveMouse();
+    expect(skip()).not.toBeNull();
+    // The controls hide after 3 seconds; Skip intro stays by itself.
+    wait(3_500);
+    expect(idle()).toBe(true);
+    expect(skip()).not.toBeNull();
+    wait(4_000);
+    expect(skip()).not.toBeNull();
+    // Past 8 seconds, gone with the controls: unmounted, so it can't take the focus.
+    wait(1_000);
+    expect(idle()).toBe(true);
+    expect(skip()).toBeNull();
+  });
+
+  test("after its 8 seconds, shows with the controls and hides with them", async () => {
+    await playing();
+    reach(101);
+    wait(9_000);
+    expect(skip()).toBeNull();
+    moveMouse();
+    expect(idle()).toBe(false);
+    expect(skip()).not.toBeNull();
+    wait(3_500);
+    expect(idle()).toBe(true);
+    expect(skip()).toBeNull();
+    // Pressing it still skips to the intro's end, and says so.
+    moveMouse();
+    act(() => void fireEvent.click(skip()!));
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+    expect(said()).toBe("Intro skipped");
+  });
+
+  test("entering the intro again gives a fresh 8 seconds; a seek inside it doesn't", async () => {
+    await playing();
+    reach(101);
+    wait(5_000);
+    // A seek within the intro: the count goes on from when it was entered.
+    reach(150);
+    expect(skip()).not.toBeNull();
+    wait(3_500);
+    expect(idle()).toBe(true);
+    expect(skip()).toBeNull();
+    // Seeking out and back in: 8 seconds afresh, with the controls hidden.
+    reach(300);
+    reach(120);
+    expect(skip()).not.toBeNull();
+    wait(7_500);
+    expect(skip()).not.toBeNull();
+    wait(1_000);
+    expect(skip()).toBeNull();
+    // Back before it, and played up to it again: afresh too.
+    reach(90);
+    reach(100.5);
+    expect(skip()).not.toBeNull();
+    wait(8_500);
+    expect(skip()).toBeNull();
+  });
 });
 
 test("signing out stops what plays in the corner", async () => {

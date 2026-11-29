@@ -231,3 +231,64 @@ export function UpNext(props: {
 export function inIntro(markers: Markers, time: number): { start_ms: number; end_ms: number } | null {
   return markers.intros.find((intro) => time >= intro.start_ms && time < intro.end_ms - 1000) ?? null;
 }
+
+/** How long Skip intro shows by itself as the intro begins; after that, only with the controls. */
+export const SKIP_ALONE_MS = 8_000;
+
+/**
+ * Whether Skip intro shows by itself: for `SKIP_ALONE_MS` from when the
+ * playhead enters an intro and the pill can be seen (`showable`: no card
+ * over the picture, not the small player), so a slow start takes nothing
+ * from it. `entered` names the intro entered (its session and start), or
+ * null outside one: entering again, from outside or by playing up to it
+ * again, gives a fresh count; a seek inside it doesn't. After the count
+ * the pill shows only with the controls (specs/web.md#the-player).
+ */
+export function useSkipAlone(entered: string | null, showable: boolean): boolean {
+  const [count, setCount] = useState<{ entered: string | null; counting: boolean; over: boolean }>({ entered, counting: false, over: false });
+  let now = count;
+  // Another intro, or none: start over, at once rather than an effect later.
+  if (now.entered !== entered) now = { entered, counting: false, over: false };
+  if (entered !== null && showable && !now.counting) now = { ...now, counting: true };
+  if (now !== count) setCount(now);
+  useEffect(() => {
+    if (now.entered === null || !now.counting) return;
+    const counted = now.entered;
+    const timer = setTimeout(() => setCount((was) => (was.entered === counted ? { ...was, over: true } : was)), SKIP_ALONE_MS);
+    return () => clearTimeout(timer);
+  }, [now.entered, now.counting]);
+  return entered !== null && !now.over;
+}
+
+/**
+ * Skip intro's pill. While the mouse is over it or it has the focus it
+ * stays, as the controls do over their bar; gone from under either (pressed,
+ * or the intro over), it says so, since no pointerleave or blur may come.
+ */
+export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) => void; onFocused: (focused: boolean) => void }) {
+  const { t } = useTranslation("player");
+  const { onHover, onFocused } = props;
+  const latest = useRef({ onHover, onFocused });
+  latest.current = { onHover, onFocused };
+  useEffect(
+    () => () => {
+      latest.current.onHover(false);
+      latest.current.onFocused(false);
+    },
+    [],
+  );
+  return (
+    <button
+      type="button"
+      className="p-pill p-skip-intro"
+      onClick={props.onSkip}
+      onPointerEnter={() => onHover(true)}
+      onPointerLeave={() => onHover(false)}
+      onFocus={() => onFocused(true)}
+      onBlur={() => onFocused(false)}
+    >
+      <PIcon name="skip" />
+      {t("ui.skipIntro")}
+    </button>
+  );
+}

@@ -837,7 +837,10 @@ by the same decision, with these differences:
   of unknown length, none. The
   decision gives them (`markers`), with the copy's chapters
   (`chapters`, 500 at most); players offer "Skip intro" in the intro and
-  "Next episode" at the credits.
+  "Next episode" at the credits. Skip intro shows by itself for the first
+  8 seconds after the intro is entered, then only with the player's
+  controls; entering it again gives a fresh 8 seconds, a seek inside it
+  doesn't ([web.md](web.md#the-player)).
 - **The credits** that mark the end are the last credits marker's start,
   where it's in the copy's second half: one earlier is a cold open's or
   a mistake. Watched, Up next and autoplay come from there; a copy without

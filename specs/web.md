@@ -551,7 +551,14 @@ reports what it sees and does what the server answers.
   place) or Play from the start; the player asks "Resume from 1:02:14"
   or "Start over" only when it opens without that choice (a bookmarked
   address, the system's media controls).
-- **Skip intro** and **Next episode** at the markers; Up Next at the
+- **Skip intro** and **Next episode** at the markers. Skip intro shows
+  by itself for its first 8 seconds as the playhead enters an intro, even
+  with the controls hidden, then only with the controls, hiding with
+  them (unmounted, so it can't be reached by Tab), or while the mouse is
+  over it or it has the focus. Entering the intro again, by a seek from
+  outside it or by playing up to it again, gives a fresh 8 seconds; a
+  seek inside it doesn't. On a TV it takes the focus only in those 8
+  seconds, and gives it back to Play as they end. Up Next at the
   credits, counting down 10 seconds, with the choice to stay: what's next
   in the queue, and where it comes from ("In your queue", "Next in Slow
   Horses"). With autoplay off, the same card without the count, waiting;

@@ -30,7 +30,7 @@ import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import { inIntro, markersFrom, nextFrom, UpNext, useUpNext, type Markers, type Previews } from "./player/markers";
+import { inIntro, markersFrom, nextFrom, SkipIntro, UpNext, useSkipAlone, useUpNext, type Markers, type Previews } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
@@ -1002,17 +1002,24 @@ export function PlayerPage(props: {
   const quiet = volume.muted || volume.level === 0;
   const frames = handle?.video.getVideoPlaybackQuality?.();
   const intro = live ? inIntro(markers, media.time) : null;
-  // On a TV the remote's arrows seek, so Skip intro and Up next take the
-  // focus as they come (OK presses them), from Play or from nowhere, and
-  // give it back to Play as they go.
-  const offered = mini || card ? null : intro ? "intro" : upNext.card ? "upnext" : null;
+  // Skip intro shows by itself for its first 8 seconds, then only with the
+  // controls, or while the mouse is over it or it has the focus
+  // (specs/web.md#the-player).
+  const skipAlone = useSkipAlone(intro && session ? `${session}:${intro.start_ms}` : null, !blocked && !mini);
+  const [skipFocused, setSkipFocused] = useState(false);
+  const showSkip = intro !== null && (skipAlone || !idle || skipFocused);
+  // On a TV the remote's arrows seek, so Skip intro (while it shows by
+  // itself) and Up next take the focus as they come (OK presses them), from
+  // Play or from nowhere, and give it back to Play as they go; Skip intro
+  // is then reached with the controls.
+  const offered = mini || card ? null : intro && skipAlone ? "intro" : upNext.card ? "upnext" : null;
   useEffect(() => {
     if (!document.documentElement.classList.contains("tv")) return;
     const active = document.activeElement;
     const idle = active === null || active === document.body || active === playButton.current;
     if (offered && idle) {
       document.querySelector<HTMLElement>(offered === "intro" ? ".p-skip-intro" : ".p-upnext .p-action")?.focus({ preventScroll: true });
-    } else if (!offered && !mini && (active === null || active === document.body)) {
+    } else if (!offered && !mini && (active === null || active === document.body || active?.classList.contains("p-skip-intro"))) {
       playButton.current?.focus({ preventScroll: true });
     }
   }, [offered]);
@@ -1221,19 +1228,16 @@ export function PlayerPage(props: {
             <div className="p-notice" role="status" hidden={!notice}>
               {notice}
             </div>
-            {intro && (
-              <button
-                type="button"
-                className="p-pill p-skip-intro"
-                onClick={() => {
+            {intro && showSkip && (
+              <SkipIntro
+                onSkip={() => {
                   seekTo(intro.end_ms);
                   say(t("player:ui.introSkipped"));
                   playButton.current?.focus();
                 }}
-              >
-                <PIcon name="skip" />
-                {t("player:ui.skipIntro")}
-              </button>
+                onHover={(over) => (hovering.current = over)}
+                onFocused={setSkipFocused}
+              />
             )}
             {kept !== null && (
               <div className="p-notice p-kept" role="status">
