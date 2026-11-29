@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_rules (id, profile_id, library_id, kind, title, series_id, rule_key, program_key,\n                 channel_id, start, only_channel, padding_before, padding_after, keep, keep_count, priority, created)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)\n             ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 17
+    },
+    "nullable": []
+  },
+  "hash": "c027ff70a2beaf1f8d30ef50bfc4d8c07ea0253e99188d74bb8dfb71494894a5"
+}

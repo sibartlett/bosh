@@ -7,6 +7,10 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[features]
+# Hooks only tests use: holding imports before they're written.
+test-util = []
+
 [dependencies]
 bytes.workspace = true
 catalog.workspace = true
@@ -49,6 +53,7 @@ futures-util.workspace = true
 bytes.workspace = true
 context = { workspace = true, features = ["test-util"] }
 integrations = { workspace = true, features = ["test-util"] }
+live = { workspace = true, features = ["test-util"] }
 live-api = { workspace = true, features = ["conformance"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }

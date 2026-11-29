@@ -770,9 +770,11 @@ an administrator everyone's.
   have one, else by title, on its channel or any) is
   left as it is, whether that rule schedules this airing or not; so is a
   program a one-program or movie rule made from the same airing still
-  records, while one whose recording was taken off is replaced, so the
-  program records again. Timers are made one at a time, so two taps at
-  once make one.
+  records, while one whose recording was taken off is replaced (removed
+  first, then made again), so the program records again. Two taps at once
+  make one: the database keeps a profile's rules one a program or series
+  ([live.md](live.md#as-built-recordings)), and the second tap, finding
+  the first's rule, is answered as done.
 - **Fields.** `PrePaddingSeconds` and `PostPaddingSeconds` are the rule's
   padding (taken within 0 to 3 hours); `Priority` is the rule's, as a
   number from −2 (lowest) to 2 (highest), 0 normal; `KeepUntil:

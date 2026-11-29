@@ -2613,6 +2613,7 @@ dependencies = [
  "jiff",
  "jobs",
  "limits",
+ "live",
  "live-api",
  "live-m3u",
  "live-xmltv",

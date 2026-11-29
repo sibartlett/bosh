@@ -676,7 +676,13 @@ the routes in `crates/api/src/live_recordings.rs`.
   0 to 3 hours each side; keep `all`, `latest` (1 to 1,000) or `watched`;
   priority `lowest` to `highest`, `normal` by default; a series on one
   channel or on any. A series is the guide's series id where it has one,
-  else the title. At most 1,000 rules a profile.
+  else the title. At most 1,000 rules a profile, and one a program or
+  series, kept by the database: one program or movie by its program key,
+  whatever its kind and airing; a series, or its new episodes, by its
+  series id or title, on any channel or on one (two rules). A second is
+  refused (`liveTv.invalid.ruleExists`), as is a change onto another.
+  A rule whose library was removed stays, records nothing, and says why
+  with `reason: library_gone` until it's given another library.
 - **Wants**, the minimal form of [automation.md](automation.md#wants):
   each scheduled recording wants its work, with the rule as its reason. A
   copy arriving meets every want of the work (from a recording or a scan);
@@ -714,11 +720,18 @@ the routes in `crates/api/src/live_recordings.rs`.
 - **The recordings folder** is `recordings_folder` in Live TV's settings
   (`/live/settings`): an absolute path, made if missing; empty for the
   default, `recordings/` in the data folder.
+- **Works that go.** When the catalog merges a recording's work into
+  another, the recording follows it, by its copy or its want, which the
+  merge moved; when it prunes one, the recording's work is cleared. The
+  database does it as the work goes (`live_recordings_work_goes`).
 - **Import.** A finished file moves to
   `<folder>/<library>/<Show>/Season NN/<Show> - SxxEyy - <subtitle>.ts`
   (or `<Movie (Year)>/<Movie (Year)>.ts`), `<folder>/<library>` becomes a
   location of the library, and the file is added as a `recorded` copy of
-  the work that scans keep (`work_by_owner`). It is then probed and the
+  the work that scans keep (`work_by_owner`), in the same transaction
+  that writes the recording `recorded`, and only while it's still
+  `recording`: one deleted meanwhile stays canceled, its file goes, and
+  no copy is left. It is then probed and the
   library's metadata matched, as a scan's new files are. A file that
   can't be imported stays in `.partial`, the recording `failed` with
   `reason: import`, until it's deleted.

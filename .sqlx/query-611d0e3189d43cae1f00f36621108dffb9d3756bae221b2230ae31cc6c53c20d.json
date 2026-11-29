@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3, path = ?4\n             WHERE id = ?1 AND state = 'recording'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "611d0e3189d43cae1f00f36621108dffb9d3756bae221b2230ae31cc6c53c20d"
+}

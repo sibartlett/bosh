@@ -236,7 +236,9 @@ impl Recordings {
 
     async fn canceled(&self, job: &Job) {
         let inner = &self.0;
-        if let Err(err) = inner.set_state(job.id, RecordingState::Canceled, Some("stopped")).await {
+        // Written by the delete already, unless it came as the server
+        // stopped; never over another end.
+        if let Err(err) = inner.cancel_recording(job.id).await {
             tracing::error!("a canceled recording can't be written: {err}");
         }
         if let Ok(Some(want)) = inner.want_of(job.id).await {
@@ -259,7 +261,12 @@ impl Recordings {
             Err(reason.unwrap_or("no_data"))
         } else {
             match self.import(job.id, path, incomplete).await {
-                Ok(()) => Ok(()),
+                Ok(true) => Ok(()),
+                // Deleted while it was imported: nothing of it stays.
+                Ok(false) => {
+                    self.canceled(job).await;
+                    return;
+                }
                 Err(err) => {
                     // What it wrote stays where it was written, for its
                     // owner to keep or delete.
@@ -272,8 +279,17 @@ impl Recordings {
             Ok(()) => RecordingState::Recorded,
             Err(why) => {
                 let kept = (why == "import").then(|| path.to_string_lossy().into_owned());
-                if let Err(err) = self.failed(job.id, why, kept.as_deref()).await {
-                    tracing::error!("a failed recording can't be written: {err}");
+                match self.failed(job.id, why, kept.as_deref()).await {
+                    Ok(true) => {}
+                    // Deleted as it ended: what it wrote goes with it.
+                    Ok(false) => {
+                        if kept.is_some() {
+                            let _ = tokio::fs::remove_file(path).await;
+                        }
+                        self.canceled(job).await;
+                        return;
+                    }
+                    Err(err) => tracing::error!("a failed recording can't be written: {err}"),
                 }
                 RecordingState::Failed
             }
@@ -290,18 +306,32 @@ impl Recordings {
         }
     }
 
-    async fn failed(&self, id: Uuid, why: &str, kept: Option<&str>) -> Result<(), LiveError> {
+    /// Marks `id` failed, and those sharing it; whether it was, not
+    /// deleted meanwhile.
+    async fn failed(&self, id: Uuid, why: &str, kept: Option<&str>) -> Result<bool, LiveError> {
         let inner = &self.0;
         let mut tx = inner.live.0.db.write().await?;
         let now = inner.live.now();
-        sqlx::query!(
-            "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3,
-                 path = CASE WHEN id = ?1 THEN ?4 END
-             WHERE id = ?1 OR (shares = ?1 AND state = 'scheduled')",
+        let own = sqlx::query!(
+            "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3, path = ?4
+             WHERE id = ?1 AND state = 'recording'",
             id,
             why,
             now,
             kept
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if own == 0 {
+            return Ok(false);
+        }
+        sqlx::query!(
+            "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3, path = NULL
+             WHERE shares = ?1 AND state = 'scheduled'",
+            id,
+            why,
+            now
         )
         .execute(&mut *tx)
         .await?;
@@ -315,12 +345,13 @@ impl Recordings {
         for want in wants.into_iter().flatten() {
             let _ = inner.catalog.change_want(want, "missed", Some(why), None).await;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Moves the finished file into its library's folder and adds it as a
-    /// copy of its work.
-    async fn import(&self, id: Uuid, partial: &Path, incomplete: bool) -> Result<(), LiveError> {
+    /// copy of its work; false when it was deleted meanwhile, and nothing
+    /// of it stays.
+    async fn import(&self, id: Uuid, partial: &Path, incomplete: bool) -> Result<bool, LiveError> {
         let inner = &self.0;
         let r = sqlx::query!(
             r#"SELECT library_id AS "library: Uuid", work_id AS "work: Uuid", title, subtitle, season, episode, year,
@@ -385,7 +416,7 @@ impl Recordings {
         drop(naming);
         // Once moved, a failure takes the file back out of the library's
         // folder: nothing would keep it.
-        let added: Result<Uuid, LiveError> = async {
+        let added: Result<Option<Uuid>, LiveError> = async {
             let connection = sources_local::this_computer(inner.live.connections())
                 .await
                 .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
@@ -416,14 +447,17 @@ impl Recordings {
                 version: entry.version,
                 fingerprint,
             };
-            let copy = inner.catalog.add_recorded_copy(location, &facts, work).await?;
             let target_s = target.to_string_lossy().into_owned();
             let now = inner.live.now();
+            let held = inner.final_writes.read().await;
             let mut tx = inner.live.0.db.write().await?;
-            sqlx::query!(
+            let copy = inner.catalog.add_recorded_copy(&mut tx, location, &facts, work).await?;
+            // Only while it's still under way: a delete meanwhile wrote it
+            // canceled, and that stays, the copy undone with this.
+            let written = sqlx::query!(
                 "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, path = ?3, size = ?4, copy_id = ?5,
                      work_id = ?6, incomplete = incomplete OR ?7
-                 WHERE id = ?1",
+                 WHERE id = ?1 AND state = 'recording'",
                 id,
                 now,
                 target_s,
@@ -433,7 +467,11 @@ impl Recordings {
                 incomplete
             )
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
+            if written == 0 {
+                return Ok(None);
+            }
             sqlx::query!(
                 "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,
                      path = ?5, work_id = ?6
@@ -448,11 +486,18 @@ impl Recordings {
             .execute(&mut *tx)
             .await?;
             tx.commit().await?;
-            Ok(location)
+            drop(held);
+            Ok(Some(location))
         }
         .await;
         let location = match added {
-            Ok(location) => location,
+            Ok(Some(location)) => location,
+            Ok(None) => {
+                if let Err(err) = tokio::fs::remove_file(&target).await {
+                    tracing::warn!("a recording deleted as it was imported stays at {}: {err}", target.display());
+                }
+                return Ok(false);
+            }
             Err(err) => {
                 // Back where it was written, so it isn't lost.
                 if tokio::fs::rename(&target, partial).await.is_err() {
@@ -471,7 +516,7 @@ impl Recordings {
                 tracing::warn!("a recording's match can't be queued: {err}");
             }
         }
-        Ok(())
+        Ok(true)
     }
 }
 

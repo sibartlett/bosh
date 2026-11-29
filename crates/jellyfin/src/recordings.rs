@@ -422,8 +422,9 @@ async fn has_rule(
 }
 
 /// Makes a rule of `kind` for the program at `start` on `channel`, as
-/// `body` asks, unless the caller's profile has one. One at a time, so two
-/// taps at once make one.
+/// `body` asks, unless the caller's profile has one. Two taps at once make
+/// one: the database keeps a profile's rules for one program or series
+/// apart, and the second finds the first.
 async fn add(
     jellyfin: &Jellyfin,
     caller: &Caller,
@@ -433,7 +434,6 @@ async fn add(
     kind: RuleKind,
     body: &Body,
 ) -> JfResult<()> {
-    let _one = jellyfin.inner.making_rules.lock().await;
     let (has, replaced) = has_rule(recorder, kind, channel, start, program).await?;
     if has {
         return Ok(());
@@ -453,7 +453,7 @@ async fn add(
         keep_latest: keep.and_then(|k| k.1),
         priority: body.number("Priority").map(priority_of),
     };
-    recorder.recordings.add_rule(&recorder.asker, new).await.map_err(refused)?;
+    // The rules it replaces go first: they're for the same program.
     let own = Asker { profile: recorder.asker.profile, admin: false };
     for rule in replaced {
         match recorder.recordings.remove_rule(&own, rule).await {
@@ -461,7 +461,10 @@ async fn add(
             Err(err) => return Err(refused(err)),
         }
     }
-    Ok(())
+    match recorder.recordings.add_rule(&recorder.asker, new).await {
+        Ok(_) | Err(live::LiveError::Invalid { why: live::recordings::RULE_EXISTS, .. }) => Ok(()),
+        Err(err) => Err(refused(err)),
+    }
 }
 
 // ---- Timers ----
