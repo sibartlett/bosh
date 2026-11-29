@@ -151,6 +151,16 @@ test("a folder picker holding the choice shows it, Change… for one made, and w
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
+test("a folder picker that sends its choice says so in a region that's already there", () => {
+  const { rerender } = picker(<FolderPicker onChoose={() => {}} busy={false} />);
+  const status = screen.getByRole("status");
+  expect(status.textContent).toBe("");
+  rerender(<FolderPicker onChoose={() => {}} busy="Adding…" />);
+  expect(screen.getByRole("status")).toBe(status);
+  expect(status.textContent).toBe("Adding…");
+  expect(screen.getByRole("button", { name: "Choose folder…" }).getAttribute("aria-disabled")).toBe("true");
+});
+
 test("a page that couldn't be brought up to date says so quietly, with Retry", async () => {
   const retry = vi.fn();
   const { rerender } = render(<Stale error={new Failure(500, "The catalog broke.")} retry={retry} />);

@@ -96,15 +96,17 @@ export function FolderPicker(props: {
         >
           {props.chosen ? t("folders.change") : t("folders.choose")}
         </Button>
-        {/* Mounted while idle too, so what it says as it fills is heard. */}
-        <span role="status" className={cx("flex items-center gap-2 text-sm text-ink-soft", !props.busy && "sr-only")}>
-          {props.busy && (
-            <>
-              <Spinner />
-              {props.busy}
-            </>
-          )}
-        </span>
+        {/* Where a choice is sent, mounted while idle too, so what it says as it fills is heard. */}
+        {props.busy !== undefined && (
+          <span role="status" className={cx("flex items-center gap-2 text-sm text-ink-soft", !props.busy && "sr-only")}>
+            {props.busy && (
+              <>
+                <Spinner />
+                {props.busy}
+              </>
+            )}
+          </span>
+        )}
       </div>
       {props.error && (
         <span id={`${id}-e`} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
@@ -159,9 +161,14 @@ function Browser(props: { id: string; label: string; near?: string; onChoose: (p
   const start = useStart(props.near);
   const panel = useRef<HTMLElement>(null);
   const finding = props.near !== undefined && start.isPending;
-  // On opening, and again once the start is found, as the loading row's
-  // Cancel goes and focus would go with it.
-  useEffect(() => panel.current?.focus(), [finding]);
+  // On opening; and once the start is found, if focus went with the loading
+  // row's Cancel, never taking it from somewhere else.
+  const opened = useRef(false);
+  useEffect(() => {
+    const here = document.activeElement;
+    if (!opened.current || here === document.body || panel.current?.contains(here)) panel.current?.focus();
+    opened.current = true;
+  }, [finding]);
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Escape") return;
     // Only the picker closes, not a dialog it's in.
