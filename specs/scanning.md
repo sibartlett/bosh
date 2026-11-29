@@ -96,10 +96,11 @@ seconds. A batch takes the new files of each stack key (a copy's parts
 and editions, side by side in a folder) once its last file is read, so a
 stack is never split across batches; and only keys no file the catalog
 has is in, and no gone file moved into, as nothing still to read can
-change how those group. On a first scan that's every new file. The rest
-(new files beside known ones, moves, and stacks a file's NFO now groups
+change how those group. On a first scan that's every new file. A batch
+writes what its files' NFOs say as it places them. The rest (new files
+of a stack a known file is in, moves, and stacks a file's NFO now groups
 again) wait until everything is read, as do missing and returned files,
-NFOs' fields, subtitles and pictures. A scan stopped between batches
+subtitles and pictures. A scan stopped between batches
 keeps the copies it made; the next finds those files known. Each step is a job of
 the server's queue ([overview.md](overview.md#work-and-the-scheduler)):
 New for files that arrive, Upkeep for a first scan, Waiting when someone

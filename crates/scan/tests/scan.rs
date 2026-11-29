@@ -2127,15 +2127,18 @@ async fn a_first_scan_fills_the_library_in_as_it_reads() {
 async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
     let s = setup().await;
     six_films(&s);
-    let calls = std::sync::atomic::AtomicUsize::new(0);
-    // Six looks at the listing, then one before each new file: it stops
-    // before the fifth.
-    let stop = || calls.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 10;
+    // Each with an NFO, written as its batch is placed.
+    for (n, title) in ["Alien", "Brazil", "Casino", "Dune", "Fargo", "Heat"].iter().enumerate() {
+        let nfo = format!("<movie><title>{title}</title><year>199{n}</year><plot>Told.</plot></movie>");
+        s.text(&format!("{title} (199{n})/{title} (199{n}).nfo"), &nfo, OLD);
+    }
+    let mut written = s.scanner.nfos_written();
+    // Stops once three files are in their copies.
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 3);
     let scanned = s.scanner.scan(s.location, stop).await.unwrap();
     assert!(scanned.stopped);
-    // The first three folders were read past; the fourth's file is read
-    // but waits for its batch.
-    assert_eq!(scanned.added, 3, "{scanned:?}");
+    assert_eq!((scanned.added, scanned.nfos), (3, 3), "{scanned:?}");
+    assert!(written.try_recv().is_ok(), "told of the NFOs written");
     // Which three is the listing's order.
     let works = s.works().await;
     assert_eq!(works.len(), 3, "{works:?}");
@@ -2143,7 +2146,7 @@ async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
 
     // The next goes on, and makes no copy twice.
     let scanned = s.scan().await;
-    assert_eq!((scanned.added, scanned.moved, scanned.missing), (3, 0, 0), "{scanned:?}");
+    assert_eq!((scanned.added, scanned.moved, scanned.missing, scanned.nfos), (3, 0, 0, 3), "{scanned:?}");
     let works = s.works().await;
     assert_eq!(works.len(), 6, "{works:?}");
     assert!(works.iter().all(|w| w.ends_with(": 1/1")), "one copy each: {works:?}");
@@ -2174,20 +2177,27 @@ async fn a_stack_read_across_batches_is_one_copy() {
 
 #[tokio::test]
 async fn a_file_moved_among_new_ones_keeps_its_copy() {
-    let s = setup().await;
-    s.scanner.set_batch_files(1);
-    s.file("Haet (2003)/Haet (2003) - cd1.avi", 70_000);
-    s.scan().await;
-    let before = s.file_id("Haet (2003)/Haet (2003) - cd1.avi").await.unwrap();
+    // The disc moved is read before the new one, or after it, by its
+    // name: the listing's order.
+    for (moved, new) in [(1, 2), (2, 1)] {
+        let s = setup().await;
+        s.scanner.set_batch_files(1);
+        s.file(&format!("Haet (2003)/Haet (2003) - cd{moved}.avi"), 70_000);
+        s.scan().await;
+        let before = s.file_id(&format!("Haet (2003)/Haet (2003) - cd{moved}.avi")).await.unwrap();
 
-    // Moved into a folder with a new disc beside it, among new films.
-    s.rename("Haet (2003)/Haet (2003) - cd1.avi", "Heat (2003)/Heat (2003) - cd1.avi");
-    s.file("Heat (2003)/Heat (2003) - cd2.avi", 80_000);
-    s.file("Alien (1979)/Alien (1979).mkv", 60_000);
-    s.file("Zodiac (2007)/Zodiac (2007).mkv", 65_000);
-    let scanned = s.scan().await;
-    assert_eq!((scanned.moved, scanned.added, scanned.missing), (1, 3, 0), "{scanned:?}");
-    assert_eq!(s.file_id("Heat (2003)/Heat (2003) - cd1.avi").await, Some(before));
-    assert_eq!(s.works().await, ["Alien (1979): 1/1", "Heat (2003): 1/1", "Zodiac (2007): 1/1"]);
-    assert_eq!(s.parts("Heat").await, [2]);
+        // Moved into a folder with a new disc beside it, among new films.
+        s.rename(
+            &format!("Haet (2003)/Haet (2003) - cd{moved}.avi"),
+            &format!("Heat (2003)/Heat (2003) - cd{moved}.avi"),
+        );
+        s.file(&format!("Heat (2003)/Heat (2003) - cd{new}.avi"), 80_000);
+        s.file("Alien (1979)/Alien (1979).mkv", 60_000);
+        s.file("Zodiac (2007)/Zodiac (2007).mkv", 65_000);
+        let scanned = s.scan().await;
+        assert_eq!((scanned.moved, scanned.added, scanned.missing), (1, 3, 0), "{scanned:?}");
+        assert_eq!(s.file_id(&format!("Heat (2003)/Heat (2003) - cd{moved}.avi")).await, Some(before));
+        assert_eq!(s.works().await, ["Alien (1979): 1/1", "Heat (2003): 1/1", "Zodiac (2007): 1/1"]);
+        assert_eq!(s.parts("Heat").await, [2], "cd{moved} moved");
+    }
 }

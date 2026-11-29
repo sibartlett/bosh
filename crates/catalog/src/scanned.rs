@@ -111,6 +111,8 @@ pub struct Regrouped {
     pub added: usize,
     /// Missing files whose places files took, which went.
     pub replaced: Vec<Uuid>,
+    /// The new files added, by their paths.
+    pub new_files: Vec<(String, Uuid)>,
 }
 
 /// What the source and a read of a file said of it.
@@ -453,7 +455,9 @@ impl Catalog {
                     }
                     GroupFile::New(facts) => {
                         done.added += 1;
-                        (insert_file(&mut tx, self.context.new_id(), location, facts, seq, now).await?, true)
+                        let id = insert_file(&mut tx, self.context.new_id(), location, facts, seq, now).await?;
+                        done.new_files.push((facts.path.clone(), id));
+                        (id, true)
                     }
                 };
                 files.push((id, part.position, moved));

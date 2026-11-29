@@ -4256,6 +4256,7 @@ dependencies = [
  "metadata",
  "quick-xml",
  "regex",
+ "scan",
  "serde_json",
  "sources-api",
  "sources-local",

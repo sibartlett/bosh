@@ -68,7 +68,7 @@ const CLOCK_SKEW: i64 = 10 * 60 * 1000;
 
 /// New files a scan reads before it puts those it can in their copies,
 /// so a library fills in as it's read (scanning.md#a-files-way-in).
-pub const BATCH_FILES: usize = 200;
+const BATCH_FILES: usize = 200;
 
 /// How long a scan reads before it puts what it can in copies, at most,
 /// in milliseconds.
@@ -296,8 +296,8 @@ impl Scanner {
     }
 
     /// Puts what's read in copies every `files` new files: for tests of
-    /// batches smaller than [`BATCH_FILES`].
-    #[doc(hidden)]
+    /// batches smaller than [`BATCH_FILES`]; never in the server.
+    #[cfg(feature = "test-util")]
     pub fn set_batch_files(&self, files: usize) {
         self.batch_files.store(files.max(1), std::sync::atomic::Ordering::Relaxed);
     }
@@ -477,6 +477,9 @@ impl Scanner {
         let mut gone_by_print: HashMap<(Vec<u8>, i64), Uuid> =
             gone.iter().filter_map(|k| Some(((k.fingerprint.clone()?, k.size), k.id))).collect();
 
+        // Read in the order of their paths, whatever the listing's: a
+        // folder's files together, and the same order each time.
+        new.sort_by(|a, b| a.path.as_str().cmp(b.path.as_str()));
         let max_year = self.max_year();
         let gone_by_id: HashMap<Uuid, &KnownFile> = gone.iter().map(|k| (k.id, *k)).collect();
         let mut moves: Vec<(&KnownFile, ReadFile<'_>)> = Vec::new();
@@ -488,7 +491,9 @@ impl Scanner {
         // read changes how they group. Each key goes whole, once its last
         // file is read.
         let mut batch: BTreeMap<String, Vec<ReadFile<'_>>> = BTreeMap::new();
-        let known_keys: HashSet<String> = known.iter().map(|k| kind.stack_key(&k.path)).collect();
+        // Only a scan with new files needs them.
+        let known_keys: HashSet<String> =
+            if new.is_empty() { HashSet::new() } else { known.iter().map(|k| kind.stack_key(&k.path)).collect() };
         let keys: Vec<String> = new.iter().map(|entry| kind.stack_key(entry.path.as_str())).collect();
         // Where each key's last new file is in the reading.
         let last_of: HashMap<&str, usize> = keys.iter().enumerate().map(|(n, key)| (key.as_str(), n)).collect();
@@ -504,6 +509,7 @@ impl Scanner {
             root: &target.root,
             kind,
             max_year,
+            library: target.library,
             location,
         };
         let batch_files = self.batch_files.load(std::sync::atomic::Ordering::Relaxed);
@@ -544,7 +550,10 @@ impl Scanner {
                         reachable = true;
                     }
                     let files: Vec<ReadFile<'_>> = done.iter().filter_map(|key| batch.remove(key)).flatten().collect();
-                    self.place_new(&batching, &mut nfos, files, &mut scanned, &mut replaced).await?;
+                    if self.place_new(&batching, &mut nfos, files, &mut scanned, &mut replaced, &stop).await? {
+                        scanned.stopped = true;
+                        return Ok(scanned);
+                    }
                     since_batch = 0;
                     batch_at = self.now_ms();
                 }
@@ -576,23 +585,32 @@ impl Scanner {
         }
         // The rest of the batch is read whole now.
         if !batch.is_empty() {
+            if stop() {
+                scanned.stopped = true;
+                return Ok(scanned);
+            }
             if !reachable {
                 self.catalog.set_reachable(location, true).await?;
             }
             let files: Vec<ReadFile<'_>> = std::mem::take(&mut batch).into_values().flatten().collect();
-            self.place_new(&batching, &mut nfos, files, &mut scanned, &mut replaced).await?;
+            if self.place_new(&batching, &mut nfos, files, &mut scanned, &mut replaced, &stop).await? {
+                scanned.stopped = true;
+                return Ok(scanned);
+            }
         }
 
         let moved: HashSet<Uuid> = moves.iter().map(|(k, _)| k.id).collect();
-        // What went and didn't move is missing, before anything's placed:
-        // a disc written again under another name takes its place.
+        // What went and didn't move is missing, before anything else is
+        // placed (no batch held a key a missing file is in): a disc written
+        // again under another name takes its place.
         let missing: Vec<Uuid> = gone.iter().map(|k| k.id).filter(|id| !moved.contains(id)).collect();
         let missing_now: HashSet<Uuid> = missing.iter().copied().collect();
         let returned_now: HashSet<Uuid> = returned.iter().copied().collect();
 
         // The NFO each file there takes now, read where it came or changed,
-        // before anything's written: a scan stopped here takes nothing for
-        // gone. A file under a folder that couldn't be read keeps its NFO.
+        // before anything else is written: a scan stopped here keeps its
+        // batches' copies but takes nothing for gone. A file under a folder
+        // that couldn't be read keeps its NFO.
         let present = known.iter().filter(|k| {
             !moved.contains(&k.id)
                 && !missing_now.contains(&k.id)
@@ -749,11 +767,7 @@ impl Scanner {
             } else {
                 HashMap::new()
             };
-            let name_of = |path: &str| match kind.parse(path, max_year) {
-                Name::Movie(name) => Named { title: name.title, year: name.year },
-                // An episode's own title, as a new one has it.
-                Name::Episode(name) => Named { title: episode_title(&name), year: None },
-            };
+            let name_of = |path: &str| named(kind, path, max_year);
             for (path, change) in &nfos.changed {
                 let Some(file) = change.file.or_else(|| ids.get(path).copied()) else { continue };
                 let (nfo, fields) = match &change.now {
@@ -911,8 +925,9 @@ impl Scanner {
     }
 
     /// Puts `files`, new files of stack keys read whole that no other file
-    /// groups with, in their copies, with their NFOs: a batch, as reading
-    /// goes (scanning.md#a-files-way-in).
+    /// groups with, in their copies, then writes what their NFOs say: a
+    /// batch, as reading goes (scanning.md#a-files-way-in). Answers whether
+    /// it stopped early; the keys placed by then stay placed.
     async fn place_new(
         &self,
         b: &Batching<'_>,
@@ -920,8 +935,12 @@ impl Scanner {
         files: Vec<ReadFile<'_>>,
         scanned: &mut Scanned,
         replaced: &mut HashSet<Uuid>,
-    ) -> Result<(), ScanError> {
+        stop: &impl Fn() -> bool,
+    ) -> Result<bool, ScanError> {
         for file in &files {
+            if stop() {
+                return Ok(true);
+            }
             nfos.look(b.source, b.listed, file.entry.path.as_str(), None, &b.unsettled).await;
         }
         let there: Vec<There> = files
@@ -938,7 +957,13 @@ impl Scanner {
         // A call for each key, as at the end: a group finds the work the
         // one before it made.
         let none = HashMap::new();
+        let mut stopped = false;
+        let mut placed_files: Vec<(String, Uuid)> = Vec::new();
         for (key, files) in &by_key {
+            if stop() {
+                stopped = true;
+                break;
+            }
             let mut groups = group(key, files, &none);
             for group in &mut groups {
                 kinds::name_from_location(&mut group.guess, b.root, b.max_year);
@@ -951,8 +976,32 @@ impl Scanner {
             self.progresses.change(b.location, |p| p.grouped = p.grouped.saturating_add(placed).min(p.found));
             scanned.added += regrouped.added;
             replaced.extend(regrouped.replaced);
+            placed_files.extend(regrouped.new_files);
         }
-        Ok(())
+        // What NFOs say of the files placed, now rather than at the end:
+        // a rating or a lock is there as soon as the work is, and a scan
+        // stopped later doesn't leave them out.
+        let name_of = |path: &str| named(b.kind, path, b.max_year);
+        let mut written = 0_usize;
+        for (path, file) in placed_files {
+            let Some(change) = nfos.changed.remove(&path) else { continue };
+            let (nfo, fields) = match &change.now {
+                Some(read) => (Some(&read.sidecar), read.fields.as_ref()),
+                None => (None, None),
+            };
+            if let Err(err) = self.catalog.set_nfo(file, nfo, fields, &name_of).await {
+                if written > 0 {
+                    self.nfos_written.send(NfosWritten { library: b.library, location: b.location });
+                }
+                return Err(err.into());
+            }
+            written += 1;
+        }
+        scanned.nfos += written;
+        if written > 0 {
+            self.nfos_written.send(NfosWritten { library: b.library, location: b.location });
+        }
+        Ok(stopped)
     }
 
     fn now_ms(&self) -> i64 {
@@ -1240,6 +1289,7 @@ struct Batching<'a> {
     root: &'a str,
     kind: Kind,
     max_year: i32,
+    library: Uuid,
     location: Uuid,
 }
 
@@ -1562,6 +1612,15 @@ async fn read_nfo(kind: Kind, source: &dyn Source, entry: &Entry) -> Result<Read
 }
 
 /// An episode's title as its name gives it, as a new one is called.
+/// The title and year a file's name gives, for what its NFO leaves out.
+fn named(kind: Kind, path: &str, max_year: i32) -> Named {
+    match kind.parse(path, max_year) {
+        Name::Movie(name) => Named { title: name.title, year: name.year },
+        // An episode's own title, as a new one has it.
+        Name::Episode(name) => Named { title: episode_title(&name), year: None },
+    }
+}
+
 fn episode_title(name: &episodes::EpisodeName) -> String {
     if let Some(title) = name.title.clone().or_else(|| name.date.clone()) {
         return title;
