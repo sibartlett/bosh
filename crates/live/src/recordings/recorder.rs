@@ -27,6 +27,18 @@ const LATE_AFTER: i64 = 60_000;
 /// The longest name of one folder or file written.
 const NAME_AT_MOST: usize = 120;
 
+/// What became of an import, with the recordings sharing it that were
+/// written recorded with it, and their profiles.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Imported {
+    /// Recorded, with those sharing it.
+    Recorded(Vec<(Uuid, Uuid)>),
+    /// Deleted meanwhile: those sharing it have it, recorded.
+    Shared(Vec<(Uuid, Uuid)>),
+    /// Deleted meanwhile, shared by none: nothing of it stays.
+    Gone,
+}
+
 /// A recording to make, as its task reads it.
 struct Job {
     id: Uuid,
@@ -236,7 +248,9 @@ impl Recordings {
 
     async fn canceled(&self, job: &Job) {
         let inner = &self.0;
-        if let Err(err) = inner.set_state(job.id, RecordingState::Canceled, Some("stopped")).await {
+        // Written by the delete already, unless it came as the server
+        // stopped; never over another end.
+        if let Err(err) = inner.cancel_recording(job.id).await {
             tracing::error!("a canceled recording can't be written: {err}");
         }
         if let Ok(Some(want)) = inner.want_of(job.id).await {
@@ -251,60 +265,92 @@ impl Recordings {
     /// failed.
     async fn end(&self, job: &Job, path: &Path, incomplete: bool, reason: Option<&'static str>) {
         let inner = &self.0;
-        // Those sharing it, still waiting for it, follow it.
-        let shared = inner.shared_with(job.id).await.unwrap_or_default();
         let size = tokio::fs::metadata(path).await.map(|m| m.len()).unwrap_or(0);
-        let result = if size == 0 {
+        let why = if size == 0 {
             let _ = tokio::fs::remove_file(path).await;
-            Err(reason.unwrap_or("no_data"))
+            reason.unwrap_or("no_data")
         } else {
             match self.import(job.id, path, incomplete).await {
-                Ok(()) => Ok(()),
+                Ok(Imported::Recorded(sharing)) => {
+                    inner.changed(job.id, job.profile, RecordingState::Recorded);
+                    inner.recorded(&sharing).await;
+                    inner.keep_of(job.id).await;
+                    return;
+                }
+                // Deleted while it was imported: those sharing it keep it.
+                Ok(Imported::Shared(sharing)) => {
+                    inner.recorded(&sharing).await;
+                    self.canceled(job).await;
+                    return;
+                }
+                // Deleted while it was imported: nothing of it stays.
+                Ok(Imported::Gone) => {
+                    self.canceled(job).await;
+                    return;
+                }
                 Err(err) => {
                     // What it wrote stays where it was written, for its
                     // owner to keep or delete.
                     tracing::error!(recording = %job.id, "a recording can't be imported, so it stays in {}: {err}", path.display());
-                    Err("import")
+                    "import"
                 }
             }
         };
-        let state = match result {
-            Ok(()) => RecordingState::Recorded,
-            Err(why) => {
-                let kept = (why == "import").then(|| path.to_string_lossy().into_owned());
-                if let Err(err) = self.failed(job.id, why, kept.as_deref()).await {
-                    tracing::error!("a failed recording can't be written: {err}");
+        let kept = (why == "import").then(|| path.to_string_lossy().into_owned());
+        let sharing = match self.failed(job.id, why, kept.as_deref()).await {
+            Ok(Some(sharing)) => sharing,
+            // Deleted as it ended: what it wrote goes with it.
+            Ok(None) => {
+                if kept.is_some() {
+                    let _ = tokio::fs::remove_file(path).await;
                 }
-                RecordingState::Failed
+                self.canceled(job).await;
+                return;
+            }
+            Err(err) => {
+                tracing::error!("a failed recording can't be written: {err}");
+                Vec::new()
             }
         };
-        inner.changed(job.id, job.profile, state);
-        for (other, profile) in shared {
-            inner.changed(other, profile, state);
-        }
-        if state == RecordingState::Recorded
-            && let Ok(Some(rule)) = inner.rule_of(job.id).await
-            && let Err(err) = inner.keep(rule).await
-        {
-            tracing::warn!("a rule's recordings can't be kept as it says: {err}");
+        inner.changed(job.id, job.profile, RecordingState::Failed);
+        for (other, profile) in sharing {
+            inner.changed(other, profile, RecordingState::Failed);
         }
     }
 
-    async fn failed(&self, id: Uuid, why: &str, kept: Option<&str>) -> Result<(), LiveError> {
+    /// Marks `id` failed, and those sharing it, answered with their
+    /// profiles; `None` when it was deleted meanwhile.
+    async fn failed(&self, id: Uuid, why: &str, kept: Option<&str>) -> Result<Option<Vec<(Uuid, Uuid)>>, LiveError> {
         let inner = &self.0;
         let mut tx = inner.live.0.db.write().await?;
         let now = inner.live.now();
-        sqlx::query!(
-            "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3,
-                 path = CASE WHEN id = ?1 THEN ?4 END
-             WHERE id = ?1 OR (shares = ?1 AND state = 'scheduled')",
+        let own = sqlx::query!(
+            "UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3, path = ?4
+             WHERE id = ?1 AND state = 'recording'",
             id,
             why,
             now,
             kept
         )
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected();
+        if own == 0 {
+            return Ok(None);
+        }
+        let sharing: Vec<(Uuid, Uuid)> = sqlx::query!(
+            r#"UPDATE live_recordings SET state = 'failed', reason = ?2, ended = ?3, path = NULL
+               WHERE shares = ?1 AND state = 'scheduled'
+               RETURNING id AS "id: Uuid", profile_id AS "profile: Uuid""#,
+            id,
+            why,
+            now
+        )
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .map(|r| (r.id, r.profile))
+        .collect();
         tx.commit().await?;
         let wants: Vec<Option<Uuid>> = sqlx::query_scalar!(
             r#"SELECT want_id AS "w: Uuid" FROM live_recordings WHERE id = ?1 OR (shares = ?1 AND state = 'failed')"#,
@@ -315,12 +361,13 @@ impl Recordings {
         for want in wants.into_iter().flatten() {
             let _ = inner.catalog.change_want(want, "missed", Some(why), None).await;
         }
-        Ok(())
+        Ok(Some(sharing))
     }
 
     /// Moves the finished file into its library's folder and adds it as a
-    /// copy of its work.
-    async fn import(&self, id: Uuid, partial: &Path, incomplete: bool) -> Result<(), LiveError> {
+    /// copy of its work, for it and those sharing it; unless it was deleted
+    /// meanwhile: then only for those sharing it, if any.
+    async fn import(&self, id: Uuid, partial: &Path, incomplete: bool) -> Result<Imported, LiveError> {
         let inner = &self.0;
         let r = sqlx::query!(
             r#"SELECT library_id AS "library: Uuid", work_id AS "work: Uuid", title, subtitle, season, episode, year,
@@ -337,8 +384,8 @@ impl Recordings {
             Some(work) if inner.catalog.work_exists(work).await? => Some(work),
             _ => None,
         };
-        let work = match known {
-            Some(work) => work,
+        let (work, made_want) = match known {
+            Some(work) => (work, None),
             None => {
                 // The want wasn't made when it was scheduled: its work now.
                 let zone = inner.live.0.context.zone();
@@ -362,7 +409,8 @@ impl Recordings {
                     by: Some(r.profile),
                     until: None,
                 };
-                inner.catalog.want(&new).await?.0
+                let (work, want) = inner.catalog.want(&new).await?;
+                (work, Some(want))
             }
         };
         let folder = inner.folder().await?;
@@ -385,7 +433,7 @@ impl Recordings {
         drop(naming);
         // Once moved, a failure takes the file back out of the library's
         // folder: nothing would keep it.
-        let added: Result<Uuid, LiveError> = async {
+        let added: Result<(Uuid, Imported), LiveError> = async {
             let connection = sources_local::this_computer(inner.live.connections())
                 .await
                 .map_err(|err| LiveError::Provider(format!("live.local: {err}")))?;
@@ -416,14 +464,17 @@ impl Recordings {
                 version: entry.version,
                 fingerprint,
             };
-            let copy = inner.catalog.add_recorded_copy(location, &facts, work).await?;
             let target_s = target.to_string_lossy().into_owned();
             let now = inner.live.now();
+            let held = inner.final_writes.read().await;
             let mut tx = inner.live.0.db.write().await?;
-            sqlx::query!(
+            let copy = inner.catalog.add_recorded_copy(&mut tx, location, &facts, work).await?;
+            // Only while it's still under way: a delete meanwhile wrote it
+            // canceled, and that stays, the copy undone with this.
+            let written = sqlx::query!(
                 "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, path = ?3, size = ?4, copy_id = ?5,
                      work_id = ?6, incomplete = incomplete OR ?7
-                 WHERE id = ?1",
+                 WHERE id = ?1 AND state = 'recording'",
                 id,
                 now,
                 target_s,
@@ -433,26 +484,51 @@ impl Recordings {
                 incomplete
             )
             .execute(&mut *tx)
-            .await?;
-            sqlx::query!(
-                "UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,
-                     path = ?5, work_id = ?6
-                 WHERE shares = ?1 AND state = 'scheduled'",
+            .await?
+            .rows_affected();
+            let sharing: Vec<(Uuid, Uuid)> = sqlx::query!(
+                r#"UPDATE live_recordings SET state = 'recorded', reason = NULL, ended = ?2, size = ?3, copy_id = ?4,
+                       path = ?5, work_id = ?6, incomplete = incomplete OR ?7
+                   WHERE shares = ?1 AND state = 'scheduled'
+                   RETURNING id AS "id: Uuid", profile_id AS "profile: Uuid""#,
                 id,
                 now,
                 facts.size,
                 copy,
                 target_s,
-                work
+                work,
+                incomplete
             )
-            .execute(&mut *tx)
-            .await?;
+            .fetch_all(&mut *tx)
+            .await?
+            .into_iter()
+            .map(|r| (r.id, r.profile))
+            .collect();
+            let imported = match (written, sharing.is_empty()) {
+                (0, true) => return Ok((location, Imported::Gone)),
+                (0, false) => Imported::Shared(sharing),
+                _ => Imported::Recorded(sharing),
+            };
             tx.commit().await?;
-            Ok(location)
+            drop(held);
+            Ok((location, imported))
         }
         .await;
-        let location = match added {
-            Ok(location) => location,
+        let (location, imported) = match added {
+            Ok((_, Imported::Gone)) => {
+                // Not while another import names its file there.
+                let naming = inner.importing.lock().await;
+                if let Err(err) = tokio::fs::remove_file(&target).await {
+                    tracing::warn!("a recording deleted as it was imported stays at {}: {err}", target.display());
+                }
+                remove_empty(&root_dir, &target).await;
+                drop(naming);
+                if let Some(want) = made_want {
+                    let _ = inner.catalog.drop_want(want).await;
+                }
+                return Ok(Imported::Gone);
+            }
+            Ok(done) => done,
             Err(err) => {
                 // Back where it was written, so it isn't lost.
                 if tokio::fs::rename(&target, partial).await.is_err() {
@@ -471,21 +547,26 @@ impl Recordings {
                 tracing::warn!("a recording's match can't be queued: {err}");
             }
         }
-        Ok(())
+        Ok(imported)
     }
 }
 
 impl Inner {
-    /// The recordings sharing `id`, and their profiles.
-    async fn shared_with(&self, id: Uuid) -> Result<Vec<(Uuid, Uuid)>, LiveError> {
-        let rows = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid" FROM live_recordings
-               WHERE shares = ?1 AND state = 'scheduled'"#,
-            id
-        )
-        .fetch_all(self.live.0.db.read())
-        .await?;
-        Ok(rows.into_iter().map(|r| (r.id, r.profile)).collect())
+    /// Tells of `sharing` recorded, and applies their rules' keeping.
+    async fn recorded(&self, sharing: &[(Uuid, Uuid)]) {
+        for &(other, profile) in sharing {
+            self.changed(other, profile, RecordingState::Recorded);
+            self.keep_of(other).await;
+        }
+    }
+
+    /// Applies the keeping of recording `id`'s rule.
+    async fn keep_of(&self, id: Uuid) {
+        if let Ok(Some(rule)) = self.rule_of(id).await
+            && let Err(err) = self.keep(rule).await
+        {
+            tracing::warn!("a rule's recordings can't be kept as it says: {err}");
+        }
     }
 
     async fn rule_of(&self, id: Uuid) -> Result<Option<Uuid>, LiveError> {
@@ -602,6 +683,17 @@ impl Inner {
         tx.commit().await?;
         self.changed(id, r.profile, RecordingState::Deleted);
         Ok(())
+    }
+}
+
+/// The folders `file` was in, up to `root`, that are empty now.
+async fn remove_empty(root: &Path, file: &Path) {
+    let mut dir = file.parent();
+    while let Some(d) = dir {
+        if d == root || !d.starts_with(root) || tokio::fs::remove_dir(d).await.is_err() {
+            break;
+        }
+        dir = d.parent();
     }
 }
 

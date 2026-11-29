@@ -253,11 +253,18 @@ impl Catalog {
 
     /// Adds a finished recording, `file` in `location`, as a copy of
     /// `work`, its work kept whatever later scans of its name find. Every
-    /// want of the work is met. Returns the copy.
-    pub async fn add_recorded_copy(&self, location: Uuid, file: &FileFacts, work: Uuid) -> Result<Uuid, CatalogError> {
+    /// want of the work is met. Returns the copy. In the caller's
+    /// transaction, so what the recording writes of itself goes with it,
+    /// or neither does.
+    pub async fn add_recorded_copy(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        location: Uuid,
+        file: &FileFacts,
+        work: Uuid,
+    ) -> Result<Uuid, CatalogError> {
         let now = now_ms(&self.context);
-        let mut tx = self.db.write().await?;
-        let seq = next_seq(&mut tx).await?;
+        let seq = next_seq(tx).await?;
         let file_id = self.context.new_id();
         sqlx::query!(
             "INSERT INTO files (id, location_id, path, size, modified, version, fingerprint, change_seq, added)
@@ -272,7 +279,7 @@ impl Catalog {
             seq,
             now
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         let copy = self.context.new_id();
         let key = edition_key(None);
@@ -285,14 +292,13 @@ impl Catalog {
             now,
             seq
         )
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await?;
         sqlx::query!("INSERT INTO copy_parts (copy_id, position, file_id) VALUES (?1, 1, ?2)", copy, file_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
-        meet(&mut tx, work, now, seq).await?;
-        availability(&mut tx, work, now).await?;
-        tx.commit().await?;
+        meet(tx, work, now, seq).await?;
+        availability(tx, work, now).await?;
         Ok(copy)
     }
 

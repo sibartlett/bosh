@@ -21,8 +21,8 @@ use catalog::{Catalog, EpisodeGuess, FileFacts, Guess, NewLibrary, NewLocation, 
 use context::{Clock, Context, ManualClock, SystemRandom};
 use integrations::{Connections, Registry, Role, SecretKey};
 use live::recordings::{
-    Asker, Keep, NewRule, Priority, RecordTimings, RecordingChange, RecordingState, RecordingView, Recordings,
-    RuleChange, RuleKind,
+    Asker, Keep, NewRule, Priority, RULE_EXISTS, RecordTimings, RecordingChange, RecordingState, RecordingView,
+    Recordings, RuleChange, RuleKind, RuleReason,
 };
 use live::tuning::{Timings, Tuning};
 use live::{Filter, Live, ProviderChange, Seeing};
@@ -747,4 +747,281 @@ async fn settings_say_whether_the_recordings_folder_was_set() {
     let emptied = s.live.set_settings(change).await.unwrap();
     assert_eq!((emptied.recordings_folder.as_str(), emptied.recordings_folder_set), (default.as_str(), false));
     assert!(!s.live.settings().await.unwrap().recordings_folder_set);
+}
+
+/// Whether `result` is the refusal of a rule the profile has already.
+fn exists<T: std::fmt::Debug>(result: Result<T, live::LiveError>) -> bool {
+    matches!(result, Err(live::LiveError::Invalid { why: RULE_EXISTS, .. }))
+}
+
+#[tokio::test]
+async fn a_recording_deleted_while_it_is_imported_stays_deleted() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    s.guide(&[P("news.uk", 10, 30, "Evening News", "<category>News</category>")]).await;
+    let news = s.channel("News").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    s.at(10).await;
+    s.until_state(id, RecordingState::Recording).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // Its airing ends, and the import moves its file into the library's
+    // folder, then waits to write it recorded with its copy: the delete
+    // comes then.
+    let held = s.recordings.hold_final_writes().await;
+    s.at(40).await;
+    let library = s.dir.path().join("recordings").join(s.shows.to_string());
+    for _ in 0..300 {
+        if !walk(&library).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(walk(&library).len(), 1, "its file moved");
+    assert_eq!(s.state_of(id).await, RecordingState::Recording);
+    let mut changes = s.recordings.changes();
+    s.recordings.remove_recording(&sam(), id).await.unwrap();
+    assert_eq!(s.state_of(id).await, RecordingState::Canceled, "written at once");
+    drop(held);
+
+    // The import's write finds it canceled: nothing of it stays.
+    until_told(&mut changes, id, RecordingState::Canceled).await;
+    s.until_stopped().await;
+    assert_eq!(s.state_of(id).await, RecordingState::Canceled);
+    let copies: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM copies").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(copies, 0, "no copy of it");
+    let left: Vec<_> = walk(&library);
+    assert!(left.is_empty(), "its file went: {left:?}");
+    assert!(std::fs::read_dir(&library).map_or(true, |mut d| d.next().is_none()), "and its show's folders");
+    let wants: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM wants WHERE rule_id = ?1")
+        .bind(rule.id)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(wants, 0, "its want dropped");
+    // And its rule doesn't record it again.
+    s.recordings.schedule().await.unwrap();
+    assert!(s.schedule(&sam()).await.is_empty());
+}
+
+/// Every file under `dir`.
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let mut out = Vec::new();
+    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            out.extend(walk(&path));
+        } else {
+            out.push(path);
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn a_recording_follows_its_work_when_the_catalog_merges_or_prunes_it() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[
+        P("one.uk", 10, 20, "Film Night", "<category>Movie</category><date>1995</date>"),
+        P("one.uk", 60, 60, "Unknown Show", "<sub-title>Pilot</sub-title>"),
+    ])
+    .await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 10, s.movies)).await.unwrap();
+    let id = s.schedule(&sam()).await[0].id;
+    s.record_through(id).await;
+    let made = s.recordings.recording(&sam(), id).await.unwrap().work.unwrap();
+
+    // The movie a scan found, with TMDB's id; matching the recording's
+    // work to the same id merges it there.
+    let location: Uuid = sqlx::query_scalar("SELECT id FROM locations WHERE library_id = ?1")
+        .bind(s.movies)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let guess = Guess {
+        kind: "movie",
+        title: "A Night of Film".into(),
+        year: Some(1996),
+        ids: vec![("tmdb", "949".into())],
+        edition: None,
+        episode: None,
+    };
+    let facts = FileFacts {
+        path: "A Night of Film (1996)/A Night of Film (1996).mkv".into(),
+        size: 1,
+        modified: None,
+        version: None,
+        fingerprint: None,
+    };
+    s.catalog.add_copy(location, vec![NewPart { file: facts, position: 1 }], &guess).await.unwrap();
+    let scanned: Uuid = sqlx::query_scalar("SELECT work_id FROM work_ids WHERE provider = 'tmdb' AND value = '949'")
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let waiting = s.catalog.unmatched_works(s.movies, "movie", i64::MAX, None, 100).await.unwrap();
+    let unmatched = waiting.into_iter().find(|w| w.id == made).expect("the recording's work waits for a match");
+    let found = catalog::Metadata {
+        ids: vec![("tmdb".into(), "949".into())],
+        title: "Film Night".into(),
+        year: Some(1995),
+        ..catalog::Metadata::default()
+    };
+    let written = s.catalog.write_match(&unmatched, "tmdb", &found).await.unwrap();
+    assert_eq!(written, catalog::Written::Merged { into: scanned });
+    assert_eq!(s.recordings.recording(&sam(), id).await.unwrap().work, Some(scanned), "followed the merge");
+
+    // A work pruned, with nothing left of it to follow: none.
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, one, 60, s.shows)).await.unwrap();
+    let pilot = s.schedule(&sam()).await.into_iter().find(|r| r.title == "Unknown Show").unwrap();
+    let work = pilot.work.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM library_works WHERE work_id = ?1").bind(work).execute(&mut *tx).await.unwrap();
+    sqlx::query("DELETE FROM works WHERE id = ?1").bind(work).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.recordings.recording(&sam(), pilot.id).await.unwrap().work, None, "cleared");
+}
+
+#[tokio::test]
+async fn a_rule_whose_library_went_says_so_until_it_is_given_another() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 60, 60, "Doctor Who", EPISODE)]).await;
+    let one = s.channel("One").await;
+    let rule = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 60, s.shows)).await.unwrap();
+    assert_eq!(rule.reason, None);
+    assert_eq!(s.schedule(&sam()).await.len(), 1);
+
+    assert!(s.catalog.remove_library(s.shows).await.unwrap());
+    s.recordings.schedule().await.unwrap();
+    let rules = s.recordings.rules(&sam()).await.unwrap();
+    assert_eq!(rules[0].reason, Some(RuleReason::LibraryGone), "says why it records nothing");
+    assert!(s.schedule(&sam()).await.is_empty(), "and records nothing");
+
+    // Given another library, it records again.
+    let local = sources_local::this_computer(s.live.connections()).await.unwrap();
+    let root = s.dir.path().join("Shows 2");
+    std::fs::create_dir_all(&root).unwrap();
+    let other = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Shows 2".into(),
+            kind: "shows".into(),
+            language: "en".into(),
+            country: "GB".into(),
+            locations: vec![NewLocation { connection: local, root: root.to_string_lossy().into_owned() }],
+        })
+        .await
+        .unwrap();
+    let change = RuleChange { library: Some(other.library.id), ..RuleChange::default() };
+    let changed = s.recordings.change_rule(&sam(), rule.id, change).await.unwrap();
+    assert_eq!(changed.reason, None);
+    assert_eq!(s.schedule(&sam()).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_profile_has_one_rule_a_program_or_series() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("one.uk", 60, 60, "Doctor Who", EPISODE),
+        P("two.uk", 300, 60, "Doctor Who", EPISODE),
+        P("one.uk", 120, 60, "Film Night", "<category>Movie</category><date>1995</date>"),
+        P("two.uk", 400, 60, "Film Night", "<category>Movie</category><date>1995</date>"),
+    ])
+    .await;
+    let (one, two) = (s.channel("One").await, s.channel("Two").await);
+
+    // A series once on any channel; on one channel it's another rule.
+    let any = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 60, s.shows)).await.unwrap();
+    assert!(exists(s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, two, 300, s.shows)).await));
+    let mut only = Setup::rule(RuleKind::Series, one, 60, s.shows);
+    only.only_this_channel = true;
+    let only = s.recordings.add_rule(&sam(), only).await.unwrap();
+    // Changed onto the other, it's refused, and stays as it was.
+    let change = RuleChange { only_this_channel: Some(false), ..RuleChange::default() };
+    assert!(exists(s.recordings.change_rule(&sam(), only.id, change).await));
+    assert_eq!(s.recordings.rule(&sam(), only.id).await.unwrap().channel, Some(one));
+    // New episodes only are another rule; another profile has its own.
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::New, one, 60, s.shows)).await.unwrap();
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::Series, one, 60, s.shows)).await.unwrap();
+
+    // A program or movie once, from any of its airings, whatever its kind.
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 120, s.movies)).await.unwrap();
+    assert!(exists(s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, two, 400, s.movies)).await));
+    assert!(exists(s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, one, 120, s.movies)).await));
+    assert_eq!(s.recordings.rules(&sam()).await.unwrap().len(), 4);
+
+    // Removed, it can be made again.
+    s.recordings.remove_rule(&sam(), any.id).await.unwrap();
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, two, 300, s.shows)).await.unwrap();
+}
+
+#[tokio::test]
+async fn a_shared_recording_deleted_while_it_is_imported_is_kept_for_those_sharing_it() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk")], 2).await;
+    s.guide(&[P("one.uk", 10, 30, "Doctor Who", &format!("{EPISODE}<new/>"))]).await;
+    let one = s.channel("One").await;
+    s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, one, 10, s.shows)).await.unwrap();
+    s.recordings.add_rule(&kim(), Setup::rule(RuleKind::New, one, 10, s.shows)).await.unwrap();
+    let sams = s.schedule(&sam()).await[0].id;
+    let kims = s.schedule(&kim()).await[0].id;
+    let shares: Option<Uuid> = sqlx::query_scalar("SELECT shares FROM live_recordings WHERE id = ?1")
+        .bind(kims)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(shares, Some(sams), "Kim's shares Sam's");
+    s.at(10).await;
+    s.until_state(sams, RecordingState::Recording).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let held = s.recordings.hold_final_writes().await;
+    s.at(40).await;
+    let library = s.dir.path().join("recordings").join(s.shows.to_string());
+    for _ in 0..300 {
+        if !walk(&library).is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    s.recordings.remove_recording(&sam(), sams).await.unwrap();
+    drop(held);
+
+    s.until_state(kims, RecordingState::Recorded).await;
+    s.until_stopped().await;
+    assert_eq!(s.state_of(sams).await, RecordingState::Canceled, "Sam's stays deleted");
+    let kept = s.recordings.recording(&kim(), kims).await.unwrap();
+    assert!(kept.copy.is_some(), "Kim's has the copy");
+    assert_eq!(walk(&library).len(), 1, "and the file");
+}
+
+#[tokio::test]
+async fn the_rule_a_new_one_would_be_refused_for_is_found_from_any_airing() {
+    let s = setup().await;
+    s.provider("a", &[("One", "one.uk"), ("Two", "two.uk")], 2).await;
+    s.guide(&[
+        P("one.uk", 120, 60, "Film Night", "<category>Movie</category><date>1995</date>"),
+        P("two.uk", 400, 60, "Film Night", "<category>Movie</category><date>1995</date>"),
+        P("one.uk", 60, 60, "Doctor Who", EPISODE),
+    ])
+    .await;
+    let (one, two) = (s.channel("One").await, s.channel("Two").await);
+    let movie = s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Movie, one, 120, s.movies)).await.unwrap();
+    let like = |kind, at, only| s.recordings.rule_like(sam().profile, kind, at, only);
+    assert_eq!(like(RuleKind::Program, (two, T0 + 400 * MINUTE), false).await.unwrap(), Some(movie.id));
+    assert_eq!(
+        s.recordings.rule_like(kim().profile, RuleKind::Movie, (one, T0 + 120 * MINUTE), false).await.unwrap(),
+        None
+    );
+    let mut only = Setup::rule(RuleKind::Series, one, 60, s.shows);
+    only.only_this_channel = true;
+    let series = s.recordings.add_rule(&sam(), only).await.unwrap();
+    assert_eq!(like(RuleKind::Series, (one, T0 + 60 * MINUTE), true).await.unwrap(), Some(series.id));
+    assert_eq!(like(RuleKind::Series, (one, T0 + 60 * MINUTE), false).await.unwrap(), None);
+    assert_eq!(like(RuleKind::Series, (one, T0 + 61 * MINUTE), true).await.unwrap(), None, "no such airing");
 }

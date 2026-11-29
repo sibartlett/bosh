@@ -31748,6 +31748,17 @@
             "format": "uuid",
             "description": "The profile it's of."
           },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RuleReason",
+                "description": "Why it records nothing, until it's changed; null while it can\nrecord."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "title": {
             "type": "string",
             "description": "The program's or series' title, as the guide has it."
@@ -31897,6 +31908,13 @@
             }
           }
         }
+      },
+      "RuleReason": {
+        "type": "string",
+        "description": "Why a rule records nothing.",
+        "enum": [
+          "library_gone"
+        ]
       },
       "RunInfo": {
         "type": "object",

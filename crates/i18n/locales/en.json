@@ -684,6 +684,7 @@
       "library": "That isn't one of the libraries this profile sees.",
       "libraryKind": "Episodes go into a shows library, movies into a movies library.",
       "tooManyRules": "That's more than 1,000 rules.",
+      "ruleExists": "This profile already has a rule for that, on that channel or any.",
       "padding": "Padding is 0 to 10,800 seconds.",
       "keepLatest": "Keeping the latest takes 1 to 1,000.",
       "scheduleWindow": "A window of the schedule is at most 15 days, and ends after it starts.",
