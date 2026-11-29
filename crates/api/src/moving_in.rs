@@ -31,6 +31,7 @@ use crate::{AppState, Audience, Event, EventType, Viewer};
 /// signs in with that.
 #[derive(Deserialize, ToSchema, Default)]
 #[serde(deny_unknown_fields)]
+#[schema(as = PlexSignInRequest)]
 pub(crate) struct SignInRequest {
     /// A Plex token, typed. Never kept, logged or shown again.
     token: Option<String>,

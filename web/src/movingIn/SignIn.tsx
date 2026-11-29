@@ -1,0 +1,306 @@
+// Signing in with Plex and choosing the server (specs/moving-in.md#the-steps,
+// DESIGN.md#moving-in): Plex's PIN flow in a window of its own, which this
+// page waits on; or an address and a token, which are never kept; then
+// the account's servers, only its own choosable. Settings → Moving in and
+// setup's Your Plex server both use these.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { api, call, Failure } from "../api";
+import { Button, cx, Field, Icon, Notice, Problem, Skeleton, Spinner } from "../ui";
+import { codeOf, serversQuery, signInEvery, signInQuery, type ServerInfo, type SignInState } from "./data";
+
+/** Plex's sign-in page, once asked for: opened again from here. */
+let signInPage: string | null = null;
+
+/** Forgets Plex's sign-in page: for tests. */
+export function forgetSignInPage() {
+  signInPage = null;
+}
+
+/**
+ * Starts Plex's PIN flow from a click: a window opened at once (later, a
+ * browser would block it), then sent to Plex's page once the server gives
+ * it. Resolves once it's asked for; the page then waits for Plex's yes.
+ */
+export async function startPlexSignIn(): Promise<void> {
+  const window_ = globalThis.open?.("", "bosh-plex-sign-in", "popup,width=640,height=760") ?? null;
+  try {
+    const started = await call(api.POST("/api/v1/moving-in/plex/sign-in"));
+    if (!("url" in started)) return;
+    signInPage = started.url;
+    if (window_) window_.location.href = started.url;
+  } catch (error) {
+    window_?.close();
+    throw error;
+  }
+}
+
+/** Plex's window, waited on: it goes on by itself once Plex says yes. */
+export function PlexWaiting(props: { onSignedIn: (state: SignInState) => void; onCancel: () => void; tokenLink: ReactNode; className?: string }) {
+  const { t } = useTranslation("movingIn");
+  const sign = useQuery({ ...signInQuery, refetchInterval: signInEvery });
+  const [asking, setAsking] = useState<unknown>(null);
+  const [reopened, setReopened] = useState(false);
+  const done = useRef(false);
+  const { onSignedIn } = props;
+  useEffect(() => {
+    if (sign.data?.signed_in && !done.current) {
+      done.current = true;
+      onSignedIn(sign.data);
+    }
+  }, [sign.data, onSignedIn]);
+  const reopen = async () => {
+    setAsking(null);
+    if (signInPage) {
+      globalThis.open?.(signInPage, "bosh-plex-sign-in", "popup,width=640,height=760");
+    } else {
+      try {
+        await startPlexSignIn();
+      } catch (error) {
+        setAsking(error);
+        return;
+      }
+    }
+    setReopened(true);
+  };
+  const unreachable = codeOf(sign.error) === "plex_unreachable" || codeOf(asking) === "plex_unreachable";
+  return (
+    <div className={cx("flex max-w-[44rem] flex-col items-start gap-3 rounded-lg bg-sunken p-6", props.className)} role="status">
+      <span className="grid size-10 place-items-center rounded-full bg-tint-soft text-primary-soft">
+        <Spinner />
+      </span>
+      <h2 className="font-display text-subheading">{t("signIn.allowTitle")}</h2>
+      <p className="text-base text-ink-soft">{t("signIn.allowLine")}</p>
+      {unreachable && (
+        <Notice tone="trouble" icon="offline" title={t("signIn.plexAwayTitle")} live={false}>
+          {t("signIn.plexAwayLine")}
+        </Notice>
+      )}
+      {asking != null && !unreachable && <Problem error={asking instanceof Error ? asking : new Error(String(asking))} />}
+      <div className="flex flex-wrap gap-3">
+        <Button kind="secondary" icon="external" onClick={() => void reopen()}>
+          {t("signIn.reopen")}
+        </Button>
+        <Button kind="quiet" onClick={props.onCancel}>
+          {t("cancel")}
+        </Button>
+      </div>
+      {reopened && <p className="sr-only">{t("signIn.reopened")}</p>}
+      <p className="text-sm text-muted">{props.tokenLink}</p>
+    </div>
+  );
+}
+
+/** Signing in with a server's address and a Plex token, neither kept. */
+export function TokenForm(props: { onSignedIn: (state: SignInState) => void; cancel: ReactNode; submit?: string }) {
+  const { t } = useTranslation("movingIn");
+  const [address, setAddress] = useState("");
+  const [token, setToken] = useState("");
+  const [missing, setMissing] = useState<"address" | "token" | null>(null);
+  const client = useQueryClient();
+  const send = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/moving-in/plex/sign-in", { body: { token: token.trim(), address: address.trim() } })),
+    onSuccess: (state) => {
+      if (!("signed_in" in state)) return;
+      client.setQueryData(signInQuery.queryKey, state);
+      props.onSignedIn(state);
+    },
+  });
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!address.trim()) return setMissing("address");
+    if (!token.trim()) return setMissing("token");
+    setMissing(null);
+    send.mutate();
+  };
+  const error = send.error;
+  const code = codeOf(error);
+  const fields = error instanceof Failure ? error.fields : {};
+  const tokenError = missing === "token" ? t("token.tokenMissing") : code === "plex_refused" ? t("token.refused") : fields.token;
+  const addressError = missing === "address" ? t("token.addressMissing") : fields.address;
+  return (
+    <form className="flex max-w-[34rem] flex-col gap-5" noValidate onSubmit={submit}>
+      {code === "plex_unreachable" && (
+        <Notice tone="trouble" icon="offline" title={t("token.unreachableTitle", { address: address.trim() })}>
+          {t("token.unreachableLine")}
+        </Notice>
+      )}
+      <Field
+        label={t("token.address")}
+        name="address"
+        value={address}
+        onChange={(event) => setAddress(event.target.value)}
+        className="[&_input]:font-mono"
+        placeholder="192.168.1.20:32400"
+        autoComplete="off"
+        spellCheck={false}
+        autoCapitalize="none"
+        hint={t("token.addressHint")}
+        error={addressError}
+      />
+      <Field
+        label={t("token.token")}
+        name="token"
+        type="password"
+        value={token}
+        onChange={(event) => setToken(event.target.value)}
+        className="[&_input]:font-mono"
+        autoComplete="off"
+        spellCheck={false}
+        autoCapitalize="none"
+        hint={t("token.tokenHint")}
+        error={tokenError}
+      />
+      {error != null && code !== "plex_unreachable" && code !== "plex_refused" && Object.keys(fields).length === 0 && (
+        <Problem error={error instanceof Error ? error : new Error(String(error))} />
+      )}
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5 max-wide:flex-col-reverse max-wide:items-stretch">
+        {props.cancel}
+        <Button type="submit" kind="primary" busy={send.isPending && t("token.connecting")}>
+          {props.submit ?? t("token.connect")}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** The account's Plex servers: its own choosable, shared ones not. */
+export function ServerChoice(props: { account?: string | null; onChosen: (server: ServerInfo) => void; cancel: ReactNode; anotherAccount: () => void }) {
+  const { t } = useTranslation("movingIn");
+  const servers = useQuery(serversQuery);
+  const owned = servers.data?.filter((s) => s.owned) ?? [];
+  const [picked, setPicked] = useState<string | null>(null);
+  const [address, setAddress] = useState("");
+  const [missing, setMissing] = useState(false);
+  const chosenId = picked ?? owned[0]?.id ?? null;
+  const chosen = owned.find((s) => s.id === chosenId);
+  const choose = useMutation({
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/moving-in/plex/server", {
+          body: chosen && !chosen.reachable ? { address: address.trim() } : { id: chosenId },
+        }),
+      ),
+    onSuccess: props.onChosen,
+  });
+  if (servers.isPending) return <Skeleton className="h-40 w-full max-w-[44rem]" />;
+  if (servers.error && !servers.data) return <Problem error={servers.error} retry={() => void servers.refetch()} />;
+  const shared = servers.data!.filter((s) => !s.owned);
+  if (owned.length === 0) {
+    return (
+      <section className="flex max-w-[44rem] flex-col items-start gap-3 rounded-lg bg-sunken p-6">
+        <span className="grid size-10 place-items-center rounded-full bg-tint-soft text-primary-soft">
+          <Icon name="key" className="size-5" />
+        </span>
+        <h2 className="font-display text-subheading">{t("server.noneTitle")}</h2>
+        <p className="text-base text-ink-soft">{t("server.noneLine")}</p>
+        <Button kind="primary" onClick={props.anotherAccount}>
+          {t("server.anotherAccount")}
+        </Button>
+        {shared.length > 0 && (
+          <ul className="mt-2 flex w-full flex-col gap-2" aria-label={t("server.sharedList")}>
+            {shared.map((s) => (
+              <li key={s.id}>
+                <SharedServer server={s} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    );
+  }
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (chosen && !chosen.reachable && !address.trim()) return setMissing(true);
+    setMissing(false);
+    choose.mutate();
+  };
+  const code = codeOf(choose.error);
+  const fields = choose.error instanceof Failure ? choose.error.fields : {};
+  return (
+    <form className="flex max-w-[44rem] flex-col gap-5" noValidate onSubmit={submit}>
+      {props.account && (
+        <p className="text-base text-ink-soft">
+          <Trans t={t} i18nKey="server.signedInAs" values={{ account: props.account }} components={{ strong: <strong className="font-semibold text-ink" /> }} />
+        </p>
+      )}
+      {code === "plex_unreachable" && (
+        <Notice tone="trouble" icon="offline" title={t("server.unreachableTitle", { name: chosen?.name ?? "" })}>
+          {t("server.unreachableLine")}
+        </Notice>
+      )}
+      <fieldset className="flex flex-col gap-2">
+        <legend className="sr-only">{t("server.legend")}</legend>
+        {owned.map((s) => (
+          <label
+            key={s.id}
+            className={cx(
+              "flex cursor-pointer items-start gap-3 rounded-md border bg-raised px-4 py-3.5 text-base has-[:checked]:border-primary-soft has-[:checked]:shadow-[inset_0_0_0_1px_var(--color-primary-soft)] has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
+              "border-line-control",
+            )}
+          >
+            <input
+              type="radio"
+              name="server"
+              value={s.id}
+              checked={s.id === chosenId}
+              onChange={() => setPicked(s.id)}
+              className="mt-1 size-[18px] shrink-0 accent-primary"
+            />
+            <span className="grid min-w-0 flex-1 gap-0.5">
+              <strong className="font-semibold">{s.name}</strong>
+              {s.version && <small className="text-sm text-muted">{t("server.version", { version: s.version })}</small>}
+              {!s.reachable && (
+                <small className="flex items-center gap-1.5 text-sm text-ink-soft">
+                  <Icon name="offline" className="size-4" />
+                  {t("server.away")}
+                </small>
+              )}
+            </span>
+            <span className="inline-flex items-center rounded-full bg-tint-soft px-2 py-0.5 text-2xs font-bold text-primary-strong">{t("server.yours")}</span>
+          </label>
+        ))}
+        {shared.map((s) => (
+          <SharedServer key={s.id} server={s} />
+        ))}
+      </fieldset>
+      {chosen && !chosen.reachable && (
+        <Field
+          label={t("server.addressOf", { name: chosen.name })}
+          value={address}
+          onChange={(event) => setAddress(event.target.value)}
+          className="[&_input]:font-mono"
+          placeholder="10.0.4.12:32400"
+          autoComplete="off"
+          spellCheck={false}
+          autoCapitalize="none"
+          hint={t("server.addressHint")}
+          error={missing ? t("server.addressMissing", { name: chosen.name }) : fields.address}
+        />
+      )}
+      {choose.error != null && code !== "plex_unreachable" && !fields.address && (
+        <Problem error={choose.error instanceof Error ? choose.error : new Error(String(choose.error))} />
+      )}
+      <div className="flex flex-wrap items-center gap-3 border-t border-line pt-5 max-wide:flex-col-reverse max-wide:items-stretch">
+        {props.cancel}
+        <Button type="submit" kind="primary" busy={choose.isPending && t("server.choosing")}>
+          {t("server.look", { name: chosen?.name ?? "" })}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+function SharedServer({ server }: { server: ServerInfo }) {
+  const { t } = useTranslation("movingIn");
+  return (
+    <div className="flex items-start gap-3 rounded-md border border-dashed border-line-control px-4 py-3.5 text-base text-ink-soft">
+      <span className="grid min-w-0 flex-1 gap-0.5">
+        <strong className="font-semibold">{server.name}</strong>
+        <small className="text-sm text-muted">{t("server.sharedLine")}</small>
+      </span>
+      <span className="inline-flex items-center rounded-full bg-well px-2 py-0.5 text-2xs font-bold text-ink-soft">{t("server.shared")}</span>
+    </div>
+  );
+}

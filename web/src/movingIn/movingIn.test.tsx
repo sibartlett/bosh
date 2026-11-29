@@ -1,0 +1,395 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../shell/Shell";
+import { forgetDoorShown } from "../signin/Door";
+import { at, me, serve, start, type Handler } from "../testing";
+import { forgetChoices } from "./data";
+import { forgetSignInPage } from "./SignIn";
+import { libraryProblem, notFoundWhy, personNotKept, pinOutcome, stepName } from "./words";
+
+const server = { id: "m1", name: "DS920", owned: true, reachable: true, version: "1.41.0" };
+const minutes = (n: number) => Date.UTC(2026, 10, 23, 15, n);
+
+const library = (more: object = {}) => ({
+  section: "1",
+  title: "Movies",
+  kind: "movies",
+  items: 812,
+  status: "already_here",
+  into: "lib-movies",
+  into_name: "Movies",
+  folders: [{ plex_path: "/data/movies", path: "/media/movies", how: "known", checked: 40, sampled: 40 }],
+  ...more,
+});
+
+const person = (more: object = {}) => ({
+  plex_user: "u-robin",
+  name: "Robin",
+  kind: "member",
+  becomes: "profile",
+  can_be_account: true,
+  found_again: false,
+  protected: false,
+  counts: { watched: 120, in_progress: 4, ratings: 9 },
+  limits: { age: null, hidden: [], shown: [], not_kept: [], libraries: null },
+  ...more,
+});
+
+const you = person({ plex_user: "u-sam", name: "Sam", kind: "you", counts: { watched: 400, in_progress: 12, ratings: 30 } });
+
+function plan(more: object = {}) {
+  return {
+    ready: true,
+    checks: { libraries: true, folders: true, people: true, watched: true },
+    plan: {
+      server,
+      found: { watched: 520, in_progress: 16, ratings: 39 },
+      friends: 2,
+      libraries: [
+        library(),
+        library({ section: "2", title: "Anime", kind: "shows", items: 40, status: "where_is_it", into: null, into_name: null, folders: [{ plex_path: "/data/anime", path: null, how: "not_found", checked: 0, sampled: 0 }] }),
+        library({ section: "3", title: "Photos", kind: "photos", items: 900, status: "stays_behind", into: null, into_name: null, folders: [] }),
+      ],
+      people: [you, person(), person({ plex_user: "u-kid", name: "Kids", kind: "managed", protected: true, restriction: "little_kid", limits: { age: 5, hidden: [], shown: [], not_kept: [], libraries: null } })],
+      ...more,
+    },
+  };
+}
+
+const progress = (more: object = {}) => ({
+  libraries: [{ section: "1", title: "Movies", library: "lib-movies", made: false }],
+  people: [
+    { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2 },
+    { plex_user: "u-robin", name: "Robin", state: "read", becomes: "account", account: "a2", watched: 120, resume_points: 4, ratings: 9, playlists: 0 },
+  ],
+  titles: { read: 900, found: 890, not_found: 10 },
+  care: { collections: [], playlists: [], recording_rules: [], edits: { fields: 0, labeled: 0, works: 0, kept_here: 0, not_kept: {} }, artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 }, markers: { copies: 0, had_own: 0, parts: 0 }, done: [], problems: [] },
+  steps: [],
+  ...more,
+});
+
+const STEPS = ["backup", "libraries", "people", "reading", "finding", "collections", "playlists", "edits", "artwork", "markers", "recordings", "report"];
+
+function run(more: object = {}) {
+  return { id: "r1", kind: "first", server_id: "m1", server_name: "DS920", started: minutes(0), step: "reading", steps: STEPS, progress: progress(), ...more };
+}
+
+function move(more: object = {}) {
+  return { state: "none", signed_in: false, report: false, run: null, undo: null, ...more };
+}
+
+function signedIn(routes: Record<string, Handler> = {}, who: object = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false, keys_needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Sam's server" } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "lib-movies", name: "Movies", kind: "movies" }] } }),
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move() }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }),
+    ...routes,
+  });
+}
+
+const sentTo = (sent: { route: string; body: unknown }[], route: string) => sent.filter((s) => s.route === route);
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+  sessionStorage.clear();
+  forgetDoorShown();
+  forgetChoices();
+  forgetSignInPage();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("with no move, the area says what comes over and what stays, and how to begin", async () => {
+  signedIn();
+  start("/settings/moving-in");
+  expect(await screen.findByRole("heading", { name: "Bring your Plex server over" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Sign in with Plex" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Use an address and token" })).toBeTruthy();
+  const lists = screen.getByRole("region", { name: "What comes over and what stays behind" });
+  expect(within(lists).getByRole("heading", { name: "Comes over" })).toBeTruthy();
+  expect(within(lists).getByText("Your files: they stay where they are")).toBeTruthy();
+});
+
+test("signing in with an address and a token, then choosing the server, opens the plan", async () => {
+  let signed = false;
+  const sent = signedIn({
+    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: signed ? { signed_in: true, account: "simon@plex" } : { signed_in: false } }),
+    "POST /api/v1/moving-in/plex/sign-in": (body) => {
+      if ((body as { token: string }).token !== "right") return { status: 400, body: { code: "plex_refused", message: "Plex refused the token." } };
+      signed = true;
+      return { status: 200, body: { signed_in: true, account: "simon@plex" } };
+    },
+    "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [server, { id: "m2", name: "Nana's Plex", owned: false, reachable: true }] }),
+    "POST /api/v1/moving-in/plex/server": () => ({ status: 200, body: server }),
+    "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan() }),
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in");
+  await user.click(await screen.findByRole("link", { name: "Use an address and token" }));
+  await user.click(await screen.findByRole("button", { name: "Connect" }));
+  expect(await screen.findByText("Enter the Plex server's address.")).toBeTruthy();
+  await user.type(screen.getByLabelText("Plex server address"), "192.168.1.20:32400");
+  await user.type(screen.getByLabelText("Plex token"), "wrong");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  expect(await screen.findByText(/Plex didn't accept that token/)).toBeTruthy();
+  await user.clear(screen.getByLabelText("Plex token"));
+  await user.type(screen.getByLabelText("Plex token"), "right");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  // Only a server the account owns can come; a shared one says why not.
+  expect(await screen.findByRole("radio", { name: /DS920/ })).toBeTruthy();
+  expect(screen.getByText("Nana's Plex")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Look through DS920" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Libraries on DS920" })).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/sign-in").at(-1)?.body).toEqual({ token: "right", address: "192.168.1.20:32400" });
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
+});
+
+function choosing(routes: Record<string, Handler> = {}) {
+  sessionStorage.setItem("bosh-moving-in", JSON.stringify({ server: "m1", libraries: {}, people: {}, bring: { watch_history: true, collections_and_playlists: true, matches_and_edits: true, recording_rules: true } }));
+  return signedIn({
+    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "simon@plex", server } }),
+    "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan() }),
+    ...routes,
+  });
+}
+
+test("libraries: each says where it goes, a missing folder is asked for and checked", async () => {
+  const sent = choosing({
+    "POST /api/v1/moving-in/plex/folder": (body) =>
+      (body as { path: string }).path === "/media/anime"
+        ? { status: 200, body: { found: true, checked: 40, sampled: 40 } }
+        : { status: 200, body: { found: false, checked: 0, sampled: 40, example: "Akira (1988)/Akira.mkv" } },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/libraries");
+  expect(await screen.findByRole("heading", { level: 1, name: "Libraries on DS920" })).toBeTruthy();
+  expect(screen.getByText("Already here")).toBeTruthy();
+  expect(screen.getByText("Where is it?")).toBeTruthy();
+  expect(screen.getByText("Photo libraries stay behind: Bosh doesn't show photos.")).toBeTruthy();
+  const ask = screen.getByLabelText("Where is /data/anime on this server?");
+  await user.type(ask, "/media/elsewhere");
+  await user.click(screen.getByRole("button", { name: "Check" }));
+  expect(await screen.findByText(/None of Plex's files are in \/media\/elsewhere/)).toBeTruthy();
+  await user.clear(ask);
+  await user.type(ask, "/media/anime");
+  await user.click(screen.getByRole("button", { name: "Check" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/moving-in/plex/folder")).toHaveLength(2));
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/folder")[1]?.body).toEqual({ plex_path: "/data/anime", path: "/media/anime" });
+});
+
+test("people: a protected one's PIN is checked with Plex before it counts", async () => {
+  const sent = choosing({
+    "POST /api/v1/moving-in/plex/pin": (body) =>
+      (body as { pin: string }).pin === "1234"
+        ? { status: 204 }
+        : { status: 400, body: { code: "invalid", message: "That isn't Kids' PIN.", details: { fields: { pin: "Plex says that isn't Kids' PIN." } } } },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/people");
+  expect(await screen.findByRole("heading", { level: 1, name: "People on DS920" })).toBeTruthy();
+  expect(screen.getByText("Needs a PIN")).toBeTruthy();
+  const pin = screen.getByLabelText("Kids's Plex PIN");
+  await user.type(pin, "12");
+  await user.click(screen.getByRole("button", { name: "Check with Plex" }));
+  expect(await screen.findByText("Type Plex's PIN: 4 digits.")).toBeTruthy();
+  await user.clear(pin);
+  await user.type(pin, "9999");
+  await user.click(screen.getByRole("button", { name: "Check with Plex" }));
+  expect(await screen.findByText(/Plex says that isn't Kids' PIN/)).toBeTruthy();
+  await user.clear(screen.getByLabelText("Kids's Plex PIN"));
+  await user.type(screen.getByLabelText("Kids's Plex PIN"), "1234");
+  await user.click(screen.getByRole("button", { name: "Check with Plex" }));
+  expect(await screen.findByText("Kids's PIN is right. It becomes their profile's PIN here.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/pin").at(-1)?.body).toEqual({ plex_user: "u-kid", pin: "1234" });
+});
+
+test("check and move in: the request carries the choices, then the move's progress shows", async () => {
+  let started = false;
+  const sent = choosing({
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: started ? move({ state: "running", signed_in: true, run: run({ step: "backup" }) }) : move({ signed_in: true }) }),
+    "POST /api/v1/moving-in/plex/start": () => {
+      started = true;
+      return { status: 200, body: run({ step: "backup" }) };
+    },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/plan/check");
+  expect(await screen.findByRole("heading", { level: 1, name: "Check and move in" })).toBeTruthy();
+  const stays = screen.getByRole("heading", { name: "Stays behind" }).parentElement!;
+  expect(within(stays).getByText("Anime: Bosh can't find its folders")).toBeTruthy();
+  expect(within(stays).getByText("Kids's history: their PIN isn't typed")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Move in now" }));
+  expect(await screen.findByRole("heading", { name: "Moving in" })).toBeTruthy();
+  const body = sentTo(sent, "POST /api/v1/moving-in/plex/start")[0]?.body as { again: boolean; libraries: { section: string; bring: boolean }[]; people: { plex_user: string; becomes: string }[] };
+  expect(body.again).toBe(false);
+  expect(body.libraries.map((l) => [l.section, l.bring])).toEqual([
+    ["1", true],
+    ["2", false],
+  ]);
+  expect(body.people.map((p) => p.becomes)).toEqual(["profile", "profile", "profile"]);
+});
+
+test("a move under way shows its steps; Stop asks first, and what came stays", async () => {
+  let stopped = false;
+  const sent = signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: stopped ? move({ state: "stopped", signed_in: true, run: run({ why: "stopped", ended: minutes(20) }), undo: { backup: "b1", kind: "before_moving_in", run_kind: "first", started: minutes(0) } }) : move({ state: "running", signed_in: true, run: run() }),
+    }),
+    "DELETE /api/v1/moving-in/plex": () => {
+      stopped = true;
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in");
+  expect(await screen.findByText("3 of 12 steps done")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Stop" }));
+  const dialog = await screen.findByRole("dialog", { name: "Stop moving in?" });
+  await user.click(within(dialog).getByRole("button", { name: "Stop" }));
+  expect(await screen.findByRole("heading", { name: "Moving in stopped" })).toBeTruthy();
+  expect(sentTo(sent, "DELETE /api/v1/moving-in/plex")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Undo moving in…" })).toBeTruthy();
+});
+
+test("after a restart, a move waits for Plex's sign-in, and says so", async () => {
+  signedIn({ "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "needs_sign_in", run: run() }) }) });
+  start("/settings/moving-in");
+  expect(await screen.findByText("Sign in with Plex to carry on")).toBeTruthy();
+  expect(screen.getByText(/it never keeps your Plex token/)).toBeTruthy();
+});
+
+test("done with problems: each person, what didn't come with where to look, and Undo through Backups", async () => {
+  const done = progress({
+    titles: { read: 900, found: 890, not_found: 10 },
+    people: [
+      { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2 },
+      { plex_user: "u-kid", name: "Kids", state: "incomplete", becomes: "profile", profile: "p3", watched: 0, resume_points: 0, ratings: 0, playlists: 0, pin: "not_typed", why: "needs_pin" },
+    ],
+  });
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", signed_in: false, report: true, run: run({ step: "report", ended: minutes(40), progress: done }), undo: { backup: "b1", kind: "before_moving_in", run_kind: "first", started: minutes(0) } }),
+    }),
+    "GET /api/v1/server/backups": () => ({ status: 200, body: { folder: "/data/backups", folder_is_default: true, daily_at: "03:00", time_zone: "UTC", keep_daily: 7, keep_weekly: 4, next: null, last_good: null, passphrase: null, running: null, watching: 0, backups: [], failures: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in");
+  expect(await screen.findByRole("heading", { name: "Moved in, with a few things to look at" })).toBeTruthy();
+  expect(screen.getByText("400 watched, 12 in progress, 30 ratings, 2 playlists.")).toBeTruthy();
+  expect(screen.getByText(/10 titles/)).toBeTruthy();
+  expect(screen.getByText(/Kids's history didn't come: Plex needs their PIN/)).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Undo moving in…" }));
+  await waitFor(() => expect(at.current).toBe("/settings/backups"));
+  // The backup's gone from the list: Backups says so rather than restoring another.
+  expect(await screen.findByText(/That backup isn't here any more/)).toBeTruthy();
+});
+
+test("the report: its sections, and the titles not found with why and what to do", async () => {
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40) }) }) }),
+    "GET /api/v1/moving-in/plex/report": () => ({
+      status: 200,
+      body: {
+        run: "r1",
+        kind: "first",
+        server_name: "DS920",
+        started: minutes(0),
+        ended: minutes(40),
+        backup: "b1",
+        libraries: [{ section: "1", title: "Movies", library: "lib-movies", made: false, titles: 900, found: 899, not_found: 1, titles_not_found: [{ kind: "movie", title: "Akira", year: 1988, why: "file_not_here" }], collections: 0, edited: 0, pictures: 0, markers: 0 }],
+        people: progress().people,
+        titles: { read: 900, found: 899, not_found: 1 },
+        steps: [{ step: "backup", started: minutes(0), ended: minutes(1) }],
+        bring: { watch_history: true, collections_and_playlists: true, matches_and_edits: true, recording_rules: true },
+        care: {
+          collections: [],
+          playlists: [],
+          recording_rules: [],
+          edits: { fields: 0, works: 0, labeled: 0, kept_here: 0, not_kept: {} },
+          artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
+          markers: { copies: 0, had_own: 0, parts: 0 },
+          problems: [],
+        },
+      },
+    }),
+  });
+  start("/settings/moving-in/report");
+  expect(await screen.findByRole("heading", { level: 2, name: "People" })).toBeTruthy();
+  for (const section of ["People", "Libraries", "Collections and playlists", "Edits and artwork", "Recording rules", "How long it took"]) {
+    expect(screen.getByRole("heading", { level: 2, name: section })).toBeTruthy();
+  }
+  expect(screen.getByText(/^Akira/)).toBeTruthy();
+  expect(screen.getByText("Its file isn't in this library's folders here.")).toBeTruthy();
+  expect(screen.getByText("Copy the file into the library's folders, then move in again.")).toBeTruthy();
+});
+
+test("a report gone after its week says so", async () => {
+  signedIn({ "GET /api/v1/moving-in/plex/report": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }) });
+  start("/settings/moving-in/report");
+  expect(await screen.findByRole("heading", { name: "The report is gone" })).toBeTruthy();
+});
+
+test("moving in again offers Plex's new libraries, and asks again for PINs not typed before", async () => {
+  const caughtUp = progress({
+    people: [
+      { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2 },
+      { plex_user: "u-kid", name: "Kids", state: "incomplete", becomes: "profile", profile: "p3", watched: 0, resume_points: 0, ratings: 0, playlists: 0, pin: "not_typed", why: "needs_pin" },
+    ],
+  });
+  const sent = signedIn({
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "finished", signed_in: true, report: true, run: run({ step: "report", ended: minutes(40), progress: caughtUp }) }) }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "simon@plex", server } }),
+    "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan({ libraries: [library(), library({ section: "4", title: "Concerts", kind: "music", items: 30, status: "new", into: null, into_name: null })] }) }),
+    "POST /api/v1/moving-in/plex/start": () => ({ status: 200, body: run({ kind: "catch_up", step: "backup" }) }),
+  });
+  const user = userEvent.setup();
+  start("/settings/moving-in/again");
+  expect(await screen.findByRole("heading", { level: 1, name: "Move in again" })).toBeTruthy();
+  const concerts = await screen.findByRole("switch", { name: "Bring Concerts" });
+  expect(concerts.getAttribute("aria-checked")).toBe("false");
+  await user.click(concerts);
+  await user.type(screen.getByLabelText("Kids's Plex PIN"), "1234");
+  await user.click(screen.getByRole("button", { name: "Move in again" }));
+  await waitFor(() => expect(sentTo(sent, "POST /api/v1/moving-in/plex/start")).toHaveLength(1));
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/start")[0]?.body).toMatchObject({
+    again: true,
+    libraries: [{ section: "4", bring: true }],
+    people: [{ plex_user: "u-kid", pin: "1234" }],
+  });
+});
+
+test("Home: an administrator sees the move's step; a profile whose history is coming, one quiet line", async () => {
+  const home = (moving_in: object) => ({ "GET /api/v1/home": () => ({ status: 200, body: { rows: [], moving_in } }) });
+  signedIn(home({ history_coming: false, step: "reading", steps: 12, steps_done: 3 }));
+  start("/");
+  expect(await screen.findByRole("heading", { name: "Moving in from Plex" })).toBeTruthy();
+  expect(screen.getByText("Reading what everyone watched: step 4 of 12")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "See how it's going" }).getAttribute("href")).toBe("/settings/moving-in");
+  cleanup();
+  forgetShellShown();
+  signedIn(home({ history_coming: true }), { ...me, profile: { ...me.profile, role: "member" } });
+  start("/");
+  expect(await screen.findByText("What you watched on Plex is on its way.")).toBeTruthy();
+  expect(screen.queryByRole("link", { name: "See how it's going" })).toBeNull();
+});
+
+test("codes the client doesn't know yet are said generally, never dropped", () => {
+  expect(stepName("backup")).toBe("The backup");
+  expect(stepName("something_new")).toBe("A step");
+  expect(notFoundWhy("not_identified").todo).toBe("Identify it from its page here, then move in again.");
+  expect(notFoundWhy("odd").why).toBe("Bosh couldn't find it here.");
+  expect(libraryProblem("folder_missing", "Anime")).toMatch(/^Anime's folder wasn't found here/);
+  expect(personNotKept("filters_by_type", "Robin")).toMatch(/one age covers both/);
+  expect(pinOutcome("had_one", "Kids")).toBe("Kids already had a PIN here, and kept it.");
+  expect(pinOutcome("??", "Kids")).toBe("Kids's PIN: check it in Users.");
+});

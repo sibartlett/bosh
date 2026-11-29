@@ -10,6 +10,7 @@ use uuid::Uuid;
 
 /// One of the Plex account's servers.
 #[derive(Debug, Clone, Serialize, ToSchema)]
+#[schema(as = PlexServer)]
 pub struct ServerInfo {
     /// Plex's machine identifier.
     pub id: String,

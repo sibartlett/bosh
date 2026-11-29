@@ -7,6 +7,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { useLocation, useNavigate } from "react-router";
 import { api, call } from "../api";
 import { date, size, when } from "../format";
 import { locale, t as translate } from "../i18n";
@@ -98,6 +99,20 @@ export function BackupsArea() {
       else if (Date.now() - asked.overAt > recordedWithin) setAsked(null);
     } else if (Date.now() - asked.askedAt > neverStarted) setAsked(null);
   }, [asked, data, page.dataUpdatedAt, say, t]);
+
+  // Sent here to restore one (Moving in's Undo): its restore opens once it's listed, with the question every restore asks.
+  const location = useLocation();
+  const navigate = useNavigate();
+  const wanted = (location.state as { restore?: unknown } | null)?.restore;
+  useEffect(() => {
+    if (typeof wanted !== "string" || !data) return;
+    navigate(location.pathname, { replace: true, state: null });
+    const entry = data.backups.find((b) => b.id === wanted && b.health === "checked");
+    if (entry) {
+      setStopped(false);
+      setTarget({ backup: entry });
+    } else setFlash(<Notice tone="problem" title={t("list.restoreGone")} live={false} />);
+  }, [wanted, data, navigate, location.pathname, t]);
 
   const running = Boolean(data?.running) || asked !== null || backUp.isPending;
   return (
@@ -270,6 +285,7 @@ function List(props: { data: BackupsPage; fresh: string | null; onRestore: (entr
     { id: "daily", keptAs: ["daily"], title: t("list.daily"), line: t("list.dailyLine", { count: data.keep_daily }) },
     { id: "weekly", keptAs: ["weekly"], title: t("list.weekly"), line: t("list.weeklyLine", { count: data.keep_weekly }) },
     { id: "upgrade", keptAs: ["until_next_upgrade"], title: t("list.upgrade"), line: t("list.upgradeLine") },
+    { id: "moving", keptAs: ["a_month"], title: t("list.moving"), line: t("list.movingLine") },
     { id: "restore", keptAs: ["until_next_restore"], title: t("list.restore"), line: t("list.restoreLine") },
     { id: "alone", keptAs: ["left_alone"], title: t("list.alone"), line: t("list.aloneLine") },
   ];
@@ -328,7 +344,11 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
           : t("kind.beforeUpgrade")
         : entry.kind === "before_restore"
           ? t("kind.beforeRestore")
-          : null;
+          : entry.kind === "before_moving_in"
+            ? t("kind.beforeMovingIn")
+            : entry.kind === "before_catching_up"
+              ? t("kind.beforeCatchingUp")
+              : null;
   return (
     <li
       id={`backup-${entry.id}`}

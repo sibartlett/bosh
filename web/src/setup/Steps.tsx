@@ -7,11 +7,12 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { cx, Icon } from "../ui";
 import { count } from "../format";
-import { finishLater, isLaterStep, stepIndex, stepName, stepRail, steps, type Progress, type StepId } from "./progress";
+import { finishLater, isLaterStep, stepIndex, stepName, stepRail, stepsFor, type Progress, type StepId } from "./progress";
 
 export function Steps({ at, progress }: { at: StepId; progress: Progress | null }) {
   const { t } = useTranslation("setup");
-  const current = stepIndex(at);
+  const steps = stepsFor(progress);
+  const current = stepIndex(at, progress);
   // The account made: the later steps open.
   const opened = current >= 2;
   const state = (id: StepId, i: number): "current" | "done" | "skipped" | "" => {

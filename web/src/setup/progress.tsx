@@ -1,7 +1,7 @@
 // Setup's steps and how far along it is (specs/web.md#first-run-setup):
 // the first two needed, the rest skippable and found later in Settings.
-// "How to start" joins them in phase 1c, when there's a Plex server to
-// bring over; until then it's left out.
+// How to start chooses the path: bringing a Plex server over puts Your
+// Plex server in Libraries' place.
 //
 // How far setup got is kept on the server, so leaving and coming back, in
 // any browser, resumes where it was; "Finish setup later" leaves it alone
@@ -12,12 +12,32 @@ import { Navigate, useLocation } from "react-router";
 import { api, call, retry, type Me } from "../api";
 import { i18n, t } from "../i18n";
 
-export type StepId = "code" | "account" | "server" | "libraries" | "playback";
+export type StepId = "code" | "account" | "server" | "start" | "libraries" | "plex" | "playback";
 /** The steps that can be visited in any order once the account exists. */
 export type LaterStep = Exclude<StepId, "code" | "account">;
 
-/** The steps in order; their words are `setup:steps.<id>`. */
-export const steps: { id: StepId }[] = [{ id: "code" }, { id: "account" }, { id: "server" }, { id: "libraries" }, { id: "playback" }];
+/**
+ * Whether How to start chose to bring a Plex server over. The server keeps
+ * only steps done and skipped, so the choice is kept as the step it leaves
+ * out: bringing Plex over skips Libraries, starting fresh skips Your Plex
+ * server (neither shows, on the other's path). How to start not yet done
+ * is starting fresh.
+ */
+export function plexPath(progress: Progress | null): boolean {
+  return !!progress && progress.done.includes("start") && progress.skipped.includes("libraries") && !progress.skipped.includes("plex");
+}
+
+/** The steps in order, on the path chosen; their words are `setup:steps.<id>`. */
+export function stepsFor(progress: Progress | null): { id: StepId }[] {
+  return [{ id: "code" }, { id: "account" }, { id: "server" }, { id: "start" }, { id: plexPath(progress) ? "plex" : "libraries" }, { id: "playback" }];
+}
+
+/** The later steps, in order, on the path chosen. */
+export function pathOf(progress: Progress | null): LaterStep[] {
+  return stepsFor(progress)
+    .map((step) => step.id)
+    .filter(isLaterStep);
+}
 
 /** A step's name, as a heading: "Your server". */
 export function stepName(id: StepId): string {
@@ -27,7 +47,7 @@ export function stepName(id: StepId): string {
 /** A step's name in the rail beside the steps, shorter where it can be: "Server". */
 export function stepRail(id: StepId): string {
   const key = `setup:steps.${id}.rail` as const;
-  return i18n.exists(key) ? t(key as `setup:steps.${"account" | "server"}.rail`) : stepName(id);
+  return i18n.exists(key) ? t(key as `setup:steps.${"account" | "server" | "plex"}.rail`) : stepName(id);
 }
 
 /** A step's name within a sentence: "your server". */
@@ -40,14 +60,15 @@ export function stepLater(id: LaterStep): string {
   return t(`setup:steps.${id}.later`);
 }
 
-export const laterSteps: LaterStep[] = ["server", "libraries", "playback"];
+/** Every later step, on either path. */
+export const laterSteps: LaterStep[] = ["server", "start", "libraries", "plex", "playback"];
 
 export function isLaterStep(id: string | undefined): id is LaterStep {
   return laterSteps.includes(id as LaterStep);
 }
 
-export function stepIndex(id: StepId): number {
-  return steps.findIndex((step) => step.id === id);
+export function stepIndex(id: StepId, progress: Progress | null = null): number {
+  return stepsFor(progress).findIndex((step) => step.id === id);
 }
 
 export type Progress = {

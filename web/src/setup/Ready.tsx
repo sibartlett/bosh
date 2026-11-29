@@ -12,7 +12,9 @@ import { scanned } from "../settings/LibrariesArea";
 import { librariesQuery } from "../shell";
 import { Door, Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
+import { signInQuery } from "../movingIn/data";
 import { buttonClass, Skeleton } from "../ui";
+import { plexPath, setupProgressQuery } from "./progress";
 
 /** What's read now: movie libraries, for this version; the others later. */
 function reading(found: number, others: number): string {
@@ -31,6 +33,30 @@ export function Ready() {
   // Only what's read now: movie libraries, for this version.
   const found = items.filter((library) => scanned(library.kind)).length;
   const button = "min-h-12 rounded-full px-6 text-base max-wide:w-full";
+  // Bringing a Plex server over: choosing what comes over leads.
+  const plex = plexPath(useQuery(setupProgressQuery).data ?? null);
+  const sign = useQuery({ ...signInQuery, enabled: plex });
+  const plexServer = plex && sign.data?.signed_in ? sign.data.server : null;
+  if (plexServer) {
+    return (
+      <Door appearance arrival>
+        <title>{t("ready.pageTitle", { name })}</title>
+        <Panel className="mx-auto max-w-[36rem] text-center">
+          <img className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md" src={iconUrl} width={88} height={88} alt="" />
+          <Title className="text-title">{t("ready.title", { name })}</Title>
+          <Lede className="mx-auto max-w-[34rem]">{t("ready.plex", { name: plexServer.name })}</Lede>
+          <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
+            <Link to="/settings/moving-in/plan/libraries" className={buttonClass("primary", button)}>
+              {t("ready.choose")}
+            </Link>
+            <Link to="/" className={buttonClass("secondary", button)}>
+              {t("ready.goHome")}
+            </Link>
+          </div>
+        </Panel>
+      </Door>
+    );
+  }
   return (
     <Door appearance arrival>
       <title>{t("ready.pageTitle", { name })}</title>

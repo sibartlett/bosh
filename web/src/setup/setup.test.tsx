@@ -169,7 +169,7 @@ test("the code step says where to find the code, one way of running at a time", 
   const steps = screen.getByRole("navigation", { name: "Setup" });
   expect(within(steps).getAllByText("Setup code")[0]?.closest("li")?.getAttribute("aria-current")).toBe("step");
   expect(within(steps).queryByRole("link")).toBeNull();
-  expect(within(steps).getByText(/Step 1 of 5/)).toBeTruthy();
+  expect(within(steps).getByText(/Step 1 of 6/)).toBeTruthy();
   expect(screen.queryByText("Finish setup later")).toBeNull();
 });
 
@@ -262,10 +262,10 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   expect(sentTo(sent, "POST /api/v1/auth/setup").at(-1)?.body).toEqual({ code, name: "Sam", password: "correct horse battery", profile_name: null });
   expect(sent.at(-1)?.headers.get("X-Requested-With")).toBe("web");
   expect(readProgress(me.account.id)?.at).toBe("server");
-  // The account made: the later steps open, "Step 3 of 5".
+  // The account made: the later steps open, "Step 3 of 6".
   const steps = screen.getByRole("navigation", { name: "Setup" });
-  expect(within(steps).getByText(/Step 3 of 5/)).toBeTruthy();
-  expect(within(steps).getByRole("link", { name: "4 Libraries" })).toBeTruthy();
+  expect(within(steps).getByText(/Step 3 of 6/)).toBeTruthy();
+  expect(within(steps).getByRole("link", { name: "5 Libraries" })).toBeTruthy();
   expect(within(steps).getAllByText("Done:", { exact: false })[0]?.closest("li")?.textContent).toContain("Setup code");
   expect(screen.getByRole("link", { name: "Finish setup later" })).toBeTruthy();
 });
@@ -332,10 +332,10 @@ test("Your server: the name, and the language and country from the browser, then
   expect(screen.getByText("Name your server, or skip this step to name it later.")).toBeTruthy();
   await user.type(name, "Den");
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB", time_zone: null });
   // Where setup resumes follows the step shown, which may come a render after the step was done.
-  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", done: ["server"] }));
+  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "start", done: ["server"] }));
 });
 
 test("Your server: a host that says UTC suggests the browser's time zone, which is set", async () => {
@@ -351,7 +351,7 @@ test("Your server: a host that says UTC suggests the browser's time zone, which 
   expect(zone.value).toBe("Asia/Tokyo");
   expect(screen.getByText(/^From this browser: the computer Bosh runs on says UTC\./)).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toMatchObject({ time_zone: "Asia/Tokyo" });
 });
 
@@ -377,7 +377,7 @@ test("a build without TMDB's key asks for the owner's, and says when TMDB refuse
   expect(at.current).toBe("/setup/server");
   refuse = false;
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
   expect(sentTo(sent, "POST /api/v1/connections").at(-1)?.body).toEqual({ integration: "tmdb", name: "TMDB", settings: { api_key: "abc" } });
 });
 
@@ -386,7 +386,7 @@ test("a step skipped is marked, and the next step says where it's found", async 
   const user = userEvent.setup();
   start("/setup/server");
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
-  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
   expect(within(screen.getByRole("main")).getByText("Skipped your server.")).toBeTruthy();
   expect(screen.getByText("It's in Settings → Server whenever you want it.")).toBeTruthy();
   const steps = screen.getByRole("navigation", { name: "Setup" });
@@ -562,7 +562,7 @@ test("a later step is visited from the list, in any order", async () => {
   midway({ at: "server" });
   const user = userEvent.setup();
   start("/setup/server");
-  await user.click(await screen.findByRole("link", { name: "5 Playback" }));
+  await user.click(await screen.findByRole("link", { name: "6 Playback" }));
   expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
   await waitFor(() => expect(readProgress(me.account.id)?.at).toBe("playback"));
 });
@@ -688,8 +688,8 @@ test("a step that can't load still lets setup go on", async () => {
   start("/setup/server");
   expect(await screen.findByText("Something went wrong in the server.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Skip for now" }));
-  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
-  await user.click(await screen.findByRole("link", { name: "5 Playback" }));
+  expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
+  await user.click(await screen.findByRole("link", { name: "6 Playback" }));
   expect(await screen.findByText("Something went wrong in the server.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Finish setup" }));
   expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
@@ -753,6 +753,8 @@ test("where the browser keeps nothing, setup still remembers its steps for the v
   await user.type(screen.getByLabelText("Password"), "correct horse battery");
   await user.click(screen.getByRole("button", { name: "Create account" }));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
+  await vi.waitFor(() => expect(at.current).toBe("/setup/start"));
+  await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   await vi.waitFor(() => expect(at.current).toBe("/setup/libraries"));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   expect(await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings.")).toBeTruthy();
@@ -807,6 +809,8 @@ test("where the browser's storage is full, the steps taken still count", async (
   start("/setup/server");
   await user.click(await screen.findByRole("button", { name: "Continue" }));
   // The server step has a Skip for now too: it's libraries' once the settings are saved.
+  await vi.waitFor(() => expect(at.current).toBe("/setup/start"));
+  await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   await vi.waitFor(() => expect(at.current).toBe("/setup/libraries"));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   expect(await screen.findByText("You skipped libraries. Skipped steps wait in Settings.")).toBeTruthy();
@@ -861,4 +865,51 @@ test("Finish setup with nothing to confirm doesn't say Skipped", async () => {
   await user.click(await screen.findByRole("button", { name: "Finish setup" }));
   expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
   expect(screen.queryByText("Skipped playback.")).toBeNull();
+});
+
+test("bringing a Plex server over: Your Plex server takes Libraries' place, and the end opens what comes over", async () => {
+  const plexServer = { id: "m1", name: "DS920", owned: true, reachable: true, version: "1.41.0" };
+  let signed: object = { signed_in: false };
+  const { sent } = midway(
+    { at: "start", done: ["server"] },
+    {
+      "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: signed }),
+      "POST /api/v1/moving-in/plex/sign-in": () => {
+        signed = { signed_in: true, account: "simon@plex" };
+        return { status: 200, body: signed };
+      },
+      "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [plexServer] }),
+      "POST /api/v1/moving-in/plex/server": () => {
+        signed = { signed_in: true, account: "simon@plex", server: plexServer };
+        return { status: 200, body: plexServer };
+      },
+    },
+  );
+  const user = userEvent.setup();
+  start("/setup/start");
+  await user.click(await screen.findByRole("button", { name: /Bring over my Plex server/ }));
+  expect(await screen.findByRole("heading", { name: "Your Plex server" })).toBeTruthy();
+  const steps = screen.getByRole("navigation", { name: "Setup" });
+  expect(within(steps).queryByText("Libraries")).toBeNull();
+  expect(within(steps).getByText("Plex server")).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Use an address and token" }));
+  await user.type(await screen.findByLabelText("Plex server address"), "192.168.1.20:32400");
+  await user.type(screen.getByLabelText("Plex token"), "token");
+  await user.click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(await screen.findByRole("button", { name: "Look through DS920" }));
+  expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
+  expect(await screen.findByText(/Bosh is looking through DS920 meanwhile/)).toBeTruthy();
+  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ done: ["server", "start", "plex"], skipped: ["libraries"] }));
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/sign-in")[0]?.body).toEqual({ token: "token", address: "192.168.1.20:32400" });
+  await user.click(screen.getByRole("button", { name: "Finish setup" }));
+  expect((await screen.findByRole("link", { name: "Choose what comes over" })).getAttribute("href")).toBe("/settings/moving-in/plan/libraries");
+});
+
+test("Your Plex server's foot starts fresh instead, back on Libraries' path", async () => {
+  midway({ at: "plex", done: ["server", "start"], skipped: ["libraries"] }, { "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }) });
+  const user = userEvent.setup();
+  start("/setup/plex");
+  await user.click(await screen.findByRole("button", { name: "Start fresh instead" }));
+  expect(await screen.findByRole("heading", { name: "Add a library" })).toBeTruthy();
+  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "libraries", skipped: ["plex"] }));
 });

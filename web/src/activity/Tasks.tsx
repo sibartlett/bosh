@@ -6,12 +6,16 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Link } from "react-router";
 import { api, call } from "../api";
 import { andList, orList, when } from "../format";
 import { i18n } from "../i18n";
 import { useSay } from "../settings/common";
 import { Button, EmptyState, Icon, Problem, Skeleton, Spinner, Stale, type IconName } from "../ui";
 import { CLASSES, jobsQuery, kindName, resourceWords, subjectWords, timeOf, type ClassName, type Job, type Jobs, type KindWaiting } from "./data";
+
+/** Moving in from Plex's job: opened, not canceled, here. */
+const MOVING_IN = "moving_in.plex";
 
 export function Tasks() {
   const { t } = useTranslation("activity");
@@ -82,7 +86,14 @@ function Running({ data }: { data: Jobs }) {
                   <span>{holds.length ? t("tasks.using", { what: andList(holds) }) : t("tasks.working")}</span>
                 </span>
                 <span className="task-act">
-                  <CancelButton id={job.id} kind={kind} what={what} running />
+                  {job.kind === MOVING_IN ? (
+                    // Moving in is stopped where it's run (DESIGN.md#moving-in).
+                    <Link className="act-button no-underline" to="/settings/moving-in" aria-label={t("tasks.openLabel", { what: kind })}>
+                      {t("tasks.open")}
+                    </Link>
+                  ) : (
+                    <CancelButton id={job.id} kind={kind} what={what} running />
+                  )}
                 </span>
               </li>
             );

@@ -15,6 +15,7 @@ import { duration } from "./format";
 import { PlayButton } from "./play";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
+import { HomeMovingIn } from "./movingIn/HomeLine";
 import { HomeScanStatus, useArrivals } from "./scanStatus";
 import { EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
@@ -23,6 +24,9 @@ import { episodePath } from "./shows/episodes";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
+/** How often Home asks again while a move from Plex is on its way. */
+const movingEvery = 30_000;
+
 /** The row kinds this client draws. */
 const known = new Set<string>(["continue_watching", "my_list", "recently_added", "collection"]);
 
@@ -30,7 +34,8 @@ export function HomePage({ me }: { me: Me }) {
   const { t } = useTranslation(["home", "collections"]);
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
-  const home = useQuery({ ...homeQuery, refetchInterval: scanning.size > 0 ? fillEvery : false });
+  // While a move from Plex is on its way, asked again now and then: a profile whose history is coming hears no events of it.
+  const home = useQuery({ ...homeQuery, refetchInterval: (query) => (scanning.size > 0 ? fillEvery : query.state.data?.moving_in ? movingEvery : false) });
   const arrived = useArrivals(
     home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
@@ -63,6 +68,7 @@ export function HomePage({ me }: { me: Me }) {
       <div className="home">
         <h1 className="sr-only">{t("title")}</h1>
         {stale}
+        <HomeMovingIn line={home.data.moving_in} />
         <EmptyState icon="libraries" title={t("noLibraries.title")} action={isAdmin(me) && <AddLibrary kind="primary" />}>
           {isAdmin(me) ? t("noLibraries.admin") : me.server?.owner ? t("noLibraries.memberNamed", { owner: me.server.owner }) : t("noLibraries.member")}
         </EmptyState>
@@ -74,6 +80,7 @@ export function HomePage({ me }: { me: Me }) {
       <div className="home">
         <h1 className="sr-only">{t("title")}</h1>
         {stale}
+        <HomeMovingIn line={home.data.moving_in} />
         <HomeScanStatus me={me} />
         <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
           {t("empty.body")}
@@ -87,6 +94,7 @@ export function HomePage({ me }: { me: Me }) {
     <div className="home">
       <h1 className="sr-only">{t("title")}</h1>
       {stale}
+      <HomeMovingIn line={home.data.moving_in} />
       <HomeScanStatus me={me} />
       {hero && <Hero work={hero} />}
       {rows.map((row) => {

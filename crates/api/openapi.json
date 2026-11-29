@@ -12282,7 +12282,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ServerInfo"
+                  "$ref": "#/components/schemas/PlexServer"
                 }
               }
             }
@@ -12356,7 +12356,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/ServerInfo"
+                    "$ref": "#/components/schemas/PlexServer"
                   }
                 }
               }
@@ -12469,7 +12469,7 @@
               "schema": {
                 "oneOf": [
                   {
-                    "$ref": "#/components/schemas/SignInRequest"
+                    "$ref": "#/components/schemas/PlexSignInRequest"
                   },
                   {
                     "type": "null"
@@ -28311,7 +28311,7 @@
             }
           },
           "server": {
-            "$ref": "#/components/schemas/ServerInfo"
+            "$ref": "#/components/schemas/PlexServer"
           }
         }
       },
@@ -29157,6 +29157,61 @@
             "description": "By name."
           }
         }
+      },
+      "PlexServer": {
+        "type": "object",
+        "description": "One of the Plex account's servers.",
+        "required": [
+          "id",
+          "name",
+          "owned",
+          "reachable"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Plex's machine identifier."
+          },
+          "name": {
+            "type": "string"
+          },
+          "owned": {
+            "type": "boolean",
+            "description": "Whether the account owns it: only an owned server can be moved in\n(moving-in.md#the-steps)."
+          },
+          "reachable": {
+            "type": "boolean",
+            "description": "Whether it answered at one of the addresses plex.tv gives, as the\nlist was made; when not, it's chosen by its address."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Plex Media Server's version, where plex.tv says."
+          }
+        }
+      },
+      "PlexSignInRequest": {
+        "type": "object",
+        "description": "How to sign in: with nothing, Plex's PIN flow starts; with a token, it\nsigns in with that.",
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "With `token`: the server's address, chosen too (one plex.tv doesn't\nlist, or can't reach)."
+          },
+          "token": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A Plex token, typed. Never kept, logged or shown again."
+          }
+        },
+        "additionalProperties": false
       },
       "PreviewsAnswer": {
         "type": "object",
@@ -33457,7 +33512,7 @@
           "server": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ServerInfo",
+                "$ref": "#/components/schemas/PlexServer",
                 "description": "The server chosen, once one is."
               },
               {

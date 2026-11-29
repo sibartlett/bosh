@@ -5,6 +5,7 @@ import { t } from "../i18n";
 
 export type AreaId =
   | "libraries"
+  | "moving-in"
   | "playback"
   | "live-tv"
   | "users"
@@ -28,6 +29,7 @@ export interface Area {
 /** Every area; their names and lines are `settings:areas.<id>`. */
 export const areas: Record<AreaId, Area> = {
   libraries: { id: "libraries", built: true },
+  "moving-in": { id: "moving-in", built: true },
   playback: { id: "playback", built: true },
   "live-tv": { id: "live-tv", built: true },
   users: { id: "users", built: true },
@@ -55,11 +57,11 @@ export function areaLine(id: AreaId): string {
 
 type GroupId = "media" | "people" | "server" | "upkeep";
 
-/** The areas in four groups, so fourteen read as a few: what's watched,
+/** The areas in four groups, so fifteen read as a few: what's watched,
  * who watches, the server itself, and keeping it going. Their names are
  * `settings:groups.<id>`. */
 export const groups: { id: GroupId; areas: AreaId[] }[] = [
-  { id: "media", areas: ["libraries", "playback", "live-tv"] },
+  { id: "media", areas: ["libraries", "moving-in", "playback", "live-tv"] },
   { id: "people", areas: ["users", "sharing"] },
   { id: "server", areas: ["server", "network", "connections", "servers", "other-apps"] },
   { id: "upkeep", areas: ["automation", "notifications", "backups", "logs"] },
