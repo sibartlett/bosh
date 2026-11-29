@@ -159,7 +159,7 @@ async fn server() -> Server {
     catalog.write_match(&unmatched[0], "tmdb", &found).await.unwrap();
     let blobs = metadata::Blobs::new(dir.path().join("blobs"));
     let poster = png(780, 1170, 1);
-    for picture in catalog.artwork_to_fetch(None, 10).await.unwrap() {
+    for picture in catalog.artwork_to_fetch(&[], 10).await.unwrap() {
         let bytes = if picture.kind == "poster" { poster.clone() } else { png(1280, 720, 2) };
         let hash = blobs.put(bytes).await.unwrap();
         assert!(catalog.artwork_fetched(&picture, &hash, None, None).await.unwrap());

@@ -70,22 +70,38 @@ pub(crate) fn hash_of(blob: &str) -> Option<&str> {
 
 impl Catalog {
     /// Chosen pictures with an address and nothing fetched, and the
-    /// provider's best of a kind where another of its pictures is shown, in
-    /// the order of their ids, after `after`. None waiting to be tried again
-    /// ([`Catalog::fetch_later`]); a wait longer than any it could be was
-    /// set by a clock since put back, and is over.
-    pub async fn artwork_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
+    /// provider's best of a kind where another of its pictures is shown,
+    /// the first `limit` in the order they're fetched
+    /// (catalog.md#artwork): what's seen first, first. Top-level works'
+    /// posters (a movie's, a show's; a cover for an artist or podcast),
+    /// then their other kinds, then posters of what holds others (seasons,
+    /// albums, groups), then their other kinds, then the rest (episodes'
+    /// stills, extras), each in the order of their ids. None in `except`,
+    /// and none waiting to be tried again ([`Catalog::fetch_later`]); a
+    /// wait longer than any it could be was set by a clock since put back,
+    /// and is over.
+    ///
+    /// There's no cursor: what's fetched, or set to wait, leaves the list,
+    /// so each page is read from the top, and a poster recorded meanwhile
+    /// comes ahead of the stills still to fetch. A run passes in `except`
+    /// those it read and left as they were (changed meanwhile), so none is
+    /// read twice.
+    pub async fn artwork_to_fetch(&self, except: &[Uuid], limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
         let now = now_ms(&self.context);
         // The longest wait, and a day for the clock's corrections.
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
+        // The ids as a JSON array of hex, for one query for all of them.
+        let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
         // The chosen, and the provider's best where one of its others is
         // chosen and shown, or chosen and no longer listed: fetched first,
         // it takes over then ([`Catalog::artwork_fetched`]). The best of a
         // kind is ranked 0, so only the few shown that aren't are read, by
         // their own index (`artwork_to_take_over`), not every one shown.
+        // Only those not fetched are sorted, by their own index
+        // (`artwork_to_fetch`), keeping the first few.
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind AS "kind!", url AS "url!" FROM (
+            r#"SELECT a.id AS "id!: Uuid", a.work_id AS "work!: Uuid", a.kind AS "kind!", a.url AS "url!" FROM (
                    SELECT id, work_id, kind, url, fetch_retry_at FROM artwork
                    WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
                    UNION ALL
@@ -95,12 +111,20 @@ impl Catalog {
                                              ORDER BY x.rank, x.id LIMIT 1)
                    WHERE c.chosen = 1 AND c.source = 'provider' AND c.rank != 0
                      AND (c.blob IS NOT NULL OR c.rank = ?5)
-                     AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL)
-               WHERE (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
-                 AND (?2 IS NULL OR id > ?2)
-               ORDER BY id LIMIT ?3"#,
+                     AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL) a
+               JOIN works w ON w.id = a.work_id
+               WHERE (a.fetch_retry_at IS NULL OR a.fetch_retry_at <= ?1 OR a.fetch_retry_at > ?1 + ?4)
+                 AND a.id NOT IN (SELECT unhex(value) FROM json_each(?2))
+               ORDER BY CASE
+                          WHEN w.parent_id IS NULL AND a.kind IN ('poster', 'square') THEN 0
+                          WHEN w.parent_id IS NULL THEN 1
+                          WHEN w.kind IN ('season', 'album', 'video_group') AND a.kind IN ('poster', 'square') THEN 2
+                          WHEN w.kind IN ('season', 'album', 'video_group') THEN 3
+                          ELSE 4
+                        END, a.id
+               LIMIT ?3"#,
             now,
-            after,
+            except,
             limit,
             longest,
             UNLISTED

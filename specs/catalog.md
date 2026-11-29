@@ -470,6 +470,14 @@ the administrator turns it off.
   (asked in a language it has none in, say), the one shown stays, rather
   than leave the work with nothing; when it lists the kind again, its best
   takes over as above, and another match replaces it at once.
+- What's seen first is fetched first: posters of works at the top of
+  their tree (a movie's, a show's, an artist's or podcast's cover), then
+  their other pictures, then posters of what holds others (seasons,
+  albums, groups), then their other pictures, then the rest (episodes'
+  stills, extras), each in the order recorded; people's photos come
+  after ([People](#people)). Each page of the run is read from the top,
+  so a show's poster recorded during a long run comes ahead of the
+  stills it has left.
 - A picture that can't be fetched is tried again later, waiting longer
   each time, up to a day; one that won't come by trying soon (not there,
   or not a picture) waits a week. A refresh tries the first kind again at
