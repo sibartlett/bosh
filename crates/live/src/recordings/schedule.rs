@@ -618,10 +618,15 @@ impl Inner {
         .fetch_all(self.live.0.db.read())
         .await?;
         for p in passed {
-            // One shared is the other's to finish, while it records.
+            // One shared is the other's to finish, while it records or
+            // imports: a delete of the other during its import still
+            // hands it what was recorded.
             if let Some(other) = p.shares
                 && p.state == "scheduled"
             {
+                if self.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).contains_key(&other) {
+                    continue;
+                }
                 let state = sqlx::query_scalar!("SELECT state FROM live_recordings WHERE id = ?1", other)
                     .fetch_optional(self.live.0.db.read())
                     .await?;
