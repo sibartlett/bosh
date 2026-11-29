@@ -18,6 +18,8 @@ export type Previews = components["schemas"]["PreviewsAnswer"];
 export interface Chapter {
   start_ms: number;
   name: string;
+  /** Named here by its place ("Chapter 3"): the file names none. */
+  numbered?: boolean;
 }
 
 /**
@@ -71,7 +73,7 @@ export function markersFrom(
     .sort((a, b) => a.start_ms - b.start_ms);
   const credits = all.filter((m) => m.kind === "credits" && length > 0 && m.start_ms >= length / 2 && m.start_ms < length).map((m) => m.start_ms);
   return {
-    chapters: [...(chapters ?? [])].sort((a, b) => a.start_ms - b.start_ms).map((c, i) => (c.name.trim() ? c : { ...c, name: numbered(i + 1) })),
+    chapters: [...(chapters ?? [])].sort((a, b) => a.start_ms - b.start_ms).map((c, i) => (c.name.trim() ? c : { ...c, name: numbered(i + 1), numbered: true })),
     intros,
     credits_ms: credits.length > 0 ? Math.max(...credits) : null,
     preview: spriteFrom(previews),

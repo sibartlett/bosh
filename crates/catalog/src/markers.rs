@@ -109,7 +109,9 @@ pub fn kind_named(name: &str) -> Option<MarkerKind> {
     match words.as_str() {
         "intro" | "opening credits" | "opening titles" | "opening theme" | "title sequence" | "main titles"
         | "theme song" => Some(MarkerKind::Intro),
-        "credits" | "end credits" | "ending credits" | "closing credits" | "end titles" => Some(MarkerKind::Credits),
+        "credits" | "end credits" | "ending credits" | "closing credits" | "end titles" | "outro" => {
+            Some(MarkerKind::Credits)
+        }
         _ => None,
     }
 }

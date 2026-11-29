@@ -829,8 +829,8 @@ by the same decision, with these differences:
   fingerprints'. A video's chapter counts by its name alone, in any case
   and punctuation: "Intro", "Opening Credits", "Opening Titles", "Opening
   Theme", "Title Sequence", "Main Titles" or "Theme Song" is an intro;
-  "Credits", "End Credits", "Ending Credits", "Closing Credits" or "End
-  Titles" is the credits. Names a scene may have ("Opening", "Ending",
+  "Credits", "End Credits", "Ending Credits", "Closing Credits", "End
+  Titles" or "Outro" is the credits. Names a scene may have ("Opening", "Ending",
   "Introduction") aren't taken, nor a book's chapters. A copy of several
   parts gives each part's moved to where the part starts in the copy (a
   part plays its file whole, so its markers are the file's); past a part

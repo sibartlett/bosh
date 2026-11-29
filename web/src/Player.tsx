@@ -581,7 +581,7 @@ export function PlayerPage(props: {
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
   const markers: Markers = useMemo(
     () => markersFrom(decision?.markers, decision?.chapters, length, previews, (n) => t("player:panels.chapterNumbered", { n })),
-    [decision?.markers, decision?.chapters, length, previews],
+    [decision?.markers, decision?.chapters, length, previews, t],
   );
   const live = !!decision && !ended && !error;
 

@@ -162,7 +162,8 @@ export function SeekBar(props: {
   const spot = hover ?? (focused ? overThumb(shown) : null);
   const chapter = (ms: number) => chapterAt(markers.chapters, ms);
   const sprite = spot && markers.preview ? markers.preview(spot.at) : null;
-  const spotName = spot ? namedChapter(chapter(spot.at)?.name) : null;
+  const spotChapter = spot ? chapter(spot.at) : null;
+  const spotName = spotChapter && !spotChapter.numbered ? namedChapter(spotChapter.name) : null;
   const here = chapter(shown);
   // Where the pointer is on the bar, when the preview isn't the thumb's.
   const pointer = hover && drag === null ? share(hover.at) : null;
@@ -218,7 +219,7 @@ export function SeekBar(props: {
           <span className="p-played" style={{ width: `${share(shown)}%` }} />
           {markers.intros.map((intro) => (
             <span
-              key={intro.start_ms}
+              key={`${intro.start_ms}-${intro.end_ms}`}
               className="p-range"
               style={{ left: `${share(intro.start_ms)}%`, width: `${share(intro.end_ms) - share(intro.start_ms)}%` }}
             />
