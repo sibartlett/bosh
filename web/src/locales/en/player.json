@@ -14,8 +14,8 @@
     "not_probed": "The file hasn't been read yet.",
     "several_parts": "It's in several files, joined into one stream.",
     "no_streams": "This browser plays no streams the server converts.",
-    "asked_direct": "Played as it is, as asked.",
-    "asked_stream": "Streamed, as asked.",
+    "asked_direct": "Direct Play, as asked.",
+    "asked_stream": "Direct Stream, as asked.",
     "quality": "A lower quality was chosen.",
     "lowered_network": "Lowered for your connection.",
     "lowered_device": "Lowered for this device.",
@@ -180,17 +180,17 @@
   },
   "details": {
     "methods": {
-      "direct": "Plays as it is.",
-      "remux": "Streams the file's video and audio as they are.",
-      "audio": "Streams the video as it is, with the audio converted.",
-      "transcode": "Streams the video converted.",
-      "transcodeAudio": "Streams the video and audio converted."
+      "direct": "Direct Play: the file plays as it is.",
+      "remux": "Direct Stream: the file's video and audio, repackaged for streaming.",
+      "audio": "The video direct streamed, the audio transcoded.",
+      "transcode": "The video transcoded.",
+      "transcodeAudio": "The video and audio transcoded."
     },
-    "fellBack": "The transcoder couldn't copy the video as it is yet, so it's converted for now.",
+    "fellBack": "The transcoder couldn't direct stream the video yet, so it's transcoding it for now.",
     "video": "Video",
-    "converted": "Converted",
-    "asItIs": "As it is",
-    "copied": "Copied",
+    "converted": "Transcoding",
+    "asItIs": "Direct Play",
+    "copied": "Direct Stream",
     "toneMapped": "HDR to SDR",
     "audio": "Audio",
     "subtitles": "Subtitles",
@@ -199,7 +199,7 @@
     "burned": "Drawn into the video",
     "inStream": "In the stream",
     "container": "Container",
-    "byteRanges": "As it is, by byte ranges",
+    "byteRanges": "Direct Play, by byte ranges",
     "hls": "HLS, {{segments}} segments",
     "close": "Close details",
     "why": "Why",
@@ -273,11 +273,11 @@
     "video": "Video"
   },
   "mode": {
-    "direct": "As it is",
-    "remux": "Streamed",
-    "audio": "Streamed · Audio converted",
-    "video": "Video converted",
-    "videoAudio": "Video and audio converted",
+    "direct": "Direct Play",
+    "remux": "Direct Stream",
+    "audio": "Direct Stream · Audio Transcoding",
+    "video": "Video Transcoding",
+    "videoAudio": "Video and Audio Transcoding",
     "label": "How it plays: {{mode}}"
   },
   "codecs": {

@@ -221,7 +221,7 @@ test("the player says why a work plays as it does, or doesn't", async () => {
   await user.click(settings());
   await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }));
   const details = screen.getByRole("complementary", { name: "How it plays" });
-  expect(within(details).getByText("Streams the file's video and audio as they are.")).toBeTruthy();
+  expect(within(details).getByText("Direct Stream: the file's video and audio, repackaged for streaming.")).toBeTruthy();
   expect(within(details).getByText("This browser doesn't open the file's format.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Close details" }));
   expect(screen.queryByRole("complementary", { name: "How it plays" })).toBeNull();
@@ -512,18 +512,18 @@ test("the badge says how it plays, opens How it plays, and follows a new stream"
   start("/play/w1");
   await streaming();
   const badge = () => screen.getByRole("button", { name: /^How it plays: / });
-  expect(badge().textContent).toBe("As it is");
+  expect(badge().textContent).toBe("Direct Play");
   await user.click(badge());
   const details = screen.getByRole("complementary", { name: "How it plays" });
   expect(badge().getAttribute("aria-expanded")).toBe("true");
   const out = () => [...within(screen.getByRole("complementary", { name: "How it plays" })).getAllByRole("row")].slice(1).map((r) => r.lastElementChild?.textContent);
-  expect(out()).toEqual(["As it is", "As it is", "—", "As it is, by byte ranges"]);
+  expect(out()).toEqual(["Direct Play", "Direct Play", "—", "Direct Play, by byte ranges"]);
   await user.click(within(details).getByRole("button", { name: "Close details" }));
   expect(document.activeElement).toBe(badge());
 
   await pickQuality(user, /^4 Mbps 720p/);
   await takeOver();
-  await vi.waitFor(() => expect(badge().textContent).toBe("Video and audio converted"));
+  await vi.waitFor(() => expect(badge().textContent).toBe("Video and Audio Transcoding"));
   await user.click(badge());
   expect(out()).toEqual(["H.264 · 720p · 3.8 Mbps · HDR to SDR", "AAC · 5.1", "—", "HLS, fMP4 segments"]);
 });
@@ -538,17 +538,17 @@ test("each way of playing has its own words on the badge", async () => {
     segments: "ts" as const,
   });
   const as = (method: string, out: ReturnType<typeof output> | null) => modeWords({ ...decision, method, output: out } as never);
-  expect(as("direct", null)).toBe("As it is");
-  expect(as("remux", output(true, false))).toBe("Streamed");
-  expect(as("audio", output(true, true))).toBe("Streamed · Audio converted");
-  expect(as("transcode", output(false, false))).toBe("Video converted");
-  expect(as("transcode", output(false, true))).toBe("Video and audio converted");
+  expect(as("direct", null)).toBe("Direct Play");
+  expect(as("remux", output(true, false))).toBe("Direct Stream");
+  expect(as("audio", output(true, true))).toBe("Direct Stream · Audio Transcoding");
+  expect(as("transcode", output(false, false))).toBe("Video Transcoding");
+  expect(as("transcode", output(false, true))).toBe("Video and Audio Transcoding");
   // An older server, which doesn't say what it sends.
-  expect(as("transcode", null)).toBe("Video and audio converted");
+  expect(as("transcode", null)).toBe("Video and Audio Transcoding");
   // A way of playing a newer server has: no words, and no badge.
   expect(as("direct_stream", output(true, false))).toBe("");
   // A copy the transcoder fell back to converting.
-  expect(as("remux", output(false, false))).toBe("Video converted");
+  expect(as("remux", output(false, false))).toBe("Video Transcoding");
 });
 
 test("the Out column names a size by its lines, whichever way it stands", async () => {

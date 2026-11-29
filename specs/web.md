@@ -612,16 +612,16 @@ reports what it sees and does what the server answers.
   its codec, size and bitrate ("H.264 · 1080p · 11.8 Mbps", "· HDR to
   SDR" when tone mapped), for converted audio its codec and channels
   ("AAC · 5.1", "E-AC-3 · 5.1"), the subtitles drawn in or WebVTT beside
-  the stream, and the container ("HLS, fMP4 segments"); "As it is" for a
+  the stream, and the container ("HLS, fMP4 segments"); "Direct Play" for a
   file played as it is. The last step is the step down or up during this
   title ("Down to 4 Mbps 720p at 12:04, for the connection."); or, where
   Automatic started below the Original from the network's memory away
   from home, "Started at 12 Mbps 1080p, what this network carried last
   time"; or "None yet".
 - **The badge** in the control bar, before audio and subtitles: how it
-  plays in a few words, opening How it plays. "As it is" (the file as it
-  is), "Streamed" (video and audio copied into HLS), "Streamed · Audio
-  converted", "Video converted", "Video and audio converted". Each new
+  plays in a few words, opening How it plays. "Direct Play" (the file as it
+  is), "Direct Stream" (video and audio copied into HLS), "Streamed · Audio
+  converted", "Video Transcoding", "Video and Audio Transcoding". Each new
   stream (a step of Automatic, a quality or track changed) says its own.
   On phones it shows too, cut short with an ellipsis where it doesn't
   fit; its name says it whole.
@@ -1064,8 +1064,8 @@ as an unknown one does.
   - who: the profile's picture and name; the device's name and the app
     (Bosh, a Jellyfin app by name and version, Google Cast or AirPlay, and
     who cast it);
-  - how it plays, in the player's play-mode words ("As it is",
-    "Streamed", "Streamed · Audio converted", "Video converted", "Video
+  - how it plays, in the player's play-mode words ("Direct Play",
+    "Direct Stream", "Direct Stream · Audio Transcoding", "Video Transcoding", "Video
     and audio converted"); the quality chosen and playing, and what it
     sends now;
   - the copy it comes from ("From 4K · Dolby Vision"), and the server

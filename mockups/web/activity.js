@@ -59,7 +59,7 @@
       at: 41 * 60 + 10, length: 98 * 60,
       device: { name: 'Kitchen TV', app: 'Google Cast', type: 'cast', note: 'Cast from Simon’s phone' },
       home: true, way: 'Home network',
-      mode: 'Streamed', mbps: 9.6, quality: '1080p · Original',
+      mode: 'Direct Stream', mbps: 9.6, quality: '1080p · Original',
       copy: '1080p · SDR · 9.6 Mbps', from: 'this server', fromLibrary: 'Kids Movies',
       why: ['Streaming: Google Cast doesn’t play Matroska (MKV), so the video and audio are copied into a stream.'],
       io: [['Video', 'H.264 High · 1920×1080 · 8.9 Mbps', 'Copied'], ['Audio', 'English · AAC · 5.1', 'Copied'], ['Subtitles', 'Off', ''], ['Container', 'Matroska (MKV)', 'HLS, fMP4 segments']],
@@ -72,7 +72,7 @@
       at: 23 * 60 + 10, length: 39 * 60,
       device: { name: 'Living Room Apple TV', app: 'Swiftfin 1.3', type: 'jellyfin' },
       home: false, way: 'Away from home, through Tailscale', address: '100.84.12.7',
-      mode: 'Video converted', mbps: 11.8, quality: '1080p · Automatic',
+      mode: 'Video Transcoding', mbps: 11.8, quality: '1080p · Automatic',
       copy: '4K · Dolby Vision · 24.6 Mbps', from: 'this server', fromLibrary: 'Shows',
       why: ['Converting video: Dolby Vision profile 5 isn’t played by Swiftfin on this Apple TV.', 'Smaller than the file: Automatic chose 1080p for this network.'],
       io: [['Video', 'HEVC Main 10 · 3840×2160 · Dolby Vision 5 · 24.6 Mbps', 'H.264 · 1080p · 11.8 Mbps · HDR to SDR'], ['Audio', 'English · E-AC-3 · 5.1', 'Copied'], ['Subtitles', 'English · SubRip', 'WebVTT, beside the stream'], ['Container', 'Matroska (MKV)', 'HLS, TS segments']],
@@ -85,7 +85,7 @@
       at: 1 * 3600 + 12 * 60 + 40, length: 150 * 60,
       device: { name: 'Firefox on Windows', app: 'Bosh', type: 'browser' },
       home: true, way: 'Home network',
-      mode: 'Streamed · Audio converted', mbps: 54.2, quality: '4K · Original',
+      mode: 'Direct Stream · Audio Transcoding', mbps: 54.2, quality: '4K · Original',
       copy: '4K · HDR10 · 54.2 Mbps', from: 'this server', fromLibrary: 'Movies',
       why: ['Converting audio: Dolby TrueHD isn’t played by this browser.'],
       io: [['Video', 'HEVC Main 10 · 3840×2160 · HDR10 · 52.8 Mbps', 'Copied'], ['Audio', 'English · TrueHD Atmos · 7.1', 'AAC · 5.1'], ['Subtitles', 'Off', ''], ['Container', 'Matroska (MKV)', 'HLS, fMP4 segments']],
@@ -98,7 +98,7 @@
       at: 52 * 60 + 3, length: 90 * 60,
       device: { name: 'Grandad’s iPad', app: 'Infuse 8', type: 'tablet' },
       home: false, way: 'Away from home, through Tailscale Funnel', address: '81.2.69.142',
-      mode: 'Video converted', mbps: 0, quality: '720p · Automatic, at most 4 Mbps',
+      mode: 'Video Transcoding', mbps: 0, quality: '720p · Automatic, at most 4 Mbps',
       copy: '1080p · SDR · AV1 · 6.1 Mbps', from: 'this server', fromLibrary: 'Movies',
       why: ['Converting video: Infuse asked for H.264 or HEVC, and this copy is AV1.', 'Smaller than the file: Automatic stepped down to 4 Mbps 720p at 7:58 PM, as the network slowed.'],
       io: [['Video', 'AV1 · 1920×1080 · 6.1 Mbps', 'H.264 · 720p · 4 Mbps'], ['Audio', 'English · Opus · 5.1', ''], ['Subtitles', 'Off', ''], ['Container', 'Matroska (MKV)', 'HLS, TS segments']],
@@ -111,10 +111,10 @@
       at: 18 * 60 + 25, length: 142 * 60,
       device: { name: 'Chrome on Mac', app: 'Bosh', type: 'browser' },
       home: true, way: 'Home network',
-      mode: 'As it is', mbps: 7.4, quality: '1080p · Original',
+      mode: 'Direct Play', mbps: 7.4, quality: '1080p · Original',
       copy: '1080p · SDR · 7.4 Mbps', from: 'this server', fromLibrary: 'Movies',
       why: ['Direct play: this browser plays the file as it is.'],
-      io: [['Video', 'H.264 High · 1920×1080 · 7.1 Mbps', 'As it is'], ['Audio', 'English · AAC · Stereo', 'As it is'], ['Subtitles', 'Off', ''], ['Container', 'MP4', 'As it is, by byte ranges']],
+      io: [['Video', 'H.264 High · 1920×1080 · 7.1 Mbps', 'Direct Play'], ['Audio', 'English · AAC · Stereo', 'Direct Play'], ['Subtitles', 'Off', ''], ['Container', 'MP4', 'As it is, by byte ranges']],
       by: '',
       chosen: 'Original', playing: 'Original',
     },
@@ -127,7 +127,7 @@
       at: 38 * 60, length: 60 * 60,
       device: { name: 'Bedroom TV', app: 'Jellyfin for Android TV 0.17', type: 'jellyfin' },
       home: true, way: 'Home network',
-      mode: 'Streamed', mbps: 6.4, quality: '1080i · Original',
+      mode: 'Direct Stream', mbps: 6.4, quality: '1080i · Original',
       copy: 'Northwind IPTV’s World 24 HD feed', from: 'this server', fromLibrary: 'Live TV',
       why: ['Streaming: a live channel always comes through the server, which keeps its pause buffer.', '4 minutes behind live: Robin paused at 8:34 PM and played on.'],
       io: [['Video', 'H.264 High · 1920×1080i · 6.0 Mbps', 'Copied'], ['Audio', 'English · AAC · Stereo', 'Copied'], ['Subtitles', 'Closed captions (CEA-608)', 'WebVTT, beside the stream'], ['Container', 'MPEG-TS, from Northwind IPTV', 'HLS, TS segments']],
@@ -142,10 +142,10 @@
     at: 5, length: 125 * 60,
     device: { name: 'Robin’s phone', app: 'Bosh', type: 'browser', icon: 'phone' },
     home: true, way: 'Home network',
-    mode: 'As it is', mbps: 12.1, quality: '1080p · Original',
+    mode: 'Direct Play', mbps: 12.1, quality: '1080p · Original',
     copy: '1080p · SDR · 12.1 Mbps', from: 'this server', fromLibrary: 'Movies',
     why: ['Direct play: this browser plays the file as it is.'],
-    io: [['Video', 'H.264 High · 1920×1080 · 11.8 Mbps', 'As it is'], ['Audio', 'English · AAC · 5.1', 'As it is'], ['Subtitles', 'Off', ''], ['Container', 'MP4', 'As it is, by byte ranges']],
+    io: [['Video', 'H.264 High · 1920×1080 · 11.8 Mbps', 'Direct Play'], ['Audio', 'English · AAC · 5.1', 'Direct Play'], ['Subtitles', 'Off', ''], ['Container', 'MP4', 'As it is, by byte ranges']],
     by: '', chosen: 'Original', playing: 'Original',
   };
   let sessions = SESSIONS.map(s => ({ ...s }));
@@ -208,7 +208,7 @@
   function totals(list) {
     const playing = list.length, paused = list.filter(s => s.state === 'paused').length;
     const sent = list.reduce((t, s) => t + s.mbps, 0), away = list.filter(s => !s.home).reduce((t, s) => t + s.mbps, 0);
-    const transcoder = list.filter(s => s.mode !== 'As it is').length, video = list.filter(s => /Video/.test(s.mode)).length;
+    const transcoder = list.filter(s => s.mode !== 'Direct Play').length, video = list.filter(s => /Video/.test(s.mode)).length;
     return `<dl class="stat-strip" aria-label="Now">
       <div><dt>Playing</dt><dd><span class="num" data-t="playing">${playing}</span>${paused ? `<small>${paused} paused</small>` : ''}</dd></div>
       <div><dt>Sending</dt><dd><span class="num" data-t="sent">${mbps(sent)}</span> Mbps${away ? `<small><span class="num" data-t="away">${mbps(away)}</span> away from home</small>` : ''}</dd></div>
@@ -567,7 +567,7 @@
     const gbFmt = v => v == null ? '–' : `${v >= 10 || Number.isInteger(v) ? Math.round(v) : v.toFixed(1)} GB`;
     const avg = a => Math.round(a.reduce((x, y) => x + y, 0) / a.length);
     dashSeries = {
-      streams: { L: d.L, unit: r === '24h' ? 'sessions' : 'plays', rows: [['As it is', z(d.direct), 'k-1'], ['Streamed, or audio converted', z(d.streamed), 'k-2'], ['Video converted', z(d.video), 'k-3']], kind: 'stack' },
+      streams: { L: d.L, unit: r === '24h' ? 'sessions' : 'plays', rows: [['Direct Play', z(d.direct), 'k-1'], ['Direct Stream or Audio Transcoding', z(d.streamed), 'k-2'], ['Video Transcoding', z(d.video), 'k-3']], kind: 'stack' },
       conv: { L: d.L, unit: '', rows: [['Converting video', z(d.conv), 'k-line3']], kind: 'line' },
       net: { L: d.L, unit: 'GB', rows: [['At home', z(d.home), 'k-1'], ['Away from home', z(d.away), 'k-3']], kind: 'stack' },
       mem: { L: d.L, unit: 'GB', rows: [['This computer', z(d.memHost), 'k-host'], ['Bosh', z(d.memBosh), 'k-line3']], kind: 'line' },
@@ -582,9 +582,9 @@
       <div class="dash-grid">
         <section class="chart wide" aria-labelledby="c-streams"><h2 id="c-streams">Sessions, by how they play</h2>
           ${none || `<p class="chart-line">Busiest ${r === '24h' ? `at <b>${d.L[busiest]}</b>: <b>${total[busiest]}</b> sessions ${unitWord}` : `on <b>${d.L[busiest]}</b>: <b>${total[busiest]}</b> plays`}. Ordered by how much the server does for each.</p>`}
-          <ul class="legend"><li class="key k-1">As it is</li><li class="key k-2">Streamed, or audio converted</li><li class="key k-3">Video converted</li></ul>
+          <ul class="legend"><li class="key k-1">As it is</li><li class="key k-2">Direct Stream or Audio Transcoding</li><li class="key k-3">Video Transcoding</li></ul>
           ${plot('streams', { L: d.L, stacks: [{ cls: 'c1', values: z(d.direct) }, { cls: 'c2', values: z(d.streamed) }, { cls: 'c3', values: z(d.video) }], max: Math.max(4, ...total), label: `Sessions by how they play, ${RANGES[r].toLowerCase()}` })}
-          ${table(d.L, [{ name: 'As it is', values: z(d.direct) }, { name: 'Streamed, or audio converted', values: z(d.streamed) }, { name: 'Video converted', values: z(d.video) }])}
+          ${table(d.L, [{ name: 'Direct Play', values: z(d.direct) }, { name: 'Direct Stream or Audio Transcoding', values: z(d.streamed) }, { name: 'Video Transcoding', values: z(d.video) }])}
         </section>
         <section class="chart" aria-labelledby="c-conv"><h2 id="c-conv">The transcoder’s video conversions</h2>
           ${none || `<p class="chart-line">At the limit of 4 ${r === '24h' ? 'at' : 'on'} <b>${d.L[d.conv.indexOf(4)]}</b>, for <b>${r === '24h' ? '12 minutes' : '2 hours'}</b> in all. <b>91%</b> converted with Intel Quick Sync, the rest on the processor.</p>`}
@@ -662,17 +662,17 @@
   /* ---------- History ---------- */
 
   const HIST = [
-    ['2026-11-24T19:58', 'grandad', 'Shrek', '2001', 'backdrops/1338530881.webp', 'library', 'Grandad’s iPad', 'Video converted', 'Watching now', ''],
-    ['2026-11-24T19:31', 'alex', 'Tenet', '2020', 'backdrops/1538251548.webp', 'library', 'Firefox on Windows', 'Streamed · Audio converted', 'Watching now', ''],
-    ['2026-11-24T18:40', 'priya', 'Slow Horses', 'S5 E2 · “Incommunicado”', 'shows/slow-horses/s5e2.jpg', 'shows', 'Living Room Apple TV', 'Video converted', '47 min', 'Finished'],
-    ['2026-11-24T17:05', 'kids', 'Minions & Monsters', '2026', 'backdrops/6779829484.webp', 'kids-movies', 'Kitchen TV', 'Streamed', '1 h 31 min', 'Finished'],
-    ['2026-11-24T15:20', 'mila', 'The Super Mario Galaxy Movie', '2026', 'backdrops/1886871755.webp', 'kids-movies', 'Mila’s tablet', 'As it is', '38 min', 'Stopped at 41%'],
-    ['2026-11-24T08:12', 'jordan', 'Slow Horses', 'S1 E1 · “Failure’s Contagious”', 'shows/slow-horses/s1e1.jpg', 'shows', 'Chrome on Mac', 'As it is', '22 min', 'Stopped at 54%'],
-    ['2026-11-23T22:04', 'simon', 'Michael', '2026', 'backdrops/1895068395.webp', 'library', 'Living Room Apple TV', 'As it is', '2 h 7 min', 'Finished'],
-    ['2026-11-23T20:15', 'priya', 'Slow Horses', 'S5 E1 · “Bad Dates”', 'shows/slow-horses/s5e1.jpg', 'shows', 'Living Room Apple TV', 'Video converted', '45 min', 'Finished'],
-    ['2026-11-23T18:30', 'kids', 'Shrek', '2001', 'backdrops/1338530881.webp', 'kids-movies', 'Kitchen TV', 'Streamed', '1 h 30 min', 'Finished'],
-    ['2026-11-23T16:02', 'robin', 'Home Alone 2: Lost In New York', '1992', 'backdrops/581019360.webp', 'library', 'Robin’s phone', 'Video converted', '1 h 2 min', 'Stopped at 52%'],
-    ['2026-11-22T21:10', 'grandad', 'The Hunger Games', '2012', 'backdrops/521035514.webp', 'library', 'Grandad’s iPad', 'Video converted', '2 h 22 min', 'Finished'],
+    ['2026-11-24T19:58', 'grandad', 'Shrek', '2001', 'backdrops/1338530881.webp', 'library', 'Grandad’s iPad', 'Video Transcoding', 'Watching now', ''],
+    ['2026-11-24T19:31', 'alex', 'Tenet', '2020', 'backdrops/1538251548.webp', 'library', 'Firefox on Windows', 'Direct Stream · Audio Transcoding', 'Watching now', ''],
+    ['2026-11-24T18:40', 'priya', 'Slow Horses', 'S5 E2 · “Incommunicado”', 'shows/slow-horses/s5e2.jpg', 'shows', 'Living Room Apple TV', 'Video Transcoding', '47 min', 'Finished'],
+    ['2026-11-24T17:05', 'kids', 'Minions & Monsters', '2026', 'backdrops/6779829484.webp', 'kids-movies', 'Kitchen TV', 'Direct Stream', '1 h 31 min', 'Finished'],
+    ['2026-11-24T15:20', 'mila', 'The Super Mario Galaxy Movie', '2026', 'backdrops/1886871755.webp', 'kids-movies', 'Mila’s tablet', 'Direct Play', '38 min', 'Stopped at 41%'],
+    ['2026-11-24T08:12', 'jordan', 'Slow Horses', 'S1 E1 · “Failure’s Contagious”', 'shows/slow-horses/s1e1.jpg', 'shows', 'Chrome on Mac', 'Direct Play', '22 min', 'Stopped at 54%'],
+    ['2026-11-23T22:04', 'simon', 'Michael', '2026', 'backdrops/1895068395.webp', 'library', 'Living Room Apple TV', 'Direct Play', '2 h 7 min', 'Finished'],
+    ['2026-11-23T20:15', 'priya', 'Slow Horses', 'S5 E1 · “Bad Dates”', 'shows/slow-horses/s5e1.jpg', 'shows', 'Living Room Apple TV', 'Video Transcoding', '45 min', 'Finished'],
+    ['2026-11-23T18:30', 'kids', 'Shrek', '2001', 'backdrops/1338530881.webp', 'kids-movies', 'Kitchen TV', 'Direct Stream', '1 h 30 min', 'Finished'],
+    ['2026-11-23T16:02', 'robin', 'Home Alone 2: Lost In New York', '1992', 'backdrops/581019360.webp', 'library', 'Robin’s phone', 'Video Transcoding', '1 h 2 min', 'Stopped at 52%'],
+    ['2026-11-22T21:10', 'grandad', 'The Hunger Games', '2012', 'backdrops/521035514.webp', 'library', 'Grandad’s iPad', 'Video Transcoding', '2 h 22 min', 'Finished'],
   ];
   const libName = { library: 'Movies', shows: 'Shows', 'kids-movies': 'Kids Movies' };
   const dayName = d => d === '2026-11-24' ? 'Today' : d === '2026-11-23' ? 'Yesterday' : new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'long', day: 'numeric' }).format(new Date(d + 'T12:00'));
@@ -725,7 +725,7 @@
     ACT.tick++;
     sessions.forEach(s => {
       if (s.state === 'playing') s.at = Math.min(s.length, s.at + 2);
-      if (s.state === 'playing' && s.mode !== 'As it is') s.mbps = Math.max(1, +(s.mbps * (0.96 + Math.random() * 0.08)).toFixed(1));
+      if (s.state === 'playing' && s.mode !== 'Direct Play') s.mbps = Math.max(1, +(s.mbps * (0.96 + Math.random() * 0.08)).toFixed(1));
       const el = document.getElementById(s.id); if (!el) return;
       el.querySelector('.sess-progress span').style.width = Math.min(100, s.at / s.length * 100) + '%';
       el.querySelector('.sess-progress').setAttribute('aria-valuenow', Math.round(s.at));
