@@ -61,12 +61,12 @@ kernel_settings_open() {
 }
 
 # Said when the server starts: `bosh`, `bosh run`, or flags and then either
-# (not those that only answer: the version, the help).
-case "${1:-run}" in
-    -V | --version | -h | --help) starting=false ;;
-    run | -*) starting=true ;;
-    *) starting=false ;;
-esac
+# (not with those that only answer, wherever they are: the version, the
+# help).
+case "${1:-run}" in run | -*) starting=true ;; *) starting=false ;; esac
+for arg in "$@"; do
+    case $arg in -V | --version | -h | --help) starting=false ;; esac
+done
 
 [ "$(id -u)" = 0 ] || exec "$bosh" "$@"
 uid=${PUID:-1000} gid=${PGID:-1000}

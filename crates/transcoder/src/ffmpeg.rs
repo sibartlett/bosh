@@ -913,10 +913,13 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.encoders =
         working.iter().filter(|e| e.hardware).cloned().chain(working.iter().filter(|e| !e.hardware).cloned()).collect();
     caps.hdr_transcode = caps.encoders.iter().any(|e| e.main10);
-    // MPP can't tell the chip, and HEVC failed for it: what an MPP that
-    // tells it some other way encodes isn't said to be missing.
+    // MPP can't tell the chip, and took it for one with H.264 alone: H.264
+    // passed and HEVC didn't. An MPP that tells it some other way, or one
+    // that fails altogether (its device's group not joined), isn't this.
+    let encodes = |name: &str| caps.encoders.iter().any(|e| e.name == name);
     caps.rockchip_chip_unknown = caps.hwaccels.iter().any(|h| h == "rkmpp")
-        && !caps.encoders.iter().any(|e| e.name == "hevc_rkmpp")
+        && encodes("h264_rkmpp")
+        && !encodes("hevc_rkmpp")
         && devices::rockchip_chip_hidden().is_some();
 
     // Rockchip's encoders write no sample aspect ratio: FFmpeg's metadata

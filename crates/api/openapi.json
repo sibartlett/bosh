@@ -34637,7 +34637,7 @@
           },
           "rockchip_chip_unknown": {
             "type": "boolean",
-            "description": "Rockchip's video engines can't read which chip they're on (a\ncontainer that hides the device tree), so they convert H.264 and\nnone of HEVC, VP9 or AV1."
+            "description": "Rockchip's video engines can't read which chip they're on (a\ncontainer that hides the device tree), so they convert H.264 and\nnone of HEVC, VP9 or AV1: H.264 passed the transcoder's test on\nthem and HEVC failed."
           },
           "version": {
             "type": "string",

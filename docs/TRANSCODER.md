@@ -224,7 +224,7 @@ before using what it names:
 | `amf_upload` | FFmpeg uploads AMF's frames to the AMD GPU ([AMF on Windows](#amf-on-windows)) |
 | `h264_metadata` | FFmpeg has the `h264_metadata` bitstream filter, which writes the color primaries `h264_amf` and the sample aspect ratio `h264_rkmpp` leave out |
 | `hevc_metadata` | FFmpeg has the `hevc_metadata` bitstream filter, which writes the sample aspect ratio `hevc_rkmpp` leaves out |
-| `rockchip_chip_unknown` | Rockchip's MPP can't read the device tree it tells the chip by, which a container hides: it has H.264 and none of HEVC, VP9 or AV1 ([Rockchip](#rockchip)) |
+| `rockchip_chip_unknown` | Rockchip's MPP can't read the device tree it tells the chip by, which a container hides, and `h264_rkmpp` passed its test while `hevc_rkmpp` failed: it has H.264 and none of HEVC, VP9 or AV1 ([Rockchip](#rockchip)) |
 | `subtitle_burn_image`, `subtitle_burn_text` | picture and text subtitles can be burned in |
 | `qsv_overlay` | Quick Sync lays picture subtitles on frames it decoded ([Subtitle burn-in](#subtitle-burn-in)) |
 | `readrate`, `readrate_catchup` | `-readrate` and `-readrate_catchup` work ([Throttling](#throttling)) |
@@ -965,8 +965,10 @@ the start-up test.
   ([deploy/docker](../deploy/docker/README.md#hardware-transcoding)).
   Without it, MPP takes the chip for one with H.264 and none of HEVC, VP9
   or AV1, whose tests then fail. Where `/dev/mpp_service` is there, the
-  file can't be read and `hevc_rkmpp` failed its test, the log warns at every start and capabilities say
-  `rockchip_chip_unknown` (Settings → Playback → Transcoder shows it). The
+  file can't be read, and `h264_rkmpp` passed its test while `hevc_rkmpp`
+  failed, the log warns at every start and capabilities say
+  `rockchip_chip_unknown` (Settings → Playback → Transcoder and
+  setup's Playback step show it). The
   warning names what is missing. Where the file is missing or empty, that
   is `systempaths=unconfined`, and `apparmor=unconfined` with it for a
   host with AppArmor, whose refusal Docker's mask hides. Where the file is
