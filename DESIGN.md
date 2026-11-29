@@ -2079,7 +2079,8 @@ group has every state below, No providers yet, the guide running out, and
 See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
 
 - **In the sidebar** after My List, with a broadcast icon, for profiles
-  that may watch. A member doesn't see it until a provider is set up.
+  that may watch, once there's a lineup (a provider with a shown group).
+  Administrators too: they set Live TV up from Settings → Live TV.
 - **The page's head**: the library head (icon chip, the title) with three
   tabs as a segmented track: Guide, Channels, Recordings (Recordings only
   for a profile that records). Under it, on the guide: the day (‹ Today ›,
@@ -2285,11 +2286,11 @@ Family".
 
 **Empty and limited.**
 
-- **No provider**: administrators get the empty state, "Set up Live TV",
-  "Add an IPTV subscription (M3U or Xtream) or an HDHomeRun tuner, and its
-  channels and guide show here for everyone you let watch", with **Add a
-  provider**; others don't have Live TV in the sidebar, and its address
-  says "Live TV isn't set up yet. When Simon adds a provider, the channels
+- **No provider**: no one has Live TV in the sidebar. Its address takes
+  administrators to Settings → Live TV, with the empty state "Set up Live
+  TV", "Add an IPTV subscription (M3U or Xtream) or an HDHomeRun tuner, and
+  its channels and guide show here for everyone you let watch", and **Add a
+  provider**; for others it says "Live TV isn't set up yet. When Simon adds a provider, the channels
   and their guide show here."
 - **Live TV off** for the profile: "Live TV isn't on for Theo. Whoever
   manages your profile can turn it on", with Go to Home.

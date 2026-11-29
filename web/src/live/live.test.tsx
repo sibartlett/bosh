@@ -1,8 +1,10 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import type { QueryClient } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetShellShown } from "../shell/Shell";
-import { me, serve, start, type Handler } from "../testing";
+import { LOOK_EVERY } from "../shell/liveEntry";
+import { at, me, serve, start, type Handler } from "../testing";
 import { limitsServer } from "../limits/testing";
 import { everyPage } from "./data";
 
@@ -83,24 +85,97 @@ afterEach(() => {
   forgetShellShown();
 });
 
-test("without a provider, an administrator is asked to set Live TV up, from the sidebar too", async () => {
+/** Once the shell has its answer about the groups, and has drawn it. */
+async function groupsAnswered(client: QueryClient) {
+  await waitFor(() => {
+    const state = client.getQueryState(["live", "groups"]);
+    expect(state?.status !== "pending" && state?.fetchStatus === "idle").toBe(true);
+  });
+  await act(() => new Promise((done) => setTimeout(done, 0)));
+}
+
+/** The phones' menu, opened: what it lists. */
+async function phonesMenu() {
+  const bar = within(screen.getByRole("navigation", { name: "Main navigation on phones" }));
+  await userEvent.click(bar.getByRole("button", { expanded: false }));
+  return within(await screen.findByRole("dialog", { name: "Libraries" }));
+}
+
+const lineup = {
+  status: 200,
+  body: { favorites: 0, recent: 0, items: [{ id: "g-news", name: "News", region: null, channels: 14, pinned: false, start_here: false }] },
+};
+
+test("without a provider, an administrator sets Live TV up from Settings, with no sidebar entry", async () => {
   signedIn();
-  // The sidebar's entry is /live, which sends an administrator on to Settings.
+  const { client } = start("/settings");
+  const area = await screen.findByRole("link", { name: "Live TV" });
+  expect(area.getAttribute("href")).toBe("/settings/live-tv");
+  await groupsAnswered(client);
+  expect(within(screen.getByRole("navigation", { name: "Main navigation" })).queryByRole("link", { name: "Live TV" })).toBeNull();
+  expect((await phonesMenu()).queryByRole("link", { name: "Live TV" })).toBeNull();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(area);
+  expect(await screen.findByRole("link", { name: "Add a provider" })).toBeTruthy();
+});
+
+test("an administrator who opens /live without a provider is taken to set Live TV up", async () => {
+  signedIn();
   start("/live");
   expect(await screen.findByRole("heading", { name: "Set up Live TV" })).toBeTruthy();
-  expect(screen.getByRole("heading", { level: 1, name: "Live TV" })).toBeTruthy();
-  const add = screen.getAllByRole("link", { name: "Add a provider" });
-  expect(add.length).toBeGreaterThan(0);
-  const entry = await within(screen.getByRole("navigation", { name: "Main navigation" })).findByRole("link", { name: "Live TV" });
-  expect(entry.getAttribute("href")).toBe("/live");
+  expect(at.current).toBe("/settings/live-tv");
+  expect(screen.getAllByRole("link", { name: "Add a provider" }).length).toBeGreaterThan(0);
+});
+
+test("a server without Live TV has no sidebar entry, for an administrator too", async () => {
+  signedIn({ "GET /api/v1/live/groups": () => ({ status: 503, body: { code: "unavailable", message: "The server has no Live TV." } }) });
+  const { client } = start("/");
+  await groupsAnswered(client);
+  expect(within(await screen.findByRole("navigation", { name: "Main navigation" })).queryByRole("link", { name: "Live TV" })).toBeNull();
 });
 
 test("a member is told Live TV isn't set up yet, and has no sidebar entry", async () => {
   signedIn({}, member);
-  start("/live");
+  const { client } = start("/live");
   expect(await screen.findByRole("heading", { name: "Live TV isn't set up yet" })).toBeTruthy();
+  await groupsAnswered(client);
   expect(screen.queryByRole("link", { name: "Live TV" })).toBeNull();
 });
+
+test("with a lineup, Live TV is in the sidebar and the phones' menu, for administrators and members alike", async () => {
+  for (const who of [me, member]) {
+    signedIn({ "GET /api/v1/live/groups": () => lineup }, who);
+    start("/");
+    const nav = await screen.findByRole("navigation", { name: "Main navigation" });
+    expect((await within(nav).findByRole("link", { name: "Live TV" })).getAttribute("href")).toBe("/live");
+    expect((await phonesMenu()).getByRole("link", { name: "Live TV" }).getAttribute("href")).toBe("/live");
+    cleanup();
+    forgetShellShown();
+  }
+});
+
+test("once a provider is added, Live TV comes into the sidebar when its lineup is read", async () => {
+  let groups: ReturnType<Handler> = { status: 200, body: { favorites: 0, recent: 0, items: [] } };
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => groups,
+    "POST /api/v1/live/providers/test": () => ({ status: 200, body: { facts: [] } }),
+    "POST /api/v1/live/providers": () => ({ status: 201, body: { provider: provider(), facts: [] } }),
+  });
+  const { client } = start("/settings/live-tv/providers/new/xtream");
+  await userEvent.type(await screen.findByLabelText("Server address"), "http://line.example.tv:8080");
+  await userEvent.type(screen.getByLabelText("User name"), "sam");
+  await userEvent.type(screen.getByLabelText("Password"), "secret");
+  await userEvent.click(screen.getByRole("button", { name: "Test" }));
+  const asked = () => sent.filter((r) => r.route === "GET /api/v1/live/groups").length;
+  const before = asked();
+  await userEvent.click(await screen.findByRole("button", { name: "Add" }));
+  // Asked again on adding, before the job has read the lineup: still none.
+  await waitFor(() => expect(asked()).toBeGreaterThan(before));
+  await groupsAnswered(client);
+  groups = lineup;
+  const nav = screen.getByRole("navigation", { name: "Main navigation" });
+  expect(await within(nav).findByRole("link", { name: "Live TV" }, { timeout: LOOK_EVERY + 3000 })).toBeTruthy();
+}, LOOK_EVERY + 10_000);
 
 test("an Xtream provider is tested, then added", async () => {
   let providers: unknown[] = [];

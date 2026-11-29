@@ -410,10 +410,11 @@
   const PIN_MAX = 8;
   const startGroups = () => { const vg = new Set(visibleGroups()); return (S.pinned.length ? S.pinned : BIG.picks).filter(g => vg.has(g)); };
 
-  // The sidebar's entry, after My List, for profiles that watch Live TV.
+  // The sidebar's entry, after My List, for profiles that watch Live TV,
+  // once there's a lineup; administrators set it up from Settings.
   window.boshLiveNav = () => {
     if (!limits().live) return '';
-    if (S.noProviders && !mock.admin) return '';
+    if (S.noProviders || !visibleGroups().length) return '';
     return `<a href="#live" data-destination="live"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${I.live}"/></svg><span class="rail-name">Live TV</span></a>`;
   };
 
