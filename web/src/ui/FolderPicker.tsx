@@ -86,11 +86,22 @@ export function FolderPicker(props: {
           aria-expanded={open}
           aria-controls={open ? `${id}-p` : undefined}
           aria-describedby={described}
-          busy={props.busy}
-          onClick={() => (open ? close() : setOpen(true))}
+          aria-disabled={props.busy ? true : undefined}
+          onClick={() => {
+            if (props.busy) return;
+            if (!open) return setOpen(true);
+            close();
+            props.onCancel?.();
+          }}
         >
           {props.chosen ? t("folders.change") : t("folders.choose")}
         </Button>
+        {props.busy && (
+          <span role="status" className="flex items-center gap-2 text-sm text-ink-soft">
+            <Spinner />
+            {props.busy}
+          </span>
+        )}
       </div>
       {props.error && (
         <span id={`${id}-e`} role="alert" className="flex items-start gap-1.5 text-sm text-danger">
@@ -141,6 +152,7 @@ function useStart(near: string | undefined) {
 }
 
 function Browser(props: { id: string; label: string; near?: string; onChoose: (path: string) => void; onCancel: () => void }) {
+  const { t } = useTranslation("ui");
   const start = useStart(props.near);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => panel.current?.focus(), []);
@@ -161,26 +173,35 @@ function Browser(props: { id: string; label: string; near?: string; onChoose: (p
       className="flex flex-col gap-2 rounded-md border border-line-control bg-paper p-3"
     >
       {props.near !== undefined && start.isPending ? (
-        <Spinner />
+        <div className="flex items-center justify-between gap-3">
+          <Spinner />
+          <Button kind="quiet" onClick={props.onCancel}>
+            {t("folders.cancel")}
+          </Button>
+        </div>
       ) : (
-        <Folders start={start.data ?? undefined} onChoose={props.onChoose} onCancel={props.onCancel} />
+        <Folders start={start.data ?? undefined} onChoose={props.onChoose} onCancel={props.onCancel} onMove={() => panel.current?.focus()} />
       )}
     </section>
   );
 }
 
-function Folders(props: { start?: string; onChoose: (path: string) => void; onCancel: () => void }) {
+function Folders(props: { start?: string; onChoose: (path: string) => void; onCancel: () => void; onMove: () => void }) {
   const { t } = useTranslation("ui");
   const [path, setPath] = useState<string | undefined>(props.start);
   // Where it was before: a folder that can't be read is left the way it came.
   const [before, setBefore] = useState<(string | undefined)[]>([]);
+  // The row pressed goes with the list it was in: focus stays in the
+  // picker, so Esc still closes it and the arrows start from there.
   const open = (next: string | undefined) => {
     setBefore((was) => [...was, path]);
     setPath(next);
+    props.onMove();
   };
   const goBack = () => {
     setPath(before.at(-1));
     setBefore((was) => was.slice(0, -1));
+    props.onMove();
   };
   const folders = useQuery({ queryKey: ["folders", path ?? ""], queryFn: () => listFolders(path) });
   const here = folders.data?.path ?? null;

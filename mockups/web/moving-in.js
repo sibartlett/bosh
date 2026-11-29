@@ -325,6 +325,7 @@
   // The last look, the dry run's sum: what comes, what doesn't, and what happens first.
   function checkPage() {
     const c = counts(), libs = libsComing();
+    const some = names => names.length > 4 ? `${and([...names.slice(0, 3), `${names.length - 3} more`])}` : and(names);
     const left = [...LIBS.filter(l => M.off[l.id] || fateOf(l) === 'ask').map(l => `${esc(l.name)}${fateOf(l) === 'ask' && !M.off[l.id] ? ": Bosh doesn't know where its folder is" : ', left out'}`), 'Photos: Bosh has no photos', ...PEOPLE.filter(p => !c.people.includes(p)).map(p => `${esc(p.name)}${M.becomes[p.id] === 'out' ? ', left out' : `: Plex asks for ${esc(p.name)}'s PIN`}`), `${and(FRIENDS)}: friends, not Home`];
     // Moving in again: after a finished move it catches up; after a stopped one it picks up.
     const again = M.catching, pickUp = again && M.state === 'running';
@@ -347,7 +348,6 @@
       M.bring.edits ? ['mvPen', '23 matches, 418 edited details, 61 chosen posters and backgrounds'] : null,
       M.bring.rules ? ['mvRec', '12 recording rules'] : null,
     ].filter(Boolean);
-    const some = names => names.length > 4 ? `${names.slice(0, 3).join(', ')}, and ${names.length - 3} more` : and(names);
     return `${A.areaHead('moving-in', { title: pickUp ? 'Pick up the move' : again ? 'Catch up with Plex' : 'Check, then move in', back: [at, 'Moving in'] })}${again ? '' : stepper('check')}${flash()}${forgotNotice()}
       <p class="area-sub mv-lede">${pickUp ? `It stopped at 3:36 PM, on ${RUN[M.at].on}. Your choices hold.` : again ? `What's new on ${esc(PLEX.name)} since you moved in on November 23. Your earlier choices hold.` : `What Bosh will bring from ${esc(PLEX.name)}.`}</p>
       <section class="mv-sum" aria-labelledby="mv-comes-h"><h2 id="mv-comes-h">${pickUp ? 'Still to come' : again ? 'New since last time' : 'Comes over'}</h2>

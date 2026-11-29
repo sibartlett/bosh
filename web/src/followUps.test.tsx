@@ -128,7 +128,10 @@ test("Cancel and Esc close the folder picker without a choice", async () => {
   expect(screen.queryByRole("region")).toBeNull();
   expect(document.activeElement).toBe(open);
   await user.click(open);
-  await screen.findByRole("button", { name: "media" });
+  // Focus stays in the picker as it moves, so Esc still closes it.
+  await user.click(await screen.findByRole("button", { name: "media" }));
+  await screen.findByRole("button", { name: "locked" });
+  expect(document.activeElement).toBe(screen.getByRole("region", { name: "Add a folder" }));
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("region")).toBeNull();
   expect(document.activeElement).toBe(open);

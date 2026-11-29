@@ -94,8 +94,9 @@ was found.
    gains Plex's history); a Home member with a Plex account of their own
    can instead become an account of their own, made by the move with a
    link to choose a password, as an administrator makes one
-   ([accounts.md](accounts.md#moving-in)). The administrator's profile may be given a PIN here, so
-   the Home users can't switch to it; it's optional
+   ([accounts.md](accounts.md#moving-in)). Where the administrator's own Plex profile has a PIN, their
+   profile here may be given one too, so the Home users can't switch to
+   it; it's optional
    ([accounts.md](accounts.md#switching-profile)). A protected Home user's
    Plex PIN can be typed for their profile to keep it.
 5. **What to bring.** Watch history, collections and playlists, matches

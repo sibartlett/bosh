@@ -362,7 +362,7 @@ test("check and move in: the request carries the choices, then the move's progre
   const comesOver = screen.getByRole("heading", { name: "Comes over" }).parentElement!;
   // The libraries and people coming, by name.
   expect(within(comesOver).getByText("Movies")).toBeTruthy();
-  expect(within(comesOver).getByText("Sam, Robin, and Kids")).toBeTruthy();
+  expect(within(comesOver).getByText("Sam, Robin and Kids")).toBeTruthy();
   expect(screen.getByText("A backup comes first").tagName).toBe("STRONG");
   expect(screen.getByText(/, so the move can be undone\./)).toBeTruthy();
   expect(screen.getByText("The move can take a while. You can leave this page; it carries on.")).toBeTruthy();
@@ -565,6 +565,6 @@ test("a catch-up whose server the server no longer has chosen asks to look throu
 test("names on the last check: all of up to four, else the first three and how many more", () => {
   expect(someNames(["Movies"])).toBe("Movies");
   expect(someNames(["Movies", "TV Shows"])).toBe("Movies and TV Shows");
-  expect(someNames(["A", "B", "C", "D"])).toBe("A, B, C, and D");
-  expect(someNames(["A", "B", "C", "D", "E", "F"])).toBe("A, B, C, and 3 more");
+  expect(someNames(["A", "B", "C", "D"])).toBe("A, B, C and D");
+  expect(someNames(["A", "B", "C", "D", "E", "F"])).toBe("A, B, C and 3 more");
 });

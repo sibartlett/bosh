@@ -67,12 +67,11 @@ export function audioLabel(track: { id: number; language?: string | null; title?
   return titled ? `${first} · ${track.title}` : first;
 }
 
-/** Names as they're said, the first three and how many more past four: "A, B, C, and 2 more". */
+/** Names as they're said, the first three and how many more past four: "A, B, C and 2 more". */
 export function someNames(names: readonly string[]): string {
-  const list = new Intl.ListFormat([locale()], { type: "conjunction" });
-  if (names.length <= 4) return list.format(names);
+  if (names.length <= 4) return andList(names);
   const more = names.length - 3;
-  return list.format([...names.slice(0, 3), t("list.more", { count: more, n: count(more) })]);
+  return andList([...names.slice(0, 3), t("list.more", { count: more, n: count(more) })]);
 }
 
 /** A list as it's said: "A, B and C". */

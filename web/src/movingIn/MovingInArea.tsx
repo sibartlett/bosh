@@ -342,7 +342,7 @@ export function PlanFoot(props: {
       {props.next && (
         <div className="flex flex-wrap items-center gap-3 max-wide:flex-col-reverse max-wide:items-stretch">
           {props.status !== undefined && (
-            <p role="status" className="text-sm text-danger">
+            <p role="status" className="text-sm text-danger empty:sr-only">
               {props.status}
             </p>
           )}

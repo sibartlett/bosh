@@ -179,7 +179,7 @@ function Libraries({ plan }: { plan: Plan }) {
   const ask = plan.libraries.filter((l) => l.status === "where_is_it").length;
   const list = useRef<HTMLUListElement>(null);
   const [tried, setTried] = useState(false);
-  // Brought without its folder found: the move would refuse it.
+  // Brought without its folder found: the move would leave it out.
   const unplaced = plan.libraries.filter((l) => l.status === "where_is_it" && libraryChoice(l, chosen).bring).length;
   const lines = [found ? t("libraries.found", { count: found }) : null, look ? t("libraries.needLook", { count: look }) : null, ask ? t("libraries.notFound", { count: ask }) : null].filter((x): x is string => Boolean(x));
   return (
@@ -766,7 +766,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   });
   const comesList: { icon: IconName; text: string }[] = [
     ...(libraries.length ? [{ icon: "movie" as const, text: someNames(libraries.map((l) => l.title)) }] : []),
-    { icon: "person", text: someNames(c.people.map((p) => p.name)) },
+    ...(c.people.length ? [{ icon: "person" as const, text: someNames(c.people.map((p) => p.name)) }] : []),
   ];
   if (chosen.bring.watch_history) comesList.push({ icon: "played", text: t("check.history", { watched: count(c.watched), inProgress: count(c.inProgress), ratings: count(c.ratings) }) });
   if (chosen.bring.collections_and_playlists) comesList.push({ icon: "stack", text: t("check.collections") });

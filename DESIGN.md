@@ -2024,9 +2024,11 @@ every state below.
   (watched, resume points, ratings, plays; collections and smart ones,
   playlists; matches, edits, chosen posters; recording rules).
 - **Check, then move in** (`…/plan/check`): **Comes over** and **Stays
-  behind** as icon lists built from the choices, then a `sunken` block of
-  what happens: the backup first, Plex not changed, how long (naming the
-  libraries whose files it reads). **Move in now**. If Bosh restarted
+  behind** as icon lists built from the choices (the libraries and people
+  coming by name, the first three and "N more" past four), then a
+  `sunken` block of what happens: the backup first, so it can be undone;
+  Plex not changed; that it can take a while, and the page can be left.
+  **Move in now**. If Bosh restarted
   while choosing, a `trouble` notice with a key asks to sign in with Plex
   again, choices kept, and Move in now is disabled with why under it.
 - **Under way** (`#settings/moving-in` while it runs): **Stop** in the
