@@ -99,8 +99,8 @@ of built-in applications**. Allow **Bosh (finding the server)** too
 through it ([jellyfin.md](../../specs/jellyfin.md#discovery)); Bosh answers
 only addresses on the local network, and Settings → Other apps turns it
 off. A Jellyfin on the same NAS already has UDP 7359: Bosh then goes on
-without it and says so there. The Jellyfin- or Plex-compatible API on a
-port of its own (8096, 32400) needs a rule of its own: **Ports: Custom**,
+without it and says so there. The Plex-compatible API on a port of its
+own (32400) needs a rule of its own: **Ports: Custom**,
 TCP.
 
 Finding Cast and AirPlay devices needs more. Bosh asks for them from a
