@@ -76,8 +76,12 @@ control](#sessions-and-remote-control) · [Discovery](#discovery) ·
   `/api/v1` and the web client at `/`, so paths don't meet; a path both
   could claim goes to Jellyfin's only with a Jellyfin app's
   `Authorization: MediaBrowser …` header or token.
-- **On a port of its own**, optionally (8096 by default, Jellyfin's), for
-  apps and tools that assume it. Off unless turned on.
+- **No port of its own**: Jellyfin's apps take an address with any port,
+  and [discovery](#discovery) tells them the server's. Where something must
+  find it on Jellyfin's 8096 (an app set up for a Jellyfin that Bosh
+  replaces, or a tool that can't be told another port), publish the server
+  itself there: `-p 8096:2674` in Docker, or `listen = "8096"`
+  (`BOSH_LISTEN`) otherwise.
 - **From away**, at the server's away address, whichever way it's reached
   ([remote.md](remote.md)): apps need nothing but the address.
 - Answers are never pages: they carry `Content-Security-Policy:

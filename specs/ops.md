@@ -91,7 +91,6 @@ Contents: [Terms](#terms) · [What runs](#what-runs) ·
 | TCP 2674 | The web client, the API, the Jellyfin-compatible API, streams | On |
 | UDP 2674 | iroh: pairings, and the relay's address discovery when the relay is on; forwarded by the router only with [port mapping](pairing.md#port-mapping), off by default | On |
 | A local PROXY port | Connections from Tailscale Serve or Funnel on the same computer, each starting with a PROXY protocol v2 header giving the client's address ([remote.md](remote.md#setting-it-up)); listens on the computer itself only, and believes the header only there | Off; the Tailscale guide turns it on |
-| TCP 8096 | The Jellyfin-compatible API on Jellyfin's own port, for apps that assume it ([jellyfin.md](jellyfin.md#reaching-it)) | Off |
 | TCP 32400 | The Plex-compatible API on Plex's own port, for tools that assume it ([plex.md](plex.md#reaching-it)) | Off |
 | UDP 7359 | Answering Jellyfin apps that look for servers on the network ([jellyfin.md](jellyfin.md#discovery)) | On |
 | mDNS (UDP 5353) | Finding Cast and AirPlay devices ([casting.md](casting.md#finding-devices)), and paired servers on the same network ([pairing.md](pairing.md#connections)) | On; each use turned off on its own |
