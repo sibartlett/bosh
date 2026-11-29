@@ -162,7 +162,8 @@ export function SeekBar(props: {
   const spot = hover ?? (focused ? overThumb(shown) : null);
   const chapter = (ms: number) => chapterAt(markers.chapters, ms);
   const sprite = spot && markers.preview ? markers.preview(spot.at) : null;
-  const spotName = spot ? namedChapter(chapter(spot.at)?.name) : null;
+  const spotChapter = spot ? chapter(spot.at) : null;
+  const spotName = spotChapter && !spotChapter.numbered ? namedChapter(spotChapter.name) : null;
   const here = chapter(shown);
   // Where the pointer is on the bar, when the preview isn't the thumb's.
   const pointer = hover && drag === null ? share(hover.at) : null;
@@ -216,12 +217,13 @@ export function SeekBar(props: {
         <div className="p-track">
           <span className="p-buffered" style={{ width: `${share(props.loadedTo ?? shown)}%` }} />
           <span className="p-played" style={{ width: `${share(shown)}%` }} />
-          {markers.intro && (
+          {markers.intros.map((intro) => (
             <span
+              key={`${intro.start_ms}-${intro.end_ms}`}
               className="p-range"
-              style={{ left: `${share(markers.intro.start_ms)}%`, width: `${share(markers.intro.end_ms) - share(markers.intro.start_ms)}%` }}
+              style={{ left: `${share(intro.start_ms)}%`, width: `${share(intro.end_ms) - share(intro.start_ms)}%` }}
             />
-          )}
+          ))}
           {markers.chapters.slice(1).map((c) => (
             <span key={c.start_ms} className="p-tick" style={{ left: `${share(c.start_ms)}%` }} />
           ))}

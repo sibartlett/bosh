@@ -79,8 +79,9 @@ again. Up Next at the credits, and next and previous, play from the
 [queue](#the-player); the seek bar's preview pictures show from the play
 answer's seek previews, or from `previews_ready` on the event stream once
 they're made while it plays (the player over the whole page keeps its own
-stream for it); chapters and Skip intro are built, and show once the play
-answer carries them: it doesn't yet. Since phase 1b, also built: Who's watching?, PINs and a TV layout
+stream for it); chapters and Skip intro show from the play answer's
+`markers` and `chapters`, and on a TV Skip intro and Up next take the
+focus as they come, so the remote's OK presses them. Since phase 1b, also built: Who's watching?, PINs and a TV layout
 driven by the remote; Account, Settings → Users and Backups; shows, their
 seasons and episode rows; Filters (watch status, genre, availability)
 in film and show libraries; the playback

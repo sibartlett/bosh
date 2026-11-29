@@ -1081,11 +1081,17 @@ async fn keep(
         None => found.copies.first(),
     };
     let Some(copy) = copy else { return Ok(false) };
-    let past = past_watched(position, copy.duration);
+    // Past the credits marker counts as past 90 % does
+    // (playback.md#progress-and-markers).
+    let credits = jellyfin.inner.catalog.timeline_of(copy.id, None).await?.credits_from(copy.duration);
+    let past = catalog::past_watched(position, copy.duration, credits);
     if past {
         let seen = match play {
             // Claimed before the write, so two stops at once count once.
-            Some(play) => past_watched(play.position_ms, copy.duration) || !jellyfin.plays().claim_watched(&play.id),
+            Some(play) => {
+                catalog::past_watched(play.position_ms, copy.duration, credits)
+                    || !jellyfin.plays().claim_watched(&play.id)
+            }
             None => {
                 let data = jellyfin.inner.catalog.people_data(profile, &[work]).await?;
                 let now = crate::users::now_ms(jellyfin);
@@ -1104,6 +1110,7 @@ async fn keep(
         edition_key: copy.edition_key.clone(),
         position,
         duration: copy.duration,
+        credits,
     };
     let kept = jellyfin.inner.catalog.played_to(&played).await;
     if past
@@ -1114,11 +1121,6 @@ async fn keep(
         jellyfin.plays().unclaim_watched(&play.id);
     }
     kept.map(|_| true)
-}
-
-/// Whether `position` is past where a work counts as watched.
-fn past_watched(position: i64, duration: Option<i64>) -> bool {
-    duration.is_some_and(|d| d > 0 && position as f64 >= d as f64 * catalog::WATCHED_AT)
 }
 
 async fn playing(State(jellyfin): State<Jellyfin>, caller: Caller, body: Body) -> JfResult<StatusCode> {
@@ -1151,16 +1153,78 @@ async fn stop_encodings(_caller: Caller) -> StatusCode {
 #[derive(Serialize)]
 #[serde(rename_all = "PascalCase")]
 struct Segments {
-    items: [(); 0],
+    items: Vec<Segment>,
     total_record_count: usize,
     start_index: usize,
 }
 
-/// `/MediaSegments/{id}`: a work's intro and credits markers, as `Intro`
-/// and `Outro`. The catalog keeps none yet (playback.md#progress-and-markers),
-/// so there are none, which apps take as nothing to skip.
-async fn media_segments(_caller: Caller) -> Json<Segments> {
-    Json(Segments { items: [], total_record_count: 0, start_index: 0 })
+/// A `MediaSegmentDto`.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+#[serde(rename_all = "PascalCase")]
+struct Segment {
+    id: String,
+    item_id: String,
+    /// `Intro` or `Outro`, of Jellyfin's `MediaSegmentType`.
+    #[serde(rename = "Type")]
+    kind: &'static str,
+    start_ticks: i64,
+    end_ticks: i64,
+}
+
+/// `/MediaSegments/{itemId}`: a work's intro and credits markers
+/// (playback.md#progress-and-markers), as `Intro` and `Outro`, of the copy
+/// the app plays (its latest play of it), else the first; only the types
+/// in `includeSegmentTypes`, where it's given (repeated or joined by
+/// commas, in any case). Anything else (a channel, a work the profile
+/// doesn't see, no such item) has none: an empty list, as Jellyfin gives
+/// an item without segments, so a live channel's play isn't failed for
+/// it, and nothing says whether a hidden work is there.
+async fn media_segments(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    Path(id): Path<String>,
+    q: Q,
+) -> JfResult<Json<Segments>> {
+    let none = || Json(Segments { items: Vec::new(), total_record_count: 0, start_index: 0 });
+    let Some(work) = parse(&id) else { return Ok(none()) };
+    let Some(found) = jellyfin.inner.catalog.work_to_play(&caller.limits.access, work).await? else {
+        return Ok(none());
+    };
+    let playing = jellyfin.plays().latest(caller.token.id, work, false).map(|p| p.copy);
+    let copy = playing.and_then(|c| found.copies.iter().find(|copy| copy.id == c)).or(found.copies.first());
+    let Some(copy) = copy else { return Ok(none()) };
+    let timeline = jellyfin.inner.catalog.timeline_of(copy.id, None).await?;
+    let asked = q.list("includeSegmentTypes");
+    let items: Vec<Segment> = segments(work, &timeline)
+        .into_iter()
+        .filter(|s| asked.is_empty() || asked.iter().any(|a| a.eq_ignore_ascii_case(s.kind)))
+        .collect();
+    Ok(Json(Segments { total_record_count: items.len(), items, start_index: 0 }))
+}
+
+/// A timeline's markers as Jellyfin's segments: an intro as `Intro`, the
+/// credits as `Outro`, each with an id of its own that stays the same
+/// while the marker does (Swiftfin remembers segments it skipped by it).
+fn segments(work: Uuid, timeline: &catalog::Timeline) -> Vec<Segment> {
+    let (high, low) = work.as_u64_pair();
+    timeline
+        .markers
+        .iter()
+        .map(|m| {
+            let (kind, bit) = match m.kind {
+                catalog::MarkerKind::Intro => ("Intro", 0),
+                catalog::MarkerKind::Credits => ("Outro", 1),
+            };
+            let id = Uuid::from_u64_pair(high ^ m.start.cast_unsigned(), low ^ (m.end.cast_unsigned() << 1 | bit));
+            Segment {
+                id: hex(id),
+                item_id: hex(work),
+                kind,
+                start_ticks: m.start.saturating_mul(TICKS_PER_MS),
+                end_ticks: m.end.saturating_mul(TICKS_PER_MS),
+            }
+        })
+        .collect()
 }
 
 /// `/Videos/{id}/{mediaSourceId}/Subtitles/{index}/Stream.{format}`: the

@@ -1,11 +1,10 @@
 // What the player knows about a work's timeline beyond its length
 // (specs/web.md#the-player): chapters, the intro and the credits, and
 // pictures for the seek bar's preview. The server's play answer carries
-// the pictures once they're made (`previews`, or later `previews_ready`
-// on the event stream), and none of the rest yet, so the player starts
-// from `NO_MARKERS`; the pieces that use them (the chapter ticks and list,
-// Skip intro) show as soon as it does. What plays next is the queue's: Up
-// next at the credits comes from a report's answer.
+// them (`markers`, `chapters`, and `previews` once they're made, or later
+// `previews_ready` on the event stream); the pieces that use them (the
+// chapter ticks and list, Skip intro) show where it has them. What plays
+// next is the queue's: Up next at the credits comes from a report's answer.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { Entry, NextUp } from "../queue/data";
@@ -19,6 +18,8 @@ export type Previews = components["schemas"]["PreviewsAnswer"];
 export interface Chapter {
   start_ms: number;
   name: string;
+  /** Named here by its place ("Chapter 3"): the file names none. */
+  numbered?: boolean;
 }
 
 /**
@@ -37,15 +38,56 @@ export interface Sprite {
 
 export interface Markers {
   chapters: Chapter[];
-  intro: { start_ms: number; end_ms: number } | null;
+  /** The intros, in order: an episode's, or each part's. */
+  intros: { start_ms: number; end_ms: number }[];
   /** Where the credits start, in ms. */
   credits_ms: number | null;
   /** The picture at a time, for the seek bar's preview. */
   preview: ((ms: number) => Sprite | null) | null;
 }
 
-/** What the server gives today. */
-export const NO_MARKERS: Markers = { chapters: [], intro: null, credits_ms: null, preview: null };
+/** Before the server's answer. */
+export const NO_MARKERS: Markers = { chapters: [], intros: [], credits_ms: null, preview: null };
+
+type MarkerAnswer = components["schemas"]["MarkerAnswer"];
+type ChapterAnswer = components["schemas"]["ChapterAnswer"];
+
+/**
+ * The play answer's markers and chapters as the player uses them: the
+ * intros in order; where the credits start, as the server takes them for
+ * watched and Up next (the last credits in the copy's second half,
+ * specs/playback.md#progress-and-markers); the chapters in order, one the
+ * file doesn't name called by `numbered` (its place, from 1).
+ */
+export function markersFrom(
+  markers: MarkerAnswer[] | undefined,
+  chapters: ChapterAnswer[] | undefined,
+  length: number,
+  previews: Previews | null | undefined,
+  numbered: (n: number) => string = (n) => String(n),
+): Markers {
+  const all = (markers ?? []).filter((m) => m.end_ms > m.start_ms && m.start_ms >= 0);
+  const intros = all
+    .filter((m) => m.kind === "intro")
+    .map((m) => ({ start_ms: m.start_ms, end_ms: m.end_ms }))
+    .sort((a, b) => a.start_ms - b.start_ms);
+  const credits = all.filter((m) => m.kind === "credits" && length > 0 && m.start_ms >= length / 2 && m.start_ms < length).map((m) => m.start_ms);
+  return {
+    chapters: [...(chapters ?? [])].sort((a, b) => a.start_ms - b.start_ms).map((c, i) => (c.name.trim() ? c : { ...c, name: numbered(i + 1), numbered: true })),
+    intros,
+    credits_ms: credits.length > 0 ? Math.max(...credits) : null,
+    preview: spriteFrom(previews),
+  };
+}
+
+/** How long before the end the server names what's next where the credits don't say (specs/playback.md#the-queue). */
+export const NEXT_BEFORE_END_MS = 30_000;
+
+/** Where a report's answer starts naming what's next: the credits, else 30 seconds before the end, never later than that. */
+export function nextFrom(markers: Markers, length: number): number {
+  const beforeEnd = length - NEXT_BEFORE_END_MS;
+  return markers.credits_ms === null ? beforeEnd : Math.min(markers.credits_ms, beforeEnd);
+}
 
 /**
  * The picture at a time from a file's seek previews: thumbnail `k` shows
@@ -75,7 +117,7 @@ export function chapterAt(chapters: Chapter[], ms: number): Chapter | null {
 
 /**
  * Up next at the credits (specs/playback.md#the-queue), as a report's
- * answer names it from 30 seconds before the end: with autoplay, a count
+ * answer names it from the credits (else 30 seconds before the end): with autoplay, a count
  * of `count_s` seconds of playing, then what's next plays, unless the
  * person stays; without it (autoplay off, or Still watching? after three
  * in a row played on their own), the same card, waiting for a press. A
@@ -185,7 +227,7 @@ export function UpNext(props: {
   );
 }
 
-/** Whether `time` is in the intro, far enough from its end to be worth skipping. */
-export function inIntro(markers: Markers, time: number): boolean {
-  return markers.intro !== null && time >= markers.intro.start_ms && time < markers.intro.end_ms - 1000;
+/** The intro `time` is in, far enough from its end to be worth skipping; null if none. */
+export function inIntro(markers: Markers, time: number): { start_ms: number; end_ms: number } | null {
+  return markers.intros.find((intro) => time >= intro.start_ms && time < intro.end_ms - 1000) ?? null;
 }

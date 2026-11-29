@@ -11,7 +11,7 @@ import { at, events, me, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
-import { inIntro, NO_MARKERS, spriteFrom, UpNext, useUpNext, type Markers } from "./markers";
+import { inIntro, markersFrom, nextFrom, NO_MARKERS, spriteFrom, UpNext, useUpNext, type Markers } from "./markers";
 import { namedChapter, SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
@@ -1112,7 +1112,7 @@ test("a work that can't be reached says nothing has been removed, and tries agai
 
 const credits: Markers = {
   ...NO_MARKERS,
-  intro: { start_ms: 52_000, end_ms: 130_000 },
+  intros: [{ start_ms: 52_000, end_ms: 130_000 }],
   credits_ms: 100_000,
 };
 
@@ -1212,9 +1212,62 @@ test("Up next's card counts with Play now, Stay and Queue; waits; or asks Still 
 });
 
 test("Skip intro shows in the intro", () => {
-  expect(inIntro(credits, 60_000)).toBe(true);
-  expect(inIntro(credits, 129_500)).toBe(false);
-  expect(inIntro(NO_MARKERS, 60_000)).toBe(false);
+  expect(inIntro(credits, 60_000)).toEqual({ start_ms: 52_000, end_ms: 130_000 });
+  expect(inIntro(credits, 129_500)).toBeNull();
+  expect(inIntro(NO_MARKERS, 60_000)).toBeNull();
+});
+
+test("the play answer's markers: every intro, the last credits in the second half, chapters in order", () => {
+  const from = markersFrom(
+    [
+      { kind: "credits", start_ms: 1_000, end_ms: 2_000 },
+      { kind: "intro", start_ms: 10_000, end_ms: 70_000 },
+      { kind: "intro", start_ms: 900_000, end_ms: 950_000 },
+      { kind: "credits", start_ms: 2_500_000, end_ms: 2_700_000 },
+    ],
+    [
+      { start_ms: 600_000, name: "Middle" },
+      { start_ms: 0, name: "Start" },
+      { start_ms: 900_000, name: "" },
+    ],
+    2_700_000,
+    null,
+    (n) => `Chapter ${n}`,
+  );
+  expect(from.intros).toEqual([
+    { start_ms: 10_000, end_ms: 70_000 },
+    { start_ms: 900_000, end_ms: 950_000 },
+  ]);
+  expect(inIntro(from, 920_000)).toEqual({ start_ms: 900_000, end_ms: 950_000 });
+  expect(from.credits_ms).toBe(2_500_000);
+  expect(from.chapters.map((c) => c.name)).toEqual(["Start", "Middle", "Chapter 3"]);
+  // Credits past the end don't hide those before.
+  expect(markersFrom([{ kind: "credits", start_ms: 2_400_000, end_ms: 2_500_000 }, { kind: "credits", start_ms: 2_660_000, end_ms: 2_700_000 }], [], 2_650_000, null).credits_ms).toBe(2_400_000);
+  // Credits only early on (a cold open's) aren't the end.
+  expect(markersFrom([{ kind: "credits", start_ms: 1_000, end_ms: 2_000 }], [], 2_700_000, null).credits_ms).toBeNull();
+  expect(markersFrom(undefined, undefined, 0, null)).toEqual(NO_MARKERS);
+  // What's next is named from the credits, else 30 s before the end, never later.
+  expect(nextFrom(from, 2_700_000)).toBe(2_500_000);
+  expect(nextFrom(NO_MARKERS, 2_700_000)).toBe(2_670_000);
+  expect(nextFrom({ ...from, credits_ms: 2_690_000 }, 2_700_000)).toBe(2_670_000);
+});
+
+test("Skip intro comes from the play answer, skips to the intro's end, and takes the focus on a TV", async () => {
+  document.documentElement.classList.add("tv");
+  try {
+    const intro = { kind: "intro", start_ms: 100_000, end_ms: 190_000 };
+    signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, markers: [intro], chapters: [{ start_ms: 0, name: "Opening" }] } }) });
+    start("/play/w1", { state: { title: "Heat", start_ms: 125_000 } });
+    await streaming();
+    video().dispatchEvent(new Event("loadedmetadata"));
+    const skip = await screen.findByRole("button", { name: "Skip intro" });
+    await vi.waitFor(() => expect(document.activeElement).toBe(skip));
+    await userEvent.setup().click(skip);
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+    expect(said()).toBe("Intro skipped");
+  } finally {
+    document.documentElement.classList.remove("tv");
+  }
 });
 
 test("signing out stops what plays in the corner", async () => {

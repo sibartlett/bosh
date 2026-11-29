@@ -22,6 +22,7 @@ mod labels;
 mod libraries;
 mod listing;
 mod local;
+mod markers;
 mod matched;
 mod moved_in;
 mod my_list;
@@ -69,6 +70,7 @@ pub use labels::{LABEL_AT_MOST, LABELS_AT_MOST, WorkChecked, clean_labels};
 pub use libraries::{Defaults, DefaultsChanged, Follows, LibraryChange};
 pub use listing::{EpisodeRow, EpisodesOf, ShowCounts};
 pub use local::{ArtworkSidecar, LocalFields, NameOf, Named, NfoSidecar, SubtitleSidecar};
+pub use markers::{CHAPTERS_AT_MOST, Chapter, Marker, MarkerKind, Timeline, kind_named};
 pub use matched::{
     CloseCall, CopyLengths, MatchCandidate, MatchReason, MatchedWork, Metadata, NewArtwork, Unmatched, WorkFacts,
     Written,
@@ -84,6 +86,7 @@ pub use people::{
 };
 pub use played::{
     CopyToPlay, Kept, PartToPlay, PeopleData, PlayedTo, Progress, RESUME_AFTER_MS, Resume, WATCHED_AT, WorkToPlay,
+    past_watched,
 };
 pub use playlists::{
     ADDED_AT_MOST, ENTRIES_AT_MOST, PLAYLIST_KINDS, PLAYLIST_TITLE_AT_MOST, PLAYLISTS_AT_MOST, Playlist, PlaylistEntry,

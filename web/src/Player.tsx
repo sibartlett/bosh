@@ -30,7 +30,7 @@ import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import { inIntro, NO_MARKERS, spriteFrom, UpNext, useUpNext, type Markers, type Previews } from "./player/markers";
+import { inIntro, markersFrom, nextFrom, UpNext, useUpNext, type Markers, type Previews } from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
@@ -75,8 +75,8 @@ const SUBTITLE_RETRIES = 3;
 const HIDE_AFTER_MS = 3_000;
 /** A notice in the corner shows this long. */
 const NOTICE_FOR_MS = 6_000;
-/** How near the end a report's answer names what's next (the server's 30 s, specs/playback.md#the-queue), give or take where the report was. */
-const NEXT_KEPT_MS = 31_000;
+/** Up next is kept this much before where a report's answer starts naming it (specs/playback.md#the-queue), give or take where the report was. */
+const NEXT_KEPT_MS = 1_000;
 /** A queue kept from earlier is said this long, with Show it and Clear it. */
 const KEPT_FOR_MS = 15_000;
 
@@ -564,7 +564,7 @@ export function PlayerPage(props: {
     (detailsFrom.current.current ?? settingsButton.current)?.focus({ preventScroll: true });
   };
 
-  // ---- The work's timeline: the seek bar's pictures, once made; the rest not from the server yet ----
+  // ---- The work's timeline: its intro, credits and chapters, and the seek bar's pictures once made ----
   const session = decision?.session ?? null;
   // Seek previews made while it plays, by the session they came for: shown
   // from the seek bar's next look, unannounced.
@@ -578,8 +578,11 @@ export function PlayerPage(props: {
     return () => globalThis.removeEventListener(PREVIEWS_EVENT, made);
   }, []);
   const previews = decision?.previews ?? (madeSince && madeSince.session === session ? madeSince.previews : null);
-  const markers: Markers = useMemo(() => ({ ...NO_MARKERS, preview: spriteFrom(previews) }), [previews]);
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
+  const markers: Markers = useMemo(
+    () => markersFrom(decision?.markers, decision?.chapters, length, previews, (n) => t("player:panels.chapterNumbered", { n })),
+    [decision?.markers, decision?.chapters, length, previews, t],
+  );
   const live = !!decision && !ended && !error;
 
   // ---- The queue (specs/playback.md#the-queue): the session's, on the server ----
@@ -595,13 +598,13 @@ export function PlayerPage(props: {
   useEffect(() => {
     if (session && mine?.session === session && queue.data && mine.version !== queue.data.version) void queue.refetch();
   }, [session, mine?.session, mine?.version]);
-  // Up next as a report's answer names it, from 30 seconds before the end.
+  // Up next as a report's answer names it, from the credits (else 30 seconds before the end).
   const [nextUp, setNextUp] = useState<NextUp | null>(null);
   // A report the server answers without working out what's next (one
   // too soon after the last) leaves it out: Up next stays, counting on and
   // Stay remembered, while it's still near the end and still what's next.
   const keptNext = (was: NextUp | null, at: number): NextUp | null =>
-    was && length > 0 && at >= length - NEXT_KEPT_MS && (queue.data || (queue.isPending && !queue.isError)) ? was : null;
+    was && length > 0 && at >= nextFrom(markers, length) - NEXT_KEPT_MS && (queue.data || (queue.isPending && !queue.isError)) ? was : null;
   /**
    * Up next as the queue read here now has it: changed since the server
    * worked it out (Play next, a remove, another device), what's first now
@@ -998,7 +1001,21 @@ export function PlayerPage(props: {
   const share = length > 0 ? Math.min(100, (media.time / length) * 100) : 0;
   const quiet = volume.muted || volume.level === 0;
   const frames = handle?.video.getVideoPlaybackQuality?.();
-  const intro = live && inIntro(markers, media.time);
+  const intro = live ? inIntro(markers, media.time) : null;
+  // On a TV the remote's arrows seek, so Skip intro and Up next take the
+  // focus as they come (OK presses them), from Play or from nowhere, and
+  // give it back to Play as they go.
+  const offered = mini || card ? null : intro ? "intro" : upNext.card ? "upnext" : null;
+  useEffect(() => {
+    if (!document.documentElement.classList.contains("tv")) return;
+    const active = document.activeElement;
+    const idle = active === null || active === document.body || active === playButton.current;
+    if (offered && idle) {
+      document.querySelector<HTMLElement>(offered === "intro" ? ".p-skip-intro" : ".p-upnext .p-action")?.focus({ preventScroll: true });
+    } else if (!offered && !mini && (active === null || active === document.body)) {
+      playButton.current?.focus({ preventScroll: true });
+    }
+  }, [offered]);
 
   // ---- A remote's commands, and what it's told (specs/api.md#remote-control) ----
   const told = useRef<(command: PlayerCommand) => boolean>(() => false);
@@ -1204,12 +1221,12 @@ export function PlayerPage(props: {
             <div className="p-notice" role="status" hidden={!notice}>
               {notice}
             </div>
-            {intro && markers.intro && (
+            {intro && (
               <button
                 type="button"
-                className="p-pill"
+                className="p-pill p-skip-intro"
                 onClick={() => {
-                  seekTo(markers.intro!.end_ms);
+                  seekTo(intro.end_ms);
                   say(t("player:ui.introSkipped"));
                   playButton.current?.focus();
                 }}

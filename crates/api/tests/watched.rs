@@ -106,6 +106,7 @@ impl Server {
             edition_key: String::new(),
             position,
             duration: Some(600_000),
+            credits: None,
         };
         self.catalog.played_to(&played).await.unwrap();
     }

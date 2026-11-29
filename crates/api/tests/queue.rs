@@ -513,6 +513,80 @@ async fn titles_not_seen_or_never_queued_are_refused_and_never_named() {
 }
 
 #[tokio::test]
+async fn the_play_answer_gives_the_markers_and_up_next_and_watched_come_at_the_credits() {
+    let s = server().await;
+    let [alien, brazil, ..] = s.films[..] else { unreachable!() };
+    let file: Uuid =
+        sqlx::query_scalar("SELECT p.file_id FROM copy_parts p JOIN copies c ON c.id = p.copy_id WHERE c.work_id = ?1")
+            .bind(alien)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    // The owner's intro over the chapters' and Plex's; the chapters'
+    // credits over Plex's; ad breaks aren't given.
+    for (kind, start, end, source) in [
+        ("intro", 20_000, 80_000, "owner"),
+        ("intro", 10_000, 70_000, "plex"),
+        ("credits", 400_000, 590_000, "plex"),
+        ("commercial", 200_000, 230_000, "plex"),
+    ] {
+        let insert = r#"INSERT INTO markers (file_id, kind, start, "end", source) VALUES (?1, ?2, ?3, ?4, ?5)"#;
+        run(&s.db, sqlx::query(insert).bind(file).bind(kind).bind(start).bind(end).bind(source)).await;
+    }
+    let chapters = json!([
+        { "start_ms": 0, "end_ms": 15_000, "title": "Prologue" },
+        { "start_ms": 15_000, "end_ms": 75_000, "title": "Opening Credits" },
+        { "start_ms": 75_000, "end_ms": 380_000 },
+        { "start_ms": 380_000, "end_ms": 600_000, "title": "End Credits" },
+    ]);
+    let chaptered = "UPDATE files SET probe = json_set(probe, '$.chapters', json(?2)) WHERE id = ?1";
+    run(&s.db, sqlx::query(chaptered).bind(file).bind(chapters.to_string())).await;
+
+    let played = s.play(alien, json!({})).await;
+    assert_eq!(
+        played["markers"],
+        json!([
+            { "kind": "intro", "start_ms": 20_000, "end_ms": 80_000 },
+            { "kind": "credits", "start_ms": 380_000, "end_ms": 600_000 },
+        ])
+    );
+    assert_eq!(
+        played["chapters"],
+        json!([
+            { "start_ms": 0, "name": "Prologue" },
+            { "start_ms": 15_000, "name": "Opening Credits" },
+            { "start_ms": 75_000, "name": "" },
+            { "start_ms": 380_000, "name": "End Credits" },
+        ])
+    );
+    let session = played["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[brazil], "last").await;
+    // Before the credits, nothing's next; at them, 3 minutes 40 from the
+    // end, Up next comes.
+    let before = s.report(&session, 370_000, json!({})).await;
+    assert!(before["next"].is_null(), "{before}");
+    let at = s.report(&session, 381_000, json!({})).await;
+    assert_eq!(at["next"]["entry"]["work"], brazil.to_string(), "{at}");
+    // And it's watched, at 64 %.
+    s.playback.tick().await;
+    let watched: bool = sqlx::query_scalar("SELECT watched FROM work_states WHERE profile_id = ?1 AND work_id = ?2")
+        .bind(SAM.profile)
+        .bind(alien)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert!(watched);
+
+    // A film without markers: Up next 30 seconds before the end.
+    let played = s.play(brazil, json!({ "replaces": session })).await;
+    assert_eq!(played["markers"], json!([]));
+    let session = played["session"].as_str().unwrap().to_owned();
+    s.add(&session, &[alien], "last").await;
+    assert!(s.report(&session, 560_000, json!({})).await["next"].is_null());
+    assert!(!s.report(&session, 571_000, json!({})).await["next"].is_null());
+}
+
+#[tokio::test]
 async fn a_profile_makes_at_most_ten_changes_a_second() {
     let s = server().await;
     let [alien, brazil, ..] = s.films[..] else { unreachable!() };

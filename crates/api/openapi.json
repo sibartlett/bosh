@@ -21878,6 +21878,23 @@
           }
         }
       },
+      "ChapterAnswer": {
+        "type": "object",
+        "description": "A chapter.",
+        "required": [
+          "start_ms",
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "CheckReason": {
         "type": "object",
         "description": "A reason a work is shown to a profile or not.",
@@ -23120,7 +23137,9 @@
           "adaptive",
           "original_only",
           "reasons",
-          "subtitle_tracks"
+          "subtitle_tracks",
+          "markers",
+          "chapters"
         ],
         "properties": {
           "adaptive": {
@@ -23135,6 +23154,13 @@
             "format": "int64",
             "description": "The audio track that plays, by its stream index."
           },
+          "chapters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChapterAnswer"
+            },
+            "description": "The copy's chapters, in order, in the same timeline; a chapter's\n`name` is empty where the file names none."
+          },
           "copy": {
             "type": "string",
             "format": "uuid",
@@ -23146,6 +23172,13 @@
               "null"
             ],
             "format": "int64"
+          },
+          "markers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MarkerAnswer"
+            },
+            "description": "The copy's intro and credits, in order, in the timeline of `parts`\n(playback.md#progress-and-markers): the owner's, else from its\nnamed chapters, else brought from Plex. Players offer Skip intro in\nthe intro; watched and Up next come at the last credits in the\ncopy's second half."
           },
           "method": {
             "$ref": "#/components/schemas/PlayMethod"
@@ -26652,6 +26685,28 @@
           }
         }
       },
+      "MarkerAnswer": {
+        "type": "object",
+        "description": "An intro or the credits.",
+        "required": [
+          "kind",
+          "start_ms",
+          "end_ms"
+        ],
+        "properties": {
+          "end_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/MarkerKind"
+          },
+          "start_ms": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MarkerCounts": {
         "type": "object",
         "description": "Plex's intro and credits markers, in counts.",
@@ -26678,6 +26733,13 @@
             "minimum": 0
           }
         }
+      },
+      "MarkerKind": {
+        "type": "string",
+        "enum": [
+          "intro",
+          "credits"
+        ]
       },
       "MatchRequest": {
         "type": "object",

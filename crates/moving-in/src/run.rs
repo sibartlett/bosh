@@ -1078,11 +1078,13 @@ impl MovingIn {
             "care": care_report(&run.progress.care),
         });
         self.save(run).await?;
+        // Forgotten before the run reads as finished, so no one sees a
+        // finished move still signed in; a stopped run forgot it already.
+        self.forget();
         if !self.inner.store.finish(run.id, &report, self.now()).await.map_err(failed)? {
             // Stopped as it ended: Stop said so already.
             return Ok(());
         }
-        self.forget();
         tracing::info!(run = %run.id, "moving in from Plex finished");
         self.changed(MoveStateName::Finished, Some("report"));
         Ok(())

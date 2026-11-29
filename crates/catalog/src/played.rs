@@ -18,6 +18,13 @@ use crate::{Access, Catalog, CatalogError, DataField, PeopleChange, now_ms};
 pub const RESUME_AFTER_MS: i64 = 60_000;
 /// Watched at this share of the duration.
 pub const WATCHED_AT: f64 = 0.9;
+/// Whether a position marks a work watched: past 90 % of the duration,
+/// or past where the credits start (a [`crate::Timeline::credits_from`]).
+pub fn past_watched(position: i64, duration: Option<i64>, credits: Option<i64>) -> bool {
+    duration.is_some_and(|d| d > 0 && position as f64 >= d as f64 * WATCHED_AT)
+        || credits.is_some_and(|c| c > 0 && position >= c)
+}
+
 /// Copies whose durations differ by less than this share are resumed at
 /// the same position; others at the same share, taken back.
 const SAME_LENGTH: f64 = 0.02;
@@ -115,6 +122,9 @@ pub struct PlayedTo {
     pub position: i64,
     /// The copy's duration, as played.
     pub duration: Option<i64>,
+    /// Where the copy's credits start, as played
+    /// ([`crate::Timeline::credits_from`]): watched from there.
+    pub credits: Option<i64>,
 }
 
 /// What the catalog made of a position.
@@ -125,7 +135,7 @@ pub enum Kept {
     /// Within the first minute: no resume point, and an earlier one for
     /// the edition goes (the person started over).
     TooEarly,
-    /// Past 90 %: the work is marked watched and the edition's resume
+    /// Past 90 % or the credits: the work is marked watched and the edition's resume
     /// point goes.
     Watched,
     /// The work is gone: nothing kept.
@@ -237,11 +247,12 @@ impl Catalog {
     }
 
     /// Keeps where a profile got to (catalog.md#peoples-data): a resume
-    /// point past the first minute; watched at 90 % of the duration. A
-    /// work played again is no longer hidden from Continue Watching.
+    /// point past the first minute; watched at 90 % of the duration, or
+    /// past the copy's credits marker. A work played again is no longer
+    /// hidden from Continue Watching.
     pub async fn played_to(&self, played: &PlayedTo) -> Result<Kept, CatalogError> {
         let now = now_ms(&self.context);
-        let watched = played.duration.is_some_and(|d| d > 0 && played.position as f64 >= d as f64 * WATCHED_AT);
+        let watched = past_watched(played.position, played.duration, played.credits);
         let mut tx = self.db.write().await?;
         let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, played.work)
             .fetch_optional(&mut *tx)
