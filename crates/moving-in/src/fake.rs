@@ -349,7 +349,12 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         (Method::GET, ["api", "v2", "user"]) => match who {
             Some((id, false)) => {
                 let h = HOME.iter().find(|h| h.0 == id).unwrap();
-                json_answer(json!({ "id": id.parse::<i64>().unwrap(), "uuid": h.1, "username": h.3, "title": h.2 }))
+                let thumb = format!("/users/{}/avatar", h.1);
+                let store = fake.inner.store.lock().unwrap();
+                let thumb = store.pictures.contains_key(&thumb).then(|| format!("{}{}", fake.url(), &thumb[1..]));
+                json_answer(
+                    json!({ "id": id.parse::<i64>().unwrap(), "uuid": h.1, "username": h.3, "title": h.2, "thumb": thumb }),
+                )
             }
             _ => status(StatusCode::UNAUTHORIZED),
         },
@@ -366,13 +371,16 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         },
         (Method::GET, ["api", "v2", "home", "users"]) => match who {
             Some((id, false)) if id == "1" => {
+                let store = fake.inner.store.lock().unwrap();
                 let users: Vec<Value> = HOME
                     .iter()
                     .map(|h| {
+                        let thumb = format!("/users/{}/avatar", h.1);
+                        let thumb = (h.0 != "1" && store.pictures.contains_key(&thumb)).then_some(thumb);
                         json!({
                             "id": h.0.parse::<i64>().unwrap(), "uuid": h.1, "title": h.2, "username": h.3,
                             "admin": h.0 == "1", "guest": false, "restricted": h.4,
-                            "restrictionProfile": if h.4 { "little_kid" } else { "" }, "protected": h.5,
+                            "restrictionProfile": if h.4 { "little_kid" } else { "" }, "protected": h.5, "thumb": thumb,
                         })
                     })
                     .collect();
@@ -392,6 +400,16 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                 return status(StatusCode::FORBIDDEN);
             }
             json_answer(json!({ "authToken": format!("tv-{}", h.0) }))
+        }
+        (Method::GET, ["users", uuid, "avatar"]) => {
+            if !matches!(&who, Some((id, false)) if id == "1") {
+                return status(StatusCode::UNAUTHORIZED);
+            }
+            let picture = fake.inner.store.lock().unwrap().pictures.get(&format!("/users/{uuid}/avatar")).cloned();
+            match picture {
+                Some(bytes) => ([(header::CONTENT_TYPE, "image/png")], bytes).into_response(),
+                None => status(StatusCode::NOT_FOUND),
+            }
         }
         (Method::GET, ["api", "users"]) => {
             if !matches!(&who, Some((id, false)) if id == "1") {

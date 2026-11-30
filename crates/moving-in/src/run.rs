@@ -368,6 +368,36 @@ impl MovingIn {
     /// comes: a profile of the administrator's account with Plex's limits
     /// and PIN, a profile joined, or an account of their own.
     async fn people(&self, run: &mut Run) -> Result<Step, JobError> {
+        let needs_pictures = run.choices.people.iter().any(|choice| {
+            choice.becomes != Becomes::LeaveOut && !run.progress.people.iter().any(|p| p.plex_user == choice.plex_user)
+        });
+        let (token, account) = {
+            let session = self.session();
+            (session.token.clone(), session.account.clone())
+        };
+        let pictures = if needs_pictures {
+            let Some(token) = token else { return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))) };
+            let tv = self.tv().map_err(failed)?;
+            // Resolve avatar URLs here so a resumed move has fresh URLs
+            // and the saved run never contains them.
+            let mut thumbs = HashMap::new();
+            if let Some(account) = account
+                && let Some(thumb) = account.thumb.filter(|thumb| !thumb.trim().is_empty())
+            {
+                thumbs.insert(account.id.to_string(), thumb);
+            }
+            match tv.home_users(&token).await {
+                Ok(users) => {
+                    thumbs.extend(users.into_iter().filter_map(|user| {
+                        Some((user.id.to_string(), user.thumb.filter(|thumb| !thumb.trim().is_empty())?))
+                    }));
+                }
+                Err(err) => tracing::warn!("Plex Home's profile pictures couldn't be listed: {err}"),
+            }
+            Some((tv, token, thumbs))
+        } else {
+            None
+        };
         if let Some(hash) = run.choices.admin_pin.clone()
             && !run.progress.people.iter().any(|p| p.becomes.is_some())
             && let Err(err) = self.inner.accounts.set_moved_pin(run.profile, &hash).await
@@ -460,6 +490,27 @@ impl MovingIn {
             };
             match made {
                 Ok((account, profile, new)) => {
+                    if let Some((tv, token, thumbs)) = &pictures
+                        && let Some(thumb) = thumbs.get(&choice.plex_user)
+                        && self
+                            .inner
+                            .accounts
+                            .profile_by_id(profile)
+                            .await
+                            .map_err(failed)?
+                            .is_some_and(|p| p.picture.is_none())
+                    {
+                        match tv.profile_picture(token, thumb).await {
+                            Ok(bytes) => match self.inner.accounts.keep_moved_picture(profile, &bytes).await {
+                                Ok(()) => {}
+                                Err(accounts::AccountsError::Invalid { .. }) => {
+                                    tracing::warn!(%profile, "Plex gave an unsupported profile picture");
+                                }
+                                Err(err) => return Err(failed(err)),
+                            },
+                            Err(err) => tracing::warn!(%profile, "Plex's profile picture couldn't be read: {err}"),
+                        }
+                    }
                     if new {
                         let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
                         if closed {

@@ -803,6 +803,23 @@ impl PlexTv {
         }
     }
 
+    /// Reads the avatar URL Plex gave for a Home user. Only plex.tv gets
+    /// its token, and cross-origin redirects strip the request headers.
+    pub async fn profile_picture(&self, token: &Secret, thumb: &str) -> Result<Vec<u8>, PlexError> {
+        let url = self.url(thumb)?;
+        let own = url.origin() == self.urls.tv.origin();
+        if !own && url.scheme() != "https" {
+            return Err(PlexError::Unreadable("a profile picture's address".to_owned()));
+        }
+        let mut call = Call::get(url).timeout(TRY_TIMEOUT).at_most(accounts::household::PICTURE_AT_MOST);
+        if own {
+            headers(&mut call, &self.client_id, Some(token), "image/*");
+        } else {
+            accept(&mut call, "image/*");
+        }
+        Ok(checked(part(self.http.send(call).await?)?)?.body)
+    }
+
     /// Switches to a Home user, as the Home's administrator, with their PIN
     /// where Plex asks for one: their own plex.tv token.
     pub async fn switch(&self, token: &Secret, user: &str, pin: Option<&str>) -> Result<Secret, PlexError> {
