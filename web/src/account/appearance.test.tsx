@@ -148,7 +148,7 @@ test("Appearance shows each theme and font set in itself, beside a film page in 
   expect(drawn()).toEqual({ palette: "tide", fonts: undefined, size: undefined });
 });
 
-test("choosing saves at once, redraws the page in it, and the user menu says it", async () => {
+test("choosing saves at once, redraws the page in it, and Account links to Appearance", async () => {
   const sent = household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();
   start("/account/profile");
@@ -167,11 +167,12 @@ test("choosing saves at once, redraws the page in it, and the user menu says it"
   ]);
   // Kept for the next page load, which draws it before the server answers.
   expect(JSON.parse(localStorage.getItem("bosh-look") ?? "null")).toEqual({ theme: "plum", fonts: "clear", size: "larger" });
-  // The user menu names it, and opens Appearance.
+  // Open Appearance through Account’s navigation.
   await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
-  const row = screen.getByRole("link", { name: /Theme and fonts/ });
-  expect(row.textContent).toContain("Plum · Clear");
-  await user.click(row);
+  const menu = screen.getByRole("dialog", { name: "User menu" });
+  expect(within(menu).queryByRole("link", { name: /Theme and fonts/ })).toBeNull();
+  await user.click(within(menu).getByRole("link", { name: "Account" }));
+  await user.click(await screen.findByRole("link", { name: /^Appearance/ }));
   await waitFor(() => expect(at.current).toBe("/account/profile/appearance"));
   const arrived = await screen.findByRole("region", { name: "Appearance" });
   // Scrolled to, after the page's own scroll to the top.
@@ -283,7 +284,7 @@ test("a choice the server refuses draws the page as it was", async () => {
   expect((within(within(section).getByRole("group", { name: "Theme" })).getByRole("radio", { name: /^Bosh/ }) as HTMLInputElement).checked).toBe(true);
 });
 
-test("light or dark on this browser is the user menu's choice too", async () => {
+test("light or dark is set in Appearance and kept for this browser", async () => {
   household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();
   start("/account/profile");
@@ -292,11 +293,12 @@ test("light or dark on this browser is the user menu's choice too", async () => 
   expect(root.dataset.theme).toBe("dark");
   expect(localStorage.getItem("bosh-theme")).toBe("dark");
   await user.click(screen.getByRole("button", { name: "User menu for Simon" }));
-  const menu = within(within(screen.getByRole("dialog", { name: "User menu" })).getByRole("radiogroup", { name: "Light or dark" }));
-  expect(menu.getByRole("radio", { name: "Dark" }).getAttribute("aria-checked")).toBe("true");
-  // Chosen in the menu, Appearance says so too.
-  await user.click(menu.getByRole("radio", { name: "Light" }));
-  expect((within(group).getByRole("radio", { name: "Light" }) as HTMLInputElement).checked).toBe(true);
+  const menu = within(screen.getByRole("dialog", { name: "User menu" }));
+  expect(menu.queryByRole("radiogroup", { name: "Light or dark" })).toBeNull();
+  await user.keyboard("{Escape}");
+  await user.click(within(group).getByRole("radio", { name: "System" }));
+  expect(root.dataset.theme).toBeUndefined();
+  expect(localStorage.getItem("bosh-theme")).toBeNull();
 });
 
 test("quick choices, answered late, draw the latest, whatever the earlier answers and events say", async () => {

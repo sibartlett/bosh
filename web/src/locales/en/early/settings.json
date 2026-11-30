@@ -1,5 +1,8 @@
 {
   "areas": {
+    "activity": {
+      "line": "See what is playing, what the server is doing, and what was watched."
+    },
     "libraries": {
       "name": "Libraries",
       "line": "Your libraries, the folders each one reads, and their scans."

@@ -8,16 +8,14 @@ import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
-import { dropLook, known } from "./look";
-import { applyTheme, themes, useTheme } from "./theme";
+import { dropLook } from "./look";
 
 type Role = keyof (typeof en)["common"]["roles"];
 
 /**
  * The user menu (DESIGN.md#menus-and-dialogs), always last in the top bar:
- * who you are, opening Account, with the account's other profiles under
- * it to switch to; Activity (for administrators), Settings (on phones), Light or dark (this browser's)
- * and the profile's Theme and fonts; then Sign out.
+ * who is watching, with the account's other profiles under
+ * it to switch to; Account, Settings (on phones), then Sign out.
  */
 export function UserMenu({ me }: { me: Me }) {
   const client = useQueryClient();
@@ -25,14 +23,10 @@ export function UserMenu({ me }: { me: Me }) {
   const { pathname } = useLocation();
   const { t, i18n } = useTranslation(["shell", "common", "profiles"]);
   const [open, setOpen] = useState(false);
-  const theme = useTheme();
   const trigger = useRef<HTMLButtonElement>(null);
-  const themeLabel = useId();
   // "Switched to Alex.", said once the menu has closed.
   const [said, setSaid] = useState("");
   const picks = useQuery({ ...picksQuery, enabled: open });
-  const admin = me.profile.role !== "member";
-  const playing = useQuery({ ...playingQuery, enabled: open && admin });
   const signOut = useMutation({
     mutationFn: () => call(api.POST("/api/v1/auth/sign-out")),
     onSuccess: () => {
@@ -54,7 +48,6 @@ export function UserMenu({ me }: { me: Me }) {
     return () => clearTimeout(quiet);
   }, [said]);
   const name = me.profile.name;
-  const look = known(me.profile.appearance);
   return (
     <div className="relative">
       <button
@@ -72,67 +65,23 @@ export function UserMenu({ me }: { me: Me }) {
         {said}
       </p>
       <Menu label={t("userMenu")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="wide:top-full wide:right-0 wide:mt-2 wide:w-72">
-        {/* Who you are: the whole row opens Account. */}
-        <Link to="/account" onClick={() => setOpen(false)} className="flex items-center gap-3 rounded-md px-2 py-2 text-ink no-underline hover:bg-well">
-          <Face id={me.profile.id} name={name} picture={me.profile.picture} className="size-11 text-xl" />
+        <div className="sw-choice" aria-current="true">
+          <Face id={me.profile.id} name={name} picture={me.profile.picture} className="sw-face" />
           <span className="flex min-w-0 flex-1 flex-col">
-            <strong className="truncate font-semibold">
-              <span className="sr-only">{t("accountOf")}</span>
-              {name}
-            </strong>
-            <span className="text-sm text-muted">{i18n.exists(`common:roles.${me.profile.role}`) ? t(`common:roles.${me.profile.role as Role}`) : me.profile.role}</span>
+            <strong className="truncate font-semibold">{name}</strong>
+            <span className="text-xs text-muted">{i18n.exists(`common:roles.${me.profile.role}`) ? t(`common:roles.${me.profile.role as Role}`) : me.profile.role}</span>
           </span>
-          <Icon name="right" className="size-5 shrink-0 text-muted" />
-        </Link>
+          <Icon name="check" className="size-5 shrink-0 text-primary-strong" />
+        </div>
         {picks.data && <Switcher picks={picks.data} onSwitched={switched} onMore={() => setOpen(false)} />}
         <hr className="my-1 border-line" />
-        {/* Activity, for administrators, with what's playing once administration is confirmed. */}
-        {admin && (
-          <Link
-            className={cx(menuItemClass, "group")}
-            to="/activity"
-            aria-current={pathname.startsWith("/activity") ? "page" : undefined}
-            onClick={() => setOpen(false)}
-          >
-            <span className="shrink-0">{t("activity")}</span>
-            {!!playing.data && <span className="ml-auto text-xs text-muted">{t("activityPlaying", { count: playing.data })}</span>}
-            <Icon name="right" className={cx("size-5 shrink-0 text-muted", !playing.data && "ml-auto")} />
-          </Link>
-        )}
-        <Link className={cx(menuItemClass, "wide:hidden")} to="/settings" onClick={() => setOpen(false)}>
-          <Icon name="settings" className="size-5" />
-          {t("settings")}
+        <Link className={menuItemClass} to="/account" aria-current={pathname.startsWith("/account") ? "page" : undefined} onClick={() => setOpen(false)}>
+          {t("loads.account")}
+          <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
         </Link>
-        <div className="flex min-h-11 items-center justify-between gap-3 px-3" role="radiogroup" aria-labelledby={themeLabel}>
-          <span id={themeLabel} className="text-base">
-            {t("lightOrDark")}
-          </span>
-          <span className="flex rounded-md bg-well p-0.5">
-            {themes.map(([value, icon]) => (
-              <button
-                key={value}
-                type="button"
-                role="radio"
-                aria-checked={theme === value}
-                aria-label={t(`common:themes.${value}`)}
-                title={t(`common:themes.${value}`)}
-                className="grid size-9 cursor-pointer place-items-center rounded-sm text-ink-soft aria-checked:border aria-checked:border-line-control aria-checked:bg-raised aria-checked:text-primary-strong aria-checked:shadow-xs"
-                onClick={() => {
-                  applyTheme(value);
-                }}
-              >
-                <Icon name={icon} className="size-5" />
-              </button>
-            ))}
-          </span>
-        </div>
-        {/* The profile's theme and fonts, as chosen; the text size is there too, left out to keep this one short line. */}
-        <Link className={cx(menuItemClass, "group")} to="/account/profile/appearance" onClick={() => setOpen(false)}>
-          <span className="shrink-0 whitespace-nowrap">{t("themeAndFonts")}</span>
-          <span className="ml-auto min-w-0 text-end text-xs text-muted">
-            {t("themeAndFontsNow", { theme: t(`common:palettes.${look.theme}`), fonts: t(`common:fontSets.${look.fonts}`) })}
-          </span>
-          <Icon name="right" className="size-5 shrink-0 text-muted transition-transform group-hover:translate-x-0.5 group-hover:text-ink" />
+        <Link className={cx(menuItemClass, "wide:hidden")} to="/settings" onClick={() => setOpen(false)}>
+          {t("settings")}
+          <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
         </Link>
         <hr className="my-1 border-line" />
         <button type="button" className={menuItemClass} onClick={() => signOut.mutate()} disabled={signOut.isPending}>
@@ -144,26 +93,11 @@ export function UserMenu({ me }: { me: Me }) {
   );
 }
 
-/**
- * How many sessions Activity shows, for its row: asked without Confirm
- * it's you (straight through `fetch`, not `api`), so opening the menu
- * never asks for the password; unconfirmed, there's no count.
- */
-const playingQuery = {
-  queryKey: ["activity", "sessions", "count"],
-  queryFn: async (): Promise<number> => {
-    const response = await globalThis.fetch("/api/v1/activity/sessions", { headers: { "X-Requested-With": "web" }, credentials: "same-origin" });
-    if (!response.ok) return 0;
-    const body = (await response.json()) as { items?: unknown[] };
-    return Array.isArray(body.items) ? body.items.length : 0;
-  },
-} as const;
-
-/** The row holds four; with more, three and More, which opens "Who's watching?". */
+/** The list holds four alternatives; with more, three and More, which opens "Who's watching?". */
 const ROOM = 4;
 
 /**
- * The account's other profiles, smaller and quieter under who you are,
+ * The account's other profiles, listed under the current profile,
  * each a "Switch to …" button; a lock where switching asks for a PIN,
  * which is asked here, in place of the row. Closing the menu drops it.
  */
@@ -203,8 +137,8 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
   const shown = more ? others.slice(0, ROOM - 1) : others;
   const failed = refusal && refusedWords(refusal, props.picks.find((p) => p.id === switching.variables?.profile)?.name ?? "");
   return (
-    <div className="px-1 pb-1">
-      <ul ref={list} className="flex flex-wrap gap-1" aria-label={t("switcher.label")} aria-busy={switching.isPending || undefined}>
+    <div>
+      <ul ref={list} className="grid gap-0.5" aria-label={t("switcher.label")} aria-busy={switching.isPending || undefined}>
         {shown.map((pick) => (
           <li key={pick.id}>
             <button

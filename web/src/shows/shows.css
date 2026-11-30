@@ -42,6 +42,7 @@ html:not(.tv) .tv-start-status {
 }
 
 .episodes {
+  container-type: inline-size;
   border-top: 1px solid var(--color-line);
   padding: 24px var(--inset, clamp(12px, 2vw, 30px)) 0;
   margin-bottom: var(--space-section);
@@ -137,6 +138,16 @@ html:not(.tv) .tv-start-status {
   border-bottom: 1px solid color-mix(in srgb, currentColor 11%, transparent);
   /* An episode opened from its address is scrolled to under the top bar. */
   scroll-margin-block: 80px;
+}
+@container (min-width: 1440px) {
+  .episode-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-gutter);
+  }
+  .episode {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
 }
 .ep-media {
   position: relative;

@@ -94,11 +94,9 @@ async function groupsAnswered(client: QueryClient) {
   await act(() => new Promise((done) => setTimeout(done, 0)));
 }
 
-/** The phones' menu, opened: what it lists. */
-async function phonesMenu() {
-  const bar = within(screen.getByRole("navigation", { name: "Main navigation on phones" }));
-  await userEvent.click(bar.getByRole("button", { expanded: false }));
-  return within(await screen.findByRole("dialog", { name: "Libraries" }));
+/** The primary destinations available on phones. */
+function phoneNav() {
+  return within(screen.getByRole("navigation", { name: "Main navigation on phones" }));
 }
 
 const lineup = {
@@ -113,8 +111,7 @@ test("without a provider, an administrator sets Live TV up from Settings, with n
   expect(area.getAttribute("href")).toBe("/settings/live-tv");
   await groupsAnswered(client);
   expect(within(screen.getByRole("navigation", { name: "Main navigation" })).queryByRole("link", { name: "Live TV" })).toBeNull();
-  expect((await phonesMenu()).queryByRole("link", { name: "Live TV" })).toBeNull();
-  await userEvent.keyboard("{Escape}");
+  expect(phoneNav().queryByRole("link", { name: "Live TV" })).toBeNull();
   await userEvent.click(area);
   expect(await screen.findByRole("link", { name: "Add a provider" })).toBeTruthy();
 });
@@ -142,13 +139,13 @@ test("a member is told Live TV isn't set up yet, and has no sidebar entry", asyn
   expect(screen.queryByRole("link", { name: "Live TV" })).toBeNull();
 });
 
-test("with a lineup, Live TV is in the sidebar and the phones' menu, for administrators and members alike", async () => {
+test("with a lineup, Live TV is in the sidebar and the phones' tab bar, for administrators and members alike", async () => {
   for (const who of [me, member]) {
     signedIn({ "GET /api/v1/live/groups": () => lineup }, who);
     start("/");
     const nav = await screen.findByRole("navigation", { name: "Main navigation" });
     expect((await within(nav).findByRole("link", { name: "Live TV" })).getAttribute("href")).toBe("/live");
-    expect((await phonesMenu()).getByRole("link", { name: "Live TV" }).getAttribute("href")).toBe("/live");
+    expect(phoneNav().getByRole("link", { name: "Live TV" }).getAttribute("href")).toBe("/live");
     cleanup();
     forgetShellShown();
   }

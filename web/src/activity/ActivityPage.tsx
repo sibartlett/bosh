@@ -1,5 +1,5 @@
 // Activity, for administrators (specs/web.md#activity, DESIGN.md#activity):
-// its own area from the user menu, watched rather than changed. The head
+// opened from Settings, watched rather than changed. The head
 // says it's live while the event stream is open; under it the tabs, in
 // the mockup's order: Now playing, Tasks, the Dashboard and History.
 // Loaded on demand, as Settings are.
@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import type { Me } from "../api";
 import { isAdmin, useLive } from "../shell";
 import { Announcer } from "../settings/common";
-import { buttonClass, Button, EmptyState, Notice } from "../ui";
+import { buttonClass, Button, EmptyState, Icon, Notice } from "../ui";
 import { Dashboard } from "./Dashboard";
 import { sessionsQuery, timeOf } from "./data";
 import { History } from "./History";
@@ -54,7 +54,7 @@ export default function ActivityPage({ me }: { me: Me }) {
 
 /** "Activity", what it holds, Live, and the tabs; a trouble notice while live updates are lost. */
 function Head() {
-  const { t } = useTranslation("activity");
+  const { t } = useTranslation(["activity", "shell"]);
   const live = useLive();
   // The count beside Now playing: what the page shows, from the same query.
   const sessions = useQuery(sessionsQuery);
@@ -62,6 +62,10 @@ function Head() {
   const lostAt = live.open ? null : (live.lostAt ?? Date.now());
   return (
     <>
+      <Link to="/settings" className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-ink-soft hover:text-ink">
+        <Icon name="left" className="size-4" />
+        {t("shell:settings")}
+      </Link>
       <div className="act-head">
         <div>
           <h1 tabIndex={-1}>{t("title")}</h1>

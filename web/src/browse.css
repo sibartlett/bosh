@@ -274,11 +274,6 @@
   margin: 0;
   padding: 0;
 }
-@media (min-width: 1310px) {
-  .poster-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-}
 
 /* ---- Home ---- */
 .hero {

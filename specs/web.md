@@ -183,10 +183,10 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 - **Library sidebar**: on wide screens, list every library visible to the active
   profile. Playlists is one entry alongside the media libraries. Opening
   it shows the profile’s individual playlists directly, with square cover art. On phones, Libraries opens
-  the same list from the bottom bar. The closed switcher names the current
-  library, including on detail pages. Home is highlighted when active.
-  On desk widths the sidebar collapses to its icons, by the control at its
-  foot or `[`, kept in this browser
+  the same list from the bottom bar and is highlighted on library and detail
+  pages. Home, My List and Live TV are direct destinations.
+  On desk widths the sidebar collapses to its icons using the control by
+  the logo or `[`. The choice stays in this browser
   ([DESIGN.md](../DESIGN.md#the-shell), "Collapsing the sidebar").
 - **The top bar** holds search, the casting and remote control menu immediately to
   the left of the user menu (always at the top right), the notifications bell with its unread count and list

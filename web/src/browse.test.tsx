@@ -269,7 +269,7 @@ test("search finds titles as the person types, and keeps what was sent", async (
   const user = userEvent.setup();
   start();
 
-  const field = await screen.findByRole("searchbox", { name: "Search everything" });
+  const field = await screen.findByRole("searchbox", { name: "Search" });
   await user.type(field, "matirx");
   expect(at.current).toBe("/search?q=matirx");
   expect((await screen.findByRole("link", { name: "The Matrix, 1999" })).getAttribute("href")).toBe("/works/w1");
@@ -291,23 +291,20 @@ test("search finds titles as the person types, and keeps what was sent", async (
   expect(await screen.findByRole("heading", { level: 1, name: "No matches for “zzz”" })).toBeTruthy();
 });
 
-test("the shell has Settings, Appearance and / for search", async () => {
+test("the shell has Settings, Account and / for search", async () => {
   signedIn();
   const user = userEvent.setup();
   start();
 
   expect((await screen.findByRole("link", { name: "Settings" })).getAttribute("href")).toBe("/settings");
   await user.keyboard("/");
-  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search everything" }));
+  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search" }));
 
   await user.click(screen.getByRole("button", { name: "User menu for Sam" }));
   const menu = screen.getByRole("dialog", { name: "User menu" });
   expect(within(menu).getByText("Owner")).toBeTruthy();
-  await user.click(within(menu).getByRole("radio", { name: "Dark" }));
-  expect(document.documentElement.dataset.theme).toBe("dark");
-  expect(localStorage.getItem("bosh-theme")).toBe("dark");
-  await user.click(within(menu).getByRole("radio", { name: "System" }));
-  expect(document.documentElement.dataset.theme).toBeUndefined();
+  expect(within(menu).getByRole("link", { name: "Account" }).getAttribute("href")).toBe("/account");
+  expect(within(menu).queryByRole("radio", { name: "Dark" })).toBeNull();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "User menu" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "User menu for Sam" }));
@@ -1271,7 +1268,7 @@ test("a search that finds nothing offers Edit search, back in the field with its
   const user = userEvent.setup();
   start("/search?q=zzz");
   expect(await screen.findByRole("heading", { level: 1, name: "No matches for “zzz”" })).toBeTruthy();
-  const field = screen.getByRole("searchbox", { name: "Search everything" }) as HTMLInputElement;
+  const field = screen.getByRole("searchbox", { name: "Search" }) as HTMLInputElement;
   await user.click(screen.getByRole("button", { name: "Edit search" }));
   expect(document.activeElement).toBe(field);
   expect(field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0)).toBe(field.value);

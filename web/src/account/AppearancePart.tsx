@@ -158,7 +158,6 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       arrowed.current = false;
     });
   };
-  const name = (list: "palettes" | "fontSets", value: string) => t(`common:${list}.${value}` as "common:palettes.bosh");
   return (
     <Section id="account-look" title={t("look.title")} saved={saved && !change.isPending}>
       <div ref={section} id={appearanceId} className="look flex flex-col gap-4">
@@ -174,9 +173,9 @@ export function AppearancePart({ profile }: { profile: Profile }) {
                       type="radio"
                       name="look-palette"
                       value={palette}
-                      aria-label={`${name("palettes", palette)}: ${t(`look.palettes.${palette}` as "look.palettes.bosh")}`}
+                      aria-label={`${t(`common:palettes.${palette}`)}: ${t(`look.palettes.${palette}` as "look.palettes.bosh")}`}
                       checked={look.theme === palette}
-                      onChange={() => save({ theme: palette }, t("look.themeSaid", { name: name("palettes", palette), profile: profile.name }))}
+                      onChange={() => save({ theme: palette }, t("look.themeSaid", { name: t(`common:palettes.${palette}`), profile: profile.name }))}
                     />
                     {/* The palette on each half too: the built CSS stands in for light-dark()
                         (older TVs lack it) by resolving each colour where its palette is set,
@@ -192,7 +191,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
                     <span className="look-check">
                       <Icon name="check" />
                     </span>
-                    <span className="look-name">{name("palettes", palette)}</span>
+                    <span className="look-name">{t(`common:palettes.${palette}`)}</span>
                     <span className="look-line">{t(`look.palettes.${palette}` as "look.palettes.bosh")}</span>
                   </label>
                 ))}
@@ -217,15 +216,15 @@ export function AppearancePart({ profile }: { profile: Profile }) {
                       name="look-fonts"
                       value={fonts}
                       checked={look.fonts === fonts}
-                      aria-label={`${name("fontSets", fonts)}: ${t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}`}
-                      onChange={() => save({ fonts }, t("look.fontsSaid", { name: name("fontSets", fonts), profile: profile.name }))}
+                      aria-label={`${t(`common:fontSets.${fonts}`)}: ${t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}`}
+                      onChange={() => save({ fonts }, t("look.fontsSaid", { name: t(`common:fontSets.${fonts}`), profile: profile.name }))}
                     />
                     <span className="look-font-sample" data-fonts={fonts} aria-hidden="true">
                       <span className="look-font-title">{film.title ?? t("look.sampleTitle")}</span>
                       {film.meta && <span className="look-font-text">{film.meta}</span>}
                     </span>
                     <span className="look-font-name" aria-hidden="true">
-                      <strong>{name("fontSets", fonts)}</strong> {t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}
+                      <strong>{t(`common:fontSets.${fonts}`)}</strong> {t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}
                     </span>
                     <span className="look-check">
                       <Icon name="check" />

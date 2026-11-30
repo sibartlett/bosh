@@ -390,11 +390,13 @@ and balance; numbers that change in place (times, counts) are tabular.
   libraries and Playlists, and stays highlighted within those pages.
   Live TV appears when the profile has a lineup it can watch. Settings
   moves into the user menu.
-- **Content** (`main`): at most 1480px, `space-gutter` padding.
+- **Content** (`main`): browsing uses the full workspace with `space-gutter`
+  padding. Poster grids add columns as room permits. Settings, Account and
+  editors cap their workspace at 1480px.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
   Moving in, Playback, Live TV), People (Users, Sharing), This server (Server,
-  Network, Connections, Servers, Other apps), Upkeep (Automation,
+  Network, Connections, Servers, Other apps), Upkeep (Activity, Automation,
   Notifications, Backups, Logs). An area's title is `heading` size. A
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.

@@ -97,11 +97,11 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test("the user menu's top row opens Account, which opens on Profile", async () => {
+test("the user menu's Account link opens Account, which opens on Profile", async () => {
   signedIn();
   start("/");
   await userEvent.click(await screen.findByRole("button", { name: "User menu for Simon" }));
-  await userEvent.click(screen.getByRole("link", { name: /^Account:\s?Simon/ }));
+  await userEvent.click(screen.getByRole("link", { name: "Account" }));
   await waitFor(() => expect(at.current).toBe("/account/profile"));
   expect(await screen.findByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
 });
@@ -110,7 +110,7 @@ test("the main profile has every area; later ones say so", async () => {
   signedIn();
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  for (const name of ["Profile", "Notifications", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect", "Your data"])
+  for (const name of ["Profile", "Appearance", "Notifications", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect", "Your data"])
     expect(within(nav).getByRole("link", { name: new RegExp(`^${name}(, a later phase)?$`) })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Quick Connect" })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Apps and devices" })).toBeTruthy();
@@ -144,7 +144,7 @@ test("a profile that isn't the main one sees only its own pages, and who looks a
   const sent = signedIn({}, kidsMe);
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Notifications, a later phase", "Quick Connect", "Apps and devices"]);
+  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Appearance", "Notifications, a later phase", "Quick Connect", "Apps and devices"]);
   expect(await within(nav).findByText("Simon's profile looks after the account's sign-in and sessions, and every profile's apps.")).toBeTruthy();
   // Its PIN says the main profile is never asked.
   expect(await screen.findByText(/Simon, the account's main profile, is never asked, and can change or remove it\./)).toBeTruthy();
