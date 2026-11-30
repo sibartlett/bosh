@@ -83,6 +83,9 @@ pub(crate) fn routes() -> Router<Jellyfin> {
     Router::new()
         .route("/userviews", get(views))
         .route("/users/{user}/views", get(user_views))
+        .route("/userviews/groupingoptions", get(grouping_options))
+        .route("/users/{user}/groupingoptions", get(grouping_options))
+        .route("/library/virtualfolders", get(virtual_folders))
         .route("/items", get(items))
         .route("/users/{user}/items", get(user_items))
         .route("/items/{id}", get(item).delete(delete_item))
@@ -404,7 +407,7 @@ impl TrickplayInfo {
     }
 }
 
-/// A genre or a studio, with its id (`NameGuidPair`).
+/// A name and its id (`NameGuidPair`).
 #[derive(Serialize, Debug, Clone)]
 #[serde(rename_all = "PascalCase")]
 pub(crate) struct NameId {
@@ -666,6 +669,29 @@ async fn user_views(
 ) -> JfResult<Json<QueryResult<Item>>> {
     check_user(&caller, &user)?;
     views(State(jellyfin), caller, q).await
+}
+
+/// The libraries Infuse checks when opening its home screen.
+async fn grouping_options(
+    State(jellyfin): State<Jellyfin>,
+    caller: Caller,
+    user: Option<Path<String>>,
+    q: Q,
+) -> JfResult<Json<Vec<NameId>>> {
+    if let Some(Path(user)) = user {
+        check_user(&caller, &user)?;
+    }
+    if let Some(user) = q.get("UserId") {
+        check_user(&caller, user)?;
+    }
+    let mut libraries = libraries(&jellyfin, &caller).await?;
+    libraries.sort_by_cached_key(|library| library.name.to_lowercase());
+    Ok(Json(libraries.into_iter().map(|library| NameId { name: library.name, id: hex(library.id) }).collect()))
+}
+
+/// Infuse probes this administrator endpoint when opening a library.
+async fn virtual_folders(_caller: Caller) -> JfError {
+    JfError::Forbidden
 }
 
 /// A work as a listing has it.

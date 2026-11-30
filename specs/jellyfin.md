@@ -349,6 +349,12 @@ query (`Catalog::query_works`), its filters, sort and page in it and the
 profile's limits in it as everywhere else. Seasons and the children of a
 show or season are listed from the show, as [Shows](#shows) says.
 
+Infuse checks `GET /UserViews/GroupingOptions` (also
+`/Users/{id}/GroupingOptions`) while opening its home screen. It gets the
+profile's movie and show libraries by name and ID. Its library mode checks
+`/Plugins` and `/Packages`, which return empty lists, and
+`/Library/VirtualFolders`, which returns `403` to signed-in apps.
+
 - **Filters**: `Genres`, `GenreIds`, `Studios`, `StudioIds`, `Tags`,
   `Years`, `OfficialRatings` (an episode's, else its show's),
   `AudioLanguages` and `SubtitleLanguages` (a track in a copy in a library
@@ -1164,8 +1170,8 @@ join the other's.
 ## Not offered
 
 - Administration: the dashboard, changing users and libraries, plugins,
-  scheduled tasks, logs. (Libraries are listed read-only, at
-  `/Library/VirtualFolders`, for Seerr.) `/Plugins` and `/Packages` list none.
+  scheduled tasks, logs. A read-only library listing at
+  `/Library/VirtualFolders` is planned for [Seerr](#seerr).
 - jellyfin-web itself: the server's own web client takes its place.
 - Jellyfin's Samsung (Tizen) and LG (webOS) apps. They are jellyfin-web in
   a wrapper, so they would need the server to serve jellyfin-web and answer
