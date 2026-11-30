@@ -288,6 +288,32 @@ async fn an_app_finds_the_server_and_signs_in_with_a_password() {
 }
 
 #[tokio::test]
+async fn infuse_gets_grouping_options_and_its_setup_probes_are_answered() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    let views = json(s.app(Method::GET, "/UserViews", None, &token).await).await;
+    let library = &views["Items"][0];
+    let expected = json!([{ "Name": "Movies", "Id": library["Id"] }]);
+    for path in ["/UserViews/GroupingOptions".to_owned(), format!("/Users/{user}/GroupingOptions")] {
+        let response = s.app(Method::GET, &path, None, &token).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(json(response).await, expected);
+    }
+    let other = format!("/Users/{}/GroupingOptions", Uuid::nil().simple());
+    assert_eq!(s.app(Method::GET, &other, None, &token).await.status(), StatusCode::NOT_FOUND);
+
+    for path in ["/Plugins", "/Packages"] {
+        let response = s.app(Method::GET, path, None, &token).await;
+        assert_eq!(response.status(), StatusCode::OK, "{path}");
+        assert_eq!(json(response).await, json!([]));
+        assert_eq!(s.send(Method::GET, path, None, &[]).await.status(), StatusCode::UNAUTHORIZED);
+    }
+    let path = "/Library/VirtualFolders";
+    assert_eq!(s.app(Method::GET, path, None, &token).await.status(), StatusCode::FORBIDDEN);
+    assert_eq!(s.send(Method::GET, path, None, &[("authorization", APP)]).await.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn the_servers_own_api_still_answers_behind_it() {
     let s = server().await;
     let me = s.web(Method::GET, "/api/v1/me", None).await;

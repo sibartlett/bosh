@@ -30,6 +30,7 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/branding/css", get(css))
         .route("/branding/css.css", get(css))
         .route("/plugins", get(none))
+        .route("/packages", get(none))
         .route("/localization/cultures", get(crate::languages::cultures))
         .route("/users/authenticatebyname", post(authenticate))
         .route("/users/public", get(public_users))
