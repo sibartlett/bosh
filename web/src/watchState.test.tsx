@@ -136,8 +136,7 @@ test("Continue Watching's × takes a work off, and Undo puts it back", async () 
   start();
 
   const row = await screen.findByRole("region", { name: "Continue Watching" });
-  // The hero has none.
-  expect(within(row).queryByRole("button", { name: "Remove Heat from Continue Watching" })).toBeNull();
+  expect(within(row).getByRole("button", { name: "Remove Heat from Continue Watching" })).toBeTruthy();
   await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
   expect(within(row).queryByRole("link", { name: /Ronin/ })).toBeNull();
   expect(within(row).getByText(/Removed/).textContent).toMatch(/Removed Ronin\./);
@@ -159,11 +158,11 @@ test("the last work taken off leaves its Undo, which focus goes to", async () =>
     "GET /api/v1/home": () => ({
       status: 200,
       body: {
-        rows: [
+        rows: hidden ? [] : [
           {
             kind: "continue_watching",
             title: "Continue Watching",
-            items: [work("w1", "Heat", 1995, { resume }), ...(hidden ? [] : [work("w2", "Ronin", 1998, { resume })])],
+            items: [work("w2", "Ronin", 1998, { resume })],
           },
         ],
       },

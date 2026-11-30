@@ -78,11 +78,15 @@ const heat = work("w1", "Heat", 1995, {
   poster: poster("w1"),
 });
 
-test("Home leads with what's in progress, then the rows the server composes", async () => {
-  const sent = signedIn({
+test("Home features recent arrivals and keeps every Continue Watching item", async () => {
+  signedIn({
     "GET /api/v1/home": () => ({
       status: 200,
       body: {
+        featured: [
+          { work: heat, library: "l1" },
+          { work: work("s1", "Slow Horses", 2022, { kind: "show" }), library: "l2", season: 5 },
+        ],
         rows: [
           {
             kind: "continue_watching",
@@ -102,21 +106,22 @@ test("Home leads with what's in progress, then the rows the server composes", as
         ],
       },
     }),
-    "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, { id: "l2", name: "TV Shows", kind: "shows" }] } }),
   });
   const user = userEvent.setup();
   start();
 
-  const hero = await screen.findByRole("region", { name: "Continue Heat" });
+  const hero = await screen.findByRole("region", { name: "Recently added" });
   expect(within(hero).getByText("A thief and a detective.")).toBeTruthy();
-  expect(within(hero).getByText("8 min left")).toBeTruthy();
+  expect(within(hero).getByText("New in Movies")).toBeTruthy();
   expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/w1");
   // Its title is a heading, and opens it too.
   expect(within(hero).getByRole("heading", { level: 2, name: "Heat" })).toBeTruthy();
   expect(within(within(hero).getByRole("heading", { level: 2 })).getByRole("link", { name: "Heat" }).getAttribute("href")).toBe("/works/w1");
-  // The rest of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
+  // All of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
   const shelves = screen.getAllByRole("region").filter((r) => r !== hero);
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual(["Continue Watching", "Recently Added in Movies"]);
+  expect(within(shelves[0]!).getByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   const ronin = within(shelves[0]!).getByRole("link", { name: "Ronin, 1998" });
   expect(ronin.querySelector(".resume-still img")?.getAttribute("src")).toBe("/art/ronin-backdrop");
   expect(ronin.querySelector("progress")?.value).toBe(0.1);
@@ -127,21 +132,21 @@ test("Home leads with what's in progress, then the rows the server composes", as
   expect(within(shelves[1]!).getByRole("link", { name: "All movies" }).getAttribute("href")).toBe("/libraries/l1");
   expect(screen.queryByText("News")).toBeNull();
 
-  // Resume plays from the place; the server knows it.
-  await user.click(within(hero).getByRole("button", { name: "Resume" }));
-  expect(at.current).toBe("/play/w1");
-  await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(true));
-  const play = sent.find((s) => s.route === "POST /api/v1/play")?.body as { start_ms: number | null };
-  expect(play.start_ms).toBeNull();
+  await user.click(within(hero).getByRole("button", { name: "Next title" }));
+  expect(within(hero).getByText("New in TV Shows")).toBeTruthy();
+  expect(within(hero).getByText("Season 5 added")).toBeTruthy();
+  expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/s1");
+  await user.click(within(hero).getByRole("button", { name: "Previous title" }));
+  expect(within(hero).getByRole("heading", { name: "Heat" })).toBeTruthy();
 });
 
 test("Play's ▾ plays from the start, just this time", async () => {
   const sent = signedIn({
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: [heat] }] } }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }),
     "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
   });
   const user = userEvent.setup();
-  start();
+  start("/works/w1");
 
   await user.click(await screen.findByRole("button", { name: "More ways to play" }));
   await user.click(screen.getByRole("button", { name: /From the start/ }));

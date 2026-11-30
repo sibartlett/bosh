@@ -485,25 +485,20 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   appear on wider screens when it overflows and are hidden on phones.
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
-- Home, in catalog.md's order: the hero (the most recent thing in
-  progress), **Continue Watching** (the rest, each removable with an undo
-  line under the heading), **My List** ("All of My List" opens
-  `#my-list`), then the rows administrators put on Home, in the order set
-  in Home's rows ([Collections and playlists](#collections-and-playlists)). Empty rows are
-
-  left out. Home's `h1` is for screen readers; nothing sits above the
-  hero's title.
+- Home opens with recent arrivals, then **Continue Watching** with Undo,
+  **My List**, and the rows administrators pin. Empty rows are left out.
+  Home's `h1` is for screen readers.
 - A grid is the library's browse view: `space-grid` gaps; sort, filters and
   counts above it.
 
 ### Hero and banner
 
-- The Home hero (`index.html#home`): a backdrop on night, `display` title,
-  meta, summary, the light **Resume** button on art (split, with its ▾,
-  like every title's Play) and a quiet **Details** link, and the place
-  under it; 340–440px tall, so
-  Continue Watching shows on a laptop without scrolling. On phones the
-  summary keeps to three lines, for the same reason.
+- The Home hero (`index.html#home`) is a manual carousel of up to six
+  playable movie and show arrivals across the profile's visible libraries.
+  Each show appears once, for its newest eligible episode. The slide
+  has a backdrop on night, the library label at the top left, previous
+  and next with a count at the top right, the title, a short synopsis,
+  and **Details**. Swipe can also change slides on phones.
 - A work's banner uses a 2.7:1 crop on desktop and 16:9 on phones. On
   desktop the banner and detail sheet share a width of at most 1120px,
   narrowed on short windows so the banner takes at most 40% of their
@@ -539,8 +534,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   stars"): Left and Right move half a star, 1 to 5 give whole stars, 0 or
   Home clears, Enter closes, and focus goes back to the button. A remote
   passing over the button can't change the rating.
-  **Play is one button everywhere a title has one** (the Home hero, a
-  film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
+  **Play is one button on movie and show detail pages:** the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time
   left. The place hangs from it, no wider than the button (▾
   included): a film's bar and "42 min left" on one line; a show's bar
@@ -588,7 +582,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   where this browser's Play and Resume send things: This browser first,
   then each device as a toggle (`aria-pressed`, a check), with what's
   playing on it beside its kind. Choosing one makes every Play and Resume
-  say so ("Resume on Kitchen TV", the Home hero's too) and play there,
+  say so ("Resume on Kitchen TV") and play there,
   and moves what plays in this browser there; choosing This browser, or
   the device again, only changes where Play goes, and stops nothing.
   In Now playing, each cast has its device, its title and round Pause

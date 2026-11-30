@@ -702,7 +702,11 @@ Home and each library's home are lists of rows the server composes
 Jellyfin-compatible API show the same. From Pley's rows, where most rows
 are collections.
 
-**Home**, in this order, empty rows left out:
+Home also has a carousel of the six latest playable movie and show arrivals
+across the profile's visible libraries. A show appears once, ordered by
+its newest eligible episode's arrival.
+
+**Home's rows**, in this order, empty rows left out:
 
 | Row | Holds |
 |---|---|

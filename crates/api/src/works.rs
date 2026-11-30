@@ -32,6 +32,7 @@ use crate::search::EpisodeShow;
 
 /// How many works Continue Watching holds.
 const CONTINUE_AT_MOST: u32 = 20;
+const FEATURED_AT_MOST: u32 = 6;
 /// How many works Home's My List holds: its newest (catalog.md#home-and-rows).
 const MY_LIST_ON_HOME: u32 = 20;
 /// How many works a row of a collection holds (catalog.md#pinned-rows).
@@ -41,12 +42,24 @@ const ROW_AT_MOST: u32 = 30;
 #[derive(Serialize, ToSchema)]
 pub(crate) struct Home {
     rows: Vec<HomeRow>,
+    /// The latest playable arrivals across the profile's visible libraries.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    featured: Vec<HomeFeature>,
     /// The line above the rows while a move from Plex runs
     /// (moving-in.md#progress-and-the-report): for administrators, the
     /// move's step and state; for a profile whose history is coming, only
     /// that it is. Left out otherwise, and on a library's Home.
     #[serde(skip_serializing_if = "Option::is_none")]
     moving_in: Option<moving_in::HomeLine>,
+}
+
+#[derive(Serialize, ToSchema)]
+struct HomeFeature {
+    work: WorkInfo,
+    library: Uuid,
+    /// A show's latest added episode's season, when numbered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    season: Option<i64>,
 }
 
 /// A row of Home.
@@ -67,8 +80,7 @@ pub(crate) struct HomeRow {
     #[serde(skip_serializing_if = "Option::is_none")]
     collection: Option<Uuid>,
     /// Its first works; Continue Watching's with their backdrops (an
-    /// episode's, its show's), where they have one, as the hero shows the
-    /// first.
+    /// episode's, its show's), where they have one.
     items: Vec<WorkInfo>,
 }
 
@@ -136,8 +148,11 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         }),
         None => None,
     };
-    match rows(&state, language, viewer.profile, &access, shown).await {
-        Ok(rows) => Json(Home { rows, moving_in }).into_response(),
+    match tokio::try_join!(
+        rows(&state, language, viewer.profile, &access, shown),
+        home_features(&state, viewer.profile, &access),
+    ) {
+        Ok((rows, featured)) => Json(Home { rows, featured, moving_in }).into_response(),
         Err(err) => internal(&err),
     }
 }
@@ -151,6 +166,28 @@ fn without_hidden(libraries: &[catalog::ProfileLibrary], access: Access) -> Acce
     }
     let shown = libraries.iter().filter(|l| !l.hidden && access.sees_library(l.library.id)).map(|l| l.library.id);
     Access::new(Some(shown.collect()), access.rules().to_vec())
+}
+
+async fn home_features(state: &AppState, profile: Uuid, access: &Access) -> Result<Vec<HomeFeature>, CatalogError> {
+    let arrivals = state.catalog.home_arrivals(access, FEATURED_AT_MOST).await?;
+    if arrivals.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<_> = arrivals.iter().map(|arrival| arrival.work).collect();
+    let mut summaries = state.catalog.work_summaries(access, &ids).await?;
+    let works = ids.iter().filter_map(|id| summaries.remove(id)).collect();
+    let mut items: HashMap<_, _> =
+        cards(state, profile, access, works, true).await?.into_iter().map(|work| (work.id, work)).collect();
+    Ok(arrivals
+        .into_iter()
+        .filter_map(|arrival| {
+            items.remove(&arrival.work).map(|work| HomeFeature {
+                work,
+                library: arrival.library,
+                season: arrival.season,
+            })
+        })
+        .collect())
 }
 
 async fn rows(
@@ -332,7 +369,7 @@ pub(crate) async fn library_home(
     }
     let access = Access::new(Some(vec![library]), effective.access.rules().to_vec());
     match library_rows(&state, language, viewer.profile, &access, &detail.library).await {
-        Ok(rows) => Json(Home { rows, moving_in: None }).into_response(),
+        Ok(rows) => Json(Home { rows, featured: Vec::new(), moving_in: None }).into_response(),
         Err(err) => internal(&err),
     }
 }

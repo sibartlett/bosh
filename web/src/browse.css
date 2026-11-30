@@ -1107,6 +1107,79 @@ progress.scan-bar.is-done::-moz-progress-bar {
   box-shadow: var(--shadow-xs);
 }
 
+/* Home's recent arrivals put their library and controls on the artwork. */
+.feature-hero {
+  min-height: clamp(290px, 27vw, 390px);
+  touch-action: pan-y;
+}
+.feature-hero .hero-copy {
+  padding: 72px clamp(22px, 3vw, 48px) clamp(22px, 3vw, 48px);
+}
+.feature-hero .summary {
+  display: -webkit-box;
+  max-width: 46ch;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.feature-top {
+  position: absolute;
+  z-index: 1;
+  inset: 14px 16px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.feature-library,
+.feature-controls {
+  border-radius: var(--radius-full);
+  background: var(--color-night);
+  color: var(--color-on-night);
+}
+.feature-library {
+  padding: 8px 12px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.feature-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.feature-controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+.feature-controls button:hover {
+  background: color-mix(in srgb, var(--color-on-night) 16%, transparent);
+}
+.feature-controls button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.feature-controls button:focus-visible {
+  outline-offset: -3px;
+}
+.feature-hero .detail-link {
+  padding: 0 22px;
+  border-radius: var(--radius-full);
+  background: var(--color-spring-soft);
+  color: var(--color-on-spring);
+  font-weight: 600;
+}
+@media (max-width: 680px) {
+  .feature-hero { min-height: 340px; }
+  .feature-top { inset: 10px 10px auto; }
+}
+
 /* ---- Continue Watching ---- */
 .resume-row {
   grid-auto-columns: clamp(240px, 24vw, 320px);

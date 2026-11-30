@@ -22,6 +22,13 @@ pub struct LibraryChanges {
     pub more: bool,
 }
 
+/// A movie or a show's newest playable arrival, and the library it arrived in.
+pub struct HomeArrival {
+    pub work: Uuid,
+    pub library: Uuid,
+    pub season: Option<i64>,
+}
+
 impl Catalog {
     /// `library`'s top-level works (movies, shows…) that `access` sees,
     /// the latest to arrive first: the built-in Recently Added's rule.
@@ -73,6 +80,51 @@ impl Catalog {
         .collect::<Vec<_>>();
         self.shows_as_seen(access, works.iter_mut()).await?;
         Ok(works)
+    }
+
+    /// The latest playable movie and episode arrivals, with at most one
+    /// entry per show or movie and the library of its latest eligible copy.
+    pub async fn home_arrivals(&self, access: &Access, limit: u32) -> Result<Vec<HomeArrival>, CatalogError> {
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let today = crate::now_ms(&self.context) / 1000;
+        let rows = sqlx::query_as::<_, (Uuid, Uuid, Option<i64>)>(
+            r#"WITH arrivals AS (
+                   SELECT CASE WHEN w.kind = 'episode' THEN w.root_id ELSE w.id END AS work,
+                          lw.library_id AS library, season."index" AS season, lw.added,
+                          ROW_NUMBER() OVER (
+                              PARTITION BY CASE WHEN w.kind = 'episode' THEN w.root_id ELSE w.id END
+                              ORDER BY lw.added DESC, w.id DESC, lw.library_id
+                          ) AS rank
+                   FROM library_works lw JOIN works w ON w.id = lw.work_id
+                   LEFT JOIN works season ON w.kind = 'episode' AND season.id = w.parent_id
+                   WHERE w.kind IN ('movie', 'episode') AND lw.reachable > 0 AND lw.added IS NOT NULL
+                     AND (w.kind <> 'episode' OR (w.root_id IS NOT NULL
+                          AND (w.date IS NULL OR w.date <= date(?3, 'unixepoch'))))
+                     AND (?1 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?1)))
+                     AND NOT EXISTS (
+                         SELECT 1 FROM works v, json_each(?2) r
+                         WHERE v.id IN (w.id, w.root_id) AND NOT (
+                             NOT EXISTS (SELECT 1 FROM work_tags t
+                                 WHERE t.work_id IN (v.id, v.parent_id, v.root_id) AND t.kind = 'label'
+                                   AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+                             AND ((json_extract(r.value, '$.only') = 0
+                                    AND (json_extract(r.value, '$.age') IS NULL
+                                         OR IFNULL(v.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+                                  OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = v.root_id AND t.kind = 'label'
+                                             AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))
+                         )
+                     )
+               )
+               SELECT work, library, season FROM arrivals WHERE rank = 1
+               ORDER BY added DESC, work DESC LIMIT ?4"#,
+        )
+        .bind(libraries)
+        .bind(rules)
+        .bind(today)
+        .bind(i64::from(limit))
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|(work, library, season)| HomeArrival { work, library, season }).collect())
     }
 
     /// Each of `works` that's there and that `access` sees, with its

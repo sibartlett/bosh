@@ -57,7 +57,7 @@ pub use attention::{
 };
 pub use box_sets::BoxSet;
 pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
-pub use browse::LibraryChanges;
+pub use browse::{HomeArrival, LibraryChanges};
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed, Rechecked, Revisit};
 pub use collections::{
     BUILT_IN, CATEGORIES_AT_MOST, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST,

@@ -14,6 +14,7 @@
   "allShows": "All shows",
   "seeAll": "See all",
   "continue": {
+    "title": "Continue Watching",
     "removed": "Removed <title/>.",
     "undo": "Undo",
     "putBack": "Put back.",
@@ -21,7 +22,14 @@
     "remove": "Remove from Continue Watching"
   },
   "hero": {
-    "continue": "Continue {{title}}",
+    "recentlyAdded": "Recently added",
+    "newIn": "New in {{library}}",
+    "seasonAdded": "Season {{season, number}} added",
+    "specialsAdded": "Specials added",
+    "previous": "Previous title",
+    "next": "Next title",
+    "position": "{{at, number}} / {{total, number}}",
+    "slide": "{{title}}, {{at, number}} of {{total, number}}",
     "details": "Details"
   },
   "movingIn": {

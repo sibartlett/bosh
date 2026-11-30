@@ -357,6 +357,14 @@ async fn a_show_library_lists_its_shows_with_their_seasons() {
         [("show", "Severance", 2, 2), ("show", "The Office", 1, 3)],
         "the shows alone, with their episodes here"
     );
+
+    let home = s.get("/api/v1/home").await;
+    let featured = home["featured"].as_array().unwrap();
+    assert_eq!(featured.len(), 2, "{home}");
+    assert!(featured.iter().all(|item| item["work"]["kind"] == "show" && item["library"] == s.library.to_string()));
+    let titles: std::collections::HashSet<_> =
+        featured.iter().map(|item| item["work"]["title"].as_str().unwrap()).collect();
+    assert_eq!(titles, std::collections::HashSet::from(["Severance", "The Office"]));
 }
 
 #[tokio::test]

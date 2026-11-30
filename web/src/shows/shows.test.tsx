@@ -492,8 +492,7 @@ test("Continue Watching's episode card names the show, the episode and the time 
   });
   start("/");
 
-  // The first leads as the hero, its show named.
-  expect(await screen.findByRole("heading", { level: 2, name: "Slow Horses" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Resume Slow Horses, S5 E3 · Hello Goodbye, 27 min left" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Resume Slow Horses, S5 E4 · Missiles, 27 min left" })).toBeTruthy();
   const next = screen.getByRole("button", { name: "Play Slow Horses, S5 E5 · Circus, Next episode" });
   expect(within(next).getByText("Next episode")).toBeTruthy();

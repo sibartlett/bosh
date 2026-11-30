@@ -12,9 +12,9 @@ menu with profile switching and Sign out, Settings (Libraries and Playback
 whole, of Network casting's part (on or off, devices added by address,
 AirPlay pairings), and of Server and Connections what setup lets you skip; the other
 areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
-`/api/v1/home` (the hero from Continue Watching, the rest of it, each
-work but the hero with a × that takes it off with Undo under the
-heading, each library's Recently Added), unknown row kinds skipped, and filling while
+`/api/v1/home` (a manual carousel of the newest playable arrivals across
+visible libraries, Continue Watching with a × and Undo for each work,
+and each library's Recently Added), unknown row kinds skipped, and filling while
 a library is scanned, with a library's first scan above the rows (the
 files ready, the time left once known, Details to Settings for
 administrators, and Dismiss once it's finished) and the works it finds
