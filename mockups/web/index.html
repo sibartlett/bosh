@@ -85,21 +85,20 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .nav-label{margin:24px 12px 6px;font:500 var(--text-xs) var(--font-sans);color:var(--color-muted)}
 .rail svg{width:18px;height:18px;flex:none;stroke:currentColor;stroke-width:1.65;fill:none;stroke-linecap:round;stroke-linejoin:round}
 .identity{margin-top:auto;padding:16px 12px 0;border-top:1px solid var(--color-line);display:flex;align-items:center;gap:12px;font-size:var(--text-base)}.identity .profile{margin:0}
-#menu{display:none}main{width:100%;min-width:0;max-width:1480px;padding:var(--space-gutter)}
+main{width:100%;min-width:0;max-width:1480px;padding:var(--space-gutter)}
+main:is(.home,.library,.title,.person,.lv-page):not(:has(.cl-editor,.rows-page)){max-width:none}
 .playlist-row{display:flex;align-items:center;gap:16px;border-bottom:1px solid var(--color-line);padding:16px 0}.playlist-row img{width:80px;aspect-ratio:1;object-fit:cover;border-radius:var(--radius-sm)}.playlist-row small{display:block;color:var(--color-muted)}.playlist-row b{margin-left:auto}
-@media(max-width:680px){body{display:block}.rail{position:relative;height:auto;padding:0 var(--space-gutter);border:0;border-bottom:1px solid var(--color-line)}.rail-head{height:62px;padding:0;justify-content:space-between}#menu{display:inline-flex;align-items:center;gap:8px;border:1px solid var(--color-line);border-radius:var(--radius-full);padding:8px 16px;background:var(--color-paper);color:var(--color-ink);font-size:var(--text-base)}.rail nav,.identity{display:none}.rail nav.open{display:flex;max-height:65dvh;padding:0 0 12px}.nav-label{margin-top:12px}main{padding:var(--space-gutter) var(--space-gutter) 48px}}
-.mobile-home{display:none}
+@media(max-width:680px){body{display:block}.rail{position:relative;height:auto;padding:0 var(--space-gutter);border:0}.rail-head,.rail nav,.identity{display:none}main{padding:var(--space-gutter) var(--space-gutter) 48px}}
+.mobile-nav{display:none}
 /* The logo, drawn here so it takes the profile's theme: the ticket in brand,
    the letters in ink; the icon a primary square with a pale ticket. Pages
    before a profile (signin.html) keep brand/logo.svg, in Bosh's green. */
 .rail .rail-head svg.bosh-logo{width:118px;max-width:100%;height:auto;stroke:none}
 .rail .rail-head .logo-ticket{fill:var(--color-brand)}.rail .rail-head .logo-letters{fill:var(--color-ink)}
 .rail .rail-head svg.bosh-icon{stroke:none}.rail .rail-head .bosh-icon rect{fill:light-dark(var(--color-primary),var(--color-tint))}.rail .rail-head .bosh-icon path{fill:light-dark(var(--color-spring-soft),var(--color-brand))}
-.rail .mobile-home svg.bosh-icon{width:24px;height:24px}
 @media(max-width:680px){
 .rail{position:fixed;inset:auto 0 0;z-index:5;border-top:1px solid var(--color-line);border-bottom:0;padding-bottom:env(safe-area-inset-bottom)}
-.rail-head{order:2;gap:16px}.mobile-home{display:inline-flex;align-items:center;gap:6px;margin-left:auto;font-size:var(--text-base);font-weight:500}
-.rail nav.open{padding:12px 0 0}main{padding-bottom:100px}
+main{padding-bottom:calc(90px + env(safe-area-inset-bottom))}
 }
 
 .workspace{min-width:0}.toolbar{position:sticky;top:0;z-index:4;display:flex;align-items:center;justify-content:flex-end;gap:8px;height:60px;padding:0 var(--space-gutter);background:var(--color-paper);border-bottom:1px solid var(--color-line)}
@@ -112,8 +111,8 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .flyout h2,.flyout>strong,.flyout>small{display:block;padding:4px 10px}.flyout h2{font:500 var(--text-base) var(--font-sans);margin:4px 0 8px}.flyout small{font-size:var(--text-xs);color:var(--color-muted)}
 .flyout a,.flyout button{display:block;text-align:left;width:100%;padding:10px;border:0;border-radius:var(--radius-sm);background:transparent;color:inherit;font:400 var(--text-base) var(--font-sans)}.flyout button small{display:block;font-weight:400}.flyout a:hover,.flyout button:hover,.flyout [aria-pressed=true]{background:var(--color-well)}
 
-.flyout .mobile-settings{display:none}
-@media(max-width:680px){.rail-head .brand,.settings-link{display:none}.mobile-home{margin-left:0}.flyout .mobile-settings{display:block}.toolbar{height:52px}.flyout{top:49px}}
+.flyout .um-look.mobile-settings{display:none}
+@media(max-width:680px){.settings-link{display:none}.flyout .um-look.mobile-settings{display:flex}.toolbar{height:52px}.flyout{top:49px}}
 
 .library-head{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:16px;margin-bottom:24px}
 .section-links{display:inline-flex;gap:2px;background:var(--color-well);border-radius:var(--radius-md);padding:4px;max-width:100%}
@@ -136,8 +135,7 @@ body{display:grid;grid-template-columns:clamp(170px,17vw,245px) minmax(0,1fr)}
 .movie-filters label{display:inline-flex;align-items:center;padding:0 6px 0 12px;border:1px solid var(--color-line);border-radius:var(--radius-full);cursor:pointer;background:var(--color-raised)}
 .movie-filters select{min-height:38px;padding:4px 2px;border:0;background:transparent;max-width:100%}
 .movie-filters #count{font-variant-numeric:tabular-nums}
-.library .grid{grid-template-columns:repeat(auto-fill,minmax(min(162px,100%),1fr));gap:24px var(--space-grid)}
-@media(min-width:1310px){.library .grid{grid-template-columns:repeat(6,minmax(0,1fr))}}
+.library .grid,.person-works .grid{grid-template-columns:repeat(auto-fill,minmax(min(162px,100%),1fr));gap:24px var(--space-grid)}
 .entry{min-width:0}.entry:hover strong{text-decoration:underline;text-underline-offset:3px}
 #device-picker{inset:auto;overflow:auto}.flyout h2{font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);margin:4px 0 8px}
 #device-list button{min-height:54px;border-radius:var(--radius-sm)}#device-list button svg{width:34px;height:34px;padding:8px;border-radius:var(--radius-sm);background:var(--color-sunken);color:var(--color-primary-soft)}
@@ -424,12 +422,17 @@ html.tv .search-key{display:none}
 .poster-only .back{position:static;display:inline-block;background:transparent;padding:6px 0;color:inherit}
 .poster-only+.film-sheet{padding-inline:0}.poster-only+.film-sheet .sheet-poster{margin-top:0;border:0}
 .poster-only+.film-sheet .sheet-info{padding-top:0}
+#mobile-libraries{display:none}
 @media(max-width:680px){
-.mobile-home{padding:8px 16px;border-radius:var(--radius-full)}
-.mobile-home[aria-current],#menu[data-current-library]{background:var(--color-tint);color:var(--color-primary-strong)}
-#menu[data-current-library]{border-color:var(--color-line-strong)}
-#menu .menu-chevron{width:14px;height:14px;stroke-width:1.8}
-#menu[aria-expanded=true] .menu-chevron{transform:rotate(180deg)}
+.mobile-nav{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:4px;padding:5px 0}
+.mobile-nav :is(a,button){display:grid;justify-items:center;align-content:center;gap:4px;min-height:52px;padding:4px;border:0;border-radius:var(--radius-md);background:transparent;color:var(--color-ink-soft);font:500 var(--text-xs)/1.2 var(--font-sans);text-align:center}
+.mobile-nav [aria-current]{background:var(--color-tint);color:var(--color-primary-strong)}
+.mobile-nav:has(+ #mobile-libraries:popover-open) button:not([aria-current]){background:var(--color-well);color:var(--color-ink)}
+.rail .mobile-nav svg{width:20px;height:20px}
+#mobile-libraries:popover-open{display:block;position:fixed;inset:auto var(--space-gutter) calc(72px + env(safe-area-inset-bottom)) var(--space-gutter);width:auto;max-width:none;max-height:min(60dvh,420px);margin:0;padding:14px;overflow:auto;border:1px solid var(--color-line);border-radius:var(--radius-lg);background:var(--color-raised);color:var(--color-ink);box-shadow:var(--shadow-lg)}
+#mobile-libraries h2{padding:2px 10px 8px;font-size:var(--text-subheading)}
+#mobile-libraries :is(a,.nav-none){display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 10px;border-radius:var(--radius-sm)}
+#mobile-libraries a:is(:hover,[aria-current]){background:var(--color-tint);color:var(--color-primary-strong)}
 }
 /* TV: poster badges, Continue Watching, and a show's page */
 ::selection{background:var(--color-tint);color:var(--color-ink)}
@@ -455,7 +458,7 @@ html.tv .search-key{display:none}
 .resume-episode{font-size:var(--text-sm);color:var(--color-ink-soft);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .extras-row{grid-auto-columns:clamp(200px,20vw,260px)}
 .next-note{flex-basis:100%;margin:4px 0 4px;color:var(--color-muted);font-size:var(--text-base)}
-.episodes{border-top:1px solid var(--color-line);padding-top:24px;margin-bottom:var(--space-section)}
+.episodes{border-top:1px solid var(--color-line);padding-top:24px;margin-bottom:var(--space-section);container-type:inline-size}
 .episodes-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:var(--space-stack)}
 .episodes-head h2{margin:0}
 .season-tabs{display:flex;gap:2px;overflow-x:auto;scrollbar-width:none;background:var(--color-well);border-radius:var(--radius-md);padding:4px;width:max-content;max-width:100%}
@@ -471,6 +474,10 @@ html.tv .search-key{display:none}
 .season-bar .work-note{margin:0}
 .episode-list{list-style:none;margin:0;padding:0}
 .episode{display:grid;grid-template-columns:clamp(180px,20vw,260px) minmax(0,1fr);gap:clamp(16px,2vw,24px);align-items:start;padding:16px 0;border-bottom:1px solid color-mix(in srgb,currentColor 11%,transparent)}
+@container (min-width:1440px){
+ .episode-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--space-gutter)}
+ .episode{grid-template-columns:220px minmax(0,1fr)}
+}
 .episode-still{position:relative;display:block;width:100%;aspect-ratio:16/9;padding:0;border:0;border-radius:var(--radius-sm);overflow:hidden;background:var(--color-forest);color:var(--color-on-night)}
 .episode-still img{width:100%;height:100%;object-fit:cover;display:block;transition:transform .3s ease-out}
 .episode-still progress{position:absolute;left:8px;right:8px;bottom:8px;width:auto;margin:0;height:4px;background:color-mix(in srgb,var(--color-night) 60%,transparent)}
@@ -541,45 +548,31 @@ button.episode-still:hover img{transform:scale(1.03)}
 .flyout .sign-out{border-top:1px solid var(--color-line);border-radius:0 0 var(--radius-sm) var(--radius-sm);margin-top:4px}
 .rail{view-transition-name:rail}
 .profile.tone-2{background:var(--color-profile-sky)}.profile.tone-3{background:var(--color-profile-sand)}.profile.tone-4{background:var(--color-profile-heather)}
-/* The user menu: who you are (opening Account), the other profiles, then
-   Settings on phones, Light or dark (this browser's) and the profile's
-   theme and fonts, then Sign out. Switching is profiles.js. */
+/* The user menu: who is watching, the other profiles, then Account,
+   Settings on phones, and Sign out. Switching is profiles.js. */
 .user-menu{padding:6px}
-.flyout .um-me{display:flex;align-items:center;gap:12px;padding:8px 10px}
+.user-menu .um-me,.flyout .sw-choice{display:flex;align-items:center;gap:10px;width:100%;min-height:44px;padding:6px 10px;text-align:start}
 .um-who{display:grid;flex:1;min-width:0}
 .um-who strong{overflow:hidden;font-weight:500;line-height:1.35;text-overflow:ellipsis;white-space:nowrap}
-.flyout .um-who small{line-height:1.35}
+.flyout .um-who small{padding:0;font-size:var(--text-xs);line-height:1.35}
+.um-current{flex:none;color:var(--color-primary-strong)}
 .um-go{flex:none;width:18px;height:18px;color:var(--color-muted);transition:transform .15s,color .15s}
-.flyout .um-me:hover .um-go{color:var(--color-ink);transform:translateX(2px)}
-.switcher{padding:0 0 6px}
 .switcher:empty{display:none}
-.sw-list{display:flex;flex-wrap:wrap;gap:4px;margin:0;padding:0;list-style:none}
-.flyout .sw-choice{display:grid;justify-items:center;gap:6px;width:60px;padding:8px 0 6px;text-align:center;cursor:pointer}
+.sw-list{display:grid;gap:2px;margin:0;padding:0;list-style:none}
 .um-group{margin:2px 0 4px;padding:4px 0;border-block:1px solid var(--color-line)}
 .flyout.user-menu .sign-out{margin:0;border:0;border-radius:var(--radius-sm)}
-.um-theme{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:4px 4px 4px 10px}
-.um-theme .theme-track{flex:none;clear:none}
-.um-theme .theme-track label{flex:none;width:36px;min-height:30px;padding:0}
-.um-theme .theme-track .icon{width:17px;height:17px}
 .flyout .um-look{display:flex;align-items:center;gap:8px}.um-look>span:first-child{flex:none;white-space:nowrap}.um-look-now{min-width:0;margin-left:auto;font-size:var(--text-xs);color:var(--color-muted);text-align:end}.flyout .um-look:hover .um-go{color:var(--color-ink);transform:translateX(2px)}
-.um-sr{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
-@media(prefers-reduced-motion:reduce){.um-go{transition:none}.flyout .um-me:hover .um-go{transform:none}}
+@media(prefers-reduced-motion:reduce){.um-go{transition:none}.flyout .um-look:hover .um-go{transform:none}}
 .flyout .sw-choice:hover{background:var(--color-well)}
 .sw-avatar{position:relative;display:grid;place-items:center;width:40px;height:40px;border-radius:var(--radius-full);background:var(--color-tint);color:var(--color-primary-strong);font:italic 500 19px/1 var(--font-brand)}
 .sw-avatar.tone-2{background:var(--color-profile-sky)}.sw-avatar.tone-3{background:var(--color-profile-sand)}.sw-avatar.tone-4{background:var(--color-profile-heather)}
 .sw-lock{position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;width:20px;height:20px;border-radius:var(--radius-full);border:1px solid var(--color-line-strong);background:var(--color-raised);color:var(--color-ink);box-shadow:0 0 0 2px var(--color-raised)}
 .sw-lock .icon{width:12px;height:12px}
 .sw-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--text-sm)}
-/* You come first; the profiles you could switch to are smaller and quieter. */
-.um-avatar{width:44px;height:44px;font-size:21px}
-.um-who strong{font-size:var(--text-md)}
-.flyout .sw-choice{gap:4px;width:52px;padding:6px 0 4px}
-.sw-choice .sw-avatar{width:30px;height:30px;font-size:15px}
-.sw-choice .sw-name{font-size:var(--text-xs);color:var(--color-ink-soft)}
-.flyout .sw-choice:hover .sw-name{color:var(--color-ink)}
+.um-who strong{font-size:var(--text-sm)}
+.user-menu :is(.um-avatar,.sw-choice .sw-avatar){flex:none;width:32px;height:32px;font-size:16px}
 .sw-choice .sw-lock{right:-5px;bottom:-5px;width:16px;height:16px}
 .sw-choice .sw-lock .icon{width:10px;height:10px}
-.switcher{padding:0 0 4px}
 .sw-sr,.sw-live{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
 .sw-more .sw-avatar{background:var(--color-well);color:var(--color-ink-soft);font:500 var(--text-xs)/1 var(--font-sans);font-style:normal;box-shadow:inset 0 0 0 1px var(--color-line)}
 .flyout .sw-more:hover .sw-avatar{color:var(--color-ink)}
@@ -601,16 +594,18 @@ button.episode-still:hover img{transform:scale(1.03)}
 </style>
 <a class="skip-link" href="#view" data-skip>Skip to content</a>
 <aside class="rail" id="rail" aria-label="Sidebar">
- <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><svg class="brand-logo bosh-logo" viewBox="0 0 291 68" width="291" height="68" aria-hidden="true" focusable="false"><g class="logo-ticket" transform="translate(-4 2) scale(1.2)"><path fill-rule="evenodd" d="M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z" transform="rotate(-9 32 32)"/></g><g class="logo-letters" transform="translate(82)"><g transform="translate(14 2) skewX(-12)" fill-rule="evenodd"><path d="M0 3 18 0v24c4-5 9-7 15-7 11 0 17 8 17 20 0 16-10 27-26 27-10 0-20-3-24-7zm18 40v12c1 2 3 3 6 3 6 0 9-9 9-20 0-8-2-12-6-12-5 0-9 8-9 17z"/><path d="M79 17c14 0 22 8 22 21 0 16-11 26-27 26-14 0-22-8-22-21 0-15 11-26 27-26zm0 6c-7 0-10 14-10 25 0 6 2 10 6 10 7 0 10-16 10-25 0-7-2-10-6-10z"/><path d="M142 20l-3 12h-4c-1-6-4-9-9-9-4 0-6 2-6 5 0 7 21 7 21 21 0 10-10 15-23 15-7 0-13-1-18-4l4-13h4c1 7 5 11 11 11 4 0 7-2 7-5 0-7-22-8-22-22 0-9 10-14 22-14 6 0 12 1 16 3z"/><path d="M147 3l18-3v26c5-6 10-9 17-9 9 0 14 5 14 15v19c0 4 2 6 6 5l-1 5c-3 2-7 3-11 3-8 0-12-4-12-12V34c0-5-1-7-4-7-5 0-9 8-9 16v20h-18z"/></g></g></svg><svg class="brand-icon bosh-icon" viewBox="0 0 64 64" width="34" height="34" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="14"/><path fill-rule="evenodd" d="M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z" transform="rotate(-9 32 32)"/></svg></a><a class="mobile-home" href="#home"><svg class="home-icon bosh-icon" viewBox="0 0 64 64" width="24" height="24" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="14"/><path fill-rule="evenodd" d="M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z" transform="rotate(-9 32 32)"/></svg>Home</a><button id="menu" aria-expanded="false" aria-controls="destinations"><span class="menu-name">Libraries</span><svg class="menu-chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="m3.5 10 4.5-4.5 4.5 4.5"/></svg></button></div>
+ <div class="rail-head"><a class="brand" href="#home" aria-label="Bosh Home"><svg class="brand-logo bosh-logo" viewBox="0 0 291 68" width="291" height="68" aria-hidden="true" focusable="false"><g class="logo-ticket" transform="translate(-4 2) scale(1.2)"><path fill-rule="evenodd" d="M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z" transform="rotate(-9 32 32)"/></g><g class="logo-letters" transform="translate(82)"><g transform="translate(14 2) skewX(-12)" fill-rule="evenodd"><path d="M0 3 18 0v24c4-5 9-7 15-7 11 0 17 8 17 20 0 16-10 27-26 27-10 0-20-3-24-7zm18 40v12c1 2 3 3 6 3 6 0 9-9 9-20 0-8-2-12-6-12-5 0-9 8-9 17z"/><path d="M79 17c14 0 22 8 22 21 0 16-11 26-27 26-14 0-22-8-22-21 0-15 11-26 27-26zm0 6c-7 0-10 14-10 25 0 6 2 10 6 10 7 0 10-16 10-25 0-7-2-10-6-10z"/><path d="M142 20l-3 12h-4c-1-6-4-9-9-9-4 0-6 2-6 5 0 7 21 7 21 21 0 10-10 15-23 15-7 0-13-1-18-4l4-13h4c1 7 5 11 11 11 4 0 7-2 7-5 0-7-22-8-22-22 0-9 10-14 22-14 6 0 12 1 16 3z"/><path d="M147 3l18-3v26c5-6 10-9 17-9 9 0 14 5 14 15v19c0 4 2 6 6 5l-1 5c-3 2-7 3-11 3-8 0-12-4-12-12V34c0-5-1-7-4-7-5 0-9 8-9 16v20h-18z"/></g></g></svg><svg class="brand-icon bosh-icon" viewBox="0 0 64 64" width="34" height="34" aria-hidden="true" focusable="false"><rect width="64" height="64" rx="14"/><path fill-rule="evenodd" d="M8 16h48v10a6 6 0 0 0 0 12v10H8V38a6 6 0 0 0 0-12z M32 20c-1 7-4 10-11 12 7 1 10 5 11 12 2-7 5-11 11-12-6-2-9-5-11-12z" transform="rotate(-9 32 32)"/></svg></a></div>
  <nav id="destinations" aria-label="Main navigation"></nav>
- <div class="rail-foot"><a class="settings-link" href="#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span class="rail-name">Settings</span></a><button type="button" class="rail-toggle" aria-controls="rail" aria-expanded="true" aria-keyshortcuts="["><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="M9 4v16"/><path class="to-collapse" d="m15.5 9.5-2.5 2.5 2.5 2.5"/><path class="to-expand" d="m13 9.5 2.5 2.5-2.5 2.5"/></svg><span class="rail-name"><span class="rail-verb">Collapse</span><span class="rail-more"> sidebar</span></span><kbd aria-hidden="true">[</kbd></button></div>
+ <div class="mobile-nav" role="navigation" aria-label="Main navigation"></div>
+ <div id="mobile-libraries" popover role="group" aria-labelledby="mobile-libraries-title"><h2 id="mobile-libraries-title">Libraries</h2><div class="mobile-library-links"></div></div>
+ <a class="settings-link" href="#settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span class="rail-name">Settings</span></a>
 </aside><div class="workspace">
 <div class="toolbar" aria-label="Account and playback devices">
- <form class="catalog-search" role="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Search everything" placeholder="Search everything" autocomplete="off" aria-keyshortcuts="/"><kbd class="search-key" aria-hidden="true" title="Press / to search">/</kbd></form>
+ <form class="catalog-search" role="search"><svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.5"/><path d="m15 15 6 6"/></svg><input type="search" aria-label="Search" placeholder="Search" autocomplete="off" aria-keyshortcuts="/"><kbd class="search-key" aria-hidden="true" title="Press / to search">/</kbd></form>
  <button class="device-trigger" popovertarget="device-picker" aria-label="Casting and remote control" title="Casting and remote control"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12V5h18v9M3 16a5 5 0 0 1 5 5M3 20v1h1M7 12a10 10 0 0 1 5 9"/><rect x="15" y="11" width="6" height="10" rx="1.5"/></svg><span class="device-name"></span></button>
  <button class="profile" popovertarget="user-panel" aria-label="User menu for Simon" title="Simon">S</button>
 </div>
-<div class="flyout user-menu" id="user-panel" popover aria-label="User menu"><a class="um-me" href="#account"><span class="sw-avatar um-avatar tone-1" aria-hidden="true">S</span><span class="um-who"><span class="um-sr">Account: </span><strong>Simon</strong><small>Owner</small></span><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a><div class="switcher"></div><div class="um-group"><a class="mobile-settings" href="#settings">Settings</a><div class="um-theme"><span class="um-theme-label" id="um-theme-label">Light or dark</span><div class="theme-track" role="radiogroup" aria-labelledby="um-theme-label"><label title="System"><input type="radio" name="theme" value="system"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17v11h-17zM8.5 20h7M12 16v4"/></svg><span class="um-sr">System</span></label><label title="Light"><input type="radio" name="theme" value="light"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8a4 4 0 0 0 0-8zM12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg><span class="um-sr">Light</span></label><label title="Dark"><input type="radio" name="theme" value="dark"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z"/></svg><span class="um-sr">Dark</span></label></div></div><a class="um-look" href="#account/profile/appearance"><span>Theme and fonts</span><span class="um-look-now"></span><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a></div><a href="signin.html" class="sign-out">Sign out</a></div>
+<div class="flyout user-menu" id="user-panel" popover aria-label="User menu"><div class="um-me" aria-current="true"><span class="sw-avatar um-avatar tone-1" aria-hidden="true">S</span><span class="um-who"><strong>Simon</strong><small>Owner</small></span><svg class="icon um-current" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg></div><div class="switcher"></div><div class="um-group"><a class="um-look" href="#account"><span>Account</span><span class="um-look-now"></span><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a><a class="um-look mobile-settings" href="#settings"><span>Settings</span><span class="um-look-now"></span><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a></div><a href="signin.html" class="sign-out">Sign out</a></div>
 <div class="flyout" id="device-picker" popover aria-labelledby="dp-title"><div class="dp-head"><h2 id="dp-title">Casting</h2><button type="button" class="dp-done" popovertarget="device-picker" popovertargetaction="hide">Done</button></div><div id="remote" aria-live="polite"></div><p class="menu-head dp-label">Play and Resume go to</p><div id="device-list"></div></div>
 <main id="view" tabindex="-1"></main><p class="sr-only" id="work-status" role="status"></p></div>
 <details class="mock" id="mock"><summary>Mockup states</summary><div class="mock-body" id="mock-body"></div></details>
@@ -694,24 +689,28 @@ const playlists=[
  {id:'family-night',name:'Family Night',items:["film-344796733", "film-581019360", "film-1338530881", "film-6791110621"]},
  {id:'after-dark',name:'After Dark',items:["film-1538251548", "film-6807575287", "film-6817876384"]}
 ];
-const destinations=document.querySelector('#destinations'),menu=document.querySelector('#menu');
+const destinations=document.querySelector('#destinations');
+const mobileNav=document.querySelector('.mobile-nav'),mobileLibraries=document.querySelector('#mobile-libraries');
 // A library whose icon another shares carries its initial too, for the
 // TV's icon-only sidebar (tv.css).
 function navLink(id,name,path,initial){
  return `<a href="#${id}" data-destination="${id}"${initial?` data-initial="${escapeText(initial)}"`:''}><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${path}"/></svg><span class="rail-name">${name}</span></a>`;
 }
 const myListIcon='M7 4h10v16l-5-4-5 4z';
-// The sidebar's destinations; `libraries` is replaced while the server has none.
+// Both navigation layouts use the same destinations and profile visibility.
 function paintDestinations(libraries){
  const shared=icon=>accessibleLibraries.filter(lib=>lib.icon===icon).length>1;
- destinations.innerHTML=navLink('home','Home','M3 10l9-7 9 7v11h-7v-7h-4v7H3z')+navLink('my-list','My List',myListIcon)+(window.boshLiveNav?.()||'')+
-  '<p class="nav-label">Libraries</p>'+(libraries??accessibleLibraries.map(lib=>navLink(lib.id,lib.name,lib.icon,shared(lib.icon)&&lib.name[0])).join(''));
+ const home=navLink('home','Home','M3 10l9-7 9 7v11h-7v-7h-4v7H3z');
+ const myList=navLink('my-list','My List',myListIcon);
+ const live=window.boshLiveNav?.()||'';
+ const libraryLinks=libraries??accessibleLibraries.map(lib=>navLink(lib.id,lib.name,lib.icon,shared(lib.icon)&&lib.name[0])).join('');
+ destinations.innerHTML=home+myList+live+'<p class="nav-label">Libraries</p>'+libraryLinks;
+ mobileNav.innerHTML=home+'<button type="button" popovertarget="mobile-libraries"><svg aria-hidden="true" viewBox="0 0 24 24"><rect x="4" y="6" width="12" height="14" rx="2"/><path d="M8 3h10a2 2 0 0 1 2 2v11"/></svg>Libraries</button>'+myList+live;
+ mobileLibraries.querySelector('.mobile-library-links').innerHTML=libraryLinks;
 }
 paintDestinations();
-function toggleMenu(open){destinations.classList.toggle('open',open);menu.setAttribute('aria-expanded',String(open))}
-menu.onclick=()=>toggleMenu(!destinations.classList.contains('open'));
-destinations.onclick=()=>toggleMenu(false);
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&destinations.classList.contains('open')){toggleMenu(false);menu.focus()}});
+mobileLibraries.addEventListener('click',e=>{if(e.target.closest('a[href]'))mobileLibraries.hidePopover()});
+matchMedia('(max-width:680px)').addEventListener('change',e=>{if(!e.matches)mobileLibraries.hidePopover()});
 const devices=[['Living Room Apple TV','AirPlay','TV'],['Kitchen TV','Google Cast','TV'],['Simon’s Mac Studio','Bosh player','Computer']];
 // The server casts, not the browser: each cast is its own playback session on
 // its device, and several can play at once. selectedDevice is only where this
@@ -1742,17 +1741,13 @@ function render(){
 
  const active=extra?.active||(page==='title'?'library':page==='show'?'shows':page);
  const currentLibrary=accessibleLibraries.find(library=>library.id===active);
- const homeLink=document.querySelector('.mobile-home');
- if(active==='home')homeLink.setAttribute('aria-current','page');
- else homeLink.removeAttribute('aria-current');
- menu.querySelector('.menu-name').textContent=currentLibrary?.name||'Libraries';
- menu.toggleAttribute('data-current-library',Boolean(currentLibrary));
- menu.setAttribute('aria-label',currentLibrary?`${currentLibrary.name}, switch library`:'Choose a library');
- destinations.querySelectorAll('a').forEach(a=>{
+ const libraryButton=mobileNav.querySelector('button');
+ if(currentLibrary)libraryButton.setAttribute('aria-current','location');
+ else libraryButton.removeAttribute('aria-current');
+ document.querySelectorAll(':is(#destinations,.mobile-nav,#mobile-libraries) a[data-destination]').forEach(a=>{
    a.removeAttribute('aria-current');
    if(a.dataset.destination===active)a.setAttribute('aria-current',page===active&&!selectedPlaylist?'page':'location');
  });
- toggleMenu(false);
  document.querySelectorAll('[popover]:popover-open').forEach(panel=>panel.hidePopover());
  document.querySelectorAll('a[href="#settings"]').forEach(link=>{
    if(active==='settings')link.setAttribute('aria-current','page');

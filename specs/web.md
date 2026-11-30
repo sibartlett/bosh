@@ -8,7 +8,7 @@ list, Skip for now, Finish setup later and resuming); the foundations
 from [DESIGN.md](../DESIGN.md#mapping-to-the-stack) (the tokens in
 Tailwind 4, the theme script, the shared components in `web/src/ui/`);
 the shell with its sidebar, top bar and bottom bar on phones, the user
-menu with Light or dark and Sign out, Settings (Libraries and Playback
+menu with profile switching and Sign out, Settings (Libraries and Playback
 whole, of Network casting's part (on or off, devices added by address,
 AirPlay pairings), and of Server and Connections what setup lets you skip; the other
 areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
@@ -171,16 +171,14 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 - **Navigation**: Home, My List, each library the profile sees, Live TV (where it may
   watch, after My List, once there's a lineup: a provider with a shown
   group; administrators too, who set it up from Settings → Live TV), Requests (where it may ask, from phase 8), and Search; the
-  profile's picture opens the user menu: the profile and its role, which
-  opens Account; the account's other profiles, up to four, to switch to in
+  profile's picture opens the user menu: the current profile and its role; the account's other profiles, up to four, to switch to in
   one step (a lock on those that will ask for a PIN, which is typed in the
-  menu, with a number pad); Light or dark on one line, with a link to the
-  profile's theme, fonts and text size; and Sign out. A switch keeps the page where the new profile
+  menu, with a number pad); Account; and Sign out. A switch keeps the page where the new profile
   can see it, and goes Home where it can't; anything playing stops, its
   place saved for the profile that watched. With more than four, the row
   shows three and a fourth button, "More" with the count left over, which
   opens the "Who's watching?" picker; administrators
-  also see Settings and Activity. Settings sits at the bottom of the desktop sidebar
+  also see Settings from the menu on phones. Settings sits at the bottom of the desktop sidebar
   and opens from the user menu on phones.
 - **Library sidebar**: on wide screens, list every library visible to the active
   profile. Playlists is one entry alongside the media libraries. Opening
@@ -210,8 +208,8 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   keep. Downloads are for Jellyfin's apps and the native apps
   ([playback.md](playback.md#downloads)).
 - **Light and dark**: the web client follows the system's setting, or
-  light or dark as the person picks it under Light or dark, in the user menu,
-  in Account → Profile and at the foot of the sign-in pages. The choice is
+  light or dark as the person picks it under Light or dark in Account → Appearance
+  or at the foot of the sign-in pages. The choice is
   kept in the browser, so it applies before signing in, and differs
   between screens.
 - **Theme, fonts and text size**: each profile's own, kept on the server
@@ -1031,10 +1029,9 @@ and Upkeep (Automation, Notifications, Backups, Logs).
 
 What's playing, what the server is doing, and what was watched, for
 administrators, confirmed as for [Administration](#administration). Its
-own area at `/activity`, not part of Settings: it's looked at, not
-changed, it updates live, and its cards and charts need the width that
-Settings' side list takes. The user menu gives administrators an
-**Activity** row with what's playing ("5 playing"), on every width.
+own area at `/activity` updates live and gives its cards and charts the
+full page width. Settings → Upkeep has an **Activity** row with what's
+playing ("5 playing").
 Settings → Playback links to it for what's converting now. Four tabs, in
 the address: **Now playing** (the first, with its count), **Tasks**, the
 **Dashboard** and **History**. A quiet "Live" says updates are arriving.

@@ -62,8 +62,7 @@ Three choices shape how Bosh looks, kept in two places:
 - Each paper color is `light-dark(light, dark)`, with `color-scheme: light
   dark` on the root, so the page follows the system. Every theme has both.
 - Light or dark is pinned under **Light or dark** (System, Light, Dark): in
-  the user menu, at the foot of the setup pages, and in Account → Profile →
-  Appearance; sign-in shows none and follows the system, or what was
+  Account → Appearance and at the foot of the setup pages; sign-in shows none and follows the system, or what was
   pinned before. `theme.js` runs first in `<head>`, reads `bosh-theme` and
   sets `data-theme` on the root, which pins `color-scheme`; nothing flashes.
 - The profile's theme, font set and text size are `data-palette`,
@@ -333,15 +332,10 @@ and balance; numbers that change in place (times, counts) are tabular.
     each destination a 44px square with its 20px icon, current ones
     `tint` as before; "Libraries" becomes a hairline (`line`); a library
     whose icon another shares adds its initial (a 15px `primary` badge
-    at its corner, as on the TV); Settings and the control at the foot,
-    as squares.
-  - *The control*: the last row of the sidebar, under Settings, so it
-    keeps its height on the screen whether open or not. Open, it reads
-    "Collapse sidebar" in `sm` `muted` with its key (`[`) at the row's
-    end (not on touch screens), quieter than the destinations above it;
-    in a sidebar narrower than about 230px, "Collapse" alone and no key
-    (the name keeps "sidebar");
-    collapsed, it's the icon alone. The icon is a panel with a chevron
+    at its corner, as on the TV); Settings at the foot.
+  - *The control*: a 36px icon button beside the logo in the open sidebar
+    and a 44px button below the app icon in the collapsed rail. The icon
+    is a panel with a chevron
     pointing the way it will go; `well` on hover. Its name says what it
     does ("Collapse sidebar", "Expand sidebar"), with `aria-expanded` and
     `aria-controls` on the sidebar (an `aside` named "Sidebar"). **`[`**
@@ -349,7 +343,8 @@ and balance; numbers that change in place (times, counts) are tabular.
     player, with AltGr (or Option on a Mac) where the layout needs it, never
     with Cmd, Ctrl or (off a Mac) Alt alone; held down, it
     doesn't repeat.
-  - *Labels*: collapsed, a destination's name shows beside it on hover
+  - *Labels*: the control in both states and each collapsed destination
+    show their names on hover
     (after 350 ms, then at once moving down the list) and on keyboard
     focus (at once): a `raised` label with a `line` border and
     `shadow-md`, `sm` text, 8px from the sidebar's edge; the control's
@@ -390,9 +385,11 @@ and balance; numbers that change in place (times, counts) are tabular.
   Christopher Nolan"), leaving out titles already found by name. A search is kept among
   the recent ones when it's sent or one of its results is opened.
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
-  (Home with the app icon, and the library switcher), above the safe area;
-  the switcher's menu lists My List first, then the libraries, and the
-  switcher reads "My List" on its page. Settings moves into the user menu.
+  above the safe area. Home, Libraries, My List, and Live TV have equally
+  spaced icons and labels. Libraries opens a sheet with the profile's
+  libraries and Playlists, and stays highlighted within those pages.
+  Live TV appears when the profile has a lineup it can watch. Settings
+  moves into the user menu.
 - **Content** (`main`): at most 1480px, `space-gutter` padding.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
@@ -1070,22 +1067,13 @@ where it is and the target growing around it.
 ### Menus and dialogs
 
 - The user menu (`profiles.js`), in three groups split by two rules:
-  1. Who you are: your 44px avatar, name and role in one row with a
-     chevron, the whole row opening Account; under it, smaller and quieter,
-     the account's other profiles as 30px avatars with `ink-soft` names in
-     `text-xs`, up to four in a row, each a "Switch to …" button (a lock
-     badge only where switching will ask for a PIN). With more than four,
-     the fourth is **More**: a quiet `well` circle with "+4", opening
-     "Who's watching?" (`signin.html#profiles`), never a fifth avatar or a
-     second row.
-  2. For administrators, **Activity**, with what's playing ("5 playing")
-     quiet at its end, on every width; Settings (on phones); and **Light or dark** on one line: its label,
-     and the three choices as icons, each named for screen readers and in
-     a tooltip. The setup pages keep the labeled choices. Under it,
-     **Theme and fonts**, a row with the profile's choice ("Plum · Clear")
-     and a chevron, opening Account → Profile → Appearance
-     (`#account/profile/appearance`), where the text size is too; the row
-     leaves it out so it stays one short line.
+  1. The current profile, marked with a check, and the other profiles
+     share full-width rows with 32px avatars. Alternatives switch in place,
+     with a lock where a PIN is needed. With more than four alternatives,
+     **More** takes the fourth row and opens "Who's watching?"
+     (`signin.html#profiles`).
+  2. **Account** and **Settings** (on phones). Account → Appearance
+     brings together Light or dark and the profile's theme, fonts and text size.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,
@@ -1350,9 +1338,8 @@ itself is the preview.
   samples right under it: Standard and Larger, a two-part segmented
   control, with a hint that it goes with any font set. Choosing Larger
   redraws the page, samples and preview included, a step up.
-- **Light or dark, on this browser**: the same three choices as the user
-  menu's (System, Light, Dark), labeled, with a hint that only this
-  browser keeps them.
+- **Light or dark, on this browser**: System, Light, and Dark, with a hint that only
+  this browser keeps them.
 - **Preview**: beside the choices when the section is 600px or wider, and
   none narrower, where
   it would sit below every choice and the page itself shows them: a film's
@@ -2934,8 +2921,7 @@ What the mockup uses, and the rules for the client:
 
 ## Settled with the owner
 
-- **Activity** (approved with #238): its own area, from the user menu
-  only, with no sidebar entry; it opens on Now playing. The server's
+- **Activity** (approved with #238): its own area, reached from Settings → Upkeep. It opens on Now playing. The server's
   totals count every session, as `/metrics` does, even ones the viewer
   can't see. Stop stays quiet, not danger-colored, and the ready-made stop
   messages stay. History is kept a year by default (3 months, 1 year, 2

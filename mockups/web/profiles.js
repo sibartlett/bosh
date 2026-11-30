@@ -10,8 +10,8 @@
   const reach = { simon: 3, alex: 2, robin: 2, kids: 1, jamie: 2, sam: 2, nana: 2, theo: 1 };
   // Which profiles have a PIN (as on signin.html's "Who's watching?").
   const hasPin = { alex: true };
-  // The row holds four. With more profiles than that, it shows three and a
-  // fourth button for the rest, which opens "Who's watching?".
+  // The list holds four alternatives. With more profiles than that, it shows three and a
+  // fourth row for the rest, which opens "Who's watching?".
   const room = 4;
   let pinOutcome = 'right';
 

@@ -23,7 +23,7 @@
     if (!toggle) return;
     const open = !collapsed();
     toggle.setAttribute('aria-expanded', String(open));
-    toggle.querySelector('.rail-verb').textContent = open ? 'Collapse' : 'Expand';
+    toggle.setAttribute('aria-label', open ? 'Collapse sidebar' : 'Expand sidebar');
   };
   apply();
   narrow.addEventListener('change', () => { if (!choice) { apply(); settled(); } });
@@ -67,7 +67,7 @@
     if (rail?.contains(el) && wants(el) && el.matches(':focus-visible')) showTip(el); else hideTip();
   }
 
-  // The label beside an icon, only while collapsed: on hover after a
+  // The label beside the toggle or a collapsed destination: on hover after a
   // moment, then at once moving from one icon to the next; at once on
   // keyboard focus. Escape puts it away until the pointer leaves that icon.
   let tip = null, tipFor = null, showing = false, dismissed = null, wait;
@@ -83,7 +83,7 @@
   }
   function wants(el) {
     if (!el || !rail || root.classList.contains('tv') || innerWidth <= 680) return false;
-    return collapsed() && rail.contains(el) && (el === toggle || el.matches('a[href]'));
+    return rail.contains(el) && (el === toggle || (collapsed() && el.matches('a[href]')));
   }
   function place(el) {
     const r = el.getBoundingClientRect(), edge = rail.getBoundingClientRect().right;
@@ -137,7 +137,7 @@
       if (e.pointerType === 'touch') return;
       const el = e.target.closest('a[href], button');
       if (el !== dismissed) dismissed = null;
-      if (!wants(el) || el === dismissed) { if (!el) hideTip(); return; }
+      if (!wants(el) || el === dismissed) { hideTip(); showing = false; return; }
       if (el === tipFor) return;
       clearTimeout(wait);
       if (showing) showTip(el); else wait = setTimeout(() => showTip(el), 350);

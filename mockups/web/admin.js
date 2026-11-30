@@ -199,19 +199,20 @@
     ['network', 'Network', 'Watching away from home, addresses and relays.'],
     ['users', 'Users', 'Accounts and profiles, invitations, and how people sign in.'],
     ['other-apps', 'Other apps', 'Jellyfin apps and Plex-compatible tools.'],
+    ['activity', 'Activity', 'What’s playing, what the server is doing, and what was watched.'],
     ['automation', 'Automation', 'Radarr and Sonarr, and requests.'],
     ['notifications', 'Notifications', 'Email, ntfy and Discord, for everyone on the server.'],
     ['backups', 'Backups', 'When backups run, where they go, and restoring one.'],
     ['logs', 'Logs', "The server's log, with secrets already removed."],
   ];
   const areaOf = id => areas.find(a => a[0] === id);
-  // The areas in four groups, so fourteen read as a few: what's watched,
+  // The areas in four groups: what's watched,
   // who watches, the server itself, and keeping it going.
   const groups = [
     ['Media', ['libraries', 'moving-in', 'playback', 'live-tv']],
     ['People', ['users', 'sharing']],
     ['This server', ['server', 'network', 'connections', 'servers', 'other-apps']],
-    ['Upkeep', ['automation', 'notifications', 'backups', 'logs']],
+    ['Upkeep', ['activity', 'automation', 'notifications', 'backups', 'logs']],
   ];
   const isPhone = () => matchMedia('(max-width: 680px)').matches;
 
@@ -240,9 +241,10 @@
   }
 
   function settingsNav(current) {
+    const playing = window.boshActivityPlaying?.();
     return `<nav class="settings-nav" aria-label="Settings">
       ${groups.map(([group, ids], g) => `<p class="nav-group" id="nav-group-${g}">${group}</p>
-      <ul aria-labelledby="nav-group-${g}">${ids.map(areaOf).map(([id, name, line]) => `<li><a href="#settings/${id}"${id === current ? ' aria-current="page"' : ''}><span class="nav-name">${name}</span><span class="nav-line">${line}</span>${svg('right', 'nav-go')}</a></li>`).join('')}</ul>`).join('')}
+      <ul aria-labelledby="nav-group-${g}">${ids.map(areaOf).map(([id, name, line]) => `<li><a href="${id === 'activity' ? '#activity' : `#settings/${id}`}"${id === current ? ' aria-current="page"' : ''}><span class="nav-name">${name}${id === 'activity' && playing ? ` <small class="media-meta">${playing} playing</small>` : ''}</span><span class="nav-line">${line}</span>${svg('right', 'nav-go')}</a></li>`).join('')}</ul>`).join('')}
     </nav>`;
   }
 

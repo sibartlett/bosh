@@ -61,7 +61,7 @@ renderHooks.push(parts => {
   if (known) return;
   document.title = 'Bosh · Nothing here';
   // Nowhere in the sidebar is where you are.
-  document.querySelectorAll('#destinations a[aria-current], .mobile-home[aria-current]').forEach(a => a.removeAttribute('aria-current'));
+  document.querySelectorAll(':is(#destinations, .mobile-nav, #mobile-libraries) [aria-current]').forEach(a => a.removeAttribute('aria-current'));
   view.className = 'library';
   view.innerHTML = emptyState('search', 'Nothing here', 'This address doesn\'t lead to anything in your libraries. Search for what you were after, or go back Home.', '<a class="empty-action" href="#home">Go to Home</a>', 'h1');
 });

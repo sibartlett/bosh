@@ -195,6 +195,7 @@
       ? `<span class="live is-stale">Updated at ${nowPlus(-60)}</span>`
       : `<span class="live">Live</span>`;
     return `<div class="act">
+      <a class="area-back" href="#settings">‹ Settings</a>
       <div class="act-head"><div><h1 tabindex="-1">Activity</h1><p class="area-line">What’s playing, what the server is doing, and what was watched.</p></div>${live}</div>
       <nav class="section-links act-tabs" aria-label="Activity">${tabs.map(([id, label]) => `<a href="#activity${id ? '/' + id : ''}"${id === current ? ' aria-current="page"' : ''}>${label}${id === '' ? ` <span class="count">${playing}</span>` : ''}</a>`).join('')}</nav>
       ${ACT.state === 'stale' ? `<div class="notice trouble" role="status">${svg('offline')}<div><p><strong>Live updates stopped.</strong> What’s here was up to date at ${nowPlus(-60)}. Bosh is trying again.</p><button type="button" class="btn secondary small" data-act-retry>Try now</button></div></div>` : ''}
@@ -792,17 +793,7 @@
   });
   view.addEventListener('focusout', e => { if (e.target.classList?.contains('plot')) unhover(e.target); });
 
-  // The user menu's Activity, for administrators, with what's playing.
-  const menuGroup = document.querySelector('#user-panel .um-group');
-  menuGroup.insertAdjacentHTML('afterbegin', `<a class="um-look um-activity" href="#activity"><span>Activity</span><span class="um-look-now"></span><svg class="icon um-go" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 6l6 6-6 6"/></svg></a>`);
-  const syncMenu = () => {
-    const link = menuGroup.querySelector('.um-activity');
-    link.style.display = mock.admin ? '' : 'none';
-    const n = mock.confirmed ? visible().length : 0; // the count comes with confirmation, as Activity's events do
-    link.querySelector('.um-look-now').textContent = n ? `${n} playing` : '';
-    if (location.hash.startsWith('#activity')) link.setAttribute('aria-current', 'page'); else link.removeAttribute('aria-current');
-  };
-  renderHooks.push(syncMenu); syncMenu();
+  window.boshActivityPlaying = () => mock.confirmed ? visible().length : 0;
 
   /* ---------- The mockup's controls ---------- */
 
