@@ -436,6 +436,23 @@ html.tv .search-key{display:none}
 #mobile-libraries :is(a,.nav-none){display:flex;align-items:center;gap:12px;min-height:44px;padding:8px 10px;border-radius:var(--radius-sm)}
 #mobile-libraries a:is(:hover,[aria-current]){background:var(--color-tint);color:var(--color-primary-strong)}
 }
+
+.feature-top{position:absolute;z-index:1;inset:14px 16px auto;display:flex;align-items:center;justify-content:space-between;gap:8px}
+.feature-library,.feature-controls{background:var(--color-night);color:var(--color-on-night);border-radius:var(--radius-full)}
+.feature-library{padding:8px 12px;font-size:var(--text-sm);font-weight:600;overflow-wrap:anywhere}
+.feature-controls{display:flex;flex:none;align-items:center;font-size:var(--text-xs);font-variant-numeric:tabular-nums}
+.feature-controls button{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:var(--radius-full);background:transparent;color:inherit}
+.feature-controls button:hover{background:color-mix(in srgb,var(--color-on-night) 16%,transparent)}
+.feature-controls button[aria-disabled=true]{opacity:.45;cursor:default}
+.feature-controls button:focus-visible{outline-offset:-3px}
+.feature-hero{min-height:clamp(290px,27vw,390px);touch-action:pan-y}
+.feature-hero .hero-copy{padding:72px clamp(22px,3vw,48px) clamp(22px,3vw,48px)}
+.feature-hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;max-width:46ch}
+.feature-hero .detail-link{border-radius:var(--radius-full);background:var(--color-spring-soft);color:var(--color-on-spring);padding:0 22px;font-weight:600}
+@media(max-width:680px){
+ .feature-hero{min-height:340px}
+ .feature-top{inset:10px 10px auto}
+}
 /* TV: poster badges, Continue Watching, and a show's page */
 ::selection{background:var(--color-tint);color:var(--color-ink)}
 .icon{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -1668,44 +1685,106 @@ function selectSeason(tab,focus){
  history.replaceState(null,'',`#show/${show.id}/season-${number}`);shownHash=location.hash;
 }
 
-// Home, in catalog.md's order: the most recent thing in progress as the
-// hero, the rest of Continue Watching, My List, then the rows administrators
-// put on Home. Empty rows are left out.
 const hiddenResume=new Set();
 const myListItems=()=>films.filter(f=>myList.has(f[0])).map(entry).concat(shows.filter(s=>myList.has(s.id)).map(showEntry));
-function continueItems(){
- return shows.filter(s=>{const x=showSummary(s);return x.started&&x.next&&!hiddenResume.has(s.id)});
+function resumeItem(id,title,card){
+ return `<div class="resume-item" data-resume-id="${id}">${card}<button type="button" class="resume-hide" data-hide="${id}" data-title="${escapeText(title)}" aria-label="Remove ${escapeText(title)} from Continue Watching" title="Remove from Continue Watching">${icon('close')}</button></div>`;
 }
-function homePage(){
+function continueItems(){
+ const series=shows.filter(s=>{const x=showSummary(s);return x.started&&x.next&&!hiddenResume.has(s.id)});
+ const movie=featured&&!hiddenResume.has(featured[0])?resumeItem(featured[0],featured[1],`<button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${escapeText(featured[1])}, ${resumePoint.remaining}"><img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-hidden="true"></progress><strong>${escapeText(featured[1])}</strong><small>${resumePoint.remaining}</small></button>`):'';
+ return movie+series.map(show=>resumeItem(show.id,show.title,episodeResumeCard(show))).join('');
+}
+
+// The fixture merges film arrivals with a sample batch of show additions.
+// The profile's catalog is already trimmed by kids.js.
+function recentFeatures(){
+ const unavailable=new Set(serverSample.unavailable);
+ const filmLibraries=new Map();
+ for(const library of accessibleLibraries){
+   for(const film of library.items||[])if(!filmLibraries.has(film[0]))filmLibraries.set(film[0],library.name);
+ }
+ const showLibrary=accessibleLibraries.find(library=>library.id==='shows');
+ const movies=films.filter(f=>filmLibraries.has(f[0])).map((f,index)=>({
+   order:index*2,id:f[0],library:filmLibraries.get(f[0]),title:f[1].endsWith(` (${f[2]})`)?f[1].slice(0,-7):f[1],meta:`${f[2]} · ${f[3]}`,summary:f[4],art:providerBackdrops[f[0]]?.src,href:`#title/${f[0]}`,
+ }));
+ const series=showLibrary?shows
+   .map(show=>({show,latest:showSummary(show).aired.at(-1)}))
+   .filter(({latest})=>latest)
+   .sort((a,b)=>b.latest.ep[3].localeCompare(a.latest.ep[3]))
+   .map(({show,latest},index)=>({
+     order:index*2+1,id:show.id,library:showLibrary.name,title:show.title,
+     meta:`${latest.season>0?'Season '+latest.season+' added':'Specials added'} · ${show.genres[0]}`,
+     summary:show.description,art:show.backdrop?.src,href:`#show/${show.id}`,
+   })):[];
+ return [...movies,...series].filter(item=>!unavailable.has(item.id)).sort((a,b)=>a.order-b.order).slice(0,6);
+}
+function featureSlide(item){
+ return `${item.art?`<img class="backdrop" src="${item.art}" alt="">`:''}
+   <div class="hero-copy">
+     <h2 class="hero-title"><a href="${item.href}">${escapeText(item.title)}</a></h2>
+     <p class="film-meta">${escapeText(item.meta)}</p>
+     ${item.summary?`<p class="summary" dir="auto">${escapeText(item.summary)}</p>`:''}
+     <div class="hero-actions"><a class="detail-link" href="${item.href}">Details</a></div>
+   </div>`;
+}
+function featureCarousel(items){
+ if(!items.length)return '';
+ return `<section class="home-feature" aria-label="Recently added"><div class="hero feature-hero">
+ <div class="feature-top"><p class="feature-library">New in ${escapeText(items[0].library)}</p>
+   ${items.length>1?`<div class="feature-controls"><button type="button" data-feature-step="-1" aria-label="Previous title" aria-disabled="true">${icon('left')}</button><span class="feature-position">1 / ${items.length}</span><button type="button" data-feature-step="1" aria-label="Next title">${icon('right')}</button></div>`:''}
+ </div><div class="feature-slide">${featureSlide(items[0])}</div></div><p class="sr-only feature-status" aria-live="polite"></p></section>`;
+}
+function mountFeatureCarousel(items){
+ const carousel=view.querySelector('.home-feature');
+ if(!carousel||items.length<2)return;
+ const hero=carousel.querySelector('.feature-hero');
+ const previous=carousel.querySelector('[data-feature-step="-1"]'),next=carousel.querySelector('[data-feature-step="1"]');
+ let current=0,touch=null;
+ function move(step){
+   const index=current+step;
+   if(index<0||index>=items.length)return;
+   current=index;
+   hero.querySelector('.feature-slide').innerHTML=featureSlide(items[current]);
+   hero.querySelector('.feature-library').textContent=`New in ${items[current].library}`;
+   carousel.querySelector('.feature-position').textContent=`${current+1} / ${items.length}`;
+   carousel.querySelector('.feature-status').textContent=`${items[current].title}, ${current+1} of ${items.length}`;
+   previous.setAttribute('aria-disabled',String(current===0));
+   next.setAttribute('aria-disabled',String(current===items.length-1));
+ }
+ previous.onclick=()=>move(-1);
+ next.onclick=()=>move(1);
+ hero.addEventListener('touchstart',e=>{touch=e.touches.length===1?e.touches[0]:null},{passive:true});
+ hero.addEventListener('touchcancel',()=>{touch=null});
+ hero.addEventListener('touchend',e=>{
+   if(!touch)return;
+   const end=e.changedTouches[0],dx=end.clientX-touch.clientX,dy=end.clientY-touch.clientY;
+   touch=null;
+   if(Math.abs(dx)>48&&Math.abs(dx)>Math.abs(dy))move(dx<0?1:-1);
+ },{passive:true});
+}
+function homePage(features){
  const rest=continueItems();
  const list=myListItems();
  // The rows administrators put on Home, in their order (collections.js).
  const pinned=window.boshHomeRows?window.boshHomeRows():collections.filter(c=>c.category==='Spotlight');
  return `<h1 class="sr-only">Home</h1>
- <section class="hero" aria-labelledby="hero-title">
-   <img class="backdrop" src="${heroStill}" alt="">
-   <div class="hero-copy">
-     <h2 class="hero-title" id="hero-title"${titleLangOf(featured[0])}><a href="#title/${featured[0]}">${titleText(featured[0],escapeText(featured[1]))}</a></h2>
-     <p class="film-meta">${featured[2]} <span>·</span> ${escapeText(featured[3])}</p>
-     <p class="summary"${langOf(featured[0])}>${escapeText(featured[4])}</p>
-     <div class="hero-actions"><div class="play-group">${splitPlay(`${featured[0]}/resume`,'Resume',featured[1])}<div class="progress"><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress>${resumePoint.remaining}</div></div><a class="detail-link" href="#title/${featured[0]}">Details</a></div>
-   </div>
- </section>
+ ${featureCarousel(features)}
  ${rest.length?`<section class="movie-shelf home-continue" aria-labelledby="row-continue"><div class="heading"><h2 id="row-continue">Continue Watching</h2>${shelfControls('Continue Watching')}</div><p class="row-note" role="status"></p>
-   <div class="poster-row resume-row">${rest.map(s=>`<div class="resume-item" data-show="${s.id}">${episodeResumeCard(s)}<button type="button" class="resume-hide" data-hide="${s.id}" aria-label="Remove ${escapeText(s.title)} from Continue Watching" title="Remove from Continue Watching">${icon('close')}</button></div>`).join('')}</div></section>`:''}
+   <div class="poster-row resume-row">${rest}</div></section>`:''}
  ${list.length?shelf('My List',list.join(''),'<a href="#my-list">All of My List</a>'):''}
  ${pinned.map(c=>`<section class="movie-shelf"><div class="heading"><h2>${escapeText(c.name)}</h2><a href="${collectionUrl(c)}" aria-label="View ${escapeText(c.name)} collection">View collection</a>${shelfControls(escapeText(c.name))}</div><div class="poster-row">${movieCards(c)}</div></section>`).join('')}`;
 }
 document.addEventListener('click',e=>{
  const hide=e.target.closest('[data-hide]');
  if(hide){
-   const id=hide.dataset.hide, show=shows.find(s=>s.id===id);
+   const id=hide.dataset.hide;
    hiddenResume.add(id);
    const item=hide.closest('.resume-item'), row=item.parentElement, section=item.closest('.home-continue');
    const next=item.nextElementSibling||item.previousElementSibling;
    item.remove();
    const note=section.querySelector('.row-note');
-   note.innerHTML=`Removed ${escapeText(show.title)}. <button type="button" class="link-button" data-unhide="${id}">Undo</button>`;
+   note.innerHTML=`Removed ${escapeText(hide.dataset.title)}. <button type="button" class="link-button" data-unhide="${id}">Undo</button>`;
    (next?.querySelector('.resume-card')||note.querySelector('button')).focus();
    return;
  }
@@ -1713,7 +1792,7 @@ document.addEventListener('click',e=>{
  if(unhide){
    hiddenResume.delete(unhide.dataset.unhide);
    render();
-   document.querySelector(`.resume-item[data-show="${unhide.dataset.unhide}"] .resume-card`)?.focus();
+   document.querySelector(`.resume-item[data-resume-id="${unhide.dataset.unhide}"] .resume-card`)?.focus();
  }
 });
 
@@ -1757,7 +1836,7 @@ function render(){
  if(page==='account')view.innerHTML=`<h1>Account</h1><section class="story"><h2>${escapeText(mock.profile.name)}</h2><p>${escapeText(document.querySelector('#user-panel small').textContent)}</p></section>`;
  if(page==='profiles')view.innerHTML=`<h1>Switch profile</h1><a class="playlist-row" href="#home"><strong>${escapeText(mock.profile.name)}</strong><small>Current profile</small></a>`;
  view.onchange=null;
- if(page==='home'){view.innerHTML=homePage();view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));return}
+ if(page==='home'){const features=recentFeatures();view.innerHTML=homePage(features);mountFeatureCarousel(features);view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));return}
  if(page==='my-list'){view.className='library';view.innerHTML=`<div class="library-head"><div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${myListIcon}"/></svg><h1>My List</h1></div></div>${myListItems().length?`<div class="grid">${myListItems().join('')}</div>`:emptyState('movie','Your list is empty','Add a movie or show with My List on its page, and it appears here and on Home.')}`;return}
  const section=['recommended','collections'].includes(id)?id:'library';
  if(lib&&page!=='playlists'){
