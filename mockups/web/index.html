@@ -237,12 +237,13 @@ html.tv .search-key{display:none}
 .empty-state button,.empty-state a{display:inline-block;padding:10px 16px;background:var(--color-primary);color:var(--color-on-night);border:0;border-radius:var(--radius-full);font:500 var(--text-base)/1.5 var(--font-sans)}
 .empty-state :is(button,a):hover{background:var(--color-primary-hover)}
 .empty-state .empty-link{margin-left:8px;background:transparent;color:var(--color-primary-strong);box-shadow:inset 0 0 0 1px var(--color-line-control)}.empty-state .empty-link:hover{background:var(--color-well)}
-.title .film-banner{position:relative;margin:0;height:clamp(165px,22vw,305px);overflow:hidden;border-radius:var(--radius-lg);background:var(--color-forest)}
-.film-banner img{display:block;width:100%;height:100%;object-fit:cover;object-position:50% 42%}
+.title :is(.film-banner,.film-sheet){max-width:min(1120px,108dvh);margin-inline:auto}
+.title .film-banner{position:relative;aspect-ratio:27/10;overflow:hidden;border-radius:var(--radius-lg);background:var(--color-forest)}
+.film-banner img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:center}
 .film-banner .back{position:absolute;top:14px;left:14px;margin:0;padding:8px 16px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 87%,transparent);color:var(--color-on-night);font-size:var(--text-sm)}
 .film-sheet{--inset:clamp(12px,2vw,30px);display:grid;grid-template-columns:clamp(125px,16vw,220px) minmax(0,1fr);column-gap:clamp(20px,3vw,48px);padding:0 var(--inset);margin:0 0 var(--space-section);align-items:start}
 .sheet-side{grid-column:1;grid-row:1/4;min-width:0}
-.sheet-poster{display:block;position:relative;width:100%;aspect-ratio:2/3;object-fit:cover;margin-top:clamp(-78px,-5vw,-42px);border:3px solid var(--color-paper);border-radius:var(--radius-sm);box-shadow:var(--shadow-md)}
+.sheet-poster{display:block;position:relative;width:100%;aspect-ratio:2/3;object-fit:cover;margin-top:-32px;border:3px solid var(--color-paper);border-radius:var(--radius-sm);box-shadow:var(--shadow-md)}
 .sheet-main{grid-column:2;min-width:0}.sheet-info{min-width:0}
 .sheet-info{padding-top:24px}.sheet-info h1{margin:0;font:var(--font-display-weight) var(--text-title)/var(--text-title--line-height) var(--font-display);letter-spacing:calc(-.04em * var(--font-display-tracking));text-wrap:balance;overflow-wrap:anywhere}
 .sheet-facts,.sheet-actions{display:flex;align-items:center;flex-wrap:wrap}
@@ -331,10 +332,11 @@ html.tv .search-key{display:none}
 .sheet-side dl{margin:16px 0 0;display:grid;gap:2px}.sheet-side dt{font-size:var(--text-xs);color:var(--color-muted)}.sheet-side dd{margin:0 0 8px;font-size:var(--text-base)}
 .title h2{font-size:var(--text-heading)}
 @media(max-width:680px){
-.title .film-banner{height:clamp(135px,36vw,205px);border-radius:var(--radius-md)}
+.title :is(.film-banner,.film-sheet){max-width:none}
+.title .film-banner{aspect-ratio:16/9;border-radius:var(--radius-md)}
 .film-banner .back{top:10px;left:10px}
 .film-sheet{grid-template-columns:clamp(76px,20vw,110px) minmax(0,1fr);gap:0 12px;padding:0 4px;margin-bottom:24px}
-.sheet-main,.sheet-side{display:contents}.sheet-poster{grid-column:1;grid-row:1;margin-top:-25px}
+.sheet-main,.sheet-side{display:contents}.sheet-poster{grid-column:1;grid-row:1;margin-top:-16px}
 .sheet-info{grid-column:2;grid-row:1;padding-top:12px}.sheet-info h1{font-size:var(--text-heading)}.sheet-facts{margin-top:8px;gap:4px 8px;font-size:var(--text-xs)}
 .sheet-actions,.sheet-story,.sheet-side dl{grid-column:1/-1}.sheet-actions{grid-row:2;margin:12px 0 10px}.sheet-story{grid-row:3}.sheet-side dl{grid-row:4;grid-template-columns:repeat(2,minmax(0,1fr));grid-auto-flow:column;grid-template-rows:repeat(4,auto);gap:2px 8px;margin-top:16px;border-top:1px solid var(--color-line);padding-top:12px}
 .sheet-side dd{margin:0;font-size:var(--text-sm)}
@@ -418,7 +420,7 @@ html.tv .search-key{display:none}
 }
 
 
-.title .film-banner.poster-only{height:auto;overflow:visible;background:transparent;border-radius:0;margin-bottom:16px}
+.title .film-banner.poster-only{aspect-ratio:auto;overflow:visible;background:transparent;border-radius:0;margin-bottom:16px}
 .poster-only .back{position:static;display:inline-block;background:transparent;padding:6px 0;color:inherit}
 .poster-only+.film-sheet{padding-inline:0}.poster-only+.film-sheet .sheet-poster{margin-top:0;border:0}
 .poster-only+.film-sheet .sheet-info{padding-top:0}
@@ -1147,30 +1149,22 @@ const providerBackdrops={
 const ownerBackdrops={};
 function attachBackdrop(id){
  const banner=view.querySelector('.film-banner');
- const candidates=[ownerBackdrops[id],providerBackdrops[id]].filter(Boolean);
- const unavailable=new Set();
- let current=null;
- function choose(){
-   const width=banner.clientWidth;
-   const ratio=window.devicePixelRatio||1;
-   const art=candidates.find(a=>!unavailable.has(a.src)&&a.width>=width*ratio&&a.height>=width*ratio/2);
-   banner.classList.toggle('poster-only',!art);
-   if(current===art)return;
-   current=art;
-   banner.querySelector('img')?.remove();
-   if(!art)return;
+ const candidates=[ownerBackdrops[id]?.src,providerBackdrops[id]?.src].filter(Boolean);
+ function load(index){
+   const src=candidates[index];
+   banner.classList.toggle('poster-only',!src);
+   if(!src)return;
    const image=new Image();
    image.alt='';
-   image.onerror=()=>{if(current===art){unavailable.add(art.src);choose()}};
-   image.src=art.src;
+   image.onerror=()=>{
+     image.remove();
+     if(banner.isConnected)load(index+1);
+   };
+   image.src=src;
    banner.prepend(image);
  }
- choose();
- const observer=new ResizeObserver(choose);
- observer.observe(banner);
- return ()=>observer.disconnect();
+ load(0);
 }
-let detachBackdrop;
 // Where things play. The top bar's cast menu connects to a device, and from
 // then on every Play and Resume says so and plays there. A work's main button
 // is split: its ▾ chooses where for this one title (here, or a device).
@@ -1727,8 +1721,6 @@ document.addEventListener('click',e=>{
 let shownHash='';
 function render(){
  const arriving=location.hash!==shownHash;shownHash=location.hash;
- detachBackdrop?.();
- detachBackdrop=null;
  shelfObserver.disconnect();
  const [route,id,collectionId]=location.hash.slice(1).split('/');
  const film=films.find(f=>f[0]===id);
@@ -1814,7 +1806,7 @@ function render(){
  else if(lib?.items?.length&&lib.id!=='library'&&section==='library')browseMovies(lib.items,lib.id);
  if(page==='title'){
    view.innerHTML=filmDetails(film);
-   detachBackdrop=attachBackdrop(film[0]);
+   attachBackdrop(film[0]);
  }
  if(page==='show'){
    // #show/id/season-5/episode-4 opens the show on that season, with that episode's row open.
@@ -1824,7 +1816,7 @@ function render(){
    openEpisode=episode&&season?`${show.id}/${season}/${episode}`:'';
    view.innerHTML=showDetails(show,collectionId);
    if(opening){const row=document.getElementById(`ep-${season}-${episode}`);if(row)requestAnimationFrame(()=>{row.scrollIntoView({block:'center'});row.querySelector('.ep-open')?.focus({preventScroll:true})})}
-   detachBackdrop=attachBackdrop(show.id);
+   attachBackdrop(show.id);
    revealTab(view.querySelector('.season-tabs [aria-selected=true]'));
    view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));
  }

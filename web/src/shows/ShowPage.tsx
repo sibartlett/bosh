@@ -11,7 +11,6 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useLocation } from "react-router";
 import { Failure, workQuery, type WorkDetail } from "../api";
-import { Picture } from "../browse";
 import { showFolder, useFolders } from "../folders";
 import { duration, timeLeft } from "../format";
 import { NothingHere } from "../nothingHere";
@@ -20,7 +19,7 @@ import { isAdmin, useSetCurrentLibrary } from "../shell";
 import { Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
-import { BackLink, Credits, longDate, MoreMenu, PlaybackLine, shownCopy, Unmatched, useMe, type Chosen, type Flash, type Note } from "../work";
+import { Credits, WorkBanner, longDate, MoreMenu, PlaybackLine, shownCopy, Unmatched, useMe, type Chosen, type Flash, type Note } from "../work";
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
@@ -166,17 +165,7 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
 
   return (
     <article className="title show-page">
-      {show.backdrop ? (
-        <div className="film-banner">
-          <Picture src={show.backdrop.address} width={show.backdrop.width} height={show.backdrop.height} eager />
-          {show.library && <BackLink library={show.library} />}
-        </div>
-      ) : (
-        <>
-          {show.library && <BackLink library={show.library} plain />}
-          <div className="film-banner plain" />
-        </>
-      )}
+      <WorkBanner backdrop={show.backdrop} library={show.library} />
       <div className="film-sheet">
         <div className="sheet-side">
           {show.poster ? (

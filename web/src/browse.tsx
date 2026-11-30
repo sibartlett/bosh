@@ -25,7 +25,7 @@ export function share(resume?: { position_ms: number; duration_ms?: number | nul
 }
 
 /** A picture that fades in over its color once it's loaded. */
-export function Picture(props: { src: string; className?: string; width?: number | null; height?: number | null; eager?: boolean }) {
+export function Picture(props: { src: string; className?: string; width?: number | null; height?: number | null; eager?: boolean; onError?: () => void }) {
   const [loaded, setLoaded] = useState(false);
   return (
     <img
@@ -37,6 +37,7 @@ export function Picture(props: { src: string; className?: string; width?: number
       loading={props.eager ? "eager" : "lazy"}
       decoding="async"
       onLoad={() => setLoaded(true)}
+      onError={props.onError}
     />
   );
 }

@@ -504,7 +504,11 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   under it; 340–440px tall, so
   Continue Watching shows on a laptop without scrolling. On phones the
   summary keeps to three lines, for the same reason.
-- A work's banner: the backdrop on `forest`, the back link on art (on a
+- A work's banner uses a 2.7:1 crop on desktop and 16:9 on phones. On
+  desktop the banner and detail sheet share a width of at most 1120px,
+  narrowed on short windows so the banner takes at most 40% of their
+  height. Available backdrops can be scaled up to fit. The backdrop sits
+  on `forest`, with the back link on art (on a
   `night` pill there, so it reads over any picture; without a backdrop
   it's the plain "← Movies" every other page uses), the
   poster overlapping it, then the sheet: `title`, facts, actions, story and

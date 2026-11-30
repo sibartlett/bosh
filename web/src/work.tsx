@@ -102,7 +102,6 @@ function Loaded({ work }: { work: WorkDetail }) {
     work.original_title && work.original_title !== work.title ? work.original_title : null,
     admin && waiting ? (work.kind === "show" ? t("namedFromFolder") : t("namedFromFile")) : null,
   ].filter((fact) => fact != null);
-  const back = work.library;
   const shown = shownCopy(work.copies, chosen.copy);
   // A track is its copy's: asking for one names the copy too. Subtitles
   // off are off in any copy, and leave the server to choose it.
@@ -116,17 +115,7 @@ function Loaded({ work }: { work: WorkDetail }) {
   const folders = useFolders(admin);
   return (
     <article className="title">
-      {work.backdrop ? (
-        <div className="film-banner">
-          <Picture src={work.backdrop.address} width={work.backdrop.width} height={work.backdrop.height} eager />
-          {back && <BackLink library={back} />}
-        </div>
-      ) : (
-        <>
-          {back && <BackLink library={back} plain />}
-          <div className="film-banner plain" />
-        </>
-      )}
+      <WorkBanner backdrop={work.backdrop} library={work.library} />
       <div className="film-sheet">
         <div className="sheet-side">
           {work.poster ? (
@@ -292,7 +281,18 @@ export function longDate(given: string): string {
   return date(day, { dateStyle: "long", timeZone: "UTC" });
 }
 
-export function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library"]>; plain?: boolean }) {
+export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | "library">) {
+  const [failed, setFailed] = useState<string>();
+  const art = backdrop && backdrop.address !== failed ? backdrop : null;
+  return (
+    <div className={art ? "film-banner" : "film-banner poster-only"}>
+      {art && <Picture key={art.address} src={art.address} width={art.width} height={art.height} eager onError={() => setFailed(art.address)} />}
+      {library && <BackLink library={library} plain={!art} />}
+    </div>
+  );
+}
+
+function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library"]>; plain?: boolean }) {
   return (
     <Link className={plain ? "back" : "back on-art"} to={`/libraries/${library.id}`}>
       <Icon name="left" />
