@@ -15,10 +15,11 @@ import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
 import { HomeMovingIn } from "./movingIn/HomeLine";
 import { HomeScanStatus, useArrivals } from "./scanStatus";
-import { EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
+import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
 import type { components } from "./schema";
+import { onTv } from "./shell/sidebar";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -92,14 +93,13 @@ export function HomePage({ me }: { me: Me }) {
           {t("empty.body")}
         </EmptyState>
       )}
-      {!empty && isAdmin(me) && (
-        <div className="add-library">
-          <AddLibrary />
-          <Link className="cl-arrange-link" to="/rows/home">
-            <Icon name="sliders" />
+      {!empty && isAdmin(me) && !onTv() && (
+        <footer className="cl-arrange">
+          <Link className={buttonClass("quiet", "home-arrange-link")} to="/rows/home">
+            <Icon name="pencil" />
             {t("collections:rows.arrangeHome")}
           </Link>
-        </div>
+        </footer>
       )}
     </div>
   );

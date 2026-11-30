@@ -355,12 +355,6 @@
 .hero :focus-visible {
   outline-color: var(--color-spring);
 }
-.add-library {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--space-section);
-}
-
 /* ---- Play ---- */
 .play-group {
   display: inline-grid;

@@ -131,6 +131,10 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(within(shelves[1]!).getByRole("link", { name: "Tenet, 2020, Watched" }).getAttribute("href")).toBe("/works/w3");
   expect(within(shelves[1]!).getByRole("link", { name: "All movies" }).getAttribute("href")).toBe("/libraries/l1");
   expect(screen.queryByText("News")).toBeNull();
+  const footer = screen.getByRole("link", { name: /Arrange Home.s rows/ });
+  expect(footer.getAttribute("href")).toBe("/rows/home");
+  expect(footer.closest("footer")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
 
   await user.click(within(hero).getByRole("button", { name: "Next title" }));
   expect(within(hero).getByText("New in TV Shows")).toBeTruthy();
@@ -1163,11 +1167,11 @@ test("Home doesn't keep asking with no libraries", async () => {
   expect(asked).toBe(first);
 });
 
-test("an administrator can add another library from Home", async () => {
-  signedIn({ "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } }) });
+test("an administrator can add another library from an empty Home", async () => {
+  signedIn({ "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }) });
   start("/");
-  expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Add a library" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Add a library" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Arrange Home.s rows/ })).toBeNull();
 });
 
 test("a work's page stays shown when asking again fails", async () => {

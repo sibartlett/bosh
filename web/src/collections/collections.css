@@ -443,8 +443,7 @@
 .pl-page-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:16px}
 .pl-page-head h1{margin:0;font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:calc(-.035em * var(--font-display-tracking))}
 .pl-cover.big{width:100%}
-.add-library .cl-arrange-link,.cl-arrange-link{display:inline-flex;align-items:center;gap:6px;margin-inline-start:16px;font-size:var(--text-sm);font-weight:600;color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:3px}
-.cl-arrange a{display:inline-flex;align-items:center;gap:6px;font-size:var(--text-sm);font-weight:600;color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:3px}
+.cl-arrange a:not(.home-arrange-link){display:inline-flex;align-items:center;gap:6px;font-size:var(--text-sm);font-weight:600;color:var(--color-primary-strong);text-decoration:underline;text-underline-offset:3px}
 .rows-list+.rows-list{border-top:0}
 .rows-art{width:40px;flex:none}
 .rows-art .cover{width:40px}
