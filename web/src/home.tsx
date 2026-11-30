@@ -19,7 +19,7 @@ import { HomeMovingIn } from "./movingIn/HomeLine";
 import { HomeScanStatus, useArrivals } from "./scanStatus";
 import { EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
-import { EpisodeCard, episodeLine, episodeOf } from "./shows/cards";
+import { EpisodeCard, episodeLine, episodeOf, MovieResumeCard } from "./shows/cards";
 import { episodePath } from "./shows/episodes";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
@@ -219,10 +219,10 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
   );
   return (
     <div ref={shelf}>
-      <Shelf title={row.title} note={note}>
+      <Shelf title={row.title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
-          <div key={work.id} className={episodeOf(work) ? "resume-item is-episode" : "resume-item"} data-work={work.id}>
-            {episodeOf(work) ? <EpisodeCard work={work} show={episodeOf(work)!} /> : <PosterCard work={work} arriving={arrived(work.id)} />}
+          <div key={work.id} className="resume-item" data-work={work.id}>
+            {episodeOf(work) ? <EpisodeCard work={work} show={episodeOf(work)!} /> : <MovieResumeCard work={work} arriving={arrived(work.id)} />}
             <button
               type="button"
               className="resume-hide"

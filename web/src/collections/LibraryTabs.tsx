@@ -13,7 +13,7 @@ import type { Library, Me } from "../api";
 import { PosterCard, Shelf, ShelfSkeleton } from "../browse";
 import { count } from "../format";
 import { isAdmin } from "../shell";
-import { EpisodeCard, episodeOf } from "../shows/cards";
+import { EpisodeCard, episodeOf, MovieResumeCard } from "../shows/cards";
 import { buttonClass, EmptyState, Icon, Problem, Stale } from "../ui";
 import { libraryCollectionsQuery, libraryHomeQuery, type Category, type Collection } from "./data";
 import { CollectionCard } from "./covers";
@@ -52,11 +52,24 @@ export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
           {isAdmin(me) ? t("recommended.emptyAdmin") : t("recommended.emptyMember")}
         </EmptyState>
       ) : (
-        rows.map((row) => (
-          <Shelf key={`${row.kind}-${row.collection ?? ""}`} title={row.title} more={row.collection ? { to: `/collections/${row.collection}`, label: t("viewCollection") } : undefined}>
-            {row.items.map((work) => (episodeOf(work) ? <EpisodeCard key={work.id} work={work} show={episodeOf(work)!} /> : <PosterCard key={work.id} work={work} />))}
-          </Shelf>
-        ))
+        rows.map((row) => {
+          const continuing = row.kind === "continue_watching";
+          return (
+            <Shelf
+              key={`${row.kind}-${row.collection ?? ""}`}
+              title={row.title}
+              more={row.collection ? { to: `/collections/${row.collection}`, label: t("viewCollection") } : undefined}
+              rowClassName={continuing ? "resume-row" : undefined}
+            >
+              {row.items.map((work) => {
+                const episode = episodeOf(work);
+                if (episode) return <EpisodeCard key={work.id} work={work} show={episode} />;
+                if (continuing) return <MovieResumeCard key={work.id} work={work} />;
+                return <PosterCard key={work.id} work={work} />;
+              })}
+            </Shelf>
+          );
+        })
       )}
       {isAdmin(me) && (
         <p className="cl-arrange">

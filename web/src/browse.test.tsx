@@ -84,7 +84,19 @@ test("Home leads with what's in progress, then the rows the server composes", as
       status: 200,
       body: {
         rows: [
-          { kind: "continue_watching", title: "Continue Watching", items: [heat, work("w2", "Ronin", 1998, { resume: { position_ms: 90_000, duration_ms: 900_000 } })] },
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: [
+              heat,
+              work("w2", "Ronin", 1998, {
+                resume: { position_ms: 90_000, duration_ms: 900_000 },
+                poster: poster("w2"),
+                backdrop: { address: "/art/ronin-backdrop", width: 1920, height: 1080, hash: "cd" },
+              }),
+              work("w4", "Sneakers", 1992, { poster: poster("w4"), resume: { position_ms: 120_000, duration_ms: 600_000 } }),
+            ],
+          },
           { kind: "live_tv_now", title: "Live TV now", items: [work("w9", "News", null)] },
           { kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [work("w3", "Tenet", 2020, { watched: true })] },
         ],
@@ -105,7 +117,12 @@ test("Home leads with what's in progress, then the rows the server composes", as
   // The rest of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
   const shelves = screen.getAllByRole("region").filter((r) => r !== hero);
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual(["Continue Watching", "Recently Added in Movies"]);
-  expect(within(shelves[0]!).getByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+  const ronin = within(shelves[0]!).getByRole("link", { name: "Ronin, 1998" });
+  expect(ronin.querySelector(".resume-still img")?.getAttribute("src")).toBe("/art/ronin-backdrop");
+  expect(ronin.querySelector("progress")?.value).toBe(0.1);
+  const sneakers = within(shelves[0]!).getByRole("link", { name: "Sneakers, 1992" });
+  expect(sneakers.querySelector(".resume-still")).toBeTruthy();
+  expect(sneakers.querySelector("img")).toBeNull();
   expect(within(shelves[1]!).getByRole("link", { name: "Tenet, 2020, Watched" }).getAttribute("href")).toBe("/works/w3");
   expect(within(shelves[1]!).getByRole("link", { name: "All movies" }).getAttribute("href")).toBe("/libraries/l1");
   expect(screen.queryByText("News")).toBeNull();

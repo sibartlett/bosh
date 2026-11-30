@@ -138,7 +138,7 @@ export function PosterCard({ work, arriving = false, menu = true }: { work: Work
  * Undo), and a row that scrolls sideways, with arrows on wide screens when
  * it overflows.
  */
-export function Shelf(props: { title: string; more?: { to: string; label: string }; note?: ReactNode; children: ReactNode }) {
+export function Shelf(props: { title: string; more?: { to: string; label: string }; note?: ReactNode; rowClassName?: string; children: ReactNode }) {
   const id = useId();
   const { t } = useTranslation("browse");
   const row = useRef<HTMLDivElement>(null);
@@ -176,7 +176,7 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
         )}
       </div>
       {props.note}
-      <div className="poster-row" ref={row}>
+      <div className={props.rowClassName ? `poster-row ${props.rowClassName}` : "poster-row"} ref={row}>
         {props.children}
       </div>
     </section>
