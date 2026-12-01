@@ -32,6 +32,9 @@ const ANSWER_AT_MOST: usize = 32 * 1024 * 1024;
 const CALL_TIMEOUT: Duration = Duration::from_secs(60);
 /// How long a server is given to answer when its addresses are tried.
 pub const TRY_TIMEOUT: Duration = Duration::from_secs(4);
+/// How long a profile picture may take, its redirects to another host
+/// (a Gravatar) included.
+const PICTURE_TIMEOUT: Duration = Duration::from_secs(20);
 /// What the server says it is to Plex.
 const PRODUCT: &str = "Bosh";
 /// The largest picture read from Plex (moving-in.md#limits).
@@ -801,6 +804,50 @@ impl PlexTv {
             Ok(answer) => Ok(read_json::<HomeUsers>(answer)?.users),
             Err(err) => Err(err.into()),
         }
+    }
+
+    /// Reads the avatar URL Plex gave for a Home user: none for the
+    /// initial-only picture Plex makes for one who never chose one. Only
+    /// plex.tv gets its token, and cross-origin redirects strip the
+    /// request headers.
+    pub async fn profile_picture(&self, token: &Secret, thumb: &str) -> Result<Option<Vec<u8>>, PlexError> {
+        let url = self.url(thumb)?;
+        let own = url.origin() == self.urls.tv.origin();
+        if !own && url.scheme() != "https" {
+            return Err(PlexError::Unreadable("a profile picture's address".to_owned()));
+        }
+        if self.initial_only(&url) {
+            return Ok(None);
+        }
+        let mut call = Call::get(url).timeout(PICTURE_TIMEOUT).at_most(accounts::household::PICTURE_AT_MOST);
+        if own {
+            headers(&mut call, &self.client_id, Some(token), "image/*");
+        } else {
+            accept(&mut call, "image/*");
+        }
+        match self.http.send(call).await {
+            // Sent on to the initial-only picture: nothing to bring, however
+            // it answers.
+            Ok(answer) if self.initial_only(&answer.url) => Ok(None),
+            Ok(answer) => Ok(Some(checked(part(answer)?)?.body)),
+            // Not Plex being away: too large, or an address the server
+            // may not ask.
+            Err(
+                err @ (OutsideError::TooLarge { .. }
+                | OutsideError::Forbidden { .. }
+                | OutsideError::BadAddress
+                | OutsideError::InsecureRedirect { .. }
+                | OutsideError::TooManyRedirects { .. }),
+            ) => Err(PlexError::Unreadable(err.to_string())),
+            Err(err) => Err(err.into()),
+        }
+    }
+
+    /// Whether `url` is Plex's own initial-only picture (plex.tv's
+    /// `/avatars/<color>/<initial>/…`), what a Gravatar with none falls
+    /// back to.
+    fn initial_only(&self, url: &Url) -> bool {
+        url.origin() == self.urls.tv.origin() && url.path().starts_with("/avatars/")
     }
 
     /// Switches to a Home user, as the Home's administrator, with their PIN

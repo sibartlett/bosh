@@ -47,6 +47,8 @@ const NOT_FOUND_LISTED: i64 = 5000;
 /// depend on metadata).
 const SCAN_LOCATION: &str = scan::SCAN_LOCATION;
 const MATCH: &str = "metadata.match";
+/// What a profile picture brought is kept as, for moving in again.
+const PICTURE: &str = "profile_picture";
 
 pub(crate) struct Mover(pub(crate) MovingIn);
 
@@ -368,6 +370,41 @@ impl MovingIn {
     /// comes: a profile of the administrator's account with Plex's limits
     /// and PIN, a profile joined, or an account of their own.
     async fn people(&self, run: &mut Run) -> Result<Step, JobError> {
+        let needs_pictures = run.choices.people.iter().any(|choice| {
+            choice.becomes != Becomes::LeaveOut && !run.progress.people.iter().any(|p| p.plex_user == choice.plex_user)
+        });
+        let (token, account) = {
+            let session = self.session();
+            (session.token.clone(), session.account.clone())
+        };
+        let pictures = if needs_pictures {
+            let Some(token) = token else { return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))) };
+            let tv = self.tv().map_err(failed)?;
+            // Resolve avatar URLs here so a resumed move has fresh URLs
+            // and the saved run never contains them.
+            let mut thumbs = HashMap::new();
+            if let Some(account) = account
+                && let Some(thumb) = account.thumb.filter(|thumb| !thumb.trim().is_empty())
+            {
+                thumbs.insert(account.id.to_string(), thumb);
+            }
+            match tv.home_users(&token).await {
+                Ok(users) => {
+                    thumbs.extend(users.into_iter().filter_map(|user| {
+                        Some((user.id.to_string(), user.thumb.filter(|thumb| !thumb.trim().is_empty())?))
+                    }));
+                }
+                Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+                Err(err @ PlexError::Unreachable(_)) => {
+                    tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                    return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
+                }
+                Err(err) => tracing::warn!("Plex Home's profile pictures couldn't be listed: {err}"),
+            }
+            Some((tv, token, thumbs))
+        } else {
+            None
+        };
         if let Some(hash) = run.choices.admin_pin.clone()
             && !run.progress.people.iter().any(|p| p.becomes.is_some())
             && let Err(err) = self.inner.accounts.set_moved_pin(run.profile, &hash).await
@@ -460,6 +497,12 @@ impl MovingIn {
             };
             match made {
                 Ok((account, profile, new)) => {
+                    if let Some((tv, token, thumbs)) = &pictures
+                        && let Some(thumb) = thumbs.get(&choice.plex_user)
+                    {
+                        self.bring_profile_picture(run, (tv, token, thumb), &choice.plex_user, profile, &mut progress)
+                            .await?;
+                    }
                     if new {
                         let (limits, closed) = limits_for(&choice.limits, &libraries, &brought_sections);
                         if closed {
@@ -498,6 +541,60 @@ impl MovingIn {
         let profiles = run.progress.people.iter().filter(|p| p.profile.is_some()).count() as u64;
         brought(run, "people", profiles);
         Ok(Step::Next)
+    }
+
+    /// Gives `profile` the Plex picture at `thumb`, once: not over a
+    /// picture of its own, and not again after a move brought it (one
+    /// taken off here since stays off). An initial-only picture isn't
+    /// brought; the profile shows its own initial. A picture kept, or a
+    /// profile's own, is marked brought; moving in again looks once more
+    /// for the rest.
+    async fn bring_profile_picture(
+        &self,
+        run: &Run,
+        (tv, token, thumb): (&plex::PlexTv, &Secret, &str),
+        plex_user: &str,
+        profile: Uuid,
+        progress: &mut PersonProgress,
+    ) -> Result<(), JobError> {
+        let store = &self.inner.store;
+        let earlier = store.brought_thing(&run.server_id, PICTURE, plex_user).await.map_err(failed)?;
+        if earlier.is_some_and(|thing| thing.target == Some(profile)) {
+            return Ok(());
+        }
+        let accounts = &self.inner.accounts;
+        let Some(here) = accounts.profile_by_id(profile).await.map_err(failed)? else { return Ok(()) };
+        let mark = async || store.set_brought(&run.server_id, PICTURE, plex_user, Some(profile), None).await;
+        if here.picture.is_some() {
+            return mark().await.map_err(failed);
+        }
+        let bytes = match tv.profile_picture(token, thumb).await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(()),
+            Err(
+                err @ (PlexError::Unreachable(_) | PlexError::Refused | PlexError::NotFound | PlexError::Forbidden),
+            ) => {
+                tracing::warn!(%profile, "Plex's profile picture couldn't be read: {err}");
+                progress.not_kept.push("picture_unread".to_owned());
+                return Ok(());
+            }
+            // Too large, or at an address the server may not ask.
+            Err(err) => {
+                tracing::warn!(%profile, "Plex's profile picture can't be brought: {err}");
+                progress.not_kept.push("picture_unsupported".to_owned());
+                return Ok(());
+            }
+        };
+        match accounts.keep_moved_picture(profile, &bytes).await {
+            // Kept, or one set here meanwhile: its own, as above.
+            Ok(()) => mark().await.map_err(failed),
+            Err(accounts::AccountsError::Invalid { .. }) => {
+                tracing::warn!(%profile, "Plex gave a profile picture of a kind or size profiles can't keep");
+                progress.not_kept.push("picture_unsupported".to_owned());
+                Ok(())
+            }
+            Err(err) => Err(failed(err)),
+        }
     }
 
     /// Gives `profile` the Plex PIN typed for `choice`, where it may take

@@ -301,6 +301,12 @@ impl Server {
 async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     let fake = FakePlex::start().await;
     plex(&fake);
+    let owner_picture = profile_picture(10);
+    let robin_picture = profile_picture(20);
+    fake.add_picture("/users/uuid-alex/avatar", owner_picture.clone());
+    fake.add_picture("/users/uuid-robin/avatar", robin_picture.clone());
+    // Sam never chose one: Plex's initial-only picture.
+    fake.redirect_avatar("uuid-sam", "/avatars/E5A00D/53/1");
     let s = server(&fake).await;
     let started = s.moving_in.start_sign_in().await.unwrap();
     assert!(!started.code.is_empty());
@@ -406,6 +412,19 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     assert!(!s.has_pin(sam_profile).await, "an account's own profile takes no Plex PIN");
     assert_eq!(person("Sam")["pin"], "not_this_profile");
 
+    let saved_picture = async |profile| {
+        sqlx::query_as::<_, (Vec<u8>, String)>("SELECT bytes, content_type FROM profile_pictures WHERE profile_id = ?1")
+            .bind(profile)
+            .fetch_optional(s.db.read())
+            .await
+            .unwrap()
+    };
+    for (profile, bytes) in [(s.profile, owner_picture), (robin, robin_picture.clone())] {
+        assert_eq!(saved_picture(profile).await, Some((bytes, "image/png".to_owned())));
+    }
+    assert_eq!(saved_picture(sam_profile).await, None, "an initial-only picture isn't brought");
+    assert!(!person("Sam")["not_kept"].to_string().contains("picture"), "nor said to be left behind");
+
     // The report: Dune's file isn't here, and says so.
     let report = s.moving_in.report().await.unwrap().expect("the report");
     let text = report.to_string();
@@ -415,6 +434,14 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     }
 
     // Move in again: a catch-up, with its own backup, bringing nothing twice.
+    // A picture changed on Plex since stays as brought; one taken off here
+    // since stays off.
+    fake.add_picture("/users/uuid-robin/avatar", profile_picture(40));
+    let sam_picture = profile_picture(30);
+    fake.add_picture("/users/uuid-sam/avatar", sam_picture.clone());
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM profile_pictures WHERE profile_id = ?1").bind(s.profile).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
@@ -423,6 +450,9 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)), "not counted twice");
     let profiles: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM profiles").fetch_one(s.db.read()).await.unwrap();
     assert_eq!(profiles, 3, "Alex, Robin and Sam, found again");
+    assert_eq!(saved_picture(robin).await, Some((robin_picture, "image/png".to_owned())));
+    assert_eq!(saved_picture(s.profile).await, None, "a picture taken off here isn't brought again");
+    assert_eq!(saved_picture(sam_profile).await, Some((sam_picture, "image/png".to_owned())), "chosen on Plex since");
 
     // Undo: the database restored is as the catch-up's backup began, the
     // run in it at the backup, with its job queued, and the restore backed
@@ -762,8 +792,12 @@ async fn plays_plex_refuses_stay_behind_and_the_move_goes_on() {
 
 /// A small picture, as Plex serves an uploaded one.
 fn picture() -> Vec<u8> {
+    profile_picture(0)
+}
+
+fn profile_picture(shade: u8) -> Vec<u8> {
     let mut bytes = std::io::Cursor::new(Vec::new());
-    image::RgbImage::new(4, 6).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    image::RgbImage::from_pixel(4, 6, image::Rgb([shade; 3])).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
     bytes.into_inner()
 }
 

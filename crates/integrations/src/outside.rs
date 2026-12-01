@@ -226,6 +226,8 @@ impl fmt::Debug for Streamed {
 pub struct Answer {
     pub status: StatusCode,
     pub headers: HeaderMap,
+    /// Where the answer came from, after redirects.
+    pub url: Url,
     pub body: Vec<u8>,
 }
 
@@ -361,6 +363,7 @@ impl OutsideClient {
         let (mut response, host) = self.respond(call).await?;
         let status = response.status();
         let headers = response.headers().clone();
+        let url = response.url().clone();
         if response.content_length().is_some_and(|len| len > call.at_most as u64) {
             return Err(OutsideError::TooLarge { host, at_most: call.at_most });
         }
@@ -371,7 +374,7 @@ impl OutsideClient {
             }
             answer.extend_from_slice(&chunk);
         }
-        Ok(Answer { status, headers, body: answer })
+        Ok(Answer { status, headers, url, body: answer })
     }
 
     /// Makes `call` within the connection's budget and gives its answer's

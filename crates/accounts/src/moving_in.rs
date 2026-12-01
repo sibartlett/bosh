@@ -6,7 +6,7 @@
 
 use uuid::Uuid;
 
-use crate::household::{Account, Profile};
+use crate::household::{Account, PICTURE_AT_MOST, Profile, picture_type};
 use crate::pins::check_pin;
 use crate::{Accounts, AccountsError, Clash, PROFILES_AT_MOST, Refused, Role, check_name};
 
@@ -15,6 +15,27 @@ use crate::{Accounts, AccountsError, Clash, PROFILES_AT_MOST, Refused, Role, che
 const NAME_TRIES: u32 = 20;
 
 impl Accounts {
+    /// Copies a Plex picture into a profile that has no picture of its own.
+    pub async fn keep_moved_picture(&self, profile: Uuid, bytes: &[u8]) -> Result<(), AccountsError> {
+        let content_type = picture_type(bytes)
+            .filter(|_| bytes.len() <= PICTURE_AT_MOST)
+            .ok_or(AccountsError::Invalid { field: "picture", why: Refused::Picture })?;
+        let now = self.now();
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO profile_pictures (profile_id, bytes, content_type, updated) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (profile_id) DO NOTHING",
+            profile,
+            bytes,
+            content_type,
+            now
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// `account`'s profiles, the main profile first.
     pub async fn account_profiles(&self, account: Uuid) -> Result<Vec<Profile>, AccountsError> {
         self.profiles_where(Some(account)).await
