@@ -31,7 +31,7 @@
   },
   "switcher": {
     "label": "Switch profile",
-    "current": "{{name}}, the current profile",
+    "current": "{{name}}, {{role}}, the current profile",
     "more": "More",
     "moreAll": "More: all {{count, number}} profiles",
     "pinOf": "{{name}}'s PIN",

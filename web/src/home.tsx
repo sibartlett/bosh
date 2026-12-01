@@ -78,7 +78,7 @@ export function HomePage({ me }: { me: Me }) {
   }
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
-  const empty = rows.length === 0 && features.length === 0 && !(removed && "work" in removed);
+  const empty = rows.length === 0 && features.length === 0 && !noting(removed);
   return (
     <div className="home">
       <h1 className="sr-only">{t("title")}</h1>
@@ -136,6 +136,9 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
 
 /** What taking a work off Continue Watching did, said under its heading. */
 type Removed = { work: string; title: string } | { undone: true } | { problem: string };
+
+/** Whether Continue Watching stays to say something, with no works left: Undo or a problem, not "Put back". */
+const noting = (removed: Removed | null) => removed !== null && !("undone" in removed);
 
 /**
  * Continue Watching (DESIGN.md#shelf-and-grid): each work with a × that
@@ -209,7 +212,7 @@ function ContinueRow({
       if (shelf.current) (find() ?? noteRef.current)?.focus();
     }, 0);
   }, [focusNext]);
-  if (items.length === 0 && removed === null) return null;
+  if (items.length === 0 && !noting(removed)) return null;
   const note = (
     <p ref={noteRef} className="row-note" role="status" tabIndex={-1}>
       {removed && "work" in removed && (

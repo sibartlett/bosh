@@ -48,6 +48,7 @@ export function UserMenu({ me }: { me: Me }) {
     return () => clearTimeout(quiet);
   }, [said]);
   const name = me.profile.name;
+  const role = i18n.exists(`common:roles.${me.profile.role}`) ? t(`common:roles.${me.profile.role as Role}`) : me.profile.role;
   return (
     <div className="relative">
       <button
@@ -67,16 +68,16 @@ export function UserMenu({ me }: { me: Me }) {
       <Menu label={t("userMenu")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="wide:top-full wide:right-0 wide:mt-2 wide:w-72">
         {/* Focus starts here, not on a profile to switch to. */}
         <div
-          className="sw-choice focus:outline-none focus-visible:outline-2"
+          className="sw-choice"
           role="group"
-          aria-label={t("profiles:switcher.current", { name })}
+          aria-label={t("profiles:switcher.current", { name, role })}
           aria-current="true"
           tabIndex={-1}
         >
           <Face id={me.profile.id} name={name} picture={me.profile.picture} className="sw-face" />
           <span className="flex min-w-0 flex-1 flex-col">
             <strong className="truncate font-semibold">{name}</strong>
-            <span className="text-xs text-muted">{i18n.exists(`common:roles.${me.profile.role}`) ? t(`common:roles.${me.profile.role as Role}`) : me.profile.role}</span>
+            <span className="text-xs text-muted">{role}</span>
           </span>
           <Icon name="check" className="size-5 shrink-0 text-primary-strong" />
         </div>
