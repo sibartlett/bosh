@@ -920,7 +920,7 @@ impl MovingIn {
             }
             if !settled_before {
                 // As waiting as it was: the label doesn't come and go.
-                let waiting = run.progress.waiting.is_some().then_some("files");
+                let waiting = (run.progress.waiting.as_deref() == Some("files")).then_some("files");
                 return Ok(Step::Wait(Duration::ZERO, waiting));
             }
         }

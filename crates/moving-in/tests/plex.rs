@@ -370,9 +370,10 @@ async fn a_title_placed_while_the_move_looks_is_found() {
                     return;
                 }
                 // The first look is over, the TV library's scan held at the
-                // gate: it reads and places the episode now, and ends. Each
-                // wait is short of the 10 s `until` gives the move.
-                for _ in 0..160 {
+                // gate: it reads and places the episode now, and ends. Both
+                // waits together are well short of the 10 s `until` gives
+                // the move.
+                for _ in 0..80 {
                     if hold.entered.load(Ordering::SeqCst) {
                         break;
                     }
@@ -380,8 +381,11 @@ async fn a_title_placed_while_the_move_looks_is_found() {
                 }
                 held.store(hold.entered.load(Ordering::SeqCst), Ordering::SeqCst);
                 hold.gate.add_permits(1);
-                let Some(db) = db.get() else { return };
-                for _ in 0..160 {
+                let Some(db) = db.get() else {
+                    *problem.lock().unwrap() = Some("the database wasn't set".to_owned());
+                    return;
+                };
+                for _ in 0..80 {
                     let scans: Result<i64, _> = sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE kind = ?1")
                         .bind(scan::SCAN_LOCATION)
                         .fetch_one(db.read())
