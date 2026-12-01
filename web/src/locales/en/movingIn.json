@@ -501,6 +501,8 @@
       "asListed_other": "Listed as it was, with {{n}} titles: Bosh can't make it the same way.",
       "again_one": "{{n}} found again here and kept up to date.",
       "again_other": "{{n}} found again here and kept up to date.",
+      "boxSets_one": "{{list}} came as its box set, from TMDB.",
+      "boxSets_other": "{{list}} came as their box sets, from TMDB.",
       "byTool_one": "{{list}} was made by a tool; it keeps its titles, and the tool can keep it up to date here.",
       "byTool_other": "{{list}} were made by a tool; they keep their titles, and the tool can keep them up to date here.",
       "differs": "{{title}}: {{here}} only here, {{plex}} only on Plex.",

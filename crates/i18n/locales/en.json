@@ -234,7 +234,6 @@
       "tooManyCollections": "The library has as many collections as it can.",
       "builtInThere": "The library has that collection already.",
       "noSuchSort": "There's no such order.",
-      "boxSetRule": "A box set's works come from its movies' details, not from a rule.",
       "notManual": "Only a collection of chosen works takes works.",
       "notInLibrary": "That work isn't in the collection's library.",
       "noSuchCategory": "That isn't one of the library's categories.",
@@ -296,7 +295,7 @@
     "badQuietHours": "Quiet hours are learned, or from and to: hours 0 to 23, not the same.",
     "backgroundStillOn": "It's still on for this library: turn it off first.",
     "noPreviewsHere": "Only libraries of movies, shows or videos can have seek previews.",
-    "noBoxSetsHere": "Only a movie library makes collections from TMDB."
+    "boxSetsAlways": "Box sets aren't a setting: every movie library has them."
   },
   "manage": {
     "badSearch": "The search needs a title, and a year if any.",
@@ -728,13 +727,18 @@
     "badLimit": "`limit` must be a number from 1 to 200.",
     "badQuery": "That page of My List can't be read: `limit` is a number, and each is given once."
   },
+  "boxSets": {
+    "unreadable": "Box sets couldn't be read or written.",
+    "notAChange": "The body isn't a change to a box set.",
+    "tmdbKeepsIt": "A box set's name, summary, films and order follow TMDB: only its poster and whether it shows change.",
+    "view": "Box sets"
+  },
   "builtIn": {
     "recently_added": "Recently Added",
     "recently_released": "Recently Released",
     "top_rated": "Top Rated",
     "top_unwatched": "Top Unwatched",
     "highlights": "Highlights",
-    "box_sets": "Box Sets",
     "upNext": "Up next, {{date}}"
   },
   "movingIn": {

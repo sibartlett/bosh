@@ -162,6 +162,21 @@ pub struct Movie {
     pub collection: Option<(String, String)>,
 }
 
+/// A box set (a film series) as the provider lists it, in the language
+/// asked for (catalog.md#box-sets).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BoxSetFound {
+    /// Its name as given, "Collection" and all.
+    pub name: String,
+    pub summary: Option<String>,
+    /// Where its own poster and backdrop are.
+    pub poster: Option<String>,
+    pub backdrop: Option<String>,
+    /// Its films, in the provider's order: the provider's id for each, its
+    /// title and its release date (`YYYY-MM-DD`).
+    pub parts: Vec<(String, String, Option<String>)>,
+}
+
 /// A show, as the provider knows it, in the language asked for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Show {
@@ -241,6 +256,10 @@ pub trait MetadataProvider: Send + Sync {
 
     /// The movie with the provider's own `id`; `None` if it has none.
     fn movie<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Movie>>>;
+
+    /// The box set with the provider's own `id`, with its films; `None` if
+    /// it has none.
+    fn box_set<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<BoxSetFound>>>;
 
     /// The person with the provider's own `id`; `None` if it has none.
     fn person<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, Result<Option<Person>>>;

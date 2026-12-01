@@ -26,11 +26,15 @@
 //! A library whose language or country changes has its matched works
 //! fetched again in it ([`refresh`]).
 //!
-//! Not yet: collections, other languages, refreshing on a schedule, a
+//! Box sets' parts and pictures are read as their films are matched and
+//! refreshed ([`box_sets`]).
+//!
+//! Not yet: book series, other languages, refreshing on a schedule, a
 //! show's other orders (DVD), music and books.
 
 pub mod artwork;
 pub mod blobs;
+pub mod box_sets;
 pub mod fix;
 pub mod people;
 pub mod picture;
@@ -140,6 +144,8 @@ pub struct Matched {
     /// (none could be taken, or another was but not for the runtime), or
     /// another matched instead (counted in `matched` too).
     pub revisited: usize,
+    /// Box sets whose parts, name and pictures were read again.
+    pub box_sets: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
     /// It stopped early, as asked.
@@ -151,7 +157,7 @@ pub struct Matched {
 impl Matched {
     /// Works it changed, in any way.
     fn changes(&self) -> usize {
-        self.matched + self.merged + self.waiting + self.credited + self.revisited
+        self.matched + self.merged + self.waiting + self.credited + self.revisited + self.box_sets
     }
 }
 
@@ -200,10 +206,11 @@ impl Matcher {
     ) -> Result<(), MatchError> {
         let before = matched.changes();
         let result = self.match_in(provider, library, stop, matched).await;
-        // Box sets follow the metadata as it's written; this catches the
-        // library up after a setting change or a run that ended early.
-        if let Err(err) = self.catalog.sync_box_sets(library).await {
-            tracing::warn!(%library, "box sets can't be brought up to date: {err}");
+        // The box sets its films named are read from the provider, so
+        // their parts follow their films (catalog.md#box-sets).
+        match box_sets::fetch_box_sets(&self.catalog, provider, stop).await {
+            Ok(written) => matched.box_sets += written,
+            Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
         }
         if matched.changes() > before {
             matched.libraries.insert(library);
@@ -886,7 +893,7 @@ impl Handler for Matcher {
                 );
             }
             // The works matched have pictures to fetch, and people's photos.
-            if matched.matched + matched.merged + matched.credited > 0
+            if matched.matched + matched.merged + matched.credited + matched.box_sets > 0
                 && let Err(err) = job.queue(artwork::FETCH, "", Class::New).await
             {
                 tracing::warn!("fetching pictures can't be queued: {err}");

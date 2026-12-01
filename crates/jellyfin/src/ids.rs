@@ -83,6 +83,12 @@ impl Keys {
         self.id(&[b"collections view"])
     }
 
+    /// The Box sets view's id: TMDB's film series the profile sees
+    /// (jellyfin.md#box-sets), kept apart from Collections.
+    pub(crate) fn box_sets_view(&self) -> Uuid {
+        self.id(&[b"box sets view"])
+    }
+
     /// The Playlists view's id: the profile's playlists.
     pub(crate) fn playlists_view(&self) -> Uuid {
         self.id(&[b"playlists view"])

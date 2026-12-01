@@ -2452,6 +2452,389 @@
         "x-access": "session"
       }
     },
+    "/api/v1/box-sets/{id}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "One box set, as the signed-in profile sees it: its films it may see in\nrelease order and, for a profile that sees the whole server, those the\nserver doesn't have. `404` when it sees none of its films, or it's\nhidden and the profile isn't an administrator.",
+        "operationId": "get_box_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The box set's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The box set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxSetPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such box set for the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Changes a box set: its poster, and whether it's hidden. Nothing else is\na field: its name, summary, films and order are TMDB's.",
+        "operationId": "change_box_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The box set's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BoxSetChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxSetPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't a change, or names a field that can't be changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such box set, or no such poster",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/box-sets/{id}/artwork/{kind}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A box set's own chosen picture: `poster` or `backdrop`. `404` where the\nprofile doesn't see the box set, as its page does.",
+        "operationId": "get_box_set_artwork",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The box set's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`poster` or `backdrop`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The picture is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such box set for the profile, or no picture of that kind yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/box-sets/{id}/posters": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A box set's poster choices: the set's own from TMDB, then each of its\nfilms' here.",
+        "operationId": "list_box_set_posters",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The box set's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its posters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxSetPosters"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such box set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/box-sets/{id}/posters/{option}": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "One of a box set's own poster choices, fetched from TMDB the first time\nit's asked for.",
+        "operationId": "get_box_set_poster",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The box set's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "option",
+            "in": "path",
+            "description": "The poster's id, as its choices list it",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "v",
+            "in": "query",
+            "description": "The picture's hash, as its address has it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "width",
+            "in": "query",
+            "description": "The most pixels wide to make it: rounded up to one of a few widths,\nand never wider than the picture is. One that isn't a whole number\nof pixels is none, the picture served as it is.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The picture",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/PictureBytes"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The picture is the one the client has"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such poster, or it can't be fetched now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/cast": {
       "post": {
         "tags": [
@@ -6563,6 +6946,60 @@
           }
         },
         "x-access": "admin_session"
+      }
+    },
+    "/api/v1/libraries/{id}/box-sets": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A movie library's box sets, as the signed-in profile sees them: those\nwith two of their films there that it may see. Administrators see\nhidden ones too, marked.",
+        "operationId": "list_box_sets",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The library's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its box sets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxSetList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such library, or the profile doesn't see it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/libraries/{id}/collection-categories": {
@@ -18215,6 +18652,63 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/box-set": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "The box set a movie is in, its films trimmed to those here the profile\nmay see, this one marked `current`. `204` when it's in none, the box set\nis hidden, or the profile sees no other of its films and doesn't see\nthe whole server.",
+        "operationId": "get_work_box_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its box set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BoxSetPage"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "None to show"
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work for the profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/collections": {
       "get": {
         "tags": [
@@ -21126,6 +21620,259 @@
           "leave_out"
         ]
       },
+      "BoxSetCard": {
+        "type": "object",
+        "description": "A box set, as a listing gives it.",
+        "required": [
+          "id",
+          "name",
+          "have"
+        ],
+        "properties": {
+          "have": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many of its films the profile may see, in any library it sees."
+          },
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it's hidden: for administrators only, who alone see one."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "description": "TMDB's, as given (\"The Hunger Games Collection\")."
+          },
+          "of": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "How many films it has in all, TMDB's count: only for a profile that\nsees the whole server."
+          },
+          "poster": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PictureInfo",
+                "description": "Its cover: the poster chosen, else the set's own from TMDB, else\nits first film's the profile may see."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "BoxSetChange": {
+        "type": "object",
+        "description": "A change to a box set.",
+        "properties": {
+          "hidden": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether it's hidden from everyone but administrators."
+          },
+          "poster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "One of its poster choices, by its id; null gives it back to the\nset's own from TMDB (or, without one, its first film's)."
+          }
+        }
+      },
+      "BoxSetList": {
+        "type": "object",
+        "description": "A library's box sets.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoxSetCard"
+            },
+            "description": "Those with two of their films in the library that the profile may\nsee, by name without \"The\"."
+          }
+        }
+      },
+      "BoxSetPage": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/BoxSetCard"
+          },
+          {
+            "type": "object",
+            "required": [
+              "parts"
+            ],
+            "properties": {
+              "backdrop": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PictureInfo",
+                    "description": "The set's own backdrop from TMDB, if it has one."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "library": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WorkLibrary",
+                    "description": "Where its page leads back to: the library of its first film here\nthat the profile sees."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "parts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/BoxSetPartInfo"
+                },
+                "description": "Its films in release order."
+              },
+              "runtime_minutes": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "The running time of its films here the profile may see, in minutes."
+              },
+              "summary": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "years": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/YearSpan",
+                    "description": "The years its films given here span."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A box set, whole."
+      },
+      "BoxSetPartInfo": {
+        "type": "object",
+        "description": "One of a box set's films: one here (`work`), or one the server doesn't\nhave (`missing`), given only to a profile that sees the whole server.",
+        "properties": {
+          "current": {
+            "type": "boolean",
+            "description": "The film whose page asked: on `/works/{id}/box-set` only."
+          },
+          "missing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MissingPart"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "work": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkInfo"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "BoxSetPosterInfo": {
+        "type": "object",
+        "description": "A poster to choose.",
+        "required": [
+          "id",
+          "source",
+          "address",
+          "chosen"
+        ],
+        "properties": {
+          "address": {
+            "type": "string",
+            "description": "Where to see it."
+          },
+          "chosen": {
+            "type": "boolean"
+          },
+          "film": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The film, for a film's poster."
+          },
+          "height": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What a choice names."
+          },
+          "source": {
+            "type": "string",
+            "description": "`provider` (the set's own), `film` or `owner`."
+          },
+          "width": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "BoxSetPosters": {
+        "type": "object",
+        "description": "A box set's poster choices.",
+        "required": [
+          "options"
+        ],
+        "properties": {
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoxSetPosterInfo"
+            },
+            "description": "The set's own from TMDB first, then each of its films' here, then\none chosen that's neither any more."
+          }
+        }
+      },
       "Bring": {
         "type": "object",
         "description": "What to bring (moving-in.md#the-steps, step 5): each on at first.\nLabels and markers come whatever's chosen; collections and playlists,\nedits and artwork, and recording rules as chosen.",
@@ -21157,7 +21904,8 @@
           "as_listed",
           "found_again",
           "not_made",
-          "removed_here"
+          "removed_here",
+          "box_set"
         ]
       },
       "Browser": {
@@ -21728,7 +22476,7 @@
               "string",
               "null"
             ],
-            "description": "`highlights` or `box_sets` for the ones Bosh makes."
+            "description": "`highlights` for the one Bosh makes."
           },
           "id": {
             "type": "string",
@@ -22267,6 +23015,14 @@
           "not_found"
         ],
         "properties": {
+          "box_set": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The box set that stands for it, when it came as one."
+          },
           "by_a_tool": {
             "type": "boolean",
             "description": "Plex marks it as kept by a tool: that tool puts it back on its next\nrun, once pointed at this server."
@@ -22479,7 +23235,7 @@
             "items": {
               "$ref": "#/components/schemas/CategoryInfo"
             },
-            "description": "Highlights first, then Box sets, then the rest A to Z."
+            "description": "Highlights first, then the rest A to Z."
           },
           "items": {
             "type": "array",
@@ -25905,13 +26661,6 @@
             ],
             "description": "The BCP 47 language for titles and summaries, set for it even if\nit's the server's; null follows the server's again."
           },
-          "make_collections_from_tmdb": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "A movie library's \"Make collections from TMDB\": on makes a\ncollection of each TMDB box set its movies are in; off removes\nthose made."
-          },
           "name": {
             "type": [
               "string",
@@ -25979,13 +26728,6 @@
               "$ref": "#/components/schemas/LocationInfo"
             },
             "description": "Where its files are; for administrators only."
-          },
-          "make_collections_from_tmdb": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Whether a movie library makes a collection of each TMDB box set\nits movies are in (\"Make collections from TMDB\"); for\nadministrators only."
           },
           "name": {
             "type": "string"
@@ -26683,7 +27425,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "`manual` (works chosen), `smart` (a rule) or `box_set` (a\nprovider's)."
+            "description": "`manual` (works chosen) or `smart` (a rule)."
           },
           "library_row": {
             "type": [
@@ -26703,17 +27445,6 @@
               "null"
             ],
             "description": "A smart one's rule, as it's kept (catalog.md#smart-rules)."
-          },
-          "source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SourceInfo",
-                "description": "A box set's provider (`tmdb`) and its id there."
-              },
-              {
-                "type": "null"
-              }
-            ]
           }
         }
       },
@@ -26967,6 +27698,25 @@
           }
         },
         "additionalProperties": false
+      },
+      "MissingPart": {
+        "type": "object",
+        "description": "A film TMDB lists in a box set that the server doesn't have.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          },
+          "year": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32"
+          }
+        }
       },
       "Month": {
         "type": "object",
@@ -32471,9 +33221,17 @@
         "description": "What a search found, grouped by kind, best first in each. More kinds\nmay come (Live TV).",
         "required": [
           "titles",
-          "people"
+          "people",
+          "box_sets"
         ],
         "properties": {
+          "box_sets": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BoxSetCard"
+            },
+            "description": "Box sets the profile sees a film of, by name (catalog.md#box-sets)."
+          },
           "people": {
             "type": "array",
             "items": {
@@ -33759,29 +34517,14 @@
           }
         }
       },
-      "SourceInfo": {
-        "type": "object",
-        "description": "Where a box set comes from.",
-        "required": [
-          "provider",
-          "id"
-        ],
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "provider": {
-            "type": "string"
-          }
-        }
-      },
       "SourceKindName": {
         "type": "string",
         "description": "What a session's source is.",
         "enum": [
           "show",
           "playlist",
-          "collection"
+          "collection",
+          "box_set"
         ]
       },
       "SourceVideoView": {
@@ -35593,6 +36336,24 @@
           }
         },
         "additionalProperties": false
+      },
+      "YearSpan": {
+        "type": "object",
+        "description": "The years a box set's films span.",
+        "required": [
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "to": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
       }
     }
   },

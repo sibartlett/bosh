@@ -286,18 +286,7 @@
       "more": "The files in <root/> leave <name/>, with the copies they are. Works with no copy left go from the library."
     },
     "checksEvery_one": "Checks for changes every {{count, number}} hour",
-    "checksEvery_other": "Checks for changes every {{count, number}} hours",
-    "collectionsTitle": "Collections",
-    "tmdbSwitch": "Make collections from TMDB",
-    "tmdbHint": "A collection of each box set its movies are in, kept up to date as films arrive.",
-    "tmdbSaidOn": "Box sets made.",
-    "tmdbSaidOff": "Box sets removed.",
-    "tmdbAsk": {
-      "title": "Stop making box sets in {{name}}?",
-      "body": "The box sets already made are removed. They come back if you turn it on again.",
-      "confirm": "Stop making box sets",
-      "busy": "Turning it off…"
-    }
+    "checksEvery_other": "Checks for changes every {{count, number}} hours"
   },
   "attention": {
     "needsMatch": "Needs a match",

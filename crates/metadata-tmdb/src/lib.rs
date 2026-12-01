@@ -28,8 +28,8 @@ use integrations::{
     OutsideClient, OutsideError, Reason, Role, RoleHandle, Secrets, StatusCode, Summary,
 };
 use metadata_api::{
-    CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie, MovieCandidate,
-    MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, Season, Show, TEXT_AT_MOST, bounded,
+    BoxSetFound, CAST_AT_MOST, CREW_AT_MOST, Credit, LIST_AT_MOST, LONG_TEXT_AT_MOST, MetadataProvider, Movie,
+    MovieCandidate, MovieSearch, PICTURES_AT_MOST, Person, Picture, ProviderError, Season, Show, TEXT_AT_MOST, bounded,
 };
 use reqwest::header::{AUTHORIZATION, HeaderValue};
 use schemars::Schema;
@@ -38,6 +38,8 @@ use url::Url;
 
 /// Where TMDB's API is.
 pub const API: &str = "https://api.themoviedb.org/3/";
+/// The films of one box set kept, at most.
+const BOX_SET_PARTS_AT_MOST: usize = 200;
 /// Where TMDB's pictures are, by size.
 const IMAGES: &str = "https://image.tmdb.org/t/p/";
 /// The secret that holds the owner's key.
@@ -330,6 +332,21 @@ impl MetadataProvider for Client {
         })
     }
 
+    fn box_set<'a>(
+        &'a self,
+        id: &'a str,
+        language: &'a str,
+    ) -> BoxFuture<'a, metadata_api::Result<Option<BoxSetFound>>> {
+        Box::pin(async move {
+            if !is_id(id) {
+                return Ok(None);
+            }
+            let found: Option<TmdbBoxSet> =
+                self.get_json_up_to(&["collection", id], &[("language", language)], MOVIE_AT_MOST).await?;
+            Ok(found.map(TmdbBoxSet::into_box_set))
+        })
+    }
+
     fn person<'a>(&'a self, id: &'a str, language: &'a str) -> BoxFuture<'a, metadata_api::Result<Option<Person>>> {
         Box::pin(async move {
             if !is_id(id) {
@@ -550,6 +567,58 @@ struct TmdbMovie {
     images: Option<Images>,
     #[serde(default)]
     belongs_to_collection: Option<Collection>,
+}
+
+/// A collection (a box set) as `/collection/{id}` gives it.
+#[derive(Deserialize)]
+struct TmdbBoxSet {
+    id: u64,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    overview: Option<String>,
+    #[serde(default)]
+    poster_path: Option<String>,
+    #[serde(default)]
+    backdrop_path: Option<String>,
+    #[serde(default)]
+    parts: Vec<TmdbBoxSetPart>,
+}
+
+/// One of a collection's films.
+#[derive(Deserialize)]
+struct TmdbBoxSetPart {
+    id: u64,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    original_title: Option<String>,
+    #[serde(default)]
+    release_date: Option<String>,
+}
+
+impl TmdbBoxSet {
+    fn into_box_set(self) -> BoxSetFound {
+        let picture = |path: Option<String>, size: &str| {
+            path.filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}{size}{p}"))
+        };
+        BoxSetFound {
+            name: self.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)).unwrap_or_else(|| self.id.to_string()),
+            summary: self.overview.as_deref().and_then(|o| bounded(o, LONG_TEXT_AT_MOST)),
+            poster: picture(self.poster_path, "w780"),
+            backdrop: picture(self.backdrop_path, "w1280"),
+            parts: self
+                .parts
+                .into_iter()
+                .take(BOX_SET_PARTS_AT_MOST)
+                .filter_map(|p| {
+                    let title = p.title.or(p.original_title).as_deref().and_then(|t| bounded(t, TEXT_AT_MOST))?;
+                    let date = p.release_date.filter(|d| year_of(d).is_some() && d.len() == 10);
+                    Some((p.id.to_string(), title, date))
+                })
+                .collect(),
+        }
+    }
 }
 
 /// The collection a movie belongs to (a box set).

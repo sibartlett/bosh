@@ -17,7 +17,7 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, CatalogError, Collection, CollectionChange, CollectionKind, NewCollection, RowPlace, SmartRule};
+use catalog::{Access, CatalogError, Collection, CollectionChange, NewCollection, RowPlace, SmartRule};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -68,8 +68,7 @@ pub(crate) struct CollectionInfo {
 /// How a collection is made, and where it's pinned: for administrators.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct MadeInfo {
-    /// `manual` (works chosen), `smart` (a rule) or `box_set` (a
-    /// provider's).
+    /// `manual` (works chosen) or `smart` (a rule).
     kind: String,
     /// One of the four Bosh starts each library with: `recently_added`,
     /// `recently_released`, `top_rated` or `top_unwatched`.
@@ -82,9 +81,6 @@ pub(crate) struct MadeInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schema(value_type = Option<Object>)]
     rule: Option<serde_json::Value>,
-    /// A box set's provider (`tmdb`) and its id there.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    source: Option<SourceInfo>,
     /// The tool that keeps it, as its token is named: what's changed here
     /// lasts until its next run. Empty when the token has no name.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -97,20 +93,13 @@ pub(crate) struct MadeInfo {
     library_row: Option<i64>,
 }
 
-/// Where a box set comes from.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct SourceInfo {
-    provider: String,
-    id: String,
-}
-
 /// A library's category of collections.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CategoryInfo {
     id: Uuid,
     /// In the request's language, for a built-in one not renamed.
     title: String,
-    /// `highlights` or `box_sets` for the ones Bosh makes.
+    /// `highlights` for the one Bosh makes.
     #[serde(skip_serializing_if = "Option::is_none")]
     builtin: Option<String>,
 }
@@ -118,7 +107,7 @@ pub(crate) struct CategoryInfo {
 /// A library's collections and their categories.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CollectionList {
-    /// Highlights first, then Box sets, then the rest A to Z.
+    /// Highlights first, then the rest A to Z.
     categories: Vec<CategoryInfo>,
     /// By title.
     items: Vec<CollectionInfo>,
@@ -143,7 +132,6 @@ fn built_in_key(builtin: &str) -> Option<&'static str> {
         "top_rated" => "builtIn.top_rated",
         "top_unwatched" => "builtIn.top_unwatched",
         "highlights" => "builtIn.highlights",
-        "box_sets" => "builtIn.box_sets",
         _ => return None,
     })
 }
@@ -198,14 +186,10 @@ fn info(
     let title = title_of(&collection, language);
     let viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
     let made = admin.then(|| MadeInfo {
-        kind: match collection.kind {
-            CollectionKind::Provider => "box_set".to_owned(),
-            other => other.name().to_owned(),
-        },
+        kind: collection.kind.name().to_owned(),
         builtin: collection.builtin.clone(),
         renamed: collection.renamed,
         rule: collection.rule.as_ref().map(SmartRule::to_json),
-        source: collection.provider_id.clone().map(|(provider, id)| SourceInfo { provider, id }),
         kept_by: collection.kept_by.map(|_| collection.kept_by_name.clone().unwrap_or_default()),
         home_row: collection.home_position,
         library_row: collection.library_position,

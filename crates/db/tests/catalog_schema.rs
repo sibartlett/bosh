@@ -445,3 +445,123 @@ async fn pictures_keep_the_tier_they_are_fetched_in() {
     exec(&mut tx, "UPDATE works SET parent_id = NULL, root_id = id WHERE id = ?", &[1]).await;
     assert_eq!(tiers(&mut tx).await, [0, 0], "back at the top, a poster each");
 }
+
+#[tokio::test]
+async fn box_sets_leave_collections_and_keep_nothing_of_them() {
+    // As an older server's database meets the step that makes box sets
+    // their own: the collections made for them go, the rest keep their
+    // rows in order, and the setting goes.
+    const STEP: i64 = 20_270_139_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let mut before =
+        sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
+            .await
+            .unwrap();
+    assert!(before.migrations.iter().any(|m| m.version == STEP));
+    before.migrations = before.migrations.iter().filter(|m| m.version < STEP).cloned().collect::<Vec<_>>().into();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    before.run(&pool).await.unwrap();
+    for (sql, ids) in [
+        (
+            r#"INSERT INTO libraries (id, name, kind, position, language, country, settings, created, seq)
+               VALUES (?1, 'Movies', 'movies', 1, 'en', 'US', '{"collections":{"tmdb":true}}', 0, 0)"#,
+            &[1][..],
+        ),
+        (
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', 'First', 'first', 'provider', 1)",
+            &[2],
+        ),
+        (
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', 'Second', 'second', 'provider', 1)",
+            &[3],
+        ),
+        (
+            "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?, 'tmdb', '10', 'The Collection')",
+            &[2],
+        ),
+        (
+            "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?, 'tmdb', '10', 'The Collection')",
+            &[3],
+        ),
+        (
+            "INSERT INTO collections (id, library_id, title, sort_title, kind, home_position, created, seq)
+             VALUES (?, ?, 'The Collection', 'collection', 'provider', 1, 0, 0)",
+            &[4, 1],
+        ),
+        (
+            "INSERT INTO collections (id, library_id, title, sort_title, kind, home_position, created, seq)
+             VALUES (?, ?, 'Mine', 'mine', 'manual', 2, 0, 0)",
+            &[5, 1],
+        ),
+        (
+            "INSERT INTO collection_works (collection_id, work_id, position, source) VALUES (?, ?, 0, 'provider')",
+            &[4, 2],
+        ),
+        (
+            "INSERT INTO artwork (id, work_id, kind, source, url, chosen) VALUES (?, ?, 'poster', 'provider', 'u', 1)",
+            &[6, 2],
+        ),
+    ] {
+        let mut query = sqlx::query(sql);
+        for n in ids {
+            query = query.bind(id(*n));
+        }
+        query.execute(&pool).await.unwrap();
+    }
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let sets: Vec<(String, String, String)> =
+        sqlx::query_as("SELECT provider, provider_id, name FROM box_sets").fetch_all(db.read()).await.unwrap();
+    assert_eq!(sets, [("tmdb".into(), "10".into(), "The Collection".into())], "one, as given");
+    let found: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM search_names WHERE kind = 'box_set'")
+        .fetch_one(db.read())
+        .await
+        .unwrap();
+    assert_eq!(found, 1);
+    let rows: Vec<(Vec<u8>, i64)> =
+        sqlx::query_as("SELECT id, home_position FROM collections").fetch_all(db.read()).await.unwrap();
+    assert_eq!(rows, [(id(5), 1)], "the rest move up");
+    let settings: String = sqlx::query_scalar("SELECT settings FROM libraries").fetch_one(db.read()).await.unwrap();
+    assert!(!settings.contains("collections"), "{settings}");
+    let kept: Vec<(Vec<u8>, i64)> =
+        sqlx::query_as("SELECT work_id, fetch_tier FROM artwork").fetch_all(db.read()).await.unwrap();
+    assert_eq!(kept, [(id(2), 0)], "a work's pictures stay as they were");
+    db.close().await;
+}
+
+#[tokio::test]
+async fn a_box_sets_pictures_are_with_the_top_level_works() {
+    let (_dir, db) = migrated().await;
+    let mut tx = db.write().await.unwrap();
+    for (sql, ids) in [
+        (
+            "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+             VALUES (?, 'tmdb', '10', 'The Collection', 'collection', 0, 0)",
+            &[1][..],
+        ),
+        ("INSERT INTO artwork (id, box_set_id, kind, source, url) VALUES (?, ?, 'poster', 'provider', 'u')", &[10, 1]),
+        (
+            "INSERT INTO artwork (id, box_set_id, kind, source, url) VALUES (?, ?, 'backdrop', 'provider', 'u')",
+            &[11, 1],
+        ),
+    ] {
+        exec(&mut tx, sql, ids).await;
+    }
+    assert_eq!(tiers(&mut tx).await, [0, 1], "its poster with theirs, its backdrop next");
+    let both = sqlx::query(
+        "INSERT INTO artwork (id, work_id, box_set_id, kind, source) VALUES (?1, ?2, ?2, 'poster', 'owner')",
+    )
+    .bind(id(12))
+    .bind(id(1))
+    .execute(&mut *tx)
+    .await;
+    assert!(both.is_err(), "one owner each");
+    exec(&mut tx, "DELETE FROM box_sets WHERE id = ?", &[1]).await;
+    assert!(tiers(&mut tx).await.is_empty(), "they go with it");
+}

@@ -1,8 +1,9 @@
 // A library's sections (specs/web.md#libraries): Recommended, its rows
 // the server composes (Continue Watching for it, then its collections in
 // the administrators' order, each with View collection); Library, the
-// grid; and Collections (DESIGN.md#collections-and-playlists), one shelf
-// per category, Highlights first, then Box sets, then the rest A to Z.
+// grid; Collections (DESIGN.md#collections-and-playlists), one shelf per
+// category, Highlights first, then the rest A to Z; and, in a movie
+// library, Box sets (DESIGN.md#box-sets).
 // Administrators read a line above the shelves ("10 collections in Movies,
 // in 6 categories") with New collection at its end, and arrange the rows
 // in place, from a quiet link at Recommended's foot.
@@ -19,12 +20,13 @@ import { libraryCollectionsQuery, libraryHomeQuery, type Category, type Collecti
 import { CollectionCard } from "./covers";
 
 /** The section links under a library's name. */
-export function LibrarySections({ library }: { library: Pick<Library, "id" | "name"> }) {
+export function LibrarySections({ library }: { library: Pick<Library, "id" | "name" | "kind"> }) {
   const { t } = useTranslation("collections");
   const sections = [
     { to: `/libraries/${library.id}/recommended`, label: t("sections.recommended") },
     { to: `/libraries/${library.id}`, label: t("sections.library"), end: true },
     { to: `/libraries/${library.id}/collections`, label: t("sections.collections") },
+    ...(library.kind === "movies" ? [{ to: `/libraries/${library.id}/box-sets`, label: t("sections.boxSets") }] : []),
   ];
   return (
     <nav className="section-links library-sections" aria-label={t("sections.label", { name: library.name })}>

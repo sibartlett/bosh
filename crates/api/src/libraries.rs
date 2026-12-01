@@ -94,11 +94,6 @@ pub(crate) struct LibraryDetailInfo {
     /// takes; for administrators only.
     #[serde(skip_serializing_if = "Option::is_none")]
     background: Option<BackgroundInfo>,
-    /// Whether a movie library makes a collection of each TMDB box set
-    /// its movies are in ("Make collections from TMDB"); for
-    /// administrators only.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    make_collections_from_tmdb: Option<bool>,
 }
 
 /// A library's background work (scanning.md#background-work): which kinds
@@ -232,13 +227,7 @@ impl LibraryDetailInfo {
         } else {
             None
         };
-        let make_collections_from_tmdb = if viewer.admin && detail.library.kind == "movies" {
-            state.catalog.makes_box_sets(detail.library.id).await?
-        } else {
-            None
-        };
         Ok(Self {
-            make_collections_from_tmdb,
             id: detail.library.id,
             name: detail.library.name,
             kind: detail.library.kind,
@@ -485,10 +474,11 @@ pub(crate) struct LibraryChangeRequest {
     country: Option<Option<String>>,
     /// Which kinds of background work it gets, each changed on its own.
     background: Option<BackgroundChangeRequest>,
-    /// A movie library's "Make collections from TMDB": on makes a
-    /// collection of each TMDB box set its movies are in; off removes
-    /// those made.
-    make_collections_from_tmdb: Option<bool>,
+    /// Gone: box sets aren't collections, and every movie library has
+    /// them (catalog.md#box-sets). Sending it is `400`, naming it.
+    #[serde(default)]
+    #[schema(ignore)]
+    make_collections_from_tmdb: Option<serde_json::Value>,
 }
 
 /// Whether a library of `kind` can have seek previews: videos only.
@@ -544,13 +534,7 @@ pub(crate) async fn change(
     };
     // Checked before anything's written, so a refusal changes nothing.
     if request.make_collections_from_tmdb.is_some() {
-        match state.catalog.library(id).await {
-            Ok(Some(detail)) if detail.library.kind != "movies" => {
-                return invalid("make_collections_from_tmdb", "libraries.noBoxSetsHere");
-            }
-            Ok(_) => {}
-            Err(err) => return internal(&err),
-        }
+        return ApiError::bad_field("make_collections_from_tmdb", "libraries.boxSetsAlways").into_response();
     }
     if background.previews == Some(true) {
         match state.catalog.library(id).await {
@@ -567,10 +551,6 @@ pub(crate) async fn change(
         state.catalog.library(id).await.map(|found| found.map(|detail| (detail, false)))
     } else {
         state.catalog.change_library(id, change).await
-    };
-    let changed = match (changed, request.make_collections_from_tmdb) {
-        (Ok(Some(found)), Some(on)) => state.catalog.set_box_sets(id, on).await.map(|_| Some(found)),
-        (changed, _) => changed,
     };
     let changed = match changed {
         Ok(Some((detail, moved))) if !background.is_empty() => {

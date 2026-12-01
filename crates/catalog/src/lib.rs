@@ -48,14 +48,17 @@ mod watched;
 pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
 pub use activity::ActivityWork;
 pub use artwork::{
-    BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST, Picture, ToFetch,
-    fetch_again_after,
+    ArtworkOwner, BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST,
+    Picture, ToFetch, fetch_again_after,
 };
 pub use attention::{
     LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, RetryProbe, WAITING_AT_MOST, Waiting,
     WaitingList,
 };
-pub use box_sets::BoxSet;
+pub use box_sets::{
+    BOX_SET_LISTED_FROM, BOX_SET_NAME_AT_MOST, BOX_SET_PARTS_AT_MOST, BOX_SET_SUMMARY_AT_MOST, BoxSet, BoxSetCover,
+    BoxSetEntry, BoxSetInfo, BoxSetPart, BoxSetPartInfo, BoxSetPoster, BoxSetToFetch, BoxSetView,
+};
 pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
 pub use browse::{HomeArrival, LibraryChanges};
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed, Rechecked, Revisit};

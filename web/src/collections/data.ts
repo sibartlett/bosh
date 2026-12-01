@@ -158,10 +158,10 @@ export function mayBeLimited(me: Me | undefined): boolean {
   return !!me && me.profile.role === "member" && !me.profile.main;
 }
 
-/** How a collection is made, for administrators: `manual`, `smart`, `box_set`; none for others. */
-export function madeKind(collection: Collection): "manual" | "smart" | "box_set" | null {
+/** How a collection is made, for administrators: `manual` or `smart`; none for others. */
+export function madeKind(collection: Collection): "manual" | "smart" | null {
   const kind = collection.made?.kind;
-  return kind === "manual" || kind === "smart" || kind === "box_set" ? kind : null;
+  return kind === "manual" || kind === "smart" ? kind : null;
 }
 
 /** Whether a collection's own order can be changed by hand. */

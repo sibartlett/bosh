@@ -172,16 +172,6 @@ test("an administrator reads how a smart collection is kept, and pins it to the 
   expect(sent.filter((s) => s.route === "PATCH /api/v1/collections/c2").map((s) => s.body)).toEqual([{ on_library_home: true }, { on_library_home: false }]);
 });
 
-test("a box set's note says where to stop them, linked to the setting", async () => {
-  signedIn({
-    "GET /api/v1/collections/c3": () => ({ status: 200, body: { ...lateNight, id: "c3", title: "Dune Collection", made: { ...lateNight.made, kind: "box_set" } } }),
-    "GET /api/v1/collections/c3/works": () => ({ status: 200, body: { items: [card("w1", "Dune")], total: 1 } }),
-  });
-  start("/collections/c3");
-  expect(await screen.findByText("A box set from TMDB")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Make collections from TMDB" }).getAttribute("href")).toBe("/settings/libraries/l1#library-collections");
-});
-
 test("the editor checks a condition left empty on its row, and marks the row the server refuses", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight] } }),

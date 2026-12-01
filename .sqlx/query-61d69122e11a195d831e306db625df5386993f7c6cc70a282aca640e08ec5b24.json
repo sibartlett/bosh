@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET chosen = (id = (SELECT id FROM artwork WHERE box_set_id = ?1 AND kind = 'poster'\n                                                     AND source = 'provider' ORDER BY rank, id LIMIT 1))\n                     WHERE box_set_id = ?1 AND kind = 'poster'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "61d69122e11a195d831e306db625df5386993f7c6cc70a282aca640e08ec5b24"
+}

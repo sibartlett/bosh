@@ -184,6 +184,13 @@ impl ApiError {
         Self { code: ErrorCode::Invalid, message: why.clone(), details: None, fields: vec![(field, why)] }
     }
 
+    /// `bad_request`, for a `field` that isn't taken: `why` is the
+    /// message, and `details.fields` names the field.
+    pub fn bad_field(field: &'static str, why: impl Into<Text>) -> Self {
+        let why = why.into();
+        Self { code: ErrorCode::BadRequest, message: why.clone(), details: None, fields: vec![(field, why)] }
+    }
+
     pub fn with_details(mut self, details: serde_json::Value) -> Self {
         self.details = Some(details);
         self

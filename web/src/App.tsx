@@ -12,6 +12,7 @@ import { HomePage } from "./home";
 import { useLanguage, withWords, type Language } from "./i18n";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
+import { BoxSetPage, EditBoxSetPage } from "./boxSets/BoxSets";
 import { CollectionPage } from "./collections/CollectionPage";
 import { EditCollectionPage, EditPlaylistPage, NewCollectionPage, NewPlaylistPage } from "./collections/Editor";
 import { PlaylistPage, PlaylistsPage } from "./collections/Playlists";
@@ -129,6 +130,9 @@ function Pages() {
         <Route path="/libraries/:id/collections" element={<WithMe>{(me) => <LibraryPage me={me} section="collections" />}</WithMe>} />
         <Route path="/libraries/:id/collections/new" element={<WithMe>{(me) => <NewCollectionPage me={me} />}</WithMe>} />
         <Route path="/libraries/:id/rows" element={<WithMe>{(me) => <LibraryRowsPage me={me} />}</WithMe>} />
+        <Route path="/libraries/:id/box-sets" element={<WithMe>{(me) => <LibraryPage me={me} section="box-sets" />}</WithMe>} />
+        <Route path="/box-sets/:id" element={<WithMe>{(me) => <BoxSetPage me={me} />}</WithMe>} />
+        <Route path="/box-sets/:id/edit" element={<WithMe>{(me) => <EditBoxSetPage me={me} />}</WithMe>} />
         <Route path="/collections/:id" element={<WithMe>{(me) => <CollectionPage me={me} />}</WithMe>} />
         <Route path="/collections/:id/edit" element={<WithMe>{(me) => <EditCollectionPage me={me} />}</WithMe>} />
         <Route path="/rows/home" element={<WithMe>{(me) => <HomeRowsPage me={me} />}</WithMe>} />

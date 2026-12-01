@@ -50,14 +50,14 @@ export function worksWord(libraryKind: string | undefined, n: number): string {
 
 /**
  * A collection as a poster: its cover, its name and how many. Administrators
- * also read what keeps it ("Smart · 12 films", "Box set · 2 films").
+ * also read what keeps it ("Smart · 12 films").
  */
 export function CollectionCard({ collection, libraryKind }: { collection: Collection; libraryKind?: string }) {
   const { t } = useTranslation("collections");
   const made = madeKind(collection);
   const n = collection.count;
   const what = worksWord(libraryKind, n);
-  const line = made === "smart" ? t("card.smart", { what }) : made === "box_set" ? t("card.boxSet", { what }) : what;
+  const line = made === "smart" ? t("card.smart", { what }) : what;
   return (
     <Link className="entry" to={`/collections/${collection.id}`} aria-label={t("card.label", { title: collection.title, line })}>
       <CollectionCover collection={collection} />

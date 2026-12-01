@@ -1,6 +1,6 @@
 //! Collections (catalog.md#collections-and-playlists): a library's works
-//! grouped by administrators (manual), by a rule (smart), or by a provider
-//! (box sets from TMDB, kept by [`crate::box_sets`]); their categories; and
+//! grouped by administrators (manual) or by a rule (smart); their
+//! categories; and
 //! the rows they make on Home and on their library's home
 //! (catalog.md#pinned-rows).
 //!
@@ -35,7 +35,7 @@ pub const CHANGED_AT_MOST: usize = 1000;
 pub const ROWS_AT_MOST: usize = 50;
 /// The built-in collections, in the order they're made.
 pub const BUILT_IN: &[&str] = &["recently_added", "recently_released", "top_rated", "top_unwatched"];
-/// The orders a manual collection or a box set can have.
+/// The orders a manual collection can have.
 pub const COLLECTION_SORTS: &[&str] = &["custom", "release", "title", "added"];
 
 /// A collection's category.
@@ -43,7 +43,7 @@ pub const COLLECTION_SORTS: &[&str] = &["custom", "release", "title", "added"];
 pub struct Category {
     pub id: Uuid,
     pub library: Uuid,
-    /// `highlights` or `box_sets` for the built-in ones, named in each
+    /// `highlights` for the built-in one, named in each
     /// profile's language; `None` for an administrator's.
     pub builtin: Option<String>,
     /// An administrator's category's title.
@@ -57,8 +57,6 @@ pub enum CollectionKind {
     Manual,
     /// Works a rule finds.
     Smart,
-    /// A provider's box set: its works are the provider's.
-    Provider,
 }
 
 impl CollectionKind {
@@ -66,14 +64,12 @@ impl CollectionKind {
         match self {
             Self::Manual => "manual",
             Self::Smart => "smart",
-            Self::Provider => "provider",
         }
     }
 
     fn read(name: &str) -> Self {
         match name {
             "smart" => Self::Smart,
-            "provider" => Self::Provider,
             _ => Self::Manual,
         }
     }
@@ -96,7 +92,7 @@ pub struct Collection {
     pub kind: CollectionKind,
     /// A smart one's rule.
     pub rule: Option<SmartRule>,
-    /// A manual one's or a box set's order: one of [`COLLECTION_SORTS`].
+    /// A manual one's order: one of [`COLLECTION_SORTS`].
     pub sort: String,
     /// Its own poster, as a blob reference, if one was chosen.
     pub poster: Option<String>,
@@ -106,8 +102,6 @@ pub struct Collection {
     /// The tool's token that keeps it, and the token's name.
     pub kept_by: Option<Uuid>,
     pub kept_by_name: Option<String>,
-    /// A box set's provider and its id there (`tmdb`, `10`).
-    pub provider_id: Option<(String, String)>,
     pub created: i64,
     pub seq: i64,
 }
@@ -246,8 +240,6 @@ struct CollectionRow {
     library_position: Option<i64>,
     kept_by: Option<Uuid>,
     kept_by_name: Option<String>,
-    provider: Option<String>,
-    value: Option<String>,
     created: i64,
     seq: i64,
 }
@@ -272,7 +264,6 @@ impl From<CollectionRow> for Collection {
             library_position: row.library_position,
             kept_by: row.kept_by,
             kept_by_name: row.kept_by_name,
-            provider_id: row.provider.zip(row.value),
             created: row.created,
             seq: row.seq,
         }
@@ -355,8 +346,8 @@ impl Catalog {
             r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.category_id AS "category_id?: Uuid",
                       c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
-                      i.provider AS "provider?", i.value AS "value?", c.created, c.seq
-               FROM collections c LEFT JOIN collection_ids i ON i.collection_id = c.id
+                      c.created, c.seq
+               FROM collections c
                WHERE c.id = ?1"#,
             id
         )
@@ -372,8 +363,8 @@ impl Catalog {
             r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.category_id AS "category_id?: Uuid",
                       c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
-                      i.provider AS "provider?", i.value AS "value?", c.created, c.seq
-               FROM collections c LEFT JOIN collection_ids i ON i.collection_id = c.id
+                      c.created, c.seq
+               FROM collections c
                WHERE c.library_id = ?1 ORDER BY c.sort_title, c.id"#,
             library
         )
@@ -393,8 +384,8 @@ impl Catalog {
             r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.category_id AS "category_id?: Uuid",
                       c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
-                      i.provider AS "provider?", i.value AS "value?", c.created, c.seq
-               FROM collections c LEFT JOIN collection_ids i ON i.collection_id = c.id
+                      c.created, c.seq
+               FROM collections c
                WHERE CASE WHEN ?1 THEN c.home_position IS NOT NULL
                           ELSE c.library_id = ?2 AND c.library_position IS NOT NULL END
                ORDER BY CASE WHEN ?1 THEN c.home_position ELSE c.library_position END, c.id"#,
@@ -570,8 +561,7 @@ impl Catalog {
         self.collection(id).await?.ok_or(CatalogError::Db(sqlx::Error::RowNotFound))
     }
 
-    /// Changes a collection: `None` if there's no such collection. A box
-    /// set takes a new title, summary, category and order, never a rule.
+    /// Changes a collection: `None` if there's no such collection.
     pub async fn change_collection(
         &self,
         id: Uuid,
@@ -583,9 +573,6 @@ impl Catalog {
             return Err(invalid("sort", "catalog.collections.noSuchSort"));
         }
         let Some(before) = self.collection(id).await? else { return Ok(None) };
-        if before.kind == CollectionKind::Provider && change.rule.is_some() {
-            return Err(invalid("rule", "catalog.collections.boxSetRule"));
-        }
         // What a smart one found, for one made manual: as the profile
         // making it so sees it (its own data, for a rule about the person
         // looking), and refused if it's more than a collection holds.
@@ -694,7 +681,7 @@ impl Catalog {
     /// Adds `works` to a manual collection, at its end, in order: those in
     /// it already stay where they are. Each must be a movie, show or
     /// episode in the collection's library. `None` if there's no such
-    /// collection; refused for a smart one or a box set. How many were
+    /// collection; refused for a smart one. How many were
     /// added.
     pub async fn add_to_collection(
         &self,
@@ -729,7 +716,7 @@ impl Catalog {
     }
 
     /// Takes `works` out of a manual collection. `None` if there's no such
-    /// collection; refused for a smart one or a box set. How many were
+    /// collection; refused for a smart one. How many were
     /// taken out.
     pub async fn remove_from_collection(
         &self,
@@ -842,7 +829,7 @@ impl Catalog {
         Ok((page, total))
     }
 
-    /// A manual collection's or a box set's works that `access` sees in
+    /// A manual collection's works that `access` sees in
     /// its library, in `sort`'s order.
     pub(crate) async fn fixed_works(
         &self,
@@ -881,7 +868,7 @@ impl Catalog {
         .await?)
     }
 
-    /// The collections named that are manual ones or box sets, in
+    /// The collections named that are manual ones, in
     /// `library` when it's given, of libraries `access` sees.
     pub(crate) async fn fixed_collections(
         &self,
@@ -893,7 +880,7 @@ impl Catalog {
         let libraries = access.libraries_json();
         Ok(sqlx::query_scalar!(
             r#"SELECT id AS "id!: Uuid" FROM collections
-               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND kind IN ('manual', 'provider')
+               WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'manual'
                  AND (?2 IS NULL OR library_id = ?2)
                  AND (?3 IS NULL OR library_id IN (SELECT unhex(value) FROM json_each(?3)))"#,
             wanted,
@@ -904,7 +891,7 @@ impl Catalog {
         .await?)
     }
 
-    /// The collections that hold `work` (manual ones and box sets) in
+    /// The manual collections that hold `work` in
     /// libraries `access` sees, by title.
     pub async fn collections_of_work(&self, access: &Access, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
         let libraries = access.libraries_json();
@@ -920,13 +907,13 @@ impl Catalog {
         .await?)
     }
 
-    /// A library's categories: Highlights, then Box sets, then the rest by
+    /// A library's categories: Highlights, then the rest by
     /// title.
     pub async fn categories(&self, library: Uuid) -> Result<Vec<Category>, CatalogError> {
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", library_id AS "library!: Uuid", builtin, title FROM collection_categories
                WHERE library_id = ?1
-               ORDER BY CASE builtin WHEN 'highlights' THEN 0 WHEN 'box_sets' THEN 1 ELSE 2 END, lower(title), id"#,
+               ORDER BY CASE builtin WHEN 'highlights' THEN 0 ELSE 1 END, lower(title), id"#,
             library
         )
         .fetch_all(self.db.read())

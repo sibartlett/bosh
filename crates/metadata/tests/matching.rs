@@ -44,6 +44,7 @@ fn movies() -> Vec<FakeMovie> {
         FakeMovie { popularity: 80.0, ..FakeMovie::new(438631, "Dune", "2021-09-15") },
         FakeMovie {
             original_title: "Le Fabuleux Destin d'Amélie Poulain",
+            collection: Some((7000, "Amélie Collection")),
             ..FakeMovie::new(194, "Amélie", "2001-04-25")
         },
         // Wish (2023): Disney's, and smaller films of the same title and
@@ -715,4 +716,37 @@ async fn answers_that_cant_be_read_hold_up_only_their_works() {
     s.add("Heat", Some(1995), &[]).await;
     let next = s.run().await;
     assert_eq!(next.matched, 1, "the next work isn't held up: {next:?}");
+}
+
+#[tokio::test]
+async fn a_box_sets_parts_and_pictures_are_read_once_its_film_is_matched() {
+    let s = setup().await;
+    s.fake.add_collection_part(7000, 7001, "Amélie Again", "2009-01-01");
+    let amelie = s.add("Amélie", Some(2001), &[]).await;
+    let matched = s.run().await;
+    assert_eq!(matched.box_sets, 1, "{matched:?}");
+    let sets = s.catalog.box_sets_seen(&catalog::Access::everything(), false, 1).await.unwrap();
+    assert_eq!(sets.len(), 1);
+    let set = &sets[0];
+    assert_eq!(set.set.name, "Amélie Collection", "as TMDB names it");
+    assert_eq!(set.set.summary.as_deref(), Some("All of Amélie Collection."));
+    assert_eq!(
+        set.parts,
+        vec![
+            catalog::BoxSetPart::Here(amelie),
+            catalog::BoxSetPart::Missing { title: "Amélie Again".into(), year: Some(2009) },
+        ]
+    );
+    // Its poster with the films' posters, its backdrop next; nothing of
+    // the film it doesn't have.
+    let tiers: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT kind, fetch_tier FROM artwork WHERE box_set_id IS NOT NULL AND chosen = 1 ORDER BY fetch_tier",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    assert_eq!(tiers, [("poster".into(), 0), ("backdrop".into(), 1)]);
+    let asked = s.fake.requests();
+    s.run().await;
+    assert_eq!(s.fake.requests(), asked, "read once until its films change");
 }

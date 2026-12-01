@@ -12,7 +12,8 @@
     "shows": "TV Shows",
     "episodes": "Episodes",
     "people": "People",
-    "all": "All"
+    "all": "All",
+    "boxSets": "Box sets"
   },
   "matches_one": "{{shown}} match",
   "matches_other": "{{shown}} matches",

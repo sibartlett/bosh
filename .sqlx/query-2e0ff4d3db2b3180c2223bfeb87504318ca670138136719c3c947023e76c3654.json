@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!: Uuid\", COUNT(DISTINCT b.work_id) AS \"n!: i64\"\n               FROM work_box_sets b JOIN box_sets s ON s.provider = b.provider AND s.provider_id = b.value\n               JOIN works w ON w.id = b.work_id\n               WHERE b.work_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'movie'\n               GROUP BY s.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "n!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "2e0ff4d3db2b3180c2223bfeb87504318ca670138136719c3c947023e76c3654"
+}

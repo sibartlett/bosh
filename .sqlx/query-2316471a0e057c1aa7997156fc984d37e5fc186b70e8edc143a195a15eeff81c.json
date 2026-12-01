@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT url AS \"url!\" FROM artwork WHERE box_set_id = ?1 AND kind = ?2 AND source = 'provider'\n           AND url IS NOT NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "url!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "2316471a0e057c1aa7997156fc984d37e5fc186b70e8edc143a195a15eeff81c"
+}

@@ -25,7 +25,7 @@ export interface Opened {
    * Played from a playlist or a collection (or a show), whose next titles
    * the queue carries on with: its kind, id, and this title's place in it.
    */
-  from?: { kind: "show" | "playlist" | "collection"; id: string; at?: number };
+  from?: { kind: "show" | "playlist" | "collection" | "box_set"; id: string; at?: number };
   /** Titles to put in Up next once it plays, in order: a list shuffled. */
   then?: string[];
 }

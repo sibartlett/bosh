@@ -275,6 +275,7 @@ function Collections({ report }: { report: Report }) {
   const manual = of(cols, "manual").length;
   const smart = of(cols, "smart");
   const again = of(cols, "found_again").length;
+  const boxSets = of(cols, "box_set");
   const byTool = cols.filter((c) => c.by_a_tool);
   const differs = smart.filter((c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0));
   const looks = [...cols, ...lists].filter((c) => c.how === "as_listed" || c.how === "not_made" || c.how === "removed_here");
@@ -292,6 +293,7 @@ function Collections({ report }: { report: Report }) {
         <SumItem icon="stack">{t("report.cols.manual", { count: manual, n: count(manual) })}</SumItem>
         {smart.length > 0 && <SumItem icon="check">{t("report.cols.smart", { count: smart.length, n: count(smart.length) })}</SumItem>}
         {again > 0 && <SumItem icon="refresh">{t("report.cols.again", { count: again, n: count(again) })}</SumItem>}
+        {boxSets.length > 0 && <SumItem icon="stack">{t("report.cols.boxSets", { count: boxSets.length, list: andList(boxSets.map((c) => c.title)) })}</SumItem>}
         {differs.map((c) => {
           const d = (c as CollectionBrought).differs!;
           return (

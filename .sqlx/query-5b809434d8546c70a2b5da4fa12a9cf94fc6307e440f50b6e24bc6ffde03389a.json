@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", library_id AS \"library!: Uuid\", builtin, title FROM collection_categories\n               WHERE library_id = ?1\n               ORDER BY CASE builtin WHEN 'highlights' THEN 0 WHEN 'box_sets' THEN 1 ELSE 2 END, lower(title), id",
+  "query": "SELECT id AS \"id!: Uuid\", library_id AS \"library!: Uuid\", builtin, title FROM collection_categories\n               WHERE library_id = ?1\n               ORDER BY CASE builtin WHEN 'highlights' THEN 0 ELSE 1 END, lower(title), id",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "b9cae6c12a1e7709334ba9840d64e5aca9e0cdde64bae20703bffc80991ecaec"
+  "hash": "5b809434d8546c70a2b5da4fa12a9cf94fc6307e440f50b6e24bc6ffde03389a"
 }

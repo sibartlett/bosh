@@ -1908,6 +1908,81 @@ async fn collections_and_playlists_are_box_sets_and_playlists() {
     assert_eq!(shared.status(), StatusCode::BAD_REQUEST);
 }
 
+#[tokio::test]
+async fn box_sets_are_a_view_of_their_own() {
+    let s = server().await;
+    let (token, user) = s.sign_in().await;
+    // Two films of a series, put in the library as the catalog keeps them.
+    let mut tx = s.db.write().await.unwrap();
+    for (n, title, year) in [(91_u128, "Second", 2005), (90, "First", 2001)] {
+        let id = Uuid::from_u128(n);
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, year, date, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', ?2, ?3, ?4, ?4 || '-06-01', 'provider', 0)",
+        )
+        .bind(id)
+        .bind(title)
+        .bind(title.to_lowercase())
+        .bind(year)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?2, ?2, 'movie', 1, 1, 0)",
+        )
+        .bind(s.library)
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Films')",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+         VALUES (?1, 'tmdb', '10', 'The Films', 'films', 0, 0)",
+    )
+    .bind(Uuid::from_u128(77))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
+    assert!(!names(&views).contains(&"Collections"), "a box set isn't a collection");
+    let view = views.iter().find(|v| v["Name"] == "Box sets").unwrap();
+    assert_eq!(view["CollectionType"], "boxsets");
+    let view = view["Id"].as_str().unwrap().to_owned();
+    let sets = s.items(&token, &format!("/Items?ParentId={view}")).await;
+    assert_eq!(names(&sets), ["The Films"]);
+    assert_eq!(sets[0]["Type"], "BoxSet");
+    assert_eq!(sets[0]["ChildCount"], 2);
+    let set = sets[0]["Id"].as_str().unwrap().to_owned();
+    let films = s.items(&token, &format!("/Items?ParentId={set}")).await;
+    assert_eq!(names(&films), ["First", "Second"], "in release order");
+    let opened = s.get(&token, &format!("/Users/{user}/Items/{set}")).await;
+    check_item(&opened);
+    // Read-only: nothing is made in it, and the set isn't changed.
+    let made = s.send(Method::POST, &format!("/Collections?name=Mine&parentId={view}"), None, Some(&token)).await;
+    assert_eq!(made.status(), StatusCode::FORBIDDEN);
+    let added = s
+        .send(Method::POST, &format!("/Collections/{set}/Items?ids={}", hex(Uuid::from_u128(90))), None, Some(&token))
+        .await;
+    assert_eq!(added.status(), StatusCode::FORBIDDEN);
+    // Hidden, it leaves the view.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE box_sets SET hidden = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let views = s.items(&token, &format!("/UserViews?userId={user}")).await;
+    assert!(!names(&views).contains(&"Box sets"), "{views:?}");
+}
+
 /// The size of a picture's bytes, as its header says.
 fn size_of(bytes: &[u8]) -> (u32, u32) {
     let (_, width, height) = metadata::picture::read(bytes).unwrap();

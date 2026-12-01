@@ -15,13 +15,21 @@
 //!
 //! Built-in collections (Recently Added and the rest) stay off the
 //! Collections view: apps have their own rows for those.
+//!
+//! TMDB's film series aren't collections: they're box sets
+//! (jellyfin.md#box-sets), `BoxSet`s too but under a Box sets view of their
+//! own, read-only, each listing the films the profile may see in release
+//! order, never those the server doesn't have.
 
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use catalog::{Access, CatalogError, Collection, NewCollection, Playlist, SmartRule};
+use catalog::{
+    Access, BOX_SET_LISTED_FROM, BoxSetCover, BoxSetPart, BoxSetView, CatalogError, Collection, NewCollection,
+    Playlist, SmartRule,
+};
 use serde::Serialize;
 use uuid::Uuid;
 
@@ -132,6 +140,79 @@ async fn box_set_item(jellyfin: &Jellyfin, collection: &Collection, count: i64, 
     .item(jellyfin))
 }
 
+/// The box sets (TMDB's film series) the caller sees in the Box sets view:
+/// with two films it may see, hidden ones never, by name.
+async fn tmdb_box_sets(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<BoxSetView>> {
+    Ok(jellyfin.inner.catalog.box_sets_seen(&caller.limits.access, false, BOX_SET_LISTED_FROM).await?)
+}
+
+/// The box set `id` as the caller sees it, if it sees a film of it.
+async fn tmdb_box_set(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfResult<Option<BoxSetView>> {
+    Ok(jellyfin.inner.catalog.box_set(&caller.limits.access, id, false).await?)
+}
+
+fn tmdb_box_set_item(jellyfin: &Jellyfin, view: &BoxSetView, backdrop: Option<&catalog::Picture>) -> Item {
+    let poster = match &view.cover {
+        Some(BoxSetCover::Own(picture) | BoxSetCover::Film(_, picture)) => Some(picture),
+        None => None,
+    };
+    let mut item = Folder {
+        id: view.set.id,
+        name: view.set.name.clone(),
+        kind: "BoxSet",
+        collection_type: None,
+        media_type: "Unknown",
+        overview: view.set.summary.clone(),
+        parent: Some(jellyfin.inner.keys.box_sets_view()),
+        children: Some(i64::try_from(view.have).unwrap_or(i64::MAX)),
+        poster,
+        created: Some(view.set.created),
+    }
+    .item(jellyfin);
+    item.backdrop_image_tags = backdrop.map(|p| crate::items::tag(&p.hash)).into_iter().collect();
+    item
+}
+
+async fn tmdb_box_set_items(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
+    let mut items = Vec::new();
+    for view in tmdb_box_sets(jellyfin, caller).await? {
+        let backdrop = jellyfin.inner.catalog.box_set_picture(view.set.id, "backdrop").await?;
+        items.push(tmdb_box_set_item(jellyfin, &view, backdrop.as_ref()));
+    }
+    Ok(items)
+}
+
+/// A box set's picture of `kind` (`poster` or `backdrop`), when `id` is a
+/// box set: its cover as the caller sees it (its own, else its first film
+/// it may see), or with no token, as everyone sees it. `Err` when it's a
+/// box set the caller doesn't see, or one without such a picture.
+pub(crate) async fn box_set_picture(
+    jellyfin: &Jellyfin,
+    caller: Option<&Caller>,
+    id: Uuid,
+    kind: &str,
+) -> JfResult<Option<catalog::Picture>> {
+    let catalog = &jellyfin.inner.catalog;
+    if catalog.box_set_entry(id).await?.is_none() {
+        return Ok(None);
+    }
+    let access = caller.map_or_else(Access::everything, |c| c.limits.access.clone());
+    let view = catalog.box_set(&access, id, false).await?.ok_or(JfError::NotFound)?;
+    let picture = match kind {
+        "poster" => view.cover.map(|cover| match cover {
+            BoxSetCover::Own(picture) | BoxSetCover::Film(_, picture) => picture,
+        }),
+        "backdrop" => catalog.box_set_picture(id, "backdrop").await?,
+        _ => None,
+    };
+    picture.map(Some).ok_or(JfError::NotFound)
+}
+
+/// Whether `id` is a box set (TMDB's): changed only in the web client.
+async fn is_tmdb_box_set(jellyfin: &Jellyfin, id: Uuid) -> JfResult<bool> {
+    Ok(id == jellyfin.inner.keys.box_sets_view() || jellyfin.inner.catalog.box_set_entry(id).await?.is_some())
+}
+
 async fn playlist_item(jellyfin: &Jellyfin, caller: &Caller, playlist: &Playlist) -> JfResult<Item> {
     let entries = jellyfin.inner.catalog.playlist_entries(&caller.limits.access, playlist).await?;
     let poster = poster(jellyfin, entries.first().map(|e| e.work)).await?;
@@ -171,16 +252,25 @@ async fn collections_view(jellyfin: &Jellyfin) -> Item {
     view(jellyfin, jellyfin.inner.keys.collections_view(), "jellyfin.collections", language, false)
 }
 
+async fn box_sets_view(jellyfin: &Jellyfin) -> Item {
+    let language = jellyfin.language(None).await;
+    view(jellyfin, jellyfin.inner.keys.box_sets_view(), "boxSets.view", language, false)
+}
+
 async fn playlists_view(jellyfin: &Jellyfin) -> Item {
     let language = jellyfin.language(None).await;
     view(jellyfin, jellyfin.inner.keys.playlists_view(), "jellyfin.playlists", language, true)
 }
 
-/// The Collections and Playlists views, each where it has something.
+/// The Collections, Box sets and Playlists views, each where it has
+/// something.
 pub(crate) async fn views(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<Vec<Item>> {
     let mut views = Vec::new();
     if !box_sets(jellyfin, caller, None).await?.is_empty() {
         views.push(collections_view(jellyfin).await);
+    }
+    if !tmdb_box_sets(jellyfin, caller).await?.is_empty() {
+        views.push(box_sets_view(jellyfin).await);
     }
     if !jellyfin.inner.catalog.playlists(caller.token.profile).await?.is_empty() {
         views.push(playlists_view(jellyfin).await);
@@ -195,6 +285,13 @@ pub(crate) async fn item(jellyfin: &Jellyfin, caller: &Caller, id: Uuid) -> JfRe
     }
     if id == jellyfin.inner.keys.playlists_view() {
         return Ok(Some(playlists_view(jellyfin).await));
+    }
+    if id == jellyfin.inner.keys.box_sets_view() {
+        return Ok(Some(box_sets_view(jellyfin).await));
+    }
+    if let Some(view) = tmdb_box_set(jellyfin, caller, id).await? {
+        let backdrop = jellyfin.inner.catalog.box_set_picture(id, "backdrop").await?;
+        return Ok(Some(tmdb_box_set_item(jellyfin, &view, backdrop.as_ref())));
     }
     if let Some((collection, count, first)) = box_set(jellyfin, caller, id).await? {
         return Ok(Some(box_set_item(jellyfin, &collection, count, first).await?));
@@ -251,6 +348,11 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
         let mut items = Vec::new();
         if asked.iter().any(|t| t == "boxset") {
             items.extend(box_set_items(jellyfin, caller, library).await?);
+            // Collections first, then box sets; a library's Collections tab
+            // has collections only.
+            if library.is_none() {
+                items.extend(tmdb_box_set_items(jellyfin, caller).await?);
+            }
         }
         if library.is_none() && asked.iter().any(|t| t == "playlist") {
             items.extend(playlist_items_of(jellyfin, caller).await?);
@@ -266,6 +368,20 @@ pub(crate) async fn items(jellyfin: &Jellyfin, caller: &Caller, q: &Q) -> JfResu
     }
     if parent == jellyfin.inner.keys.playlists_view() {
         return Ok(Some(paged(playlist_items_of(jellyfin, caller).await?, q).into_response()));
+    }
+    if parent == jellyfin.inner.keys.box_sets_view() {
+        return Ok(Some(paged(tmdb_box_set_items(jellyfin, caller).await?, q).into_response()));
+    }
+    if let Some(view) = tmdb_box_set(jellyfin, caller, parent).await? {
+        // The films it may see, in release order: never one the server
+        // doesn't have.
+        let entries: Vec<(Uuid, Option<Uuid>)> = view
+            .parts
+            .iter()
+            .filter_map(|p| if let BoxSetPart::Here(w) = p { Some((*w, None)) } else { None })
+            .take(usize::try_from(CONTENTS_AT_MOST).unwrap_or(usize::MAX))
+            .collect();
+        return Ok(Some(contents(jellyfin, caller, q, &entries).await?.into_response()));
     }
     if let Some((collection, ..)) = box_set(jellyfin, caller, parent).await? {
         let (works, _) = jellyfin
@@ -375,6 +491,10 @@ fn kept_by(caller: &Caller) -> (Uuid, String) {
 /// the library `parentId` names or its first work's.
 async fn create_collection(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfResult<Json<Created>> {
     manager(&caller)?;
+    // Box sets are TMDB's: none is made here.
+    if q.get("parentId").and_then(parse).is_some_and(|p| p == jellyfin.inner.keys.box_sets_view()) {
+        return Err(JfError::Forbidden);
+    }
     let catalog = &jellyfin.inner.catalog;
     let works = ids_of(&q, "ids");
     let libraries = crate::items::libraries(&jellyfin, &caller).await?;
@@ -409,6 +529,10 @@ async fn create_collection(State(jellyfin): State<Jellyfin>, caller: Caller, q: 
 async fn changed_collection(jellyfin: &Jellyfin, caller: &Caller, id: &str) -> JfResult<Collection> {
     manager(caller)?;
     let id = parse(id).ok_or(JfError::NotFound)?;
+    // A box set is changed only in the web client.
+    if is_tmdb_box_set(jellyfin, id).await? {
+        return Err(JfError::Forbidden);
+    }
     // An administrator changes one emptied by its changes too.
     let found = jellyfin.inner.catalog.collection(id).await?.filter(|c| c.builtin.is_none());
     let found = found.filter(|c| caller.limits.access.sees_library(c.library));

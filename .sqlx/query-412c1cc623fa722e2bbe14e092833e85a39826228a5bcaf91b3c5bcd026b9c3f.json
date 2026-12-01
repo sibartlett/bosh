@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT position, provider_id, title, date FROM box_set_parts WHERE box_set_id = ?1 ORDER BY position",
+  "describe": {
+    "columns": [
+      {
+        "name": "position",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "box_set_parts",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "provider_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "box_set_parts",
+            "name": "provider_id"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "box_set_parts",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "date",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "box_set_parts",
+            "name": "date"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "412c1cc623fa722e2bbe14e092833e85a39826228a5bcaf91b3c5bcd026b9c3f"
+}
