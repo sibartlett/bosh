@@ -398,11 +398,13 @@ time left on the end's status.
   same builder.
 - **Box sets** ([catalog.md](catalog.md#box-sets), DESIGN.md → Box sets):
   a movie library's tab of the box sets with two of its films, each
-  "3 of 4 films"; a box set's page with its films in release order, the
-  ones the server doesn't have grayed with their year and not playable,
+  under the set's own poster from TMDB and "3 of 4 films"; a box set's
+  page under the set's backdrop from TMDB, as a title page's, with its
+  films in release order, the ones the server doesn't have as empty
+  frames with their title and year, not playable,
   Play from the first the person hasn't watched; for administrators, an
   editor for its poster and whether it's shown. A profile with limits
-  reads only the films it may watch, with no grayed ones and no "of"
+  reads only the films it may watch, with no missing ones and no "of"
   ([catalog.md](catalog.md#who-sees-a-box-set)). Box sets aren't
   collections: never on Home or a library's home, never in "In
   collections".
@@ -487,8 +489,8 @@ What it shows and in what order comes with the work from the server:
   ([catalog.md](catalog.md#where-to-watch)).
 - **Part of**: under the details, the box set the film is in, its films
   here in release order with this one marked, opening the box set's page
-  (where the rest are grayed); one line alone when it's the only film of
-  the set here.
+  (where the rest show as missing); one line alone when it's the only film
+  of the set here.
 - **Extras**, related works, and the collections it's in (never its box
   set).
 - **For administrators**: fix the match (search providers, or enter an

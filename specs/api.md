@@ -672,11 +672,11 @@ none answers `404`, as a work it can't see does
 
 | Route | Does |
 |---|---|
-| `GET /libraries/{id}/box-sets` | The library's box sets for the profile, those with two of its films the profile may see, by name; a listing ([Listings](#listings)) with `sort` (`name`, `added`) and the cursor. Each: `id`, `name`, `poster`, `have` (films the profile may see, in any library it sees), `of` (TMDB's count, only for a profile that sees the whole server), `hidden` (administrators only; hidden ones are listed only to them) |
-| `GET /box-sets/{id}` | One box set: the fields above, `summary`, and `parts` in release order. A part here is `{ "work": {…the work's card} }`; one the server doesn't have, given only to a profile that sees the whole server, is `{ "missing": { "title", "year", "poster" } }`, TMDB's |
+| `GET /libraries/{id}/box-sets` | The library's box sets for the profile, those with two of its films the profile may see, by name; a listing ([Listings](#listings)) with `sort` (`name`, `added`) and the cursor. Each: `id`, `name` (TMDB's, as given), `poster` (the chosen one, else the set's own from TMDB, else its first film's here), `have` (films the profile may see, in any library it sees), `of` (TMDB's count, only for a profile that sees the whole server), `hidden` (administrators only; hidden ones are listed only to them) |
+| `GET /box-sets/{id}` | One box set: the fields above, `summary`, `backdrop` (the set's own from TMDB, or none), and `parts` in release order. A part here is `{ "work": {…the work's card} }`; one the server doesn't have, given only to a profile that sees the whole server, is `{ "missing": { "title", "year" } }`, TMDB's, with no picture |
 | `GET /works/{id}/box-set` | The box set a movie is in, as above with its `parts` trimmed to the works here, and `current` marking this one; `204` when it's in none, or the profile sees no other of its films and doesn't see the whole server; a hidden one is `204` to everyone |
-| `PATCH /box-sets/{id}` | Administrators (`manage`): `{ "poster": "<artwork id>" \| null, "hidden": true \| false }`, either or both; `null` gives the poster back to TMDB's. Answers the box set. Its films and order aren't fields: sending them is `400`, naming them |
-| `GET /box-sets/{id}/posters` | Administrators: the poster choices (TMDB's, each film's here), as a work's artwork choices are; an upload goes through `/artwork` as a work's does |
+| `PATCH /box-sets/{id}` | Administrators (`manage`): `{ "poster": "<artwork id>" \| null, "hidden": true \| false }`, either or both; `null` gives the poster back to the set's own from TMDB. Answers the box set. Its films and order aren't fields: sending them is `400`, naming them |
+| `GET /box-sets/{id}/posters` | Administrators: the poster choices (the set's own from TMDB, each film's here), as a work's artwork choices are; an upload goes through `/artwork` as a work's does |
 
 - **Playing one**: `POST /play` with `{ "box_set": "<id>" }` queues its
   films the profile may see in release order, from the first it hasn't

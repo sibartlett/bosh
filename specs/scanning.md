@@ -756,9 +756,17 @@ For an identified work, in the library's language and country
   then without text, then any; one chosen as [catalog.md](catalog.md#artwork)
   says, the others listed for the owner to pick from. Pictures are
   fetched once, by hash, at the size the server serves from.
-- **Box sets** from TMDB for movies, with every film TMDB lists in each
+- **Box sets** from TMDB for movies (`/collection/{id}`), with every
+  film TMDB lists in each, its name as TMDB gives it, and the set's own
+  poster and backdrop (`poster_path`, `backdrop_path`)
   ([catalog.md](catalog.md#box-sets)); series from Audnexus for books, as
-  collections.
+  collections. A box set's pictures go through the same artwork fetch as
+  a work's, at the top of the order beside the posters and backdrops of
+  movies and shows ([catalog.md](catalog.md#artwork)): its poster in the
+  posters' tier, its backdrop in the tier of their other pictures. They're
+  fetched again whenever the set's metadata is refreshed, with its films.
+  No pictures are fetched for the films of a set the server doesn't
+  have.
 - **Other languages** on demand, when a person whose language differs
   opens the work ([catalog.md](catalog.md#languages)).
 - A first scan fetches the newest works first, so what was just added is

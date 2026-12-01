@@ -1,6 +1,6 @@
 // Box sets (catalog.md → Box sets; DESIGN.md → Box sets): a film series as
 // TMDB lists it, apart from collections. A movie library's Box sets tab, a
-// box set's page with the films the server doesn't have grayed out, the
+// box set's page with the films the server doesn't have as empty frames, the
 // "Part of" strip on a film's page, and the administrators' editor (the
 // poster, and hiding it). Loaded after collections.js; everything is inside
 // one function so its names can't clash with the other scripts'. The real
@@ -29,14 +29,17 @@ const say = text => { live.textContent = ''; setTimeout(() => { live.textContent
 
 /* ---------- The sample box sets, as TMDB lists them ---------- */
 // Each part: [the work's id here, or null where the server doesn't have it,
-// TMDB's title, the year]. In release order, as TMDB keeps them.
+// TMDB's title, the year]. In release order, as TMDB keeps them. `art` and
+// `backdrop` stand in for the set's own poster and backdrop from TMDB (the
+// mockup's stock pictures, lettered as a set's poster is); Toy Story has
+// neither, so its cover falls back to its first film's poster.
 const bsState = new URLSearchParams(location.search).get('bs') || '';
 const sets = bsState === 'none' ? [] : [
-  { id: 'hunger-games', name: 'The Hunger Games Collection',
+  { id: 'hunger-games', name: 'The Hunger Games Collection', art: 'forest.jpg', backdrop: 'north.jpg',
     summary: 'The Hunger Games, from Suzanne Collins’ novels: Panem’s yearly games, and the tributes who won them.',
     parts: [['film-521035514', 'The Hunger Games', 2012], [null, 'The Hunger Games: Catching Fire', 2013], [null, 'The Hunger Games: Mockingjay – Part 1', 2014],
       [null, 'The Hunger Games: Mockingjay – Part 2', 2015], ['film-1715087295', 'The Hunger Games: The Ballad of Songbirds & Snakes', 2023], [null, 'The Hunger Games: Sunrise on the Reaping', 2026]] },
-  { id: 'home-alone', name: 'Home Alone Collection', hidden: bsState === 'hidden',
+  { id: 'home-alone', name: 'Home Alone Collection', art: 'city.jpg', backdrop: 'night.jpg', hidden: bsState === 'hidden',
     summary: 'Kevin McCallister, left behind for the holidays twice, and the burglars who wish he hadn’t been.',
     parts: [['film-344796733', 'Home Alone', 1990], ['film-581019360', 'Home Alone 2: Lost in New York', 1992], [null, 'Home Alone 3', 1997],
       [null, 'Home Alone 4', 2002], [null, 'Home Sweet Home Alone', 2021]] },
@@ -45,8 +48,7 @@ const sets = bsState === 'none' ? [] : [
     summary: 'Woody, Buzz and the toys who come alive when nobody’s looking.',
     parts: [[null, 'Toy Story', 1995], [null, 'Toy Story 2', 1999], [null, 'Toy Story 3', 2010], [null, 'Toy Story 4', 2019], ['film-6791110621', 'Toy Story 5', 2026]] },
 ];
-// The poster an administrator chose, by box set (the mockup has no TMDB set posters,
-// so the automatic choice stands in as its first film's).
+// The poster an administrator chose, by box set.
 const chosenPoster = {};
 
 // What a profile sees of a box set: the films it may see, and, only for a
@@ -62,12 +64,17 @@ const listedIn = lib => sets.filter(b => had(b, lib).length >= 2 && (!b.hidden |
 const byId = id => sets.find(b => b.id === id && had(b).length && (!b.hidden || mock.admin));
 const libFor = b => accessibleLibraries.find(l => l.id === 'library' && had(b, l).length) || accessibleLibraries.find(l => l.items && had(b, l).length);
 const sortName = n => n.replace(/^(the|a|an) /i, '');
-const posterOf = b => chosenPoster[b.id] || `${had(b)[0][0]}.jpg`;
+// Its own poster from TMDB, lettered with its name as a set's poster is; else
+// its first film's here.
+const tmdbArt = b => b.art
+  ? `<span class="cover bs-art"><img src="${b.art}" alt=""><span class="bs-art-name" aria-hidden="true">${esc(b.name)}</span></span>`
+  : `<span class="cover"><img src="${had(b)[0][0]}.jpg" alt=""></span>`;
+const posterArt = b => chosenPoster[b.id] ? `<span class="cover"><img src="${chosenPoster[b.id]}" alt=""></span>` : tmdbArt(b);
 
-// Its poster card: TMDB's set poster (which carries its own title, as a
-// film's does), on the edges of the films behind it, then its name and how many.
+// Its poster card: the set's poster, on the edges of the films behind it,
+// then its name and how many.
 function cover(b, cls = '') {
-  return `<span class="bs-stack ${cls}"><span class="cover"><img src="${posterOf(b)}" alt=""></span></span>`;
+  return `<span class="bs-stack ${cls}">${posterArt(b)}</span>`;
 }
 window.boxSetPoster = b => `<a class="entry${b.hidden ? ' bs-is-hidden' : ''}" href="#box-set/${b.id}" aria-label="${esc(b.name)}, ${countLine(b)}${b.hidden ? ', hidden' : ''}">${cover(b)}<strong>${esc(b.name)}</strong><small>${countLine(b)}</small></a>`;
 // Search finds the ones listed somewhere for the profile.
@@ -95,7 +102,7 @@ const nextUp = b => had(b).find(([id]) => formats[id]?.[0] !== 'Watched') || had
 const ownTitle = (b, title) => { const series = b.name.replace(/ Collection$/, ''); return title.startsWith(series) && title.includes(': ') ? title.slice(title.indexOf(': ') + 2) : title; };
 function part([id, title, year], current) {
   if (!id) {
-    // TMDB's poster, grayed; the mockup has none, so its title stands in.
+    // Bosh fetches no pictures for films it doesn't have: an empty frame.
     return `<li class="entry bs-missing" aria-label="${esc(title)}, ${year}, not on this server"><span class="cover bs-absent" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path d="${movieIcon}"/></svg></span><strong aria-hidden="true">${esc(title)}</strong><small aria-hidden="true"><span class="media-meta">${year}</span> · Not here</small></li>`;
   }
   if (current === id) return `<li class="entry bs-current" aria-current="page"><span class="cover"><img src="${id}.jpg" alt=""></span><strong>${esc(bareTitle(film(id)[1], year))}</strong><small><span class="media-meta">${year}</span> · This film</small></li>`;
@@ -111,7 +118,9 @@ function boxSetView(b) {
   const next = nextUp(b), started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === 'Watched');
   const nextName = ownTitle(b, bareTitle(film(next[0])[1], next[2]));
   const hiddenLine = b.hidden && mock.admin ? `<div class="cl-source">${ic('hidden')}<p><span class="cl-source-name">Hidden</span> Nobody else sees it. <a href="#box-set/${b.id}/edit">Show it again</a></p></div>` : '';
-  return `<a class="back" href="#${lib.id}/box-sets">← ${poss(lib.name)} box sets</a>
+  // TMDB's backdrop for the set behind the head, as a title page's; without one, the plain back link.
+  const back = `<a class="back" href="#${lib.id}/box-sets">← ${poss(lib.name)} box sets</a>`;
+  return `<div class="film-banner bs-banner${b.backdrop ? '' : ' poster-only'}">${b.backdrop ? `<img src="${b.backdrop}" alt="">` : ''}${back}</div>
   <div class="cl-head">${cover(b, 'cl-head-art')}<div class="cl-head-text">
     <h1>${esc(b.name)}</h1>
     <p class="cl-facts">${countLine(b)} <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ''}</p>
@@ -123,14 +132,15 @@ function boxSetView(b) {
 
 /* ---------- The administrators' editor: its poster, and hiding it ---------- */
 function editorView(b) {
-  const auto = `${had(b)[0][0]}.jpg`;
-  const options = [[auto, 'Automatic', 'From TMDB'], ...had(b).slice(1).map(([id, , year]) => [`${id}.jpg`, bareTitle(film(id)[1], year), 'Its film’s poster'])];
-  const on = chosenPoster[b.id] || auto;
+  // Automatic is the set's own poster from TMDB; without one, its first film's.
+  const own = (b.art ? had(b) : had(b).slice(1)).map(([id, , year]) => [`${id}.jpg`, `<img src="${id}.jpg" alt="">`, bareTitle(film(id)[1], year), 'Its film’s poster']);
+  const options = [['', tmdbArt(b), 'Automatic', b.art ? 'From TMDB' : 'Its first film’s poster'], ...own];
+  const on = chosenPoster[b.id] || '';
   return `<a class="back" href="#box-set/${b.id}">← ${esc(b.name)}</a>
   <div class="adm bs-editor"><h1>Edit ${esc(b.name)}</h1>
     <p class="bs-ed-lede">Its films and their order follow TMDB.</p>
     <section class="bs-ed-part" aria-labelledby="bs-poster-h"><div class="bs-ed-head"><h2 id="bs-poster-h">Poster</h2><span class="saved-note" id="bs-saved-poster" hidden>${ic('check', 'adm-icon')}Saved</span></div>
-      <fieldset class="art-grid"><legend class="adm-sr">Poster</legend>${options.map(([src, from, what]) => `<label class="art-opt"><input type="radio" name="bs-poster" value="${src}"${src === on ? ' checked' : ''}><img src="${src}" alt=""><span><strong>${esc(from)}</strong><small>${what}</small></span></label>`).join('')}
+      <fieldset class="art-grid"><legend class="adm-sr">Poster</legend>${options.map(([src, art, from, what]) => `<label class="art-opt"><input type="radio" name="bs-poster" value="${src}"${src === on ? ' checked' : ''}>${art}<span><strong>${esc(from)}</strong><small>${what}</small></span></label>`).join('')}
       <label class="art-opt add"><input type="file" accept="image/*" class="adm-sr"><span class="add-tile">${ic('plus')}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label></fieldset>
     </section>
     <section class="bs-ed-part" aria-labelledby="bs-show-h"><div class="bs-ed-head"><h2 id="bs-show-h">Who sees it</h2><span class="saved-note" id="bs-saved-show" hidden>${ic('check', 'adm-icon')}Saved</span></div>
@@ -141,7 +151,7 @@ function editorView(b) {
 }
 document.addEventListener('change', e => {
   const t = e.target, b = sets.find(x => location.hash.startsWith(`#box-set/${x.id}/edit`)); if (!b) return;
-  if (t.name === 'bs-poster') { chosenPoster[b.id] = t.value === `${had(b)[0][0]}.jpg` ? undefined : t.value; view.querySelector('#bs-saved-poster').hidden = false; say('Poster saved.'); }
+  if (t.name === 'bs-poster') { chosenPoster[b.id] = t.value || undefined; view.querySelector('#bs-saved-poster').hidden = false; say('Poster saved.'); }
   if (t.matches('[data-bs-show]')) {
     b.hidden = !t.checked;
     view.querySelector('#bs-saved-show').hidden = false; say(b.hidden ? 'Hidden. Saved.' : 'Shown. Saved.');
@@ -184,6 +194,7 @@ const go = (q, h) => `${location.pathname}${q ? `?${q}` : ''}${h}`;
 addMock('Box sets', `
   <a href="${go('', '#library/box-sets')}">Movies → Box sets</a>
   <a href="${go('', '#box-set/hunger-games')}">A box set: 2 of 6 films here</a>
+  <a href="${go('', '#box-set/toy-story')}">A box set with no TMDB poster or backdrop</a>
   <a href="${go('', '#title/film-521035514')}">A film’s page: Part of The Hunger Games</a>
   <a href="${go('', '#title/film-6791110621')}">A film’s page: the only film of its set here</a>
   <a href="${go('', '#box-set/hunger-games/edit')}">The editor: poster and Show</a>

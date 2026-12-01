@@ -471,8 +471,9 @@ the administrator turns it off.
   than leave the work with nothing; when it lists the kind again, its best
   takes over as above, and another match replaces it at once.
 - What's seen first is fetched first: posters of works at the top of
-  their tree (a movie's, a show's, an artist's or podcast's cover), then
-  their other pictures, then posters of what holds others (seasons,
+  their tree (a movie's, a show's, an artist's or podcast's cover) and
+  of box sets, then their other pictures (a box set's backdrop with
+  them), then posters of what holds others (seasons,
   albums, groups), then their other pictures, then the rest (episodes'
   stills, extras), each in the order recorded; people's photos come
   after ([People](#people)). Each page of the run is read from the top,
@@ -697,22 +698,33 @@ A box set is a film series as TMDB lists it (a movie's
 makes one or chooses its films; the server keeps one for each set its
 movies belong to.
 
-- **What it is**: TMDB's id, name, summary and poster, and its parts:
-  every film TMDB lists in it, each with TMDB's movie id, title, release
-  date and poster, in release order (TMDB's order where dates tie). A
-  part the server has is matched to its work by the TMDB id; the rest are
-  parts it doesn't have. One box set for the whole server, whatever
-  libraries its films are in.
+- **What it is**: TMDB's id, name and summary, its own poster and
+  backdrop, and its parts: every film TMDB lists in it, each with TMDB's
+  movie id, title and release date, in release order (TMDB's order where
+  dates tie). A part the server has is matched to its work by the TMDB
+  id; the rest are parts it doesn't have, kept without pictures: the
+  server fetches none for films it doesn't have. One box set for the
+  whole server, whatever libraries its films are in.
+- **Its name** is TMDB's as given, "Collection" and all ("The Hunger
+  Games Collection"): nothing strips a word from it.
+- **Its pictures** are its own, as a work's are ([Artwork](#artwork)):
+  the poster and backdrop TMDB gives for the set (`/collection/{id}`'s
+  `poster_path` and `backdrop_path`), fetched as other artwork is and
+  chosen as a work's are. Without a poster from TMDB (or one an
+  administrator chose), its cover is the poster of the first of its films
+  here; without a backdrop, its page has none.
 - **Kept up to date**: made when a movie's metadata first names its set
   (`work_box_sets`, as now), and its parts fetched from TMDB's collection
   then and at each refresh of its films, on the films' schedule
-  ([Refreshing](#refreshing)), so a sequel TMDB adds appears grayed until
-  the server has it. A box set none of whose films are left goes with the
-  last of them. Its name, summary and parts come in the language of the
-  first movie library holding one of its films, as that library's
-  metadata does ([Languages](#languages)).
-- **Administrators** (`manage`) choose its poster (TMDB's, a film's, or
-  their own, as [Artwork](#artwork) keeps choices) and hide it. Nothing
+  ([Refreshing](#refreshing)), so a sequel TMDB adds appears as missing
+  until the server has it. Its poster and backdrop are refreshed with it.
+  A box set none of whose films are left goes with the last of them. Its
+  name, summary and parts come in the language of the first movie
+  library holding one of its films, as that library's metadata does
+  ([Languages](#languages)).
+- **Administrators** (`manage`) choose its poster (the set's own from
+  TMDB, a film's, or their own, as [Artwork](#artwork) keeps choices)
+  and hide it. Nothing
   else is edited: its name, summary, films and order are TMDB's, so there
   are no rules, categories, ordering or deleting. A hidden box set is
   kept, as is its poster, and comes back as it was when shown again.
@@ -731,20 +743,20 @@ movies belong to.
 A box set shows to a profile only through the films it may see
 ([Access](#access)); it has no access of its own.
 
-- **A film it may not see** (in a library it doesn't see, or hidden by
-  its limits) is to it as a film the server doesn't have, and then as a
-  film TMDB never listed: it isn't shown, grayed or otherwise, and isn't
+- **A film it may not see** (in a library it doesn't see, or hidden by its
+  limits) is to it as a film the server doesn't have, and then as a film
+  TMDB never listed: it isn't shown, as missing or otherwise, and isn't
   counted.
-- **The films the server doesn't have** are shown, grayed with their
-  title, year and poster, only to a profile whose access is the whole
+- **The films the server doesn't have** are shown, as an empty frame
+  with their title and year, only to a profile whose access is the whole
   server: no limits of its own or its main profile's, every library. Its
   count is "3 of 4 films".
 - **Any other profile** reads only the films it may watch, and a count
   without the whole ("3 films"). The leak this closes: a missing film's
-  title and poster are TMDB's, but the server can't tell whether a limit
+  title is TMDB's, but the server can't tell whether a limit
   would let a film it doesn't have through (its rating isn't fetched, and
   labels are the server's own), so listing them would show a child the
-  very titles and posters a limit is for. And showing missing films while
+  very titles a limit is for. And showing missing films while
   leaving hidden ones out would let a profile set the box set's page
   beside TMDB's list and see which films the server holds and keeps from
   it. Shown nothing it may not see, a limited profile can't tell a hidden
@@ -763,9 +775,11 @@ A box set shows to a profile only through the films it may see
 ### Storage and routes
 
 - Tables: `box_sets` (id, provider and provider id, name, summary,
-  TMDB's poster, the chosen poster, hidden, when its parts were fetched)
-  and `box_set_parts` (box set, position, TMDB's movie id, title, release
-  date, poster); `work_box_sets` stays, saying which set a work is in.
+  hidden, when its parts were fetched) and `box_set_parts` (box set,
+  position, TMDB's movie id, title, release date); `work_box_sets` stays,
+  saying which set a work is in. Its poster and backdrop are rows of
+  `artwork` as a work's are, with the box set as their owner, so they're
+  fetched, chosen and stored the same way.
   Each change takes the next `catalog_seq` ([Changes](#changes)). In
   backups, as every table is.
 - Routes ([api.md](api.md#box-sets)): `/api/v1/libraries/{id}/box-sets`,
@@ -776,25 +790,17 @@ A box set shows to a profile only through the films it may see
 
 Box sets used to be collections each movie library made, in a Box sets
 category, unless its "Make collections from TMDB" was off. The migration
-that makes `box_sets`:
+that makes `box_sets` keeps nothing of them:
 
-- builds the box sets from `work_box_sets`, and fetches their parts at the
-  next refresh (until then, a box set lists the films the server has);
+- builds the box sets from `work_box_sets`, and fetches their parts and
+  pictures at the next refresh (until then, a box set lists the films the
+  server has);
 - removes each collection the server made for a box set, with its row
-  pins and its place in the Box sets category, and the category when
-  that leaves it empty;
-- but keeps, as an ordinary collection by hand, one an administrator put
-  on Home or a library's home or gave its own poster: the same name,
-  films, order, rows and poster, moved to a category named "Series"
-  (made where missing), since the Box sets category goes. Nothing an
-  administrator chose disappears; a kept one says nothing more about
-  where it came from, and no longer follows TMDB;
-- carries a chosen poster to the box set too, so the set looks as the
-  administrator left it;
+  pins, the Box sets category, and the poster chosen for it. None becomes
+  an ordinary collection; a row pinned to one goes with it;
 - drops the `collections.tmdb` library setting ("Make collections from
-  TMDB"). It existed so the server's box sets wouldn't fight a tool's
-  collections; box sets aren't collections now, so a tool's collections of
-  the same films are collections like any other, beside the box set.
+  TMDB"). Box sets aren't collections now, so a tool's collections of the
+  same films are collections like any other, beside the box set.
 
 The migration runs once, at the first start of the version that has box
 sets, inside the start's other migrations; it's in the release notes.

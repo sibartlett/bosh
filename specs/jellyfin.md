@@ -1058,10 +1058,12 @@ collection view:
   Its own id, fixed per server, so an app's `OrderedViews` and
   `MyMediaExcludes` keep it apart from Collections.
 - **Its items**: each box set the profile sees, as a `BoxSet` with its
-  name, summary, `Primary` picture (its chosen poster, else TMDB's) and
-  `ChildCount`, sorted by name. A box set is listed here as in the web
-  client's Box sets ([catalog.md](catalog.md#who-sees-a-box-set)): with
-  two films the profile may see; a hidden one never.
+  name (TMDB's, as given), summary, `Primary` picture (its chosen poster,
+  else its own from TMDB, else its first film's here), `Backdrop` (its own
+  from TMDB, where it has one) and `ChildCount`, sorted by name. A box set
+  is listed here as in the web client's Box sets
+  ([catalog.md](catalog.md#who-sees-a-box-set)): with two films the
+  profile may see; a hidden one never.
 - **Inside one**: `/Items?ParentId={box set}` lists the films the profile
   may see, in release order, as `Movie`s. Films the server doesn't have
   aren't offered: Jellyfin has no item for a film that isn't there, and

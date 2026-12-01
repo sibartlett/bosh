@@ -10,6 +10,28 @@
 .bs-stack:after{transform:translate(4px,-4px);background:var(--color-sunken)}
 .bs-stack .cover{z-index:1}
 .cl-head .bs-stack .cover{box-shadow:var(--shadow-md)}
+/* The set's own poster from TMDB. In the real client its title is in the
+   picture; the mockup's stock pictures are lettered to stand in for it. */
+.bs-art-name{position:absolute;inset:auto 0 0;z-index:1;padding:0 9cqi 10cqi;color:var(--color-on-night);font:var(--font-display-weight) 12.5cqi/1 var(--font-display);letter-spacing:calc(-.03em * var(--font-display-tracking));text-wrap:balance}
+.bs-art:after{background:linear-gradient(0deg,color-mix(in srgb,var(--color-night) 88%,transparent),transparent 62%)}
+.art-opt .bs-art{box-shadow:var(--shadow-sm)}
+.art-opt:has(:checked) .bs-art{outline:3px solid var(--color-primary-soft);outline-offset:2px}
+.art-opt:has(:focus-visible) .bs-art{outline:3px solid var(--color-focus);outline-offset:2px}
+
+/* ---- The page's head: TMDB's backdrop for the set, as a title page's ---- */
+.bs-page .bs-banner{position:relative;aspect-ratio:27/10;max-height:44vh;width:100%;overflow:hidden;border-radius:var(--radius-lg);background:var(--color-forest);margin-bottom:0}
+.bs-page .bs-banner.poster-only{aspect-ratio:auto;max-height:none;overflow:visible;background:transparent;border-radius:0;margin-bottom:20px}
+.bs-page .bs-banner:not(.poster-only)+.cl-head{padding-inline:clamp(12px,2vw,30px)}
+.bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-art{margin-top:-40px}
+.bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-art .cover{outline:3px solid var(--color-paper)}
+.bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-text{padding-top:24px}
+@media (max-width:680px){
+  .bs-page .bs-banner{aspect-ratio:16/9;border-radius:var(--radius-md)}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head{padding-inline:4px}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-art{margin-top:-28px}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-text{padding-top:0}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head h1{padding-top:12px}
+}
 .entry:hover .bs-stack img{transform:none}
 
 /* ---- The tab ---- */
@@ -23,8 +45,7 @@
 /* ---- A box set's films, in release order ---- */
 .bs-grid,.bs-row{list-style:none;margin:0;padding:0}
 .bs-row{padding:6px 8px 10px}
-/* The films the server doesn't have: grayed, their year, not a link. */
-.bs-missing .cover:not(.bs-absent){filter:grayscale(1);opacity:.5}
+/* The films the server doesn't have: an empty frame, their year, not a link. */
 .cover.bs-absent{display:grid;place-items:center;background:var(--color-well);border:1px dashed var(--color-line-strong);box-shadow:none}
 .cover.bs-absent:after{display:none}
 .bs-absent svg{width:28%;height:auto;fill:none;stroke:var(--color-faint);stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}

@@ -1050,9 +1050,14 @@ one. It isn't a collection: the Collections tab, Home's rows and "In
 collections" never show one. Drawn in `box-sets.js` and `box-sets.css`
 (**Mockup states → Box sets**).
 
-**The cover**: TMDB's poster for the set, or the one an administrator
-chose, with no lettering over it (a set's poster carries its own title, as
-a film's does). Behind it, two edges offset up and to the right (4px and
+**The name** is TMDB's as given, "Collection" and all ("The Hunger Games
+Collection").
+
+**The cover**: the set's own poster from TMDB, or the one an
+administrator chose; without either, the poster of its first film here.
+No lettering is drawn over it: a set's poster carries its own title, as a
+film's does (the mockup's stock pictures are lettered with the name to
+stand in for one). Behind it, two edges offset up and to the right (4px and
 8px, `sunken` then `well`, a `line-strong` hairline): the films behind the
 first, so a box set never reads as a film in a grid or in search.
 
@@ -1072,7 +1077,15 @@ they're gathered here.", and Browse Movies (`?bs=none`).
 ([Collections and playlists](#collections-and-playlists)) without what
 people make.
 
-- "← Movies’ box sets", then the head: the cover, the name at `title`,
+- **The banner**: the set's own backdrop from TMDB, as a title page's
+  ([Hero and banner](#hero-and-banner)): 2.7:1 on a desk (at most 44 % of
+  the window's height), 16:9 on a phone, `radius-lg` on `forest`, with
+  "← Movies’ box sets" on its `night` pill at the top left. The cover
+  overlaps its foot by 40px (28px on a phone) with a `paper` edge, and
+  the head sits inset under it. Without a backdrop it's the plain back
+  link every other page uses, and the head starts under it
+  (`#box-set/toy-story`).
+- The head: the cover, the name at `title`,
   the facts line ("2 of 6 films · 2012–2026 · 5 h": the years TMDB's films
   span, the running time of those here), TMDB's summary, and the actions:
   **Play** starts at the first film here the person hasn't watched, and
@@ -1084,11 +1097,12 @@ people make.
 - **The films**, every one TMDB lists, in release order, a numbered list
   (`ol`) laid out as the grid. A film here is its poster, title, and the
   year, with "Watched" where the person has seen it; it opens its page. A
-  film the server doesn't have is TMDB's poster in grayscale at half
-  strength (the mockup has no such posters, so a dashed `well` tile with
-  the film mark stands in), its title and "2013 · Not here" in `muted`. It isn't a link and has no hover or menu; it reads as "Catching
-  Fire, 2013, not on this server". The graying and the words both say it,
-  so it never rests on color.
+  film the server doesn't have is an empty frame (a dashed `line-strong`
+  edge on `well`, the film mark in `faint` at its middle), its title and
+  "2013 · Not here" in `muted`: Bosh fetches no pictures for films it
+  doesn't have. It isn't a link and has no hover or menu; it reads as
+  "Catching Fire, 2013, not on this server". The frame and the words both
+  say it, so it never rests on color.
 - A hidden set (administrators only) says so in the quiet box under the
   summary: **Hidden**, "Nobody else sees it.", and **Show it again**, which opens the editor
   (`?bs=hidden#box-set/home-alone`).
@@ -1102,8 +1116,8 @@ outlined in `primary-soft` with "2012 · This film" in `primary-strong`,
 not a link (`aria-current="page"`); the others open their pages. When
 it's the only film of the set here, the heading line stands alone,
 closer to the details (32px), "Part of Toy Story Collection · 1 of 5
-films", and opens the page where the rest
-are grayed (`#title/film-6791110621`). A hidden set shows nothing.
+films", and opens the page with the rest as missing
+(`#title/film-6791110621`). A hidden set shows nothing.
 
 **The editor** (`#box-set/hunger-games/edit`; administrators, not on a
 TV): a page like a collection's editor, its title at `heading` ("Edit The
@@ -1111,9 +1125,10 @@ Hunger Games Collection"), one line, "Its films and their order follow
 TMDB.", then two parts under rules, each saving on its own with
 "Saved" by its heading ([Saving on its own](#saving-on-its-own)):
 
-- **Poster**: Choose artwork's tiles, on the page: TMDB's poster,
-  "Automatic · From TMDB", first; each film here's poster; Add a picture.
-  Choosing one saves it.
+- **Poster**: Choose artwork's tiles, on the page: the set's own poster
+  from TMDB, "Automatic · From TMDB", first (for a set TMDB has no poster
+  for, its first film's, "Automatic · Its first film’s poster"); each film
+  here's poster; Add a picture. Choosing one saves it.
 - **Who sees it**: the switch **Show this box set**, on unless hidden.
   Under it, "When it’s off, nobody sees it. Its films stay." Hiding isn't
   asked about first: the same switch brings it back.
@@ -1127,17 +1142,17 @@ in the kinds, each with its cover and count (`#search/home`).
 
 A box set shows to a profile only through the films it may see. A profile
 that sees the whole server reads "2 of 6 films" and the films that aren't
-here, grayed. A profile with any limit (on libraries, age or labels)
-reads only the films it may watch: "2 films", nothing grayed and no "of"
-(`#box-set/home-alone` as Kids). A film its limits hide and a film the
-server doesn't have are alike to it: neither is shown or counted. Showing
-the missing ones would put titles and posters a limit exists to keep away
-in front of a child (the server can't check a missing film's rating or
-labels), and showing them while leaving hidden ones out would let the gaps
-in TMDB's list tell which films the server keeps from them. The tab lists
-a set with two films the profile may see in that library; the strip on a
-film's page needs another film it may see; a set with none answers
-**Nothing here** at its address.
+here, as empty frames. A profile with any limit (on libraries, age or
+labels, a library limit included) reads only the films it may watch: "2
+films", no missing ones and no "of" (`#box-set/home-alone` as Kids). A
+film its limits hide and a film the server doesn't have are alike to it:
+neither is shown or counted. Showing the missing ones would put titles a
+limit exists to keep away in front of a child (the server can't check a
+missing film's rating or labels), and showing them while leaving hidden
+ones out would let the gaps in TMDB's list tell which films the server
+keeps from them. The tab lists a set with two films the profile may see in
+that library; the strip on a film's page needs another film it may see; a
+set with none answers **Nothing here** at its address.
 
 #### Box set states
 
@@ -3071,7 +3086,12 @@ What the mockup uses, and the rules for the client:
 - **Box sets are their own thing** (2026-12-01): TMDB's film series leave
   collections for a Box sets tab, a "Part of" strip and a page of their
   own; administrators choose only the poster and whether it shows; the
-  "Make collections from TMDB" setting goes.
+  "Make collections from TMDB" setting goes. With no backwards
+  compatibility: the old box-set collections are removed, none kept as an
+  ordinary collection. Each set has its own poster and backdrop from
+  TMDB; its name stays TMDB's, "Collection" included; missing films are
+  empty frames, never pictures; any limit, a library's included, hides
+  them.
 
 ## Open questions
 

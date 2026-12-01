@@ -207,15 +207,12 @@ whatever Plex had. So a move from Plex
   a film of that one box set here, and it holds at least two. Its name
   doesn't count: Plex's and TMDB's can differ, and a collection named for
   a series that holds other works is something people made.
-- **A match isn't brought as a collection**: the box set stands for it,
-  and the report lists it among those that came as box sets.
-- **What the household chose comes along**: a poster chosen on Plex
-  becomes the box set's chosen poster. One Plex shows on a row (Home or a
-  library's Recommended), or with a summary or title someone gave it, is
-  brought as an ordinary collection as well, beside the box set, since a
-  box set is never a row and keeps TMDB's name and summary. As the
-  migration does ([catalog.md](catalog.md#from-collections-to-box-sets)),
-  nothing chosen is lost.
+- **A match isn't brought at all**: the box set stands for it, with
+  TMDB's name, summary and pictures, and the report lists it among those
+  that came as box sets. Nothing of the Plex collection comes along: not
+  its poster, its title or summary, nor its place on a row (a box set is
+  never a row), as the migration keeps nothing of the old ones
+  ([catalog.md](catalog.md#from-collections-to-box-sets)).
 - **Not a match**: a collection holding other works too, or only one film
   of the set, comes as an ordinary collection. A collection a tool keeps
   (Kometa labels its own) always comes as a collection, so the tool finds
