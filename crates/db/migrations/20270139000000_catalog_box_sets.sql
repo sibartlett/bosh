@@ -7,8 +7,9 @@
 -- whatever libraries they're in. Its name and summary are the provider's,
 -- as given; `hidden` is an administrator's; `parts_fetched` is when its
 -- parts were last read from the provider (NULL until then, when it lists
--- the films the server has), and `stale` asks for them again: set as a
--- film's metadata is written, so its parts follow its films' refreshes.
+-- the films the server has), and `stale` asks for them again: raised as a
+-- film's metadata is written, so its parts follow its films' refreshes,
+-- and cleared only when what was read answers the mark it was read for.
 CREATE TABLE box_sets (
     id                BLOB PRIMARY KEY,
     -- `tmdb`, and the provider's own id for the set.
@@ -24,7 +25,7 @@ CREATE TABLE box_sets (
     seq               INTEGER NOT NULL
 );
 CREATE UNIQUE INDEX box_sets_by_provider ON box_sets (provider, provider_id);
-CREATE INDEX box_sets_stale ON box_sets (id) WHERE stale = 1;
+CREATE INDEX box_sets_stale ON box_sets (id) WHERE stale > 0;
 
 -- Every film the provider lists in a box set, in release order (the
 -- provider's where dates tie): its id there, title and release date. A

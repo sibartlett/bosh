@@ -189,6 +189,8 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["work"] });
           void client.invalidateQueries({ queryKey: ["person"] });
           void client.invalidateQueries({ queryKey: ["search"] });
+          // Box sets follow their films: their parts and pictures come with a match or a refresh.
+          void client.invalidateQueries({ queryKey: ["box-sets"] });
           void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
           void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
           return;

@@ -681,7 +681,7 @@ impl Server {
                 part("8195", "Ronin", "1998-09-25"),
             ],
         };
-        assert!(catalog.write_box_set_info(set, &info).await.unwrap());
+        assert!(catalog.write_box_set_info(set, 1, &info).await.unwrap());
         set
     }
 }

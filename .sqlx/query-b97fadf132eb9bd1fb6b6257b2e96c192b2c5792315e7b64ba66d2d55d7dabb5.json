@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT source, chosen AS \"chosen!: bool\", blob AS \"blob!\", width, height FROM artwork\n               WHERE box_set_id = ?1 AND kind = 'poster' AND blob IS NOT NULL\n               ORDER BY chosen DESC, rank, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "source",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "chosen!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "chosen"
+          }
+        }
+      },
+      {
+        "name": "blob!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "blob"
+          }
+        }
+      },
+      {
+        "name": "width",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "name": "height",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "height"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b97fadf132eb9bd1fb6b6257b2e96c192b2c5792315e7b64ba66d2d55d7dabb5"
+}

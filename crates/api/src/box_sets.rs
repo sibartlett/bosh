@@ -198,7 +198,7 @@ async fn page(
     let runtimes = state.catalog.runtimes(&works).await?;
     let durations = state.catalog.durations(&works).await?;
     let minutes: i64 =
-        works.iter().filter_map(|w| durations.get(w).or_else(|| runtimes.get(w)).copied()).map(|ms| ms / 60_000).sum();
+        works.iter().filter_map(|w| durations.get(w).or_else(|| runtimes.get(w)).copied()).sum::<i64>() / 60_000;
     let backdrop = state.catalog.box_set_picture(view.set.id, "backdrop").await?.map(|p| own_picture(view.set.id, p));
     let library = match works.first() {
         Some(first) => state.catalog.libraries_of(access, *first).await?.into_iter().next().map(Into::into),
@@ -587,15 +587,24 @@ pub(crate) async fn artwork(
     if !matches!(kind.as_str(), "poster" | "backdrop") {
         return ApiError::not_found().into_response();
     }
-    match state.catalog.box_set(&access, id, viewer.admin).await {
-        Ok(Some(_)) => {}
+    let view = match state.catalog.box_set(&access, id, viewer.admin).await {
+        Ok(Some(view)) => view,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
-    }
-    let picture = match state.catalog.box_set_picture(id, &kind).await {
-        Ok(Some(picture)) => picture,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
+    };
+    // Its poster as this profile sees it: a film's an administrator chose
+    // isn't served to a profile that may not see that film.
+    let picture = if kind == "poster" {
+        match view.cover {
+            Some(BoxSetCover::Own(picture)) => picture,
+            _ => return ApiError::not_found().into_response(),
+        }
+    } else {
+        match state.catalog.box_set_picture(id, &kind).await {
+            Ok(Some(picture)) => picture,
+            Ok(None) => return ApiError::not_found().into_response(),
+            Err(err) => return internal(&err),
+        }
     };
     serve_blob(&state, &headers, &picture.hash, &PictureQuery::of(query)).await
 }

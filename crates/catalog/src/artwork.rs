@@ -307,26 +307,32 @@ impl Catalog {
     pub async fn blob_missing(&self, hash: &str) -> Result<BlobMissing, CatalogError> {
         let blob = blob_of(hash);
         let mut tx = self.db.write().await?;
-        let works = sqlx::query_scalar!(
+        let refetched = sqlx::query!(
             r#"UPDATE artwork SET blob = NULL, width = NULL, height = NULL, fetch_tries = 0, fetch_retry_at = NULL,
                    fetch_error = NULL
-               WHERE blob = ?1 AND url IS NOT NULL RETURNING work_id AS "work?: Uuid""#,
+               WHERE blob = ?1 AND url IS NOT NULL
+               RETURNING work_id AS "work?: Uuid", box_set_id AS "box_set?: Uuid""#,
             blob
         )
         .fetch_all(&mut *tx)
         .await?;
         // A box set's own are fetched again too; its listings follow.
-        let works: Vec<Uuid> = works.into_iter().flatten().collect();
+        let works: Vec<Uuid> = refetched.iter().filter_map(|r| r.work).collect();
+        let mut box_sets: Vec<Uuid> = refetched.iter().filter_map(|r| r.box_set).collect();
         // An owner's choice of a picture with no address to fetch it from
-        // again (a local one) goes: the work's picture is chosen again.
-        let owned = sqlx::query_scalar!(
+        // again (a local one, or a box set's film's) goes: the work's
+        // picture is chosen again.
+        let dropped = sqlx::query!(
             r#"DELETE FROM artwork WHERE blob = ?1 AND source = 'owner' AND url IS NULL
-               RETURNING work_id AS "work?: Uuid""#,
+               RETURNING work_id AS "work?: Uuid", box_set_id AS "box_set?: Uuid""#,
             blob
         )
         .fetch_all(&mut *tx)
         .await?;
-        let owned: Vec<Uuid> = owned.into_iter().flatten().collect();
+        let owned: Vec<Uuid> = dropped.iter().filter_map(|r| r.work).collect();
+        box_sets.extend(dropped.iter().filter_map(|r| r.box_set));
+        box_sets.sort_unstable();
+        box_sets.dedup();
         // A box set whose chosen poster went has its own back.
         sqlx::query!(
             "UPDATE artwork SET chosen = 1
@@ -357,8 +363,8 @@ impl Catalog {
         works.extend(local.works);
         works.sort_unstable();
         works.dedup();
-        let missing = BlobMissing { works: works.len() + people, to_scan: local.locations };
-        if works.is_empty() {
+        let missing = BlobMissing { works: works.len() + box_sets.len() + people, to_scan: local.locations };
+        if works.is_empty() && box_sets.is_empty() {
             tx.commit().await?;
             return Ok(missing);
         }
@@ -366,6 +372,9 @@ impl Catalog {
         let seq = next_seq(&mut tx).await?;
         for work in &works {
             sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+        }
+        for set in &box_sets {
+            sqlx::query!("UPDATE box_sets SET seq = ?2 WHERE id = ?1", set, seq).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(missing)
@@ -377,7 +386,8 @@ impl Catalog {
 pub struct BlobMissing {
     /// Works whose pictures changed (an address to fetch again, or a
     /// provider's chosen in a local one's place, which may need fetching),
-    /// and people whose photos are to be fetched again.
+    /// box sets whose own did, and people whose photos are to be fetched
+    /// again.
     pub works: usize,
     /// Locations with a picture beside a file stored as the blob, to scan.
     pub to_scan: Vec<Uuid>,

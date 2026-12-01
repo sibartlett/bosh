@@ -248,7 +248,9 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const backdrop = set.backdrop && set.backdrop.address !== failed ? set.backdrop : null;
   const play = async () => {
     if (!next) return setNote(t("boxSets.nothingToPlay"));
-    if (!(await player.play({ kind: "box_set", id }, films, next.at))) setNote(t("boxSets.nothingToPlay"));
+    // A hidden one isn't a source the queue follows (only administrators
+    // see it): its films go in Up next as shown.
+    if (!(await player.play({ kind: "box_set", id }, films, next.at, !set.hidden))) setNote(t("boxSets.nothingToPlay"));
   };
   const back = library && (
     <Link className={backdrop ? "back on-art" : "back"} to={`/libraries/${library.id}/box-sets`}>
@@ -389,7 +391,8 @@ function Editor({ id }: { id: string }) {
   // Automatic is the set's own poster from TMDB; without one, its first film's.
   const films = options.filter((o) => o.source === "film");
   const automaticArt = own ?? films[0];
-  const choices = [...(own ? films : films.slice(1)), ...options.filter((o) => o.source === "owner")];
+  // The first film's is Automatic without a TMDB poster, unless it was chosen when there was one.
+  const choices = [...films.filter((f, i) => own || i > 0 || f.chosen), ...options.filter((o) => o.source === "owner")];
   const byOwner = options.some((o) => o.chosen && o.source !== "provider");
   const filmTitle = (option: BoxSetPoster) => set.parts.find((p) => p.work?.id === option.film)?.work?.title;
   const savedNote = (on?: boolean) =>

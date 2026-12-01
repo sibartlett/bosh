@@ -124,7 +124,7 @@ async fn fixture() -> (Fixture, [Uuid; 3]) {
             part("103", "Third", "2010-06-01"),
         ],
     };
-    assert!(f.catalog.write_box_set_info(SET, &info).await.unwrap());
+    assert!(f.catalog.write_box_set_info(SET, 1, &info).await.unwrap());
     (f, [first, third, fourth])
 }
 
@@ -220,4 +220,37 @@ async fn a_plex_collection_of_one_series_is_its_box_set() {
     assert_eq!(f.catalog.box_set_holding(&[first, third, fourth]).await.unwrap(), Some(SET));
     assert_eq!(f.catalog.box_set_holding(&[first, first]).await.unwrap(), None, "one film twice");
     assert_eq!(f.catalog.box_set_holding(&[first, Uuid::from_u128(99)]).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_films_poster_chosen_for_the_set_is_shown_only_to_who_may_see_the_film() {
+    let (f, [first, third, _]) = fixture().await;
+    for (n, work) in [(1_u8, first), (3, third)] {
+        let mut tx = f.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO artwork (id, work_id, kind, source, blob, chosen) VALUES (?1, ?2, 'poster', 'provider', ?3, 1)",
+        )
+        .bind(Uuid::from_u128(500 + u128::from(n)))
+        .bind(work)
+        .bind(format!("blob:h{n}"))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
+    assert!(f.catalog.choose_box_set_poster(SET, Some(third)).await.unwrap());
+    let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
+    assert!(matches!(all.cover, Some(catalog::BoxSetCover::Own(ref p)) if p.hash == "h3"), "{:?}", all.cover);
+    // Rated 18, the third isn't the limited profile's: its own first film is.
+    let limited = Access::new(None, vec![adults_only_up_to(12)]);
+    let seen = f.catalog.box_set(&limited, SET, false).await.unwrap().unwrap();
+    assert!(
+        matches!(seen.cover, Some(catalog::BoxSetCover::Film(w, ref p)) if w == first && p.hash == "h1"),
+        "{:?}",
+        seen.cover
+    );
+    // Back to automatic: its first film's for everyone, without a poster of its own.
+    assert!(f.catalog.choose_box_set_poster(SET, None).await.unwrap());
+    let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
+    assert!(matches!(all.cover, Some(catalog::BoxSetCover::Film(w, _)) if w == first));
 }

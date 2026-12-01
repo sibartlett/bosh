@@ -166,7 +166,7 @@ pub struct Movie {
 /// asked for (catalog.md#box-sets).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BoxSetFound {
-    /// Its name as given, "Collection" and all.
+    /// Its name as given, "Collection" and all; empty when none is.
     pub name: String,
     pub summary: Option<String>,
     /// Where its own poster and backdrop are.

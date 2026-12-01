@@ -68,6 +68,9 @@ pub struct BoxSetToFetch {
     pub id: Uuid,
     pub provider: String,
     pub provider_id: String,
+    /// The mark it's read for: cleared when it's written, unless a film's
+    /// metadata raised it again meanwhile.
+    pub stale: i64,
     /// The first movie library holding one of its films: its language is
     /// the set's.
     pub library: Uuid,
@@ -159,25 +162,41 @@ fn year_of(date: Option<&str>) -> Option<i32> {
 }
 
 impl Catalog {
-    /// The box sets whose parts are to be read from their provider, at
-    /// most `limit`, with the library whose language each is read in.
-    pub async fn box_sets_to_fetch(&self, limit: u32) -> Result<Vec<BoxSetToFetch>, CatalogError> {
+    /// `provider`'s box sets whose parts are to be read, after `after` by
+    /// id, at most `limit`, with the library whose language each is read
+    /// in. One whose films are in no movie library waits.
+    pub async fn box_sets_to_fetch(
+        &self,
+        provider: &str,
+        after: Option<Uuid>,
+        limit: u32,
+    ) -> Result<Vec<BoxSetToFetch>, CatalogError> {
         let limit = i64::from(limit);
         let rows = sqlx::query!(
-            r#"SELECT s.id AS "id!: Uuid", s.provider, s.provider_id,
-                      (SELECT v.library_id FROM work_box_sets b JOIN library_works v ON v.work_id = b.work_id
-                       JOIN libraries l ON l.id = v.library_id
-                       WHERE b.provider = s.provider AND b.value = s.provider_id AND l.kind = 'movies'
-                       ORDER BY l.created, l.id LIMIT 1) AS "library?: Uuid"
-               FROM box_sets s WHERE s.stale = 1 ORDER BY s.id LIMIT ?1"#,
+            r#"SELECT id AS "id!: Uuid", provider AS "provider!", provider_id AS "provider_id!", stale AS "stale!",
+                      library AS "library!: Uuid" FROM (
+                   SELECT s.id, s.provider, s.provider_id, s.stale,
+                          (SELECT v.library_id FROM work_box_sets b JOIN library_works v ON v.work_id = b.work_id
+                           JOIN libraries l ON l.id = v.library_id
+                           WHERE b.provider = s.provider AND b.value = s.provider_id AND l.kind = 'movies'
+                           ORDER BY l.created, l.id LIMIT 1) AS library
+                   FROM box_sets s
+                   WHERE s.stale > 0 AND s.provider = ?1 AND (?2 IS NULL OR s.id > ?2))
+               WHERE library IS NOT NULL ORDER BY id LIMIT ?3"#,
+            provider,
+            after,
             limit
         )
         .fetch_all(self.db.read())
         .await?;
         Ok(rows
             .into_iter()
-            .filter_map(|r| {
-                Some(BoxSetToFetch { id: r.id, provider: r.provider, provider_id: r.provider_id, library: r.library? })
+            .map(|r| BoxSetToFetch {
+                id: r.id,
+                provider: r.provider,
+                provider_id: r.provider_id,
+                stale: r.stale,
+                library: r.library,
             })
             .collect())
     }
@@ -185,16 +204,16 @@ impl Catalog {
     /// A box set's parts couldn't be read from the provider for good (it
     /// has no such set): it's asked again when one of its films is
     /// refreshed.
-    pub async fn box_set_not_found(&self, id: Uuid) -> Result<(), CatalogError> {
+    pub async fn box_set_not_found(&self, id: Uuid, stale: i64) -> Result<(), CatalogError> {
         let mut tx = self.db.write().await?;
-        sqlx::query!("UPDATE box_sets SET stale = 0 WHERE id = ?1", id).execute(&mut *tx).await?;
+        sqlx::query!("UPDATE box_sets SET stale = 0 WHERE id = ?1 AND stale = ?2", id, stale).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }
 
-    /// Writes what the provider says of box set `id`: its name, summary,
-    /// parts and pictures. False when it's gone.
-    pub async fn write_box_set_info(&self, id: Uuid, info: &BoxSetInfo) -> Result<bool, CatalogError> {
+    /// Writes what the provider says of box set `id`, read for its mark
+    /// `stale`: its name, summary, parts and pictures. False when it's gone.
+    pub async fn write_box_set_info(&self, id: Uuid, stale: i64, info: &BoxSetInfo) -> Result<bool, CatalogError> {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         let name: String = info.name.trim().chars().take(BOX_SET_NAME_AT_MOST).collect();
@@ -214,14 +233,16 @@ impl Catalog {
         let name = if name.is_empty() { before.clone() } else { name };
         let sort_name = crate::sort_title(&name);
         sqlx::query!(
-            "UPDATE box_sets SET name = ?2, sort_name = ?3, summary = ?4, stale = 0, parts_fetched = ?5, seq = ?6
+            "UPDATE box_sets SET name = ?2, sort_name = ?3, summary = ?4, parts_fetched = ?5, seq = ?6,
+                                 stale = CASE WHEN stale = ?7 THEN 0 ELSE stale END
              WHERE id = ?1",
             id,
             name,
             sort_name,
             summary,
             now,
-            seq
+            seq,
+            stale
         )
         .execute(&mut *tx)
         .await?;
@@ -342,9 +363,11 @@ impl Catalog {
             return Ok(Vec::new());
         }
         let films = self.films(access, Some(&ids), None, false).await?;
+        // Those it sees a film of, the best `limit`, and only they read whole.
+        let seen: std::collections::HashSet<Uuid> = films.iter().map(|f| f.set).collect();
+        let ids: Vec<Uuid> = ids.into_iter().filter(|id| seen.contains(id)).take(limit).collect();
         let mut views = self.views(access, &ids, films).await?;
         views.sort_by_key(|v| ids.iter().position(|id| *id == v.set.id));
-        views.truncate(limit);
         Ok(views)
     }
 
@@ -391,7 +414,14 @@ impl Catalog {
         let Some(mut view) = self.views(access, &[set], films).await?.pop() else {
             return Ok(None);
         };
+        // The films here only, and the years they span.
         view.parts.retain(|p| matches!(p, BoxSetPart::Here(_)));
+        let here = self.ordered_with_dates(set, &self.films(access, Some(&[set]), None, false).await?).await?;
+        view.years = here
+            .iter()
+            .filter(|(p, _)| matches!(p, BoxSetPart::Here(_)))
+            .filter_map(|(_, y)| *y)
+            .fold(None, |span: Option<(i32, i32)>, y| Some(span.map_or((y, y), |(a, b)| (a.min(y), b.max(y)))));
         Ok(Some(view))
     }
 
@@ -643,6 +673,32 @@ impl Catalog {
         }))
     }
 
+    /// Box set `id`'s own posters that are fetched: where each is from,
+    /// whether it's the one chosen, and the picture; the chosen first, then
+    /// the provider's best.
+    async fn own_posters(&self, id: Uuid) -> Result<Vec<(String, bool, Picture)>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT source, chosen AS "chosen!: bool", blob AS "blob!", width, height FROM artwork
+               WHERE box_set_id = ?1 AND kind = 'poster' AND blob IS NOT NULL
+               ORDER BY chosen DESC, rank, id"#,
+            id
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let picture = Picture {
+                    kind: "poster".to_owned(),
+                    hash: hash_of(&r.blob)?.to_owned(),
+                    width: r.width,
+                    height: r.height,
+                };
+                Some((r.source, r.chosen, picture))
+            })
+            .collect())
+    }
+
     /// The films of box sets a profile with `access` may see: of `sets`
     /// (all where `None`) with a film in `library` (any where `None`),
     /// hidden sets only with `with_hidden`.
@@ -781,25 +837,21 @@ impl Catalog {
                 .filter_map(|(_, y)| *y)
                 .fold(None, |span: Option<(i32, i32)>, y| Some(span.map_or((y, y), |(a, b)| (a.min(y), b.max(y)))));
             let parts: Vec<BoxSetPart> = given.into_iter().map(|(p, _)| p).collect();
-            let cover = match self.box_set_picture(set.id, "poster").await? {
-                Some(own) => Some(BoxSetCover::Own(own)),
-                None => {
-                    // Its first film the profile may see: never one it
-                    // may not.
-                    let mut cover = None;
-                    let works: Vec<Uuid> = parts
-                        .iter()
-                        .filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None })
-                        .collect();
-                    let posters = self.chosen_pictures(&works, "poster").await?;
-                    for work in works {
-                        if let Some(picture) = posters.get(&work) {
-                            cover = Some(BoxSetCover::Film(work, picture.clone()));
-                            break;
-                        }
-                    }
-                    cover
-                }
+            let works: Vec<Uuid> =
+                parts.iter().filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None }).collect();
+            let posters = self.chosen_pictures(&works, "poster").await?;
+            let own = self.own_posters(set.id).await?;
+            // The one chosen; but a film's poster an administrator chose
+            // only for a profile that may see that film, else the set's
+            // own from the provider.
+            let chosen = own.iter().find(|(_, chosen, _)| *chosen).filter(|(source, _, picture)| {
+                whole || source != "owner" || posters.values().any(|p| p.hash == picture.hash)
+            });
+            let fallback = || own.iter().find(|(source, ..)| source == "provider");
+            let cover = match chosen.or_else(fallback) {
+                Some((_, _, picture)) => Some(BoxSetCover::Own(picture.clone())),
+                // Its first film the profile may see: never one it may not.
+                None => works.iter().find_map(|w| posters.get(w).map(|p| BoxSetCover::Film(*w, p.clone()))),
             };
             out.push(BoxSetView { set, parts, have, of, years, cover });
         }
@@ -917,7 +969,7 @@ pub(crate) async fn write_box_set(
             let seq = next_seq(tx).await?;
             match made {
                 Some(id) => {
-                    sqlx::query!("UPDATE box_sets SET stale = 1, seq = ?2 WHERE id = ?1", id, seq)
+                    sqlx::query!("UPDATE box_sets SET stale = stale + 1, seq = ?2 WHERE id = ?1", id, seq)
                         .execute(&mut **tx)
                         .await?;
                 }

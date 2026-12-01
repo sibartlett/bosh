@@ -476,9 +476,14 @@ pub(crate) struct LibraryChangeRequest {
     background: Option<BackgroundChangeRequest>,
     /// Gone: box sets aren't collections, and every movie library has
     /// them (catalog.md#box-sets). Sending it is `400`, naming it.
-    #[serde(default)]
+    #[serde(default, deserialize_with = "sent")]
     #[schema(ignore)]
     make_collections_from_tmdb: Option<serde_json::Value>,
+}
+
+/// A field that's there at all, null or not.
+fn sent<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<serde_json::Value>, D::Error> {
+    serde_json::Value::deserialize(deserializer).map(Some)
 }
 
 /// Whether a library of `kind` can have seek previews: videos only.

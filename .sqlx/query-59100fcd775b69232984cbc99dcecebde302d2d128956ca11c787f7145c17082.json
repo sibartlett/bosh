@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", provider AS \"provider!\", provider_id AS \"provider_id!\", stale AS \"stale!\",\n                      library AS \"library!: Uuid\" FROM (\n                   SELECT s.id, s.provider, s.provider_id, s.stale,\n                          (SELECT v.library_id FROM work_box_sets b JOIN library_works v ON v.work_id = b.work_id\n                           JOIN libraries l ON l.id = v.library_id\n                           WHERE b.provider = s.provider AND b.value = s.provider_id AND l.kind = 'movies'\n                           ORDER BY l.created, l.id LIMIT 1) AS library\n                   FROM box_sets s\n                   WHERE s.stale > 0 AND s.provider = ?1 AND (?2 IS NULL OR s.id > ?2))\n               WHERE library IS NOT NULL ORDER BY id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "provider!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "provider"
+          }
+        }
+      },
+      {
+        "name": "provider_id!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "provider_id"
+          }
+        }
+      },
+      {
+        "name": "stale!",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "stale"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 4,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "59100fcd775b69232984cbc99dcecebde302d2d128956ca11c787f7145c17082"
+}

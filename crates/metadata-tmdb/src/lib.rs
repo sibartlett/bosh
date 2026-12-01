@@ -572,7 +572,6 @@ struct TmdbMovie {
 /// A collection (a box set) as `/collection/{id}` gives it.
 #[derive(Deserialize)]
 struct TmdbBoxSet {
-    id: u64,
     #[serde(default)]
     name: Option<String>,
     #[serde(default)]
@@ -603,7 +602,8 @@ impl TmdbBoxSet {
             path.filter(|p| is_picture_path(p)).map(|p| format!("{IMAGES}{size}{p}"))
         };
         BoxSetFound {
-            name: self.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)).unwrap_or_else(|| self.id.to_string()),
+            // None given: empty, and the set keeps the name its films gave.
+            name: self.name.as_deref().and_then(|n| bounded(n, TEXT_AT_MOST)).unwrap_or_default(),
             summary: self.overview.as_deref().and_then(|o| bounded(o, LONG_TEXT_AT_MOST)),
             poster: picture(self.poster_path, "w780"),
             backdrop: picture(self.backdrop_path, "w1280"),

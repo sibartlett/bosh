@@ -24,21 +24,19 @@ pub async fn fetch_box_sets(
 ) -> Result<usize, BoxSetsError> {
     let mut written = 0;
     let mut languages: HashMap<Uuid, Option<String>> = HashMap::new();
-    // Each set is asked once a run, whatever it answers.
-    let mut asked = std::collections::HashSet::new();
+    // Each set is asked once a run, whatever it answers: the run goes on
+    // past the last one it read.
+    let mut after = None;
     loop {
         if stop() {
             return Ok(written);
         }
-        let sets = catalog.box_sets_to_fetch(BATCH).await?;
-        let sets: Vec<_> = sets.into_iter().filter(|s| asked.insert(s.id)).collect();
-        if sets.is_empty() {
+        let sets = catalog.box_sets_to_fetch(provider.provider(), after, BATCH).await?;
+        let Some(last) = sets.last() else {
             return Ok(written);
-        }
+        };
+        after = Some(last.id);
         for set in sets {
-            if set.provider != provider.provider() {
-                continue;
-            }
             let language = match languages.get(&set.library) {
                 Some(language) => language.clone(),
                 None => {
@@ -62,14 +60,14 @@ pub async fn fetch_box_sets(
                             .map(|(id, title, date)| BoxSetPartInfo { id, title, date })
                             .collect(),
                     };
-                    if catalog.write_box_set_info(set.id, &info).await? {
+                    if catalog.write_box_set_info(set.id, set.stale, &info).await? {
                         written += 1;
                     }
                 }
-                Ok(None) => catalog.box_set_not_found(set.id).await?,
+                Ok(None) => catalog.box_set_not_found(set.id, set.stale).await?,
                 Err(ProviderError::Malformed(why)) => {
                     tracing::warn!(box_set = %set.id, "the provider's answer can't be read: {why}");
-                    catalog.box_set_not_found(set.id).await?;
+                    catalog.box_set_not_found(set.id, set.stale).await?;
                 }
                 Err(err) => return Err(err.into()),
             }
