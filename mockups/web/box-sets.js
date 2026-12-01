@@ -69,7 +69,7 @@ const posterOf = b => chosenPoster[b.id] || `${had(b)[0][0]}.jpg`;
 function cover(b, cls = '') {
   return `<span class="bs-stack ${cls}"><span class="cover"><img src="${posterOf(b)}" alt=""></span></span>`;
 }
-window.boxSetPoster = b => `<a class="entry${b.hidden ? ' bs-is-hidden' : ''}" href="#box-set/${b.id}" aria-label="${esc(b.name)}, ${countLine(b)}${b.hidden ? ', hidden' : ''}">${cover(b)}<strong>${esc(b.name)}</strong><small>${b.hidden ? `${ic('hidden', 'cl-icon tiny')}Hidden · ` : ''}${countLine(b)}</small></a>`;
+window.boxSetPoster = b => `<a class="entry${b.hidden ? ' bs-is-hidden' : ''}" href="#box-set/${b.id}" aria-label="${esc(b.name)}, ${countLine(b)}${b.hidden ? ', hidden' : ''}">${cover(b)}<strong>${esc(b.name)}</strong><small>${countLine(b)}</small></a>`;
 // Search finds the ones listed somewhere for the profile.
 window.boshBoxSets = () => sets.filter(b => !b.hidden && accessibleLibraries.some(l => l.items && had(b, l).length >= 2));
 
@@ -91,6 +91,8 @@ renderHooks.push(parts => {
 
 /* ---------- A box set's page ---------- */
 const nextUp = b => had(b).find(([id]) => formats[id]?.[0] !== 'Watched') || had(b)[0];
+// A film by its own title, without the series' name it begins with: "Catching Fire".
+const ownTitle = (b, title) => { const series = b.name.replace(/ Collection$/, ''); return title.startsWith(series) && title.includes(': ') ? title.slice(title.indexOf(': ') + 2) : title; };
 function part([id, title, year], current) {
   if (!id) {
     // TMDB's poster, grayed; the mockup has none, so its title stands in.
@@ -105,9 +107,10 @@ function boxSetView(b) {
   const lib = libFor(b), mine = had(b), shown = shownParts(b);
   const years = shown.map(p => p[2]), span = Math.min(...years) === Math.max(...years) ? `${years[0]}` : `${Math.min(...years)}–${Math.max(...years)}`;
   const mins = mine.reduce((t, [id]) => t + (filmCredits[id]?.minutes || 0), 0);
-  const next = nextUp(b), started = mine.some(([id]) => formats[id]?.[0] === 'Watched');
-  const nextName = bareTitle(film(next[0])[1], next[2]);
-  const hiddenLine = b.hidden && mock.admin ? `<div class="cl-source">${ic('hidden')}<p><span class="cl-source-name">Hidden</span> Nobody sees it in ${esc(lib.name)}, on its films’ pages or in search. <a href="#box-set/${b.id}/edit">Show it again</a></p></div>` : '';
+  // Named only once the person has watched a film before it: then Play goes on with the series.
+  const next = nextUp(b), started = mine.slice(0, mine.indexOf(next)).some(([id]) => formats[id]?.[0] === 'Watched');
+  const nextName = ownTitle(b, bareTitle(film(next[0])[1], next[2]));
+  const hiddenLine = b.hidden && mock.admin ? `<div class="cl-source">${ic('hidden')}<p><span class="cl-source-name">Hidden</span> Nobody else sees it. <a href="#box-set/${b.id}/edit">Show it again</a></p></div>` : '';
   return `<a class="back" href="#${lib.id}/box-sets">← ${poss(lib.name)} box sets</a>
   <div class="cl-head">${cover(b, 'cl-head-art')}<div class="cl-head-text">
     <h1>${esc(b.name)}</h1>
@@ -121,18 +124,18 @@ function boxSetView(b) {
 /* ---------- The administrators' editor: its poster, and hiding it ---------- */
 function editorView(b) {
   const auto = `${had(b)[0][0]}.jpg`;
-  const options = [[auto, 'TMDB', 'Automatic choice'], ...had(b).slice(1).map(([id, , year]) => [`${id}.jpg`, bareTitle(film(id)[1], year), 'Its film’s poster'])];
+  const options = [[auto, 'Automatic', 'From TMDB'], ...had(b).slice(1).map(([id, , year]) => [`${id}.jpg`, bareTitle(film(id)[1], year), 'Its film’s poster'])];
   const on = chosenPoster[b.id] || auto;
   return `<a class="back" href="#box-set/${b.id}">← ${esc(b.name)}</a>
   <div class="adm bs-editor"><h1>Edit ${esc(b.name)}</h1>
-    <p class="bs-ed-lede">TMDB keeps which films are in it, and their order.</p>
+    <p class="bs-ed-lede">Its films and their order follow TMDB.</p>
     <section class="bs-ed-part" aria-labelledby="bs-poster-h"><div class="bs-ed-head"><h2 id="bs-poster-h">Poster</h2><span class="saved-note" id="bs-saved-poster" hidden>${ic('check', 'adm-icon')}Saved</span></div>
       <fieldset class="art-grid"><legend class="adm-sr">Poster</legend>${options.map(([src, from, what]) => `<label class="art-opt"><input type="radio" name="bs-poster" value="${src}"${src === on ? ' checked' : ''}><img src="${src}" alt=""><span><strong>${esc(from)}</strong><small>${what}</small></span></label>`).join('')}
       <label class="art-opt add"><input type="file" accept="image/*" class="adm-sr"><span class="add-tile">${ic('plus')}Add a picture</span><span><strong>From this computer</strong><small>JPEG, PNG or WebP</small></span></label></fieldset>
     </section>
     <section class="bs-ed-part" aria-labelledby="bs-show-h"><div class="bs-ed-head"><h2 id="bs-show-h">Who sees it</h2><span class="saved-note" id="bs-saved-show" hidden>${ic('check', 'adm-icon')}Saved</span></div>
       <div class="switch-row"><label class="switch"><input type="checkbox" data-bs-show${b.hidden ? '' : ' checked'} aria-describedby="bs-show-hint"><span class="track"></span>Show this box set</label>
-      <p class="hint" id="bs-show-hint">${b.hidden ? 'Hidden from everyone, here and in other apps. Its films stay.' : 'Off, it leaves the Box sets tab, its films’ pages and search, for everyone. Its films stay.'}</p></div>
+      <p class="hint" id="bs-show-hint">When it’s off, nobody sees it. Its films stay.</p></div>
     </section>
   </div>`;
 }
@@ -141,7 +144,6 @@ document.addEventListener('change', e => {
   if (t.name === 'bs-poster') { chosenPoster[b.id] = t.value === `${had(b)[0][0]}.jpg` ? undefined : t.value; view.querySelector('#bs-saved-poster').hidden = false; say('Poster saved.'); }
   if (t.matches('[data-bs-show]')) {
     b.hidden = !t.checked;
-    view.querySelector('#bs-show-hint').textContent = b.hidden ? 'Hidden from everyone, here and in other apps. Its films stay.' : 'Off, it leaves the Box sets tab, its films’ pages and search, for everyone. Its films stay.';
     view.querySelector('#bs-saved-show').hidden = false; say(b.hidden ? 'Hidden. Saved.' : 'Shown. Saved.');
   }
 });
