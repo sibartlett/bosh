@@ -1,0 +1,22 @@
+# Prettier formats the web client, the mockups, the scripts and the YAML
+# (`bun run format`, `bun run format:check` at the root). Everything below
+# is left as written.
+
+# Prose: hand-wrapped paragraphs and aligned tables.
+*.md
+
+# Generated.
+web/src/schema.d.ts
+crates/api/openapi.json
+.sqlx/
+web/dist/
+target/
+bun.lock
+
+# The server's crates: captured provider responses (fixtures) and the
+# server's catalog.
+crates/
+
+# Local tools' files, which git ignores elsewhere than .gitignore.
+.impeccable/
+.claude/

@@ -1,6 +1,6 @@
 // The web client's lint (`bun run lint`, part of `bun run check`): words
 // written into the code instead of the catalogs (specs/web.md#languages).
-// Types are tsc's, and formatting is left as written.
+// Types are tsc's, and formatting Prettier's (`bun run format`).
 import tsParser from "@typescript-eslint/parser";
 import noLiteralWords from "./eslint/no-literal-words.js";
 
@@ -20,7 +20,10 @@ export default [
       "no-restricted-imports": [
         "error",
         {
-          paths: ["fs", "path", "url", "os", "child_process", "crypto", "stream", "buffer", "process"].map((name) => ({ name, message: "The client runs in a browser; only tests read files." })),
+          paths: ["fs", "path", "url", "os", "child_process", "crypto", "stream", "buffer", "process"].map((name) => ({
+            name,
+            message: "The client runs in a browser; only tests read files.",
+          })),
           patterns: [{ group: ["node:*", "fs/*"], message: "The client runs in a browser; only tests read files." }],
         },
       ],

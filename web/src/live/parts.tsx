@@ -37,19 +37,39 @@ export function LiveTabs() {
   const sd = connections.data?.items.find((c) => c.integration === SD);
   const account = useQuery({ ...sdAccountQuery(sd?.id ?? ""), enabled: Boolean(sd) });
   const byId = new Map((connections.data?.items ?? []).map((c) => [c.id, c]));
-  const troubled = (providers.data?.items ?? []).filter((p) => p.refresh_error || healthOf(byId.get(p.id)).state === "trouble" || p.choosing).length;
+  const troubled = (providers.data?.items ?? []).filter(
+    (p) => p.refresh_error || healthOf(byId.get(p.id)).state === "trouble" || p.choosing,
+  ).length;
   const guideTrouble =
     (guides.data?.items ?? []).filter((g) => g.refresh_error || healthOf(byId.get(g.id)).state === "trouble").length ||
     (account.data?.lapsed ? 1 : 0);
   const newGroups = (groups.data?.items ?? []).filter((g) => g.is_new).length;
   const tabs = [
-    { to: "/settings/live-tv", label: t("tabs.providers"), count: troubled, said: t("tabs.troubleSaid", { count: troubled }) },
-    { to: "/settings/live-tv/guides", label: t("tabs.guides"), count: guideTrouble, said: t("tabs.troubleSaid", { count: guideTrouble }) },
+    {
+      to: "/settings/live-tv",
+      label: t("tabs.providers"),
+      count: troubled,
+      said: t("tabs.troubleSaid", { count: troubled }),
+    },
+    {
+      to: "/settings/live-tv/guides",
+      label: t("tabs.guides"),
+      count: guideTrouble,
+      said: t("tabs.troubleSaid", { count: guideTrouble }),
+    },
     { to: "/settings/live-tv/channels", label: t("tabs.channels") },
-    { to: "/settings/live-tv/groups", label: t("tabs.groups"), count: newGroups, said: t("tabs.newSaid", { count: newGroups }) },
+    {
+      to: "/settings/live-tv/groups",
+      label: t("tabs.groups"),
+      count: newGroups,
+      said: t("tabs.newSaid", { count: newGroups }),
+    },
   ];
   return (
-    <nav aria-label={t("tabs.label")} className="tabs -mx-gutter flex gap-1 overflow-x-auto border-b border-line px-gutter wide:mx-0 wide:px-0 [scrollbar-width:none]">
+    <nav
+      aria-label={t("tabs.label")}
+      className="tabs -mx-gutter flex gap-1 overflow-x-auto border-b border-line px-gutter [scrollbar-width:none] wide:mx-0 wide:px-0"
+    >
       {tabs.map((tab) => (
         <NavLink
           key={tab.to}
@@ -58,7 +78,9 @@ export function LiveTabs() {
           className={({ isActive }) =>
             cx(
               "-mb-px inline-flex min-h-11 shrink-0 items-center gap-2 border-b-2 px-3 text-md whitespace-nowrap no-underline",
-              isActive ? "border-primary font-semibold text-primary-strong" : "border-transparent text-ink-soft hover:text-ink",
+              isActive
+                ? "border-primary font-semibold text-primary-strong"
+                : "border-transparent text-ink-soft hover:text-ink",
             )
           }
         >
@@ -86,7 +108,10 @@ export function Steps({ steps, at }: { steps: string[]; at: number }) {
         <li
           key={step}
           aria-current={n === at ? "step" : undefined}
-          className={cx("flex items-center gap-2 text-sm font-semibold", n === at ? "text-ink" : n < at ? "text-primary-strong" : "text-muted")}
+          className={cx(
+            "flex items-center gap-2 text-sm font-semibold",
+            n === at ? "text-ink" : n < at ? "text-primary-strong" : "text-muted",
+          )}
         >
           <span
             className={cx(
@@ -110,7 +135,10 @@ export function RegionTag({ region, className }: { region?: string | null; class
   return (
     <abbr
       title={regionName(region)}
-      className={cx("inline-block rounded-xs bg-well px-1.5 text-2xs leading-5 font-semibold tracking-wide text-ink-soft no-underline", className)}
+      className={cx(
+        "inline-block rounded-xs bg-well px-1.5 text-2xs leading-5 font-semibold tracking-wide text-ink-soft no-underline",
+        className,
+      )}
     >
       {region}
     </abbr>
@@ -118,7 +146,14 @@ export function RegionTag({ region, className }: { region?: string | null; class
 }
 
 /** A checkbox that can be part-way (some of a region's groups). */
-export function TriBox(props: { checked: boolean; mixed: boolean; label: string; onChange: (checked: boolean) => void; disabled?: boolean; className?: string }) {
+export function TriBox(props: {
+  checked: boolean;
+  mixed: boolean;
+  label: string;
+  onChange: (checked: boolean) => void;
+  disabled?: boolean;
+  className?: string;
+}) {
   const box = useRef<HTMLInputElement>(null);
   useEffect(() => {
     if (box.current) box.current.indeterminate = props.mixed;
@@ -138,12 +173,24 @@ export function TriBox(props: { checked: boolean; mixed: boolean; label: string;
 }
 
 /** A small rounded label: a state on `well` (with its icon), a warning on `caution-soft`, a good one on `tint`. */
-export function Pill({ tone = "well", icon, children }: { tone?: "well" | "caution" | "ok"; icon?: IconName; children: ReactNode }) {
+export function Pill({
+  tone = "well",
+  icon,
+  children,
+}: {
+  tone?: "well" | "caution" | "ok";
+  icon?: IconName;
+  children: ReactNode;
+}) {
   return (
     <span
       className={cx(
         "inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold whitespace-nowrap",
-        tone === "caution" ? "bg-caution-soft text-caution" : tone === "ok" ? "bg-tint-soft text-primary-strong" : "bg-well text-ink-soft",
+        tone === "caution"
+          ? "bg-caution-soft text-caution"
+          : tone === "ok"
+            ? "bg-tint-soft text-primary-strong"
+            : "bg-well text-ink-soft",
       )}
     >
       {icon && <Icon name={icon} className="size-3.5" />}
@@ -231,28 +278,63 @@ export function useReorder(ids: readonly string[], onMove: (order: string[]) => 
 }
 
 /** The grip a row is dragged by: for the pointer only, the arrows beside it are for the keyboard. */
-export function Grip(props: { draggable: boolean; onDragStart: (event: DragEvent) => void; onDragEnd: () => void; title: string }) {
+export function Grip(props: {
+  draggable: boolean;
+  onDragStart: (event: DragEvent) => void;
+  onDragEnd: () => void;
+  title: string;
+}) {
   return (
-    <span {...props} aria-hidden="true" className="grid h-10 w-6 shrink-0 cursor-grab place-items-center text-muted active:cursor-grabbing max-sm:hidden">
+    <span
+      {...props}
+      aria-hidden="true"
+      className="grid h-10 w-6 shrink-0 cursor-grab place-items-center text-muted active:cursor-grabbing max-sm:hidden"
+    >
       <Icon name="grip" className="size-5 stroke-[2.6]" />
     </span>
   );
 }
 
 /** Move up and Move down, beside a grip. */
-export function MoveButtons(props: { name: string; first: boolean; last: boolean; busy?: boolean; onMove: (by: number) => void }) {
+export function MoveButtons(props: {
+  name: string;
+  first: boolean;
+  last: boolean;
+  busy?: boolean;
+  onMove: (by: number) => void;
+}) {
   const { t } = useTranslation("live");
   return (
     <div role="group" aria-label={t("order.place", { name: props.name })} className="flex shrink-0 gap-0.5">
-      <IconButton icon="up" label={t("order.up", { name: props.name })} disabled={props.first || props.busy} onClick={() => props.onMove(-1)} className="pointer-coarse:size-11" />
-      <IconButton icon="down" label={t("order.down", { name: props.name })} disabled={props.last || props.busy} onClick={() => props.onMove(1)} className="pointer-coarse:size-11" />
+      <IconButton
+        icon="up"
+        label={t("order.up", { name: props.name })}
+        disabled={props.first || props.busy}
+        onClick={() => props.onMove(-1)}
+        className="pointer-coarse:size-11"
+      />
+      <IconButton
+        icon="down"
+        label={t("order.down", { name: props.name })}
+        disabled={props.last || props.busy}
+        onClick={() => props.onMove(1)}
+        className="pointer-coarse:size-11"
+      />
     </div>
   );
 }
 
 /** A disclosure's chevron, turned when it's open. */
 export function Chevron({ open }: { open: boolean }) {
-  return <Icon name="down" className={cx("size-[18px] text-muted transition-transform duration-200 motion-reduce:transition-none", open && "rotate-180")} />;
+  return (
+    <Icon
+      name="down"
+      className={cx(
+        "size-[18px] text-muted transition-transform duration-200 motion-reduce:transition-none",
+        open && "rotate-180",
+      )}
+    />
+  );
 }
 
 /** A search field that says what's typed once typing pauses. */

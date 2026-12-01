@@ -79,9 +79,7 @@ export function NowPlaying() {
   return (
     <>
       <StatStrip totals={data.totals} />
-      {done && (
-        <Notice tone="good" live={false} className="act-notice" title={done} />
-      )}
+      {done && <Notice tone="good" live={false} className="act-notice" title={done} />}
       {shown.length ? (
         <ul className="sess-grid" aria-label={t("card.sessions")}>
           {shown.map((s) => (
@@ -122,7 +120,9 @@ function StatStrip({ totals }: { totals: Sessions["totals"] }) {
         <dd>
           {t("stats.sessions", { count: totals.transcoder })}
           {totals.transcoder > 0 && (
-            <small>{totals.converting_video > 0 ? t("stats.video", { count: totals.converting_video }) : t("stats.noVideo")}</small>
+            <small>
+              {totals.converting_video > 0 ? t("stats.video", { count: totals.converting_video }) : t("stats.noVideo")}
+            </small>
           )}
         </dd>
       </div>

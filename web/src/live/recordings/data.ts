@@ -68,7 +68,8 @@ export function useRecords(enabled = true): boolean | undefined {
 export function useNames(admin: boolean): ReadonlyMap<string, string> {
   const accounts = useQuery({ ...accountsQuery, enabled: admin, staleTime: 5 * 60_000 });
   const names = new Map<string, string>();
-  for (const account of accounts.data ?? []) for (const profile of account.profiles) names.set(profile.id, profile.name);
+  for (const account of accounts.data ?? [])
+    for (const profile of account.profiles) names.set(profile.id, profile.name);
   return names;
 }
 
@@ -123,7 +124,8 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
       if (!(error instanceof Failure && error.status === 404)) throw error;
     }
   }
-  if (recording.state === "recording" || !oneOff) await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+  if (recording.state === "recording" || !oneOff)
+    await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
 }
 
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */
@@ -134,7 +136,8 @@ export function dayName(ms: number, now = Date.now()): string {
   if (days === 0) return t("live:rec.today");
   if (days === 1) return t("live:rec.tomorrow");
   if (days === -1) return t("live:rec.yesterday");
-  const options: Intl.DateTimeFormatOptions = days > 1 && days < 7 ? { weekday: "long" } : { weekday: "long", month: "long", day: "numeric" };
+  const options: Intl.DateTimeFormatOptions =
+    days > 1 && days < 7 ? { weekday: "long" } : { weekday: "long", month: "long", day: "numeric" };
   return new Date(ms).toLocaleDateString(locale(), options);
 }
 
@@ -148,7 +151,8 @@ function startOfDay(ms: number): number {
 export function whenWords(ms: number, now = Date.now()): string {
   const days = Math.round((startOfDay(ms) - startOfDay(now)) / 86_400_000);
   const time = timeOfDay(ms);
-  if (days === 0) return new Date(ms).getHours() >= 17 ? t("live:rec.tonightAt", { time }) : t("live:rec.todayAt", { time });
+  if (days === 0)
+    return new Date(ms).getHours() >= 17 ? t("live:rec.tonightAt", { time }) : t("live:rec.todayAt", { time });
   if (days === 1) return t("live:rec.tomorrowAt", { time });
   if (days === -1) return t("live:rec.yesterdayAt", { time });
   return t("live:rec.dayAt", { day: dayName(ms, now), time });

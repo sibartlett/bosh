@@ -62,7 +62,7 @@ Taken unchanged, with Pley's names replaced:
   rule](overview.md#rules-for-every-part)).
 - **Changelogs**: a line under `## [Unreleased]` saying what changed as a
   user sees it.
-- Line endings LF, except `.ps1`, `.cmd` and `.bat`; no Prettier.
+- Line endings LF, except `.ps1`, `.cmd` and `.bat`.
 
 ## The repository
 
@@ -78,6 +78,11 @@ name:
 | `docs/` | Docs for people who work on it; these specs move here |
 | `user-docs/` | Docs for people who run it and watch on it |
 | `tests/` | Fixture libraries, fakes, recorded answers, benchmarks |
+
+**Formatting**, Bosh's own rather than Pley's "no Prettier": Prettier for
+the web client, the mockups, the scripts and the YAML, at a width of 120
+as `cargo fmt` (`bun run format` at the root; CI runs
+`bun run format:check`). Markdown stays as written.
 
 ## Rust
 
@@ -214,10 +219,10 @@ Checked by hand, in two tiers:
 
 - On every change: Linux, macOS and Windows (x86-64 and ARM64) build and
   run the tests for what changed; the web app's checks; the licenses; the
-  spelling; the OpenAPI document; the translations. A test program that
-  runs for over 10 minutes is ended, naming the tests in it that hadn't
-  finished (`scripts/test-watchdog.mjs`), rather than holding its job to
-  the job's limit.
+  spelling; the formatting; the OpenAPI document; the translations. A
+  test program that runs for over 10 minutes is ended, naming the tests
+  in it that hadn't finished (`scripts/test-watchdog.mjs`), rather than
+  holding its job to the job's limit.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.

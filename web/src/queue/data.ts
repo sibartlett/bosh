@@ -34,7 +34,8 @@ export const change = {
   /** Play next (`next`) or Add to queue (`last`). */
   add: (session: string, works: string[], where: At) =>
     call(api.POST("/api/v1/playback/{session}/queue", { ...at(session), body: { works, at: where } })),
-  remove: (session: string, entry: string) => call(api.DELETE("/api/v1/playback/{session}/queue/{entry}", of(session, entry))),
+  remove: (session: string, entry: string) =>
+    call(api.DELETE("/api/v1/playback/{session}/queue/{entry}", of(session, entry))),
   /** Puts `entry` after `after`, or first. */
   move: (session: string, entry: string, after: string | null) =>
     call(api.POST("/api/v1/playback/{session}/queue/{entry}/move", { ...of(session, entry), body: { after } })),
@@ -45,7 +46,9 @@ export const change = {
 
 /** "S5 E4", where the entry has its numbers. */
 export function episodeCode(entry: Entry): string | null {
-  return entry.season != null && entry.episode != null ? t("queue:episode", { season: entry.season, episode: entry.episode }) : null;
+  return entry.season != null && entry.episode != null
+    ? t("queue:episode", { season: entry.season, episode: entry.episode })
+    : null;
 }
 
 /** An episode as "S5 E4 · Missiles", else its title. */
@@ -78,7 +81,9 @@ export function entryName(entry: Entry, showing?: string | null): string {
 
 /** A row's accessible name: the show and the episode, or the film. */
 export function entryLabel(entry: Entry): string {
-  return entry.kind === "episode" && entry.show ? t("queue:showLine", { show: entry.show, line: episodeLine(entry) }) : entry.title;
+  return entry.kind === "episode" && entry.show
+    ? t("queue:showLine", { show: entry.show, line: episodeLine(entry) })
+    : entry.title;
 }
 
 /** Where an entry's still is: an episode's thumb, a film's backdrop; the other, failing that. */

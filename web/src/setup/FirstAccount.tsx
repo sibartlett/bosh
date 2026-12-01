@@ -52,7 +52,10 @@ export function refusal(error: unknown): Refused | null {
   if (error.status === 403) return { wrong: true };
   if (error.status === 429)
     return error.retryAfter
-      ? { locked: t("setup:account.tooMany", { wait: tryAgainIn(error.retryAfter) }), until: Date.now() + error.retryAfter * 1000 }
+      ? {
+          locked: t("setup:account.tooMany", { wait: tryAgainIn(error.retryAfter) }),
+          until: Date.now() + error.retryAfter * 1000,
+        }
       : { locked: error.message, until: null };
   return { problem: error.message };
 }
@@ -291,11 +294,20 @@ function WhereToFind() {
               key={w}
               className={cx(
                 "flex min-h-9 min-w-0 cursor-pointer items-center justify-center rounded-sm px-3.5 py-1.5 text-center text-sm font-medium",
-                "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus has-[:focus-visible]:outline-offset-1",
-                way === w ? "border border-line-control bg-raised text-primary-strong shadow-xs" : "text-ink-soft hover:text-ink",
+                "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-focus",
+                way === w
+                  ? "border border-line-control bg-raised text-primary-strong shadow-xs"
+                  : "text-ink-soft hover:text-ink",
               )}
             >
-              <input type="radio" name={name} value={w} checked={way === w} className="sr-only" onChange={() => choose(w)} />
+              <input
+                type="radio"
+                name={name}
+                value={w}
+                checked={way === w}
+                className="sr-only"
+                onChange={() => choose(w)}
+              />
               {t(`account.ways.${w}`)}
             </label>
           ))}
@@ -307,7 +319,11 @@ function WhereToFind() {
             <Trans
               t={t}
               i18nKey="account.runDocker"
-              components={{ command: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">{dockerLogs}</code> }}
+              components={{
+                command: (
+                  <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">{dockerLogs}</code>
+                ),
+              }}
             />
             {clipboard && (
               <button
@@ -330,7 +346,15 @@ function WhereToFind() {
           </>
         ) : way === "service" ? (
           <>
-            <Trans t={t} i18nKey="account.inLogFile" components={{ log: <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">{LOG_FILE}</code> }} />
+            <Trans
+              t={t}
+              i18nKey="account.inLogFile"
+              components={{
+                log: (
+                  <code className="rounded-xs bg-well px-1.5 py-0.5 font-mono text-[.92em] text-ink">{LOG_FILE}</code>
+                ),
+              }}
+            />
           </>
         ) : (
           t("account.inTerminal")
@@ -342,7 +366,10 @@ function WhereToFind() {
         {/* eslint-disable bosh/no-literal-words */}
         <code>
           Bosh has no account yet: open http://localhost:2674/setup?code=… to make the first one (… the setup code is{" "}
-          <mark className="rounded-xs bg-tint px-1 py-px font-semibold whitespace-nowrap text-primary-strong">XXXX-XXXX-XXXX</mark>, …)
+          <mark className="rounded-xs bg-tint px-1 py-px font-semibold whitespace-nowrap text-primary-strong">
+            XXXX-XXXX-XXXX
+          </mark>
+          , …)
         </code>
         {/* eslint-enable bosh/no-literal-words */}
       </pre>
@@ -357,7 +384,11 @@ export function Rules(props: { id: string; password: string; name: string; turne
   const { t } = useTranslation("setup");
   const chars = [...props.password].length;
   const length: Mark = !chars ? "" : chars > 256 ? "failed" : chars >= 8 ? "met" : "";
-  const notName: Mark = !chars ? "" : props.name.trim() && props.password.trim().toLowerCase() === props.name.trim().toLowerCase() ? "failed" : "met";
+  const notName: Mark = !chars
+    ? ""
+    : props.name.trim() && props.password.trim().toLowerCase() === props.name.trim().toLowerCase()
+      ? "failed"
+      : "met";
   const common: Mark = props.password && props.password === props.turnedDown ? "failed" : "";
   return (
     <ul id={props.id} aria-label={t("account.rules.label")} className="mt-2 grid gap-1 text-sm text-muted">
@@ -373,7 +404,13 @@ type Mark = "met" | "failed" | "";
 function Rule({ mark, children }: { mark: Mark; children: string }) {
   const { t } = useTranslation("setup");
   return (
-    <li className={cx("flex items-center gap-2", mark === "met" && "text-ink-soft", mark === "failed" && "font-medium text-danger")}>
+    <li
+      className={cx(
+        "flex items-center gap-2",
+        mark === "met" && "text-ink-soft",
+        mark === "failed" && "font-medium text-danger",
+      )}
+    >
       {mark === "met" ? (
         <Icon name="check" className="size-4 stroke-[2.2] text-accent" />
       ) : mark === "failed" ? (
@@ -384,7 +421,9 @@ function Rule({ mark, children }: { mark: Mark; children: string }) {
         </span>
       )}
       <span>
-        <span className="sr-only">{mark === "met" ? `${t("account.rules.done")} ` : mark === "failed" ? `${t("account.rules.notYet")} ` : ""}</span>
+        <span className="sr-only">
+          {mark === "met" ? `${t("account.rules.done")} ` : mark === "failed" ? `${t("account.rules.notYet")} ` : ""}
+        </span>
         {children}
       </span>
     </li>
@@ -417,23 +456,28 @@ function AccountStep(props: {
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
   useEffect(() => {
     if (waitUntil === null) return;
-    const wait = setTimeout(() => {
-      setWaitUntil(null);
-      make.reset();
-    }, Math.max(0, waitUntil - Date.now()));
+    const wait = setTimeout(
+      () => {
+        setWaitUntil(null);
+        make.reset();
+      },
+      Math.max(0, waitUntil - Date.now()),
+    );
     return () => clearTimeout(wait);
     // The mutation's reset is stable.
   }, [waitUntil]);
   useEffect(() => {
     if (!failure) return;
-    if (failure.status === 429 && failure.retryAfter !== undefined) return setWaitUntil(Date.now() + failure.retryAfter * 1000);
+    if (failure.status === 429 && failure.retryAfter !== undefined)
+      return setWaitUntil(Date.now() + failure.retryAfter * 1000);
     if (failure.status === 403 || failure.status === 429) return props.onCodeRefused(failure);
     if (failure.status === 409) return props.onAlreadySetUp();
     const fields = failure.fields;
     if (Object.keys(fields).length === 0) return;
     setProblems({ name: fields.name, password: fields.password, profile_name: fields.profile_name });
     // The rules the page checks passed: what the server refused is a common password.
-    if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase()) setTurnedDown(password);
+    if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase())
+      setTurnedDown(password);
     requestAnimationFrame(() => focusFirst(form.current));
     // Once for each answer.
   }, [failure]);
@@ -461,8 +505,14 @@ function AccountStep(props: {
     if (now.name || now.password) return requestAnimationFrame(() => focusFirst(form.current));
     make.mutate({ name: n, password, profile_name: profile.trim() || null });
   };
-  const other = make.error && !(failure && (Object.keys(failure.fields).length > 0 || [403, 409, 429].includes(failure.status)));
-  const said = waiting && failure ? t("account.tooMany", { wait: tryAgainIn(failure.retryAfter!) }) : other ? make.error?.message : undefined;
+  const other =
+    make.error && !(failure && (Object.keys(failure.fields).length > 0 || [403, 409, 429].includes(failure.status)));
+  const said =
+    waiting && failure
+      ? t("account.tooMany", { wait: tryAgainIn(failure.retryAfter!) })
+      : other
+        ? make.error?.message
+        : undefined;
   return (
     <Panel>
       <Title>{t("account.title")}</Title>
@@ -470,7 +520,13 @@ function AccountStep(props: {
       <div role="alert" className={said ? "mt-6" : undefined}>
         {said && <Notice tone="problem" title={said} live={false} />}
       </div>
-      <form ref={form} onSubmit={submit} noValidate aria-busy={make.isPending || undefined} className="mt-8 flex flex-col gap-5">
+      <form
+        ref={form}
+        onSubmit={submit}
+        noValidate
+        aria-busy={make.isPending || undefined}
+        className="mt-8 flex flex-col gap-5"
+      >
         <Field
           label={t("account.name")}
           name="name"

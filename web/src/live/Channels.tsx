@@ -113,7 +113,9 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
       return next;
     });
   }, [items]);
-  const chosenRows = picked.all ? [] : [...picked.ids].map((id) => seen.get(id)).filter((c): c is EditorChannel => Boolean(c));
+  const chosenRows = picked.all
+    ? []
+    : [...picked.ids].map((id) => seen.get(id)).filter((c): c is EditorChannel => Boolean(c));
   const changed = (words: string) => {
     setPicked(none);
     void client.invalidateQueries({ queryKey: liveKey });
@@ -125,20 +127,33 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
       call(
         api.POST("/api/v1/live/lineup/bulk", {
           body: picked.all
-            ? { all_matching: filterBody(shown) as unknown as Record<string, never>, except: [...picked.except], hidden }
+            ? {
+                all_matching: filterBody(shown) as unknown as Record<string, never>,
+                except: [...picked.except],
+                hidden,
+              }
             : { ids: [...picked.ids], hidden },
         }),
       ),
-    onSuccess: (answer, hidden) => changed(hidden ? t("channels.hidSaid", { count: answer.changed, shown: count(answer.changed) }) : t("channels.showedSaid", { count: answer.changed, shown: count(answer.changed) })),
+    onSuccess: (answer, hidden) =>
+      changed(
+        hidden
+          ? t("channels.hidSaid", { count: answer.changed, shown: count(answer.changed) })
+          : t("channels.showedSaid", { count: answer.changed, shown: count(answer.changed) }),
+      ),
   });
   const apart = useMutation({
-    mutationFn: ([a, b]: EditorChannel[]) => call(api.POST("/api/v1/live/lineup/apart", { body: { a: a?.id ?? "", b: b?.id ?? "" } })),
+    mutationFn: ([a, b]: EditorChannel[]) =>
+      call(api.POST("/api/v1/live/lineup/apart", { body: { a: a?.id ?? "", b: b?.id ?? "" } })),
     onSuccess: (_answer, [a, b]) => changed(t("channels.apartSaid", { a: a?.name ?? "", b: b?.name ?? "" })),
   });
   const set = (next: Partial<Filter>) => setFilter((f) => ({ ...f, ...next }));
   const counts = data?.counts;
-  const stateCount = (s: State) => (counts ? (s === "" ? counts.all : s === "no_guide" ? counts.no_guide : counts[s]) : undefined);
-  const regionGroups = filter.region ? (groups.data?.items ?? []).filter((g) => (g.region ?? "") === filter.region) : [];
+  const stateCount = (s: State) =>
+    counts ? (s === "" ? counts.all : s === "no_guide" ? counts.no_guide : counts[s]) : undefined;
+  const regionGroups = filter.region
+    ? (groups.data?.items ?? []).filter((g) => (g.region ?? "") === filter.region)
+    : [];
   const groupChoices = large ? regionGroups : (groups.data?.items ?? []);
   const regions = byRegion(groups.data?.items ?? []).filter((r) => r.region);
   const tooMany = pickedCount > MERGE_AT_MOST;
@@ -191,7 +206,12 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
           hint={large && !filter.region ? t("channels.filter.regionFirst") : undefined}
         >
           {(control) => (
-            <select {...control} value={filter.group} disabled={large && !filter.region} onChange={(e) => set({ group: e.target.value })}>
+            <select
+              {...control}
+              value={filter.group}
+              disabled={large && !filter.region}
+              onChange={(e) => set({ group: e.target.value })}
+            >
               <option value="">{t("channels.filter.everyGroup")}</option>
               {groupChoices.map((g) => (
                 <option key={g.id} value={g.id}>
@@ -201,9 +221,16 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
             </select>
           )}
         </Field>
-        <Field label={t("channels.filter.find")} type="search" required={false} value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" />
+        <Field
+          label={t("channels.filter.find")}
+          type="search"
+          required={false}
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          autoComplete="off"
+        />
       </div>
-      <fieldset className="flex flex-wrap gap-1 rounded-md bg-well p-1 self-start">
+      <fieldset className="flex flex-wrap gap-1 self-start rounded-md bg-well p-1">
         <legend className="sr-only">{t("channels.states.label")}</legend>
         {STATES.map((s) => (
           <label
@@ -213,23 +240,45 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
               filter.state === s ? "bg-raised text-ink shadow-sm" : "text-ink-soft hover:text-ink",
             )}
           >
-            <input type="radio" name="live-state" value={s} checked={filter.state === s} onChange={() => set({ state: s })} className="sr-only" />
+            <input
+              type="radio"
+              name="live-state"
+              value={s}
+              checked={filter.state === s}
+              onChange={() => set({ state: s })}
+              className="sr-only"
+            />
             {t(`channels.states.${s || "all"}`)}
-            {stateCount(s) !== undefined && <small className="text-xs font-normal text-muted tabular-nums">{count(stateCount(s) ?? 0)}</small>}
+            {stateCount(s) !== undefined && (
+              <small className="text-xs font-normal text-muted tabular-nums">{count(stateCount(s) ?? 0)}</small>
+            )}
           </label>
         ))}
       </fieldset>
       {filter.state === "no_guide" && counts && counts.no_guide > 0 && (
-        <Notice tone="trouble" icon="guide" title={t("channels.noGuideTitle", { count: counts.no_guide, shown: count(counts.no_guide) })} live={false}>
+        <Notice
+          tone="trouble"
+          icon="guide"
+          title={t("channels.noGuideTitle", { count: counts.no_guide, shown: count(counts.no_guide) })}
+          live={false}
+        >
           {t("channels.noGuideLine")}
         </Notice>
       )}
       {pickedCount > 0 && (
-        <div role="region" aria-label={t("channels.bulk.label")} className="live-bulk flex flex-wrap items-center gap-2 rounded-lg border border-line bg-raised p-3 shadow-sm">
+        <div
+          role="region"
+          aria-label={t("channels.bulk.label")}
+          className="live-bulk flex flex-wrap items-center gap-2 rounded-lg border border-line bg-raised p-3 shadow-sm"
+        >
           <strong className="mr-2 font-semibold tabular-nums" role="status">
             {picked.all
               ? picked.except.size
-                ? t("channels.bulk.allBut", { count: pickedCount, shown: count(pickedCount), but: count(picked.except.size) })
+                ? t("channels.bulk.allBut", {
+                    count: pickedCount,
+                    shown: count(pickedCount),
+                    but: count(picked.except.size),
+                  })
                 : t("channels.bulk.all", { count: pickedCount, shown: count(pickedCount) })
               : t("channels.bulk.chosen", { count: pickedCount, shown: count(pickedCount) })}
           </strong>
@@ -243,14 +292,29 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
             {t("channels.bulk.merge")}
           </Button>
           {!picked.all && pickedCount === 2 && chosenRows.length === 2 && (
-            <Button kind="secondary" icon="apart" busy={apart.isPending && t("saving")} onClick={() => apart.mutate(chosenRows)}>
+            <Button
+              kind="secondary"
+              icon="apart"
+              busy={apart.isPending && t("saving")}
+              onClick={() => apart.mutate(chosenRows)}
+            >
               {t("channels.bulk.apart")}
             </Button>
           )}
-          <Button kind="secondary" icon="hidden" busy={bulk.isPending && bulk.variables && t("saving")} onClick={() => bulk.mutate(true)}>
+          <Button
+            kind="secondary"
+            icon="hidden"
+            busy={bulk.isPending && bulk.variables && t("saving")}
+            onClick={() => bulk.mutate(true)}
+          >
             {t("channels.bulk.hide")}
           </Button>
-          <Button kind="secondary" icon="eye" busy={bulk.isPending && bulk.variables === false && t("saving")} onClick={() => bulk.mutate(false)}>
+          <Button
+            kind="secondary"
+            icon="eye"
+            busy={bulk.isPending && bulk.variables === false && t("saving")}
+            onClick={() => bulk.mutate(false)}
+          >
             {t("channels.bulk.show")}
           </Button>
           <Button kind="quiet" onClick={() => setPicked(none)}>
@@ -270,7 +334,18 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <label className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
-              <input type="checkbox" checked={pageAll} disabled={!items.length} onChange={(e) => pick(items.map((c) => c.id), e.target.checked)} className="size-5 accent-primary" />
+              <input
+                type="checkbox"
+                checked={pageAll}
+                disabled={!items.length}
+                onChange={(e) =>
+                  pick(
+                    items.map((c) => c.id),
+                    e.target.checked,
+                  )
+                }
+                className="size-5 accent-primary"
+              />
               {t("channels.pickPage")}
             </label>
             {pageAll && !picked.all && total > items.length && (
@@ -287,9 +362,18 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
             )}
             <p className="ml-auto text-sm text-ink-soft tabular-nums">
               {total
-                ? t("channels.showing", { from: count((page - 1) * PER_PAGE + 1), to: count((page - 1) * PER_PAGE + items.length), total: count(total), count: total })
+                ? t("channels.showing", {
+                    from: count((page - 1) * PER_PAGE + 1),
+                    to: count((page - 1) * PER_PAGE + items.length),
+                    total: count(total),
+                    count: total,
+                  })
                 : t("channels.noneMatching")}{" "}
-              {counts && <span className="text-muted">{t("channels.shownHidden", { shown: count(counts.shown), hidden: count(counts.hidden) })}</span>}
+              {counts && (
+                <span className="text-muted">
+                  {t("channels.shownHidden", { shown: count(counts.shown), hidden: count(counts.hidden) })}
+                </span>
+              )}
             </p>
           </div>
           {items.length ? (
@@ -320,7 +404,13 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
               icon="search"
               title={t("channels.noneTitle")}
               action={
-                <Button kind="secondary" onClick={() => { setFilter(noFilter); setTyped(""); }}>
+                <Button
+                  kind="secondary"
+                  onClick={() => {
+                    setFilter(noFilter);
+                    setTyped("");
+                  }}
+                >
                   {t("channels.showEvery")}
                 </Button>
               }
@@ -388,7 +478,12 @@ function ChannelRow(props: {
     <li className={cx("live-row", props.picked && "bg-tint-soft")}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2 pr-1 pl-1">
         <label className="grid size-11 shrink-0 cursor-pointer place-items-center">
-          <input type="checkbox" checked={props.picked} onChange={(e) => props.onPick(e.target.checked)} className="size-5 accent-primary" />
+          <input
+            type="checkbox"
+            checked={props.picked}
+            onChange={(e) => props.onPick(e.target.checked)}
+            className="size-5 accent-primary"
+          />
           <span className="sr-only">{t("channels.pick", { name: c.name })}</span>
         </label>
         <ChannelLogo id={c.id} name={c.name} logo={c.logo} offline={c.offline} />
@@ -403,7 +498,11 @@ function ChannelRow(props: {
           {c.guide ? (
             <>
               <small className="text-xs text-muted">{t("channels.guide")}</small>
-              <span className="truncate">{c.guide_channel ? t("channels.guideIn", { channel: c.guide_channel, guide: props.guide?.name ?? "" }) : props.guide?.name}</span>
+              <span className="truncate">
+                {c.guide_channel
+                  ? t("channels.guideIn", { channel: c.guide_channel, guide: props.guide?.name ?? "" })
+                  : props.guide?.name}
+              </span>
             </>
           ) : (
             <span>
@@ -417,27 +516,51 @@ function ChannelRow(props: {
           {c.apart.length > 0 && <Pill icon="apart">{t("channels.apart")}</Pill>}
           {c.set.length > 0 && <Pill icon="pencil">{t("channels.yours")}</Pill>}
         </span>
-        <Button kind="quiet" aria-expanded={props.open} aria-controls={`live-f-${c.id}`} onClick={props.onOpen} className="ml-auto">
+        <Button
+          kind="quiet"
+          aria-expanded={props.open}
+          aria-controls={`live-f-${c.id}`}
+          onClick={props.onOpen}
+          className="ml-auto"
+        >
           {t("channels.feeds", { count: c.feeds.length, shown: count(c.feeds.length) })}
           <Chevron open={props.open} />
         </Button>
-        <IconButton icon="pencil" label={t("channels.edit", { name: c.name })} onClick={props.onEdit} className="pointer-coarse:size-11" />
+        <IconButton
+          icon="pencil"
+          label={t("channels.edit", { name: c.name })}
+          onClick={props.onEdit}
+          className="pointer-coarse:size-11"
+        />
       </div>
       <ul id={`live-f-${c.id}`} hidden={!props.open} className="flex flex-col gap-1 pb-3 pl-14">
         {c.feeds.map((f) => {
           const p = props.providers.get(f.provider);
           return (
-            <li key={`${f.provider}-${f.feed_id}`} className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <li
+              key={`${f.provider}-${f.feed_id}`}
+              className="flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 text-sm"
+            >
               <span className="inline-flex items-center gap-1.5 font-semibold text-ink-soft">
                 <Icon name={kindIcon(p?.integration ?? "")} className="size-4" />
                 {p?.name ?? t("channels.goneProvider")}
               </span>
               <Sent>{f.name}</Sent>
               {f.quality && <Pill>{f.quality}</Pill>}
-              <span className={cx("text-xs font-semibold", f.missing ? "text-muted" : "text-primary-strong")}>{f.missing ? t("channels.feedMissing") : t("channels.feedThere")}</span>
-              {f.pinned !== "none" && <Pill icon="apart">{f.pinned === "alone" ? t("channels.splitOff") : t("channels.held")}</Pill>}
+              <span className={cx("text-xs font-semibold", f.missing ? "text-muted" : "text-primary-strong")}>
+                {f.missing ? t("channels.feedMissing") : t("channels.feedThere")}
+              </span>
+              {f.pinned !== "none" && (
+                <Pill icon="apart">{f.pinned === "alone" ? t("channels.splitOff") : t("channels.held")}</Pill>
+              )}
               {c.feeds.length > 1 && (
-                <Button kind="quiet" icon="split" className="ml-auto" aria-label={t("channels.splitName", { feed: f.name, name: c.name })} onClick={() => props.onSplit(f)}>
+                <Button
+                  kind="quiet"
+                  icon="split"
+                  className="ml-auto"
+                  aria-label={t("channels.splitName", { feed: f.name, name: c.name })}
+                  onClick={() => props.onSplit(f)}
+                >
                   {t("channels.split")}
                 </Button>
               )}
@@ -452,7 +575,9 @@ function ChannelRow(props: {
 /** Previous, the first, the last and the ones beside this one, Next. */
 function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (page: number) => void }) {
   const { t } = useTranslation("live");
-  const nums = [...new Set([1, page - 1, page, page + 1, pages])].filter((n) => n >= 1 && n <= pages).sort((a, b) => a - b);
+  const nums = [...new Set([1, page - 1, page, page + 1, pages])]
+    .filter((n) => n >= 1 && n <= pages)
+    .sort((a, b) => a - b);
   let previous = 0;
   const go = (n: number) => {
     onPage(n);
@@ -499,7 +624,13 @@ function Pager({ page, pages, onPage }: { page: number; pages: number; onPage: (
 }
 
 /** A channel's own: its name, number, group, guide channel and hidden. Yours stays through refreshes. */
-function EditChannel(props: { channel: EditorChannel; groups: GroupEdit[]; guides: Guide[]; onClose: () => void; onDone: (words: string) => void }) {
+function EditChannel(props: {
+  channel: EditorChannel;
+  groups: GroupEdit[];
+  guides: Guide[];
+  onClose: () => void;
+  onDone: (words: string) => void;
+}) {
   const { t } = useTranslation("live");
   const c = props.channel;
   const [name, setName] = useState(c.name);
@@ -521,7 +652,10 @@ function EditChannel(props: { channel: EditorChannel; groups: GroupEdit[]; guide
             group: group && group !== c.group ? group : undefined,
             clear_group: !group && c.group ? true : undefined,
             guide: guide && (guide !== c.guide || guideChannel.trim() !== (c.guide_channel ?? "")) ? guide : undefined,
-            guide_channel: guide && (guide !== c.guide || guideChannel.trim() !== (c.guide_channel ?? "")) ? guideChannel.trim() : undefined,
+            guide_channel:
+              guide && (guide !== c.guide || guideChannel.trim() !== (c.guide_channel ?? ""))
+                ? guideChannel.trim()
+                : undefined,
             clear_guide: !guide && c.guide ? true : undefined,
             hidden: hidden !== c.hidden ? hidden : undefined,
           },
@@ -549,7 +683,11 @@ function EditChannel(props: { channel: EditorChannel; groups: GroupEdit[]; guide
   // A large lineup has thousands of groups: the select lists those matching what's typed.
   const many = props.groups.length > 200;
   const groupList = many
-    ? props.groups.filter((g) => g.id === group || (groupFind.trim() && g.name.toLowerCase().includes(groupFind.trim().toLowerCase()))).slice(0, 200)
+    ? props.groups
+        .filter(
+          (g) => g.id === group || (groupFind.trim() && g.name.toLowerCase().includes(groupFind.trim().toLowerCase())),
+        )
+        .slice(0, 200)
     : props.groups;
   if (releasing) {
     return (
@@ -569,7 +707,14 @@ function EditChannel(props: { channel: EditorChannel; groups: GroupEdit[]; guide
     <Dialog open onClose={props.onClose} title={c.name}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
-          <Field label={t("channels.form.number")} required={false} value={number} onChange={(e) => setNumber(e.target.value)} inputMode="decimal" autoComplete="off" />
+          <Field
+            label={t("channels.form.number")}
+            required={false}
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+            inputMode="decimal"
+            autoComplete="off"
+          />
           <Field
             label={t("channels.form.name")}
             value={name}
@@ -583,7 +728,14 @@ function EditChannel(props: { channel: EditorChannel; groups: GroupEdit[]; guide
           <p className="text-sm text-ink-soft">{c.logo ? t("channels.form.logo") : t("channels.form.noLogo")}</p>
         </div>
         {many && (
-          <Field label={t("channels.form.findGroup")} type="search" required={false} value={groupFind} onChange={(e) => setGroupFind(e.target.value)} autoComplete="off" />
+          <Field
+            label={t("channels.form.findGroup")}
+            type="search"
+            required={false}
+            value={groupFind}
+            onChange={(e) => setGroupFind(e.target.value)}
+            autoComplete="off"
+          />
         )}
         <Field label={t("channels.form.group")} required={false}>
           {(control) => (
@@ -622,7 +774,12 @@ function EditChannel(props: { channel: EditorChannel; groups: GroupEdit[]; guide
             className="[&_input]:font-mono"
           />
         </div>
-        <Switch label={t("channels.form.hidden")} checked={hidden} onChange={setHidden} hint={t("channels.form.hiddenHint")} />
+        <Switch
+          label={t("channels.form.hidden")}
+          checked={hidden}
+          onChange={setHidden}
+          hint={t("channels.form.hiddenHint")}
+        />
         {c.set.length > 0 && (
           <div className="flex flex-wrap items-center gap-3 rounded-md bg-sunken px-4 py-3 text-sm">
             <span className="flex-1">{t("channels.form.yours", { count: c.set.length })}</span>
@@ -646,21 +803,46 @@ function EditChannel(props: { channel: EditorChannel; groups: GroupEdit[]; guide
 }
 
 /** Merge 2 to 10 channels into one: which one's name, number and guide it keeps. */
-function MergeDialog(props: { channels: EditorChannel[]; guides: Map<string, Guide>; onClose: () => void; onDone: (words: string) => void }) {
+function MergeDialog(props: {
+  channels: EditorChannel[];
+  guides: Map<string, Guide>;
+  onClose: () => void;
+  onDone: (words: string) => void;
+}) {
   const { t } = useTranslation("live");
   const [keep, setKeep] = useState(props.channels[0]?.id ?? "");
   const kept = props.channels.find((c) => c.id === keep);
   const merge = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/live/lineup/merge", { body: { channels: [keep, ...props.channels.filter((c) => c.id !== keep).map((c) => c.id)] } })),
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/live/lineup/merge", {
+          body: { channels: [keep, ...props.channels.filter((c) => c.id !== keep).map((c) => c.id)] },
+        }),
+      ),
     onSuccess: () => props.onDone(t("channels.merge.said", { count: props.channels.length, name: kept?.name ?? "" })),
   });
   return (
-    <Dialog open onClose={props.onClose} title={t("channels.merge.title", { count: props.channels.length })} description={t("channels.merge.line")}>
+    <Dialog
+      open
+      onClose={props.onClose}
+      title={t("channels.merge.title", { count: props.channels.length })}
+      description={t("channels.merge.line")}
+    >
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("channels.merge.keep")}</legend>
         {props.channels.map((c) => (
-          <label key={c.id} className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-well">
-            <input type="radio" name="live-keep" value={c.id} checked={keep === c.id} onChange={() => setKeep(c.id)} className="mt-1 size-5 accent-primary" />
+          <label
+            key={c.id}
+            className="flex min-h-11 cursor-pointer items-start gap-3 rounded-md px-2 py-2 hover:bg-well"
+          >
+            <input
+              type="radio"
+              name="live-keep"
+              value={c.id}
+              checked={keep === c.id}
+              onChange={() => setKeep(c.id)}
+              className="mt-1 size-5 accent-primary"
+            />
             <span className="grid leading-snug">
               <span className="font-medium">{[c.number, c.name].filter(Boolean).join(" ")}</span>
               <small className="text-sm text-muted">
@@ -685,11 +867,20 @@ function MergeDialog(props: { channels: EditorChannel[]; guides: Map<string, Gui
 }
 
 /** Split a feed off: it becomes a channel of its own, kept apart for good unless untucked. */
-function SplitDialog(props: { channel: EditorChannel; feed: EditorFeed; provider?: Provider; onClose: () => void; onDone: (words: string) => void }) {
+function SplitDialog(props: {
+  channel: EditorChannel;
+  feed: EditorFeed;
+  provider?: Provider;
+  onClose: () => void;
+  onDone: (words: string) => void;
+}) {
   const { t } = useTranslation("live");
   // A split is pinned apart by the server: released, it would merge back at once.
   const split = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/live/lineup/split", { body: { provider: props.feed.provider, feed_id: props.feed.feed_id } })),
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/live/lineup/split", { body: { provider: props.feed.provider, feed_id: props.feed.feed_id } }),
+      ),
     onSuccess: () => props.onDone(t("channels.splitSaid", { feed: props.feed.name, name: props.channel.name })),
   });
   return (

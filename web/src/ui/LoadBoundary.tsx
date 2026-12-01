@@ -13,7 +13,10 @@ function notLoaded(error: unknown): boolean {
   return /dynamically imported module|Importing a module script failed|Unable to preload CSS|MIME type/i.test(message);
 }
 
-export class LoadBoundary extends Component<{ what: string; children: ReactNode }, { failed: "load" | "fault" | null }> {
+export class LoadBoundary extends Component<
+  { what: string; children: ReactNode },
+  { failed: "load" | "fault" | null }
+> {
   state: { failed: "load" | "fault" | null } = { failed: null };
 
   static getDerivedStateFromError(error: unknown) {

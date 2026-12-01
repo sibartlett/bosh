@@ -32,7 +32,14 @@ export function QueuePanel(props: {
     <aside ref={root} className="p-queue q-night" id="p-queue" aria-labelledby="p-queue-title" data-tv="panel">
       <div className="p-view-head">
         <h3 id="p-queue-title">{t("title")}</h3>
-        <button ref={close} type="button" className="p-button" aria-label={t("close")} title={t("close")} onClick={props.onClose}>
+        <button
+          ref={close}
+          type="button"
+          className="p-button"
+          aria-label={t("close")}
+          title={t("close")}
+          onClick={props.onClose}
+        >
           <PIcon name="close" />
         </button>
       </div>

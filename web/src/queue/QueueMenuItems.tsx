@@ -107,7 +107,9 @@ export function QueueMenuItems(props: {
         <QIcon name="next" className="icon q-menu-icon" />
         <span>
           {t("more.playNext")}
-          <small>{device ? t("more.afterOn", { title: name, name: device }) : t("more.afterHere", { title: name })}</small>
+          <small>
+            {device ? t("more.afterOn", { title: name, name: device }) : t("more.afterHere", { title: name })}
+          </small>
         </span>
       </button>
       <button type="button" onClick={() => add("last")}>

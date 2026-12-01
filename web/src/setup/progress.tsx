@@ -24,12 +24,24 @@ export type LaterStep = Exclude<StepId, "code" | "account">;
  * is starting fresh.
  */
 export function plexPath(progress: Progress | null): boolean {
-  return !!progress && progress.done.includes("start") && progress.skipped.includes("libraries") && !progress.skipped.includes("plex");
+  return (
+    !!progress &&
+    progress.done.includes("start") &&
+    progress.skipped.includes("libraries") &&
+    !progress.skipped.includes("plex")
+  );
 }
 
 /** The steps in order, on the path chosen; their words are `setup:steps.<id>`. */
 export function stepsFor(progress: Progress | null): { id: StepId }[] {
-  return [{ id: "code" }, { id: "account" }, { id: "server" }, { id: "start" }, { id: plexPath(progress) ? "plex" : "libraries" }, { id: "playback" }];
+  return [
+    { id: "code" },
+    { id: "account" },
+    { id: "server" },
+    { id: "start" },
+    { id: plexPath(progress) ? "plex" : "libraries" },
+    { id: "playback" },
+  ];
 }
 
 /** The later steps, in order, on the path chosen. */

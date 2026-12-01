@@ -63,10 +63,13 @@ export function ConfirmAdmin() {
   useEffect(() => {
     if (lockedUntil === null) return;
     // The wait over, what said to wait goes too.
-    const wait = setTimeout(() => {
-      setLockedUntil(null);
-      setProblem(null);
-    }, Math.max(0, lockedUntil - Date.now()));
+    const wait = setTimeout(
+      () => {
+        setLockedUntil(null);
+        setProblem(null);
+      },
+      Math.max(0, lockedUntil - Date.now()),
+    );
     return () => clearTimeout(wait);
   }, [lockedUntil]);
 
@@ -145,10 +148,23 @@ export function ConfirmAdmin() {
 
   return (
     <>
-      <Dialog open={open} onClose={cancel} title={t("title")} description={t("lede")} icon="lock" headingRef={heading} narrow>
+      <Dialog
+        open={open}
+        onClose={cancel}
+        title={t("title")}
+        description={t("lede")}
+        icon="lock"
+        headingRef={heading}
+        narrow
+      >
         {name && (
           <p className="text-sm text-muted">
-            <Trans t={t} i18nKey="as" values={{ name }} components={{ strong: <strong className="font-medium text-ink" /> }} />
+            <Trans
+              t={t}
+              i18nKey="as"
+              values={{ name }}
+              components={{ strong: <strong className="font-medium text-ink" /> }}
+            />
           </p>
         )}
         {/* Always in the dialog, so what fills it is heard: what's wrong
@@ -164,7 +180,12 @@ export function ConfirmAdmin() {
             )
           )}
         </div>
-        <form onSubmit={(event) => void submit(event)} noValidate aria-busy={checking || undefined} className="flex flex-col gap-6">
+        <form
+          onSubmit={(event) => void submit(event)}
+          noValidate
+          aria-busy={checking || undefined}
+          className="flex flex-col gap-6"
+        >
           <div ref={field}>
             <Field
               label={t("password")}
@@ -182,7 +203,12 @@ export function ConfirmAdmin() {
             />
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="submit" kind="primary" busy={checking && t("checking")} aria-disabled={lockedUntil !== null || undefined}>
+            <Button
+              type="submit"
+              kind="primary"
+              busy={checking && t("checking")}
+              aria-disabled={lockedUntil !== null || undefined}
+            >
               {t("confirm")}
             </Button>
             <Button kind="quiet" onClick={cancel}>

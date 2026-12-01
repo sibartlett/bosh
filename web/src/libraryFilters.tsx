@@ -25,7 +25,11 @@ export function useFilters(): [Filters, (next: Filters) => void] {
   const [params, setParams] = useSearchParams();
   const watch = WATCH.find((w) => w === params.get("watch"));
   const genre = params.get("genre") || undefined;
-  const filters: Filters = { ...(watch ? { watch } : {}), ...(genre ? { genre } : {}), ...(params.get("available") === "1" ? { available: true } : {}) };
+  const filters: Filters = {
+    ...(watch ? { watch } : {}),
+    ...(genre ? { genre } : {}),
+    ...(params.get("available") === "1" ? { available: true } : {}),
+  };
   const set = (next: Filters) => {
     const kept = new URLSearchParams();
     if (next.watch) kept.set("watch", next.watch);
@@ -42,7 +46,17 @@ export function filtering(filters: Filters): boolean {
 }
 
 /** The button and its panel, and the chosen filters as chips. */
-export function LibraryFilters({ library, filters, onChange, count }: { library: string; filters: Filters; onChange: (next: Filters) => void; count: string }) {
+export function LibraryFilters({
+  library,
+  filters,
+  onChange,
+  count,
+}: {
+  library: string;
+  filters: Filters;
+  onChange: (next: Filters) => void;
+  count: string;
+}) {
   const { t } = useTranslation("library");
   const [open, setOpen] = useState(false);
   const panel = useId();
@@ -68,7 +82,14 @@ export function LibraryFilters({ library, filters, onChange, count }: { library:
   return (
     <>
       <div className="tools filter-tools">
-        <button ref={toggle} type="button" className="filter-toggle" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)}>
+        <button
+          ref={toggle}
+          type="button"
+          className="filter-toggle"
+          aria-expanded={open}
+          aria-controls={panel}
+          onClick={() => setOpen(!open)}
+        >
           <Icon name="sliders" />
           {chosen.length > 0 ? t("filters.titleCount", { count: chosen.length }) : t("filters.title")}
         </button>
@@ -77,7 +98,10 @@ export function LibraryFilters({ library, filters, onChange, count }: { library:
       <div id={panel} className="filter-panel" hidden={!open}>
         <label>
           {t("filters.watch")}
-          <select value={filters.watch ?? ""} onChange={(e) => onChange({ ...filters, watch: WATCH.find((w) => w === e.target.value) })}>
+          <select
+            value={filters.watch ?? ""}
+            onChange={(e) => onChange({ ...filters, watch: WATCH.find((w) => w === e.target.value) })}
+          >
             <option value="">{t("filters.any")}</option>
             {WATCH.map((w) => (
               <option key={w} value={w}>
@@ -88,10 +112,15 @@ export function LibraryFilters({ library, filters, onChange, count }: { library:
         </label>
         <label>
           {t("filters.genre")}
-          <select value={filters.genre ?? ""} onChange={(e) => onChange({ ...filters, genre: e.target.value || undefined })}>
+          <select
+            value={filters.genre ?? ""}
+            onChange={(e) => onChange({ ...filters, genre: e.target.value || undefined })}
+          >
             <option value="">{t("filters.any")}</option>
             {/* One chosen that's gone from the library stays a choice until it's taken off. */}
-            {filters.genre && !genres.data?.items.some((g) => g.name === filters.genre) && <option value={filters.genre}>{filters.genre}</option>}
+            {filters.genre && !genres.data?.items.some((g) => g.name === filters.genre) && (
+              <option value={filters.genre}>{filters.genre}</option>
+            )}
             {(genres.data?.items ?? []).map((g) => (
               <option key={g.name} value={g.name}>
                 {g.name}
@@ -101,7 +130,10 @@ export function LibraryFilters({ library, filters, onChange, count }: { library:
         </label>
         <label>
           {t("filters.available")}
-          <select value={filters.available ? "1" : ""} onChange={(e) => onChange({ ...filters, available: e.target.value === "1" ? true : undefined })}>
+          <select
+            value={filters.available ? "1" : ""}
+            onChange={(e) => onChange({ ...filters, available: e.target.value === "1" ? true : undefined })}
+          >
             <option value="">{t("filters.any")}</option>
             <option value="1">{t("filters.availableOnly")}</option>
           </select>
@@ -110,7 +142,13 @@ export function LibraryFilters({ library, filters, onChange, count }: { library:
       {chosen.length > 0 && (
         <div className="filter-chips">
           {chosen.map(([key, value, name]) => (
-            <button key={key} type="button" className="filter-chip" aria-label={t("filters.remove", { name, value })} onClick={() => without(key)}>
+            <button
+              key={key}
+              type="button"
+              className="filter-chip"
+              aria-label={t("filters.remove", { name, value })}
+              onClick={() => without(key)}
+            >
               {value}
               <Icon name="close" />
             </button>

@@ -38,7 +38,15 @@ export type Target = { backup: BackupEntry } | { upload: Uploaded };
 
 type Answer = { passphrase?: string; withoutKeys?: boolean };
 
-export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target; onCancel: () => void; onUploadGone: () => void }) {
+export function RestoreFlow({
+  target,
+  onCancel,
+  onUploadGone,
+}: {
+  target: Target;
+  onCancel: () => void;
+  onUploadGone: () => void;
+}) {
   const [going, setGoing] = useState<{ facts: BackupFacts; answer: Answer } | null>(null);
   // Kept through a refused restore; a wrong one goes.
   const [passphrase, setPassphrase] = useState("");
@@ -66,7 +74,9 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
     onError: (error, sent) => {
       // The stage the page last heard may be over: read again, past any
       // read still on its way, rather than following a stage that's gone.
-      void client.cancelQueries({ queryKey: backupsQuery.queryKey }).then(() => client.invalidateQueries({ queryKey: backupsQuery.queryKey }));
+      void client
+        .cancelQueries({ queryKey: backupsQuery.queryKey })
+        .then(() => client.invalidateQueries({ queryKey: backupsQuery.queryKey }));
       // No answer (a proxy's time ran out, say): it may be restoring all
       // the same, so the screen stays and waits for the server.
       if (error instanceof Failure && error.status === 0) {
@@ -78,7 +88,16 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
       if ("upload" in target && error instanceof Failure && error.status === 404) onUploadGone();
     },
   });
-  if (going) return <RestoreScreen facts={going.facts} keys={going.facts.keys && !going.answer.withoutKeys} restored={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)} backedUpFirst={restore.data?.backed_up_first ?? null} byHand={restore.data?.restarts === false} />;
+  if (going)
+    return (
+      <RestoreScreen
+        facts={going.facts}
+        keys={going.facts.keys && !going.answer.withoutKeys}
+        restored={restore.isSuccess || (restore.error instanceof Failure && restore.error.status === 0)}
+        backedUpFirst={restore.data?.backed_up_first ?? null}
+        byHand={restore.data?.restarts === false}
+      />
+    );
   return (
     <Ask
       target={target}
@@ -96,7 +115,15 @@ export function RestoreFlow({ target, onCancel, onUploadGone }: { target: Target
 }
 
 /** The question: the backup checked, its facts, its passphrase, and what's replaced. */
-function Ask(props: { target: Target; known?: BackupFacts; error: unknown; passphrase: string; setPassphrase: (passphrase: string) => void; onCancel: () => void; onRestore: (facts: BackupFacts, answer: Answer) => void }) {
+function Ask(props: {
+  target: Target;
+  known?: BackupFacts;
+  error: unknown;
+  passphrase: string;
+  setPassphrase: (passphrase: string) => void;
+  onCancel: () => void;
+  onRestore: (facts: BackupFacts, answer: Answer) => void;
+}) {
   const { t } = useTranslation("backups");
   const id = "backup" in props.target ? props.target.backup.id : null;
   const check = useQuery({
@@ -134,7 +161,15 @@ function Ask(props: { target: Target; known?: BackupFacts; error: unknown; passp
         </>
       )}
       {facts && !withoutKeys && (
-        <Question facts={facts} error={props.error} passphrase={props.passphrase} setPassphrase={props.setPassphrase} onCancel={props.onCancel} onWithoutKeys={() => setWithoutKeys(true)} onRestore={(answer) => props.onRestore(facts, answer)} />
+        <Question
+          facts={facts}
+          error={props.error}
+          passphrase={props.passphrase}
+          setPassphrase={props.setPassphrase}
+          onCancel={props.onCancel}
+          onWithoutKeys={() => setWithoutKeys(true)}
+          onRestore={(answer) => props.onRestore(facts, answer)}
+        />
       )}
       {facts && withoutKeys && (
         <>
@@ -160,7 +195,12 @@ function Ask(props: { target: Target; known?: BackupFacts; error: unknown; passp
 export function CheckFailed({ error, live }: { error: unknown; live?: boolean }) {
   const { t } = useTranslation("backups");
   const code = codeOf(error);
-  const title = code === "backup_newer" ? t("check.newer") : code === "backup_damaged" ? t("check.damaged") : asError(error).message;
+  const title =
+    code === "backup_newer"
+      ? t("check.newer")
+      : code === "backup_damaged"
+        ? t("check.damaged")
+        : asError(error).message;
   return (
     <Notice tone="problem" alert live={live} title={title}>
       {code === "backup_newer" || code === "backup_damaged" ? (
@@ -172,7 +212,15 @@ export function CheckFailed({ error, live }: { error: unknown; live?: boolean })
   );
 }
 
-function Question(props: { facts: BackupFacts; error: unknown; passphrase: string; setPassphrase: (passphrase: string) => void; onCancel: () => void; onWithoutKeys: () => void; onRestore: (answer: Answer) => void }) {
+function Question(props: {
+  facts: BackupFacts;
+  error: unknown;
+  passphrase: string;
+  setPassphrase: (passphrase: string) => void;
+  onCancel: () => void;
+  onWithoutKeys: () => void;
+  onRestore: (answer: Answer) => void;
+}) {
   const { t } = useTranslation("backups");
   const { facts, passphrase, setPassphrase } = props;
   // Who's watching now, as the page has it: their playback stops with the restart.
@@ -196,7 +244,12 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
     }
     props.onRestore(facts.keys ? { passphrase } : {});
   };
-  const fieldError = missing || needed ? t("restore.enterPassphrase") : wrong ? t("restore.wrongPassphrase", { day: madeOn(facts.made) }) : undefined;
+  const fieldError =
+    missing || needed
+      ? t("restore.enterPassphrase")
+      : wrong
+        ? t("restore.wrongPassphrase", { day: madeOn(facts.made) })
+        : undefined;
   const other = props.error != null && !wrong && !needed;
   return (
     <form onSubmit={submit} noValidate className="flex flex-col gap-4">
@@ -211,7 +264,11 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
             error={fieldError}
             hint={
               wrong ? (
-                <button type="button" className="cursor-pointer font-semibold text-ink underline underline-offset-[.2em] hover:text-accent" onClick={props.onWithoutKeys}>
+                <button
+                  type="button"
+                  className="cursor-pointer font-semibold text-ink underline underline-offset-[.2em] hover:text-accent"
+                  onClick={props.onWithoutKeys}
+                >
                   {t("restore.withoutInstead")}
                 </button>
               ) : (
@@ -243,7 +300,9 @@ function Question(props: { facts: BackupFacts; error: unknown; passphrase: strin
             {watching !== 0 && (
               <>
                 {" "}
-                <strong className="font-semibold">{watching === undefined ? t("restore.watchingAny") : t("restore.watching", { count: watching })}</strong>
+                <strong className="font-semibold">
+                  {watching === undefined ? t("restore.watchingAny") : t("restore.watching", { count: watching })}
+                </strong>
               </>
             )}
           </li>
@@ -276,7 +335,13 @@ const stages = ["checking", "unlocking", "copying", "backing_up", "ready"];
  * was restored. Without `facts`, it follows a restore already under way
  * when the page was opened.
  */
-export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean | null; restored: boolean; backedUpFirst: string | null; byHand?: boolean }) {
+export function RestoreScreen(props: {
+  facts: BackupFacts | null;
+  keys: boolean | null;
+  restored: boolean;
+  backedUpFirst: string | null;
+  byHand?: boolean;
+}) {
   const { t } = useTranslation("backups");
   const dialog = useRef<HTMLDialogElement>(null);
   const titleId = useId();
@@ -303,7 +368,8 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
   // (`ready` stands only a moment before the restart, which a read can miss.)
   const gone = page.error instanceof Failure && (page.error.status === 0 || page.error.status >= 502);
   useEffect(() => {
-    if (gone && reached.at >= stages.indexOf("backing_up")) setReached((was) => ({ ...was, at: stages.indexOf("ready") }));
+    if (gone && reached.at >= stages.indexOf("backing_up"))
+      setReached((was) => ({ ...was, at: stages.indexOf("ready") }));
   }, [gone, reached.at]);
   useEffect(() => {
     const element = dialog.current;
@@ -336,7 +402,10 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
     { title: t("steps.checking") },
     { title: keys === null ? t("steps.unlockingIfAny") : keys ? t("steps.unlocking") : t("steps.keeping") },
     { title: t("steps.placing") },
-    { title: t("steps.backingUp"), detail: props.backedUpFirst ? t("steps.savedAs", { file: props.backedUpFirst }) : undefined },
+    {
+      title: t("steps.backingUp"),
+      detail: props.backedUpFirst ? t("steps.savedAs", { file: props.backedUpFirst }) : undefined,
+    },
     // Restarted by hand: no telling how long that takes.
     { title: t("steps.restarting"), detail: byHand ? undefined : t("steps.underAMinute") },
   ];
@@ -354,20 +423,27 @@ export function RestoreScreen(props: { facts: BackupFacts | null; keys: boolean 
       className="restore-screen fixed inset-0 m-0 grid h-dvh max-h-none w-screen max-w-none place-items-center overflow-auto border-0 bg-paper px-4 py-6 text-ink"
     >
       <div className="grid w-[min(100%,30rem)] justify-items-start gap-3">
-        <span className="grid size-12 place-items-center rounded-full bg-tint-soft text-primary-strong" aria-hidden="true">
+        <span
+          className="grid size-12 place-items-center rounded-full bg-tint-soft text-primary-strong"
+          aria-hidden="true"
+        >
           <Icon name="disk" className="size-6" />
         </span>
         <h1 id={titleId} tabIndex={-1} className="font-display text-heading focus:outline-none">
           {name ? t("screen.title", { server: name }) : t("screen.titleUnnamed")}
         </h1>
-        <p className="text-lg text-ink-soft">{props.facts ? t("screen.lede", { when: madeAt(props.facts.made) }) : t("screen.ledeUnknown")}</p>
+        <p className="text-lg text-ink-soft">
+          {props.facts ? t("screen.lede", { when: madeAt(props.facts.made) }) : t("screen.ledeUnknown")}
+        </p>
         <RestoreSteps steps={steps} at={restored ? ready : reached.at} />
         {restored && byHand && (
           <Notice tone="trouble" icon="restart" title={t("screen.byHand")} className="mt-2 w-full">
             {t("screen.byHandMore")}
           </Notice>
         )}
-        {restored && !byHand && <p className="mt-2 w-full rounded-md bg-well px-4 py-3 text-base">{t("screen.wait")}</p>}
+        {restored && !byHand && (
+          <p className="mt-2 w-full rounded-md bg-well px-4 py-3 text-base">{t("screen.wait")}</p>
+        )}
         {longer && !byHand && (
           <Notice tone="trouble" title={t("screen.longer")} className="mt-2 w-full">
             {t("screen.longerMore")}
@@ -397,39 +473,52 @@ export function FileDialog(props: { gone?: boolean; onClose: () => void; onCheck
   const held = useHeldOpen(upload.isPending, props.onClose);
   return (
     <div ref={held.box} className="contents">
-    <Dialog key={held.key} open onClose={held.close} title={t("file.title")} description={t("file.lede")}>
-      {props.gone && !file && <Notice tone="problem" title={t("restore.uploadGone")} />}
-      <form onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <FilePicker id={inputId} file={file} disabled={upload.isPending} missing={missing} onFile={(chosen) => {
-          setFile(chosen);
-          setMissing(false);
-          upload.reset();
-        }} />
-        <div role="status">
-          {upload.isPending && file && (
-            <p className="flex items-center gap-2.5 text-base text-ink-soft">
-              <Spinner />
-              {t("file.uploading", { size: size(file.size) })}
-            </p>
-          )}
-        </div>
-        {upload.error != null && <CheckFailed error={upload.error} />}
-        <div className="flex flex-wrap justify-end gap-3">
-          <Button kind="secondary" onClick={props.onClose} disabled={upload.isPending}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" kind="primary" busy={upload.isPending && t("file.checking")}>
-            {t("file.check")}
-          </Button>
-        </div>
-      </form>
-    </Dialog>
+      <Dialog key={held.key} open onClose={held.close} title={t("file.title")} description={t("file.lede")}>
+        {props.gone && !file && <Notice tone="problem" title={t("restore.uploadGone")} />}
+        <form onSubmit={submit} noValidate className="flex flex-col gap-4">
+          <FilePicker
+            id={inputId}
+            file={file}
+            disabled={upload.isPending}
+            missing={missing}
+            onFile={(chosen) => {
+              setFile(chosen);
+              setMissing(false);
+              upload.reset();
+            }}
+          />
+          <div role="status">
+            {upload.isPending && file && (
+              <p className="flex items-center gap-2.5 text-base text-ink-soft">
+                <Spinner />
+                {t("file.uploading", { size: size(file.size) })}
+              </p>
+            )}
+          </div>
+          {upload.error != null && <CheckFailed error={upload.error} />}
+          <div className="flex flex-wrap justify-end gap-3">
+            <Button kind="secondary" onClick={props.onClose} disabled={upload.isPending}>
+              {t("cancel")}
+            </Button>
+            <Button type="submit" kind="primary" busy={upload.isPending && t("file.checking")}>
+              {t("file.check")}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }
 
 /** A `.backup` file, chosen or dropped on its zone. */
-export function FilePicker(props: { id: string; file: File | null; disabled?: boolean; missing?: boolean; onFile: (file: File) => void; hint?: string }) {
+export function FilePicker(props: {
+  id: string;
+  file: File | null;
+  disabled?: boolean;
+  missing?: boolean;
+  onFile: (file: File) => void;
+  hint?: string;
+}) {
   const { t } = useTranslation("backups");
   const [over, setOver] = useState(false);
   const drop = (event: DragEvent) => {
@@ -455,8 +544,12 @@ export function FilePicker(props: { id: string; file: File | null; disabled?: bo
       >
         <Icon name="upload" className="size-7 shrink-0 text-ink-soft" />
         <span className="grid min-w-0">
-          <strong className="font-semibold [overflow-wrap:anywhere]">{props.file ? props.file.name : t("file.choose")}</strong>
-          <small className="text-sm text-muted">{props.file ? size(props.file.size) : (props.hint ?? t("file.orDrop"))}</small>
+          <strong className="font-semibold [overflow-wrap:anywhere]">
+            {props.file ? props.file.name : t("file.choose")}
+          </strong>
+          <small className="text-sm text-muted">
+            {props.file ? size(props.file.size) : (props.hint ?? t("file.orDrop"))}
+          </small>
         </span>
       </label>
       <input

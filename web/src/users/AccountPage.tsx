@@ -16,7 +16,18 @@ import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash
 import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
 import { librariesQuery } from "../shell/Shell";
 import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
-import { accountsQuery, accountSessionsQuery, isOwner, mainOf, mayManage, nameOf, newPassword, oneAccountQuery, ownerName, seesSessions } from "./data";
+import {
+  accountsQuery,
+  accountSessionsQuery,
+  isOwner,
+  mainOf,
+  mayManage,
+  nameOf,
+  newPassword,
+  oneAccountQuery,
+  ownerName,
+  seesSessions,
+} from "./data";
 import { AddProfileDialog, DisabledPill, RolePill, SubLine } from "./parts";
 
 export function AccountPage({ me, id }: { me: Me; id: string }) {
@@ -29,7 +40,11 @@ export function AccountPage({ me, id }: { me: Me; id: string }) {
     return (
       <div className="flex flex-col gap-section" aria-busy={account.isPending || undefined}>
         <AreaHead area="users" title={t("title")} back={back} />
-        {account.error ? <Problem error={account.error} retry={() => void account.refetch()} /> : <Skeleton className="h-96 w-full max-w-[44rem]" />}
+        {account.error ? (
+          <Problem error={account.error} retry={() => void account.refetch()} />
+        ) : (
+          <Skeleton className="h-96 w-full max-w-[44rem]" />
+        )}
       </div>
     );
   }
@@ -41,7 +56,12 @@ export function Nobody() {
   const { t } = useTranslation(["users", "common", "limits"]);
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="users" title={t("nobody")} line={t("nobodyLine")} back={{ to: "/settings/users", label: t("back") }} />
+      <AreaHead
+        area="users"
+        title={t("nobody")}
+        line={t("nobodyLine")}
+        back={{ to: "/settings/users", label: t("back") }}
+      />
     </div>
   );
 }
@@ -68,13 +88,25 @@ function Page({ me, account, flash }: { me: Me; account: Account; flash: string 
           <span>
             {t("account.signsInAs")} <span className="font-mono">{account.name}</span>
             {" · "}
-            {t("account.since", { when: date(new Date(account.created), { month: "long", day: "numeric", year: "numeric" }) })}
-            {!account.disabled && seen && ` · ${account.last_seen ? t("account.seen", { when: when(account.last_seen) }) : t("account.neverSeen")}`}
+            {t("account.since", {
+              when: date(new Date(account.created), { month: "long", day: "numeric", year: "numeric" }),
+            })}
+            {!account.disabled &&
+              seen &&
+              ` · ${account.last_seen ? t("account.seen", { when: when(account.last_seen) }) : t("account.neverSeen")}`}
           </span>
         </SubLine>
       </div>
       {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
-      {!manage && <Notice tone="trouble" icon="lock" title={t("account.ownerManages", { owner })} className="max-w-[44rem]" live={false} />}
+      {!manage && (
+        <Notice
+          tone="trouble"
+          icon="lock"
+          title={t("account.ownerManages", { owner })}
+          className="max-w-[44rem]"
+          live={false}
+        />
+      )}
       {account.disabled && <DisabledNotice account={account} manage={manage} />}
       <Section id="account-profiles" title={t("account.profiles")}>
         <ul className="flex flex-col gap-1">
@@ -124,7 +156,11 @@ function ProfileRow({ account, profile }: { account: Account; profile: Profile }
         </span>
         <small className="text-sm text-muted">
           {facts.join(" · ")}
-          {profile.role === "member" ? <ShortLimits profile={profile.id} /> : ` · ${profile.role === "owner" ? t("account.ownerDoes") : t("account.adminDoes")}`}
+          {profile.role === "member" ? (
+            <ShortLimits profile={profile.id} />
+          ) : (
+            ` · ${profile.role === "owner" ? t("account.ownerDoes") : t("account.adminDoes")}`
+          )}
         </small>
       </span>
       <Icon name="right" className="ml-auto size-5 shrink-0 text-faint group-hover:text-ink" />
@@ -149,7 +185,13 @@ function ShortLimits({ profile }: { profile: string }) {
   const age = ageOf(own.age, ratings.data.items, now);
   const parts = [
     own.libraries === null ? t("short.everyLibrary") : t("short.libraries", { count }),
-    age === null ? t("short.anyRating") : own.age?.how === "rating" ? t("short.upTo", { limit: own.age.rating }) : own.age?.how === "birthday" ? t("short.growing", { age }) : t("short.upTo", { limit: String(age) }),
+    age === null
+      ? t("short.anyRating")
+      : own.age?.how === "rating"
+        ? t("short.upTo", { limit: own.age.rating })
+        : own.age?.how === "birthday"
+          ? t("short.growing", { age })
+          : t("short.upTo", { limit: String(age) }),
   ];
   if (own.hidden.length) parts.push(t("short.hidden", { count: own.hidden.length }));
   return <>{` · ${parts.join(" · ")}`}</>;
@@ -161,7 +203,8 @@ function DisabledNotice({ account, manage }: { account: Account; manage: boolean
   const say = useSay();
   const name = nameOf(account);
   const enable = useMutation({
-    mutationFn: () => call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { disabled: false } })),
+    mutationFn: () =>
+      call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { disabled: false } })),
     onSuccess: (answer) => {
       client.setQueryData(oneAccountQuery(account.id).queryKey, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
@@ -190,7 +233,17 @@ function DisabledNotice({ account, manage }: { account: Account; manage: boolean
 }
 
 /** `ownMain`: the viewer is their account's main profile, whose Account pages hold its password and sessions. */
-function SigningIn({ account, manage, own, ownMain }: { account: Account; manage: boolean; own: boolean; ownMain: boolean }) {
+function SigningIn({
+  account,
+  manage,
+  own,
+  ownMain,
+}: {
+  account: Account;
+  manage: boolean;
+  own: boolean;
+  ownMain: boolean;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const [setting, setSetting] = useState(false);
   return (
@@ -225,7 +278,8 @@ function NewPassword({ account, onClose }: { account: Account; onClose: () => vo
   const name = nameOf(account);
   const [password, setPassword] = useState(newPassword);
   const set = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/accounts/{id}/password", { params: { path: { id: account.id } }, body: { password } })),
+    mutationFn: () =>
+      call(api.POST("/api/v1/accounts/{id}/password", { params: { path: { id: account.id } }, body: { password } })),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
       say(t("password.set", { name }));
@@ -238,7 +292,13 @@ function NewPassword({ account, onClose }: { account: Account; onClose: () => vo
     set.mutate();
   };
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={t("password.title", { name })} description={t("password.lede", { name })}>
+    <Dialog
+      key={held.key}
+      open
+      onClose={held.onClose}
+      title={t("password.title", { name })}
+      description={t("password.lede", { name })}
+    >
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field
           label={t("password.field")}
@@ -272,7 +332,8 @@ function HomePart({ account, manage }: { account: Account; manage: boolean }) {
   const [saved, setSaved] = useState(false);
   const owners = mainOf(account)?.role === "owner";
   const change = useMutation({
-    mutationFn: (home: boolean) => call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { home } })),
+    mutationFn: (home: boolean) =>
+      call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { home } })),
     onSuccess: (answer) => {
       client.setQueryData(oneAccountQuery(account.id).queryKey, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
@@ -298,7 +359,17 @@ function HomePart({ account, manage }: { account: Account; manage: boolean }) {
   );
 }
 
-function Sessions({ account, manage, own, ownMain }: { account: Account; manage: boolean; own: boolean; ownMain: boolean }) {
+function Sessions({
+  account,
+  manage,
+  own,
+  ownMain,
+}: {
+  account: Account;
+  manage: boolean;
+  own: boolean;
+  ownMain: boolean;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const say = useSay();
@@ -306,7 +377,8 @@ function Sessions({ account, manage, own, ownMain }: { account: Account; manage:
   const [asking, setAsking] = useState(false);
   const name = nameOf(account);
   const end = useMutation({
-    mutationFn: (session: string) => call(api.DELETE("/api/v1/accounts/{id}/sessions/{session}", { params: { path: { id: account.id, session } } })),
+    mutationFn: (session: string) =>
+      call(api.DELETE("/api/v1/accounts/{id}/sessions/{session}", { params: { path: { id: account.id, session } } })),
     onSuccess: (_, session) => {
       void client.invalidateQueries({ queryKey: accountSessionsQuery(account.id).queryKey });
       const ended = sessions.data?.find((s) => s.id === session);
@@ -314,7 +386,8 @@ function Sessions({ account, manage, own, ownMain }: { account: Account; manage:
     },
   });
   const all = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/accounts/{id}/sign-out-everywhere", { params: { path: { id: account.id } } })),
+    mutationFn: () =>
+      call(api.POST("/api/v1/accounts/{id}/sign-out-everywhere", { params: { path: { id: account.id } } })),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: accountSessionsQuery(account.id).queryKey });
       setAsking(false);
@@ -325,52 +398,61 @@ function Sessions({ account, manage, own, ownMain }: { account: Account; manage:
     <Section id="account-sessions" title={t("sessions.title")}>
       {sessions.error && !sessions.data && <Problem error={sessions.error} retry={() => void sessions.refetch()} />}
       {sessions.isPending && <Skeleton className="h-24 w-full" />}
-      {sessions.data && sessions.data.length === 0 && <p className="text-base text-muted">{t("sessions.none", { name })}</p>}
+      {sessions.data && sessions.data.length === 0 && (
+        <p className="text-base text-muted">{t("sessions.none", { name })}</p>
+      )}
       {sessions.data && sessions.data.length > 0 && (
         <>
           <ul className="flex flex-col">
             {sessions.data.map((session) => {
               const device = browserOf(session.user_agent);
               return (
-                <li key={session.id} className="flex min-h-16 items-center gap-3 border-b border-line py-2 last:border-b-0">
+                <li
+                  key={session.id}
+                  className="flex min-h-16 items-center gap-3 border-b border-line py-2 last:border-b-0"
+                >
                   <Icon name={device.icon} className="size-6 text-ink-soft" />
                   <span className="flex min-w-0 flex-1 flex-col">
                     <strong className="font-medium">{device.name}</strong>
                     <small className="text-sm text-muted">
-                      {t("sessions.line", { profile: session.profile.name, address: session.address, when: when(session.last_used) })}
+                      {t("sessions.line", {
+                        profile: session.profile.name,
+                        address: session.address,
+                        when: when(session.last_used),
+                      })}
                     </small>
                   </span>
                   {session.current ? (
                     <span className="text-sm text-muted">{t("sessions.thisBrowser")}</span>
-                  ) : manage && (
-                    <Button
-                      kind="quiet"
-                      onClick={() => end.mutate(session.id)}
-                      disabled={end.isPending}
-                      aria-label={t("sessions.endNamed", { device: device.name })}
-                    >
-                      {t("sessions.end")}
-                    </Button>
+                  ) : (
+                    manage && (
+                      <Button
+                        kind="quiet"
+                        onClick={() => end.mutate(session.id)}
+                        disabled={end.isPending}
+                        aria-label={t("sessions.endNamed", { device: device.name })}
+                      >
+                        {t("sessions.end")}
+                      </Button>
+                    )
                   )}
                 </li>
               );
             })}
           </ul>
           {end.error && <Problem error={asError(end.error)} />}
-          {own ? (
-            // Everywhere would include this browser: Account keeps it, for the main profile.
-            ownMain && (
-              <Link to="/account/sessions" className="self-start">
-                {t("sessions.own")}
-              </Link>
-            )
-          ) : (
-            manage && (
-              <Button kind="secondary" className="self-start" onClick={() => setAsking(true)}>
-                {t("sessions.all")}
-              </Button>
-            )
-          )}
+          {own
+            ? // Everywhere would include this browser: Account keeps it, for the main profile.
+              ownMain && (
+                <Link to="/account/sessions" className="self-start">
+                  {t("sessions.own")}
+                </Link>
+              )
+            : manage && (
+                <Button kind="secondary" className="self-start" onClick={() => setAsking(true)}>
+                  {t("sessions.all")}
+                </Button>
+              )}
         </>
       )}
       {asking && (
@@ -393,7 +475,13 @@ function Sessions({ account, manage, own, ownMain }: { account: Account; manage:
   );
 }
 
-function Danger(props: { account: Account; manage: boolean; own: boolean; ownersAccount: boolean; viewerOwner: boolean }) {
+function Danger(props: {
+  account: Account;
+  manage: boolean;
+  own: boolean;
+  ownersAccount: boolean;
+  viewerOwner: boolean;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -401,7 +489,8 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
   const name = nameOf(account);
   const [asking, setAsking] = useState<"disable" | "delete" | null>(null);
   const disable = useMutation({
-    mutationFn: () => call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { disabled: true } })),
+    mutationFn: () =>
+      call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { disabled: true } })),
     onSuccess: (answer) => {
       client.setQueryData(oneAccountQuery(account.id).queryKey, answer);
       void client.invalidateQueries({ queryKey: ["accounts"] });
@@ -419,7 +508,10 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
   });
   const profiles = account.profiles.map((p) => p.name);
   let body;
-  if (props.ownersAccount) body = <p className="text-base text-ink-soft">{props.viewerOwner ? t("danger.ownersYours") : t("danger.owners")}</p>;
+  if (props.ownersAccount)
+    body = (
+      <p className="text-base text-ink-soft">{props.viewerOwner ? t("danger.ownersYours") : t("danger.owners")}</p>
+    );
   else if (props.own) body = <p className="text-base text-ink-soft">{t("danger.own")}</p>;
   else
     body = (
@@ -427,7 +519,13 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
         {!account.disabled && (
           <>
             <p className="text-base text-ink-soft">{t("disable.line", { name })}</p>
-            <Button kind="secondary" icon="pause" className="self-start" disabled={!props.manage} onClick={() => setAsking("disable")}>
+            <Button
+              kind="secondary"
+              icon="pause"
+              className="self-start"
+              disabled={!props.manage}
+              onClick={() => setAsking("disable")}
+            >
               {t("disable.open")}
             </Button>
           </>
@@ -439,7 +537,10 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
       </>
     );
   return (
-    <section aria-labelledby="account-danger" className="flex max-w-[44rem] flex-col items-start gap-3 border-t border-line pt-6">
+    <section
+      aria-labelledby="account-danger"
+      className="flex max-w-[44rem] flex-col items-start gap-3 border-t border-line pt-6"
+    >
       <h2 id="account-danger" className="font-display text-subheading">
         {t("danger.title")}
       </h2>
@@ -464,7 +565,11 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
       {asking === "delete" && (
         <AskFirst
           title={t("delete.title", { name, signIn: account.name })}
-          confirm={profiles.length > 1 ? t("delete.confirmMany", { sign: account.name, count: profiles.length }) : t("delete.confirm", { sign: account.name })}
+          confirm={
+            profiles.length > 1
+              ? t("delete.confirmMany", { sign: account.name, count: profiles.length })
+              : t("delete.confirm", { sign: account.name })
+          }
           busy={remove.isPending && t("delete.deleting")}
           error={remove.error}
           onConfirm={() => remove.mutate()}
@@ -475,7 +580,11 @@ function Danger(props: { account: Account; manage: boolean; own: boolean; owners
         >
           <p>{t("delete.goes")}</p>
           <ul className={cx("ml-5 list-disc")}>
-            <li>{profiles.length === 1 ? t("delete.theProfile", { name }) : t("delete.profiles", { count: profiles.length, names: andList(profiles) })}</li>
+            <li>
+              {profiles.length === 1
+                ? t("delete.theProfile", { name })
+                : t("delete.profiles", { count: profiles.length, names: andList(profiles) })}
+            </li>
             <li>{t("delete.data")}</li>
             <li>{t("delete.signedIn")}</li>
           </ul>

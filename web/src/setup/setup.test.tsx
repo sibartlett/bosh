@@ -43,10 +43,24 @@ afterEach(() => {
 
 const code = "K7QM-3XRP-9TWD";
 const wrong = { status: 403, body: { code: "forbidden", message: "The setup code is wrong." } };
-const needsName = { status: 422, body: { code: "invalid", message: "Check the name.", details: { fields: { name: "a name needs 1 to 64 characters" } } } };
+const needsName = {
+  status: 422,
+  body: {
+    code: "invalid",
+    message: "Check the name.",
+    details: { fields: { name: "a name needs 1 to 64 characters" } },
+  },
+};
 
 const hardware = {
-  transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv", "hevc_qsv"], cores: 4, burns_pictures: true, rockchip_chip_unknown: false },
+  transcoder: {
+    version: "1.0",
+    ffmpeg: "7.1",
+    hardware: ["h264_qsv", "hevc_qsv"],
+    cores: 4,
+    burns_pictures: true,
+    rockchip_chip_unknown: false,
+  },
   video_conversions: { value: 4, set: null, default: 4, at_most: 32 },
   streams: { value: 8, set: null, default: 8, at_most: 64 },
   convert_video: true,
@@ -60,9 +74,19 @@ const hardware = {
 function newServer(routes: Record<string, Handler> = {}) {
   let made = false;
   let libraries: { id: string; name: string; kind: string }[] = [];
-  let settings = { name: null as string | null, language: "en", country: "US", time_zone: hostZone, time_zone_set: false, host_time_zone: hostZone };
+  let settings = {
+    name: null as string | null,
+    language: "en",
+    country: "US",
+    time_zone: hostZone,
+    time_zone_set: false,
+    host_time_zone: hostZone,
+  };
   const sent = serve({
-    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: !made, keys_needed: false, docker: !made && docker } }),
+    "GET /api/v1/auth/setup": () => ({
+      status: 200,
+      body: { needed: !made, keys_needed: false, docker: !made && docker },
+    }),
     "POST /api/v1/auth/setup/code": (body) => {
       if (made) return { status: 409, body: { code: "conflict", message: "The server is already set up. Sign in." } };
       const b = body as { code: string };
@@ -70,7 +94,14 @@ function newServer(routes: Record<string, Handler> = {}) {
     },
     "GET /api/v1/server/setup": () =>
       made
-        ? { status: 200, body: { ...(kept ?? { at: "server", done: [], skipped: [] }), finished: kept ? kept.finished === true : true, docker } }
+        ? {
+            status: 200,
+            body: {
+              ...(kept ?? { at: "server", done: [], skipped: [] }),
+              finished: kept ? kept.finished === true : true,
+              docker,
+            },
+          }
         : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "PUT /api/v1/server/setup": (body) => {
       kept = body as Progress;
@@ -82,31 +113,55 @@ function newServer(routes: Record<string, Handler> = {}) {
       if (b.code.replace(/-/g, "").toUpperCase() !== code.replace(/-/g, "")) return wrong;
       if (!b.name.trim()) return needsName;
       if (b.password === "password1")
-        return { status: 422, body: { code: "invalid", message: "Check the password.", details: { fields: { password: "that password is one of the most common: choose another" } } } };
+        return {
+          status: 422,
+          body: {
+            code: "invalid",
+            message: "Check the password.",
+            details: { fields: { password: "that password is one of the most common: choose another" } },
+          },
+        };
       made = true;
       kept = { at: "server", done: [], skipped: [], finished: false };
       return { status: 200, body: me };
     },
-    "GET /api/v1/me": () => (made ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/me": () =>
+      made ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: settings.name } }),
     "GET /api/v1/server/settings": () => ({ status: 200, body: settings }),
     "PATCH /api/v1/server/settings": (body) => {
       settings = { ...settings, ...(body as object) };
       return { status: 200, body: { settings, refetch: [] } };
     },
-    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } }),
+    "GET /api/v1/integrations": () => ({
+      status: 200,
+      body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] },
+    }),
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
     "GET /api/v1/libraries/l1": () => ({
       status: 200,
-      body: { ...libraries[0], language: "en", country: "US", language_follows: true, country_follows: true, locations: [{ id: "x", connection: "c", root: "/media/Movies", reachable: true }] },
+      body: {
+        ...libraries[0],
+        language: "en",
+        country: "US",
+        language_follows: true,
+        country_follows: true,
+        locations: [{ id: "x", connection: "c", root: "/media/Movies", reachable: true }],
+      },
     }),
     "POST /api/v1/libraries": (body) => {
       const b = body as { name: string; kind: string };
       libraries = [{ id: "l1", name: b.name, kind: b.kind }];
-      return { status: 201, body: { ...libraries[0], language: "en", country: "US", language_follows: true, country_follows: true } };
+      return {
+        status: 201,
+        body: { ...libraries[0], language: "en", country: "US", language_follows: true, country_follows: true },
+      };
     },
-    "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media/Movies", parent: "/media", items: [], more: false } }),
+    "GET /api/v1/folders": () => ({
+      status: 200,
+      body: { path: "/media/Movies", parent: "/media", items: [], more: false },
+    }),
     "GET /api/v1/playback/settings": () => ({ status: 200, body: hardware }),
     "PATCH /api/v1/playback/settings": () => ({ status: 200, body: hardware }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
@@ -259,7 +314,12 @@ test("a new server is set up: the code, the account, and on to Your server", asy
   expect(at.visited.slice(at.visited.indexOf("/setup/server"))).toEqual(["/setup/server"]);
   // Just made, not come back to.
   expect(screen.queryByText("Welcome back.")).toBeNull();
-  expect(sentTo(sent, "POST /api/v1/auth/setup").at(-1)?.body).toEqual({ code, name: "Sam", password: "correct horse battery", profile_name: null });
+  expect(sentTo(sent, "POST /api/v1/auth/setup").at(-1)?.body).toEqual({
+    code,
+    name: "Sam",
+    password: "correct horse battery",
+    profile_name: null,
+  });
   expect(sent.at(-1)?.headers.get("X-Requested-With")).toBe("web");
   expect(readProgress(me.account.id)?.at).toBe("server");
   // The account made: the later steps open, "Step 3 of 6".
@@ -333,7 +393,12 @@ test("Your server: the name, and the language and country from the browser, then
   await user.type(name, "Den");
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
-  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ name: "Den", language: "fr", country: "GB", time_zone: null });
+  expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({
+    name: "Den",
+    language: "fr",
+    country: "GB",
+    time_zone: null,
+  });
   // Where setup resumes follows the step shown, which may come a render after the step was done.
   await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "start", done: ["server"] }));
 });
@@ -363,8 +428,25 @@ test("a build without TMDB's key asks for the owner's, and says when TMDB refuse
       "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
       "POST /api/v1/connections": () =>
         refuse
-          ? { status: 422, body: { code: "invalid", message: "TMDB refused the key.", details: { reason: "tmdb.key_refused" } } }
-          : { status: 201, body: { connection: { id: "t", integration: "tmdb", name: "TMDB", roles: [], config: {}, secrets_set: ["api_key"], secret_endings: { api_key: "cdef" }, health: { state: "starting" } } } },
+          ? {
+              status: 422,
+              body: { code: "invalid", message: "TMDB refused the key.", details: { reason: "tmdb.key_refused" } },
+            }
+          : {
+              status: 201,
+              body: {
+                connection: {
+                  id: "t",
+                  integration: "tmdb",
+                  name: "TMDB",
+                  roles: [],
+                  config: {},
+                  secrets_set: ["api_key"],
+                  secret_endings: { api_key: "cdef" },
+                  health: { state: "starting" },
+                },
+              },
+            },
     },
   );
   const user = userEvent.setup();
@@ -378,7 +460,11 @@ test("a build without TMDB's key asks for the owner's, and says when TMDB refuse
   refuse = false;
   await user.click(screen.getByRole("button", { name: "Continue" }));
   expect(await screen.findByRole("heading", { name: "How do you want to start?" })).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/connections").at(-1)?.body).toEqual({ integration: "tmdb", name: "TMDB", settings: { api_key: "abc" } });
+  expect(sentTo(sent, "POST /api/v1/connections").at(-1)?.body).toEqual({
+    integration: "tmdb",
+    name: "TMDB",
+    settings: { api_key: "abc" },
+  });
 });
 
 test("a step skipped is marked, and the next step says where it's found", async () => {
@@ -409,7 +495,11 @@ test("Libraries: one added with the folder picker is listed with its folder, the
   const added = screen.getByRole("list", { name: "Libraries added" });
   expect(within(added).getByText("Movies")).toBeTruthy();
   expect(await within(added).findByText("/media/Movies")).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/libraries")[0]?.body).toMatchObject({ name: "Movies", kind: "movies", locations: [{ root: "/media/Movies" }] });
+  expect(sentTo(sent, "POST /api/v1/libraries")[0]?.body).toMatchObject({
+    name: "Movies",
+    kind: "movies",
+    locations: [{ root: "/media/Movies" }],
+  });
   // Another can be added, or left for later.
   await user.click(screen.getByRole("button", { name: "Add another library" }));
   expect(screen.getByRole("button", { name: "Cancel" })).toBeTruthy();
@@ -477,7 +567,11 @@ test("without a hardware encoder, Playback says what that means", async () => {
     {
       "GET /api/v1/playback/settings": () => ({
         status: 200,
-        body: { ...hardware, transcoder: { ...hardware.transcoder, hardware: [] }, video_conversions: { value: 1, set: null, default: 1, at_most: 32 } },
+        body: {
+          ...hardware,
+          transcoder: { ...hardware.transcoder, hardware: [] },
+          video_conversions: { value: 1, set: null, default: 1, at_most: 32 },
+        },
       }),
     },
   );
@@ -493,7 +587,10 @@ test("Rockchip's engines that can't tell their chip are said in Playback, with t
     {
       "GET /api/v1/playback/settings": () => ({
         status: 200,
-        body: { ...hardware, transcoder: { ...hardware.transcoder, hardware: ["h264_rkmpp"], rockchip_chip_unknown: true } },
+        body: {
+          ...hardware,
+          transcoder: { ...hardware.transcoder, hardware: ["h264_rkmpp"], rockchip_chip_unknown: true },
+        },
       }),
     },
   );
@@ -507,7 +604,12 @@ test("a transcoder that isn't answering is said, with Try again, and setup can s
   let running = false;
   midway(
     { at: "playback" },
-    { "GET /api/v1/playback/settings": () => ({ status: 200, body: running ? hardware : { ...hardware, transcoder: null } }) },
+    {
+      "GET /api/v1/playback/settings": () => ({
+        status: 200,
+        body: running ? hardware : { ...hardware, transcoder: null },
+      }),
+    },
   );
   const user = userEvent.setup();
   start("/setup/playback");
@@ -532,7 +634,9 @@ test("the end of setup without a library leads with Add a library", async () => 
   midway({ at: "playback", finished: true });
   start("/setup/ready");
   expect(await screen.findByRole("heading", { name: "Bosh is ready" })).toBeTruthy();
-  expect((await screen.findByRole("link", { name: "Add a library" })).getAttribute("href")).toBe("/settings/libraries/new");
+  expect((await screen.findByRole("link", { name: "Add a library" })).getAttribute("href")).toBe(
+    "/settings/libraries/new",
+  );
   expect(screen.getByRole("link", { name: "Go to Home" })).toBeTruthy();
 });
 
@@ -543,7 +647,9 @@ test("coming back to Bosh resumes setup where it was, naming what's left", async
   expect(at.current).toBe("/setup/libraries");
   expect(screen.getByText("Welcome back.")).toBeTruthy();
   expect(screen.getByText("Setup picks up where you left off, with libraries and playback still to go.")).toBeTruthy();
-  expect(within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ })).toBeTruthy();
+  expect(
+    within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ }),
+  ).toBeTruthy();
 });
 
 test("a progress check that fails once is asked again at the next page, and setup resumes (#223)", async () => {
@@ -600,7 +706,9 @@ test("a member opening setup goes Home", async () => {
 });
 
 test("setup on a server already set up, signed out, goes to sign in", async () => {
-  const server = newServer({ "GET /api/v1/me": () => ({ status: 401, body: { code: "unauthorized", message: "Sign in first." } }) });
+  const server = newServer({
+    "GET /api/v1/me": () => ({ status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+  });
   server.madeAlready();
   start("/setup/server");
   expect(await screen.findByLabelText("Sign-in name")).toBeTruthy();
@@ -612,14 +720,24 @@ test("a lock with no wait (restart for a new code) ends with a new code", async 
   let locked = true;
   newServer({
     "POST /api/v1/auth/setup/code": () =>
-      locked ? { status: 429, body: { code: "too_many_requests", message: "Too many wrong setup codes. Restart the server for a new one." } } : { status: 204 },
+      locked
+        ? {
+            status: 429,
+            body: {
+              code: "too_many_requests",
+              message: "Too many wrong setup codes. Restart the server for a new one.",
+            },
+          }
+        : { status: 204 },
   });
   const user = userEvent.setup();
   start("/setup");
   const field = await screen.findByLabelText("Setup code");
   await user.type(field, code);
   await user.click(screen.getByRole("button", { name: "Continue" }));
-  expect((await screen.findByRole("alert")).textContent).toBe("Too many wrong setup codes. Restart the server for a new one.");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Too many wrong setup codes. Restart the server for a new one.",
+  );
   expect(screen.getByRole("button", { name: "Continue" }).getAttribute("aria-disabled")).toBe("true");
   // The server restarted: a new code.
   locked = false;
@@ -632,7 +750,11 @@ test("a lock with no wait (restart for a new code) ends with a new code", async 
 
 test("too many tries as the account is sent keeps the account's fields, and says how long to wait", async () => {
   newServer({
-    "POST /api/v1/auth/setup": () => ({ status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "300" } }),
+    "POST /api/v1/auth/setup": () => ({
+      status: 429,
+      body: { code: "too_many_requests", message: "Too many attempts." },
+      headers: { "Retry-After": "300" },
+    }),
   });
   const user = userEvent.setup();
   start("/setup");
@@ -666,7 +788,10 @@ test("Copy copies the command where the browser allows it, and isn't offered whe
   const written: string[] = [];
   // After user-event's own clipboard, which it puts in place as it's set up.
   const user = userEvent.setup();
-  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText: async (text: string) => void written.push(text) } });
+  vi.stubGlobal("navigator", {
+    ...navigator,
+    clipboard: { writeText: async (text: string) => void written.push(text) },
+  });
   docker = true;
   newServer();
   start("/setup");
@@ -685,7 +810,10 @@ test("a key TMDB refused is said beside the key, and never under the server's se
     {},
     {
       "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
-      "POST /api/v1/connections": () => ({ status: 422, body: { code: "invalid", message: "TMDB refused the key.", details: { reason: "tmdb.key_refused" } } }),
+      "POST /api/v1/connections": () => ({
+        status: 422,
+        body: { code: "invalid", message: "TMDB refused the key.", details: { reason: "tmdb.key_refused" } },
+      }),
     },
   );
   const user = userEvent.setup();
@@ -776,7 +904,9 @@ test("where the browser keeps nothing, setup still remembers its steps for the v
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   await vi.waitFor(() => expect(at.current).toBe("/setup/libraries"));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
-  expect(await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings.")).toBeTruthy();
+  expect(
+    await screen.findByText("You skipped your server and libraries. Skipped steps wait in Settings."),
+  ).toBeTruthy();
 });
 
 test("a session that ends during setup says so on the sign-in page", async () => {
@@ -785,7 +915,12 @@ test("a session that ends during setup says so on the sign-in page", async () =>
     { at: "server" },
     {
       "GET /api/v1/me": () =>
-        signedIn ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first.", details: { reason: "signed_out_by_admin" } } },
+        signedIn
+          ? { status: 200, body: me }
+          : {
+              status: 401,
+              body: { code: "unauthorized", message: "Sign in first.", details: { reason: "signed_out_by_admin" } },
+            },
       "PATCH /api/v1/server/settings": () => {
         signedIn = false;
         return { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
@@ -833,7 +968,9 @@ test("where the browser's storage is full, the steps taken still count", async (
   await vi.waitFor(() => expect(at.current).toBe("/setup/libraries"));
   await user.click(await screen.findByRole("button", { name: "Skip for now" }));
   expect(await screen.findByText("You skipped libraries. Skipped steps wait in Settings.")).toBeTruthy();
-  expect(within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ })).toBeTruthy();
+  expect(
+    within(screen.getByRole("navigation", { name: "Setup" })).getByRole("link", { name: /Done: Server/ }),
+  ).toBeTruthy();
 });
 
 test("the end of setup with movies and shows says only the films arrive now", async () => {
@@ -842,7 +979,12 @@ test("the end of setup with movies and shows says only the films arrive now", as
     {
       "GET /api/v1/libraries": () => ({
         status: 200,
-        body: { items: [{ id: "l1", name: "Movies", kind: "movies" }, { id: "l2", name: "Shows", kind: "shows" }] },
+        body: {
+          items: [
+            { id: "l1", name: "Movies", kind: "movies" },
+            { id: "l2", name: "Shows", kind: "shows" },
+          ],
+        },
       }),
     },
   );
@@ -878,7 +1020,15 @@ test("setup finished in another browser isn't brought back by this one", async (
 });
 
 test("Finish setup with nothing to confirm doesn't say Skipped", async () => {
-  midway({ at: "playback" }, { "GET /api/v1/playback/settings": () => ({ status: 500, body: { code: "internal", message: "Something went wrong in the server." } }) });
+  midway(
+    { at: "playback" },
+    {
+      "GET /api/v1/playback/settings": () => ({
+        status: 500,
+        body: { code: "internal", message: "Something went wrong in the server." },
+      }),
+    },
+  );
   const user = userEvent.setup();
   start("/setup/playback");
   await user.click(await screen.findByRole("button", { name: "Finish setup" }));
@@ -918,14 +1068,24 @@ test("bringing a Plex server over: Your Plex server takes Libraries' place, and 
   await user.click(await screen.findByRole("button", { name: "Look through DS920" }));
   expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
   expect(await screen.findByText(/Bosh is looking through DS920 meanwhile/)).toBeTruthy();
-  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ done: ["server", "start", "plex"], skipped: ["libraries"] }));
-  expect(sentTo(sent, "POST /api/v1/moving-in/plex/sign-in")[0]?.body).toEqual({ token: "token", address: "192.168.1.20:32400" });
+  await vi.waitFor(() =>
+    expect(readProgress(me.account.id)).toMatchObject({ done: ["server", "start", "plex"], skipped: ["libraries"] }),
+  );
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/sign-in")[0]?.body).toEqual({
+    token: "token",
+    address: "192.168.1.20:32400",
+  });
   await user.click(screen.getByRole("button", { name: "Finish setup" }));
-  expect((await screen.findByRole("link", { name: "Choose what comes over" })).getAttribute("href")).toBe("/settings/moving-in/plan/libraries");
+  expect((await screen.findByRole("link", { name: "Choose what comes over" })).getAttribute("href")).toBe(
+    "/settings/moving-in/plan/libraries",
+  );
 });
 
 test("Your Plex server's foot starts fresh instead, back on Libraries' path", async () => {
-  midway({ at: "plex", done: ["server", "start"], skipped: ["libraries"] }, { "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }) });
+  midway(
+    { at: "plex", done: ["server", "start"], skipped: ["libraries"] },
+    { "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }) },
+  );
   const user = userEvent.setup();
   start("/setup/plex");
   await user.click(await screen.findByRole("button", { name: "Start fresh instead" }));
@@ -934,11 +1094,20 @@ test("Your Plex server's foot starts fresh instead, back on Libraries' path", as
 });
 
 test("choosing to bring Plex over after Libraries was done leaves Libraries skipped, not done, and stays on Your Plex server", async () => {
-  midway({ at: "start", done: ["server", "start", "libraries"] }, { "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }) });
+  midway(
+    { at: "start", done: ["server", "start", "libraries"] },
+    { "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }) },
+  );
   const user = userEvent.setup();
   start("/setup/start");
   await user.click(await screen.findByRole("button", { name: /Bring over my Plex server/ }));
-  await vi.waitFor(() => expect(readProgress(me.account.id)).toMatchObject({ at: "plex", done: ["server", "start"], skipped: ["libraries"] }));
+  await vi.waitFor(() =>
+    expect(readProgress(me.account.id)).toMatchObject({
+      at: "plex",
+      done: ["server", "start"],
+      skipped: ["libraries"],
+    }),
+  );
   expect(await screen.findByRole("heading", { name: "Your Plex server" })).toBeTruthy();
   expect(at.current).toBe("/setup/plex");
 });

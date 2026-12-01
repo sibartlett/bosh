@@ -144,7 +144,12 @@ function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
   if (part.missing) {
     const { title, year } = part.missing;
     return (
-      <li className="entry bs-missing" aria-label={year != null ? t("boxSets.notHereLabel", { title, year }) : t("boxSets.notHereLabelNoYear", { title })}>
+      <li
+        className="entry bs-missing"
+        aria-label={
+          year != null ? t("boxSets.notHereLabel", { title, year }) : t("boxSets.notHereLabelNoYear", { title })
+        }
+      >
         <span className="cover bs-absent" aria-hidden="true">
           <Icon name="movie" />
         </span>
@@ -243,8 +248,14 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const films = filmsOf(set.parts);
   const next = nextUp(films);
   const nextFilm = next ? films[next.at] : undefined;
-  const years = set.years ? (set.years.from === set.years.to ? `${set.years.from}` : `${set.years.from}–${set.years.to}`) : null;
-  const facts = [filmsLine(set), years, set.runtime_minutes ? duration(set.runtime_minutes * 60_000) : null].filter(Boolean);
+  const years = set.years
+    ? set.years.from === set.years.to
+      ? `${set.years.from}`
+      : `${set.years.from}–${set.years.to}`
+    : null;
+  const facts = [filmsLine(set), years, set.runtime_minutes ? duration(set.runtime_minutes * 60_000) : null].filter(
+    Boolean,
+  );
   const backdrop = set.backdrop && set.backdrop.address !== failed ? set.backdrop : null;
   const play = async () => {
     if (!next) return setNote(t("boxSets.nothingToPlay"));
@@ -261,7 +272,16 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   return (
     <div className="cl-page bs-page">
       <div className={backdrop ? "film-banner bs-banner" : "film-banner bs-banner poster-only"}>
-        {backdrop && <Picture key={backdrop.address} src={backdrop.address} width={backdrop.width} height={backdrop.height} eager onError={() => setFailed(backdrop.address)} />}
+        {backdrop && (
+          <Picture
+            key={backdrop.address}
+            src={backdrop.address}
+            width={backdrop.width}
+            height={backdrop.height}
+            eager
+            onError={() => setFailed(backdrop.address)}
+          />
+        )}
         {back}
       </div>
       <Stale className="cl-stale" error={info.isRefetchError ? info.error : null} retry={() => void info.refetch()} />
@@ -287,7 +307,13 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
             </div>
           )}
           <div className="cl-actions">
-            <button ref={playRef} type="button" className="cl-play" aria-disabled={!next || undefined} onClick={() => void play()}>
+            <button
+              ref={playRef}
+              type="button"
+              className="cl-play"
+              aria-disabled={!next || undefined}
+              onClick={() => void play()}
+            >
               <PlayMark />
               {next?.started && nextFilm
                 ? t("boxSets.playNext", {
@@ -333,7 +359,12 @@ export function PartOf({ work }: { work: string }) {
     <section className={row ? "movie-shelf bs-strip" : "movie-shelf bs-strip alone"} aria-labelledby={heading}>
       <div className="heading">
         <h2 id={heading}>
-          <Trans t={t} i18nKey="boxSets.partOf" values={{ name: set.data.name }} components={{ set: <Link to={`/box-sets/${set.data.id}`} /> }} />
+          <Trans
+            t={t}
+            i18nKey="boxSets.partOf"
+            values={{ name: set.data.name }}
+            components={{ set: <Link to={`/box-sets/${set.data.id}`} /> }}
+          />
         </h2>
         <p className="bs-strip-count">{filmsLine(set.data)}</p>
       </div>
@@ -355,8 +386,15 @@ export function EditBoxSetPage({ me }: { me: Me }) {
 }
 
 /** What a poster choice is, in words. */
-function posterWords(option: BoxSetPoster, t: (key: `boxSets.editor.${"fromTmdb" | "filmPoster" | "chosenBefore"}`) => string): string {
-  return option.source === "provider" ? t("boxSets.editor.fromTmdb") : option.source === "film" ? t("boxSets.editor.filmPoster") : t("boxSets.editor.chosenBefore");
+function posterWords(
+  option: BoxSetPoster,
+  t: (key: `boxSets.editor.${"fromTmdb" | "filmPoster" | "chosenBefore"}`) => string,
+): string {
+  return option.source === "provider"
+    ? t("boxSets.editor.fromTmdb")
+    : option.source === "film"
+      ? t("boxSets.editor.filmPoster")
+      : t("boxSets.editor.chosenBefore");
 }
 
 /** The administrators' editor: its poster, and whether anyone else sees it. Its films and their order are TMDB's. */

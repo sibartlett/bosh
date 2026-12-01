@@ -16,7 +16,8 @@ function declarations(css: string): { within: string[]; property: string; value:
   let run = "";
   for (const char of text) {
     if (char === "{") {
-      within.push(run.trim());
+      // Long selectors wrap, one part a line: read them as one line.
+      within.push(run.trim().replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")"));
       run = "";
     } else if (char === ";" || char === "}") {
       const colon = run.indexOf(":");
@@ -33,9 +34,15 @@ function declarations(css: string): { within: string[]; property: string; value:
 }
 
 test("a script's taller lines are a layered default, not over every layer (#227)", () => {
-  const set = declarations(tokens).filter((d) => d.property === "line-height" && d.within.some((w) => w.includes(":lang(")));
+  const set = declarations(tokens).filter(
+    (d) => d.property === "line-height" && d.within.some((w) => w.includes(":lang(")),
+  );
   expect(set.length).toBeGreaterThan(0);
-  for (const d of set) expect(d.within.some((w) => w.startsWith("@layer")), d.within.join(" > ")).toBe(true);
+  for (const d of set)
+    expect(
+      d.within.some((w) => w.startsWith("@layer")),
+      d.within.join(" > "),
+    ).toBe(true);
   const taller = set.find((d) => d.within.includes("@layer base") && d.value === "1.7");
   // Only where the language is given, and inherited from there: a rule on
   // every element would give a title's <bdi> 1.7 inside the title's 1.3.

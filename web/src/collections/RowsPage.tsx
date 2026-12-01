@@ -37,7 +37,9 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   useSetCurrentLibrary(library ?? null);
   const rows = useQuery(rowsQuery(place, library));
   // What may be added: the library's collections, or every library's for Home.
-  const shown = (libraries.data?.items ?? []).filter((l) => (library ? l.id === library : l.kind === "movies" || l.kind === "shows"));
+  const shown = (libraries.data?.items ?? []).filter((l) =>
+    library ? l.id === library : l.kind === "movies" || l.kind === "shows",
+  );
   const lists = useQueries({ queries: shown.map((l) => libraryCollectionsQuery(l.id)) });
   const [status, setStatus] = useState<"saving" | "saved" | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -65,7 +67,11 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     if (words) say(words);
     sending.current = sending.current.then(async () => {
       try {
-        const answer = await putRows(place, library, next.map((c) => c.id));
+        const answer = await putRows(
+          place,
+          library,
+          next.map((c) => c.id),
+        );
         if (ticket !== latest.current) return;
         client.setQueryData(rowsQuery(place, library).queryKey, answer);
         void refreshCollections(client);
@@ -86,7 +92,11 @@ function Rows({ place, library }: { place: Place; library?: string }) {
     const [row] = next.splice(at, 1);
     if (!row) return;
     next.splice(to, 0, row);
-    save(next, `[data-row="${row.id}"] [data-o="${by < 0 ? "up" : "down"}"]`, t("ordered.moved", { at: count(to + 1), of: count(next.length) }));
+    save(
+      next,
+      `[data-row="${row.id}"] [data-o="${by < 0 ? "up" : "down"}"]`,
+      t("ordered.moved", { at: count(to + 1), of: count(next.length) }),
+    );
   };
   const takeOff = (at: number) => {
     const next = order.filter((_, i) => i !== at);
@@ -95,8 +105,12 @@ function Rows({ place, library }: { place: Place; library?: string }) {
   };
 
   const title = place === "home" ? t("rows.homeTitle") : t("rows.libraryTitle", { name: libraryInfo?.name ?? "" });
-  const back = place === "home" ? { to: "/", label: t("rows.backHome") } : { to: `/libraries/${library}/recommended`, label: t("rows.backLibrary", { name: libraryInfo?.name ?? "" }) };
-  const locked = place === "home" ? [t("rows.continueWatching"), t("rows.myList"), t("rows.liveNow")] : [t("rows.continueWatching")];
+  const back =
+    place === "home"
+      ? { to: "/", label: t("rows.backHome") }
+      : { to: `/libraries/${library}/recommended`, label: t("rows.backLibrary", { name: libraryInfo?.name ?? "" }) };
+  const locked =
+    place === "home" ? [t("rows.continueWatching"), t("rows.myList"), t("rows.liveNow")] : [t("rows.continueWatching")];
   return (
     <div className="rows-page">
       {live}
@@ -154,10 +168,20 @@ function Rows({ place, library }: { place: Place; library?: string }) {
                         <bdi>{row.title}</bdi>
                       </strong>
                     </Link>
-                    <small>{t("rows.line", { library: libraryName(row), kind: worksWord(libraryKind(row), row.count) })}</small>
+                    <small>
+                      {t("rows.line", { library: libraryName(row), kind: worksWord(libraryKind(row), row.count) })}
+                    </small>
                   </span>
                   <span className="rows-ctl">
-                    <button type="button" className="rows-btn" data-o="up" aria-label={t("rows.moveUp", { name: row.title })} title={t("ordered.moveUpShort")} aria-disabled={at === 0 || undefined} onClick={() => move(at, -1)}>
+                    <button
+                      type="button"
+                      className="rows-btn"
+                      data-o="up"
+                      aria-label={t("rows.moveUp", { name: row.title })}
+                      title={t("ordered.moveUpShort")}
+                      aria-disabled={at === 0 || undefined}
+                      onClick={() => move(at, -1)}
+                    >
                       <Icon name="up" />
                     </button>
                     <button
@@ -171,7 +195,12 @@ function Rows({ place, library }: { place: Place; library?: string }) {
                     >
                       <Icon name="down" />
                     </button>
-                    <button type="button" className="rows-take" aria-label={t("rows.takeOff", { name: row.title })} onClick={() => takeOff(at)}>
+                    <button
+                      type="button"
+                      className="rows-take"
+                      aria-label={t("rows.takeOff", { name: row.title })}
+                      onClick={() => takeOff(at)}
+                    >
                       {t("rows.takeOffShort")}
                     </button>
                   </span>

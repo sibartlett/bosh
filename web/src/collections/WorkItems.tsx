@@ -11,19 +11,38 @@ import { Shelf } from "../browse";
 import { count } from "../format";
 import { Icon, Menu } from "../ui";
 import { CollectionCard, CollectionCover, worksWord } from "./covers";
-import { change, libraryCollectionsQuery, playlistsQuery, refreshCollections, workCollectionsQuery, workPlaylistsQuery, type Collection } from "./data";
+import {
+  change,
+  libraryCollectionsQuery,
+  playlistsQuery,
+  refreshCollections,
+  workCollectionsQuery,
+  workPlaylistsQuery,
+  type Collection,
+} from "./data";
 import { PlaylistPicker } from "./PlaylistPicker";
 import "./collections.css";
 
 /** More's Add to a playlist, and Add to a collection for administrators. */
-export function useWorkListItems(props: { work: { id: string; title: string; library?: { id: string; kind: string } | null }; admin: boolean; trigger: RefObject<HTMLElement | null>; menuOpen: boolean }) {
+export function useWorkListItems(props: {
+  work: { id: string; title: string; library?: { id: string; kind: string } | null };
+  admin: boolean;
+  trigger: RefObject<HTMLElement | null>;
+  menuOpen: boolean;
+}) {
   const { t } = useTranslation("collections");
   const [picker, setPicker] = useState<"playlist" | "collection" | null>(null);
   const holding = useQuery({ ...workPlaylistsQuery(props.work.id), enabled: props.menuOpen });
-  const playlists = useQuery({ ...playlistsQuery, enabled: props.menuOpen && (holding.data?.playlists.length ?? 0) > 0 });
+  const playlists = useQuery({
+    ...playlistsQuery,
+    enabled: props.menuOpen && (holding.data?.playlists.length ?? 0) > 0,
+  });
   const held = holding.data?.playlists ?? [];
   const first = playlists.data?.items.find((p) => p.id === held[0])?.title;
-  const line = held.length && first ? t("work.inPlaylists", { count: held.length, name: first, rest: count(held.length - 1) }) : t("work.yoursAlone");
+  const line =
+    held.length && first
+      ? t("work.inPlaylists", { count: held.length, name: first, rest: count(held.length - 1) })
+      : t("work.yoursAlone");
   const items = (close: () => void) => (
     <>
       <button
@@ -39,28 +58,45 @@ export function useWorkListItems(props: { work: { id: string; title: string; lib
           <small>{line}</small>
         </span>
       </button>
-      {props.admin && props.work.library && (props.work.library.kind === "movies" || props.work.library.kind === "shows") && (
-        <button
-          type="button"
-          onClick={() => {
-            close();
-            setPicker("collection");
-          }}
-        >
-          <Icon name="libraries" />
-          <span>
-            {t("work.addToCollection")}
-            <small>{t("work.everyoneSees")}</small>
-          </span>
-        </button>
-      )}
+      {props.admin &&
+        props.work.library &&
+        (props.work.library.kind === "movies" || props.work.library.kind === "shows") && (
+          <button
+            type="button"
+            onClick={() => {
+              close();
+              setPicker("collection");
+            }}
+          >
+            <Icon name="libraries" />
+            <span>
+              {t("work.addToCollection")}
+              <small>{t("work.everyoneSees")}</small>
+            </span>
+          </button>
+        )}
     </>
   );
   const pickers = (
     <>
-      {picker === "playlist" && <PlaylistPicker work={props.work.id} title={props.work.title} open onClose={() => setPicker(null)} trigger={props.trigger} />}
+      {picker === "playlist" && (
+        <PlaylistPicker
+          work={props.work.id}
+          title={props.work.title}
+          open
+          onClose={() => setPicker(null)}
+          trigger={props.trigger}
+        />
+      )}
       {picker === "collection" && props.work.library && (
-        <CollectionPicker work={props.work.id} title={props.work.title} library={props.work.library.id} libraryKind={props.work.library.kind} onClose={() => setPicker(null)} trigger={props.trigger} />
+        <CollectionPicker
+          work={props.work.id}
+          title={props.work.title}
+          library={props.work.library.id}
+          libraryKind={props.work.library.kind}
+          onClose={() => setPicker(null)}
+          trigger={props.trigger}
+        />
       )}
     </>
   );
@@ -68,7 +104,14 @@ export function useWorkListItems(props: { work: { id: string; title: string; lib
 }
 
 /** Add to a collection: the library's collections made by hand, ticked where the work is. */
-function CollectionPicker(props: { work: string; title: string; library: string; libraryKind: string; onClose: () => void; trigger: RefObject<HTMLElement | null> }) {
+function CollectionPicker(props: {
+  work: string;
+  title: string;
+  library: string;
+  libraryKind: string;
+  onClose: () => void;
+  trigger: RefObject<HTMLElement | null>;
+}) {
   const { t } = useTranslation("collections");
   const client = useQueryClient();
   const list = useQuery(libraryCollectionsQuery(props.library));
@@ -96,7 +139,14 @@ function CollectionPicker(props: { work: string; title: string; library: string;
     }
   };
   return (
-    <Menu label={t("work.pickCollection", { title: props.title })} title={t("work.addToCollection")} open onClose={props.onClose} trigger={props.trigger} className="pl-pick">
+    <Menu
+      label={t("work.pickCollection", { title: props.title })}
+      title={t("work.addToCollection")}
+      open
+      onClose={props.onClose}
+      trigger={props.trigger}
+      className="pl-pick"
+    >
       <p className="menu-head pick-head">{t("work.addToCollection")}</p>
       <p className="pick-what">
         <bdi>{props.title}</bdi>

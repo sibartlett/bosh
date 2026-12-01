@@ -26,7 +26,8 @@ export function isTv(): boolean {
   return on;
 }
 
-const focusable = 'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
+const focusable =
+  'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
 function shown(el: Element): boolean {
   const r = el.getBoundingClientRect();
@@ -53,7 +54,13 @@ type Part = "rail" | "bar" | "panel" | "page";
  * the page (the player's details) keeps Up and Down to itself, too.
  */
 function part(el: Element): Part {
-  return el.closest("[data-tv=rail]") ? "rail" : el.closest("[data-tv=bar]") ? "bar" : el.closest("[data-tv=panel]") ? "panel" : "page";
+  return el.closest("[data-tv=rail]")
+    ? "rail"
+    : el.closest("[data-tv=bar]")
+      ? "bar"
+      : el.closest("[data-tv=panel]")
+        ? "panel"
+        : "page";
 }
 
 function reachable(from: Element, key: string, all: HTMLElement[]): HTMLElement[][] {
@@ -108,16 +115,32 @@ function closest(from: Element, key: string, set: HTMLElement[]): HTMLElement | 
     let overlap: number;
     if (key === "ArrowRight") {
       if (r.left < c.right - 4) continue;
-      [primary, offset, overlap] = [r.left - c.right, Math.abs(ry - cy), Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)];
+      [primary, offset, overlap] = [
+        r.left - c.right,
+        Math.abs(ry - cy),
+        Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top),
+      ];
     } else if (key === "ArrowLeft") {
       if (r.right > c.left + 4) continue;
-      [primary, offset, overlap] = [c.left - r.right, Math.abs(ry - cy), Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top)];
+      [primary, offset, overlap] = [
+        c.left - r.right,
+        Math.abs(ry - cy),
+        Math.min(r.bottom, c.bottom) - Math.max(r.top, c.top),
+      ];
     } else if (key === "ArrowDown") {
       if (ry <= cy + 4 || r.top <= c.top + 4) continue;
-      [primary, offset, overlap] = [r.top - c.bottom, Math.abs(rx - cx), Math.min(r.right, c.right) - Math.max(r.left, c.left)];
+      [primary, offset, overlap] = [
+        r.top - c.bottom,
+        Math.abs(rx - cx),
+        Math.min(r.right, c.right) - Math.max(r.left, c.left),
+      ];
     } else {
       if (ry >= cy - 4 || r.bottom >= c.bottom - 4) continue;
-      [primary, offset, overlap] = [c.top - r.bottom, Math.abs(rx - cx), Math.min(r.right, c.right) - Math.max(r.left, c.left)];
+      [primary, offset, overlap] = [
+        c.top - r.bottom,
+        Math.abs(rx - cx),
+        Math.min(r.right, c.right) - Math.max(r.left, c.left),
+      ];
     }
     const score = Math.max(0, primary) + (overlap > 0 ? 0 : offset * 2);
     if (score < bestScore) {
@@ -132,7 +155,11 @@ function move(el: HTMLElement, key: string) {
   el.focus({ preventScroll: true });
   const vertical = key === "ArrowUp" || key === "ArrowDown";
   const smooth = !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  el.scrollIntoView?.({ block: vertical ? "center" : "nearest", inline: "nearest", behavior: smooth ? "smooth" : "auto" });
+  el.scrollIntoView?.({
+    block: vertical ? "center" : "nearest",
+    inline: "nearest",
+    behavior: smooth ? "smooth" : "auto",
+  });
 }
 
 /**
@@ -188,7 +215,10 @@ function onKey(e: KeyboardEvent) {
   const here = document.activeElement;
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
-  const escape = () => (here ?? document.body).dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  const escape = () =>
+    (here ?? document.body).dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
   const player = document.querySelector("section.player:not(.mini)");
   if (player) {
     // Back does what Escape does there: closes a panel, then leaves.
@@ -200,7 +230,8 @@ function onKey(e: KeyboardEvent) {
     // The player keeps its own keys with nothing focused, and Left and
     // Right on the seek bar; from its buttons, the arrows move between them.
     const across = e.key === "ArrowLeft" || e.key === "ArrowRight";
-    if (!arrows.has(e.key) || !here || !player.contains(here) || here === player || (here.matches(".p-bar") && across)) return;
+    if (!arrows.has(e.key) || !here || !player.contains(here) || here === player || (here.matches(".p-bar") && across))
+      return;
     e.stopImmediatePropagation();
     // Moving shows the controls, as the pointer does.
     player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));

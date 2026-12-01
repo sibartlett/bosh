@@ -11,7 +11,18 @@ import { api, workQuery, type Me, type WorkInfo } from "../api";
 import { duration } from "../format";
 import { homeQuery } from "../home";
 import { asError, Section, useSay } from "../settings/common";
-import { boshLook, fontSets, holdLook, known, palettes, savingFor, showProfileLook, textSizes, type Appearance, type TextSize } from "../shell/look";
+import {
+  boshLook,
+  fontSets,
+  holdLook,
+  known,
+  palettes,
+  savingFor,
+  showProfileLook,
+  textSizes,
+  type Appearance,
+  type TextSize,
+} from "../shell/look";
 import { applyTheme, useTheme, type Theme } from "../shell/theme";
 import { Icon, Problem } from "../ui";
 import { profileQuery, type Profile } from "./data";
@@ -45,7 +56,9 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     const me = client.getQueryState<Me>(meQuery.queryKey);
     if (me?.error || me?.data?.profile.id !== profile.id) return;
     showProfileLook(profile.id, drawn);
-    client.setQueryData<Me>(meQuery.queryKey, (me) => (me && me.profile.id === profile.id ? { ...me, profile: { ...me.profile, appearance: drawn } } : me));
+    client.setQueryData<Me>(meQuery.queryKey, (me) =>
+      me && me.profile.id === profile.id ? { ...me, profile: { ...me.profile, appearance: drawn } } : me,
+    );
   };
   // Sends a choice: each in turn (the profile's scope); only the last one's end redraws and says so.
   const send = (what: Partial<Appearance>, said: string, release: () => void) => {
@@ -72,7 +85,12 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   // choices sends only the one it settles on (#243). What each part says,
   // by part, so a part chosen again says only its latest.
   type Saying = Partial<Record<keyof Appearance, string>>;
-  const settling = useRef<{ what: Partial<Appearance>; said: Saying; release: () => void; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const settling = useRef<{
+    what: Partial<Appearance>;
+    said: Saying;
+    release: () => void;
+    timer: ReturnType<typeof setTimeout>;
+  } | null>(null);
   const arrowed = useRef(false);
   const words = (said: Saying) => Object.values(said).join(" ");
   const settle = () => {
@@ -107,7 +125,11 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       if (!stillMine()) return leaveRef.current();
       settling.current = null;
       clearTimeout(waiting.timer);
-      void api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile.id } }, body: { appearance: waiting.what }, keepalive: true });
+      void api.PATCH("/api/v1/profiles/{id}", {
+        params: { path: { id: profile.id } },
+        body: { appearance: waiting.what },
+        keepalive: true,
+      });
       waiting.release();
     };
     // Back from the back/forward cache: the server's look, asked again.
@@ -175,7 +197,12 @@ export function AppearancePart({ profile }: { profile: Profile }) {
                       value={palette}
                       aria-label={`${t(`common:palettes.${palette}`)}: ${t(`look.palettes.${palette}` as "look.palettes.bosh")}`}
                       checked={look.theme === palette}
-                      onChange={() => save({ theme: palette }, t("look.themeSaid", { name: t(`common:palettes.${palette}`), profile: profile.name }))}
+                      onChange={() =>
+                        save(
+                          { theme: palette },
+                          t("look.themeSaid", { name: t(`common:palettes.${palette}`), profile: profile.name }),
+                        )
+                      }
                     />
                     {/* The palette on each half too: the built CSS stands in for light-dark()
                         (older TVs lack it) by resolving each colour where its palette is set,
@@ -201,8 +228,19 @@ export function AppearancePart({ profile }: { profile: Profile }) {
               <Segmented<TextSize>
                 legend={t("look.size")}
                 value={look.size}
-                choices={textSizes.map((size) => ({ value: size, label: t(`look.sizes.${size}` as "look.sizes.standard") }))}
-                onChange={(size) => save({ size }, t("look.sizeSaid", { size: t(`look.sizes.${size}` as "look.sizes.standard"), profile: profile.name }))}
+                choices={textSizes.map((size) => ({
+                  value: size,
+                  label: t(`look.sizes.${size}` as "look.sizes.standard"),
+                }))}
+                onChange={(size) =>
+                  save(
+                    { size },
+                    t("look.sizeSaid", {
+                      size: t(`look.sizes.${size}` as "look.sizes.standard"),
+                      profile: profile.name,
+                    }),
+                  )
+                }
               />
               <p className="text-sm text-muted">{t("look.sizeHint")}</p>
             </div>
@@ -217,14 +255,20 @@ export function AppearancePart({ profile }: { profile: Profile }) {
                       value={fonts}
                       checked={look.fonts === fonts}
                       aria-label={`${t(`common:fontSets.${fonts}`)}: ${t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}`}
-                      onChange={() => save({ fonts }, t("look.fontsSaid", { name: t(`common:fontSets.${fonts}`), profile: profile.name }))}
+                      onChange={() =>
+                        save(
+                          { fonts },
+                          t("look.fontsSaid", { name: t(`common:fontSets.${fonts}`), profile: profile.name }),
+                        )
+                      }
                     />
                     <span className="look-font-sample" data-fonts={fonts} aria-hidden="true">
                       <span className="look-font-title">{film.title ?? t("look.sampleTitle")}</span>
                       {film.meta && <span className="look-font-text">{film.meta}</span>}
                     </span>
                     <span className="look-font-name" aria-hidden="true">
-                      <strong>{t(`common:fontSets.${fonts}`)}</strong> {t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}
+                      <strong>{t(`common:fontSets.${fonts}`)}</strong>{" "}
+                      {t(`look.fontLines.${fonts}` as "look.fontLines.bosh")}
                     </span>
                     <span className="look-check">
                       <Icon name="check" />
@@ -237,7 +281,10 @@ export function AppearancePart({ profile }: { profile: Profile }) {
               <Segmented<Theme>
                 legend={t("look.lightOrDark")}
                 value={theme}
-                choices={(["system", "light", "dark"] as const).map((value) => ({ value, label: t(`common:themes.${value}`) }))}
+                choices={(["system", "light", "dark"] as const).map((value) => ({
+                  value,
+                  label: t(`common:themes.${value}`),
+                }))}
                 onChange={(value) => {
                   applyTheme(value);
                 }}
@@ -290,7 +337,9 @@ function useFilm(): Film {
   const detail = useQuery({ ...workQuery(hero?.id ?? ""), enabled: Boolean(hero) });
   if (!hero) return {};
   const ms = detail.data?.duration_ms ?? hero.resume?.duration_ms;
-  const meta = [hero.year, ms ? duration(ms) : null, detail.data?.content_rating].filter((part) => part != null && part !== "").join(" · ");
+  const meta = [hero.year, ms ? duration(ms) : null, detail.data?.content_rating]
+    .filter((part) => part != null && part !== "")
+    .join(" · ");
   const director = detail.data?.credits.find((c) => c.role === "director")?.name;
   return {
     title: hero.title,

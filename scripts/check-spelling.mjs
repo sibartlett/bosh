@@ -87,16 +87,21 @@ for (const file of files) {
     if (file.endsWith(".json")) text = [...line.matchAll(/:\s*"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]).join(" ");
     else if (file.endsWith(".xml")) text = [...line.matchAll(/>([^<]+)</g)].map((m) => m[1]).join(" ");
     else if (file.endsWith(".po"))
-      text = line.startsWith("#") ? line : [...line.matchAll(/^(?:msgid |msgstr )?"((?:[^"\\]|\\.)*)"$/g)].map((m) => m[1]).join(" ");
+      text = line.startsWith("#")
+        ? line
+        : [...line.matchAll(/^(?:msgid |msgstr )?"((?:[^"\\]|\\.)*)"$/g)].map((m) => m[1]).join(" ");
     // A String Catalog's keys are its English words.
-    else if (file.endsWith(".xcstrings")) text = [...line.matchAll(/^ {4}"((?:[^"\\]|\\.)*)" : \{$/g)].map((m) => m[1]).join(" ");
+    else if (file.endsWith(".xcstrings"))
+      text = [...line.matchAll(/^ {4}"((?:[^"\\]|\\.)*)" : \{$/g)].map((m) => m[1]).join(" ");
     for (const m of text.replace(kept, " ").matchAll(word)) found.push(`${file}:${i + 1}: ${m[0]}`);
   }
 }
 
 if (found.length) {
   console.error(found.join("\n"));
-  console.error(`\n${found.length} British spellings. Bosh's English is American: color, favorite, center, license, canceled, program, -ize.`);
+  console.error(
+    `\n${found.length} British spellings. Bosh's English is American: color, favorite, center, license, canceled, program, -ize.`,
+  );
   process.exit(1);
 }
 console.log(`Spelling: ${files.length} files, all American.`);

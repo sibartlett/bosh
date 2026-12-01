@@ -10,15 +10,7 @@ import { qualityLabel, type QualityName } from "../quality";
 import type { components } from "../schema";
 import { PIcon } from "./icons";
 import { chapterAt, type Chapter } from "./markers";
-import {
-  offsetLabel,
-  speedLabel,
-  SPEEDS,
-  SUB_BACKS,
-  SUB_COLORS,
-  SUB_SIZES,
-  type SubtitleStyle,
-} from "./prefs";
+import { offsetLabel, speedLabel, SPEEDS, SUB_BACKS, SUB_COLORS, SUB_SIZES, type SubtitleStyle } from "./prefs";
 import { reasonWords } from "./problems";
 
 type Decision = components["schemas"]["Decision"];
@@ -37,7 +29,13 @@ function Option(props: {
 }) {
   return (
     <label className="p-option">
-      <input type="radio" name={props.name} checked={props.checked} disabled={props.disabled} onChange={props.onChoose} />
+      <input
+        type="radio"
+        name={props.name}
+        checked={props.checked}
+        disabled={props.disabled}
+        onChange={props.onChoose}
+      />
       <span className="p-option-mark">
         <PIcon name="check" />
       </span>
@@ -90,7 +88,8 @@ function Panel(props: { id: string; label: string; view: string; wide?: boolean;
   useEffect(() => {
     const panel = ref.current;
     if (!panel) return;
-    const target = panel.querySelector<HTMLElement>("input:checked") ?? panel.querySelector<HTMLElement>("button, input");
+    const target =
+      panel.querySelector<HTMLElement>("input:checked") ?? panel.querySelector<HTMLElement>("button, input");
     target?.focus({ preventScroll: true });
   }, [props.view]);
   return (
@@ -148,7 +147,12 @@ export function TracksPanel(props: {
         </fieldset>
         <fieldset className="p-list">
           <legend>{t("panels.subtitles")}</legend>
-          <Option name="p-sub" checked={props.subtitlesShown === null} disabled={props.changing} onChoose={() => props.onSubtitles(null)}>
+          <Option
+            name="p-sub"
+            checked={props.subtitlesShown === null}
+            disabled={props.changing}
+            onChoose={() => props.onSubtitles(null)}
+          >
             {t("panels.off")}
           </Option>
           {props.subtitles.map((track) => (
@@ -181,7 +185,12 @@ export function TracksPanel(props: {
   );
   const styleView = (
     <>
-      <Head title={t("panels.style")} back={t("panels.backToTracks")} onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head
+        title={t("panels.style")}
+        back={t("panels.backToTracks")}
+        onBack={() => props.onView("main")}
+        onDone={props.onClose}
+      />
       <p className="p-sample" data-back={style.back}>
         <span className="p-cue-look" data-size={style.size} data-color={style.color} data-back={style.back}>
           {t("panels.sample")}
@@ -190,7 +199,12 @@ export function TracksPanel(props: {
       <fieldset className="p-list p-inline">
         <legend>{t("panels.size")}</legend>
         {SUB_SIZES.map((size) => (
-          <Option key={size} name="p-sub-size" checked={style.size === size} onChoose={() => props.onStyle({ ...style, size })}>
+          <Option
+            key={size}
+            name="p-sub-size"
+            checked={style.size === size}
+            onChoose={() => props.onStyle({ ...style, size })}
+          >
             {named(size)}
           </Option>
         ))}
@@ -198,7 +212,12 @@ export function TracksPanel(props: {
       <fieldset className="p-list p-inline">
         <legend>{t("panels.color")}</legend>
         {SUB_COLORS.map((color) => (
-          <Option key={color} name="p-sub-color" checked={style.color === color} onChoose={() => props.onStyle({ ...style, color })}>
+          <Option
+            key={color}
+            name="p-sub-color"
+            checked={style.color === color}
+            onChoose={() => props.onStyle({ ...style, color })}
+          >
             <i className="p-swatch" data-color={color} />
             {named(color)}
           </Option>
@@ -207,7 +226,12 @@ export function TracksPanel(props: {
       <fieldset className="p-list p-inline">
         <legend>{t("panels.background")}</legend>
         {SUB_BACKS.map((back) => (
-          <Option key={back} name="p-sub-back" checked={style.back === back} onChoose={() => props.onStyle({ ...style, back })}>
+          <Option
+            key={back}
+            name="p-sub-back"
+            checked={style.back === back}
+            onChoose={() => props.onStyle({ ...style, back })}
+          >
             {named(back)}
           </Option>
         ))}
@@ -216,7 +240,12 @@ export function TracksPanel(props: {
   );
   const timingView = (
     <>
-      <Head title={t("panels.timing")} back={t("panels.backToTracks")} onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head
+        title={t("panels.timing")}
+        back={t("panels.backToTracks")}
+        onBack={() => props.onView("main")}
+        onDone={props.onClose}
+      />
       <p className="p-hint">{t("panels.timingHint")}</p>
       <div className="p-stepper">
         <button
@@ -268,7 +297,8 @@ export function SettingsPanel(props: {
 }) {
   const { t } = useTranslation(["player", "common"]);
   const { quality, original_only } = props.decision;
-  const playing = quality.playing === "original" ? t("common:quality.original") : qualityLabel(quality.playing, quality.offered);
+  const playing =
+    quality.playing === "original" ? t("common:quality.original") : qualityLabel(quality.playing, quality.offered);
   const chosen: QualityName = original_only ? "original" : quality.chosen;
   const value =
     chosen === "auto"
@@ -301,7 +331,12 @@ export function SettingsPanel(props: {
   );
   const qualityView = (
     <>
-      <Head title={t("panels.quality")} back={t("panels.backToSettings")} onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head
+        title={t("panels.quality")}
+        back={t("panels.backToSettings")}
+        onBack={() => props.onView("main")}
+        onDone={props.onClose}
+      />
       <fieldset className="p-list">
         <legend className="p-sr">{t("panels.quality")}</legend>
         <Option
@@ -326,21 +361,28 @@ export function SettingsPanel(props: {
         )}
         {!original_only &&
           quality.offered.map((o) => (
-            <Option key={o.id} name="p-quality" checked={chosen === o.id} disabled={props.changing} onChoose={() => props.onQuality(o.id)}>
+            <Option
+              key={o.id}
+              name="p-quality"
+              checked={chosen === o.id}
+              disabled={props.changing}
+              onChoose={() => props.onQuality(o.id)}
+            >
               {qualityLabel(o.id, quality.offered)}
             </Option>
           ))}
       </fieldset>
-      <p className="p-hint">
-        {original_only
-          ? t("panels.originalOnly")
-          : t("panels.smallerOnly")}
-      </p>
+      <p className="p-hint">{original_only ? t("panels.originalOnly") : t("panels.smallerOnly")}</p>
     </>
   );
   const speedView = (
     <>
-      <Head title={t("panels.speed")} back={t("panels.backToSettings")} onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head
+        title={t("panels.speed")}
+        back={t("panels.backToSettings")}
+        onBack={() => props.onView("main")}
+        onDone={props.onClose}
+      />
       <fieldset className="p-list">
         <legend className="p-sr">{t("panels.speed")}</legend>
         {SPEEDS.map((rate) => (
@@ -353,11 +395,21 @@ export function SettingsPanel(props: {
   );
   const chaptersView = (
     <>
-      <Head title={t("panels.chapters")} back={t("panels.backToSettings")} onBack={() => props.onView("main")} onDone={props.onClose} />
+      <Head
+        title={t("panels.chapters")}
+        back={t("panels.backToSettings")}
+        onBack={() => props.onView("main")}
+        onDone={props.onClose}
+      />
       <ol className="p-chapters">
         {props.chapters.map((chapter) => (
           <li key={chapter.start_ms}>
-            <button type="button" className="p-chapter" aria-current={chapter === here || undefined} onClick={() => props.onChapter(chapter)}>
+            <button
+              type="button"
+              className="p-chapter"
+              aria-current={chapter === here || undefined}
+              onClick={() => props.onChapter(chapter)}
+            >
               <span>
                 <strong>{chapter.name}</strong>
                 <small>{clock(chapter.start_ms)}</small>
@@ -423,7 +475,11 @@ export function playsAs(decision: Decision): string {
 export function outWords(decision: Decision): { video: string; audio: string; container: string } | null {
   const output: Output | null | undefined = decision.output;
   if (decision.method === "direct") {
-    return { video: say("player:details.asItIs"), audio: say("player:details.asItIs"), container: say("player:details.byteRanges") };
+    return {
+      video: say("player:details.asItIs"),
+      audio: say("player:details.asItIs"),
+      container: say("player:details.byteRanges"),
+    };
   }
   if (!output) return null;
   const { video, audio } = output;
@@ -493,7 +549,10 @@ export function Details(props: {
   const convertsVideo = method === "transcode";
   const convertsAudio = method === "transcode" || method === "audio";
   const picture = copy
-    ? [copy.width && copy.height ? `${copy.width}×${copy.height}` : null, copy.dynamic_range ? rangeName(copy.dynamic_range) : null]
+    ? [
+        copy.width && copy.height ? `${copy.width}×${copy.height}` : null,
+        copy.dynamic_range ? rangeName(copy.dynamic_range) : null,
+      ]
         .filter(Boolean)
         .join(" · ")
     : "";
@@ -501,7 +560,11 @@ export function Details(props: {
   const out = outWords(decision);
   const rows: [string, string, string][] = [
     [t("details.video"), picture || "—", out?.video ?? (convertsVideo ? t("details.converted") : t("details.asItIs"))],
-    [t("details.audio"), props.audio ?? "—", out?.audio ?? (convertsAudio ? t("details.converted") : t("details.asItIs"))],
+    [
+      t("details.audio"),
+      props.audio ?? "—",
+      out?.audio ?? (convertsAudio ? t("details.converted") : t("details.asItIs")),
+    ],
     [
       t("details.subtitles"),
       props.subtitles ?? t("details.off"),
@@ -516,7 +579,12 @@ export function Details(props: {
     [t("details.container"), "—", out?.container ?? (decision.method === "direct" ? t("details.byteRanges") : "HLS")],
   ];
   const { quality } = decision;
-  const named = (q: QualityName) => (q === "original" ? t("common:quality.original") : q === "auto" ? t("common:quality.auto") : qualityLabel(q, quality.offered));
+  const named = (q: QualityName) =>
+    q === "original"
+      ? t("common:quality.original")
+      : q === "auto"
+        ? t("common:quality.auto")
+        : qualityLabel(q, quality.offered);
   return (
     <aside id="p-details" className="p-details" data-tv="panel" aria-labelledby="p-details-title">
       <div className="p-view-head">
@@ -532,7 +600,9 @@ export function Details(props: {
           {method === "transcode" && decision.output?.audio && !decision.output.audio.copied ? (
             <li>{t("details.methods.transcodeAudio")}</li>
           ) : (
-            i18n.exists(`player:details.methods.${method}`) && <li>{t(`details.methods.${method}` as "details.methods.direct")}</li>
+            i18n.exists(`player:details.methods.${method}`) && (
+              <li>{t(`details.methods.${method}` as "details.methods.direct")}</li>
+            )
           )}
           {method === "transcode" && decision.method !== "transcode" && <li>{t("details.fellBack")}</li>}
           {decision.reasons.map((reason) => (
@@ -569,7 +639,11 @@ export function Details(props: {
           <div>
             <dt>{t("details.copy")}</dt>
             <dd>
-              {[resolution(copy?.width, copy?.height), copy?.dynamic_range ? rangeName(copy.dynamic_range) : null, copy?.edition]
+              {[
+                resolution(copy?.width, copy?.height),
+                copy?.dynamic_range ? rangeName(copy.dynamic_range) : null,
+                copy?.edition,
+              ]
                 .filter(Boolean)
                 .join(" · ") || "—"}
             </dd>

@@ -12,7 +12,12 @@ export type Library = components["schemas"]["LibraryInfo"];
 export type WorkInfo = components["schemas"]["WorkInfo"];
 /** A work as a card shows it: a list's, or what a search found. */
 export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "available" | "poster"> &
-  Partial<Pick<WorkInfo, "watched" | "resume" | "backdrop" | "summary" | "origin" | "seasons" | "left" | "watched_episodes" | "in_my_list">>;
+  Partial<
+    Pick<
+      WorkInfo,
+      "watched" | "resume" | "backdrop" | "summary" | "origin" | "seasons" | "left" | "watched_episodes" | "in_my_list"
+    >
+  >;
 export type HomeRow = components["schemas"]["HomeRow"];
 export type WorkDetail = components["schemas"]["WorkDetail"];
 export type CopyInfo = components["schemas"]["CopyInfo"];
@@ -132,14 +137,22 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
   // A proxy in front of the server that couldn't reach it, rather than the
   // server's own answer, which always says what went wrong.
   if ([502, 503, 504].includes(response.status) && typeof body.code !== "string") throw unreachable();
-  const details = (body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : undefined) as
-    | ({ fields?: Record<string, string>; reason?: unknown } & Record<string, unknown>)
-    | undefined;
+  const details = (
+    body.details && typeof body.details === "object" && !Array.isArray(body.details) ? body.details : undefined
+  ) as ({ fields?: Record<string, string>; reason?: unknown } & Record<string, unknown>) | undefined;
   const message = body.message ?? t("server.answered", { status: response.status });
   const wait = retryAfter(response);
   const reason = typeof details?.reason === "string" ? details.reason : undefined;
   const code = typeof body.code === "string" ? body.code : undefined;
-  throw new Failure(response.status, wait ? t("server.withWait", { message, wait: tryAgainIn(wait) }) : message, details?.fields ?? {}, wait, reason, code, details ?? {});
+  throw new Failure(
+    response.status,
+    wait ? t("server.withWait", { message, wait: tryAgainIn(wait) }) : message,
+    details?.fields ?? {},
+    wait,
+    reason,
+    code,
+    details ?? {},
+  );
 }
 
 /**

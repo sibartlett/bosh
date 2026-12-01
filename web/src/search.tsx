@@ -99,7 +99,9 @@ export function SearchPage({ me }: { me: Me }) {
   const boxSets = found.data.box_sets ?? [];
   const total = titles.length + episodes.length + people.length + boxSets.length;
   // A failure after they're shown leaves them shown, and says so above.
-  const stale = <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />;
+  const stale = (
+    <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />
+  );
   if (total === 0) {
     return (
       <>
@@ -157,7 +159,12 @@ export function SearchPage({ me }: { me: Me }) {
         {kinds.length > 1 && (
           <nav className="section-links search-kinds" aria-label={t("show")}>
             {[["all", t("kinds.all"), total] as const, ...kinds].map(([key, label, n]) => (
-              <Link key={key} to={key === "all" ? base : `${base}&kind=${key}`} replace aria-current={key === kind ? "page" : undefined}>
+              <Link
+                key={key}
+                to={key === "all" ? base : `${base}&kind=${key}`}
+                replace
+                aria-current={key === kind ? "page" : undefined}
+              >
                 {label} <small>{count(n)}</small>
               </Link>
             ))}
@@ -187,8 +194,18 @@ export function SearchPage({ me }: { me: Me }) {
               const line = code ? t("episode.line", { code, title: work.title }) : work.title;
               return (
                 <li key={work.id} onClickCapture={() => recent.keep(query)}>
-                  <Link className="episode-hit" to={episodePath(place.id, place.season ?? 1, place.number)} aria-label={t("episode.label", { show: place.title, line })}>
-                    <span className="episode-hit-still">{work.poster ? <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} /> : <Icon name="tv" />}</span>
+                  <Link
+                    className="episode-hit"
+                    to={episodePath(place.id, place.season ?? 1, place.number)}
+                    aria-label={t("episode.label", { show: place.title, line })}
+                  >
+                    <span className="episode-hit-still">
+                      {work.poster ? (
+                        <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
+                      ) : (
+                        <Icon name="tv" />
+                      )}
+                    </span>
                     <span className="episode-hit-text">
                       <strong>
                         <bdi>{place.title}</bdi>
@@ -277,7 +294,12 @@ function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
                   <Icon name="clock" />
                   <bdi>{q}</bdi>
                 </Link>
-                <button type="button" aria-label={t("start.removeQuery", { query: q })} title={t("start.remove")} onClick={() => recent.remove(q)}>
+                <button
+                  type="button"
+                  aria-label={t("start.removeQuery", { query: q })}
+                  title={t("start.remove")}
+                  onClick={() => recent.remove(q)}
+                >
                   <Icon name="close" />
                 </button>
               </li>

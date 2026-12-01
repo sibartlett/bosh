@@ -110,7 +110,13 @@ export function HomeScanStatus({ me }: { me: Me }) {
 
 type Status = NonNullable<ReturnType<typeof useScanStatus>["data"]>;
 
-function FirstScan(props: { library: Library; status: Status; running: boolean; admin: boolean; onDismiss: () => void }) {
+function FirstScan(props: {
+  library: Library;
+  status: Status;
+  running: boolean;
+  admin: boolean;
+  onDismiss: () => void;
+}) {
   const { library, status, running } = props;
   const id = `scan-${library.id}`;
   const { t } = useTranslation("shell");
@@ -148,31 +154,32 @@ function FirstScan(props: { library: Library; status: Status; running: boolean; 
                 <span>{t("scan.playable")}</span>
               </>
             ) : (
-              <span>
-                {t("scan.ready", { count: status.files, files: count(status.files), library: library.name })}
-              </span>
+              <span>{t("scan.ready", { count: status.files, files: count(status.files), library: library.name })}</span>
             )}
           </p>
         </div>
-        {running
-          ? props.admin && (
-              <Link
-                className={buttonClass("secondary", "self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start")}
-                to="/settings/libraries"
-                aria-label={t("scan.detailsOf", { library: library.name })}
-              >
-                {t("scan.details")}
-              </Link>
-            )
-          : (
-              <Button
-                kind="secondary"
-                className="self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start"
-                onClick={props.onDismiss}
-              >
-                {t("scan.dismiss")}
-              </Button>
-            )}
+        {running ? (
+          props.admin && (
+            <Link
+              className={buttonClass(
+                "secondary",
+                "self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start",
+              )}
+              to="/settings/libraries"
+              aria-label={t("scan.detailsOf", { library: library.name })}
+            >
+              {t("scan.details")}
+            </Link>
+          )
+        ) : (
+          <Button
+            kind="secondary"
+            className="self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start"
+            onClick={props.onDismiss}
+          >
+            {t("scan.dismiss")}
+          </Button>
+        )}
       </div>
       {running && (
         <p className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4">

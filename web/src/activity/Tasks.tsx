@@ -12,7 +12,18 @@ import { andList, orList, when } from "../format";
 import { i18n } from "../i18n";
 import { useSay } from "../settings/common";
 import { Button, EmptyState, Icon, Problem, Skeleton, Spinner, Stale, type IconName } from "../ui";
-import { CLASSES, jobsQuery, kindName, resourceWords, subjectWords, timeOf, type ClassName, type Job, type Jobs, type KindWaiting } from "./data";
+import {
+  CLASSES,
+  jobsQuery,
+  kindName,
+  resourceWords,
+  subjectWords,
+  timeOf,
+  type ClassName,
+  type Job,
+  type Jobs,
+  type KindWaiting,
+} from "./data";
 
 /** Moving in from Plex's job: opened, not canceled, here. */
 const MOVING_IN = "moving_in.plex";
@@ -99,7 +110,17 @@ function Running({ data }: { data: Jobs }) {
 
 type Shown = { class: ClassName; kind: string } | null;
 
-function InLine({ data, shown, onShow, total }: { data: Jobs; shown: Shown; onShow: (row: Shown) => void; total: number }) {
+function InLine({
+  data,
+  shown,
+  onShow,
+  total,
+}: {
+  data: Jobs;
+  shown: Shown;
+  onShow: (row: Shown) => void;
+  total: number;
+}) {
   const { t } = useTranslation("activity");
   const empty = CLASSES.filter((c) => !data.waiting.some((k) => k.class === c));
   return (
@@ -138,9 +159,7 @@ function InLine({ data, shown, onShow, total }: { data: Jobs; shown: Shown; onSh
           </div>
         );
       })}
-      {empty.length > 0 && (
-        <p className="cls-none">{emptyWords(empty)}</p>
-      )}
+      {empty.length > 0 && <p className="cls-none">{emptyWords(empty)}</p>}
     </section>
   );
 }
@@ -150,7 +169,10 @@ function useWhy(k: KindWaiting): [IconName, string] {
   const { t } = useTranslation("activity");
   if (k.paused) {
     const since = when(k.paused.since);
-    return ["pause", k.paused.by ? t("tasks.pausedBy", { name: k.paused.by, when: since }) : t("tasks.pausedSince", { when: since })];
+    return [
+      "pause",
+      k.paused.by ? t("tasks.pausedBy", { name: k.paused.by, when: since }) : t("tasks.pausedSince", { when: since }),
+    ];
   }
   switch (k.why) {
     case "not_run":
@@ -162,7 +184,12 @@ function useWhy(k: KindWaiting): [IconName, string] {
     case "quiet":
       return ["clock", t("tasks.why.quiet")];
     case "turn":
-      return ["clock", k.resource && k.resource !== k.kind ? t("tasks.why.turnFor", { what: resourceWords(k.resource) }) : t("tasks.why.turn")];
+      return [
+        "clock",
+        k.resource && k.resource !== k.kind
+          ? t("tasks.why.turnFor", { what: resourceWords(k.resource) })
+          : t("tasks.why.turn"),
+      ];
     default:
       return ["clock", t("tasks.why.ready")];
   }
@@ -202,7 +229,13 @@ function KindRow(props: { waiting: KindWaiting; jobs: Jobs["kind"]; open: boolea
         <span>{why}</span>
       </span>
       <span className="task-act">
-        <button type="button" className="act-button" aria-expanded={props.open} aria-controls={listId} onClick={props.onToggle}>
+        <button
+          type="button"
+          className="act-button"
+          aria-expanded={props.open}
+          aria-controls={listId}
+          onClick={props.onToggle}
+        >
           {t("tasks.jobsButton")}
         </button>
         {/* A kind no part of this server runs can't be paused; one paused can still be resumed. */}
@@ -250,7 +283,10 @@ function JobRow({ job, first, kind, paused }: { job: Job; first: boolean; kind: 
         <b>{what}</b>
         <small>
           {failed
-            ? [job.error, job.next ? t("tasks.retryNext", { attempt: job.attempts + 1, time: timeOf(new Date(job.next)) }) : null]
+            ? [
+                job.error,
+                job.next ? t("tasks.retryNext", { attempt: job.attempts + 1, time: timeOf(new Date(job.next)) }) : null,
+              ]
                 .filter(Boolean)
                 .join(" ")
             : first && !paused
@@ -280,7 +316,13 @@ function RunNowButton({ id, label, words }: { id: string; label: string; words?:
     onError: (error) => say(error.message),
   });
   return (
-    <button type="button" className="act-button" aria-label={run.isSuccess ? undefined : label} aria-disabled={run.isPending || run.isSuccess} onClick={() => !run.isPending && !run.isSuccess && run.mutate()}>
+    <button
+      type="button"
+      className="act-button"
+      aria-label={run.isSuccess ? undefined : label}
+      aria-disabled={run.isPending || run.isSuccess}
+      onClick={() => !run.isPending && !run.isSuccess && run.mutate()}
+    >
       {run.isSuccess ? t("tasks.runsNext") : (words ?? t("tasks.runNow"))}
     </button>
   );
@@ -291,7 +333,11 @@ function CancelButton(props: { id: string; jobKind: string; kind: string; what: 
   const { t } = useTranslation("activity");
   if (props.jobKind === MOVING_IN) {
     return (
-      <Link className="act-button no-underline" to="/settings/moving-in" aria-label={t("tasks.openLabel", { what: props.kind })}>
+      <Link
+        className="act-button no-underline"
+        to="/settings/moving-in"
+        aria-label={t("tasks.openLabel", { what: props.kind })}
+      >
         {t("tasks.open")}
       </Link>
     );
@@ -360,7 +406,11 @@ function Retrying({ data }: { data: Jobs }) {
                 </span>
               </span>
               <span className="task-act">
-                <RunNowButton id={job.id} label={t("tasks.runNowLabel", { what: what || kind })} words={t("tasks.retryNow")} />
+                <RunNowButton
+                  id={job.id}
+                  label={t("tasks.runNowLabel", { what: what || kind })}
+                  words={t("tasks.retryNow")}
+                />
                 <CancelButton id={job.id} jobKind={job.kind} kind={kind} what={what || kind} />
               </span>
             </li>
@@ -391,7 +441,8 @@ export function emptyWords(empty: readonly ClassName[]): string {
 export function comingAt(at: Date, now = new Date()): string {
   const tomorrow = new Date(now);
   tomorrow.setDate(now.getDate() + 1);
-  const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+  const sameDay = (a: Date, b: Date) =>
+    a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
   if (sameDay(at, tomorrow)) return i18n.t("activity:tasks.tomorrowAt", { time: timeOf(at) });
   return timeOf(at);
 }

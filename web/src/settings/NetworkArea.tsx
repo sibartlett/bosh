@@ -73,20 +73,26 @@ function Casting({ status }: { status: Status }) {
       <Switch
         label={t("network.castLabel")}
         checked={status.casting}
-        hint={
-          status.casting ? t("network.castOnHint") : t("network.castOffHint")
-        }
+        hint={status.casting ? t("network.castOnHint") : t("network.castOffHint")}
         onChange={(on) => save.mutate(on)}
       />
       {save.error != null && <Problem error={asError(save.error)} />}
       {!status.reachable && (
         <Notice tone="problem" title={t("network.unreachable")}>
-          <Trans t={t} i18nKey="network.unreachableMore" components={{ listen: <code className="font-mono">{LISTEN}</code> }} />
+          <Trans
+            t={t}
+            i18nKey="network.unreachableMore"
+            components={{ listen: <code className="font-mono">{LISTEN}</code> }}
+          />
         </Notice>
       )}
       {status.docker_bridge && (
         <Notice tone="trouble" title={t("network.bridge")}>
-          <Trans t={t} i18nKey="network.bridgeMore" components={{ host: <code className="font-mono">{HOST_NETWORK}</code> }} />
+          <Trans
+            t={t}
+            i18nKey="network.bridgeMore"
+            components={{ host: <code className="font-mono">{HOST_NETWORK}</code> }}
+          />
         </Notice>
       )}
       <p className="text-sm text-muted">{t("network.whoCasts")}</p>
@@ -111,9 +117,12 @@ function AddedDevices() {
     },
   });
   const forget = useMutation({
-    mutationFn: (device: Added) => call(api.DELETE("/api/v1/network/devices/{id}", { params: { path: { id: device.id } } })),
+    mutationFn: (device: Added) =>
+      call(api.DELETE("/api/v1/network/devices/{id}", { params: { path: { id: device.id } } })),
     onSuccess: (_answer, device) => {
-      client.setQueryData(devicesQuery.queryKey, (list: Added[] | undefined) => list?.filter((d) => d.id !== device.id));
+      client.setQueryData(devicesQuery.queryKey, (list: Added[] | undefined) =>
+        list?.filter((d) => d.id !== device.id),
+      );
       setForgetting(null);
       say(t("network.forgot", { name: device.name }));
     },
@@ -135,11 +144,16 @@ function AddedDevices() {
             <li key={device.id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
               <span className="flex flex-col">
                 <span className="text-md text-ink">
-                  {device.name} <Badge>{device.protocol === "airplay" ? t("network.airplay") : t("network.googleCast")}</Badge>
+                  {device.name}{" "}
+                  <Badge>{device.protocol === "airplay" ? t("network.airplay") : t("network.googleCast")}</Badge>
                 </span>
                 <span className="font-mono text-sm text-muted">{device.address}</span>
               </span>
-              <Button kind="quiet" aria-label={t("network.forgetNamed", { name: device.name })} onClick={() => setForgetting(device)}>
+              <Button
+                kind="quiet"
+                aria-label={t("network.forgetNamed", { name: device.name })}
+                onClick={() => setForgetting(device)}
+              >
                 {t("network.forget")}
               </Button>
             </li>
@@ -191,7 +205,11 @@ function Pairings() {
   const [forgetting, setForgetting] = useState<Pairing | null>(null);
   const forget = useMutation({
     mutationFn: (pairing: Pairing) =>
-      call(api.DELETE("/api/v1/network/airplay-pairings/{device_id}", { params: { path: { device_id: pairing.device_id } } })),
+      call(
+        api.DELETE("/api/v1/network/airplay-pairings/{device_id}", {
+          params: { path: { device_id: pairing.device_id } },
+        }),
+      ),
     onSuccess: (_answer, pairing) => {
       client.setQueryData(pairingsQuery.queryKey, (list: Pairing[] | undefined) =>
         list?.filter((p) => p.device_id !== pairing.device_id),
@@ -211,9 +229,17 @@ function Pairings() {
             <li key={pairing.device_id} className="flex min-h-14 flex-wrap items-center justify-between gap-3 py-2">
               <span className="flex flex-col">
                 <span className="text-md text-ink">{pairing.name}</span>
-                <span className="text-sm text-muted">{t("network.paired", { date: date(new Date(pairing.paired), { year: "numeric", month: "numeric", day: "numeric" }) })}</span>
+                <span className="text-sm text-muted">
+                  {t("network.paired", {
+                    date: date(new Date(pairing.paired), { year: "numeric", month: "numeric", day: "numeric" }),
+                  })}
+                </span>
               </span>
-              <Button kind="quiet" aria-label={t("network.forgetNamed", { name: pairing.name })} onClick={() => setForgetting(pairing)}>
+              <Button
+                kind="quiet"
+                aria-label={t("network.forgetNamed", { name: pairing.name })}
+                onClick={() => setForgetting(pairing)}
+              >
                 {t("network.forget")}
               </Button>
             </li>

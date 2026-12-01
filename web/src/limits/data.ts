@@ -48,7 +48,8 @@ export function seesQuery(profile: string) {
 export function checkQuery(profile: string, q: string) {
   return {
     queryKey: ["limits", profile, "check", q],
-    queryFn: () => call(api.GET("/api/v1/profiles/{id}/sees/check", { params: { path: { id: profile }, query: { q } } })),
+    queryFn: () =>
+      call(api.GET("/api/v1/profiles/{id}/sees/check", { params: { path: { id: profile }, query: { q } } })),
   };
 }
 
@@ -123,7 +124,11 @@ export function countryName(code: string): string {
 }
 
 /** The country whose ratings a new limit starts in: the one given, else the server's, else the browser's, else the US. */
-export function startingCountry(systems: readonly RatingSystem[], prefer?: string | null, server?: string | null): string {
+export function startingCountry(
+  systems: readonly RatingSystem[],
+  prefer?: string | null,
+  server?: string | null,
+): string {
   const has = (code: string | null | undefined) => code && systems.some((s) => s.country === code);
   if (has(prefer)) return prefer as string;
   if (has(server)) return server as string;
@@ -193,7 +198,8 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
   const out: Limits = { ...own, live_tv: { ...own.live_tv } };
   if (top.libraries) {
     // Only ever narrower: none in common stays none, never all of the main profile's.
-    out.libraries = own.libraries === null ? [...top.libraries] : own.libraries.filter((id) => top.libraries?.includes(id));
+    out.libraries =
+      own.libraries === null ? [...top.libraries] : own.libraries.filter((id) => top.libraries?.includes(id));
   }
   if (top.live_groups) {
     // Live TV's groups, as libraries: only ever narrower.
@@ -204,7 +210,8 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
   if (topAge !== null) {
     const ownAge = ageOf(own.age, systems, now);
     // A birthday is the main profile's own: the profile is held to the age it gives.
-    if (ownAge === null || ownAge > topAge) out.age = top.age?.how === "birthday" ? { how: "age", age: topAge } : top.age ? { ...top.age } : null;
+    if (ownAge === null || ownAge > topAge)
+      out.age = top.age?.how === "birthday" ? { how: "age", age: topAge } : top.age ? { ...top.age } : null;
     if (own.unrated && !top.unrated) out.unrated = false;
   }
   out.streams = Math.min(own.streams, top.streams);
@@ -220,11 +227,16 @@ export function clampTo(own: Limits, top: Limits, systems: readonly RatingSystem
 
 /** The server's country (Settings → Server), where a rating's country starts: from who's signed in, which the app has asked already, followed as it's asked again. */
 export function useServerCountry(): string | null {
-  return useQuery({ queryKey: ["me"], queryFn: () => call(api.GET("/api/v1/me")), retry: false, enabled: false }).data?.server?.country ?? null;
+  return (
+    useQuery({ queryKey: ["me"], queryFn: () => call(api.GET("/api/v1/me")), retry: false, enabled: false }).data
+      ?.server?.country ?? null
+  );
 }
 
 /** A rating as a choice: "12A: Suitable for 12 and over", in the server's words; "12A: 12 and over" where it gives none. */
 export function ratingChoice(rating: RatingSystem["ratings"][number]): string {
   if (rating.meaning) return t("limits:age.ratingMeaning", { rating: rating.rating, meaning: rating.meaning });
-  return rating.age === 0 ? t("limits:age.ratingAll", { rating: rating.rating }) : t("limits:age.ratingAge", { rating: rating.rating, age: rating.age });
+  return rating.age === 0
+    ? t("limits:age.ratingAll", { rating: rating.rating })
+    : t("limits:age.ratingAge", { rating: rating.rating, age: rating.age });
 }

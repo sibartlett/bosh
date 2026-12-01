@@ -9,1065 +9,2231 @@
 // its collection and playlist pages by reassigning their helpers and with
 // extraPages; the real client gets all of this from the server.
 (() => {
-const A = window.boshAdmin;
-const esc = escapeText;
-const isTV = () => document.documentElement.classList.contains('tv');
-const phone = () => matchMedia('(max-width:680px)').matches;
-// The profile looking. profiles.js switches between profiles that aren't
-// limited without loading the page again, then calls route(): see resync.
-let me = mock.profile;
-let limited = ['kids', 'theo'].includes(me.id); // as kids.js decides
-const P = {
-  collection: 'M4 7V4h13 M7 10V7h13 M10 10h12v11H10z',
-  playlist: 'M3 5h16 M3 10h12 M3 15h7 M14 13l6 4-6 4z',
-  rule: 'M4 5h16l-6 7v6l-4 2v-8z',
-  person: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0',
-  play: 'M8 5.5v13l10-6.5z',
-  shuffle: 'M4 7h3c4 0 6 10 10 10h3 M4 17h3c1.6 0 2.8-1.6 4-3.6 M13 9.6C14.2 8.1 15.4 7 17 7h3 M17.5 4.5 20 7l-2.5 2.5 M17.5 14.5 20 17l-2.5 2.5',
-  grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
-  up: 'M12 19V5 M6 11l6-6 6 6',
-  down: 'M12 5v14 M6 13l6 6 6-6',
-  close: 'M6.5 6.5l11 11M17.5 6.5l-11 11',
-  plus: 'M12 5v14M5 12h14',
-  more: 'M5 12h.01M12 12h.01M19 12h.01',
-  check: 'M5 12.5l4.5 4.5L19 7.5',
-  edit: 'M4 20h4L19 9l-4-4L4 16z M14 6l4 4',
-  home: 'M3 10l9-7 9 7v11h-7v-7h-4v7H3z',
-  trash: 'M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13',
-  box: 'M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z M3 7.5 12 12l9-4.5 M12 12v9',
-  sync: 'M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7',
-  info: 'M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1',
-  art: 'M4 5h16v14H4z M4 15l5-5 4 4 2-2 5 5 M15 9h.01',
-  library: 'M4 4h4v16H4z M10 4h4v16h-4z M16.5 4.5l3.5-1 3 15.5-3.5 1z',
-  lock: 'M7 11V8a5 5 0 0 1 10 0v3 M5 11h14v10H5z',
-};
-const ic = (name, cls = 'cl-icon') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
-// "Movies’ home", "Kids Movies’ home", "Simon’s server".
-const poss = (name, html = true) => { const n = html ? esc(name) : name; return /s$/i.test(name) ? `${n}’` : `${n}’s`; };
-const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
-const live = document.createElement('p'); live.className = 'sr-only'; live.setAttribute('role', 'status'); document.body.append(live);
-const say = text => { live.textContent = ''; setTimeout(() => { live.textContent = text; }, 60); };
-const flagged = (parts, flag) => parts.includes(flag);
-const film = id => films.find(f => f[0] === id);
-const seen = id => Boolean(film(id));
-const watchState = id => formats[id]?.[0] || 'Unwatched';
-const yearOf = id => film(id)?.[2] || 0;
-const creditsOf = id => filmCredits[id] || {};
-// Audience ratings, for Top Rated (sample values).
-const audience = id => 5 + ((parseInt(id.replace(/\D/g, '').slice(-3), 10) || 0) % 47) / 10;
-// The order films arrived in: the list's own order, newest first.
-const arrived = id => films.findIndex(f => f[0] === id);
-
-/* ---------- The sample collections ---------- */
-// kind: manual (by hand) or smart (a rule). Box sets aren't collections:
-// box-sets.js draws them.
-// from: where it came from, for administrators (plex, or tool: a tool with a
-// token, by the name the administrator gave the token).
-// The rule is kept as data; `pick` stands in for the server evaluating it
-// for the profile looking, from films (which limits have already trimmed).
-const R = (match, items) => ({ match, items });
-const C = (field, op, value) => ({ field, op, value });
-const sample = [
-  { id: 'recently-added', library: 'library', name: 'Recently Added', category: 'Highlights', kind: 'smart', builtIn: true,
-    rule: { list: 'movies', where: R('all', []), sort: 'added', limit: 0 }, pick: () => films.map(f => f[0]) },
-  { id: 'recently-released', library: 'library', name: 'Recently Released', category: 'Highlights', kind: 'smart', builtIn: true,
-    rule: { list: 'movies', where: R('all', [C('released', 'last', [1, 'years'])]), sort: 'released', limit: 0 }, pick: () => films.filter(f => f[2] >= 2026).map(f => f[0]) },
-  { id: 'top-rated', library: 'library', name: 'Top Rated', category: 'Highlights', kind: 'smart', builtIn: true,
-    rule: { list: 'movies', where: R('all', [C('audience', 'least', 7)]), sort: 'audience', limit: 0 }, pick: () => films.map(f => f[0]).filter(id => audience(id) >= 7).sort((a, b) => audience(b) - audience(a)) },
-  { id: 'top-unwatched', library: 'library', name: 'Top Unwatched', category: 'Highlights', kind: 'smart', builtIn: true,
-    rule: { list: 'movies', where: R('all', [C('audience', 'least', 7), C('watch', 'is', 'unwatched')]), sort: 'audience', limit: 0 },
-    pick: () => films.map(f => f[0]).filter(id => audience(id) >= 7 && watchState(id) !== 'Watched').sort((a, b) => audience(b) - audience(a)),
-    pickAll: () => films.map(f => f[0]).filter(id => audience(id) >= 7) },
-  { id: 'late-night', library: 'library', name: 'Late Night', category: 'Moods', kind: 'smart',
-    summary: 'Thrillers, horror and anything rated R that you haven’t seen yet, for when the house is asleep.',
-    rule: { list: 'movies', where: R('all', [R('any', [C('genre', 'is', ['Thriller', 'Horror']), C('rating', 'is', ['R'])]), C('watch', 'is', 'unwatched')]), sort: 'added', limit: 20 },
-    pick: () => films.filter(f => (['Thriller', 'Horror'].includes(f[3]) || creditsOf(f[0]).rating === 'R') && watchState(f[0]) !== 'Watched').map(f => f[0]).slice(0, 20),
-    pickAll: () => films.filter(f => ['Thriller', 'Horror'].includes(f[3]) || creditsOf(f[0]).rating === 'R').map(f => f[0]) },
-  { id: 'holiday-favorites', library: 'library', name: 'Holiday Favorites', category: 'Seasonal', kind: 'manual', from: 'plex', sort: 'custom',
-    plexWhy: 'its Plex filter used “Unmatched”, which Bosh doesn’t have',
-    items: ['film-344796733', 'film-581019360', 'film-1440401528', 'film-286621192', 'film-1592867461'] },
-  { id: 'trending', library: 'library', name: 'Trending This Week', category: 'Trending', kind: 'manual', from: 'tool', tool: 'Library sync', sort: 'custom',
-    items: ['film-6821732138', 'film-1880810604', 'film-6793590242', 'film-6808034868', 'film-6791110621', 'film-6825120884'] },
-  { id: 'animation', library: 'library', name: 'Animated Adventures', category: 'Family', kind: 'manual', sort: 'custom',
-    items: ['film-6791110621', 'film-1338530881', 'film-1886871755', 'film-6779829484'] },
-  { id: 'kids-recently-added', library: 'kids-movies', name: 'Recently Added', category: 'Highlights', kind: 'smart', builtIn: true,
-    rule: { list: 'movies', where: R('all', []), sort: 'added', limit: 0 }, pick: () => (accessibleLibraries.find(l => l.id === 'kids-movies')?.items || []).map(f => f[0]) },
-  { id: 'christmas', library: 'kids-movies', name: 'Christmas', category: 'Seasonal', kind: 'manual', sort: 'custom',
-    items: ['film-1440401528', 'film-286621192', 'film-1592867461', 'film-344796733', 'film-581019360'] },
-  { id: 'kids-animated', library: 'kids-movies', name: 'Animated Adventures', category: 'Family', kind: 'manual', sort: 'custom',
-    items: ['film-6791110621', 'film-1338530881', 'film-1886871755', 'film-6779829484', 'film-6805025142'] },
-];
-// Rows on Home and on each library's home, in the administrators' order.
-const rows = {
-  home: ['recently-added', 'kids-recently-added', 'late-night', 'holiday-favorites'],
-  library: ['recently-released', 'top-rated', 'late-night', 'holiday-favorites', 'trending'],
-  'kids-movies': ['kids-recently-added', 'christmas', 'kids-animated'],
-};
-// The sample states this file adds, in the address: ?cl=… (empty, loading, error, nocollections).
-const clState = new URLSearchParams(location.search).get('cl') || '';
-collections.length = 0;
-if (clState !== 'nocollections') collections.push(...sample);
-
-// What a profile sees of a collection: only in the libraries it sees, only
-// the works its limits let through. A collection with none isn't listed.
-const libOf = c => accessibleLibraries.find(l => l.id === c.library);
-const allOf = c => (c.kind === 'smart' ? c.pick() : c.items).filter(seen);
-// One made for whoever is looking that leaves this profile nothing is still
-// listed (its page says so), and administrators see empty ones too; only a
-// collection the profile's limits empty is left out.
-const couldHold = c => (c.pickAll?.() || []).filter(seen).length > 0;
-const visible = () => collections.filter(c => libOf(c) && (allOf(c).length || (viewerRule(c) && couldHold(c)) || mock.admin));
-const byId = id => collections.find(c => c.id === id && libOf(c));
-// Built-in Recently Added left untouched is "Recently Added in <library>" on Home.
-const rowName = c => c.builtIn && c.id.endsWith('recently-added') && !c.renamed ? `Recently Added in ${libOf(c).name}` : c.name;
-// Where the rule depends on who's looking (the viewer's own data).
-const viewerFields = new Set(['watch', 'plays', 'lastWatched', 'myRating', 'myList']);
-const usesViewer = node => node.items ? node.items.some(usesViewer) : viewerFields.has(node.field);
-const withoutViewer = g => ({ ...g, items: g.items.filter(n => n.items || !viewerFields.has(n.field)).map(n => n.items ? withoutViewer(n) : n) });
-const viewerRule = c => c.kind === 'smart' && usesViewer(c.rule.where);
-
-/* ---------- Playlists: the profile's own ---------- */
-// An entry is a film's id, or an episode as "show/season/episode", or a show.
-const playlistSamples = {
-  simon: [
-    { id: 'family-night', name: 'Family Night', kind: 'manual', items: ['film-344796733', 'film-581019360', 'film-1338530881', 'film-6791110621', 'film-1886871755'] },
-    { id: 'sunday', name: 'Sunday catch-up', kind: 'manual', items: ['show-slow-horses/5/5', 'show-slow-horses/5/6', 'film-1880810604', 'show-ted-lasso/3/1', 'film-6825120884'] },
-    { id: 'after-dark', name: 'After Dark', kind: 'manual', items: ['film-1538251548', 'film-6807575287', 'film-6817876384'] },
-    { id: 'unseen-thrillers', name: 'Thrillers I haven’t seen', kind: 'smart',
-      rule: { list: 'movies', where: R('all', [C('genre', 'is', ['Thriller']), C('watch', 'is', 'unwatched')]), sort: 'released', limit: 0 },
-      pick: () => films.filter(f => f[3] === 'Thriller' && watchState(f[0]) !== 'Watched').map(f => f[0]) },
-  ],
-  kids: [
-    { id: 'movie-night', name: 'Movie night', kind: 'manual', items: ['film-1338530881', 'film-6791110621', 'film-1886871755', 'film-6779829484'] },
-  ],
-};
-// Each profile's own; a profile without samples gets none.
-const loaded = {};
-function loadPlaylists() {
-  playlists.length = 0;
-  if (clState === 'empty') return;
-  loaded[me.id] ||= (playlistSamples[me.id] || (limited ? playlistSamples.kids : []) || []).map(p => ({ ...p, items: p.items ? [...p.items] : undefined }));
-  playlists.push(...loaded[me.id]);
-}
-loadPlaylists();
-const entryInfo = spec => {
-  const [id, season, number] = spec.split('/');
-  if (id.startsWith('show-')) {
-    const show = shows.find(s => s.id === id); if (!show) return null;
-    if (!season) return { kind: 'show', id, title: show.title, line: seasonCount(show), art: show.poster, minutes: 0, href: `#show/${id}`, play: `#play/${id}` };
-    const ep = show.seasons.find(s => s.number === Number(season))?.episodes.find(e => e[0] === Number(number)); if (!ep) return null;
-    return { kind: 'episode', id: spec, title: ep[1], show: show.title, line: `${show.title} · ${episodeCode(Number(season), ep[0])}`, art: ep[5] || show.poster, still: true, minutes: ep[2], href: `#show/${id}/season-${season}/episode-${number}`, play: `#play/${id}/${season}/${number}/start` };
-  }
-  const f = film(id); if (!f) return null;
-  return { kind: 'film', id, title: bareTitle(f[1], f[2]), line: `${f[2]} · ${f[3]}`, art: `${id}.jpg`, minutes: creditsOf(id).minutes || 110, href: `#title/${id}`, play: `#play/${id}/start` };
-};
-const plItems = p => (p.kind === 'smart' ? p.pick() : p.items).filter(s => entryInfo(s));
-const runtime = mins => { const h = Math.floor(mins / 60), m = mins % 60; return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`; };
-const kindsOf = specs => { const k = new Set(specs.map(s => entryInfo(s).kind)); return k.size === 1 ? { film: 'film', episode: 'episode', show: 'show' }[[...k][0]] : 'title'; };
-
-/* ---------- Covers ---------- */
-// Chosen artwork comes first (the mockup has none). One made by hand shows
-// its first work's poster. A smart collection's
-// first poster changes, and is the first card under it anyway, so it gets a
-// drawn cover: its mark on one of the theme's dark fields, a person for one
-// that's different for each person.
-const tones = ['forest', 'deep', 'night', 'primary'];
-const toneOf = id => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
-function coverArt(c, cls = '') {
-  if (c.kind === 'smart') return `<span class="cover collection-cover drawn tone-${toneOf(c.id)} ${cls}">${ic(viewerRule(c) ? 'person' : 'rule', 'cl-cover-mark')}<span class="lettering" aria-hidden="true">${esc(c.name)}</span></span>`;
-  // Empty for this profile: the first it would hold.
-  const first = allOf(c)[0] || (c.pickAll?.() || []).filter(seen)[0];
-  return `<span class="cover collection-cover ${cls}">${first ? `<img src="${first}.jpg" alt="">` : ''}<span class="lettering" aria-hidden="true">${esc(c.name)}</span></span>`;
-}
-function mosaic(specs, cls = '') {
-  // Each picture once: two episodes of one show give its poster once.
-  const arts = [...new Set(specs.map(s => entryInfo(s)).map(i => i.kind === 'episode' ? shows.find(x => x.id === i.id.split('/')[0]).poster : i.art))].slice(0, 4);
-  if (!arts.length) return `<span class="pl-cover empty ${cls}" aria-hidden="true">${ic('playlist')}</span>`;
-  if (arts.length < 4) return `<span class="pl-cover ${cls}" aria-hidden="true"><img src="${arts[0]}" alt=""></span>`;
-  return `<span class="pl-cover four ${cls}" aria-hidden="true">${arts.map(a => `<img src="${a}" alt="">`).join('')}</span>`;
-}
-
-/* ---------- index.html's helpers, as collections ---------- */
-// A collection's poster: its cover, its name and how many works.
-collectionPoster = function (c) {
-  const n = allOf(c).length;
-  const what = c.kind === 'smart' && mock.admin ? 'Smart · ' : '';
-  return `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${plural(n, 'film')}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, 'film')}</small></a>`;
-};
-playlistRow = function (p) {
-  const items = plItems(p);
-  return `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === 'smart' ? `${ic('rule', 'cl-icon tiny')}Updates itself · ` : ''}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ''}</small></span>${ic('more', 'cl-icon chevron')}</a>`;
-};
-// The library's Collections tab: one shelf per category, Highlights first.
-collectionPage = function (id) {
-  if (id) { location.replace(`#collection/${id}`); return ''; }
-  return '';
-};
-// A library's Recommended is drawn by the render hook below.
-recommendedMovies = () => '';
-window.boshCollections = () => visible();
-window.boshHomeRows = 
-() => rows.home.map(byId).filter(Boolean).map(c => ({ id: c.id, name: rowName(c), items: allOf(c).slice(0, 30) })).filter(c => c.items.length);
-
-/* ---------- Pages a library draws ---------- */
-const libRoute = parts => accessibleLibraries.find(l => l.id === parts[0] && l.id !== 'playlists');
-const kindWord = lib => lib.id === 'shows' ? 'show' : 'film';
-function collectionsTab(lib) {
-  const mine = visible().filter(c => c.library === lib.id);
-  const head = mock.admin && !isTV() ? `<div class="cl-tabbar adm"><p>${mine.length ? `${plural(mine.length, 'collection')} in ${esc(lib.name)}, in ${plural(new Set(mine.map(c => c.category)).size, 'category', 'categories')}.` : ''}</p><a class="btn secondary" href="#collection/new/${lib.id}">${ic('plus', 'adm-icon')}New collection</a></div>` : '';
-  if (clState === 'loading') return head + skeletonShelves(2);
-  if (!mine.length) {
-    return head + (mock.admin
-      ? emptyState('collection', `No collections in ${lib.name} yet`, `A collection gathers ${kindWord(lib)}s you choose, or every one a rule finds, such as unwatched thrillers. Put one on Home and everyone sees it as a row.`, `<a href="#collection/new/${lib.id}">New collection</a>`)
-      : emptyState('collection', 'No collections here yet', `Collections gather ${kindWord(lib)}s that go together. ${serverSample.owner || 'Simon'}, who runs this server, makes them.`));
-  }
-  const order = ['Highlights'];
-  const cats = [...new Set(mine.map(c => c.category))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
-  return head + cats.map(cat => `<section class="movie-shelf"><div class="heading"><h2>${esc(cat)}</h2>${shelfControls(esc(cat))}</div><div class="poster-row">${mine.filter(c => c.category === cat).map(collectionPoster).join('')}</div></section>`).join('');
-}
-function recommendedTab(lib) {
-  const r = (rows[lib.id] || []).map(byId).filter(Boolean).filter(c => allOf(c).length);
-  const resume = lib.items?.some(f => f[0] === featured[0]) ? `<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${esc(featured[1])}, ${resumePoint.remaining}"><img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong${titleLangOf(featured[0])}>${titleText(featured[0], esc(featured[1]))}</strong><small>${resumePoint.remaining}</small></button></section>` : '';
-  const shelves = r.map(c => `<section class="movie-shelf"><div class="heading"><h2>${esc(c.name)}</h2><a href="#collection/${c.id}" aria-label="View ${esc(c.name)} collection">View collection</a>${shelfControls(esc(c.name))}</div><div class="poster-row">${movieCards({ items: allOf(c).slice(0, 30) })}</div></section>`).join('');
-  const foot = mock.admin && !isTV() ? `<p class="cl-arrange adm"><a class="btn quiet" href="#rows/${lib.id}">${ic('edit', 'adm-icon')}Arrange the rows on ${poss(lib.name)} home</a></p>` : '';
-  return resume + shelves + foot;
-}
-renderHooks.push(parts => {
-  const lib = libRoute(parts);
-  if (!lib || lib.items?.length === 0) return;
-  const section = parts[1];
-  if (section !== 'collections' && section !== 'recommended') return;
-  if (lib.id === 'shows' && section === 'recommended') return; // TV Shows keeps its own rows
-  view.querySelectorAll('.library-head ~ *').forEach(n => n.remove());
-  view.insertAdjacentHTML('beforeend', section === 'collections' ? collectionsTab(lib) : recommendedTab(lib));
-  view.querySelectorAll('.poster-row').forEach(row => shelfObserver.observe(row));
-});
-// Home: the administrators' rows come from window.boshHomeRows (index.html);
-// administrators get a way to arrange them at Home's foot.
-renderHooks.push(parts => {
-  if (!['home', ''].includes(parts[0]) || !mock.admin || isTV() || mock.state === 'empty' || mock.state === 'loading') return;
-  if (!view.querySelector('.hero')) return;
-  view.insertAdjacentHTML('beforeend', `<p class="cl-arrange adm"><a class="btn quiet" href="#rows/home">${ic('edit', 'adm-icon')}Arrange Home’s rows</a></p>`);
-});
-// A work's page: the collections it's in, after its cast.
-renderHooks.push(parts => {
-  if (parts[0] !== 'title' || !film(parts[1])) return;
-  const ins = visible().filter(c => allOf(c).includes(parts[1]));
-  if (!ins.length) return;
-  view.insertAdjacentHTML('beforeend', `<section class="movie-shelf cl-in"><div class="heading"><h2>In ${ins.length === 1 ? 'a collection' : 'collections'}</h2></div><div class="poster-row">${ins.map(collectionPoster).join('')}</div></section>`);
-});
-
-/* ---------- Skeletons, empty and error ---------- */
-const skeletonShelves = n => Array.from({ length: n }, () => `<div class="cl-skel-shelf" aria-hidden="true"><span class="cl-skel line w30"></span><div class="cl-skel-row">${'<span class="cl-skel poster"></span>'.repeat(6)}</div></div>`).join('') + '<p class="sr-only" role="status">Loading collections…</p>';
-const skeletonPage = (square) => `<div class="cl-head" aria-hidden="true"><span class="cl-skel ${square ? 'square' : 'poster'} cl-head-art"></span><div class="cl-head-text"><span class="cl-skel line w60 tall"></span><span class="cl-skel line w30"></span><span class="cl-skel line w80"></span><span class="cl-skel line w40"></span></div></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
-const outOfDate = () => clState === 'error' ? `<div class="adm"><div class="notice trouble cl-stale" role="status">${ic('sync', 'adm-icon')}<div><p><strong>This page couldn’t be brought up to date.</strong> The server said: “The catalog is busy with a scan; try again in a moment.”</p><button type="button" class="btn secondary" data-cl-retry>Retry</button></div></div></div>` : '';
-const nothingHere = () => {
-  document.title = 'Bosh · Nothing here';
-  document.querySelectorAll('#destinations a[aria-current], .mobile-home[aria-current]').forEach(a => a.removeAttribute('aria-current'));
-  view.className = 'library';
-  view.innerHTML = emptyState('search', 'Nothing here', 'This address doesn’t lead to anything in your libraries. Search for what you were after, or go back Home.', '<a class="empty-action" href="#home">Go to Home</a>', 'h1');
-};
-
-/* ---------- The rule, in words ---------- */
-const FIELDS = [
-  ['The title', [
-    ['title', 'Title', 'text'], ['year', 'Year', 'number'], ['decade', 'Decade', 'choice', ['1990s', '2000s', '2010s', '2020s']],
-    ['genre', 'Genre', 'tag', ['Action & Adventure', 'Comedy', 'Documentary', 'Drama', 'Horror', 'Kids & Family', 'Sci-Fi & Fantasy', 'Thriller']],
-    ['label', 'Label', 'tag', ['Scary', 'Family Night', 'Too sad'], 'admin'], ['collection', 'Collection', 'tag', null],
-    ['studio', 'Studio', 'tag', ['A24', 'Legendary', 'Pixar', 'Warner Bros.']], ['country', 'Country', 'tag', ['United Kingdom', 'United States']],
-    ['rating', 'Content rating', 'tag', ['G', 'PG', 'PG-13', 'R']], ['duration', 'Length', 'minutes'],
-  ]],
-  ['People', [['actor', 'Actor', 'person'], ['director', 'Director', 'person'], ['writer', 'Writer', 'person'], ['producer', 'Producer', 'person']]],
-  ['Dates', [['released', 'Released', 'date'], ['added', 'Added', 'date']]],
-  ['Ratings', [['critics', 'Critics’ rating', 'score'], ['audience', 'Audience rating', 'score']]],
-  ['The copy', [['resolution', 'Resolution', 'choice', ['4K', '1080p', '720p', 'SD']], ['hdr', 'HDR', 'choice', ['HDR', 'Dolby Vision', 'SDR']], ['edition', 'Edition', 'text'],
-    ['audioLang', 'Audio language', 'tag', ['English', 'French', 'Japanese', 'Spanish']], ['subLang', 'Subtitle language', 'tag', ['English', 'French', 'Spanish']]]],
-  ['For whoever is looking', [['watch', 'Watch state', 'watch', ['unwatched', 'in progress', 'watched']], ['plays', 'Times watched', 'number'], ['lastWatched', 'Last watched', 'date'],
-    ['myRating', 'Their rating', 'score'], ['myList', 'My List', 'mylist']]],
-];
-const fieldDef = key => FIELDS.flatMap(([, f]) => f).find(f => f[0] === key) || ['?', key, 'text'];
-const OPS = {
-  text: [['is', 'is'], ['not', 'is not'], ['contains', 'contains'], ['lacks', 'doesn’t contain']],
-  tag: [['is', 'is'], ['not', 'is not']],
-  person: [['is', 'is'], ['not', 'is not']],
-  choice: [['is', 'is'], ['not', 'is not']],
-  number: [['is', 'is'], ['least', 'is at least'], ['most', 'is at most'], ['between', 'is between']],
-  minutes: [['least', 'is at least'], ['most', 'is at most'], ['between', 'is between']],
-  score: [['least', 'is at least'], ['most', 'is at most']],
-  date: [['last', 'is in the last'], ['notLast', 'isn’t in the last'], ['before', 'is before'], ['after', 'is after']],
-  watch: [['is', 'is'], ['not', 'isn’t']],
-  mylist: [['in', 'has it'], ['out', 'doesn’t have it']],
-};
-const opWord = (type, op) => (OPS[type].find(o => o[0] === op) || OPS[type][0])[1];
-function valueWords(f, c) {
-  const [, , type] = f; const v = c.value;
-  if (type === 'tag' || type === 'person') return (v || []).map(x => `“${esc(x)}”`).join(' or ') || '…';
-  if (type === 'date') return ['last', 'notLast'].includes(c.op) ? `${v?.[0] ?? '…'} ${v?.[1] || 'days'}` : esc(v || '…');
-  if (type === 'minutes') return c.op === 'between' ? `${v?.[0] ?? '…'} and ${v?.[1] ?? '…'} min` : `${v ?? '…'} min`;
-  if (type === 'number' && c.op === 'between') return `${v?.[0] ?? '…'} and ${v?.[1] ?? '…'}`;
-  if (type === 'score') return `${v ?? '…'} out of 10`;
-  if (type === 'mylist') return '';
-  return esc(v ?? '…');
-}
-function condWords(c) {
-  const f = fieldDef(c.field), [, label, type] = f;
-  if (type === 'watch') {
-    const yes = c.op !== 'not';
-    if (c.value === 'in progress') return `the person looking ${yes ? 'is' : 'isn’t'} part way through it`;
-    return `the person looking ${(c.value === 'watched') === yes ? 'has' : 'hasn’t'} watched it`;
-  }
-  if (type === 'mylist') return `it’s ${c.op === 'out' ? 'not ' : ''}in their My List`;
-  if (c.field === 'myRating') return `their rating ${opWord(type, c.op)} ${valueWords(f, c)}`;
-  return `${label.toLowerCase().replace('critics’', 'critics’')} ${opWord(type, c.op)} ${valueWords(f, c)}`;
-}
-function groupWords(g, top) {
-  const parts = g.items.map(n => n.items ? (n.items.length ? `(${groupWords(n)})` : '') : condWords(n)).filter(Boolean);
-  return parts.join(g.match === 'all' ? ' and ' : ' or ');
-}
-const SORTS = [['added', 'Date added, newest first'], ['released', 'Release date, newest first'], ['title', 'Title, A to Z'], ['audience', 'Audience rating, highest first'], ['custom', 'Their own order']];
-const LISTS = { movies: ['Movies', 'movie'], shows: ['Shows', 'show'], seasons: ['Seasons', 'season'], episodes: ['Episodes', 'episode'] };
-// The rule as a lead and a short list, one line for each condition at the top:
-// "The first 20 movies, newest added first, where: · genre is … · …".
-const sortShort = { added: 'newest added first', released: 'newest released first', title: 'A to Z', audience: 'highest rated first' };
-function ruleHtml(rule) {
-  const top = rule.where, lines = top.items.map(n => n.items ? (n.items.length ? groupWords(n) : '') : condWords(n)).filter(Boolean);
-  const lead = `${rule.limit ? `The first ${rule.limit}` : 'All the'} ${LISTS[rule.list][0].toLowerCase()}, ${sortShort[rule.sort] || sortShort.added}`;
-  if (!lines.length) return `<span class="cl-rule-lead">${lead}.</span>`;
-  return `<span class="cl-rule-lead">${lead}, where${top.match === 'any' && lines.length > 1 ? ' any of these is true' : ''}:</span><ul class="cl-rule-list">${lines.map(l => `<li>${l}</li>`).join('')}</ul>`;
-}
-
-/* ---------- A collection's page ---------- */
-let editingOrder = null, note = null; // the id of the collection whose order is being changed
-// A tool is named as the administrator named its token, never by the app it
-// is (DESIGN.md → Principles); without a name, "another tool".
-const toolName = c => esc(c.tool || 'another tool');
-const sorts = { custom: 'Collection order', released: 'Release date', title: 'Title', added: 'Date added' };
-function collectionHeader(c, ids, sortedIds) {
-  const years = ids.map(yearOf).filter(Boolean), span = years.length ? (Math.min(...years) === Math.max(...years) ? `${Math.min(...years)}` : `${Math.min(...years)}–${Math.max(...years)}`) : '';
-  const mins = ids.reduce((t, id) => t + (creditsOf(id).minutes || 0), 0);
-  const lib = libOf(c);
-  // What only administrators read: where it comes from and what keeps it.
-  const adminLine = !mock.admin ? '' : c.kind === 'smart'
-    ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself${viewerRule(c) ? ' <span class="cl-viewer">' + ic('person', 'cl-icon tiny') + 'Different for each person</span>' : ''}</span>${ruleHtml(c.rule)}</div></div>`
-    : c.from === 'tool'
-        ? `<div class="cl-source">${ic('sync')}<p><span class="cl-source-name">Kept by ${toolName(c)}</span> A tool makes this collection on its own schedule: what you change here lasts until its next run.</p></div>`
-        : c.from === 'plex'
-          ? `<div class="cl-source">${ic('info')}<p><span class="cl-source-name">Brought from Plex as a fixed list</span> It was smart in Plex, but ${esc(c.plexWhy)}, so it came as the films it held then. <a href="#collection/${c.id}/edit/rule">Give it a rule</a></p></div>`
-          : '';
-  // What a watcher reads when the collection is different for each person.
-  const viewerLine = !mock.admin && viewerRule(c) ? `<p class="cl-for-you">${ic('person', 'cl-icon tiny')}Made for whoever is looking: it leaves out what you’ve watched.</p>` : '';
-  const actions = ids.length ? `<div class="cl-actions"><a class="action cl-play" href="#play/${(sortedIds || ids)[0]}/start" data-cl-play="${c.id}">${ic('play')}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic('shuffle')}Shuffle</a>${mock.admin && !isTV() ? collectionMore(c) : ''}</div>` : (mock.admin && !isTV() ? `<div class="cl-actions">${collectionMore(c)}</div>` : '');
-
-  return `<a class="back" href="#${lib.id}/collections">← ${poss(lib.name)} collections</a>
-  <div class="cl-head">${coverArt(c, 'cl-head-art')}<div class="cl-head-text">
-    <h1>${esc(c.name)}</h1>
-    ${ids.length ? `<p class="cl-facts">${plural(ids.length, 'film')}${span ? ` <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>` : ''}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ''}</p>` : ''}
-    ${c.summary ? `<p class="cl-summary">${esc(c.summary)}</p>` : ''}${viewerLine}${adminLine}${actions}<p class="cl-note" role="status">${note ? note : ''}</p></div></div>`;
-}
-function collectionMore(c) {
-  const lib = libOf(c), onHome = rows.home.includes(c.id), onLib = (rows[c.library] || []).includes(c.id);
-  return `<button class="sheet-secondary sheet-more" popovertarget="cl-more">${ic('more')}More</button>
-  <div class="flyout more-menu" id="cl-more" popover aria-label="More for ${esc(c.name)}"><div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" popovertarget="cl-more" popovertargetaction="hide">Done</button></div>
-  <a href="#collection/${c.id}/edit">${ic('edit')}<span>Edit${c.kind === 'smart' ? ' the rule' : ''}<small>${c.from === 'tool' ? `${c.tool ? toolName(c) : 'The tool'} puts it back at its next run` : c.kind === 'smart' ? 'Its name, category and rule' : 'Its name, category and summary'}</small></span></a>
-  ${c.kind === 'manual' && c.sort === 'custom' ? `<button type="button" data-cl-order>${ic('grip')}<span>Change the order<small>${c.from === 'tool' ? `${c.tool ? toolName(c) : 'The tool'} puts it back at its next run` : 'Drag, or move one at a time'}</small></span></button>` : ''}
-  <hr><p class="menu-head">Show as a row on</p>
-  <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-pin="home">${ic(onHome ? 'check' : 'home')}<span>Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : 'For everyone, after My List'}</small></span></button>
-  <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-pin="${esc(c.library)}">${ic(onLib ? 'check' : 'library')}<span>${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : 'In Recommended'}</small></span></button>
-  <hr><button type="button" data-cl-art>${ic('art')}<span>Choose artwork<small>Its poster and background</small></span></button>
-  <button type="button" data-cl-delete class="cl-danger">${ic('trash')}<span>Delete the collection<small>Not its films: they stay in ${esc(lib.name)}</small></span></button></div>`;
-}
-function collectionView(c) {
-  const ids = allOf(c);
-  const sortKey = new URLSearchParams(location.search).get('sort') || (c.kind === 'smart' ? 'rule' : c.sort);
-  const sorted = [...ids];
-  if (sortKey === 'title') sorted.sort((a, b) => film(a)[1].localeCompare(film(b)[1]));
-  if (sortKey === 'released') sorted.sort((a, b) => yearOf(a) - yearOf(b));
-  if (sortKey === 'added') sorted.sort((a, b) => arrived(a) - arrived(b));
-  const sortChoices = [c.kind === 'smart' ? ['rule', 'The rule’s order'] : [c.sort, sorts[c.sort]], ...Object.entries(sorts).filter(([k]) => k !== c.sort && k !== 'custom')];
-  let body;
-  if (!ids.length && c.kind !== 'smart') {
-    body = emptyState('collection', `Nothing in ${c.name} yet`, 'To add a film, choose Add to a collection in More on its page, or on its card.', `<a href="#${c.library}/library">Browse ${esc(libOf(c).name)}</a>`); // only administrators reach an empty one
-  } else if (!ids.length) {
-    body = viewerRule(c) && couldHold(c)
-      ? emptyState('check', `You’ve watched everything in ${c.name}`, limited ? 'It fills again as new films arrive.' : 'It fills again as new films arrive, or as you forget the old ones.', `<a href="#${c.library}">Browse ${esc(libOf(c).name)}</a>`)
-      : emptyState('rule', 'Nothing matches this rule yet', `It fills by itself as films that match arrive.${mock.admin ? ' Or loosen the rule.' : ''}`, mock.admin ? `<a href="#collection/${c.id}/edit">Edit the rule</a>` : '');
-  } else if (editingOrder === c.id && c.kind === 'manual' && mock.admin) {
-    body = `<div class="adm cl-order-head"><p>Drag a film, or use its arrows. Changes save as you go, and everyone sees the new order.</p><button type="button" class="btn primary" data-cl-order-done>Done</button></div>${orderList(c.items.filter(seen).map(id => entryInfo(id)), { removable: true })}`;
-  } else {
-    body = `<div class="tools cl-tools"><label>Sort <select data-cl-sort>${sortChoices.map(([k, l]) => `<option value="${k}"${k === sortKey ? ' selected' : ''}>${l}</option>`).join('')}</select></label></div><div class="grid">${sorted.map(id => entry(film(id))).join('')}</div>`;
-  }
-  return collectionHeader(c, ids, sorted) + body;
-}
-// Empty states use index.html's emptyState, with the icons this file adds.
-const baseEmpty = emptyState;
-emptyState = function (symbol, title, description, action = '', level = 'h2') {
-  if (!['rule', 'check', 'playlist'].includes(symbol)) return baseEmpty(symbol, title, description, action, level);
-  return baseEmpty('collection', title, description, action, level).replace(/<path d="[^"]*"\/>/, `<path d="${P[symbol]}"/>`);
-};
-extraPages.collection = {
-  title: parts => parts[1] === 'new' ? 'New collection' : `${byId(parts[1])?.name || 'Nothing here'}${parts[2] === 'edit' ? ' · Edit' : ''}`,
-  get active() { const [, id, x] = location.hash.slice(1).split('/'); return id === 'new' ? x || 'library' : byId(id)?.library || ''; },
-  render(parts) {
-    const [, id, sub] = parts;
-    view.className = 'library cl-page';
-    if (id === 'new' || sub === 'edit') {
-      if (!mock.admin) return nothingHere();
-      const c = id === 'new' ? null : byId(id);
-      if (id !== 'new' && !c) return nothingHere();
-      return editor({ what: 'collection', item: c, library: id === 'new' ? parts[2] || 'library' : c.library, parts });
-    }
-    const c = byId(id);
-    // Nothing in it this profile may see: as if it didn't exist (limits never show).
-    if (!c || (!allOf(c).length && !mock.admin && !(viewerRule(c) && couldHold(c)))) return nothingHere();
-    if (clState === 'loading') { view.innerHTML = skeletonPage(); return; }
-    view.innerHTML = outOfDate() + collectionView(c);
-  },
-};
-
-/* ---------- Reordering a list (a playlist, a collection by hand) ---------- */
-function orderList(items, { removable = true } = {}) {
-  const touch = matchMedia('(pointer:coarse)').matches;
-  return `<ol class="ord" data-ord>${items.map((it, i) => `<li class="ord-row${it.unavailable ? ' off' : ''}" data-entry="${esc(it.id)}" draggable="${!isTV() && !touch}">
-    <span class="ord-grip" aria-hidden="true">${ic('grip')}</span><span class="ord-n" aria-hidden="true">${i + 1}</span>
-    <a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.kind === 'episode' ? it.line + ', ' + it.title : it.title)}"><span class="ord-art${it.still ? ' still' : ''}"><img src="${it.art}" alt=""></span>
-      <span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)}${it.minutes ? ` · ${runtime(it.minutes)}` : ''}</small></span></a>
-    <span class="ord-ctl"><button type="button" class="ord-btn" data-ord-move="-1" aria-label="Move ${esc(it.title)} up"${i === 0 ? ' aria-disabled="true"' : ''}>${ic('up')}</button><button type="button" class="ord-btn" data-ord-move="1" aria-label="Move ${esc(it.title)} down"${i === items.length - 1 ? ' aria-disabled="true"' : ''}>${ic('down')}</button>${removable ? `<button type="button" class="ord-btn" data-ord-remove aria-label="Remove ${esc(it.title)}">${ic('close')}</button>` : ''}</span>
-    <button type="button" class="ord-btn ord-menu" data-ord-menu aria-expanded="false" aria-label="More for ${esc(it.title)}">${ic('more')}</button></li>`).join('')}</ol>`;
-}
-// The list being ordered: the playlist's or the collection's items.
-function orderTarget() {
-  const [r, id] = location.hash.slice(1).split('/');
-  if (r === 'playlists') { const p = playlists.find(x => x.id === id); return p && p.kind === 'manual' ? { list: p.items, name: p.name, redraw: () => drawPlaylist(p) } : null; }
-  if (r === 'collection') { const c = byId(id); return c?.kind === 'manual' ? { list: c.items, name: c.name, redraw: () => { view.innerHTML = collectionView(c); } } : null; }
-  return null;
-}
-let undo = null;
-function afterChange(t, focusSel, text, undoFn) {
-  undo = undoFn || null;
-  note = text ? `${esc(text)}${undoFn ? ' <button type="button" class="link-button" data-cl-undo>Undo</button>' : ''}` : null;
-  t.redraw();
-  note = null;
-  if (focusSel) (view.querySelector(focusSel) || view.querySelector('.cl-note button') || view.querySelector('h1'))?.focus();
-}
-document.addEventListener('click', e => {
-  const t = e.target;
-  // Phones: a row's ⋯ swaps in its Move and Remove; elsewhere puts them away.
-  const om = t.closest('[data-ord-menu]');
-  view.querySelectorAll('.ord-row.show-ctl').forEach(r => { if (!r.contains(t)) { r.classList.remove('show-ctl'); r.querySelector('[data-ord-menu]')?.setAttribute('aria-expanded', 'false'); } });
-  if (om) { const r = om.closest('.ord-row'); const open = r.classList.toggle('show-ctl'); om.setAttribute('aria-expanded', String(open)); if (open) r.querySelector('.ord-btn:not([aria-disabled=true]):not(.ord-menu)')?.focus(); return; }
-  const mv = t.closest('[data-ord-move]');
-
-  if (mv) {
-    if (mv.getAttribute('aria-disabled') === 'true') return;
-    const target = orderTarget(); if (!target) return;
-    const spec = mv.closest('[data-entry]').dataset.entry, by = Number(mv.dataset.ordMove), wasOpen = mv.closest('.ord-row').classList.contains('show-ctl');
-    const i = target.list.indexOf(spec), j = i + by; if (i < 0 || j < 0 || j >= target.list.length) return;
-    [target.list[i], target.list[j]] = [target.list[j], target.list[i]];
-    afterChange(target, null);
-    const row = view.querySelector(`[data-entry="${CSS.escape(spec)}"]`);
-    if (wasOpen) row?.classList.add('show-ctl');
-
-    const again = row?.querySelector(`[data-ord-move="${by}"]`);
-    (again?.getAttribute('aria-disabled') === 'true' ? row.querySelector(`[data-ord-move="${-by}"]`) : again)?.focus();
-    say(`Moved to ${j + 1} of ${target.list.length}.`);
-    return;
-  }
-  const rm = t.closest('[data-ord-remove]');
-  if (rm) {
-    const target = orderTarget(); if (!target) return;
-    const spec = rm.closest('[data-entry]').dataset.entry, i = target.list.indexOf(spec);
-    if (i < 0) return;
-    target.list.splice(i, 1);
-    const next = target.list[i] || target.list[i - 1];
-    afterChange(target, next ? `[data-entry="${CSS.escape(next)}"] .ord-main` : null, `Removed ${entryInfo(spec)?.title || 'it'}.`, () => target.list.splice(i, 0, spec));
-    if (!next) view.querySelector('.cl-note button')?.focus();
-    return;
-  }
-  if (t.closest('[data-cl-undo]')) { const u = undo; undo = null; const target = orderTarget(); if (u) u(); if (target) afterChange(target, 'h1'); else route(); say('Undone.'); return; }
-  if (t.closest('[data-cl-order]')) { document.getElementById('cl-more')?.hidePopover(); editingOrder = location.hash.slice(1).split('/')[1]; route(); view.querySelector('[data-cl-order-done]')?.focus(); return; }
-  if (t.closest('[data-cl-order-done]')) { editingOrder = null; route(); view.querySelector('.sheet-more')?.focus(); say('Done. The new order is saved.'); return; }
-  if (t.closest('[data-cl-retry]')) { const u = new URL(location.href); u.searchParams.delete('cl'); location.replace(u); return; }
-  const pin = t.closest('[data-cl-pin]');
-  if (pin) {
-    const c = byId(location.hash.slice(1).split('/')[1]); const where = pin.dataset.clPin; rows[where] ||= [];
-    const on = rows[where].includes(c.id);
-    if (on) rows[where] = rows[where].filter(x => x !== c.id); else rows[where].push(c.id);
-    const place = where === 'home' ? 'Home' : `${poss(libOf(c).name, false)} home`;
-    document.getElementById('cl-more')?.hidePopover();
-    afterChange({ redraw: () => { view.innerHTML = collectionView(c); } }, '.sheet-more', on ? `Taken off ${place}.` : `On ${place}, as its last row. Arrange the rows from ${where === 'home' ? 'Home’s foot' : 'Recommended'}.`, () => { if (on) rows[where].push(c.id); else rows[where] = rows[where].filter(x => x !== c.id); });
-    return;
-  }
-  if (t.closest('[data-cl-delete]')) {
-    const c = byId(location.hash.slice(1).split('/')[1]);
-    document.getElementById('cl-more')?.hidePopover();
-    const placed = ['home', c.library].filter(w => (rows[w] || []).includes(c.id)).map(w => w === 'home' ? 'Home' : `${poss(libOf(c).name, false)} home`);
-    return A.askFirst({ title: `Delete ${esc(c.name)}?`, confirm: 'Delete the collection',
-      body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(' and ')}` : ''}. Its ${plural(allOf(c).length, 'film')} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? '<p>It’s one of the four Bosh starts with: New collection can make it again.</p>' : '<p>This can’t be undone.</p>'}`,
-      onConfirm: () => { const lib = c.library; collections.splice(collections.indexOf(c), 1); for (const k in rows) rows[k] = rows[k].filter(x => x !== c.id); location.hash = `#${lib}/collections`; setTimeout(() => say(`Deleted ${c.name}.`), 100); } });
-  }
-  if (t.closest('[data-cl-art]')) { document.getElementById('cl-more')?.hidePopover(); say('Choose artwork opens as it does on a work’s page.'); }
-});
-document.addEventListener('change', e => {
-  const s = e.target.closest('[data-cl-sort]'); if (!s) return;
-  const u = new URL(location.href); u.searchParams.set('sort', s.value); history.replaceState(null, '', u); route();
-  view.querySelector('[data-cl-sort]')?.focus();
-});
-// Dragging a row (desk): dropped on another row, it takes that row's place.
-let dragged = null;
-document.addEventListener('dragstart', e => { const r = e.target.closest?.('.ord-row'); if (!r) return; dragged = r.dataset.entry; r.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; });
-document.addEventListener('dragover', e => { if (dragged && e.target.closest?.('.ord-row')) { e.preventDefault(); view.querySelectorAll('.ord-row.over').forEach(r => r.classList.remove('over')); e.target.closest('.ord-row').classList.add('over'); } });
-document.addEventListener('dragend', () => { dragged = null; view.querySelectorAll('.ord-row.dragging,.ord-row.over').forEach(r => r.classList.remove('dragging', 'over')); });
-document.addEventListener('drop', e => {
-  const r = e.target.closest?.('.ord-row'); if (!dragged || !r) return; e.preventDefault();
-  const target = orderTarget(); if (!target) return;
-  const from = target.list.indexOf(dragged), to = target.list.indexOf(r.dataset.entry); if (from < 0 || to < 0) return;
-  target.list.splice(to, 0, target.list.splice(from, 1)[0]); const spec = dragged; dragged = null;
-  afterChange(target, `[data-entry="${CSS.escape(spec)}"] .ord-main`); say(`Moved to ${to + 1} of ${target.list.length}.`);
-});
-
-/* ---------- Playlists ---------- */
-function playlistsPage() {
-  view.className = 'library cl-page';
-  const head = `<div class="library-head"><div class="library-name">${ic('playlist', '')}<h1>Playlists</h1></div>${playlists.length && !isTV() ? `<a class="pl-new btn secondary" href="#playlists/new">${ic('plus', 'adm-icon')}New playlist</a>` : ''}</div>`;
-  if (clState === 'loading') { view.innerHTML = head + `<div aria-hidden="true">${'<div class="cl-skel-plrow"><span class="cl-skel square"></span><span class="cl-skel line w40"></span></div>'.repeat(4)}</div><p class="sr-only" role="status">Loading playlists…</p>`; return; }
-  if (!playlists.length) {
-    view.innerHTML = head + emptyState('playlist', 'No playlists yet', 'A playlist is yours alone: films and episodes in the order you choose, to play one after another. Add a title from More on its page, or start one here.', isTV() ? '' : '<a href="#playlists/new">New playlist</a>');
-    return;
-  }
-  view.innerHTML = head + `<div class="pl-list adm">${playlists.map(playlistRow).join('')}</div>`;
-}
-function drawPlaylist(p) {
-  const items = plItems(p), infos = items.map(entryInfo);
-  const mins = infos.reduce((t, i) => t + i.minutes, 0);
-  const owner = 'Your playlist';
-
-  const more = isTV() ? '' : `<button class="sheet-secondary sheet-more" popovertarget="pl-more">${ic('more')}More</button>
-    <div class="flyout more-menu" id="pl-more" popover aria-label="More for ${esc(p.name)}"><div class="menu-top"><h2 class="menu-head">${esc(p.name)}</h2><button type="button" class="menu-done" popovertarget="pl-more" popovertargetaction="hide">Done</button></div>
-    <a href="#playlists/${p.id}/edit">${ic('edit')}<span>${p.kind === 'smart' ? 'Edit the rule<small>Its name and rule</small>' : 'Rename<small>Its name</small>'}</span></a>
-    ${p.kind === 'manual' ? `<button type="button" data-pl-tosmart>${ic('rule')}<span>Make it update itself<small>A rule picks what’s in it, in place of the titles you chose</small></span></button>` : ''}
-    <hr><button type="button" data-pl-delete class="cl-danger">${ic('trash')}<span>Delete the playlist<small>Not what’s in it</small></span></button></div>`;
-  const rule = p.kind === 'smart' ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself</span>${ruleHtml(p.rule)}</div></div>` : '';
-  const actions = items.length ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === 'manual' && infos.every(i => i.kind === 'film') ? `/pl-${p.id}` : ''}">${ic('play')}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic('shuffle')}Shuffle</a>` : ''}${more}</div>` : `<div class="cl-actions">${more}</div>`;
-  const body = !items.length
-    ? (p.kind === 'smart'
-      ? emptyState('rule', 'Nothing matches right now', 'It fills by itself as titles that match its rule arrive, or as you watch what it leaves out.', `<a href="#playlists/${p.id}/edit">Edit the rule</a>`)
-      : emptyState('playlist', `Nothing in ${p.name} yet`, 'To add a film or an episode, choose Add to a playlist in More on its page, or on its card.'))
-    : p.kind === 'smart'
-      ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.title)}"><span class="ord-art${it.still ? ' still' : ''}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join('')}</ol>`
-      : orderList(infos);
-  view.innerHTML = `${outOfDate()}<a class="back" href="#playlists">← Playlists</a>
-  <div class="cl-head pl-head">${mosaic(items, 'cl-head-art')}<div class="cl-head-text"><h1>${esc(p.name)}</h1>
-  <p class="cl-facts">${owner} <span aria-hidden="true">·</span> ${plural(items.length, kindsOf(items))}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ''}</p>${rule}${actions}<p class="cl-note" role="status">${note || ''}</p></div></div>${body}`;
-}
-extraPages.playlists = {
-  title: parts => parts[1] === 'new' ? 'New playlist' : parts[1] ? playlists.find(p => p.id === parts[1])?.name || 'Nothing here' : 'Playlists',
-  active: 'playlists',
-  render(parts) {
-    const [, id, sub] = parts;
-    if (!id) return playlistsPage();
-    view.className = 'library cl-page';
-    if (id === 'new') return editor({ what: 'playlist', item: null, parts });
-    const p = playlists.find(x => x.id === id);
-    if (!p) return nothingHere();
-    if (sub === 'edit') return editor({ what: 'playlist', item: p, parts });
-    if (clState === 'loading') { view.innerHTML = skeletonPage(true); return; }
-    drawPlaylist(p);
-  },
-};
-document.addEventListener('click', e => {
-  const t = e.target;
-  if (t.closest('[data-pl-delete]')) {
-    const p = playlists.find(x => x.id === location.hash.split('/')[1]); document.getElementById('pl-more')?.hidePopover();
-    return A.askFirst({ title: `Delete ${esc(p.name)}?`, confirm: 'Delete the playlist', body: `<p>The playlist goes; what was in it stays in your libraries. This can’t be undone.</p>`,
-      onConfirm: () => { playlists.splice(playlists.indexOf(p), 1); location.hash = '#playlists'; setTimeout(() => say(`Deleted ${p.name}.`), 100); } });
-  }
-  if (t.closest('[data-pl-tosmart]')) { const id = location.hash.split('/')[1]; location.hash = `#playlists/${id}/edit/rule`; }
-});
-
-/* ---------- The editor: a collection's or a playlist's name, and its rule ---------- */
-let draft = null;
-const blankRule = list => ({ list, where: R('all', [C('genre', 'is', [])]), sort: 'added', limit: 0 });
-function evaluate(rule, as) {
-  // The server evaluates it for the profile looking; here, roughly, over films.
-  if (rule.list !== 'movies') return [];
-  const test = (n, f) => n.items ? (n.items.length ? (n.match === 'all' ? n.items.every(x => test(x, f)) : n.items.some(x => test(x, f))) : true) : cond(n, f);
-  const cond = (c, f) => {
-    const v = c.value, neg = ['not', 'out', 'lacks', 'notLast'].includes(c.op);
-    let r = true;
-    if (c.field === 'genre') r = !(v || []).length || v.includes(f[3]);
-    else if (c.field === 'year') r = c.op === 'least' ? f[2] >= v : c.op === 'most' ? f[2] <= v : c.op === 'between' ? f[2] >= v?.[0] && f[2] <= v?.[1] : f[2] === Number(v);
-    else if (c.field === 'rating') r = !(v || []).length || v.includes(creditsOf(f[0]).rating);
-    else if (c.field === 'decade')
- r = !v || `${Math.floor(f[2] / 10) * 10}s` === v;
-    else if (c.field === 'released') r = ['last', 'notLast'].includes(c.op) ? f[2] >= 2027 - (v?.[1] === 'years' ? v[0] : 1) : true;
-    else if (c.field === 'audience') r = audience(f[0]) >= (Number(v) || 0);
-    else if (c.field === 'resolution') r = !v || formats[f[0]]?.[1] === v;
-    else if (c.field === 'director' || c.field === 'actor') r = !(v || []).length || (v || []).some(n => (creditsOf(f[0]).director || '').includes(n) || (creditsOf(f[0]).cast || []).some(x => x[0] === n));
-    else if (c.field === 'watch') { const s = as === 'kids' ? 'Unwatched' : watchState(f[0]); r = c.value === 'watched' ? s === 'Watched' : c.value === 'in progress' ? s === 'In progress' : s !== 'Watched'; return c.op === 'not' ? !r : r; }
-    else if (c.field === 'title') r = !v || f[1].toLowerCase().includes(String(v).toLowerCase());
-    return neg && c.field !== 'watch' && c.field !== 'released' ? !r : r;
+  const A = window.boshAdmin;
+  const esc = escapeText;
+  const isTV = () => document.documentElement.classList.contains("tv");
+  const phone = () => matchMedia("(max-width:680px)").matches;
+  // The profile looking. profiles.js switches between profiles that aren't
+  // limited without loading the page again, then calls route(): see resync.
+  let me = mock.profile;
+  let limited = ["kids", "theo"].includes(me.id); // as kids.js decides
+  const P = {
+    collection: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
+    playlist: "M3 5h16 M3 10h12 M3 15h7 M14 13l6 4-6 4z",
+    rule: "M4 5h16l-6 7v6l-4 2v-8z",
+    person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0",
+    play: "M8 5.5v13l10-6.5z",
+    shuffle:
+      "M4 7h3c4 0 6 10 10 10h3 M4 17h3c1.6 0 2.8-1.6 4-3.6 M13 9.6C14.2 8.1 15.4 7 17 7h3 M17.5 4.5 20 7l-2.5 2.5 M17.5 14.5 20 17l-2.5 2.5",
+    grip: "M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01",
+    up: "M12 19V5 M6 11l6-6 6 6",
+    down: "M12 5v14 M6 13l6 6 6-6",
+    close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
+    plus: "M12 5v14M5 12h14",
+    more: "M5 12h.01M12 12h.01M19 12h.01",
+    check: "M5 12.5l4.5 4.5L19 7.5",
+    edit: "M4 20h4L19 9l-4-4L4 16z M14 6l4 4",
+    home: "M3 10l9-7 9 7v11h-7v-7h-4v7H3z",
+    trash: "M4 7h16 M9 7V4h6v3 M6 7l1 13h10l1-13",
+    box: "M3 7.5 12 3l9 4.5v9L12 21l-9-4.5z M3 7.5 12 12l9-4.5 M12 12v9",
+    sync: "M20 11a8 8 0 1 0-2.3 5.7 M20 4v7h-7",
+    info: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1",
+    art: "M4 5h16v14H4z M4 15l5-5 4 4 2-2 5 5 M15 9h.01",
+    library: "M4 4h4v16H4z M10 4h4v16h-4z M16.5 4.5l3.5-1 3 15.5-3.5 1z",
+    lock: "M7 11V8a5 5 0 0 1 10 0v3 M5 11h14v10H5z",
   };
-  const pool = as === 'kids' ? films.filter(f => (accessibleLibraries.find(l => l.id === 'kids-movies')?.items || []).includes(f)) : films;
-  let out = pool.filter(f => test(rule.where, f)).map(f => f[0]);
-  if (rule.limit) out = out.slice(0, rule.limit);
-  return out;
-}
-// Conditions with nothing chosen yet: left out of the preview, named on their row when saving.
-function incomplete(where) {
-  const out = [];
-  const walk = (g, path) => g.items.forEach((n, i) => {
-    const at = [...path, i].join('.'); if (n.items) return walk(n, [...path, i]);
-    const [, label, type] = fieldDef(n.field);
-    if ((type === 'tag' || type === 'person') && !n.value?.length) out.push({ at, label, msg: `Choose ${type === 'person' ? 'a person' : `a ${label.toLowerCase()}`}, or remove this condition.` });
-    else if (['text', 'number', 'score'].includes(type) && (n.value === '' || n.value == null)) out.push({ at, label, msg: `Fill in ${label.toLowerCase()}, or remove this condition.` });
+  const ic = (name, cls = "cl-icon") =>
+    `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
+  // "Movies’ home", "Kids Movies’ home", "Simon’s server".
+  const poss = (name, html = true) => {
+    const n = html ? esc(name) : name;
+    return /s$/i.test(name) ? `${n}’` : `${n}’s`;
+  };
+  const plural = (n, one, many = one + "s") => `${n} ${n === 1 ? one : many}`;
+  const live = document.createElement("p");
+  live.className = "sr-only";
+  live.setAttribute("role", "status");
+  document.body.append(live);
+  const say = (text) => {
+    live.textContent = "";
+    setTimeout(() => {
+      live.textContent = text;
+    }, 60);
+  };
+  const flagged = (parts, flag) => parts.includes(flag);
+  const film = (id) => films.find((f) => f[0] === id);
+  const seen = (id) => Boolean(film(id));
+  const watchState = (id) => formats[id]?.[0] || "Unwatched";
+  const yearOf = (id) => film(id)?.[2] || 0;
+  const creditsOf = (id) => filmCredits[id] || {};
+  // Audience ratings, for Top Rated (sample values).
+  const audience = (id) => 5 + ((parseInt(id.replace(/\D/g, "").slice(-3), 10) || 0) % 47) / 10;
+  // The order films arrived in: the list's own order, newest first.
+  const arrived = (id) => films.findIndex((f) => f[0] === id);
+
+  /* ---------- The sample collections ---------- */
+  // kind: manual (by hand) or smart (a rule). Box sets aren't collections:
+  // box-sets.js draws them.
+  // from: where it came from, for administrators (plex, or tool: a tool with a
+  // token, by the name the administrator gave the token).
+  // The rule is kept as data; `pick` stands in for the server evaluating it
+  // for the profile looking, from films (which limits have already trimmed).
+  const R = (match, items) => ({ match, items });
+  const C = (field, op, value) => ({ field, op, value });
+  const sample = [
+    {
+      id: "recently-added",
+      library: "library",
+      name: "Recently Added",
+      category: "Highlights",
+      kind: "smart",
+      builtIn: true,
+      rule: { list: "movies", where: R("all", []), sort: "added", limit: 0 },
+      pick: () => films.map((f) => f[0]),
+    },
+    {
+      id: "recently-released",
+      library: "library",
+      name: "Recently Released",
+      category: "Highlights",
+      kind: "smart",
+      builtIn: true,
+      rule: { list: "movies", where: R("all", [C("released", "last", [1, "years"])]), sort: "released", limit: 0 },
+      pick: () => films.filter((f) => f[2] >= 2026).map((f) => f[0]),
+    },
+    {
+      id: "top-rated",
+      library: "library",
+      name: "Top Rated",
+      category: "Highlights",
+      kind: "smart",
+      builtIn: true,
+      rule: { list: "movies", where: R("all", [C("audience", "least", 7)]), sort: "audience", limit: 0 },
+      pick: () =>
+        films
+          .map((f) => f[0])
+          .filter((id) => audience(id) >= 7)
+          .sort((a, b) => audience(b) - audience(a)),
+    },
+    {
+      id: "top-unwatched",
+      library: "library",
+      name: "Top Unwatched",
+      category: "Highlights",
+      kind: "smart",
+      builtIn: true,
+      rule: {
+        list: "movies",
+        where: R("all", [C("audience", "least", 7), C("watch", "is", "unwatched")]),
+        sort: "audience",
+        limit: 0,
+      },
+      pick: () =>
+        films
+          .map((f) => f[0])
+          .filter((id) => audience(id) >= 7 && watchState(id) !== "Watched")
+          .sort((a, b) => audience(b) - audience(a)),
+      pickAll: () => films.map((f) => f[0]).filter((id) => audience(id) >= 7),
+    },
+    {
+      id: "late-night",
+      library: "library",
+      name: "Late Night",
+      category: "Moods",
+      kind: "smart",
+      summary: "Thrillers, horror and anything rated R that you haven’t seen yet, for when the house is asleep.",
+      rule: {
+        list: "movies",
+        where: R("all", [
+          R("any", [C("genre", "is", ["Thriller", "Horror"]), C("rating", "is", ["R"])]),
+          C("watch", "is", "unwatched"),
+        ]),
+        sort: "added",
+        limit: 20,
+      },
+      pick: () =>
+        films
+          .filter(
+            (f) =>
+              (["Thriller", "Horror"].includes(f[3]) || creditsOf(f[0]).rating === "R") &&
+              watchState(f[0]) !== "Watched",
+          )
+          .map((f) => f[0])
+          .slice(0, 20),
+      pickAll: () =>
+        films.filter((f) => ["Thriller", "Horror"].includes(f[3]) || creditsOf(f[0]).rating === "R").map((f) => f[0]),
+    },
+    {
+      id: "holiday-favorites",
+      library: "library",
+      name: "Holiday Favorites",
+      category: "Seasonal",
+      kind: "manual",
+      from: "plex",
+      sort: "custom",
+      plexWhy: "its Plex filter used “Unmatched”, which Bosh doesn’t have",
+      items: ["film-344796733", "film-581019360", "film-1440401528", "film-286621192", "film-1592867461"],
+    },
+    {
+      id: "trending",
+      library: "library",
+      name: "Trending This Week",
+      category: "Trending",
+      kind: "manual",
+      from: "tool",
+      tool: "Library sync",
+      sort: "custom",
+      items: [
+        "film-6821732138",
+        "film-1880810604",
+        "film-6793590242",
+        "film-6808034868",
+        "film-6791110621",
+        "film-6825120884",
+      ],
+    },
+    {
+      id: "animation",
+      library: "library",
+      name: "Animated Adventures",
+      category: "Family",
+      kind: "manual",
+      sort: "custom",
+      items: ["film-6791110621", "film-1338530881", "film-1886871755", "film-6779829484"],
+    },
+    {
+      id: "kids-recently-added",
+      library: "kids-movies",
+      name: "Recently Added",
+      category: "Highlights",
+      kind: "smart",
+      builtIn: true,
+      rule: { list: "movies", where: R("all", []), sort: "added", limit: 0 },
+      pick: () => (accessibleLibraries.find((l) => l.id === "kids-movies")?.items || []).map((f) => f[0]),
+    },
+    {
+      id: "christmas",
+      library: "kids-movies",
+      name: "Christmas",
+      category: "Seasonal",
+      kind: "manual",
+      sort: "custom",
+      items: ["film-1440401528", "film-286621192", "film-1592867461", "film-344796733", "film-581019360"],
+    },
+    {
+      id: "kids-animated",
+      library: "kids-movies",
+      name: "Animated Adventures",
+      category: "Family",
+      kind: "manual",
+      sort: "custom",
+      items: ["film-6791110621", "film-1338530881", "film-1886871755", "film-6779829484", "film-6805025142"],
+    },
+  ];
+  // Rows on Home and on each library's home, in the administrators' order.
+  const rows = {
+    home: ["recently-added", "kids-recently-added", "late-night", "holiday-favorites"],
+    library: ["recently-released", "top-rated", "late-night", "holiday-favorites", "trending"],
+    "kids-movies": ["kids-recently-added", "christmas", "kids-animated"],
+  };
+  // The sample states this file adds, in the address: ?cl=… (empty, loading, error, nocollections).
+  const clState = new URLSearchParams(location.search).get("cl") || "";
+  collections.length = 0;
+  if (clState !== "nocollections") collections.push(...sample);
+
+  // What a profile sees of a collection: only in the libraries it sees, only
+  // the works its limits let through. A collection with none isn't listed.
+  const libOf = (c) => accessibleLibraries.find((l) => l.id === c.library);
+  const allOf = (c) => (c.kind === "smart" ? c.pick() : c.items).filter(seen);
+  // One made for whoever is looking that leaves this profile nothing is still
+  // listed (its page says so), and administrators see empty ones too; only a
+  // collection the profile's limits empty is left out.
+  const couldHold = (c) => (c.pickAll?.() || []).filter(seen).length > 0;
+  const visible = () =>
+    collections.filter((c) => libOf(c) && (allOf(c).length || (viewerRule(c) && couldHold(c)) || mock.admin));
+  const byId = (id) => collections.find((c) => c.id === id && libOf(c));
+  // Built-in Recently Added left untouched is "Recently Added in <library>" on Home.
+  const rowName = (c) =>
+    c.builtIn && c.id.endsWith("recently-added") && !c.renamed ? `Recently Added in ${libOf(c).name}` : c.name;
+  // Where the rule depends on who's looking (the viewer's own data).
+  const viewerFields = new Set(["watch", "plays", "lastWatched", "myRating", "myList"]);
+  const usesViewer = (node) => (node.items ? node.items.some(usesViewer) : viewerFields.has(node.field));
+  const withoutViewer = (g) => ({
+    ...g,
+    items: g.items.filter((n) => n.items || !viewerFields.has(n.field)).map((n) => (n.items ? withoutViewer(n) : n)),
   });
-  walk(where, []);
-  return out;
-}
-function editor({ what, item, library, parts }) {
-  const isNew = !item;
-  const wantRule = parts.includes('rule');
-  const lib = library ? accessibleLibraries.find(l => l.id === library) || accessibleLibraries[0] : null;
-  if (!draft || draft.key !== location.hash) {
-    draft = {
-      key: location.hash, name: item?.name || '', category: item?.category || (what === 'collection' ? 'Moods' : ''), summary: item?.summary || '',
-      smart: wantRule || item?.kind === 'smart' || false,
-      rule: JSON.parse(JSON.stringify(item?.rule || blankRule(lib?.id === 'shows' ? 'shows' : 'movies'))),
-      home: item ? rows.home.includes(item.id) : false, libHome: item ? (rows[item.library] || []).includes(item.id) : false,
-      as: me.id, errors: {}, saveError: '', newCatName: '',
-    };
-    if (flagged(parts, 'check')) { // the server's check, failed: a name it can't find
-      draft.rule.where.items.push(C('director', 'is', ['Chris Nolan']));
-      serverCheck(draft, lib?.name || 'your libraries');
-    }
+  const viewerRule = (c) => c.kind === "smart" && usesViewer(c.rule.where);
+
+  /* ---------- Playlists: the profile's own ---------- */
+  // An entry is a film's id, or an episode as "show/season/episode", or a show.
+  const playlistSamples = {
+    simon: [
+      {
+        id: "family-night",
+        name: "Family Night",
+        kind: "manual",
+        items: ["film-344796733", "film-581019360", "film-1338530881", "film-6791110621", "film-1886871755"],
+      },
+      {
+        id: "sunday",
+        name: "Sunday catch-up",
+        kind: "manual",
+        items: [
+          "show-slow-horses/5/5",
+          "show-slow-horses/5/6",
+          "film-1880810604",
+          "show-ted-lasso/3/1",
+          "film-6825120884",
+        ],
+      },
+      {
+        id: "after-dark",
+        name: "After Dark",
+        kind: "manual",
+        items: ["film-1538251548", "film-6807575287", "film-6817876384"],
+      },
+      {
+        id: "unseen-thrillers",
+        name: "Thrillers I haven’t seen",
+        kind: "smart",
+        rule: {
+          list: "movies",
+          where: R("all", [C("genre", "is", ["Thriller"]), C("watch", "is", "unwatched")]),
+          sort: "released",
+          limit: 0,
+        },
+        pick: () => films.filter((f) => f[3] === "Thriller" && watchState(f[0]) !== "Watched").map((f) => f[0]),
+      },
+    ],
+    kids: [
+      {
+        id: "movie-night",
+        name: "Movie night",
+        kind: "manual",
+        items: ["film-1338530881", "film-6791110621", "film-1886871755", "film-6779829484"],
+      },
+    ],
+  };
+  // Each profile's own; a profile without samples gets none.
+  const loaded = {};
+  function loadPlaylists() {
+    playlists.length = 0;
+    if (clState === "empty") return;
+    loaded[me.id] ||= (playlistSamples[me.id] || (limited ? playlistSamples.kids : []) || []).map((p) => ({
+      ...p,
+      items: p.items ? [...p.items] : undefined,
+    }));
+    playlists.push(...loaded[me.id]);
   }
-  drawEditor({ what, item, lib, isNew });
-}
-function drawEditor({ what, item, lib, isNew }) {
-  const d = draft;
-  if (d.errors.server) serverCheck(d, lib?.name || 'your libraries');
-  const label = what === 'collection' ? 'collection' : 'playlist';
-  const title = isNew ? `New ${label}${lib && what === 'collection' ? ` in ${esc(lib.name)}` : ''}` : `Edit ${esc(item.name)}`;
-  const cats = [...new Set(collections.filter(c => c.library === lib?.id).map(c => c.category))];
-  const kindChoice = `<fieldset class="seg cl-kind"><legend>What’s in it</legend><div class="seg-track">
-      <label><input type="radio" name="cl-kind" value="manual"${d.smart ? '' : ' checked'}><span>Titles you choose</span></label>
-      <label><input type="radio" name="cl-kind" value="smart"${d.smart ? ' checked' : ''}><span>Whatever a rule finds</span></label></div></fieldset>
-      <p class="hint cl-kind-hint">${d.smart ? `A rule keeps it up to date: titles join and leave as ${what === 'collection' ? 'the library' : 'your libraries'} change${what === 'collection' ? ', and anything about the person looking is worked out for each person' : ''}.` : isNew ? `Starts empty: add titles from More on their page${what === 'collection' ? '' : ' or card'}.` : `${plural(item.items?.length || 0, 'title')}, in the order you set.`}</p>`;
-  const pins = what === 'collection' ? `<fieldset class="choice cl-pins"><legend>Show it as a row on</legend>
-      <label><input type="checkbox" data-d="home"${d.home ? ' checked' : ''}><span>Home<small>For everyone, after My List, in the order set from Home’s foot</small></span></label>
-      <label><input type="checkbox" data-d="libHome"${d.libHome ? ' checked' : ''}><span>${poss(lib.name)} home<small>In Recommended, in the order set there</small></span></label></fieldset>` : '';
-  const fields = `<div class="field"><label for="cl-name">Name</label><input id="cl-name" data-d="name" value="${esc(d.name)}" maxlength="100" autocomplete="off"${d.errors.name ? ' aria-invalid="true" aria-describedby="cl-name-err"' : ''}>${d.errors.name ? `<p class="field-error" id="cl-name-err">${A.svg('alert')}Give the ${label} a name.</p>` : ''}</div>
-    ${what === 'collection' ? `<div class="row"><div class="field grow"><label for="cl-cat">Category</label><select id="cl-cat" data-d="category">${[...new Set([...cats, d.category])].filter(c => c !== '__new').map(c => `<option${c === d.category ? ' selected' : ''}>${esc(c)}</option>`).join('')}<option value="__new"${d.category === '__new' ? ' selected' : ''}>A new category…</option></select><p class="hint">Collections are grouped by it in Collections.${item?.from === 'tool' ? ` ${poss(item.tool || 'The tool')} label names it, unless you choose.` : ''}</p></div></div>
-    ${d.category === '__new' ? `<div class="field cl-newcat"><label for="cl-newcat">The new category’s name</label><input id="cl-newcat" data-d="newCatName" value="${esc(d.newCatName)}" maxlength="50" autocomplete="off"${d.errors.newCat ? ' aria-invalid="true" aria-describedby="cl-newcat-err"' : ''}>${d.errors.newCat ? `<p class="field-error" id="cl-newcat-err">${A.svg('alert')}Name the new category, or choose one above.</p>` : ''}</div>` : ''}
-    <div class="field"><label for="cl-sum">Summary <span class="optional">(optional)</span></label><textarea id="cl-sum" data-d="summary" rows="2" maxlength="500">${esc(d.summary)}</textarea></div>` : ''}`;
-  const count = d.smart ? evaluate(d.rule, d.as) : [];
-  const listWord = LISTS[d.rule.list][1];
-  const waiting = d.smart ? incomplete(d.rule.where) : [];
-  const waitNote = waiting.length ? `<p class="cl-prev-wait">So far: ${[...new Set(waiting.map(x => x.label))].join(' and ')} ${waiting.length === 1 ? 'is' : 'are'} left out until chosen.</p>` : '';
-  const preview = d.smart ? `<aside class="cl-preview" aria-labelledby="cl-prev-h">
+  loadPlaylists();
+  const entryInfo = (spec) => {
+    const [id, season, number] = spec.split("/");
+    if (id.startsWith("show-")) {
+      const show = shows.find((s) => s.id === id);
+      if (!show) return null;
+      if (!season)
+        return {
+          kind: "show",
+          id,
+          title: show.title,
+          line: seasonCount(show),
+          art: show.poster,
+          minutes: 0,
+          href: `#show/${id}`,
+          play: `#play/${id}`,
+        };
+      const ep = show.seasons.find((s) => s.number === Number(season))?.episodes.find((e) => e[0] === Number(number));
+      if (!ep) return null;
+      return {
+        kind: "episode",
+        id: spec,
+        title: ep[1],
+        show: show.title,
+        line: `${show.title} · ${episodeCode(Number(season), ep[0])}`,
+        art: ep[5] || show.poster,
+        still: true,
+        minutes: ep[2],
+        href: `#show/${id}/season-${season}/episode-${number}`,
+        play: `#play/${id}/${season}/${number}/start`,
+      };
+    }
+    const f = film(id);
+    if (!f) return null;
+    return {
+      kind: "film",
+      id,
+      title: bareTitle(f[1], f[2]),
+      line: `${f[2]} · ${f[3]}`,
+      art: `${id}.jpg`,
+      minutes: creditsOf(id).minutes || 110,
+      href: `#title/${id}`,
+      play: `#play/${id}/start`,
+    };
+  };
+  const plItems = (p) => (p.kind === "smart" ? p.pick() : p.items).filter((s) => entryInfo(s));
+  const runtime = (mins) => {
+    const h = Math.floor(mins / 60),
+      m = mins % 60;
+    return h ? `${h} h${m ? ` ${m} min` : ""}` : `${m} min`;
+  };
+  const kindsOf = (specs) => {
+    const k = new Set(specs.map((s) => entryInfo(s).kind));
+    return k.size === 1 ? { film: "film", episode: "episode", show: "show" }[[...k][0]] : "title";
+  };
+
+  /* ---------- Covers ---------- */
+  // Chosen artwork comes first (the mockup has none). One made by hand shows
+  // its first work's poster. A smart collection's
+  // first poster changes, and is the first card under it anyway, so it gets a
+  // drawn cover: its mark on one of the theme's dark fields, a person for one
+  // that's different for each person.
+  const tones = ["forest", "deep", "night", "primary"];
+  const toneOf = (id) => tones[[...id].reduce((t, ch) => t + ch.charCodeAt(0), 0) % tones.length];
+  function coverArt(c, cls = "") {
+    if (c.kind === "smart")
+      return `<span class="cover collection-cover drawn tone-${toneOf(c.id)} ${cls}">${ic(viewerRule(c) ? "person" : "rule", "cl-cover-mark")}<span class="lettering" aria-hidden="true">${esc(c.name)}</span></span>`;
+    // Empty for this profile: the first it would hold.
+    const first = allOf(c)[0] || (c.pickAll?.() || []).filter(seen)[0];
+    return `<span class="cover collection-cover ${cls}">${first ? `<img src="${first}.jpg" alt="">` : ""}<span class="lettering" aria-hidden="true">${esc(c.name)}</span></span>`;
+  }
+  function mosaic(specs, cls = "") {
+    // Each picture once: two episodes of one show give its poster once.
+    const arts = [
+      ...new Set(
+        specs
+          .map((s) => entryInfo(s))
+          .map((i) => (i.kind === "episode" ? shows.find((x) => x.id === i.id.split("/")[0]).poster : i.art)),
+      ),
+    ].slice(0, 4);
+    if (!arts.length) return `<span class="pl-cover empty ${cls}" aria-hidden="true">${ic("playlist")}</span>`;
+    if (arts.length < 4) return `<span class="pl-cover ${cls}" aria-hidden="true"><img src="${arts[0]}" alt=""></span>`;
+    return `<span class="pl-cover four ${cls}" aria-hidden="true">${arts.map((a) => `<img src="${a}" alt="">`).join("")}</span>`;
+  }
+
+  /* ---------- index.html's helpers, as collections ---------- */
+  // A collection's poster: its cover, its name and how many works.
+  collectionPoster = function (c) {
+    const n = allOf(c).length;
+    const what = c.kind === "smart" && mock.admin ? "Smart · " : "";
+    return `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${plural(n, "film")}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, "film")}</small></a>`;
+  };
+  playlistRow = function (p) {
+    const items = plItems(p);
+    return `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span>${ic("more", "cl-icon chevron")}</a>`;
+  };
+  // The library's Collections tab: one shelf per category, Highlights first.
+  collectionPage = function (id) {
+    if (id) {
+      location.replace(`#collection/${id}`);
+      return "";
+    }
+    return "";
+  };
+  // A library's Recommended is drawn by the render hook below.
+  recommendedMovies = () => "";
+  window.boshCollections = () => visible();
+  window.boshHomeRows = () =>
+    rows.home
+      .map(byId)
+      .filter(Boolean)
+      .map((c) => ({ id: c.id, name: rowName(c), items: allOf(c).slice(0, 30) }))
+      .filter((c) => c.items.length);
+
+  /* ---------- Pages a library draws ---------- */
+  const libRoute = (parts) => accessibleLibraries.find((l) => l.id === parts[0] && l.id !== "playlists");
+  const kindWord = (lib) => (lib.id === "shows" ? "show" : "film");
+  function collectionsTab(lib) {
+    const mine = visible().filter((c) => c.library === lib.id);
+    const head =
+      mock.admin && !isTV()
+        ? `<div class="cl-tabbar adm"><p>${mine.length ? `${plural(mine.length, "collection")} in ${esc(lib.name)}, in ${plural(new Set(mine.map((c) => c.category)).size, "category", "categories")}.` : ""}</p><a class="btn secondary" href="#collection/new/${lib.id}">${ic("plus", "adm-icon")}New collection</a></div>`
+        : "";
+    if (clState === "loading") return head + skeletonShelves(2);
+    if (!mine.length) {
+      return (
+        head +
+        (mock.admin
+          ? emptyState(
+              "collection",
+              `No collections in ${lib.name} yet`,
+              `A collection gathers ${kindWord(lib)}s you choose, or every one a rule finds, such as unwatched thrillers. Put one on Home and everyone sees it as a row.`,
+              `<a href="#collection/new/${lib.id}">New collection</a>`,
+            )
+          : emptyState(
+              "collection",
+              "No collections here yet",
+              `Collections gather ${kindWord(lib)}s that go together. ${serverSample.owner || "Simon"}, who runs this server, makes them.`,
+            ))
+      );
+    }
+    const order = ["Highlights"];
+    const cats = [...new Set(mine.map((c) => c.category))].sort(
+      (a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b),
+    );
+    return (
+      head +
+      cats
+        .map(
+          (cat) =>
+            `<section class="movie-shelf"><div class="heading"><h2>${esc(cat)}</h2>${shelfControls(esc(cat))}</div><div class="poster-row">${mine
+              .filter((c) => c.category === cat)
+              .map(collectionPoster)
+              .join("")}</div></section>`,
+        )
+        .join("")
+    );
+  }
+  function recommendedTab(lib) {
+    const r = (rows[lib.id] || [])
+      .map(byId)
+      .filter(Boolean)
+      .filter((c) => allOf(c).length);
+    const resume = lib.items?.some((f) => f[0] === featured[0])
+      ? `<section class="movie-shelf"><h2>Continue Watching</h2><button class="resume-card" data-play="${featured[0]}/resume" aria-label="Resume ${esc(featured[1])}, ${resumePoint.remaining}"><img src="${heroStill}" alt=""><progress max="100" value="${resumePoint.percent}" aria-label="Playback progress"></progress><strong${titleLangOf(featured[0])}>${titleText(featured[0], esc(featured[1]))}</strong><small>${resumePoint.remaining}</small></button></section>`
+      : "";
+    const shelves = r
+      .map(
+        (c) =>
+          `<section class="movie-shelf"><div class="heading"><h2>${esc(c.name)}</h2><a href="#collection/${c.id}" aria-label="View ${esc(c.name)} collection">View collection</a>${shelfControls(esc(c.name))}</div><div class="poster-row">${movieCards({ items: allOf(c).slice(0, 30) })}</div></section>`,
+      )
+      .join("");
+    const foot =
+      mock.admin && !isTV()
+        ? `<p class="cl-arrange adm"><a class="btn quiet" href="#rows/${lib.id}">${ic("edit", "adm-icon")}Arrange the rows on ${poss(lib.name)} home</a></p>`
+        : "";
+    return resume + shelves + foot;
+  }
+  renderHooks.push((parts) => {
+    const lib = libRoute(parts);
+    if (!lib || lib.items?.length === 0) return;
+    const section = parts[1];
+    if (section !== "collections" && section !== "recommended") return;
+    if (lib.id === "shows" && section === "recommended") return; // TV Shows keeps its own rows
+    view.querySelectorAll(".library-head ~ *").forEach((n) => n.remove());
+    view.insertAdjacentHTML("beforeend", section === "collections" ? collectionsTab(lib) : recommendedTab(lib));
+    view.querySelectorAll(".poster-row").forEach((row) => shelfObserver.observe(row));
+  });
+  // Home: the administrators' rows come from window.boshHomeRows (index.html);
+  // administrators get a way to arrange them at Home's foot.
+  renderHooks.push((parts) => {
+    if (!["home", ""].includes(parts[0]) || !mock.admin || isTV() || mock.state === "empty" || mock.state === "loading")
+      return;
+    if (!view.querySelector(".hero")) return;
+    view.insertAdjacentHTML(
+      "beforeend",
+      `<p class="cl-arrange adm"><a class="btn quiet" href="#rows/home">${ic("edit", "adm-icon")}Arrange Home’s rows</a></p>`,
+    );
+  });
+  // A work's page: the collections it's in, after its cast.
+  renderHooks.push((parts) => {
+    if (parts[0] !== "title" || !film(parts[1])) return;
+    const ins = visible().filter((c) => allOf(c).includes(parts[1]));
+    if (!ins.length) return;
+    view.insertAdjacentHTML(
+      "beforeend",
+      `<section class="movie-shelf cl-in"><div class="heading"><h2>In ${ins.length === 1 ? "a collection" : "collections"}</h2></div><div class="poster-row">${ins.map(collectionPoster).join("")}</div></section>`,
+    );
+  });
+
+  /* ---------- Skeletons, empty and error ---------- */
+  const skeletonShelves = (n) =>
+    Array.from(
+      { length: n },
+      () =>
+        `<div class="cl-skel-shelf" aria-hidden="true"><span class="cl-skel line w30"></span><div class="cl-skel-row">${'<span class="cl-skel poster"></span>'.repeat(6)}</div></div>`,
+    ).join("") + '<p class="sr-only" role="status">Loading collections…</p>';
+  const skeletonPage = (square) =>
+    `<div class="cl-head" aria-hidden="true"><span class="cl-skel ${square ? "square" : "poster"} cl-head-art"></span><div class="cl-head-text"><span class="cl-skel line w60 tall"></span><span class="cl-skel line w30"></span><span class="cl-skel line w80"></span><span class="cl-skel line w40"></span></div></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
+  const outOfDate = () =>
+    clState === "error"
+      ? `<div class="adm"><div class="notice trouble cl-stale" role="status">${ic("sync", "adm-icon")}<div><p><strong>This page couldn’t be brought up to date.</strong> The server said: “The catalog is busy with a scan; try again in a moment.”</p><button type="button" class="btn secondary" data-cl-retry>Retry</button></div></div></div>`
+      : "";
+  const nothingHere = () => {
+    document.title = "Bosh · Nothing here";
+    document
+      .querySelectorAll("#destinations a[aria-current], .mobile-home[aria-current]")
+      .forEach((a) => a.removeAttribute("aria-current"));
+    view.className = "library";
+    view.innerHTML = emptyState(
+      "search",
+      "Nothing here",
+      "This address doesn’t lead to anything in your libraries. Search for what you were after, or go back Home.",
+      '<a class="empty-action" href="#home">Go to Home</a>',
+      "h1",
+    );
+  };
+
+  /* ---------- The rule, in words ---------- */
+  const FIELDS = [
+    [
+      "The title",
+      [
+        ["title", "Title", "text"],
+        ["year", "Year", "number"],
+        ["decade", "Decade", "choice", ["1990s", "2000s", "2010s", "2020s"]],
+        [
+          "genre",
+          "Genre",
+          "tag",
+          [
+            "Action & Adventure",
+            "Comedy",
+            "Documentary",
+            "Drama",
+            "Horror",
+            "Kids & Family",
+            "Sci-Fi & Fantasy",
+            "Thriller",
+          ],
+        ],
+        ["label", "Label", "tag", ["Scary", "Family Night", "Too sad"], "admin"],
+        ["collection", "Collection", "tag", null],
+        ["studio", "Studio", "tag", ["A24", "Legendary", "Pixar", "Warner Bros."]],
+        ["country", "Country", "tag", ["United Kingdom", "United States"]],
+        ["rating", "Content rating", "tag", ["G", "PG", "PG-13", "R"]],
+        ["duration", "Length", "minutes"],
+      ],
+    ],
+    [
+      "People",
+      [
+        ["actor", "Actor", "person"],
+        ["director", "Director", "person"],
+        ["writer", "Writer", "person"],
+        ["producer", "Producer", "person"],
+      ],
+    ],
+    [
+      "Dates",
+      [
+        ["released", "Released", "date"],
+        ["added", "Added", "date"],
+      ],
+    ],
+    [
+      "Ratings",
+      [
+        ["critics", "Critics’ rating", "score"],
+        ["audience", "Audience rating", "score"],
+      ],
+    ],
+    [
+      "The copy",
+      [
+        ["resolution", "Resolution", "choice", ["4K", "1080p", "720p", "SD"]],
+        ["hdr", "HDR", "choice", ["HDR", "Dolby Vision", "SDR"]],
+        ["edition", "Edition", "text"],
+        ["audioLang", "Audio language", "tag", ["English", "French", "Japanese", "Spanish"]],
+        ["subLang", "Subtitle language", "tag", ["English", "French", "Spanish"]],
+      ],
+    ],
+    [
+      "For whoever is looking",
+      [
+        ["watch", "Watch state", "watch", ["unwatched", "in progress", "watched"]],
+        ["plays", "Times watched", "number"],
+        ["lastWatched", "Last watched", "date"],
+        ["myRating", "Their rating", "score"],
+        ["myList", "My List", "mylist"],
+      ],
+    ],
+  ];
+  const fieldDef = (key) => FIELDS.flatMap(([, f]) => f).find((f) => f[0] === key) || ["?", key, "text"];
+  const OPS = {
+    text: [
+      ["is", "is"],
+      ["not", "is not"],
+      ["contains", "contains"],
+      ["lacks", "doesn’t contain"],
+    ],
+    tag: [
+      ["is", "is"],
+      ["not", "is not"],
+    ],
+    person: [
+      ["is", "is"],
+      ["not", "is not"],
+    ],
+    choice: [
+      ["is", "is"],
+      ["not", "is not"],
+    ],
+    number: [
+      ["is", "is"],
+      ["least", "is at least"],
+      ["most", "is at most"],
+      ["between", "is between"],
+    ],
+    minutes: [
+      ["least", "is at least"],
+      ["most", "is at most"],
+      ["between", "is between"],
+    ],
+    score: [
+      ["least", "is at least"],
+      ["most", "is at most"],
+    ],
+    date: [
+      ["last", "is in the last"],
+      ["notLast", "isn’t in the last"],
+      ["before", "is before"],
+      ["after", "is after"],
+    ],
+    watch: [
+      ["is", "is"],
+      ["not", "isn’t"],
+    ],
+    mylist: [
+      ["in", "has it"],
+      ["out", "doesn’t have it"],
+    ],
+  };
+  const opWord = (type, op) => (OPS[type].find((o) => o[0] === op) || OPS[type][0])[1];
+  function valueWords(f, c) {
+    const [, , type] = f;
+    const v = c.value;
+    if (type === "tag" || type === "person") return (v || []).map((x) => `“${esc(x)}”`).join(" or ") || "…";
+    if (type === "date")
+      return ["last", "notLast"].includes(c.op) ? `${v?.[0] ?? "…"} ${v?.[1] || "days"}` : esc(v || "…");
+    if (type === "minutes") return c.op === "between" ? `${v?.[0] ?? "…"} and ${v?.[1] ?? "…"} min` : `${v ?? "…"} min`;
+    if (type === "number" && c.op === "between") return `${v?.[0] ?? "…"} and ${v?.[1] ?? "…"}`;
+    if (type === "score") return `${v ?? "…"} out of 10`;
+    if (type === "mylist") return "";
+    return esc(v ?? "…");
+  }
+  function condWords(c) {
+    const f = fieldDef(c.field),
+      [, label, type] = f;
+    if (type === "watch") {
+      const yes = c.op !== "not";
+      if (c.value === "in progress") return `the person looking ${yes ? "is" : "isn’t"} part way through it`;
+      return `the person looking ${(c.value === "watched") === yes ? "has" : "hasn’t"} watched it`;
+    }
+    if (type === "mylist") return `it’s ${c.op === "out" ? "not " : ""}in their My List`;
+    if (c.field === "myRating") return `their rating ${opWord(type, c.op)} ${valueWords(f, c)}`;
+    return `${label.toLowerCase().replace("critics’", "critics’")} ${opWord(type, c.op)} ${valueWords(f, c)}`;
+  }
+  function groupWords(g, top) {
+    const parts = g.items
+      .map((n) => (n.items ? (n.items.length ? `(${groupWords(n)})` : "") : condWords(n)))
+      .filter(Boolean);
+    return parts.join(g.match === "all" ? " and " : " or ");
+  }
+  const SORTS = [
+    ["added", "Date added, newest first"],
+    ["released", "Release date, newest first"],
+    ["title", "Title, A to Z"],
+    ["audience", "Audience rating, highest first"],
+    ["custom", "Their own order"],
+  ];
+  const LISTS = {
+    movies: ["Movies", "movie"],
+    shows: ["Shows", "show"],
+    seasons: ["Seasons", "season"],
+    episodes: ["Episodes", "episode"],
+  };
+  // The rule as a lead and a short list, one line for each condition at the top:
+  // "The first 20 movies, newest added first, where: · genre is … · …".
+  const sortShort = {
+    added: "newest added first",
+    released: "newest released first",
+    title: "A to Z",
+    audience: "highest rated first",
+  };
+  function ruleHtml(rule) {
+    const top = rule.where,
+      lines = top.items.map((n) => (n.items ? (n.items.length ? groupWords(n) : "") : condWords(n))).filter(Boolean);
+    const lead = `${rule.limit ? `The first ${rule.limit}` : "All the"} ${LISTS[rule.list][0].toLowerCase()}, ${sortShort[rule.sort] || sortShort.added}`;
+    if (!lines.length) return `<span class="cl-rule-lead">${lead}.</span>`;
+    return `<span class="cl-rule-lead">${lead}, where${top.match === "any" && lines.length > 1 ? " any of these is true" : ""}:</span><ul class="cl-rule-list">${lines.map((l) => `<li>${l}</li>`).join("")}</ul>`;
+  }
+
+  /* ---------- A collection's page ---------- */
+  let editingOrder = null,
+    note = null; // the id of the collection whose order is being changed
+  // A tool is named as the administrator named its token, never by the app it
+  // is (DESIGN.md → Principles); without a name, "another tool".
+  const toolName = (c) => esc(c.tool || "another tool");
+  const sorts = { custom: "Collection order", released: "Release date", title: "Title", added: "Date added" };
+  function collectionHeader(c, ids, sortedIds) {
+    const years = ids.map(yearOf).filter(Boolean),
+      span = years.length
+        ? Math.min(...years) === Math.max(...years)
+          ? `${Math.min(...years)}`
+          : `${Math.min(...years)}–${Math.max(...years)}`
+        : "";
+    const mins = ids.reduce((t, id) => t + (creditsOf(id).minutes || 0), 0);
+    const lib = libOf(c);
+    // What only administrators read: where it comes from and what keeps it.
+    const adminLine = !mock.admin
+      ? ""
+      : c.kind === "smart"
+        ? `<div class="cl-source">${ic("rule")}<div class="cl-source-body"><span class="cl-source-name">Updates itself${viewerRule(c) ? ' <span class="cl-viewer">' + ic("person", "cl-icon tiny") + "Different for each person</span>" : ""}</span>${ruleHtml(c.rule)}</div></div>`
+        : c.from === "tool"
+          ? `<div class="cl-source">${ic("sync")}<p><span class="cl-source-name">Kept by ${toolName(c)}</span> A tool makes this collection on its own schedule: what you change here lasts until its next run.</p></div>`
+          : c.from === "plex"
+            ? `<div class="cl-source">${ic("info")}<p><span class="cl-source-name">Brought from Plex as a fixed list</span> It was smart in Plex, but ${esc(c.plexWhy)}, so it came as the films it held then. <a href="#collection/${c.id}/edit/rule">Give it a rule</a></p></div>`
+            : "";
+    // What a watcher reads when the collection is different for each person.
+    const viewerLine =
+      !mock.admin && viewerRule(c)
+        ? `<p class="cl-for-you">${ic("person", "cl-icon tiny")}Made for whoever is looking: it leaves out what you’ve watched.</p>`
+        : "";
+    const actions = ids.length
+      ? `<div class="cl-actions"><a class="action cl-play" href="#play/${(sortedIds || ids)[0]}/start" data-cl-play="${c.id}">${ic("play")}Play</a><a class="sheet-secondary cl-shuffle" href="#play/${ids[Math.floor(ids.length / 2)]}/start">${ic("shuffle")}Shuffle</a>${mock.admin && !isTV() ? collectionMore(c) : ""}</div>`
+      : mock.admin && !isTV()
+        ? `<div class="cl-actions">${collectionMore(c)}</div>`
+        : "";
+
+    return `<a class="back" href="#${lib.id}/collections">← ${poss(lib.name)} collections</a>
+  <div class="cl-head">${coverArt(c, "cl-head-art")}<div class="cl-head-text">
+    <h1>${esc(c.name)}</h1>
+    ${ids.length ? `<p class="cl-facts">${plural(ids.length, "film")}${span ? ` <span aria-hidden="true">·</span> <span class="media-meta">${span}</span>` : ""}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>` : ""}
+    ${c.summary ? `<p class="cl-summary">${esc(c.summary)}</p>` : ""}${viewerLine}${adminLine}${actions}<p class="cl-note" role="status">${note ? note : ""}</p></div></div>`;
+  }
+  function collectionMore(c) {
+    const lib = libOf(c),
+      onHome = rows.home.includes(c.id),
+      onLib = (rows[c.library] || []).includes(c.id);
+    return `<button class="sheet-secondary sheet-more" popovertarget="cl-more">${ic("more")}More</button>
+  <div class="flyout more-menu" id="cl-more" popover aria-label="More for ${esc(c.name)}"><div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" popovertarget="cl-more" popovertargetaction="hide">Done</button></div>
+  <a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}<small>${c.from === "tool" ? `${c.tool ? toolName(c) : "The tool"} puts it back at its next run` : c.kind === "smart" ? "Its name, category and rule" : "Its name, category and summary"}</small></span></a>
+  ${c.kind === "manual" && c.sort === "custom" ? `<button type="button" data-cl-order>${ic("grip")}<span>Change the order<small>${c.from === "tool" ? `${c.tool ? toolName(c) : "The tool"} puts it back at its next run` : "Drag, or move one at a time"}</small></span></button>` : ""}
+  <hr><p class="menu-head">Show as a row on</p>
+  <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-pin="home">${ic(onHome ? "check" : "home")}<span>Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>
+  <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-pin="${esc(c.library)}">${ic(onLib ? "check" : "library")}<span>${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : "In Recommended"}</small></span></button>
+  <hr><button type="button" data-cl-art>${ic("art")}<span>Choose artwork<small>Its poster and background</small></span></button>
+  <button type="button" data-cl-delete class="cl-danger">${ic("trash")}<span>Delete the collection<small>Not its films: they stay in ${esc(lib.name)}</small></span></button></div>`;
+  }
+  function collectionView(c) {
+    const ids = allOf(c);
+    const sortKey = new URLSearchParams(location.search).get("sort") || (c.kind === "smart" ? "rule" : c.sort);
+    const sorted = [...ids];
+    if (sortKey === "title") sorted.sort((a, b) => film(a)[1].localeCompare(film(b)[1]));
+    if (sortKey === "released") sorted.sort((a, b) => yearOf(a) - yearOf(b));
+    if (sortKey === "added") sorted.sort((a, b) => arrived(a) - arrived(b));
+    const sortChoices = [
+      c.kind === "smart" ? ["rule", "The rule’s order"] : [c.sort, sorts[c.sort]],
+      ...Object.entries(sorts).filter(([k]) => k !== c.sort && k !== "custom"),
+    ];
+    let body;
+    if (!ids.length && c.kind !== "smart") {
+      body = emptyState(
+        "collection",
+        `Nothing in ${c.name} yet`,
+        "To add a film, choose Add to a collection in More on its page, or on its card.",
+        `<a href="#${c.library}/library">Browse ${esc(libOf(c).name)}</a>`,
+      ); // only administrators reach an empty one
+    } else if (!ids.length) {
+      body =
+        viewerRule(c) && couldHold(c)
+          ? emptyState(
+              "check",
+              `You’ve watched everything in ${c.name}`,
+              limited
+                ? "It fills again as new films arrive."
+                : "It fills again as new films arrive, or as you forget the old ones.",
+              `<a href="#${c.library}">Browse ${esc(libOf(c).name)}</a>`,
+            )
+          : emptyState(
+              "rule",
+              "Nothing matches this rule yet",
+              `It fills by itself as films that match arrive.${mock.admin ? " Or loosen the rule." : ""}`,
+              mock.admin ? `<a href="#collection/${c.id}/edit">Edit the rule</a>` : "",
+            );
+    } else if (editingOrder === c.id && c.kind === "manual" && mock.admin) {
+      body = `<div class="adm cl-order-head"><p>Drag a film, or use its arrows. Changes save as you go, and everyone sees the new order.</p><button type="button" class="btn primary" data-cl-order-done>Done</button></div>${orderList(
+        c.items.filter(seen).map((id) => entryInfo(id)),
+        { removable: true },
+      )}`;
+    } else {
+      body = `<div class="tools cl-tools"><label>Sort <select data-cl-sort>${sortChoices.map(([k, l]) => `<option value="${k}"${k === sortKey ? " selected" : ""}>${l}</option>`).join("")}</select></label></div><div class="grid">${sorted.map((id) => entry(film(id))).join("")}</div>`;
+    }
+    return collectionHeader(c, ids, sorted) + body;
+  }
+  // Empty states use index.html's emptyState, with the icons this file adds.
+  const baseEmpty = emptyState;
+  emptyState = function (symbol, title, description, action = "", level = "h2") {
+    if (!["rule", "check", "playlist"].includes(symbol)) return baseEmpty(symbol, title, description, action, level);
+    return baseEmpty("collection", title, description, action, level).replace(
+      /<path d="[^"]*"\/>/,
+      `<path d="${P[symbol]}"/>`,
+    );
+  };
+  extraPages.collection = {
+    title: (parts) =>
+      parts[1] === "new"
+        ? "New collection"
+        : `${byId(parts[1])?.name || "Nothing here"}${parts[2] === "edit" ? " · Edit" : ""}`,
+    get active() {
+      const [, id, x] = location.hash.slice(1).split("/");
+      return id === "new" ? x || "library" : byId(id)?.library || "";
+    },
+    render(parts) {
+      const [, id, sub] = parts;
+      view.className = "library cl-page";
+      if (id === "new" || sub === "edit") {
+        if (!mock.admin) return nothingHere();
+        const c = id === "new" ? null : byId(id);
+        if (id !== "new" && !c) return nothingHere();
+        return editor({
+          what: "collection",
+          item: c,
+          library: id === "new" ? parts[2] || "library" : c.library,
+          parts,
+        });
+      }
+      const c = byId(id);
+      // Nothing in it this profile may see: as if it didn't exist (limits never show).
+      if (!c || (!allOf(c).length && !mock.admin && !(viewerRule(c) && couldHold(c)))) return nothingHere();
+      if (clState === "loading") {
+        view.innerHTML = skeletonPage();
+        return;
+      }
+      view.innerHTML = outOfDate() + collectionView(c);
+    },
+  };
+
+  /* ---------- Reordering a list (a playlist, a collection by hand) ---------- */
+  function orderList(items, { removable = true } = {}) {
+    const touch = matchMedia("(pointer:coarse)").matches;
+    return `<ol class="ord" data-ord>${items
+      .map(
+        (
+          it,
+          i,
+        ) => `<li class="ord-row${it.unavailable ? " off" : ""}" data-entry="${esc(it.id)}" draggable="${!isTV() && !touch}">
+    <span class="ord-grip" aria-hidden="true">${ic("grip")}</span><span class="ord-n" aria-hidden="true">${i + 1}</span>
+    <a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.kind === "episode" ? it.line + ", " + it.title : it.title)}"><span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span>
+      <span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)}${it.minutes ? ` · ${runtime(it.minutes)}` : ""}</small></span></a>
+    <span class="ord-ctl"><button type="button" class="ord-btn" data-ord-move="-1" aria-label="Move ${esc(it.title)} up"${i === 0 ? ' aria-disabled="true"' : ""}>${ic("up")}</button><button type="button" class="ord-btn" data-ord-move="1" aria-label="Move ${esc(it.title)} down"${i === items.length - 1 ? ' aria-disabled="true"' : ""}>${ic("down")}</button>${removable ? `<button type="button" class="ord-btn" data-ord-remove aria-label="Remove ${esc(it.title)}">${ic("close")}</button>` : ""}</span>
+    <button type="button" class="ord-btn ord-menu" data-ord-menu aria-expanded="false" aria-label="More for ${esc(it.title)}">${ic("more")}</button></li>`,
+      )
+      .join("")}</ol>`;
+  }
+  // The list being ordered: the playlist's or the collection's items.
+  function orderTarget() {
+    const [r, id] = location.hash.slice(1).split("/");
+    if (r === "playlists") {
+      const p = playlists.find((x) => x.id === id);
+      return p && p.kind === "manual" ? { list: p.items, name: p.name, redraw: () => drawPlaylist(p) } : null;
+    }
+    if (r === "collection") {
+      const c = byId(id);
+      return c?.kind === "manual"
+        ? {
+            list: c.items,
+            name: c.name,
+            redraw: () => {
+              view.innerHTML = collectionView(c);
+            },
+          }
+        : null;
+    }
+    return null;
+  }
+  let undo = null;
+  function afterChange(t, focusSel, text, undoFn) {
+    undo = undoFn || null;
+    note = text
+      ? `${esc(text)}${undoFn ? ' <button type="button" class="link-button" data-cl-undo>Undo</button>' : ""}`
+      : null;
+    t.redraw();
+    note = null;
+    if (focusSel)
+      (view.querySelector(focusSel) || view.querySelector(".cl-note button") || view.querySelector("h1"))?.focus();
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    // Phones: a row's ⋯ swaps in its Move and Remove; elsewhere puts them away.
+    const om = t.closest("[data-ord-menu]");
+    view.querySelectorAll(".ord-row.show-ctl").forEach((r) => {
+      if (!r.contains(t)) {
+        r.classList.remove("show-ctl");
+        r.querySelector("[data-ord-menu]")?.setAttribute("aria-expanded", "false");
+      }
+    });
+    if (om) {
+      const r = om.closest(".ord-row");
+      const open = r.classList.toggle("show-ctl");
+      om.setAttribute("aria-expanded", String(open));
+      if (open) r.querySelector(".ord-btn:not([aria-disabled=true]):not(.ord-menu)")?.focus();
+      return;
+    }
+    const mv = t.closest("[data-ord-move]");
+
+    if (mv) {
+      if (mv.getAttribute("aria-disabled") === "true") return;
+      const target = orderTarget();
+      if (!target) return;
+      const spec = mv.closest("[data-entry]").dataset.entry,
+        by = Number(mv.dataset.ordMove),
+        wasOpen = mv.closest(".ord-row").classList.contains("show-ctl");
+      const i = target.list.indexOf(spec),
+        j = i + by;
+      if (i < 0 || j < 0 || j >= target.list.length) return;
+      [target.list[i], target.list[j]] = [target.list[j], target.list[i]];
+      afterChange(target, null);
+      const row = view.querySelector(`[data-entry="${CSS.escape(spec)}"]`);
+      if (wasOpen) row?.classList.add("show-ctl");
+
+      const again = row?.querySelector(`[data-ord-move="${by}"]`);
+      (again?.getAttribute("aria-disabled") === "true"
+        ? row.querySelector(`[data-ord-move="${-by}"]`)
+        : again
+      )?.focus();
+      say(`Moved to ${j + 1} of ${target.list.length}.`);
+      return;
+    }
+    const rm = t.closest("[data-ord-remove]");
+    if (rm) {
+      const target = orderTarget();
+      if (!target) return;
+      const spec = rm.closest("[data-entry]").dataset.entry,
+        i = target.list.indexOf(spec);
+      if (i < 0) return;
+      target.list.splice(i, 1);
+      const next = target.list[i] || target.list[i - 1];
+      afterChange(
+        target,
+        next ? `[data-entry="${CSS.escape(next)}"] .ord-main` : null,
+        `Removed ${entryInfo(spec)?.title || "it"}.`,
+        () => target.list.splice(i, 0, spec),
+      );
+      if (!next) view.querySelector(".cl-note button")?.focus();
+      return;
+    }
+    if (t.closest("[data-cl-undo]")) {
+      const u = undo;
+      undo = null;
+      const target = orderTarget();
+      if (u) u();
+      if (target) afterChange(target, "h1");
+      else route();
+      say("Undone.");
+      return;
+    }
+    if (t.closest("[data-cl-order]")) {
+      document.getElementById("cl-more")?.hidePopover();
+      editingOrder = location.hash.slice(1).split("/")[1];
+      route();
+      view.querySelector("[data-cl-order-done]")?.focus();
+      return;
+    }
+    if (t.closest("[data-cl-order-done]")) {
+      editingOrder = null;
+      route();
+      view.querySelector(".sheet-more")?.focus();
+      say("Done. The new order is saved.");
+      return;
+    }
+    if (t.closest("[data-cl-retry]")) {
+      const u = new URL(location.href);
+      u.searchParams.delete("cl");
+      location.replace(u);
+      return;
+    }
+    const pin = t.closest("[data-cl-pin]");
+    if (pin) {
+      const c = byId(location.hash.slice(1).split("/")[1]);
+      const where = pin.dataset.clPin;
+      rows[where] ||= [];
+      const on = rows[where].includes(c.id);
+      if (on) rows[where] = rows[where].filter((x) => x !== c.id);
+      else rows[where].push(c.id);
+      const place = where === "home" ? "Home" : `${poss(libOf(c).name, false)} home`;
+      document.getElementById("cl-more")?.hidePopover();
+      afterChange(
+        {
+          redraw: () => {
+            view.innerHTML = collectionView(c);
+          },
+        },
+        ".sheet-more",
+        on
+          ? `Taken off ${place}.`
+          : `On ${place}, as its last row. Arrange the rows from ${where === "home" ? "Home’s foot" : "Recommended"}.`,
+        () => {
+          if (on) rows[where].push(c.id);
+          else rows[where] = rows[where].filter((x) => x !== c.id);
+        },
+      );
+      return;
+    }
+    if (t.closest("[data-cl-delete]")) {
+      const c = byId(location.hash.slice(1).split("/")[1]);
+      document.getElementById("cl-more")?.hidePopover();
+      const placed = ["home", c.library]
+        .filter((w) => (rows[w] || []).includes(c.id))
+        .map((w) => (w === "home" ? "Home" : `${poss(libOf(c).name, false)} home`));
+      return A.askFirst({
+        title: `Delete ${esc(c.name)}?`,
+        confirm: "Delete the collection",
+        body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(" and ")}` : ""}. Its ${plural(allOf(c).length, "film")} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? "<p>It’s one of the four Bosh starts with: New collection can make it again.</p>" : "<p>This can’t be undone.</p>"}`,
+        onConfirm: () => {
+          const lib = c.library;
+          collections.splice(collections.indexOf(c), 1);
+          for (const k in rows) rows[k] = rows[k].filter((x) => x !== c.id);
+          location.hash = `#${lib}/collections`;
+          setTimeout(() => say(`Deleted ${c.name}.`), 100);
+        },
+      });
+    }
+    if (t.closest("[data-cl-art]")) {
+      document.getElementById("cl-more")?.hidePopover();
+      say("Choose artwork opens as it does on a work’s page.");
+    }
+  });
+  document.addEventListener("change", (e) => {
+    const s = e.target.closest("[data-cl-sort]");
+    if (!s) return;
+    const u = new URL(location.href);
+    u.searchParams.set("sort", s.value);
+    history.replaceState(null, "", u);
+    route();
+    view.querySelector("[data-cl-sort]")?.focus();
+  });
+  // Dragging a row (desk): dropped on another row, it takes that row's place.
+  let dragged = null;
+  document.addEventListener("dragstart", (e) => {
+    const r = e.target.closest?.(".ord-row");
+    if (!r) return;
+    dragged = r.dataset.entry;
+    r.classList.add("dragging");
+    e.dataTransfer.effectAllowed = "move";
+  });
+  document.addEventListener("dragover", (e) => {
+    if (dragged && e.target.closest?.(".ord-row")) {
+      e.preventDefault();
+      view.querySelectorAll(".ord-row.over").forEach((r) => r.classList.remove("over"));
+      e.target.closest(".ord-row").classList.add("over");
+    }
+  });
+  document.addEventListener("dragend", () => {
+    dragged = null;
+    view.querySelectorAll(".ord-row.dragging,.ord-row.over").forEach((r) => r.classList.remove("dragging", "over"));
+  });
+  document.addEventListener("drop", (e) => {
+    const r = e.target.closest?.(".ord-row");
+    if (!dragged || !r) return;
+    e.preventDefault();
+    const target = orderTarget();
+    if (!target) return;
+    const from = target.list.indexOf(dragged),
+      to = target.list.indexOf(r.dataset.entry);
+    if (from < 0 || to < 0) return;
+    target.list.splice(to, 0, target.list.splice(from, 1)[0]);
+    const spec = dragged;
+    dragged = null;
+    afterChange(target, `[data-entry="${CSS.escape(spec)}"] .ord-main`);
+    say(`Moved to ${to + 1} of ${target.list.length}.`);
+  });
+
+  /* ---------- Playlists ---------- */
+  function playlistsPage() {
+    view.className = "library cl-page";
+    const head = `<div class="library-head"><div class="library-name">${ic("playlist", "")}<h1>Playlists</h1></div>${playlists.length && !isTV() ? `<a class="pl-new btn secondary" href="#playlists/new">${ic("plus", "adm-icon")}New playlist</a>` : ""}</div>`;
+    if (clState === "loading") {
+      view.innerHTML =
+        head +
+        `<div aria-hidden="true">${'<div class="cl-skel-plrow"><span class="cl-skel square"></span><span class="cl-skel line w40"></span></div>'.repeat(4)}</div><p class="sr-only" role="status">Loading playlists…</p>`;
+      return;
+    }
+    if (!playlists.length) {
+      view.innerHTML =
+        head +
+        emptyState(
+          "playlist",
+          "No playlists yet",
+          "A playlist is yours alone: films and episodes in the order you choose, to play one after another. Add a title from More on its page, or start one here.",
+          isTV() ? "" : '<a href="#playlists/new">New playlist</a>',
+        );
+      return;
+    }
+    view.innerHTML = head + `<div class="pl-list adm">${playlists.map(playlistRow).join("")}</div>`;
+  }
+  function drawPlaylist(p) {
+    const items = plItems(p),
+      infos = items.map(entryInfo);
+    const mins = infos.reduce((t, i) => t + i.minutes, 0);
+    const owner = "Your playlist";
+
+    const more = isTV()
+      ? ""
+      : `<button class="sheet-secondary sheet-more" popovertarget="pl-more">${ic("more")}More</button>
+    <div class="flyout more-menu" id="pl-more" popover aria-label="More for ${esc(p.name)}"><div class="menu-top"><h2 class="menu-head">${esc(p.name)}</h2><button type="button" class="menu-done" popovertarget="pl-more" popovertargetaction="hide">Done</button></div>
+    <a href="#playlists/${p.id}/edit">${ic("edit")}<span>${p.kind === "smart" ? "Edit the rule<small>Its name and rule</small>" : "Rename<small>Its name</small>"}</span></a>
+    ${p.kind === "manual" ? `<button type="button" data-pl-tosmart>${ic("rule")}<span>Make it update itself<small>A rule picks what’s in it, in place of the titles you chose</small></span></button>` : ""}
+    <hr><button type="button" data-pl-delete class="cl-danger">${ic("trash")}<span>Delete the playlist<small>Not what’s in it</small></span></button></div>`;
+    const rule =
+      p.kind === "smart"
+        ? `<div class="cl-source">${ic("rule")}<div class="cl-source-body"><span class="cl-source-name">Updates itself</span>${ruleHtml(p.rule)}</div></div>`
+        : "";
+    const actions = items.length
+      ? `<div class="cl-actions"><a class="action cl-play" href="${infos[0].play}${p.kind === "manual" && infos.every((i) => i.kind === "film") ? `/pl-${p.id}` : ""}">${ic("play")}Play</a>${items.length > 1 ? `<a class="sheet-secondary cl-shuffle" href="${infos[Math.min(2, infos.length - 1)].play}">${ic("shuffle")}Shuffle</a>` : ""}${more}</div>`
+      : `<div class="cl-actions">${more}</div>`;
+    const body = !items.length
+      ? p.kind === "smart"
+        ? emptyState(
+            "rule",
+            "Nothing matches right now",
+            "It fills by itself as titles that match its rule arrive, or as you watch what it leaves out.",
+            `<a href="#playlists/${p.id}/edit">Edit the rule</a>`,
+          )
+        : emptyState(
+            "playlist",
+            `Nothing in ${p.name} yet`,
+            "To add a film or an episode, choose Add to a playlist in More on its page, or on its card.",
+          )
+      : p.kind === "smart"
+        ? `<ol class="ord fixed">${infos.map((it, i) => `<li class="ord-row"><span class="ord-n" aria-hidden="true">${i + 1}</span><a class="ord-main" href="${it.play}" aria-label="Play ${esc(it.title)}"><span class="ord-art${it.still ? " still" : ""}"><img src="${it.art}" alt=""></span><span class="ord-text"><strong>${esc(it.title)}</strong><small>${esc(it.line)} · ${runtime(it.minutes)}</small></span></a></li>`).join("")}</ol>`
+        : orderList(infos);
+    view.innerHTML = `${outOfDate()}<a class="back" href="#playlists">← Playlists</a>
+  <div class="cl-head pl-head">${mosaic(items, "cl-head-art")}<div class="cl-head-text"><h1>${esc(p.name)}</h1>
+  <p class="cl-facts">${owner} <span aria-hidden="true">·</span> ${plural(items.length, kindsOf(items))}${mins ? ` <span aria-hidden="true">·</span> <span class="media-meta">${runtime(mins)}</span>` : ""}</p>${rule}${actions}<p class="cl-note" role="status">${note || ""}</p></div></div>${body}`;
+  }
+  extraPages.playlists = {
+    title: (parts) =>
+      parts[1] === "new"
+        ? "New playlist"
+        : parts[1]
+          ? playlists.find((p) => p.id === parts[1])?.name || "Nothing here"
+          : "Playlists",
+    active: "playlists",
+    render(parts) {
+      const [, id, sub] = parts;
+      if (!id) return playlistsPage();
+      view.className = "library cl-page";
+      if (id === "new") return editor({ what: "playlist", item: null, parts });
+      const p = playlists.find((x) => x.id === id);
+      if (!p) return nothingHere();
+      if (sub === "edit") return editor({ what: "playlist", item: p, parts });
+      if (clState === "loading") {
+        view.innerHTML = skeletonPage(true);
+        return;
+      }
+      drawPlaylist(p);
+    },
+  };
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-pl-delete]")) {
+      const p = playlists.find((x) => x.id === location.hash.split("/")[1]);
+      document.getElementById("pl-more")?.hidePopover();
+      return A.askFirst({
+        title: `Delete ${esc(p.name)}?`,
+        confirm: "Delete the playlist",
+        body: `<p>The playlist goes; what was in it stays in your libraries. This can’t be undone.</p>`,
+        onConfirm: () => {
+          playlists.splice(playlists.indexOf(p), 1);
+          location.hash = "#playlists";
+          setTimeout(() => say(`Deleted ${p.name}.`), 100);
+        },
+      });
+    }
+    if (t.closest("[data-pl-tosmart]")) {
+      const id = location.hash.split("/")[1];
+      location.hash = `#playlists/${id}/edit/rule`;
+    }
+  });
+
+  /* ---------- The editor: a collection's or a playlist's name, and its rule ---------- */
+  let draft = null;
+  const blankRule = (list) => ({ list, where: R("all", [C("genre", "is", [])]), sort: "added", limit: 0 });
+  function evaluate(rule, as) {
+    // The server evaluates it for the profile looking; here, roughly, over films.
+    if (rule.list !== "movies") return [];
+    const test = (n, f) =>
+      n.items
+        ? n.items.length
+          ? n.match === "all"
+            ? n.items.every((x) => test(x, f))
+            : n.items.some((x) => test(x, f))
+          : true
+        : cond(n, f);
+    const cond = (c, f) => {
+      const v = c.value,
+        neg = ["not", "out", "lacks", "notLast"].includes(c.op);
+      let r = true;
+      if (c.field === "genre") r = !(v || []).length || v.includes(f[3]);
+      else if (c.field === "year")
+        r =
+          c.op === "least"
+            ? f[2] >= v
+            : c.op === "most"
+              ? f[2] <= v
+              : c.op === "between"
+                ? f[2] >= v?.[0] && f[2] <= v?.[1]
+                : f[2] === Number(v);
+      else if (c.field === "rating") r = !(v || []).length || v.includes(creditsOf(f[0]).rating);
+      else if (c.field === "decade") r = !v || `${Math.floor(f[2] / 10) * 10}s` === v;
+      else if (c.field === "released")
+        r = ["last", "notLast"].includes(c.op) ? f[2] >= 2027 - (v?.[1] === "years" ? v[0] : 1) : true;
+      else if (c.field === "audience") r = audience(f[0]) >= (Number(v) || 0);
+      else if (c.field === "resolution") r = !v || formats[f[0]]?.[1] === v;
+      else if (c.field === "director" || c.field === "actor")
+        r =
+          !(v || []).length ||
+          (v || []).some(
+            (n) => (creditsOf(f[0]).director || "").includes(n) || (creditsOf(f[0]).cast || []).some((x) => x[0] === n),
+          );
+      else if (c.field === "watch") {
+        const s = as === "kids" ? "Unwatched" : watchState(f[0]);
+        r = c.value === "watched" ? s === "Watched" : c.value === "in progress" ? s === "In progress" : s !== "Watched";
+        return c.op === "not" ? !r : r;
+      } else if (c.field === "title") r = !v || f[1].toLowerCase().includes(String(v).toLowerCase());
+      return neg && c.field !== "watch" && c.field !== "released" ? !r : r;
+    };
+    const pool =
+      as === "kids"
+        ? films.filter((f) => (accessibleLibraries.find((l) => l.id === "kids-movies")?.items || []).includes(f))
+        : films;
+    let out = pool.filter((f) => test(rule.where, f)).map((f) => f[0]);
+    if (rule.limit) out = out.slice(0, rule.limit);
+    return out;
+  }
+  // Conditions with nothing chosen yet: left out of the preview, named on their row when saving.
+  function incomplete(where) {
+    const out = [];
+    const walk = (g, path) =>
+      g.items.forEach((n, i) => {
+        const at = [...path, i].join(".");
+        if (n.items) return walk(n, [...path, i]);
+        const [, label, type] = fieldDef(n.field);
+        if ((type === "tag" || type === "person") && !n.value?.length)
+          out.push({
+            at,
+            label,
+            msg: `Choose ${type === "person" ? "a person" : `a ${label.toLowerCase()}`}, or remove this condition.`,
+          });
+        else if (["text", "number", "score"].includes(type) && (n.value === "" || n.value == null))
+          out.push({ at, label, msg: `Fill in ${label.toLowerCase()}, or remove this condition.` });
+      });
+    walk(where, []);
+    return out;
+  }
+  function editor({ what, item, library, parts }) {
+    const isNew = !item;
+    const wantRule = parts.includes("rule");
+    const lib = library ? accessibleLibraries.find((l) => l.id === library) || accessibleLibraries[0] : null;
+    if (!draft || draft.key !== location.hash) {
+      draft = {
+        key: location.hash,
+        name: item?.name || "",
+        category: item?.category || (what === "collection" ? "Moods" : ""),
+        summary: item?.summary || "",
+        smart: wantRule || item?.kind === "smart" || false,
+        rule: JSON.parse(JSON.stringify(item?.rule || blankRule(lib?.id === "shows" ? "shows" : "movies"))),
+        home: item ? rows.home.includes(item.id) : false,
+        libHome: item ? (rows[item.library] || []).includes(item.id) : false,
+        as: me.id,
+        errors: {},
+        saveError: "",
+        newCatName: "",
+      };
+      if (flagged(parts, "check")) {
+        // the server's check, failed: a name it can't find
+        draft.rule.where.items.push(C("director", "is", ["Chris Nolan"]));
+        serverCheck(draft, lib?.name || "your libraries");
+      }
+    }
+    drawEditor({ what, item, lib, isNew });
+  }
+  function drawEditor({ what, item, lib, isNew }) {
+    const d = draft;
+    if (d.errors.server) serverCheck(d, lib?.name || "your libraries");
+    const label = what === "collection" ? "collection" : "playlist";
+    const title = isNew
+      ? `New ${label}${lib && what === "collection" ? ` in ${esc(lib.name)}` : ""}`
+      : `Edit ${esc(item.name)}`;
+    const cats = [...new Set(collections.filter((c) => c.library === lib?.id).map((c) => c.category))];
+    const kindChoice = `<fieldset class="seg cl-kind"><legend>What’s in it</legend><div class="seg-track">
+      <label><input type="radio" name="cl-kind" value="manual"${d.smart ? "" : " checked"}><span>Titles you choose</span></label>
+      <label><input type="radio" name="cl-kind" value="smart"${d.smart ? " checked" : ""}><span>Whatever a rule finds</span></label></div></fieldset>
+      <p class="hint cl-kind-hint">${d.smart ? `A rule keeps it up to date: titles join and leave as ${what === "collection" ? "the library" : "your libraries"} change${what === "collection" ? ", and anything about the person looking is worked out for each person" : ""}.` : isNew ? `Starts empty: add titles from More on their page${what === "collection" ? "" : " or card"}.` : `${plural(item.items?.length || 0, "title")}, in the order you set.`}</p>`;
+    const pins =
+      what === "collection"
+        ? `<fieldset class="choice cl-pins"><legend>Show it as a row on</legend>
+      <label><input type="checkbox" data-d="home"${d.home ? " checked" : ""}><span>Home<small>For everyone, after My List, in the order set from Home’s foot</small></span></label>
+      <label><input type="checkbox" data-d="libHome"${d.libHome ? " checked" : ""}><span>${poss(lib.name)} home<small>In Recommended, in the order set there</small></span></label></fieldset>`
+        : "";
+    const fields = `<div class="field"><label for="cl-name">Name</label><input id="cl-name" data-d="name" value="${esc(d.name)}" maxlength="100" autocomplete="off"${d.errors.name ? ' aria-invalid="true" aria-describedby="cl-name-err"' : ""}>${d.errors.name ? `<p class="field-error" id="cl-name-err">${A.svg("alert")}Give the ${label} a name.</p>` : ""}</div>
+    ${
+      what === "collection"
+        ? `<div class="row"><div class="field grow"><label for="cl-cat">Category</label><select id="cl-cat" data-d="category">${[
+            ...new Set([...cats, d.category]),
+          ]
+            .filter((c) => c !== "__new")
+            .map((c) => `<option${c === d.category ? " selected" : ""}>${esc(c)}</option>`)
+            .join(
+              "",
+            )}<option value="__new"${d.category === "__new" ? " selected" : ""}>A new category…</option></select><p class="hint">Collections are grouped by it in Collections.${item?.from === "tool" ? ` ${poss(item.tool || "The tool")} label names it, unless you choose.` : ""}</p></div></div>
+    ${d.category === "__new" ? `<div class="field cl-newcat"><label for="cl-newcat">The new category’s name</label><input id="cl-newcat" data-d="newCatName" value="${esc(d.newCatName)}" maxlength="50" autocomplete="off"${d.errors.newCat ? ' aria-invalid="true" aria-describedby="cl-newcat-err"' : ""}>${d.errors.newCat ? `<p class="field-error" id="cl-newcat-err">${A.svg("alert")}Name the new category, or choose one above.</p>` : ""}</div>` : ""}
+    <div class="field"><label for="cl-sum">Summary <span class="optional">(optional)</span></label><textarea id="cl-sum" data-d="summary" rows="2" maxlength="500">${esc(d.summary)}</textarea></div>`
+        : ""
+    }`;
+    const count = d.smart ? evaluate(d.rule, d.as) : [];
+    const listWord = LISTS[d.rule.list][1];
+    const waiting = d.smart ? incomplete(d.rule.where) : [];
+    const waitNote = waiting.length
+      ? `<p class="cl-prev-wait">So far: ${[...new Set(waiting.map((x) => x.label))].join(" and ")} ${waiting.length === 1 ? "is" : "are"} left out until chosen.</p>`
+      : "";
+    const preview = d.smart
+      ? `<aside class="cl-preview" aria-labelledby="cl-prev-h">
       <h2 id="cl-prev-h">Preview</h2>
-      <p class="cl-count" aria-live="polite"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + 's'}${usesViewer(d.rule.where) ? ` for ${esc(sampleProfiles[d.as]?.name || me.name)}` : ''}</p>
-      ${usesViewer(d.rule.where) ? `<p class="cl-viewer-note">${ic('person', 'cl-icon tiny')}Part of the rule is about the person looking, so each person sees their own.</p>${what === 'collection' && mock.admin ? `<div class="field cl-as"><label for="cl-as">See it as</label><select id="cl-as" data-d="as">${Object.values(sampleProfiles).map(p => `<option value="${p.id}"${p.id === d.as ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>` : ''}` : ''}
+      <p class="cl-count" aria-live="polite"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}${usesViewer(d.rule.where) ? ` for ${esc(sampleProfiles[d.as]?.name || me.name)}` : ""}</p>
+      ${
+        usesViewer(d.rule.where)
+          ? `<p class="cl-viewer-note">${ic("person", "cl-icon tiny")}Part of the rule is about the person looking, so each person sees their own.</p>${
+              what === "collection" && mock.admin
+                ? `<div class="field cl-as"><label for="cl-as">See it as</label><select id="cl-as" data-d="as">${Object.values(
+                    sampleProfiles,
+                  )
+                    .map((p) => `<option value="${p.id}"${p.id === d.as ? " selected" : ""}>${esc(p.name)}</option>`)
+                    .join("")}</select></div>`
+                : ""
+            }`
+          : ""
+      }
       ${waitNote}<div class="cl-words">${ruleHtml(d.rule)}</div>
-      <div class="cl-prev-art" aria-hidden="true">${count.slice(0, 8).map(id => `<img src="${id}.jpg" alt="">`).join('')}</div>
-      ${count.length > 8 ? `<p class="cl-prev-more">and ${count.length - 8} more</p>` : ''}</aside>` : '';
-  const builder = d.smart ? `<section class="cl-rule" aria-labelledby="cl-rule-h"><h2 id="cl-rule-h">The rule</h2>
-      <details class="cl-rule-sum"><summary><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + 's'}${waiting.length ? ' so far' : ''} <span>· the rule in words</span></summary><div class="cl-words">${ruleHtml(d.rule)}</div>${waitNote}</details>
-      <div class="row cl-rule-top"><div class="field"><label for="cl-list">It lists</label><select id="cl-list" data-d="list">${Object.entries(LISTS).filter(([k]) => what === 'playlist' || (lib?.id === 'shows' ? k !== 'movies' : k === 'movies')).map(([k, [l]]) => `<option value="${k}"${k === d.rule.list ? ' selected' : ''}>${l}</option>`).join('')}</select></div></div>
-      ${d.errors.server ? `<div class="notice problem" role="alert">${A.svg('alert')}<div><p><strong>Bosh couldn’t save the rule.</strong> No director named “Chris Nolan” is in ${esc(lib?.name || 'your libraries')}: <a href="#c-${d.errors.server}-f" data-cl-goto="c-${d.errors.server}-f">Director, condition ${d.errors.server.split('.').map(n => Number(n) + 1).join('.')}</a>.</p><button type="button" class="btn secondary" data-cl-fix>Use Christopher Nolan</button></div></div>` : ''}
+      <div class="cl-prev-art" aria-hidden="true">${count
+        .slice(0, 8)
+        .map((id) => `<img src="${id}.jpg" alt="">`)
+        .join("")}</div>
+      ${count.length > 8 ? `<p class="cl-prev-more">and ${count.length - 8} more</p>` : ""}</aside>`
+      : "";
+    const builder = d.smart
+      ? `<section class="cl-rule" aria-labelledby="cl-rule-h"><h2 id="cl-rule-h">The rule</h2>
+      <details class="cl-rule-sum"><summary><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}${waiting.length ? " so far" : ""} <span>· the rule in words</span></summary><div class="cl-words">${ruleHtml(d.rule)}</div>${waitNote}</details>
+      <div class="row cl-rule-top"><div class="field"><label for="cl-list">It lists</label><select id="cl-list" data-d="list">${Object.entries(
+        LISTS,
+      )
+        .filter(([k]) => what === "playlist" || (lib?.id === "shows" ? k !== "movies" : k === "movies"))
+        .map(([k, [l]]) => `<option value="${k}"${k === d.rule.list ? " selected" : ""}>${l}</option>`)
+        .join("")}</select></div></div>
+      ${
+        d.errors.server
+          ? `<div class="notice problem" role="alert">${A.svg("alert")}<div><p><strong>Bosh couldn’t save the rule.</strong> No director named “Chris Nolan” is in ${esc(lib?.name || "your libraries")}: <a href="#c-${d.errors.server}-f" data-cl-goto="c-${d.errors.server}-f">Director, condition ${d.errors.server
+              .split(".")
+              .map((n) => Number(n) + 1)
+              .join(
+                ".",
+              )}</a>.</p><button type="button" class="btn secondary" data-cl-fix>Use Christopher Nolan</button></div></div>`
+          : ""
+      }
       ${group(d.rule.where, [], 0)}
-      <div class="row cl-rule-foot"><div class="field grow"><label for="cl-sort">In order of</label><select id="cl-sort" data-d="sort">${SORTS.filter(s => s[0] !== 'custom').map(([k, l]) => `<option value="${k}"${k === d.rule.sort ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
-        <div class="cl-limit"><label class="switch"><input type="checkbox" data-d="limitOn"${d.rule.limit ? ' checked' : ''}><span class="track"></span>Only the first</label>${d.rule.limit ? `<div class="field cl-limit-n"><label class="adm-sr" for="cl-limit">How many</label><input id="cl-limit" type="number" inputmode="numeric" min="1" max="1000" data-d="limit" value="${d.rule.limit}"><span>${listWord}s</span></div>` : ''}</div></div>
-    </section>` : '';
-  view.innerHTML = `<a class="back" href="${isNew ? (what === 'collection' ? `#${lib.id}/collections` : '#playlists') : (what === 'collection' ? `#collection/${item.id}` : `#playlists/${item.id}`)}">← ${isNew ? (what === 'collection' ? `${poss(lib.name)} collections` : 'Playlists') : esc(item.name)}</a>
-  <form class="adm cl-editor${d.smart ? ' has-preview' : ''}" novalidate data-what="${what}">
+      <div class="row cl-rule-foot"><div class="field grow"><label for="cl-sort">In order of</label><select id="cl-sort" data-d="sort">${SORTS.filter(
+        (s) => s[0] !== "custom",
+      )
+        .map(([k, l]) => `<option value="${k}"${k === d.rule.sort ? " selected" : ""}>${l}</option>`)
+        .join("")}</select></div>
+        <div class="cl-limit"><label class="switch"><input type="checkbox" data-d="limitOn"${d.rule.limit ? " checked" : ""}><span class="track"></span>Only the first</label>${d.rule.limit ? `<div class="field cl-limit-n"><label class="adm-sr" for="cl-limit">How many</label><input id="cl-limit" type="number" inputmode="numeric" min="1" max="1000" data-d="limit" value="${d.rule.limit}"><span>${listWord}s</span></div>` : ""}</div></div>
+    </section>`
+      : "";
+    view.innerHTML = `<a class="back" href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">← ${isNew ? (what === "collection" ? `${poss(lib.name)} collections` : "Playlists") : esc(item.name)}</a>
+  <form class="adm cl-editor${d.smart ? " has-preview" : ""}" novalidate data-what="${what}">
     <div class="cl-ed-main"><h1>${title}</h1>
     ${fields}${kindChoice}${builder}${pins}
-    ${d.saveError ? `<div class="notice problem" role="alert">${A.svg('alert')}<p>${esc(d.saveError)}</p></div>` : ''}
-    <div class="cl-ed-foot"><button type="submit" class="btn primary">${isNew ? `Make the ${label}` : 'Save'}</button><a class="btn quiet" href="${isNew ? (what === 'collection' ? `#${lib.id}/collections` : '#playlists') : (what === 'collection' ? `#collection/${item.id}` : `#playlists/${item.id}`)}">Cancel</a>${d.smart ? `<span class="cl-ed-count" aria-hidden="true"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + 's'}</span>` : ''}</div></div>
+    ${d.saveError ? `<div class="notice problem" role="alert">${A.svg("alert")}<p>${esc(d.saveError)}</p></div>` : ""}
+    <div class="cl-ed-foot"><button type="submit" class="btn primary">${isNew ? `Make the ${label}` : "Save"}</button><a class="btn quiet" href="${isNew ? (what === "collection" ? `#${lib.id}/collections` : "#playlists") : what === "collection" ? `#collection/${item.id}` : `#playlists/${item.id}`}">Cancel</a>${d.smart ? `<span class="cl-ed-count" aria-hidden="true"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + "s"}</span>` : ""}</div></div>
     ${preview}
   </form>`;
-}
-// A group of conditions: all or any, each joined by its word, nestable.
-function group(g, path, depth) {
-  const at = path.join('.');
-  const word = g.match === 'all' ? 'and' : 'or';
-  const head = depth === 0
-    ? `<div class="cl-match"><span>Titles that match</span>${matchSeg(g, at)}<span>of these</span></div>`
-    : `<div class="cl-match"><span>Match</span>${matchSeg(g, at)}<span>of these</span><button type="button" class="icon-btn cl-x" data-g-remove="${at}" aria-label="Remove this group">${ic('close', 'adm-icon')}</button></div>`;
-  const body = g.items.map((n, i) => `<li class="cl-item${n.items ? ' is-group' : ''}">${i ? `<span class="cl-join" aria-hidden="true">${word}</span>` : ''}${n.items ? group(n, [...path, i], depth + 1) : condRow(n, [...path, i])}</li>`).join('');
-  return `<div class="cl-group depth-${Math.min(depth, 3)}" role="group" aria-label="${depth ? 'A group: ' : ''}${g.match === 'all' ? 'All' : 'Any'} of these">${head}<ol class="cl-items">${body}</ol>
-    <div class="cl-adds"><button type="button" class="btn quiet" data-g-add="${at}">${ic('plus', 'adm-icon')}Add a condition</button>${depth < 3 ? `<button type="button" class="btn quiet" data-g-addgroup="${at}">${ic('plus', 'adm-icon')}Add a group</button>` : ''}</div></div>`;
-}
-function matchSeg(g, at) {
-  return `<span class="seg-track cl-seg" role="radiogroup" aria-label="Match">${['all', 'any'].map(m => `<label><input type="radio" name="m-${at || 'top'}" value="${m}" data-g-match="${at}"${g.match === m ? ' checked' : ''}><span>${m === 'all' ? 'All' : 'Any'}</span></label>`).join('')}</span>`;
-}
-function condRow(c, path) {
-  const at = path.join('.'), f = fieldDef(c.field), [key, label, type, opts] = f;
-  const id = `c-${at.replace(/\./g, '-')}`;
-  const viewer = viewerFields.has(key);
-  const err = draft.errors[at];
-  const fieldSel = `<select id="${id}-f" data-c="field" data-at="${at}" aria-label="Field">${FIELDS.map(([g, list]) => `<optgroup label="${g}">${list.filter(x => x[4] !== 'admin' || mock.admin).map(([k, l]) => `<option value="${k}"${k === key ? ' selected' : ''}>${l}</option>`).join('')}</optgroup>`).join('')}</select>`;
-  const opSel = `<select data-c="op" data-at="${at}" aria-label="How it compares">${OPS[type].map(([k, l]) => `<option value="${k}"${k === c.op ? ' selected' : ''}>${l}</option>`).join('')}</select>`;
-  let value = '';
-  if (type === 'tag' || type === 'person') {
-    const chosen = c.value || [];
-    const list = opts || (type === 'person' ? ['Christopher Nolan', 'Matt Damon', 'Anne Hathaway', 'Zendaya'] : [...new Set(visible().filter(x => x.id !== location.hash.split('/')[1]).map(x => `${x.name} (${libOf(x).name})`))]);
-    value = `<div class="cl-tags${err ? ' bad' : ''}">${chosen.map(v => `<span class="cl-tag">${esc(v)}<button type="button" data-tag-remove="${esc(v)}" data-at="${at}" aria-label="Remove ${esc(v)}">${ic('close', 'cl-icon tiny')}</button></span>`).join('')}
-      <input list="${id}-l" data-c="tag" data-at="${at}" placeholder="${chosen.length ? 'or…' : type === 'person' ? 'A name' : 'Choose'}" aria-label="${esc(label)}${chosen.length ? ', add another' : ''}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ''}><datalist id="${id}-l">${list.filter(x => !chosen.includes(x)).map(x => `<option value="${esc(x)}">`).join('')}</datalist></div>`;
-  } else if (type === 'choice' || type === 'watch') {
-    value = `<select data-c="value" data-at="${at}" aria-label="${esc(label)}">${opts.map(o => `<option${o === c.value ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
-  } else if (type === 'date' && ['last', 'notLast'].includes(c.op)) {
-    const [n, unit] = c.value || [30, 'days'];
-    value = `<span class="cl-pair"><input type="number" min="1" inputmode="numeric" data-c="n" data-at="${at}" value="${n}" aria-label="How many"><select data-c="unit" data-at="${at}" aria-label="Of what">${['days', 'weeks', 'months', 'years'].map(u => `<option${u === unit ? ' selected' : ''}>${u}</option>`).join('')}</select></span>`;
-  } else if (type === 'date') {
-    value = `<input type="date" data-c="value" data-at="${at}" value="${esc(c.value || '')}" aria-label="Date">`;
-  } else if (type === 'mylist') {
-    value = '';
-  } else if ((type === 'number' || type === 'minutes') && c.op === 'between') {
-    const [a, b] = c.value || ['', ''];
-    value = `<span class="cl-pair"><input type="number" data-c="a" data-at="${at}" value="${a}" aria-label="From"><span>and</span><input type="number" data-c="b" data-at="${at}" value="${b}" aria-label="To"></span>`;
-  } else {
-    value = `<input ${type === 'text' ? 'type="text"' : `type="number" inputmode="decimal"${type === 'score' ? ' min="0" max="10" step="0.5"' : ''}`} data-c="value" data-at="${at}" value="${esc(c.value ?? '')}" aria-label="${esc(label)}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ''}>${type === 'score' ? '<span class="cl-unit">of 10</span>' : type === 'minutes' ? '<span class="cl-unit">min</span>' : ''}`;
   }
-  return `<div class="cl-cond${viewer ? ' viewer' : ''}">
-    <div class="cl-cond-fields"><span class="cl-f">${fieldSel}</span><span class="cl-op">${opSel}</span>${value ? `<span class="cl-v">${value}</span>` : ''}</div>
-    <button type="button" class="icon-btn cl-x" data-c-remove="${at}" aria-label="Remove: ${esc(condWords(c))}">${ic('close', 'adm-icon')}</button>
-    ${viewer ? `<p class="cl-cond-note">${ic('person', 'cl-icon tiny')}For whoever is looking: each person sees their own.</p>` : ''}
-    ${err ? `<p class="field-error" id="${id}-err">${A.svg('alert')}${esc(err)}</p>` : ''}</div>`;
-}
-// Errors are kept by a row's place, so a change to the rule's shape clears them (Save checks again).
-const clearRowErrors = () => { for (const k of Object.keys(draft.errors)) if (/^\d/.test(k)) delete draft.errors[k]; };
-// The server's check, in the mockup: a director it can't find ("Chris Nolan"),
-// wherever that condition now is. Run on opening /check, on each draw while
-// its notice shows, and on Save.
-function serverCheck(d, libName) {
-  let found = null;
-  const walk = (g, path) => g.items.forEach((n, i) => { if (found) return; const p = [...path, i]; if (n.items) return walk(n, p); if (n.field === 'director' && (n.value || []).includes('Chris Nolan')) found = p.join('.'); });
-  walk(d.rule.where, []);
-  if (d.errors.server && d.errors.server !== found) delete d.errors[d.errors.server];
-  d.errors.server = found || false;
-  if (found) d.errors[found] = `No director named “Chris Nolan” is in ${libName}.`;
-  return Boolean(found);
-}
-const nodeAt = at => at === '' ? draft.rule.where : at.split('.').reduce((n, i) => n.items[Number(i)], draft.rule.where);
-const parentOf = at => { const p = at.split('.'); const i = Number(p.pop()); return [nodeAt(p.join('.')), i]; };
-const redrawEditor = (focus) => {
-  const [r, id] = location.hash.slice(1).split('/');
-  const what = r === 'collection' ? 'collection' : 'playlist';
-  const item = what === 'collection' ? (id === 'new' ? null : byId(id)) : (id === 'new' ? null : playlists.find(p => p.id === id));
-  const libId = what === 'collection' ? (id === 'new' ? location.hash.split('/')[2] || 'library' : item.library) : null;
-  const y = scrollY;
-  drawEditor({ what, item, lib: libId ? accessibleLibraries.find(l => l.id === libId) : null, isNew: !item });
-  scrollTo(0, y);
-  if (focus) view.querySelector(focus)?.focus();
-};
-const defaultFor = key => { const [, , type, opts] = fieldDef(key); return type === 'tag' || type === 'person' ? [] : type === 'choice' || type === 'watch' ? opts[0] : type === 'date' ? [30, 'days'] : type === 'score' ? 7 : ''; };
-document.addEventListener('click', e => {
-  const t = e.target; if (!t.closest('.cl-editor')) return;
-  const add = t.closest('[data-g-add]');
-  if (add) { const g = nodeAt(add.dataset.gAdd); clearRowErrors(); g.items.push(C('genre', 'is', [])); const at = [add.dataset.gAdd, g.items.length - 1].filter(x => x !== '').join('.'); redrawEditor(`#c-${at.replace(/\./g, '-')}-f`); say('Condition added.'); return; }
-  const addg = t.closest('[data-g-addgroup]');
-  if (addg) { const g = nodeAt(addg.dataset.gAddgroup); clearRowErrors(); g.items.push(R(g.match === 'all' ? 'any' : 'all', [C('genre', 'is', []), C('genre', 'is', [])])); const at = [addg.dataset.gAddgroup, g.items.length - 1, 0].filter(x => x !== '').join('.'); redrawEditor(`#c-${at.replace(/\./g, '-')}-f`); say('Group added, with two conditions.'); return; }
-  const rmc = t.closest('[data-c-remove], [data-g-remove]');
-  if (rmc) { const at = rmc.dataset.cRemove ?? rmc.dataset.gRemove; const [p, i] = parentOf(at); p.items.splice(i, 1); clearRowErrors(); redrawEditor('.cl-rule h2'); say('Removed.'); return; }
-  const tr = t.closest('[data-tag-remove]');
-  if (tr) { const c = nodeAt(tr.dataset.at); c.value = c.value.filter(v => v !== tr.dataset.tagRemove); redrawEditor(`[data-c="tag"][data-at="${tr.dataset.at}"]`); return; }
-  const go = t.closest('[data-cl-goto]');
-  if (go) { e.preventDefault(); const el = document.getElementById(go.dataset.clGoto); el?.scrollIntoView({ block: 'center' }); el?.focus(); return; }
-  if (t.closest('[data-cl-fix]')) { const c = draft.errors.server && nodeAt(draft.errors.server); if (c?.field === 'director') c.value = c.value.map(v => v === 'Chris Nolan' ? 'Christopher Nolan' : v); redrawEditor('.cl-rule h2'); say(draft.errors.server ? 'That didn’t change it.' : 'Christopher Nolan it is.'); }
-});
-document.addEventListener('change', e => {
-  const t = e.target; if (!t.closest?.('.cl-editor')) return;
-  const d = draft;
-  if (t.name === 'cl-kind') { d.smart = t.value === 'smart'; redrawEditor(`[name=cl-kind][value=${t.value}]`); return; }
-  if (t.dataset.gMatch !== undefined) { nodeAt(t.dataset.gMatch).match = t.value; redrawEditor(`[name="m-${t.dataset.gMatch || 'top'}"][value=${t.value}]`); return; }
-  if (t.dataset.d) {
-    const k = t.dataset.d;
-    if (k === 'home' || k === 'libHome') { d[k] = t.checked; return; }
-    if (k === 'list') d.rule.list = t.value;
-    else if (k === 'sort') d.rule.sort = t.value;
-    else if (k === 'limitOn') d.rule.limit = t.checked ? 20 : 0;
-    else if (k === 'limit') d.rule.limit = Math.max(1, Math.min(1000, Number(t.value) || 1));
-    else if (k === 'as') d.as = t.value;
-    else d[k] = t.value;
-    if (['name', 'summary', 'newCatName'].includes(k)) return;
-    redrawEditor(k === 'category' && t.value === '__new' ? '#cl-newcat' : `[data-d="${k}"]`); return;
+  // A group of conditions: all or any, each joined by its word, nestable.
+  function group(g, path, depth) {
+    const at = path.join(".");
+    const word = g.match === "all" ? "and" : "or";
+    const head =
+      depth === 0
+        ? `<div class="cl-match"><span>Titles that match</span>${matchSeg(g, at)}<span>of these</span></div>`
+        : `<div class="cl-match"><span>Match</span>${matchSeg(g, at)}<span>of these</span><button type="button" class="icon-btn cl-x" data-g-remove="${at}" aria-label="Remove this group">${ic("close", "adm-icon")}</button></div>`;
+    const body = g.items
+      .map(
+        (n, i) =>
+          `<li class="cl-item${n.items ? " is-group" : ""}">${i ? `<span class="cl-join" aria-hidden="true">${word}</span>` : ""}${n.items ? group(n, [...path, i], depth + 1) : condRow(n, [...path, i])}</li>`,
+      )
+      .join("");
+    return `<div class="cl-group depth-${Math.min(depth, 3)}" role="group" aria-label="${depth ? "A group: " : ""}${g.match === "all" ? "All" : "Any"} of these">${head}<ol class="cl-items">${body}</ol>
+    <div class="cl-adds"><button type="button" class="btn quiet" data-g-add="${at}">${ic("plus", "adm-icon")}Add a condition</button>${depth < 3 ? `<button type="button" class="btn quiet" data-g-addgroup="${at}">${ic("plus", "adm-icon")}Add a group</button>` : ""}</div></div>`;
   }
-  const at = t.dataset.at; if (at === undefined) return;
-  const c = nodeAt(at);
-  if (t.dataset.c === 'field') { c.field = t.value; c.op = OPS[fieldDef(t.value)[2]][0][0]; c.value = defaultFor(t.value); delete d.errors[at]; }
-  else if (t.dataset.c === 'op') { const was = c.op; c.op = t.value; const type = fieldDef(c.field)[2]; if (type === 'date' && ['last', 'notLast'].includes(was) !== ['last', 'notLast'].includes(c.op)) c.value = ['last', 'notLast'].includes(c.op) ? [30, 'days'] : ''; if ((was === 'between') !== (c.op === 'between')) c.value = c.op === 'between' ? ['', ''] : ''; }
-  else if (t.dataset.c === 'tag') { const v = t.value.trim(); if (v && !c.value.includes(v)) c.value.push(v.slice(0, 100)); delete d.errors[at]; }
-  else if (t.dataset.c === 'n') c.value = [Math.max(1, Number(t.value) || 1), c.value?.[1] || 'days'];
-  else if (t.dataset.c === 'unit') c.value = [c.value?.[0] || 30, t.value];
-  else if (t.dataset.c === 'a') c.value = [Number(t.value), c.value?.[1] ?? ''];
-  else if (t.dataset.c === 'b') c.value = [c.value?.[0] ?? '', Number(t.value)];
-  else c.value = fieldDef(c.field)[2] === 'number' || fieldDef(c.field)[2] === 'score' || fieldDef(c.field)[2] === 'minutes' ? Number(t.value) : t.value.slice(0, 200);
-  delete d.errors[at];
-  redrawEditor(t.dataset.c === 'tag' ? `[data-c="tag"][data-at="${at}"]` : `[data-c="${t.dataset.c}"][data-at="${at}"]`);
-});
-document.addEventListener('input', e => { const t = e.target; if (t.closest?.('.cl-editor') && ['name', 'summary', 'newCatName'].includes(t.dataset.d)) draft[t.dataset.d] = t.value; });
-document.addEventListener('submit', e => {
-  const form = e.target.closest('.cl-editor'); if (!form) return;
-  e.preventDefault();
-  const d = draft; d.errors = {};
-  if (!d.name.trim()) d.errors.name = true;
-  // Conditions with nothing chosen are named on their row.
-  if (d.smart) incomplete(d.rule.where).forEach(x => { d.errors[x.at] = x.msg; });
-  if (d.smart) serverCheck(d, (accessibleLibraries.find(l => l.id === (location.hash.split('/')[1] === 'new' ? location.hash.split('/')[2] : byId(location.hash.split('/')[1])?.library)) || {}).name || 'your libraries');
-  if (!d.errors.server) delete d.errors.server;
-  if (d.category === '__new') { if (d.newCatName.trim()) d.category = d.newCatName.trim().slice(0, 50); else d.errors.newCat = true; }
-  if (Object.keys(d.errors).length) {
-    redrawEditor();
-    const first = view.querySelector('[aria-invalid=true]'); first?.focus();
-    say(`${plural(Object.keys(d.errors).length, 'thing')} to fix before saving.`);
-    return;
+  function matchSeg(g, at) {
+    return `<span class="seg-track cl-seg" role="radiogroup" aria-label="Match">${["all", "any"].map((m) => `<label><input type="radio" name="m-${at || "top"}" value="${m}" data-g-match="${at}"${g.match === m ? " checked" : ""}><span>${m === "all" ? "All" : "Any"}</span></label>`).join("")}</span>`;
   }
-  const what = form.dataset.what, [r, id] = location.hash.slice(1).split('/');
-  const name = d.name.trim().slice(0, 100);
-  if (what === 'collection') {
-    let c = id === 'new' ? null : byId(id);
-    if (!c) { c = { id: 'c-' + Date.now().toString(36), library: location.hash.split('/')[2] || 'library', items: [], sort: 'custom', kind: 'manual' }; collections.push(c); }
-    if (c.builtIn) c.renamed = name !== 'Recently Added';
-    Object.assign(c, { name, category: d.category, summary: d.summary.trim() });
-    // A smart one made by hand keeps what its rule found, in that order.
-    // Not the administrator's own result: what it holds before any viewer's part.
-    if (!d.smart && c.kind === 'smart') { c.items = (c.pickAll ? c.pickAll().filter(seen) : allOf(c)).slice(0, c.rule.limit || undefined); c.sort = 'custom'; delete c.pick; delete c.pickAll; }
-    c.kind = d.smart ? 'smart' : 'manual';
-    if (d.smart) { c.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); c.pick = () => evaluate(r2, me.id); const r3 = { ...r2, where: withoutViewer(r2.where), limit: 0 }; c.pickAll = () => evaluate(r3, me.id); }
-    for (const [k, on] of [['home', d.home], [c.library, d.libHome]]) { rows[k] ||= []; const has = rows[k].includes(c.id); if (on && !has) rows[k].push(c.id); if (!on && has) rows[k] = rows[k].filter(x => x !== c.id); }
-    draft = null; location.hash = `#collection/${c.id}`;
-    setTimeout(() => say(id === 'new' ? `Made ${name}.` : 'Saved.'), 100);
-  } else {
-    let p = id === 'new' ? null : playlists.find(x => x.id === id);
-    if (!p) { p = { id: 'p-' + Date.now().toString(36), items: [], kind: 'manual' }; playlists.push(p); }
-    p.name = name; p.kind = d.smart ? 'smart' : 'manual';
-    if (d.smart) { p.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); p.pick = () => evaluate(r2, me.id); } else p.items ||= [];
-    draft = null; location.hash = `#playlists/${p.id}`;
-    setTimeout(() => say(id === 'new' ? `Made ${name}.` : 'Saved.'), 100);
+  function condRow(c, path) {
+    const at = path.join("."),
+      f = fieldDef(c.field),
+      [key, label, type, opts] = f;
+    const id = `c-${at.replace(/\./g, "-")}`;
+    const viewer = viewerFields.has(key);
+    const err = draft.errors[at];
+    const fieldSel = `<select id="${id}-f" data-c="field" data-at="${at}" aria-label="Field">${FIELDS.map(
+      ([g, list]) =>
+        `<optgroup label="${g}">${list
+          .filter((x) => x[4] !== "admin" || mock.admin)
+          .map(([k, l]) => `<option value="${k}"${k === key ? " selected" : ""}>${l}</option>`)
+          .join("")}</optgroup>`,
+    ).join("")}</select>`;
+    const opSel = `<select data-c="op" data-at="${at}" aria-label="How it compares">${OPS[type].map(([k, l]) => `<option value="${k}"${k === c.op ? " selected" : ""}>${l}</option>`).join("")}</select>`;
+    let value = "";
+    if (type === "tag" || type === "person") {
+      const chosen = c.value || [];
+      const list =
+        opts ||
+        (type === "person"
+          ? ["Christopher Nolan", "Matt Damon", "Anne Hathaway", "Zendaya"]
+          : [
+              ...new Set(
+                visible()
+                  .filter((x) => x.id !== location.hash.split("/")[1])
+                  .map((x) => `${x.name} (${libOf(x).name})`),
+              ),
+            ]);
+      value = `<div class="cl-tags${err ? " bad" : ""}">${chosen.map((v) => `<span class="cl-tag">${esc(v)}<button type="button" data-tag-remove="${esc(v)}" data-at="${at}" aria-label="Remove ${esc(v)}">${ic("close", "cl-icon tiny")}</button></span>`).join("")}
+      <input list="${id}-l" data-c="tag" data-at="${at}" placeholder="${chosen.length ? "or…" : type === "person" ? "A name" : "Choose"}" aria-label="${esc(label)}${chosen.length ? ", add another" : ""}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ""}><datalist id="${id}-l">${list
+        .filter((x) => !chosen.includes(x))
+        .map((x) => `<option value="${esc(x)}">`)
+        .join("")}</datalist></div>`;
+    } else if (type === "choice" || type === "watch") {
+      value = `<select data-c="value" data-at="${at}" aria-label="${esc(label)}">${opts.map((o) => `<option${o === c.value ? " selected" : ""}>${o}</option>`).join("")}</select>`;
+    } else if (type === "date" && ["last", "notLast"].includes(c.op)) {
+      const [n, unit] = c.value || [30, "days"];
+      value = `<span class="cl-pair"><input type="number" min="1" inputmode="numeric" data-c="n" data-at="${at}" value="${n}" aria-label="How many"><select data-c="unit" data-at="${at}" aria-label="Of what">${["days", "weeks", "months", "years"].map((u) => `<option${u === unit ? " selected" : ""}>${u}</option>`).join("")}</select></span>`;
+    } else if (type === "date") {
+      value = `<input type="date" data-c="value" data-at="${at}" value="${esc(c.value || "")}" aria-label="Date">`;
+    } else if (type === "mylist") {
+      value = "";
+    } else if ((type === "number" || type === "minutes") && c.op === "between") {
+      const [a, b] = c.value || ["", ""];
+      value = `<span class="cl-pair"><input type="number" data-c="a" data-at="${at}" value="${a}" aria-label="From"><span>and</span><input type="number" data-c="b" data-at="${at}" value="${b}" aria-label="To"></span>`;
+    } else {
+      value = `<input ${type === "text" ? 'type="text"' : `type="number" inputmode="decimal"${type === "score" ? ' min="0" max="10" step="0.5"' : ""}`} data-c="value" data-at="${at}" value="${esc(c.value ?? "")}" aria-label="${esc(label)}"${err ? ` aria-invalid="true" aria-describedby="${id}-err"` : ""}>${type === "score" ? '<span class="cl-unit">of 10</span>' : type === "minutes" ? '<span class="cl-unit">min</span>' : ""}`;
+    }
+    return `<div class="cl-cond${viewer ? " viewer" : ""}">
+    <div class="cl-cond-fields"><span class="cl-f">${fieldSel}</span><span class="cl-op">${opSel}</span>${value ? `<span class="cl-v">${value}</span>` : ""}</div>
+    <button type="button" class="icon-btn cl-x" data-c-remove="${at}" aria-label="Remove: ${esc(condWords(c))}">${ic("close", "adm-icon")}</button>
+    ${viewer ? `<p class="cl-cond-note">${ic("person", "cl-icon tiny")}For whoever is looking: each person sees their own.</p>` : ""}
+    ${err ? `<p class="field-error" id="${id}-err">${A.svg("alert")}${esc(err)}</p>` : ""}</div>`;
   }
-});
+  // Errors are kept by a row's place, so a change to the rule's shape clears them (Save checks again).
+  const clearRowErrors = () => {
+    for (const k of Object.keys(draft.errors)) if (/^\d/.test(k)) delete draft.errors[k];
+  };
+  // The server's check, in the mockup: a director it can't find ("Chris Nolan"),
+  // wherever that condition now is. Run on opening /check, on each draw while
+  // its notice shows, and on Save.
+  function serverCheck(d, libName) {
+    let found = null;
+    const walk = (g, path) =>
+      g.items.forEach((n, i) => {
+        if (found) return;
+        const p = [...path, i];
+        if (n.items) return walk(n, p);
+        if (n.field === "director" && (n.value || []).includes("Chris Nolan")) found = p.join(".");
+      });
+    walk(d.rule.where, []);
+    if (d.errors.server && d.errors.server !== found) delete d.errors[d.errors.server];
+    d.errors.server = found || false;
+    if (found) d.errors[found] = `No director named “Chris Nolan” is in ${libName}.`;
+    return Boolean(found);
+  }
+  const nodeAt = (at) =>
+    at === "" ? draft.rule.where : at.split(".").reduce((n, i) => n.items[Number(i)], draft.rule.where);
+  const parentOf = (at) => {
+    const p = at.split(".");
+    const i = Number(p.pop());
+    return [nodeAt(p.join(".")), i];
+  };
+  const redrawEditor = (focus) => {
+    const [r, id] = location.hash.slice(1).split("/");
+    const what = r === "collection" ? "collection" : "playlist";
+    const item =
+      what === "collection"
+        ? id === "new"
+          ? null
+          : byId(id)
+        : id === "new"
+          ? null
+          : playlists.find((p) => p.id === id);
+    const libId =
+      what === "collection" ? (id === "new" ? location.hash.split("/")[2] || "library" : item.library) : null;
+    const y = scrollY;
+    drawEditor({ what, item, lib: libId ? accessibleLibraries.find((l) => l.id === libId) : null, isNew: !item });
+    scrollTo(0, y);
+    if (focus) view.querySelector(focus)?.focus();
+  };
+  const defaultFor = (key) => {
+    const [, , type, opts] = fieldDef(key);
+    return type === "tag" || type === "person"
+      ? []
+      : type === "choice" || type === "watch"
+        ? opts[0]
+        : type === "date"
+          ? [30, "days"]
+          : type === "score"
+            ? 7
+            : "";
+  };
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t.closest(".cl-editor")) return;
+    const add = t.closest("[data-g-add]");
+    if (add) {
+      const g = nodeAt(add.dataset.gAdd);
+      clearRowErrors();
+      g.items.push(C("genre", "is", []));
+      const at = [add.dataset.gAdd, g.items.length - 1].filter((x) => x !== "").join(".");
+      redrawEditor(`#c-${at.replace(/\./g, "-")}-f`);
+      say("Condition added.");
+      return;
+    }
+    const addg = t.closest("[data-g-addgroup]");
+    if (addg) {
+      const g = nodeAt(addg.dataset.gAddgroup);
+      clearRowErrors();
+      g.items.push(R(g.match === "all" ? "any" : "all", [C("genre", "is", []), C("genre", "is", [])]));
+      const at = [addg.dataset.gAddgroup, g.items.length - 1, 0].filter((x) => x !== "").join(".");
+      redrawEditor(`#c-${at.replace(/\./g, "-")}-f`);
+      say("Group added, with two conditions.");
+      return;
+    }
+    const rmc = t.closest("[data-c-remove], [data-g-remove]");
+    if (rmc) {
+      const at = rmc.dataset.cRemove ?? rmc.dataset.gRemove;
+      const [p, i] = parentOf(at);
+      p.items.splice(i, 1);
+      clearRowErrors();
+      redrawEditor(".cl-rule h2");
+      say("Removed.");
+      return;
+    }
+    const tr = t.closest("[data-tag-remove]");
+    if (tr) {
+      const c = nodeAt(tr.dataset.at);
+      c.value = c.value.filter((v) => v !== tr.dataset.tagRemove);
+      redrawEditor(`[data-c="tag"][data-at="${tr.dataset.at}"]`);
+      return;
+    }
+    const go = t.closest("[data-cl-goto]");
+    if (go) {
+      e.preventDefault();
+      const el = document.getElementById(go.dataset.clGoto);
+      el?.scrollIntoView({ block: "center" });
+      el?.focus();
+      return;
+    }
+    if (t.closest("[data-cl-fix]")) {
+      const c = draft.errors.server && nodeAt(draft.errors.server);
+      if (c?.field === "director") c.value = c.value.map((v) => (v === "Chris Nolan" ? "Christopher Nolan" : v));
+      redrawEditor(".cl-rule h2");
+      say(draft.errors.server ? "That didn’t change it." : "Christopher Nolan it is.");
+    }
+  });
+  document.addEventListener("change", (e) => {
+    const t = e.target;
+    if (!t.closest?.(".cl-editor")) return;
+    const d = draft;
+    if (t.name === "cl-kind") {
+      d.smart = t.value === "smart";
+      redrawEditor(`[name=cl-kind][value=${t.value}]`);
+      return;
+    }
+    if (t.dataset.gMatch !== undefined) {
+      nodeAt(t.dataset.gMatch).match = t.value;
+      redrawEditor(`[name="m-${t.dataset.gMatch || "top"}"][value=${t.value}]`);
+      return;
+    }
+    if (t.dataset.d) {
+      const k = t.dataset.d;
+      if (k === "home" || k === "libHome") {
+        d[k] = t.checked;
+        return;
+      }
+      if (k === "list") d.rule.list = t.value;
+      else if (k === "sort") d.rule.sort = t.value;
+      else if (k === "limitOn") d.rule.limit = t.checked ? 20 : 0;
+      else if (k === "limit") d.rule.limit = Math.max(1, Math.min(1000, Number(t.value) || 1));
+      else if (k === "as") d.as = t.value;
+      else d[k] = t.value;
+      if (["name", "summary", "newCatName"].includes(k)) return;
+      redrawEditor(k === "category" && t.value === "__new" ? "#cl-newcat" : `[data-d="${k}"]`);
+      return;
+    }
+    const at = t.dataset.at;
+    if (at === undefined) return;
+    const c = nodeAt(at);
+    if (t.dataset.c === "field") {
+      c.field = t.value;
+      c.op = OPS[fieldDef(t.value)[2]][0][0];
+      c.value = defaultFor(t.value);
+      delete d.errors[at];
+    } else if (t.dataset.c === "op") {
+      const was = c.op;
+      c.op = t.value;
+      const type = fieldDef(c.field)[2];
+      if (type === "date" && ["last", "notLast"].includes(was) !== ["last", "notLast"].includes(c.op))
+        c.value = ["last", "notLast"].includes(c.op) ? [30, "days"] : "";
+      if ((was === "between") !== (c.op === "between")) c.value = c.op === "between" ? ["", ""] : "";
+    } else if (t.dataset.c === "tag") {
+      const v = t.value.trim();
+      if (v && !c.value.includes(v)) c.value.push(v.slice(0, 100));
+      delete d.errors[at];
+    } else if (t.dataset.c === "n") c.value = [Math.max(1, Number(t.value) || 1), c.value?.[1] || "days"];
+    else if (t.dataset.c === "unit") c.value = [c.value?.[0] || 30, t.value];
+    else if (t.dataset.c === "a") c.value = [Number(t.value), c.value?.[1] ?? ""];
+    else if (t.dataset.c === "b") c.value = [c.value?.[0] ?? "", Number(t.value)];
+    else
+      c.value =
+        fieldDef(c.field)[2] === "number" || fieldDef(c.field)[2] === "score" || fieldDef(c.field)[2] === "minutes"
+          ? Number(t.value)
+          : t.value.slice(0, 200);
+    delete d.errors[at];
+    redrawEditor(
+      t.dataset.c === "tag" ? `[data-c="tag"][data-at="${at}"]` : `[data-c="${t.dataset.c}"][data-at="${at}"]`,
+    );
+  });
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t.closest?.(".cl-editor") && ["name", "summary", "newCatName"].includes(t.dataset.d))
+      draft[t.dataset.d] = t.value;
+  });
+  document.addEventListener("submit", (e) => {
+    const form = e.target.closest(".cl-editor");
+    if (!form) return;
+    e.preventDefault();
+    const d = draft;
+    d.errors = {};
+    if (!d.name.trim()) d.errors.name = true;
+    // Conditions with nothing chosen are named on their row.
+    if (d.smart)
+      incomplete(d.rule.where).forEach((x) => {
+        d.errors[x.at] = x.msg;
+      });
+    if (d.smart)
+      serverCheck(
+        d,
+        (
+          accessibleLibraries.find(
+            (l) =>
+              l.id ===
+              (location.hash.split("/")[1] === "new"
+                ? location.hash.split("/")[2]
+                : byId(location.hash.split("/")[1])?.library),
+          ) || {}
+        ).name || "your libraries",
+      );
+    if (!d.errors.server) delete d.errors.server;
+    if (d.category === "__new") {
+      if (d.newCatName.trim()) d.category = d.newCatName.trim().slice(0, 50);
+      else d.errors.newCat = true;
+    }
+    if (Object.keys(d.errors).length) {
+      redrawEditor();
+      const first = view.querySelector("[aria-invalid=true]");
+      first?.focus();
+      say(`${plural(Object.keys(d.errors).length, "thing")} to fix before saving.`);
+      return;
+    }
+    const what = form.dataset.what,
+      [r, id] = location.hash.slice(1).split("/");
+    const name = d.name.trim().slice(0, 100);
+    if (what === "collection") {
+      let c = id === "new" ? null : byId(id);
+      if (!c) {
+        c = {
+          id: "c-" + Date.now().toString(36),
+          library: location.hash.split("/")[2] || "library",
+          items: [],
+          sort: "custom",
+          kind: "manual",
+        };
+        collections.push(c);
+      }
+      if (c.builtIn) c.renamed = name !== "Recently Added";
+      Object.assign(c, { name, category: d.category, summary: d.summary.trim() });
+      // A smart one made by hand keeps what its rule found, in that order.
+      // Not the administrator's own result: what it holds before any viewer's part.
+      if (!d.smart && c.kind === "smart") {
+        c.items = (c.pickAll ? c.pickAll().filter(seen) : allOf(c)).slice(0, c.rule.limit || undefined);
+        c.sort = "custom";
+        delete c.pick;
+        delete c.pickAll;
+      }
+      c.kind = d.smart ? "smart" : "manual";
+      if (d.smart) {
+        c.rule = d.rule;
+        const r2 = JSON.parse(JSON.stringify(d.rule));
+        c.pick = () => evaluate(r2, me.id);
+        const r3 = { ...r2, where: withoutViewer(r2.where), limit: 0 };
+        c.pickAll = () => evaluate(r3, me.id);
+      }
+      for (const [k, on] of [
+        ["home", d.home],
+        [c.library, d.libHome],
+      ]) {
+        rows[k] ||= [];
+        const has = rows[k].includes(c.id);
+        if (on && !has) rows[k].push(c.id);
+        if (!on && has) rows[k] = rows[k].filter((x) => x !== c.id);
+      }
+      draft = null;
+      location.hash = `#collection/${c.id}`;
+      setTimeout(() => say(id === "new" ? `Made ${name}.` : "Saved."), 100);
+    } else {
+      let p = id === "new" ? null : playlists.find((x) => x.id === id);
+      if (!p) {
+        p = { id: "p-" + Date.now().toString(36), items: [], kind: "manual" };
+        playlists.push(p);
+      }
+      p.name = name;
+      p.kind = d.smart ? "smart" : "manual";
+      if (d.smart) {
+        p.rule = d.rule;
+        const r2 = JSON.parse(JSON.stringify(d.rule));
+        p.pick = () => evaluate(r2, me.id);
+      } else p.items ||= [];
+      draft = null;
+      location.hash = `#playlists/${p.id}`;
+      setTimeout(() => say(id === "new" ? `Made ${name}.` : "Saved."), 100);
+    }
+  });
 
-/* ---------- Rows on Home and on a library's home ---------- */
-extraPages.rows = {
-  title: parts => parts[1] === 'home' ? 'Home’s rows' : `${poss(accessibleLibraries.find(l => l.id === parts[1])?.name || '', false)} rows`,
-  get active() { const id = location.hash.split('/')[1]; return id === 'home' ? 'home' : id; },
-  render(parts) {
-    const where = parts[1];
-    const lib = accessibleLibraries.find(l => l.id === where);
-    if (!mock.admin || (where !== 'home' && !lib)) return nothingHere();
-    view.className = 'library cl-page';
-    rows[where] ||= [];
-    const fixed = where === 'home' ? [['Continue Watching', 'Each person’s own'], ['My List', 'Each person’s own'], ['Live TV now', 'Each person’s favorite channels']] : [['Continue Watching', `Each person’s own, in ${lib.name}`]];
-    const list = rows[where].map(byId).filter(Boolean);
-    const merged = c => where === 'home' && c.builtIn && c.id.endsWith('recently-added') ? `Its own row, as “${rowName(c)}”` : `${esc(libOf(c).name)} · ${c.kind === 'smart' ? 'Smart' : 'By hand'}`;
-    const others = visible().filter(c => !rows[where].includes(c.id) && (where === 'home' || c.library === where));
-    view.innerHTML = `<a class="back" href="${where === 'home' ? '#home' : `#${where}/recommended`}">← ${where === 'home' ? 'Home' : esc(lib.name)}</a>
-    <div class="adm rows-page"><h1>${where === 'home' ? 'Home’s rows' : `Rows on ${poss(lib.name)} home`}</h1>
+  /* ---------- Rows on Home and on a library's home ---------- */
+  extraPages.rows = {
+    title: (parts) =>
+      parts[1] === "home"
+        ? "Home’s rows"
+        : `${poss(accessibleLibraries.find((l) => l.id === parts[1])?.name || "", false)} rows`,
+    get active() {
+      const id = location.hash.split("/")[1];
+      return id === "home" ? "home" : id;
+    },
+    render(parts) {
+      const where = parts[1];
+      const lib = accessibleLibraries.find((l) => l.id === where);
+      if (!mock.admin || (where !== "home" && !lib)) return nothingHere();
+      view.className = "library cl-page";
+      rows[where] ||= [];
+      const fixed =
+        where === "home"
+          ? [
+              ["Continue Watching", "Each person’s own"],
+              ["My List", "Each person’s own"],
+              ["Live TV now", "Each person’s favorite channels"],
+            ]
+          : [["Continue Watching", `Each person’s own, in ${lib.name}`]];
+      const list = rows[where].map(byId).filter(Boolean);
+      const merged = (c) =>
+        where === "home" && c.builtIn && c.id.endsWith("recently-added")
+          ? `Its own row, as “${rowName(c)}”`
+          : `${esc(libOf(c).name)} · ${c.kind === "smart" ? "Smart" : "By hand"}`;
+      const others = visible().filter((c) => !rows[where].includes(c.id) && (where === "home" || c.library === where));
+      view.innerHTML = `<a class="back" href="${where === "home" ? "#home" : `#${where}/recommended`}">← ${where === "home" ? "Home" : esc(lib.name)}</a>
+    <div class="adm rows-page"><h1>${where === "home" ? "Home’s rows" : `Rows on ${poss(lib.name)} home`}</h1>
     <p class="lede">The same for everyone, in this order, after each person’s own rows. A row shows its first 30 titles that the person looking may watch, and a row left empty for someone isn’t shown to them.</p>
-    <ol class="rows-list">${fixed.map(([n, why]) => `<li class="rows-row fixed"><span class="rows-lock">${ic('lock', 'adm-icon')}</span><span class="rows-text"><strong>${n}</strong><small>${why}</small></span></li>`).join('')}
-    ${list.map((c, i) => `<li class="rows-row" data-row="${c.id}">${coverArt(c, 'rows-art')}<span class="rows-text"><strong>${esc(where === 'home' ? rowName(c) : c.name)}</strong><small>${merged(c)}</small></span>
-      <span class="rows-ctl"><button type="button" class="icon-btn" data-row-move="-1" aria-label="Move ${esc(c.name)} up"${i === 0 ? ' aria-disabled="true"' : ''}>${ic('up', 'adm-icon')}</button><button type="button" class="icon-btn" data-row-move="1" aria-label="Move ${esc(c.name)} down"${i === list.length - 1 ? ' aria-disabled="true"' : ''}>${ic('down', 'adm-icon')}</button><button type="button" class="btn quiet" data-row-remove aria-label="Take ${esc(c.name)} off ${where === 'home' ? 'Home' : 'this home'}">Take off</button></span></li>`).join('')}</ol>
-    ${list.length ? '' : `<p class="hint">No rows of collections yet: ${where === 'home' ? 'Home shows only each person’s own rows.' : 'Recommended shows only Continue Watching.'}</p>`}
-    ${others.length ? `<div class="row rows-add"><div class="field grow"><label for="rows-add">Add a row</label><select id="rows-add">${others.map(c => `<option value="${c.id}">${esc(c.name)}${where === 'home' ? ` (${esc(libOf(c).name)})` : ''}</option>`).join('')}</select></div><button type="button" class="btn secondary" data-row-add>Add it last</button></div>` : ''}
-    <p class="saved-note" role="status" hidden>${A.svg('check')}Saved</p></div>`;
-  },
-};
-document.addEventListener('click', e => {
-  const t = e.target; if (!t.closest('.rows-page')) return;
-  const where = location.hash.split('/')[1];
-  const saved = msg => { const n = view.querySelector('.saved-note'); if (n) { n.hidden = false; } say(msg); };
-  const mv = t.closest('[data-row-move]');
-  if (mv) { if (mv.getAttribute('aria-disabled') === 'true') return; const id = mv.closest('[data-row]').dataset.row, by = Number(mv.dataset.rowMove), l = rows[where], i = l.indexOf(id); [l[i], l[i + by]] = [l[i + by], l[i]]; route(); const again = view.querySelector(`[data-row="${id}"] [data-row-move="${by}"]`); (again?.getAttribute('aria-disabled') === 'true' ? view.querySelector(`[data-row="${id}"] [data-row-move="${-by}"]`) : again)?.focus(); saved(`Moved to row ${i + by + 1}. Saved.`); return; }
-  const rm = t.closest('[data-row-remove]');
-  if (rm) { const id = rm.closest('[data-row]').dataset.row; rows[where] = rows[where].filter(x => x !== id); route(); view.querySelector('#rows-add')?.focus(); saved(`Taken off. Saved. The collection itself stays.`); return; }
-  if (t.closest('[data-row-add]')) { const id = view.querySelector('#rows-add').value; rows[where].push(id); route(); view.querySelector(`[data-row="${id}"] [data-row-move="-1"]`)?.focus(); saved('Added as the last row. Saved.'); }
-});
+    <ol class="rows-list">${fixed.map(([n, why]) => `<li class="rows-row fixed"><span class="rows-lock">${ic("lock", "adm-icon")}</span><span class="rows-text"><strong>${n}</strong><small>${why}</small></span></li>`).join("")}
+    ${list
+      .map(
+        (
+          c,
+          i,
+        ) => `<li class="rows-row" data-row="${c.id}">${coverArt(c, "rows-art")}<span class="rows-text"><strong>${esc(where === "home" ? rowName(c) : c.name)}</strong><small>${merged(c)}</small></span>
+      <span class="rows-ctl"><button type="button" class="icon-btn" data-row-move="-1" aria-label="Move ${esc(c.name)} up"${i === 0 ? ' aria-disabled="true"' : ""}>${ic("up", "adm-icon")}</button><button type="button" class="icon-btn" data-row-move="1" aria-label="Move ${esc(c.name)} down"${i === list.length - 1 ? ' aria-disabled="true"' : ""}>${ic("down", "adm-icon")}</button><button type="button" class="btn quiet" data-row-remove aria-label="Take ${esc(c.name)} off ${where === "home" ? "Home" : "this home"}">Take off</button></span></li>`,
+      )
+      .join("")}</ol>
+    ${list.length ? "" : `<p class="hint">No rows of collections yet: ${where === "home" ? "Home shows only each person’s own rows." : "Recommended shows only Continue Watching."}</p>`}
+    ${others.length ? `<div class="row rows-add"><div class="field grow"><label for="rows-add">Add a row</label><select id="rows-add">${others.map((c) => `<option value="${c.id}">${esc(c.name)}${where === "home" ? ` (${esc(libOf(c).name)})` : ""}</option>`).join("")}</select></div><button type="button" class="btn secondary" data-row-add>Add it last</button></div>` : ""}
+    <p class="saved-note" role="status" hidden>${A.svg("check")}Saved</p></div>`;
+    },
+  };
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (!t.closest(".rows-page")) return;
+    const where = location.hash.split("/")[1];
+    const saved = (msg) => {
+      const n = view.querySelector(".saved-note");
+      if (n) {
+        n.hidden = false;
+      }
+      say(msg);
+    };
+    const mv = t.closest("[data-row-move]");
+    if (mv) {
+      if (mv.getAttribute("aria-disabled") === "true") return;
+      const id = mv.closest("[data-row]").dataset.row,
+        by = Number(mv.dataset.rowMove),
+        l = rows[where],
+        i = l.indexOf(id);
+      [l[i], l[i + by]] = [l[i + by], l[i]];
+      route();
+      const again = view.querySelector(`[data-row="${id}"] [data-row-move="${by}"]`);
+      (again?.getAttribute("aria-disabled") === "true"
+        ? view.querySelector(`[data-row="${id}"] [data-row-move="${-by}"]`)
+        : again
+      )?.focus();
+      saved(`Moved to row ${i + by + 1}. Saved.`);
+      return;
+    }
+    const rm = t.closest("[data-row-remove]");
+    if (rm) {
+      const id = rm.closest("[data-row]").dataset.row;
+      rows[where] = rows[where].filter((x) => x !== id);
+      route();
+      view.querySelector("#rows-add")?.focus();
+      saved(`Taken off. Saved. The collection itself stays.`);
+      return;
+    }
+    if (t.closest("[data-row-add]")) {
+      const id = view.querySelector("#rows-add").value;
+      rows[where].push(id);
+      route();
+      view.querySelector(`[data-row="${id}"] [data-row-move="-1"]`)?.focus();
+      saved("Added as the last row. Saved.");
+    }
+  });
 
-/* ---------- Adding a title to a playlist (or, for administrators, a collection) ---------- */
-// From a work's More, a card's menu, and the player's queue. Each change
-// saves at once and says so; Done closes it.
-const manual = () => playlists.filter(p => p.kind === 'manual');
-window.playlistMenuItems = (spec, what) => {
-  if (!spec) return '';
-  const ins = manual().filter(p => p.items.includes(spec));
-  const cl = mock.admin && what === 'film' ? collections.filter(c => c.kind === 'manual' && libOf(c) && c.library === (accessibleLibraries.find(l => l.items?.some(f => f[0] === spec))?.id || 'library')) : [];
-  return `<button type="button" data-pl-pick="${esc(spec)}">${ic('playlist')}<span>Add to a playlist<small>${ins.length ? `In ${esc(ins[0].name)}${ins.length > 1 ? ` and ${ins.length - 1} more` : ''}` : 'Yours alone, in the order you choose'}</small></span></button>${cl.length ? `<button type="button" data-pl-pick="${esc(spec)}" data-pick-what="collection">${ic('collection')}<span>Add to a collection<small>Everyone sees it</small></span></button>` : ''}`;
-};
-function pickMenu() {
-  let m = document.getElementById('pl-pick');
-  if (!m) { m = document.createElement('div'); m.id = 'pl-pick'; m.className = 'flyout more-menu pl-pick'; m.popover = 'auto'; document.body.append(m);
-    m.addEventListener('toggle', ev => { if (ev.newState === 'closed') { const tr = pickTrigger; pickTrigger = null; if (tr?.isConnected && tr.checkVisibility?.() !== false) tr.focus(); else view.querySelector('.sheet-more')?.focus(); } }); }
-  return m;
-}
-let pickTrigger = null;
-function drawPick(spec, what) {
-  const m = pickMenu(), info = entryInfo(spec);
-  const onNight = Boolean(pickTrigger?.closest('.player, .q-panel, [data-q-host]'));
-  m.classList.toggle('on-night', onNight);
-  const list = what === 'collection' ? collections.filter(c => c.kind === 'manual' && libOf(c) && c.library === 'library') : manual();
-  m.setAttribute('aria-label', `Add ${info?.title || ''} to a ${what}`);
-  m.innerHTML = `<div class="menu-top"><h2 class="menu-head">Add to a ${what}</h2><button type="button" class="menu-done" data-pick-done>Done</button></div>
-    <p class="pick-what">${esc(info?.kind === 'episode' ? info.line : info?.title || '')}</p>
-    <div class="pick-list" role="group" aria-label="${what === 'collection' ? 'Collections in Movies' : 'Your playlists'}">${list.map(p => { const on = p.items.includes(spec); return `<label class="pick-row"><input type="checkbox" data-pick-to="${p.id}" data-pick-spec="${esc(spec)}" data-pick-what="${what}"${on ? ' checked' : ''}>${what === 'collection' ? coverArt(p, 'pick-art') : mosaic(p.items.filter(s => entryInfo(s)), 'pick-art')}<span><strong>${esc(p.name)}</strong><small>${plural(p.items.filter(s => entryInfo(s)).length, 'title')}</small></span>${ic('check', 'cl-icon pick-tick')}</label>`; }).join('')}</div>
-    ${what === 'playlist' ? `<form class="pick-new" data-pick-new="${esc(spec)}"><label for="pick-new-name">A new playlist</label><span class="pick-new-row"><input id="pick-new-name" maxlength="100" placeholder="Its name" autocomplete="off"><button type="submit" class="pick-new-go">Make it</button></span><p class="pick-err" id="pick-new-err" hidden></p></form>` : ''}
+  /* ---------- Adding a title to a playlist (or, for administrators, a collection) ---------- */
+  // From a work's More, a card's menu, and the player's queue. Each change
+  // saves at once and says so; Done closes it.
+  const manual = () => playlists.filter((p) => p.kind === "manual");
+  window.playlistMenuItems = (spec, what) => {
+    if (!spec) return "";
+    const ins = manual().filter((p) => p.items.includes(spec));
+    const cl =
+      mock.admin && what === "film"
+        ? collections.filter(
+            (c) =>
+              c.kind === "manual" &&
+              libOf(c) &&
+              c.library === (accessibleLibraries.find((l) => l.items?.some((f) => f[0] === spec))?.id || "library"),
+          )
+        : [];
+    return `<button type="button" data-pl-pick="${esc(spec)}">${ic("playlist")}<span>Add to a playlist<small>${ins.length ? `In ${esc(ins[0].name)}${ins.length > 1 ? ` and ${ins.length - 1} more` : ""}` : "Yours alone, in the order you choose"}</small></span></button>${cl.length ? `<button type="button" data-pl-pick="${esc(spec)}" data-pick-what="collection">${ic("collection")}<span>Add to a collection<small>Everyone sees it</small></span></button>` : ""}`;
+  };
+  function pickMenu() {
+    let m = document.getElementById("pl-pick");
+    if (!m) {
+      m = document.createElement("div");
+      m.id = "pl-pick";
+      m.className = "flyout more-menu pl-pick";
+      m.popover = "auto";
+      document.body.append(m);
+      m.addEventListener("toggle", (ev) => {
+        if (ev.newState === "closed") {
+          const tr = pickTrigger;
+          pickTrigger = null;
+          if (tr?.isConnected && tr.checkVisibility?.() !== false) tr.focus();
+          else view.querySelector(".sheet-more")?.focus();
+        }
+      });
+    }
+    return m;
+  }
+  let pickTrigger = null;
+  function drawPick(spec, what) {
+    const m = pickMenu(),
+      info = entryInfo(spec);
+    const onNight = Boolean(pickTrigger?.closest(".player, .q-panel, [data-q-host]"));
+    m.classList.toggle("on-night", onNight);
+    const list =
+      what === "collection"
+        ? collections.filter((c) => c.kind === "manual" && libOf(c) && c.library === "library")
+        : manual();
+    m.setAttribute("aria-label", `Add ${info?.title || ""} to a ${what}`);
+    m.innerHTML = `<div class="menu-top"><h2 class="menu-head">Add to a ${what}</h2><button type="button" class="menu-done" data-pick-done>Done</button></div>
+    <p class="pick-what">${esc(info?.kind === "episode" ? info.line : info?.title || "")}</p>
+    <div class="pick-list" role="group" aria-label="${what === "collection" ? "Collections in Movies" : "Your playlists"}">${list
+      .map((p) => {
+        const on = p.items.includes(spec);
+        return `<label class="pick-row"><input type="checkbox" data-pick-to="${p.id}" data-pick-spec="${esc(spec)}" data-pick-what="${what}"${on ? " checked" : ""}>${
+          what === "collection"
+            ? coverArt(p, "pick-art")
+            : mosaic(
+                p.items.filter((s) => entryInfo(s)),
+                "pick-art",
+              )
+        }<span><strong>${esc(p.name)}</strong><small>${plural(p.items.filter((s) => entryInfo(s)).length, "title")}</small></span>${ic("check", "cl-icon pick-tick")}</label>`;
+      })
+      .join("")}</div>
+    ${what === "playlist" ? `<form class="pick-new" data-pick-new="${esc(spec)}"><label for="pick-new-name">A new playlist</label><span class="pick-new-row"><input id="pick-new-name" maxlength="100" placeholder="Its name" autocomplete="off"><button type="submit" class="pick-new-go">Make it</button></span><p class="pick-err" id="pick-new-err" hidden></p></form>` : ""}
     <p class="pick-said" role="status"></p>`;
-}
-function openPick(trigger, spec, what = 'playlist') {
-  const r = trigger.getBoundingClientRect(); // before its menu closes
-  pickTrigger = trigger;
-  document.querySelectorAll('.more-menu:popover-open').forEach(x => { if (x.id !== 'pl-pick') x.hidePopover(); });
-  pickTrigger = trigger; // hiding the More menu doesn't move it
-  drawPick(spec, what);
-  const m = pickMenu(); m.showPopover();
-  if (!phone()) {
-    const w = m.offsetWidth, h = m.offsetHeight;
-    m.style.inset = 'auto'; m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + 'px';
-    m.style.top = (r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(12, r.top - 8 - h)) + 'px';
-  } else m.style.cssText = '';
-  setTimeout(() => m.querySelector('.pick-list input, #pick-new-name')?.focus(), 30);
-}
-document.addEventListener('click', e => {
-  const t = e.target;
-  const pick = t.closest('[data-pl-pick]');
-  if (pick) { const menu = pick.closest('.more-menu'); const trig = menu?.id === 'card-menu' ? pickTrigger : menu?.id ? document.querySelector(`[popovertarget="${menu.id}"]`) || pick : pick; openPick(trig || pick, pick.dataset.plPick, pick.dataset.pickWhat || 'playlist'); return; }
-  if (t.closest('[data-pick-done]')) { pickMenu().hidePopover(); }
-});
-document.addEventListener('change', e => {
-  const box = e.target.closest?.('[data-pick-to]'); if (!box) return;
-  const what = box.dataset.pickWhat, spec = box.dataset.pickSpec;
-  const p = what === 'collection' ? collections.find(c => c.id === box.dataset.pickTo) : playlists.find(x => x.id === box.dataset.pickTo);
-  if (box.checked) { if (!p.items.includes(spec)) p.items.push(spec); } else p.items = p.items.filter(s => s !== spec);
-  const msg = box.checked ? `Added to ${p.name}${what === 'playlist' ? `, as number ${p.items.length}` : ''}.` : `Taken out of ${p.name}.`;
-  const said = pickMenu().querySelector('.pick-said'); said.textContent = msg;
-  box.closest('.pick-row').querySelector('small').textContent = plural(p.items.filter(s => entryInfo(s)).length, 'title');
-});
-document.addEventListener('submit', e => {
-  const f = e.target.closest?.('[data-pick-new]'); if (!f) return; e.preventDefault();
-  const input = f.querySelector('input'), name = input.value.trim(), err = f.querySelector('.pick-err');
-  if (!name) { err.hidden = false; err.textContent = 'Give it a name first.'; input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', 'pick-new-err'); input.focus(); return; }
-  if (playlists.some(p => p.name.toLowerCase() === name.toLowerCase())) { err.hidden = false; err.textContent = `You have a playlist called ${name} already: tick it above.`; input.setAttribute('aria-invalid', 'true'); input.setAttribute('aria-describedby', 'pick-new-err'); input.focus(); return; }
-  const spec = f.dataset.pickNew;
-  playlists.push({ id: 'p-' + Date.now().toString(36), name: name.slice(0, 100), kind: 'manual', items: [spec] });
-  drawPick(spec, 'playlist');
-  pickMenu().querySelector('.pick-said').textContent = `Made ${name.slice(0, 100)}, with ${entryInfo(spec)?.title || 'it'} in it.`;
-  pickMenu().querySelector(`[data-pick-to="${playlists.at(-1).id}"]`)?.focus();
-});
+  }
+  function openPick(trigger, spec, what = "playlist") {
+    const r = trigger.getBoundingClientRect(); // before its menu closes
+    pickTrigger = trigger;
+    document.querySelectorAll(".more-menu:popover-open").forEach((x) => {
+      if (x.id !== "pl-pick") x.hidePopover();
+    });
+    pickTrigger = trigger; // hiding the More menu doesn't move it
+    drawPick(spec, what);
+    const m = pickMenu();
+    m.showPopover();
+    if (!phone()) {
+      const w = m.offsetWidth,
+        h = m.offsetHeight;
+      m.style.inset = "auto";
+      m.style.left = Math.max(12, Math.min(r.left, innerWidth - w - 12)) + "px";
+      m.style.top = (r.bottom + 8 + h < innerHeight ? r.bottom + 8 : Math.max(12, r.top - 8 - h)) + "px";
+    } else m.style.cssText = "";
+    setTimeout(() => m.querySelector(".pick-list input, #pick-new-name")?.focus(), 30);
+  }
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    const pick = t.closest("[data-pl-pick]");
+    if (pick) {
+      const menu = pick.closest(".more-menu");
+      const trig =
+        menu?.id === "card-menu"
+          ? pickTrigger
+          : menu?.id
+            ? document.querySelector(`[popovertarget="${menu.id}"]`) || pick
+            : pick;
+      openPick(trig || pick, pick.dataset.plPick, pick.dataset.pickWhat || "playlist");
+      return;
+    }
+    if (t.closest("[data-pick-done]")) {
+      pickMenu().hidePopover();
+    }
+  });
+  document.addEventListener("change", (e) => {
+    const box = e.target.closest?.("[data-pick-to]");
+    if (!box) return;
+    const what = box.dataset.pickWhat,
+      spec = box.dataset.pickSpec;
+    const p =
+      what === "collection"
+        ? collections.find((c) => c.id === box.dataset.pickTo)
+        : playlists.find((x) => x.id === box.dataset.pickTo);
+    if (box.checked) {
+      if (!p.items.includes(spec)) p.items.push(spec);
+    } else p.items = p.items.filter((s) => s !== spec);
+    const msg = box.checked
+      ? `Added to ${p.name}${what === "playlist" ? `, as number ${p.items.length}` : ""}.`
+      : `Taken out of ${p.name}.`;
+    const said = pickMenu().querySelector(".pick-said");
+    said.textContent = msg;
+    box.closest(".pick-row").querySelector("small").textContent = plural(
+      p.items.filter((s) => entryInfo(s)).length,
+      "title",
+    );
+  });
+  document.addEventListener("submit", (e) => {
+    const f = e.target.closest?.("[data-pick-new]");
+    if (!f) return;
+    e.preventDefault();
+    const input = f.querySelector("input"),
+      name = input.value.trim(),
+      err = f.querySelector(".pick-err");
+    if (!name) {
+      err.hidden = false;
+      err.textContent = "Give it a name first.";
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", "pick-new-err");
+      input.focus();
+      return;
+    }
+    if (playlists.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+      err.hidden = false;
+      err.textContent = `You have a playlist called ${name} already: tick it above.`;
+      input.setAttribute("aria-invalid", "true");
+      input.setAttribute("aria-describedby", "pick-new-err");
+      input.focus();
+      return;
+    }
+    const spec = f.dataset.pickNew;
+    playlists.push({ id: "p-" + Date.now().toString(36), name: name.slice(0, 100), kind: "manual", items: [spec] });
+    drawPick(spec, "playlist");
+    pickMenu().querySelector(".pick-said").textContent =
+      `Made ${name.slice(0, 100)}, with ${entryInfo(spec)?.title || "it"} in it.`;
+    pickMenu()
+      .querySelector(`[data-pick-to="${playlists.at(-1).id}"]`)
+      ?.focus();
+  });
 
-/* ---------- A card's menu ---------- */
-// Every poster in a shelf or grid gets ⋯ on its caption line, beside the
-// title, off the art and its badge corners: on hover and focus, and always on
-// a touch screen. It opens what its page's More holds for it. It isn't a tab
-// stop of its own (a grid would have twice as many); the context-menu key or
-// Shift+F10 on the card opens it, as a long-press does. A limited profile's
-// menu has no Mark as watched. A TV has none: OK opens the page, where More is.
-const baseEntry = entry;
-entry = function (f) {
-  const html = baseEntry(f);
-  if (!f || isTV() || !films.some(x => x[0] === f[0])) return html;
-  return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(bareTitle(f[1], f[2]))}" title="More" tabindex="-1">${ic('more')}</button></div>`;
-};
-function cardMenu() {
-  let m = document.getElementById('card-menu');
-  if (!m) { m = document.createElement('div'); m.id = 'card-menu'; m.className = 'flyout more-menu card-menu'; m.popover = 'auto'; document.body.append(m); }
-  return m;
-}
-document.addEventListener('click', e => {
-  const b = e.target.closest('[data-card-more]'); if (!b) return;
-  e.preventDefault();
-  const id = b.dataset.cardMore, f = film(id), m = cardMenu();
-  const watched = watchState(id) === 'Watched';
-  m.setAttribute('aria-label', `More for ${bareTitle(f[1], f[2])}`);
-  m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(bareTitle(f[1], f[2]))}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>
-    ${window.queueMenuItems?.(id) || ''}
-    <a href="#play/${id}/${watchState(id) === 'In progress' ? 'resume' : 'start'}">${ic('play')}<span>${watchState(id) === 'In progress' ? 'Resume' : 'Play'}</span></a>
-    <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? 'check' : 'plus')}<span>${myList.has(id) ? 'In My List<small>Choose to take it off</small>' : 'Add to My List'}</span></button>
-    ${window.playlistMenuItems(id, 'film')}
-    ${limited ? '' : `<button type="button" data-card-watched="${id}">${ic(watched ? 'close' : 'check')}<span>${watched ? 'Mark as unwatched' : 'Mark as watched'}</span></button>`}`;
-  pickTrigger = b;
-  m.showPopover();
-  if (!phone()) { const r = b.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight; m.style.inset = 'auto'; m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + 'px'; m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + 'px'; } else m.style.cssText = '';
-  setTimeout(() => m.querySelector('a, [data-card-list]')?.focus(), 30);
-}, true);
-document.addEventListener('click', e => {
-  const t = e.target;
-  if (t.closest('[data-card-done]')) { cardMenu().hidePopover(); pickTrigger?.focus(); return; }
-  const l = t.closest('[data-card-list]');
-  if (l) { const id = l.dataset.cardList; if (myList.has(id)) myList.delete(id); else myList.add(id); const f = film(id); cardMenu().hidePopover(); say(myList.has(id) ? `Added ${bareTitle(f[1], f[2])} to My List.` : `Took ${bareTitle(f[1], f[2])} off My List.`); pickTrigger?.focus(); return; }
-  const w = t.closest('[data-card-watched]');
-  if (w) { const id = w.dataset.cardWatched; formats[id][0] = formats[id][0] === 'Watched' ? 'Unwatched' : 'Watched'; cardMenu().hidePopover(); say(formats[id][0] === 'Watched' ? 'Marked as watched.' : 'Marked as unwatched.'); pickTrigger?.focus(); }
-});
-// Long-press on a touch screen, or the context-menu key, opens the same menu.
-document.addEventListener('contextmenu', e => {
-  const card = e.target.closest?.('.card'); if (!card || isTV()) return;
-  e.preventDefault(); card.querySelector('.card-more')?.click();
-});
+  /* ---------- A card's menu ---------- */
+  // Every poster in a shelf or grid gets ⋯ on its caption line, beside the
+  // title, off the art and its badge corners: on hover and focus, and always on
+  // a touch screen. It opens what its page's More holds for it. It isn't a tab
+  // stop of its own (a grid would have twice as many); the context-menu key or
+  // Shift+F10 on the card opens it, as a long-press does. A limited profile's
+  // menu has no Mark as watched. A TV has none: OK opens the page, where More is.
+  const baseEntry = entry;
+  entry = function (f) {
+    const html = baseEntry(f);
+    if (!f || isTV() || !films.some((x) => x[0] === f[0])) return html;
+    return `<div class="card">${html}<button type="button" class="card-more" data-card-more="${f[0]}" aria-label="More for ${esc(bareTitle(f[1], f[2]))}" title="More" tabindex="-1">${ic("more")}</button></div>`;
+  };
+  function cardMenu() {
+    let m = document.getElementById("card-menu");
+    if (!m) {
+      m = document.createElement("div");
+      m.id = "card-menu";
+      m.className = "flyout more-menu card-menu";
+      m.popover = "auto";
+      document.body.append(m);
+    }
+    return m;
+  }
+  document.addEventListener(
+    "click",
+    (e) => {
+      const b = e.target.closest("[data-card-more]");
+      if (!b) return;
+      e.preventDefault();
+      const id = b.dataset.cardMore,
+        f = film(id),
+        m = cardMenu();
+      const watched = watchState(id) === "Watched";
+      m.setAttribute("aria-label", `More for ${bareTitle(f[1], f[2])}`);
+      m.innerHTML = `<div class="menu-top"><h2 class="menu-head">${esc(bareTitle(f[1], f[2]))}</h2><button type="button" class="menu-done" data-card-done>Done</button></div>
+    ${window.queueMenuItems?.(id) || ""}
+    <a href="#play/${id}/${watchState(id) === "In progress" ? "resume" : "start"}">${ic("play")}<span>${watchState(id) === "In progress" ? "Resume" : "Play"}</span></a>
+    <button type="button" data-card-list="${id}" aria-pressed="${myList.has(id)}">${ic(myList.has(id) ? "check" : "plus")}<span>${myList.has(id) ? "In My List<small>Choose to take it off</small>" : "Add to My List"}</span></button>
+    ${window.playlistMenuItems(id, "film")}
+    ${limited ? "" : `<button type="button" data-card-watched="${id}">${ic(watched ? "close" : "check")}<span>${watched ? "Mark as unwatched" : "Mark as watched"}</span></button>`}`;
+      pickTrigger = b;
+      m.showPopover();
+      if (!phone()) {
+        const r = b.getBoundingClientRect(),
+          w = m.offsetWidth,
+          h = m.offsetHeight;
+        m.style.inset = "auto";
+        m.style.left = Math.max(12, Math.min(r.right - w, innerWidth - w - 12)) + "px";
+        m.style.top = (r.bottom + 6 + h < innerHeight ? r.bottom + 6 : Math.max(12, r.top - 6 - h)) + "px";
+      } else m.style.cssText = "";
+      setTimeout(() => m.querySelector("a, [data-card-list]")?.focus(), 30);
+    },
+    true,
+  );
+  document.addEventListener("click", (e) => {
+    const t = e.target;
+    if (t.closest("[data-card-done]")) {
+      cardMenu().hidePopover();
+      pickTrigger?.focus();
+      return;
+    }
+    const l = t.closest("[data-card-list]");
+    if (l) {
+      const id = l.dataset.cardList;
+      if (myList.has(id)) myList.delete(id);
+      else myList.add(id);
+      const f = film(id);
+      cardMenu().hidePopover();
+      say(myList.has(id) ? `Added ${bareTitle(f[1], f[2])} to My List.` : `Took ${bareTitle(f[1], f[2])} off My List.`);
+      pickTrigger?.focus();
+      return;
+    }
+    const w = t.closest("[data-card-watched]");
+    if (w) {
+      const id = w.dataset.cardWatched;
+      formats[id][0] = formats[id][0] === "Watched" ? "Unwatched" : "Watched";
+      cardMenu().hidePopover();
+      say(formats[id][0] === "Watched" ? "Marked as watched." : "Marked as unwatched.");
+      pickTrigger?.focus();
+    }
+  });
+  // Long-press on a touch screen, or the context-menu key, opens the same menu.
+  document.addEventListener("contextmenu", (e) => {
+    const card = e.target.closest?.(".card");
+    if (!card || isTV()) return;
+    e.preventDefault();
+    card.querySelector(".card-more")?.click();
+  });
 
-/* ---------- The queue: save Up next as a playlist ---------- */
-document.addEventListener('click', e => {
-  const s = e.target.closest('[data-q-save]'); if (!s) return;
-  const host = s.closest('[data-q-target]'); const t = host?.dataset.qTarget === 'here' ? 'here' : Number(host?.dataset.qTarget);
-  const specs = window.boshQueue ? window.boshQueue.list(t).map(x => x.spec.replace(/\/(start|resume)(\/.*)?$/, '')) : [];
-  A.askFirst({ title: 'Save Up next as a playlist', danger: false, confirm: 'Save the playlist',
-    body: `<div class="field"><label for="q-save-name">Name</label><input id="q-save-name" maxlength="100" value="Up next, ${new Intl.DateTimeFormat('en', { weekday: 'long' }).format(new Date())}" autocomplete="off"></div><p class="hint">${plural(specs.length, 'title')}, in this order. It’s yours, in Playlists; the queue stays as it is.</p>`,
-    onConfirm: () => { const n = (document.getElementById('q-save-name')?.value || '').trim() || 'Up next'; playlists.push({ id: 'p-' + Date.now().toString(36), name: n.slice(0, 100), kind: 'manual', items: specs }); say(`Saved as ${n}, in Playlists.`); } });
-  setTimeout(() => document.getElementById('q-save-name')?.select(), 30);
-});
+  /* ---------- The queue: save Up next as a playlist ---------- */
+  document.addEventListener("click", (e) => {
+    const s = e.target.closest("[data-q-save]");
+    if (!s) return;
+    const host = s.closest("[data-q-target]");
+    const t = host?.dataset.qTarget === "here" ? "here" : Number(host?.dataset.qTarget);
+    const specs = window.boshQueue
+      ? window.boshQueue.list(t).map((x) => x.spec.replace(/\/(start|resume)(\/.*)?$/, ""))
+      : [];
+    A.askFirst({
+      title: "Save Up next as a playlist",
+      danger: false,
+      confirm: "Save the playlist",
+      body: `<div class="field"><label for="q-save-name">Name</label><input id="q-save-name" maxlength="100" value="Up next, ${new Intl.DateTimeFormat("en", { weekday: "long" }).format(new Date())}" autocomplete="off"></div><p class="hint">${plural(specs.length, "title")}, in this order. It’s yours, in Playlists; the queue stays as it is.</p>`,
+      onConfirm: () => {
+        const n = (document.getElementById("q-save-name")?.value || "").trim() || "Up next";
+        playlists.push({ id: "p-" + Date.now().toString(36), name: n.slice(0, 100), kind: "manual", items: specs });
+        say(`Saved as ${n}, in Playlists.`);
+      },
+    });
+    setTimeout(() => document.getElementById("q-save-name")?.select(), 30);
+  });
 
-/* ---------- The mockup's panel ---------- */
-const go = (q, h) => `${location.pathname}${q ? `?${q}` : ''}${h}`;
-addMock('Collections and playlists', `
-  <a href="${go('', '#library/collections')}">Movies → Collections</a>
-  <a href="${go('', '#collection/late-night')}">Late Night: smart, different for each person</a>
-  <a href="${go('', '#collection/holiday-favorites')}">Brought from Plex as a fixed list</a>
-  <a href="${go('', '#collection/trending')}">Kept by a tool</a>
-  <a href="${go('', '#collection/animation')}">By hand (More → Change the order)</a>
-  <a href="${go('', '#collection/late-night/edit')}">The rule builder</a>
-  <a href="${go('', '#collection/late-night/edit/check')}">The rule refused when saved</a>
-  <a href="${go('', '#collection/new/library')}">New collection</a>
-  <a href="${go('', '#library/recommended')}">Movies → Recommended</a>
-  <a href="${go('', '#rows/home')}">Home’s rows</a>
-  <a href="${go('', '#rows/library')}">Movies’ rows</a>
-  <a href="${go('', '#playlists')}">Playlists</a>
-  <a href="${go('', '#playlists/sunday')}">A playlist of films and episodes</a>
-  <a href="${go('', '#playlists/unseen-thrillers')}">A smart playlist</a>
-  <a href="${go('', '#playlists/new')}">New playlist</a>
-  <a href="${go('', '#title/film-521035514')}">A film’s page: In collections, More → Add to a playlist</a>
-  <a href="${go('cl=empty', '#playlists')}">No playlists yet</a>
-  <a href="${go('cl=nocollections', '#library/collections')}">No collections yet</a>
-  <a href="${go('cl=loading', '#collection/late-night')}">A collection loading</a>
-  <a href="${go('cl=error', '#collection/late-night')}">A collection out of date</a>
-  <a href="${go('', '#collection/top-unwatched')}">Top Unwatched</a>
+  /* ---------- The mockup's panel ---------- */
+  const go = (q, h) => `${location.pathname}${q ? `?${q}` : ""}${h}`;
+  addMock(
+    "Collections and playlists",
+    `
+  <a href="${go("", "#library/collections")}">Movies → Collections</a>
+  <a href="${go("", "#collection/late-night")}">Late Night: smart, different for each person</a>
+  <a href="${go("", "#collection/holiday-favorites")}">Brought from Plex as a fixed list</a>
+  <a href="${go("", "#collection/trending")}">Kept by a tool</a>
+  <a href="${go("", "#collection/animation")}">By hand (More → Change the order)</a>
+  <a href="${go("", "#collection/late-night/edit")}">The rule builder</a>
+  <a href="${go("", "#collection/late-night/edit/check")}">The rule refused when saved</a>
+  <a href="${go("", "#collection/new/library")}">New collection</a>
+  <a href="${go("", "#library/recommended")}">Movies → Recommended</a>
+  <a href="${go("", "#rows/home")}">Home’s rows</a>
+  <a href="${go("", "#rows/library")}">Movies’ rows</a>
+  <a href="${go("", "#playlists")}">Playlists</a>
+  <a href="${go("", "#playlists/sunday")}">A playlist of films and episodes</a>
+  <a href="${go("", "#playlists/unseen-thrillers")}">A smart playlist</a>
+  <a href="${go("", "#playlists/new")}">New playlist</a>
+  <a href="${go("", "#title/film-521035514")}">A film’s page: In collections, More → Add to a playlist</a>
+  <a href="${go("cl=empty", "#playlists")}">No playlists yet</a>
+  <a href="${go("cl=nocollections", "#library/collections")}">No collections yet</a>
+  <a href="${go("cl=loading", "#collection/late-night")}">A collection loading</a>
+  <a href="${go("cl=error", "#collection/late-night")}">A collection out of date</a>
+  <a href="${go("", "#collection/top-unwatched")}">Top Unwatched</a>
   <p class="mock-note">As Kids: Kids Movies’ collections only, no administrators’ controls, its own playlists.</p>
   <button type="button" data-as="kids">See it as Kids</button>
   <button type="button" data-as="alex">See it as Alex (a member)</button>
-  <button type="button" data-as="simon">See it as Simon</button>`).addEventListener('click', e => {
-  const as = e.target.closest('[data-as]'); if (!as) return;
-  try { sessionStorage.setItem('bosh-profile', as.dataset.as); } catch {}
-  location.reload();
-});
-// Simon hasn't seen most of the thrillers yet, so Late Night has a row's worth.
-if (me.id === 'simon') ['film-6817876384', 'film-6817052242', 'film-6830390267', 'film-6824669312'].forEach(id => { if (formats[id]) formats[id][0] = 'Unwatched'; });
-// Alex has watched every film Top Unwatched would show: "nothing for this profile".
+  <button type="button" data-as="simon">See it as Simon</button>`,
+  ).addEventListener("click", (e) => {
+    const as = e.target.closest("[data-as]");
+    if (!as) return;
+    try {
+      sessionStorage.setItem("bosh-profile", as.dataset.as);
+    } catch {}
+    location.reload();
+  });
+  // Simon hasn't seen most of the thrillers yet, so Late Night has a row's worth.
+  if (me.id === "simon")
+    ["film-6817876384", "film-6817052242", "film-6830390267", "film-6824669312"].forEach((id) => {
+      if (formats[id]) formats[id][0] = "Unwatched";
+    });
+  // Alex has watched every film Top Unwatched would show: "nothing for this profile".
 
-if (me.id === 'alex') films.forEach(f => { if (audience(f[0]) >= 7) formats[f[0]][0] = 'Watched'; });
+  if (me.id === "alex")
+    films.forEach((f) => {
+      if (audience(f[0]) >= 7) formats[f[0]][0] = "Watched";
+    });
 
-// A switch of profile (route() follows it): its own playlists, and nothing
-// left over from the last one's editing.
-function resync() {
-  if (mock.profile === me) return;
-  loaded[me.id] = [...playlists]; // what the last profile made or deleted stays theirs
-  me = mock.profile; limited = ['kids', 'theo'].includes(me.id);
-  loadPlaylists(); draft = null; editingOrder = null;
-}
-const baseRoute = route;
-route = function () { resync(); return baseRoute(); };
-// Leaving the editor (Cancel, Back, anywhere) drops what wasn't saved.
-renderHooks.push(parts => {
-  if (!['collection', 'playlists'].includes(parts[0]) || !(parts.includes('edit') || parts[1] === 'new')) draft = null;
-  if (parts[0] !== 'collection' || parts[1] !== editingOrder) editingOrder = null;
-});
+  // A switch of profile (route() follows it): its own playlists, and nothing
+  // left over from the last one's editing.
+  function resync() {
+    if (mock.profile === me) return;
+    loaded[me.id] = [...playlists]; // what the last profile made or deleted stays theirs
+    me = mock.profile;
+    limited = ["kids", "theo"].includes(me.id);
+    loadPlaylists();
+    draft = null;
+    editingOrder = null;
+  }
+  const baseRoute = route;
+  route = function () {
+    resync();
+    return baseRoute();
+  };
+  // Leaving the editor (Cancel, Back, anywhere) drops what wasn't saved.
+  renderHooks.push((parts) => {
+    if (!["collection", "playlists"].includes(parts[0]) || !(parts.includes("edit") || parts[1] === "new"))
+      draft = null;
+    if (parts[0] !== "collection" || parts[1] !== editingOrder) editingOrder = null;
+  });
 
-route();
+  route();
 })();

@@ -73,6 +73,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+          # On Windows ARM the cached Bun is restored without its bun.exe, and
+          # the step stops; it's downloaded fresh there instead.
+          no-cache: ${{ runner.os == 'Windows' && runner.arch == 'ARM64' }}
       - name: musl toolchain
         if: endsWith(matrix.target, '-linux-musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools

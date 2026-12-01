@@ -18,7 +18,15 @@ import { accountsQuery, isOwner, mainOf, mayManage, nameOf, oneAccountQuery, own
 import { Nobody } from "./AccountPage";
 import { RolePill, SubLine } from "./parts";
 
-export function ProfilePage({ me, account: accountId, profile: profileId }: { me: Me; account: string; profile: string }) {
+export function ProfilePage({
+  me,
+  account: accountId,
+  profile: profileId,
+}: {
+  me: Me;
+  account: string;
+  profile: string;
+}) {
   const { t } = useTranslation(["users", "common"]);
   const account = useQuery(oneAccountQuery(accountId));
   const flash = useFlash();
@@ -27,7 +35,11 @@ export function ProfilePage({ me, account: accountId, profile: profileId }: { me
     return (
       <div className="flex flex-col gap-section" aria-busy={account.isPending || undefined}>
         <AreaHead area="users" title={t("title")} back={{ to: `/settings/users/a/${accountId}`, label: t("back") }} />
-        {account.error ? <Problem error={account.error} retry={() => void account.refetch()} /> : <Skeleton className="h-96 w-full" />}
+        {account.error ? (
+          <Problem error={account.error} retry={() => void account.refetch()} />
+        ) : (
+          <Skeleton className="h-96 w-full" />
+        )}
       </div>
     );
   }
@@ -48,12 +60,16 @@ function Page({ me, account, profile, flash }: { me: Me; account: Account; profi
       <AreaHead
         area="users"
         title={profile.name}
-        back={{ to: `/settings/users/a/${account.id}`, label: profile.main ? t("profile.backOwn", { name: holder }) : t("profile.back", { name: holder }) }}
+        back={{
+          to: `/settings/users/a/${account.id}`,
+          label: profile.main ? t("profile.backOwn", { name: holder }) : t("profile.back", { name: holder }),
+        }}
       />
       <SubLine>
         <RolePill role={profile.role} always />
         <span>
-          {profile.main ? t("profile.mainOf", { name: holder }) : t("profile.aProfileOf", { name: holder })} (<span className="font-mono">{account.name}</span>)
+          {profile.main ? t("profile.mainOf", { name: holder }) : t("profile.aProfileOf", { name: holder })} (
+          <span className="font-mono">{account.name}</span>)
         </span>
       </SubLine>
     </div>
@@ -71,7 +87,15 @@ function Page({ me, account, profile, flash }: { me: Me; account: Account; profi
         {head}
         {flash && <Notice tone="good" title={flash} className="max-w-[44rem]" />}
         {parts}
-        {profile.role === "administrator" && <Notice tone="trouble" icon="info" live={false} title={t("profile.adminNoLimits", { name: profile.name })} className="max-w-[44rem]" />}
+        {profile.role === "administrator" && (
+          <Notice
+            tone="trouble"
+            icon="info"
+            live={false}
+            title={t("profile.adminNoLimits", { name: profile.name })}
+            className="max-w-[44rem]"
+          />
+        )}
         {danger}
       </div>
     );
@@ -94,7 +118,17 @@ function Page({ me, account, profile, flash }: { me: Me; account: Account; profi
   );
 }
 
-function RolePart({ me, account, profile, main }: { me: Me; account: Account; profile: Profile; main: Profile | undefined }) {
+function RolePart({
+  me,
+  account,
+  profile,
+  main,
+}: {
+  me: Me;
+  account: Account;
+  profile: Profile;
+  main: Profile | undefined;
+}) {
   const { t } = useTranslation(["users", "common"]);
   const client = useQueryClient();
   const say = useSay();
@@ -104,17 +138,24 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
   const [saved, setSaved] = useState(false);
   const may = isOwner(me) && profile.role !== "owner";
   // A main profile made a member takes its account's other administrators with it.
-  const others = profile.main ? account.profiles.filter((p) => p.id !== profile.id && p.role === "administrator").map((p) => p.name) : [];
+  const others = profile.main
+    ? account.profiles.filter((p) => p.id !== profile.id && p.role === "administrator").map((p) => p.name)
+    : [];
   // Narrow, never widen: not an administrator over a main profile that isn't one.
   const noAdmin = !profile.main && main?.role === "member" && profile.role !== "administrator";
   const change = useMutation({
-    mutationFn: (role: Role) => call(api.PUT("/api/v1/profiles/{id}/role", { params: { path: { id: profile.id } }, body: { role } })),
+    mutationFn: (role: Role) =>
+      call(api.PUT("/api/v1/profiles/{id}/role", { params: { path: { id: profile.id } }, body: { role } })),
     onSuccess: (_, role) => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
       void client.invalidateQueries({ queryKey: ["limits", profile.id] });
       setAsking(null);
       setSaved(true);
-      say(role === "administrator" ? t("role.madeAdmin", { name: profile.name }) : t("role.madeMember", { name: profile.name }));
+      say(
+        role === "administrator"
+          ? t("role.madeAdmin", { name: profile.name })
+          : t("role.madeMember", { name: profile.name }),
+      );
     },
   });
   if (profile.role === "owner") {
@@ -124,7 +165,13 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
       </Section>
     );
   }
-  const hint = !may ? t("role.ownerOnly", { owner }) : noAdmin ? t("role.noAdmin", { name: profile.name, main: main?.name ?? "" }) : profile.role === "administrator" ? t("role.adminLine") : t("role.memberLine");
+  const hint = !may
+    ? t("role.ownerOnly", { owner })
+    : noAdmin
+      ? t("role.noAdmin", { name: profile.name, main: main?.name ?? "" })
+      : profile.role === "administrator"
+        ? t("role.adminLine")
+        : t("role.memberLine");
   return (
     <Section id="profile-role" title={t("role.title")} saved={saved && !change.isPending}>
       <Segmented<Role>
@@ -143,7 +190,9 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
       />
       <p className="text-sm text-muted">{hint}</p>
       {change.error && !asking && <Problem error={asError(change.error)} />}
-      {profile.role === "administrator" && profile.main && isOwner(me) && account.id !== me.account.id && <HandOver profile={profile} />}
+      {profile.role === "administrator" && profile.main && isOwner(me) && account.id !== me.account.id && (
+        <HandOver profile={profile} />
+      )}
       {asking === "member" && (
         <AskFirst
           kind="primary"
@@ -174,7 +223,11 @@ function RolePart({ me, account, profile, main }: { me: Me; account: Account; pr
           }}
         >
           <p>{t("role.askBody", { name: profile.name })}</p>
-          <p>{profile.main ? t("role.askConfirmMain", { main: main?.name ?? "" }) : t("role.askConfirmOther", { main: main?.name ?? "" })}</p>
+          <p>
+            {profile.main
+              ? t("role.askConfirmMain", { main: main?.name ?? "" })
+              : t("role.askConfirmOther", { main: main?.name ?? "" })}
+          </p>
         </AskFirst>
       )}
     </Section>
@@ -190,7 +243,8 @@ function HandOver({ profile }: { profile: Profile }) {
   const [password, setPassword] = useState("");
   const [problem, setProblem] = useState<string | undefined>();
   const hand = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/profiles/{id}/ownership", { params: { path: { id: profile.id } }, body: { password } })),
+    mutationFn: () =>
+      call(api.POST("/api/v1/profiles/{id}/ownership", { params: { path: { id: profile.id } }, body: { password } })),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
       void client.invalidateQueries({ queryKey: ["me"] });
@@ -219,13 +273,20 @@ function HandOver({ profile }: { profile: Profile }) {
   return (
     <div className="flex flex-col items-start gap-2 rounded-md border border-line p-4">
       <p className="text-base text-ink-soft">
-        <strong className="text-ink">{t("hand.title", { name: profile.name })}</strong> {t("hand.line", { name: profile.name })}
+        <strong className="text-ink">{t("hand.title", { name: profile.name })}</strong>{" "}
+        {t("hand.line", { name: profile.name })}
       </p>
       <Button kind="secondary" onClick={() => setOpen(true)}>
         {t("hand.open")}
       </Button>
       {open && (
-        <Dialog key={held.key} open onClose={held.onClose} title={t("hand.ask", { name: profile.name })} description={t("hand.lede", { name: profile.name })}>
+        <Dialog
+          key={held.key}
+          open
+          onClose={held.onClose}
+          title={t("hand.ask", { name: profile.name })}
+          description={t("hand.lede", { name: profile.name })}
+        >
           <form noValidate onSubmit={submit} className="flex flex-col gap-4">
             <Field
               label={t("hand.password")}
@@ -294,7 +355,11 @@ function PinPart({ profile, holder, manage }: { profile: Profile; holder: string
             setAsking(false);
           }}
         >
-          <p>{profile.main ? t("pin.askBodyMain", { name: profile.name }) : t("pin.askBody", { name: profile.name, main: holder })}</p>
+          <p>
+            {profile.main
+              ? t("pin.askBodyMain", { name: profile.name })
+              : t("pin.askBody", { name: profile.name, main: holder })}
+          </p>
         </AskFirst>
       )}
     </Section>
@@ -313,11 +378,16 @@ function DeletePart({ account, profile }: { account: Account; profile: Profile }
       // The account page opens with the profile gone, not from what was cached.
       await client.invalidateQueries({ queryKey: ["accounts"] });
       client.removeQueries({ queryKey: ["limits", profile.id] });
-      navigate(`/settings/users/a/${account.id}`, { state: { flash: t("deleteProfile.deleted", { name: profile.name }) } });
+      navigate(`/settings/users/a/${account.id}`, {
+        state: { flash: t("deleteProfile.deleted", { name: profile.name }) },
+      });
     },
   });
   return (
-    <section aria-labelledby="profile-danger" className="flex max-w-[44rem] flex-col items-start gap-3 border-t border-line pt-6">
+    <section
+      aria-labelledby="profile-danger"
+      className="flex max-w-[44rem] flex-col items-start gap-3 border-t border-line pt-6"
+    >
       <h2 id="profile-danger" className="font-display text-subheading">
         {t("deleteProfile.title")}
       </h2>

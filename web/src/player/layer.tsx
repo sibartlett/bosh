@@ -11,9 +11,24 @@ import { withWords } from "../i18n";
 import { castOf, casts, handOver, watchGoesTo } from "../live/cast";
 import { chooseTarget, currentRemote, playsOn, type Target } from "../remote/socket";
 import { LoadBoundary, Spinner } from "../ui";
-import { closeLive, closePlayer, openLive, openPlayer, usePlaying, useWatching, type Opened, type Watching, type WatchOpened } from "./store";
+import {
+  closeLive,
+  closePlayer,
+  openLive,
+  openPlayer,
+  usePlaying,
+  useWatching,
+  type Opened,
+  type Watching,
+  type WatchOpened,
+} from "./store";
 
-const PlayerPage = lazy(() => withWords(import("../Player").then((m) => ({ default: m.PlayerPage })), ["player"]));
+const PlayerPage = lazy(() =>
+  withWords(
+    import("../Player").then((m) => ({ default: m.PlayerPage })),
+    ["player"],
+  ),
+);
 // Live TV's player, with mpegts.js and hls.js, loads only once a channel is watched.
 const LivePlayer = lazy(() => withWords(import("../live/player/LivePlayer"), ["player", "live"]));
 // A device's remote, for a channel cast there.
@@ -73,7 +88,8 @@ export function PlayerLayer() {
   }, [!at]);
   // Signing out, or a session that ends, leads to sign-in: what played
   // there stops, and isn't left for whoever signs in next.
-  const signedOut = location.pathname === "/sign-in" || location.pathname === "/setup" || location.pathname.startsWith("/setup/");
+  const signedOut =
+    location.pathname === "/sign-in" || location.pathname === "/setup" || location.pathname.startsWith("/setup/");
   useEffect(() => {
     if (!signedOut) return;
     closePlayer();
@@ -143,7 +159,10 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
     navigate(`/live/watch/${watching.channel}?on=${target.id}`, { replace: full, state: opened });
   };
   const fallback = full && (
-    <p className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft" aria-busy="true">
+    <p
+      className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft"
+      aria-busy="true"
+    >
       <Spinner />
       {t("player:layer.starting")}
     </p>
@@ -173,11 +192,16 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
               if (full) navigate(`/live/watch/${channel}?on=${on}`, { replace: true, state: opened });
               else openLive(channel, opened, on);
             }}
-            onMove={(target) => moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: on })}
+            onMove={(target) =>
+              moveTo(target, { ...watching.opened, replaces: undefined, started: false, moveFrom: on })
+            }
             onHere={() => {
               // Watch here makes This browser where Play goes only if Play went to that device.
               if (playsOn(currentRemote())?.id === on) chooseTarget(null);
-              navigate(`/live/watch/${watching.channel}?here`, { replace: full, state: { ...watching.opened, replaces: undefined, started: false, moveFrom: undefined } });
+              navigate(`/live/watch/${watching.channel}?here`, {
+                replace: full,
+                state: { ...watching.opened, replaces: undefined, started: false, moveFrom: undefined },
+              });
             }}
             onGuide={() => navigate("/live")}
           />
@@ -228,7 +252,10 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
       <Suspense
         fallback={
           full && (
-            <p className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft" aria-busy="true">
+            <p
+              className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft"
+              aria-busy="true"
+            >
               <Spinner />
               {t("player:layer.starting")}
             </p>

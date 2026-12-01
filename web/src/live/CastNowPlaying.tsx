@@ -20,11 +20,19 @@ import "./castMenu.css";
 const round = "grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint";
 
 /** Why a cast stopped, in a few words for the menu's row. */
-export function stoppedWhy(stopped: CastStopped, t: (key: string, options?: Record<string, unknown>) => string): string {
+export function stoppedWhy(
+  stopped: CastStopped,
+  t: (key: string, options?: Record<string, unknown>) => string,
+): string {
   switch (stopped.reason) {
     case "taken_over":
-      if (stopped.by_you && stopped.taken_on) return t("devices.channel.why.taken_over_you_on", { on: stopped.taken_on });
-      return stopped.by_you ? t("devices.channel.why.taken_over_you") : stopped.by ? t("devices.channel.why.taken_over_by", { by: stopped.by }) : t("devices.channel.why.taken_over");
+      if (stopped.by_you && stopped.taken_on)
+        return t("devices.channel.why.taken_over_you_on", { on: stopped.taken_on });
+      return stopped.by_you
+        ? t("devices.channel.why.taken_over_you")
+        : stopped.by
+          ? t("devices.channel.why.taken_over_by", { by: stopped.by })
+          : t("devices.channel.why.taken_over");
     case "taken_back":
     case "lost":
     case "recording":
@@ -33,9 +41,13 @@ export function stoppedWhy(stopped: CastStopped, t: (key: string, options?: Reco
     case "not_allowed":
       return t(`devices.channel.why.${stopped.reason}`, { name: stopped.channel.name });
     case "change_failed":
-      return stopped.changed_to ? t("devices.channel.why.change_failed", { to: stopped.changed_to }) : t("devices.channel.why.other");
+      return stopped.changed_to
+        ? t("devices.channel.why.change_failed", { to: stopped.changed_to })
+        : t("devices.channel.why.other");
     case "stopped":
-      return stopped.stopped_by ? t("devices.channel.why.stopped", { by: stopped.stopped_by }) : t("devices.channel.why.other");
+      return stopped.stopped_by
+        ? t("devices.channel.why.stopped", { by: stopped.stopped_by })
+        : t("devices.channel.why.other");
     default:
       return t("devices.channel.why.other");
   }
@@ -50,7 +62,10 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
   const now = nowAndNext(guide.data?.programs ?? [], Date.now());
   const logo = guide.data?.channel.logo ?? false;
   // Where channel up and down go, said on their buttons.
-  const neighbors = useQuery({ ...neighborsQuery(channel.id, guide.data?.channel.number ?? channel.number ?? null), retry: false });
+  const neighbors = useQuery({
+    ...neighborsQuery(channel.id, guide.data?.channel.number ?? channel.number ?? null),
+    retry: false,
+  });
   const up = neighbors.data?.up;
   const down = neighbors.data?.down;
   const [note, setNote] = useState<{ text: string; who: string | null } | null>(null);
@@ -66,7 +81,11 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
         case "busy":
           setNote({
             text: answer.channel
-              ? t("devices.channel.noConnection", { channel: answer.channel.name, name: target.name, was: channel.name })
+              ? t("devices.channel.noConnection", {
+                  channel: answer.channel.name,
+                  name: target.name,
+                  was: channel.name,
+                })
               : t("devices.channel.noConnectionUnnamed", { name: target.name, was: channel.name }),
             who: answer.channel?.id ?? null,
           });
@@ -76,7 +95,14 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
           return;
         case "pairing":
         case "failed":
-          setNote({ text: t("devices.channel.failed", { name: target.name, was: channel.name, why: answer.kind === "failed" ? answer.message : "" }), who: null });
+          setNote({
+            text: t("devices.channel.failed", {
+              name: target.name,
+              was: channel.name,
+              why: answer.kind === "failed" ? answer.message : "",
+            }),
+            who: null,
+          });
       }
     });
   };
@@ -87,10 +113,15 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
     );
   };
   const remoteLabel = now.next
-    ? t("devices.channel.remoteLabelNext", { name: target.name, channel: channel.name, title: now.next.title, time: timeOfDay(now.next.start) })
+    ? t("devices.channel.remoteLabelNext", {
+        name: target.name,
+        channel: channel.name,
+        title: now.next.title,
+        time: timeOfDay(now.next.start),
+      })
     : t("devices.channel.remoteLabel", { name: target.name });
   return (
-    <div className="mb-2 border-b border-line pb-2 lv-cast-now">
+    <div className="lv-cast-now mb-2 border-b border-line pb-2">
       <div className="flex items-center gap-2.5 py-1.5 pl-2.5">
         <ChannelLogo id={channel.id} name={channel.name} logo={logo} className="lv-cast-logo" />
         <p className="min-w-0 flex-1">
@@ -103,7 +134,11 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
             {" · "}
             {label}
           </small>
-          {now.now && <small className="block truncate text-xs text-muted">{t("devices.channel.left", { title: now.now.title, count: left })}</small>}
+          {now.now && (
+            <small className="block truncate text-xs text-muted">
+              {t("devices.channel.left", { title: now.now.title, count: left })}
+            </small>
+          )}
           {now.now && (
             <span className="lv-cast-prog" aria-hidden="true">
               <i style={{ width: `${share * 100}%` }} />
@@ -122,17 +157,41 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
           <span className="min-w-0 flex-1 truncate">{t("devices.channel.remote")}</span>
           <Icon name="right" className="size-4 shrink-0 text-muted" />
         </Link>
-        <button type="button" aria-label={up ? t("devices.channel.upTo", { name: target.name, channel: channelLabel(up) }) : t("devices.channel.up", { name: target.name })}
+        <button
+          type="button"
+          aria-label={
+            up
+              ? t("devices.channel.upTo", { name: target.name, channel: channelLabel(up) })
+              : t("devices.channel.up", { name: target.name })
+          }
           title={up ? t("devices.channel.upTitleTo", { channel: channelLabel(up) }) : t("devices.channel.upTitle")}
-          onClick={() => step("next")} className={round}>
+          onClick={() => step("next")}
+          className={round}
+        >
           <Icon name="up" className="size-4 stroke-[2.2]" />
         </button>
-        <button type="button" aria-label={down ? t("devices.channel.downTo", { name: target.name, channel: channelLabel(down) }) : t("devices.channel.down", { name: target.name })}
-          title={down ? t("devices.channel.downTitleTo", { channel: channelLabel(down) }) : t("devices.channel.downTitle")}
-          onClick={() => step("previous")} className={round}>
+        <button
+          type="button"
+          aria-label={
+            down
+              ? t("devices.channel.downTo", { name: target.name, channel: channelLabel(down) })
+              : t("devices.channel.down", { name: target.name })
+          }
+          title={
+            down ? t("devices.channel.downTitleTo", { channel: channelLabel(down) }) : t("devices.channel.downTitle")
+          }
+          onClick={() => step("previous")}
+          className={round}
+        >
           <Icon name="down" className="size-4 stroke-[2.2]" />
         </button>
-        <button type="button" aria-label={t("devices.channel.stop", { channel: channel.name, name: target.name })} title={t("devices.channel.stopTitle")} onClick={stop} className={round}>
+        <button
+          type="button"
+          aria-label={t("devices.channel.stop", { channel: channel.name, name: target.name })}
+          title={t("devices.channel.stopTitle")}
+          onClick={stop}
+          className={round}
+        >
           <Icon name="stop" className="size-4 stroke-[2.2]" />
         </button>
       </div>
@@ -155,11 +214,13 @@ export function StoppedRow(props: { stopped: CastStopped; onDismissed: () => voi
   const { t } = useTranslation("shell");
   const { stopped } = props;
   return (
-    <div className="mb-2 flex items-center gap-2.5 border-b border-line py-1.5 pb-2 pl-2.5 lv-cast-now is-stopped">
+    <div className="lv-cast-now is-stopped mb-2 flex items-center gap-2.5 border-b border-line py-1.5 pb-2 pl-2.5">
       <ChannelLogo id={stopped.channel.id} name={stopped.channel.name} logo={false} className="lv-cast-logo" />
       <p className="min-w-0 flex-1">
         <strong className="block truncate font-semibold">{stopped.device_name}</strong>
-        <small className="block text-xs text-caution">{t("devices.channel.stopped", { why: stoppedWhy(stopped, t as never) })}</small>
+        <small className="block text-xs text-caution">
+          {t("devices.channel.stopped", { why: stoppedWhy(stopped, t as never) })}
+        </small>
       </p>
       <button
         type="button"

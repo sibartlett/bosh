@@ -5,12 +5,18 @@ import { forgetShellShown } from "../shell/Shell";
 import { at, me, serve, start, type Handler } from "../testing";
 
 const status = { casting: false, reachable: true, docker_bridge: false };
-const refused = { status: 403, body: { code: "confirmation_required", message: "Enter your password again to use Settings." } };
+const refused = {
+  status: 403,
+  body: { code: "confirmation_required", message: "Enter your password again to use Settings." },
+};
 
 /** Settings' Network area on a server that asks to confirm until the password is `right`. */
 function asking(more: Record<string, Handler> = {}) {
   let confirmed = false;
-  const admin = (answer: () => ReturnType<Handler>): Handler => () => (confirmed ? answer() : refused);
+  const admin =
+    (answer: () => ReturnType<Handler>): Handler =>
+    () =>
+      confirmed ? answer() : refused;
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
@@ -18,7 +24,10 @@ function asking(more: Record<string, Handler> = {}) {
     "GET /api/v1/network/settings": admin(() => ({ status: 200, body: status })),
     "GET /api/v1/network/devices": admin(() => ({ status: 200, body: [] })),
     "GET /api/v1/network/airplay-pairings": admin(() => ({ status: 200, body: [] })),
-    "GET /api/v1/integrations": admin(() => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } })),
+    "GET /api/v1/integrations": admin(() => ({
+      status: 200,
+      body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] },
+    })),
     "GET /api/v1/connections": admin(() => ({ status: 200, body: { items: [] } })),
     "PATCH /api/v1/network/settings": admin(() => ({ status: 200, body: { ...status, casting: true } })),
     "POST /api/v1/auth/confirm": (body) => {
@@ -64,7 +73,9 @@ test("requests refused together share one prompt, and the password sends each ag
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
   expect(await screen.findByText("Bosh's own, built into this copy")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
-  expect(sent.filter((s) => s.route === "POST /api/v1/auth/confirm").map((s) => s.body)).toEqual([{ password: "right" }]);
+  expect(sent.filter((s) => s.route === "POST /api/v1/auth/confirm").map((s) => s.body)).toEqual([
+    { password: "right" },
+  ]);
   // Each refused once, then sent again once.
   expect(count(sent, "GET /api/v1/connections")).toBe(2);
   expect(count(sent, "GET /api/v1/integrations")).toBe(2);
@@ -83,7 +94,10 @@ test("a change refused for confirming goes through once confirmed", async () => 
   await userEvent.type(within(dialog).getByLabelText("Password"), "right");
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
   expect(await screen.findByText(/Casting on\. Saved\./)).toBeTruthy();
-  expect(sent.filter((s) => s.route === "PATCH /api/v1/network/settings").map((s) => s.body)).toEqual([{ casting: true }, { casting: true }]);
+  expect(sent.filter((s) => s.route === "PATCH /api/v1/network/settings").map((s) => s.body)).toEqual([
+    { casting: true },
+    { casting: true },
+  ]);
 });
 
 test("a wrong password says so and keeps focus in the field; an empty one isn't sent", async () => {
@@ -99,7 +113,9 @@ test("a wrong password says so and keeps focus in the field; an empty one isn't 
   expect(document.activeElement).toBe(password);
   await userEvent.type(password, "wrong");
   await userEvent.click(within(dialog).getByRole("button", { name: "Confirm" }));
-  await waitFor(() => expect(within(dialog).getByRole("alert").textContent).toBe("That password doesn't match. Try again."));
+  await waitFor(() =>
+    expect(within(dialog).getByRole("alert").textContent).toBe("That password doesn't match. Try again."),
+  );
   await waitFor(() => expect(document.activeElement).toBe(password));
   expect((password as HTMLInputElement).value).toBe("");
   expect(password.getAttribute("aria-invalid")).toBe("true");
@@ -124,7 +140,11 @@ test("Cancel sends nothing again and leaves the page where it was", async () => 
 
 test("too many tries says when to try again, and Confirm waits till then", async () => {
   const { sent } = asking({
-    "POST /api/v1/auth/confirm": () => ({ status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "840" } }),
+    "POST /api/v1/auth/confirm": () => ({
+      status: 429,
+      body: { code: "too_many_requests", message: "Too many attempts." },
+      headers: { "Retry-After": "840" },
+    }),
   });
   start("/settings/network");
   const dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
@@ -157,7 +177,11 @@ test("a server that's gone says so, and the password stays for trying again", as
 
 test("opened again while too many tries still wait, it says so", async () => {
   asking({
-    "POST /api/v1/auth/confirm": () => ({ status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "840" } }),
+    "POST /api/v1/auth/confirm": () => ({
+      status: 429,
+      body: { code: "too_many_requests", message: "Too many attempts." },
+      headers: { "Retry-After": "840" },
+    }),
   });
   start("/settings/network");
   let dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
@@ -170,7 +194,9 @@ test("opened again while too many tries still wait, it says so", async () => {
   dialog = await screen.findByRole("dialog", { name: "Confirm it's you" });
   expect(within(dialog).getByText("Too many tries. Try again in 14 minutes.")).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Confirm" }).getAttribute("aria-disabled")).toBe("true");
-  await waitFor(() => expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "Confirm it's you" })));
+  await waitFor(() =>
+    expect(document.activeElement).toBe(within(dialog).getByRole("heading", { name: "Confirm it's you" })),
+  );
 });
 
 test("a library's Scan, outside Settings, asks too", async () => {

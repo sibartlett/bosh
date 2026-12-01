@@ -34,7 +34,9 @@ export function UsersTabs() {
           className={({ isActive }) =>
             cx(
               "-mb-px inline-flex min-h-11 items-center gap-2 border-b-2 px-3 text-md no-underline",
-              isActive ? "border-primary font-semibold text-primary-strong" : "border-transparent text-ink-soft hover:text-ink",
+              isActive
+                ? "border-primary font-semibold text-primary-strong"
+                : "border-transparent text-ink-soft hover:text-ink",
             )
           }
         >
@@ -58,8 +60,12 @@ export function RolePill({ role, always }: { role: Role; always?: boolean }) {
   return (
     <span
       className={cx(
-        "inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-bold leading-4",
-        role === "owner" ? "bg-tint text-primary-strong" : role === "administrator" ? "bg-tint-soft text-primary-strong" : "bg-well text-ink-soft",
+        "inline-flex items-center rounded-full px-2 py-0.5 text-2xs leading-4 font-bold",
+        role === "owner"
+          ? "bg-tint text-primary-strong"
+          : role === "administrator"
+            ? "bg-tint-soft text-primary-strong"
+            : "bg-well text-ink-soft",
       )}
     >
       {t(`roles.${role}`)}
@@ -70,7 +76,7 @@ export function RolePill({ role, always }: { role: Role; always?: boolean }) {
 export function TwoStepPill() {
   const { t } = useTranslation("users");
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-2xs font-bold leading-4 text-ink-soft">
+    <span className="inline-flex items-center gap-1 rounded-full border border-line px-2 py-0.5 text-2xs leading-4 font-bold text-ink-soft">
       <Icon name="lock" className="size-3" />
       {t("twoStep")}
     </span>
@@ -113,11 +119,14 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
   const main = mainOf(account);
   const owner = nameOf(account);
   const add = useMutation({
-    mutationFn: (value: string) => call(api.POST("/api/v1/accounts/{id}/profiles", { params: { path: { id: account.id } }, body: { name: value } })),
+    mutationFn: (value: string) =>
+      call(api.POST("/api/v1/accounts/{id}/profiles", { params: { path: { id: account.id } }, body: { name: value } })),
     onSuccess: async (profile) => {
       // Its page opens knowing it, not from what was cached.
       await client.invalidateQueries({ queryKey: ["accounts"] });
-      navigate(`/settings/users/a/${account.id}/${profile.id}`, { state: { flash: t("addProfile.added", { name: profile.name }) } });
+      navigate(`/settings/users/a/${account.id}/${profile.id}`, {
+        state: { flash: t("addProfile.added", { name: profile.name }) },
+      });
     },
   });
   const held = useHeldOpen(add.isPending, onClose);
@@ -138,7 +147,9 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
       <div className="flex flex-col gap-2 text-base text-ink-soft">
         <p>
           {t("addProfile.line", { name: owner })}{" "}
-          {main?.role === "member" ? t("addProfile.limitsMember", { name: owner }) : t("addProfile.limitsAdmin", { name: owner })}
+          {main?.role === "member"
+            ? t("addProfile.limitsMember", { name: owner })
+            : t("addProfile.limitsAdmin", { name: owner })}
         </p>
         <p>
           {t("addProfile.orInvite")}{" "}

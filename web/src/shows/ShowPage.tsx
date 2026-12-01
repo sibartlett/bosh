@@ -19,7 +19,19 @@ import { isAdmin, useSetCurrentLibrary } from "../shell";
 import { Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
 import { needsMatchQuery, useWaiting } from "../waiting";
 import { InCollections } from "../collections/WorkItems";
-import { Credits, WorkBanner, longDate, MoreMenu, PlaybackLine, shownCopy, Unmatched, useMe, type Chosen, type Flash, type Note } from "../work";
+import {
+  Credits,
+  WorkBanner,
+  longDate,
+  MoreMenu,
+  PlaybackLine,
+  shownCopy,
+  Unmatched,
+  useMe,
+  type Chosen,
+  type Flash,
+  type Note,
+} from "../work";
 import { arrives, episodeCode, lastOf, numberFrom, rowTitle, SPECIALS, type ShowDetail } from "./episodes";
 import { Episodes } from "./Seasons";
 import { comingIn, comingSeason, goingOn, markEpisodes, openingSeason, seasonQuery, showQuery } from "./progress";
@@ -38,7 +50,14 @@ export function ShowPage({ work, season, episode }: { work: WorkDetail; season?:
       </div>
     );
   }
-  return <Loaded work={work} show={show.data} season={numberFrom(season, "season")} episode={numberFrom(episode, "episode")} />;
+  return (
+    <Loaded
+      work={work}
+      show={show.data}
+      season={numberFrom(season, "season")}
+      episode={numberFrom(episode, "episode")}
+    />
+  );
 }
 
 /** The episodes of the show's own seasons, counted: watched, here and aired, and aired but missing. */
@@ -62,7 +81,17 @@ function years(show: ShowDetail): string | null {
   return last && last !== first ? `${first}–${last}` : first;
 }
 
-function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowDetail; season: number | null; episode: number | null }) {
+function Loaded({
+  work,
+  show,
+  season,
+  episode,
+}: {
+  work: WorkDetail;
+  show: ShowDetail;
+  season: number | null;
+  episode: number | null;
+}) {
   const { t } = useTranslation(["shows", "work", "common"]);
   const me = useMe();
   const admin = me ? isAdmin(me) : false;
@@ -169,7 +198,13 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
       <div className="film-sheet">
         <div className="sheet-side">
           {show.poster ? (
-            <img className="sheet-poster" src={show.poster.address} alt="" width={show.poster.width ?? undefined} height={show.poster.height ?? undefined} />
+            <img
+              className="sheet-poster"
+              src={show.poster.address}
+              alt=""
+              width={show.poster.width ?? undefined}
+              height={show.poster.height ?? undefined}
+            />
           ) : (
             <span className="sheet-poster placeholder">
               <Icon name={kindIcon("shows")} />
@@ -197,7 +232,9 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
               {allWatched && <span className="watched-mark">{t("work:watched")}</span>}
             </p>
           </div>
-          {flash && <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />}
+          {flash && (
+            <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
+          )}
           <div className="sheet-actions">
             {plays ? (
               <PlayButton
@@ -213,7 +250,13 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
               <p className="next-note">{t("next.noneHere")}</p>
             ) : null}
             {plays && resume && (
-              <FromTheStart work={plays.id} title={t("player.title", { show: show.title, code, title })} label={t("next.fromStartOf", { code })} available={show.available} choice={choice} />
+              <FromTheStart
+                work={plays.id}
+                title={t("player.title", { show: show.title, code, title })}
+                label={t("next.fromStartOf", { code })}
+                available={show.available}
+                choice={choice}
+              />
             )}
             <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
             <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
@@ -235,7 +278,14 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
               }
             />
             {playsDetail.data && playsDetail.data.copies.length > 0 && (
-              <PlaybackLine work={playsDetail.data} chosen={chosen} plays={pin && pinned ? pinned.id : "best"} onChoose={setChosen} admin={admin} folders={folders} />
+              <PlaybackLine
+                work={playsDetail.data}
+                chosen={chosen}
+                plays={pin && pinned ? pinned.id : "best"}
+                onChoose={setChosen}
+                admin={admin}
+                folders={folders}
+              />
             )}
             {caughtUp && <p className="next-note">{caughtUp}</p>}
             <p className="work-note" role="status">
@@ -271,12 +321,15 @@ function Loaded({ work, show, season, episode }: { work: WorkDetail; show: ShowD
               <dt>{t("side.folder")}</dt>
               <dd className="side-path">
                 {/* Long paths break after their separators. */}
-                {folder.match(/[^\\/]*[\\/]?/g)?.filter(Boolean).map((part, i) => (
-                  <span key={i}>
-                    {part}
-                    <wbr />
-                  </span>
-                ))}
+                {folder
+                  .match(/[^\\/]*[\\/]?/g)
+                  ?.filter(Boolean)
+                  .map((part, i) => (
+                    <span key={i}>
+                      {part}
+                      <wbr />
+                    </span>
+                  ))}
               </dd>
             </>
           )}
@@ -334,7 +387,11 @@ function Byline({ label, people, show }: { label: string; people: ShowDetail["cr
       {unique.map((p, i) => (
         <span key={p.person}>
           {i > 0 && (i === unique.length - 1 ? t("andLast") : t("common:list.separator"))}
-          <Link className="byline-link" to={`/people/${p.person}`} state={{ from: { href: `/works/${show.id}`, label: show.title } }}>
+          <Link
+            className="byline-link"
+            to={`/people/${p.person}`}
+            state={{ from: { href: `/works/${show.id}`, label: show.title } }}
+          >
             {p.name}
           </Link>
         </span>

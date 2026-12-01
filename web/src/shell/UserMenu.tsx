@@ -40,7 +40,8 @@ export function UserMenu({ me }: { me: Me }) {
     trigger.current?.focus();
     setSaid(t("profiles:switcher.switched", { name: now.profile.name }));
     // Stay on the page, unless the new profile can't see it.
-    if ((pathname.startsWith("/settings") || pathname.startsWith("/activity")) && now.profile.role === "member") navigate("/", { replace: true });
+    if ((pathname.startsWith("/settings") || pathname.startsWith("/activity")) && now.profile.role === "member")
+      navigate("/", { replace: true });
   };
   useEffect(() => {
     if (!said) return;
@@ -48,7 +49,9 @@ export function UserMenu({ me }: { me: Me }) {
     return () => clearTimeout(quiet);
   }, [said]);
   const name = me.profile.name;
-  const role = i18n.exists(`common:roles.${me.profile.role}`) ? t(`common:roles.${me.profile.role as Role}`) : me.profile.role;
+  const role = i18n.exists(`common:roles.${me.profile.role}`)
+    ? t(`common:roles.${me.profile.role as Role}`)
+    : me.profile.role;
   return (
     <div className="relative">
       <button
@@ -65,7 +68,13 @@ export function UserMenu({ me }: { me: Me }) {
       <p role="status" className="sr-only">
         {said}
       </p>
-      <Menu label={t("userMenu")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="wide:top-full wide:right-0 wide:mt-2 wide:w-72">
+      <Menu
+        label={t("userMenu")}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={trigger}
+        className="wide:top-full wide:right-0 wide:mt-2 wide:w-72"
+      >
         {/* Focus starts here, not on a profile to switch to. */}
         <div
           className="sw-choice"
@@ -83,7 +92,12 @@ export function UserMenu({ me }: { me: Me }) {
         </div>
         {picks.data && <Switcher picks={picks.data} onSwitched={switched} onMore={() => setOpen(false)} />}
         <hr className="my-1 border-line" />
-        <Link className={menuItemClass} to="/account" aria-current={pathname.startsWith("/account") ? "page" : undefined} onClick={() => setOpen(false)}>
+        <Link
+          className={menuItemClass}
+          to="/account"
+          aria-current={pathname.startsWith("/account") ? "page" : undefined}
+          onClick={() => setOpen(false)}
+        >
           {t("loads.account")}
           <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
         </Link>
@@ -121,7 +135,8 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
     const chosen = props.picks.find((p) => p.id === switching.variables?.profile);
     if (!refusal || !chosen) return;
     // The faces were out of date: asked for again.
-    if (["needed", "gone", "stopped", "resting"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
+    if (["needed", "gone", "stopped", "resting"].includes(refusal.kind))
+      void client.invalidateQueries({ queryKey: picksQuery.queryKey });
     if (refusal.kind === "needed") setAsking(chosen);
   }, [switching.error]);
   const others = props.picks.filter((p) => !p.current);
@@ -143,16 +158,24 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
   }
   const more = others.length > ROOM ? others.length - (ROOM - 1) : 0;
   const shown = more ? others.slice(0, ROOM - 1) : others;
-  const failed = refusal && refusedWords(refusal, props.picks.find((p) => p.id === switching.variables?.profile)?.name ?? "");
+  const failed =
+    refusal && refusedWords(refusal, props.picks.find((p) => p.id === switching.variables?.profile)?.name ?? "");
   return (
     <div>
-      <ul ref={list} className="grid gap-0.5" aria-label={t("switcher.label")} aria-busy={switching.isPending || undefined}>
+      <ul
+        ref={list}
+        className="grid gap-0.5"
+        aria-label={t("switcher.label")}
+        aria-busy={switching.isPending || undefined}
+      >
         {shown.map((pick) => (
           <li key={pick.id}>
             <button
               type="button"
               className="sw-choice"
-              aria-label={pick.pin_needed ? t("switcher.goLocked", { name: pick.name }) : t("switcher.go", { name: pick.name })}
+              aria-label={
+                pick.pin_needed ? t("switcher.goLocked", { name: pick.name }) : t("switcher.go", { name: pick.name })
+              }
               aria-disabled={switching.isPending || undefined}
               onClick={() => {
                 if (switching.isPending) return;
@@ -167,7 +190,12 @@ function Switcher(props: { picks: Pick[]; onSwitched: (me: Me) => void; onMore: 
         ))}
         {more > 0 && (
           <li>
-            <Link to="/profiles" className="sw-choice" aria-label={t("switcher.moreAll", { count: others.length + 1 })} onClick={props.onMore}>
+            <Link
+              to="/profiles"
+              className="sw-choice"
+              aria-label={t("switcher.moreAll", { count: others.length + 1 })}
+              onClick={props.onMore}
+            >
               <span className="sw-face sw-more" aria-hidden="true">
                 +{more}
               </span>
@@ -200,7 +228,13 @@ function AskPin(props: { pick: Pick; main?: Pick; onSwitched: (me: Me) => void; 
     if (!typeFocus(pin.input.current)) back.current?.focus();
   }, []);
   return (
-    <form className="pin-menu gap-2 px-1 pt-1 pb-2" noValidate aria-labelledby={titleId} aria-busy={pin.pending || undefined} onSubmit={pin.submit}>
+    <form
+      className="pin-menu gap-2 px-1 pt-1 pb-2"
+      noValidate
+      aria-labelledby={titleId}
+      aria-busy={pin.pending || undefined}
+      onSubmit={pin.submit}
+    >
       <button ref={back} type="button" className="sw-back" onClick={props.onBack}>
         <Icon name="left" className="size-4" />
         {t("switcher.back")}
@@ -223,7 +257,15 @@ function AskPin(props: { pick: Pick; main?: Pick; onSwitched: (me: Me) => void; 
         </p>
       ) : (
         <>
-          <PinPad size="menu" labelledBy={titleId} value={pin.pin} onChange={pin.setPin} error={pin.error} inputRef={pin.input} readOnly={pin.pending} />
+          <PinPad
+            size="menu"
+            labelledBy={titleId}
+            value={pin.pin}
+            onChange={pin.setPin}
+            error={pin.error}
+            inputRef={pin.input}
+            readOnly={pin.pending}
+          />
           <button type="submit" className="sw-go" aria-disabled={pin.pending || undefined}>
             {pin.pending ? t("switcher.switching") : t("switcher.go", { name: pick.name })}
           </button>

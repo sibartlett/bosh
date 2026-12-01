@@ -43,14 +43,35 @@ const account = (id: string, name: string, profiles: unknown[], more: Record<str
   ...more,
 });
 
-const simonA = account(SIMON_A, "simon", [profile(SIMON, SIMON_A, "Simon", { role: "owner", main: true }), profile(KIDS, SIMON_A, "Kids", { has_pin: true })], { home: true });
-const jordanA = account(JORDAN_A, "jordan", [profile(JORDAN, JORDAN_A, "Jordan", { role: "administrator", main: true })], { home: true, two_step: true });
-const priyaA = account(PRIYA_A, "priya.n", [profile(PRIYA, PRIYA_A, "Priya", { main: true }), profile(MILA, PRIYA_A, "Mila")]);
-const marcusA = account(MARCUS_A, "marcus", [profile(MARCUS, MARCUS_A, "Marcus", { main: true })], { disabled: "2026-11-01T09:00:00Z" });
+const simonA = account(
+  SIMON_A,
+  "simon",
+  [profile(SIMON, SIMON_A, "Simon", { role: "owner", main: true }), profile(KIDS, SIMON_A, "Kids", { has_pin: true })],
+  { home: true },
+);
+const jordanA = account(
+  JORDAN_A,
+  "jordan",
+  [profile(JORDAN, JORDAN_A, "Jordan", { role: "administrator", main: true })],
+  { home: true, two_step: true },
+);
+const priyaA = account(PRIYA_A, "priya.n", [
+  profile(PRIYA, PRIYA_A, "Priya", { main: true }),
+  profile(MILA, PRIYA_A, "Mila"),
+]);
+const marcusA = account(MARCUS_A, "marcus", [profile(MARCUS, MARCUS_A, "Marcus", { main: true })], {
+  disabled: "2026-11-01T09:00:00Z",
+});
 const household = [simonA, jordanA, priyaA, marcusA];
 
-const ownerMe = { account: { id: SIMON_A, name: "simon", password_change_needed: false }, profile: { id: SIMON, name: "Simon", role: "owner", main: true } };
-const jordanMe = { account: { id: JORDAN_A, name: "jordan", password_change_needed: false }, profile: { id: JORDAN, name: "Jordan", role: "administrator", main: true } };
+const ownerMe = {
+  account: { id: SIMON_A, name: "simon", password_change_needed: false },
+  profile: { id: SIMON, name: "Simon", role: "owner", main: true },
+};
+const jordanMe = {
+  account: { id: JORDAN_A, name: "jordan", password_change_needed: false },
+  profile: { id: JORDAN, name: "Jordan", role: "administrator", main: true },
+};
 
 const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
 const kidsMovies = { id: "l2", name: "Kids Movies", kind: "movies", hidden: false };
@@ -65,7 +86,12 @@ function signedIn(more: Record<string, Handler> = {}, who: unknown = ownerMe, ac
     ...Object.fromEntries(
       (accounts as { id: string }[]).map((a) => [`GET /api/v1/accounts/${a.id}`, () => ({ status: 200, body: a })]),
     ),
-    ...Object.fromEntries((accounts as { id: string }[]).map((a) => [`GET /api/v1/accounts/${a.id}/sessions`, () => ({ status: 200, body: [] })])),
+    ...Object.fromEntries(
+      (accounts as { id: string }[]).map((a) => [
+        `GET /api/v1/accounts/${a.id}/sessions`,
+        () => ({ status: 200, body: [] }),
+      ]),
+    ),
     ...more,
   });
 }
@@ -87,9 +113,13 @@ test("the accounts list: two lines each, an account versus a profile, and filter
   signedIn();
   start("/settings/users");
   const list = await screen.findByRole("list", { name: "Accounts" });
-  const rows = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list);
+  const rows = within(list)
+    .getAllByRole("listitem")
+    .filter((li) => li.parentElement === list);
   // The owner, administrators, members, then those disabled.
-  expect(rows.map((r) => within(r).getAllByRole("strong")[0]?.textContent ?? r.querySelector("strong")?.textContent)).toEqual(["Simon", "Jordan", "Priya", "Marcus"]);
+  expect(
+    rows.map((r) => within(r).getAllByRole("strong")[0]?.textContent ?? r.querySelector("strong")?.textContent),
+  ).toEqual(["Simon", "Jordan", "Priya", "Marcus"]);
   expect(within(rows[0]!).getByText("Owner")).toBeTruthy();
   expect(within(rows[1]!).getByText("Administrator")).toBeTruthy();
   expect(within(rows[1]!).getByText("Two-step")).toBeTruthy();
@@ -105,7 +135,11 @@ test("the accounts list: two lines each, an account versus a profile, and filter
   expect(screen.getByText("4 accounts, 6 profiles")).toBeTruthy();
   // Three segments; Away from home and Disabled in More.
   const filter = screen.getByRole("group", { name: "Show" });
-  expect(within(filter).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Everyone 4", "Administrators 2", "No two-step 2"]);
+  expect(
+    within(filter)
+      .getAllByRole("radio")
+      .map((r) => r.closest("label")?.textContent),
+  ).toEqual(["Everyone 4", "Administrators 2", "No two-step 2"]);
   await userEvent.click(within(filter).getByLabelText("Administrators 2"));
   expect(screen.getByText("2 of 4 accounts")).toBeTruthy();
   await userEvent.selectOptions(screen.getByLabelText("More ways to show accounts"), "Away from home (1)");
@@ -117,7 +151,9 @@ test("the accounts list: two lines each, an account versus a profile, and filter
 
 test("a household of 30 can be searched by sign-in or profile name", async () => {
   const many = Array.from({ length: 30 }, (_, n) =>
-    account(`a${String(n).padStart(7, "0")}-0000-4000-8000-000000000000`, `person${n}`, [profile(`p${n}`, "x", n === 7 ? "Grandad" : `Person ${n}`, { main: true })]),
+    account(`a${String(n).padStart(7, "0")}-0000-4000-8000-000000000000`, `person${n}`, [
+      profile(`p${n}`, "x", n === 7 ? "Grandad" : `Person ${n}`, { main: true }),
+    ]),
   );
   signedIn({}, ownerMe, many);
   start("/settings/users");
@@ -140,7 +176,9 @@ test("+ Profile adds a profile at its main profile's limits, and opens it to nar
   start("/settings/users");
   await userEvent.click(await screen.findByRole("button", { name: "Add a profile to Simon's account" }));
   const dialog = await screen.findByRole("dialog", { name: "Add a profile to Simon's account" });
-  expect(within(dialog).getByText(/as an administrator, that's every library and rating, so narrow them on the next page/)).toBeTruthy();
+  expect(
+    within(dialog).getByText(/as an administrator, that's every library and rating, so narrow them on the next page/),
+  ).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
   expect(await within(dialog).findByText("Give the profile a name.")).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("Name"), "Robin");
@@ -172,9 +210,16 @@ test("an account is disabled after asking, and enabled again", async () => {
   const dialog = await screen.findByRole("dialog", { name: "Disable Priya?" });
   expect(within(dialog).getByText(/Nothing is removed/)).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Disable the account" }));
-  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ disabled: true }]));
+  await waitFor(() =>
+    expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ disabled: true }]),
+  );
   await userEvent.click(await screen.findByRole("button", { name: "Enable the account" }));
-  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ disabled: true }, { disabled: false }]));
+  await waitFor(() =>
+    expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([
+      { disabled: true },
+      { disabled: false },
+    ]),
+  );
 });
 
 test("deleting an account says what goes with it, then goes back to the list", async () => {
@@ -195,7 +240,9 @@ test("deleting an account says what goes with it, then goes back to the list", a
 test("nobody disables or deletes their own account, or the owner's", async () => {
   signedIn();
   start(`/settings/users/a/${SIMON_A}`);
-  expect(await screen.findByText(/The owner's account can't be disabled or deleted. To leave, hand ownership/)).toBeTruthy();
+  expect(
+    await screen.findByText(/The owner's account can't be disabled or deleted. To leave, hand ownership/),
+  ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Disable…" })).toBeNull();
   cleanup();
   signedIn({}, jordanMe);
@@ -215,7 +262,10 @@ test("an administrator who isn't the owner can't manage an account holding an ad
   expect((screen.getByRole("switch", { name: "Lives here" }) as HTMLButtonElement).disabled).toBe(true);
   cleanup();
   // Nor add, delete or unlock its profiles, or list it to add one to.
-  signedIn({ ...limitsServer("p-kid").routes }, jordanMe, [...household, { ...other, profiles: [...other.profiles, profile("p-kid", "a-other", "Kid", { has_pin: true })] }]);
+  signedIn({ ...limitsServer("p-kid").routes }, jordanMe, [
+    ...household,
+    { ...other, profiles: [...other.profiles, profile("p-kid", "a-other", "Kid", { has_pin: true })] },
+  ]);
   start("/settings/users/a/a-other/p-kid");
   expect(await screen.findByRole("heading", { name: "Kid", level: 1 })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Remove the PIN…" })).toBeNull();
@@ -234,9 +284,16 @@ test("an administrator who isn't the owner can't manage an account holding an ad
 
 test("only the owner sees when an administrator's account was last seen, and where it's signed in", async () => {
   // As the server answers another administrator: no last_seen, and sessions as not there.
-  const other = account("a-other", "lee", [profile("p-lee", "a-other", "Lee", { role: "administrator", main: true })], { last_seen: undefined });
+  const other = account("a-other", "lee", [profile("p-lee", "a-other", "Lee", { role: "administrator", main: true })], {
+    last_seen: undefined,
+  });
   const hidden = { ...simonA, last_seen: undefined };
-  const notThere = { "GET /api/v1/accounts/a-other/sessions": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }) };
+  const notThere = {
+    "GET /api/v1/accounts/a-other/sessions": () => ({
+      status: 404,
+      body: { code: "not_found", message: "Not found." },
+    }),
+  };
   signedIn(notThere, jordanMe, [hidden, jordanA, priyaA, marcusA, other]);
   start("/settings/users");
   const lee = (await screen.findByText("lee")).closest("li") as HTMLElement;
@@ -256,13 +313,19 @@ test("only the owner sees when an administrator's account was last seen, and whe
 });
 
 test("the owner makes an administrator after asking; another administrator can't", async () => {
-  const sent = signedIn({ ...limitsServer(JORDAN, {}, { role: "administrator" }).routes, ...limitsServer(PRIYA).routes, [`PUT /api/v1/profiles/${PRIYA}/role`]: () => ({ status: 204 }) });
+  const sent = signedIn({
+    ...limitsServer(JORDAN, {}, { role: "administrator" }).routes,
+    ...limitsServer(PRIYA).routes,
+    [`PUT /api/v1/profiles/${PRIYA}/role`]: () => ({ status: 204 }),
+  });
   start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
   const role = await screen.findByRole("group", { name: "Priya is" });
   await userEvent.click(within(role).getByLabelText("Administrator"));
   const dialog = await screen.findByRole("dialog", { name: "Make Priya an administrator?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Make an administrator" }));
-  await waitFor(() => expect(sentTo(sent, `PUT /api/v1/profiles/${PRIYA}/role`).map((s) => s.body)).toEqual([{ role: "administrator" }]));
+  await waitFor(() =>
+    expect(sentTo(sent, `PUT /api/v1/profiles/${PRIYA}/role`).map((s) => s.body)).toEqual([{ role: "administrator" }]),
+  );
   cleanup();
   signedIn({ ...limitsServer(PRIYA).routes }, jordanMe);
   start(`/settings/users/a/${PRIYA_A}/${PRIYA}`);
@@ -277,7 +340,9 @@ test("a profile can't be an administrator while its main profile is a member", a
   const role = await screen.findByRole("group", { name: "Mila is" });
   expect((within(role).getByLabelText("Administrator") as HTMLInputElement).disabled).toBe(true);
   expect((within(role).getByLabelText("Member") as HTMLInputElement).disabled).toBe(false);
-  expect(screen.getByText(/can't be an administrator while Priya, the account's main profile, is a member/)).toBeTruthy();
+  expect(
+    screen.getByText(/can't be an administrator while Priya, the account's main profile, is a member/),
+  ).toBeTruthy();
   // An administrator's saves aren't narrowed, so the main profile's line isn't theirs.
   expect(await screen.findByText(/own limits are as far as Mila can go/)).toBeTruthy();
   expect(screen.queryByText(/Saving also brings/)).toBeNull();
@@ -288,7 +353,9 @@ test("handing over ownership asks for the password, and says when it's wrong", a
   const sent = signedIn({
     ...limitsServer(JORDAN, {}, { role: "administrator" }).routes,
     [`POST /api/v1/profiles/${JORDAN}/ownership`]: () =>
-      ++tries === 1 ? { status: 422, body: { code: "wrong_password", message: "That password isn't right." } } : { status: 204 },
+      ++tries === 1
+        ? { status: 422, body: { code: "wrong_password", message: "That password isn't right." } }
+        : { status: 204 },
   });
   start(`/settings/users/a/${JORDAN_A}/${JORDAN}`);
   expect(await screen.findByText(/Administrators see every library and every rating/)).toBeTruthy();
@@ -304,7 +371,10 @@ test("handing over ownership asks for the password, and says when it's wrong", a
   await userEvent.click(within(dialog).getByRole("button", { name: "Hand over ownership" }));
   expect(await screen.findByText("Jordan owns the server now. You're an administrator.")).toBeTruthy();
   expect(at.current).toBe(`/settings/users/a/${JORDAN_A}`);
-  expect(sentTo(sent, `POST /api/v1/profiles/${JORDAN}/ownership`).map((s) => s.body)).toEqual([{ password: "wrong" }, { password: "right" }]);
+  expect(sentTo(sent, `POST /api/v1/profiles/${JORDAN}/ownership`).map((s) => s.body)).toEqual([
+    { password: "wrong" },
+    { password: "right" },
+  ]);
 });
 
 test("a profile is deleted after asking, its account staying", async () => {
@@ -323,13 +393,27 @@ const waiting = {
   note: "Sam, next door",
   role: "member",
   home: false,
-  limits: { libraries: [movies.id], age_limit: { kind: "rating", country: "GB", rating: "15" }, labels_hidden: ["Scary"], labels_shown: [], show_mode: "as_well" },
+  limits: {
+    libraries: [movies.id],
+    age_limit: { kind: "rating", country: "GB", rating: "15" },
+    labels_hidden: ["Scary"],
+    labels_shown: [],
+    show_mode: "as_well",
+  },
   created: "2026-11-24T19:40:00Z",
   expires: "2026-12-01T19:40:00Z",
   state: "waiting",
   made_by: "Simon",
 };
-const used = { ...waiting, id: "i2", note: "Priya", state: "used", used: "2026-10-20T18:31:00Z", used_by: "priya.n", limits: {} };
+const used = {
+  ...waiting,
+  id: "i2",
+  note: "Priya",
+  state: "used",
+  used: "2026-10-20T18:31:00Z",
+  used_by: "priya.n",
+  limits: {},
+};
 
 test("invitations: waiting, used, and withdrawn after asking", async () => {
   let list = [waiting, used];
@@ -360,7 +444,16 @@ test("an invitation is made with its limits, and its link shown once", async () 
     ...limitsServer("none").routes,
     "POST /api/v1/invitations": (body) => ({
       status: 201,
-      body: { code: "K7QM-3XRP-9TWD-H4NB", path: "/invite/K7QM-3XRP-9TWD-H4NB", invitation: { ...waiting, ...(body as object), limits: (body as { limits: object }).limits, expires: "2026-12-03T10:00:00Z" } },
+      body: {
+        code: "K7QM-3XRP-9TWD-H4NB",
+        path: "/invite/K7QM-3XRP-9TWD-H4NB",
+        invitation: {
+          ...waiting,
+          ...(body as object),
+          limits: (body as { limits: object }).limits,
+          expires: "2026-12-03T10:00:00Z",
+        },
+      },
     }),
   });
   start("/settings/users/invitations/new");
@@ -375,13 +468,21 @@ test("an invitation is made with its limits, and its link shown once", async () 
   await userEvent.selectOptions(screen.getByLabelText("Add a label to hide"), "Scary");
   await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
   expect(await screen.findByText("This is the only time the link is shown.")).toBeTruthy();
-  expect((screen.getByLabelText("Invitation link") as HTMLInputElement).value).toMatch(/\/invite\/K7QM-3XRP-9TWD-H4NB$/);
+  expect((screen.getByLabelText("Invitation link") as HTMLInputElement).value).toMatch(
+    /\/invite\/K7QM-3XRP-9TWD-H4NB$/,
+  );
   expect(sentTo(sent, "POST /api/v1/invitations")[0]?.body).toEqual({
     note: "Grandma",
     role: "member",
     home: false,
     days: 7,
-    limits: { libraries: null, age_limit: { kind: "age", age: 12 }, labels_hidden: ["Scary"], labels_shown: [], show_mode: "as_well" },
+    limits: {
+      libraries: null,
+      age_limit: { kind: "age", age: 12 },
+      labels_hidden: ["Scary"],
+      labels_shown: [],
+      show_mode: "as_well",
+    },
   });
   await userEvent.click(screen.getByRole("button", { name: "Copy" }));
   expect(await screen.findByText("Copied.")).toBeTruthy();
@@ -399,7 +500,9 @@ test("only the owner invites an administrator", async () => {
 });
 
 test("sign-in and home: two-step and single sign-on wait for phase 1d; home is set for each account", async () => {
-  const sent = signedIn({ [`PATCH /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: { ...priyaA, home: true } }) });
+  const sent = signedIn({
+    [`PATCH /api/v1/accounts/${PRIYA_A}`]: () => ({ status: 200, body: { ...priyaA, home: true } }),
+  });
   start("/settings/users/sign-in");
   expect(await screen.findByRole("heading", { name: "Two-step sign-in" })).toBeTruthy();
   expect(screen.getAllByText("Phase 1d")).toHaveLength(2);
@@ -408,14 +511,18 @@ test("sign-in and home: two-step and single sign-on wait for phase 1d; home is s
   // Disabled accounts aren't listed.
   expect(screen.queryByRole("switch", { name: "Marcus lives here" })).toBeNull();
   await userEvent.click(screen.getByRole("switch", { name: "Priya lives here" }));
-  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ home: true }]));
+  await waitFor(() =>
+    expect(sentTo(sent, `PATCH /api/v1/accounts/${PRIYA_A}`).map((s) => s.body)).toEqual([{ home: true }]),
+  );
 });
 
 test("an account playing something says Watching now instead of when it was last seen (#200)", async () => {
   signedIn({}, ownerMe, [simonA, { ...jordanA, watching: 0 }, { ...priyaA, watching: 2 }, marcusA]);
   start("/settings/users");
   const list = await screen.findByRole("list", { name: "Accounts" });
-  const rows = within(list).getAllByRole("listitem").filter((li) => li.parentElement === list);
+  const rows = within(list)
+    .getAllByRole("listitem")
+    .filter((li) => li.parentElement === list);
   expect(within(rows[2]!).getByText("Watching now")).toBeTruthy();
   expect(within(rows[2]!).queryByText(/^Seen /)).toBeNull();
   // None playing, or not said: when it was last seen.
@@ -427,14 +534,28 @@ test("an account playing something says Watching now instead of when it was last
 test("an invitation's age limit can be a birthday, and the list says the month and the age it comes to (#224)", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-11-25T12:00:00Z") });
   try {
-    const born = { ...waiting, id: "i3", note: "Mila", limits: { ...waiting.limits, labels_hidden: [], age_limit: { kind: "birthday", month: 3, year: 2017 } } };
-    const grown = { ...waiting, id: "i4", note: "Ollie", limits: { ...waiting.limits, labels_hidden: [], age_limit: { kind: "birthday", month: 1, year: 2004 } } };
+    const born = {
+      ...waiting,
+      id: "i3",
+      note: "Mila",
+      limits: { ...waiting.limits, labels_hidden: [], age_limit: { kind: "birthday", month: 3, year: 2017 } },
+    };
+    const grown = {
+      ...waiting,
+      id: "i4",
+      note: "Ollie",
+      limits: { ...waiting.limits, labels_hidden: [], age_limit: { kind: "birthday", month: 1, year: 2004 } },
+    };
     const sent = signedIn({
       ...limitsServer("none").routes,
       "GET /api/v1/invitations": () => ({ status: 200, body: [born, grown] }),
       "POST /api/v1/invitations": (body) => ({
         status: 201,
-        body: { code: "K7QM-3XRP-9TWD-H4NB", path: "/invite/K7QM-3XRP-9TWD-H4NB", invitation: { ...waiting, ...(body as object), expires: "2026-12-03T10:00:00Z" } },
+        body: {
+          code: "K7QM-3XRP-9TWD-H4NB",
+          path: "/invite/K7QM-3XRP-9TWD-H4NB",
+          invitation: { ...waiting, ...(body as object), expires: "2026-12-03T10:00:00Z" },
+        },
       }),
     });
     start("/settings/users/invitations");
@@ -453,7 +574,9 @@ test("an invitation's age limit can be a birthday, and the list says the month a
     await userEvent.selectOptions(screen.getByLabelText("Year"), "2017");
     await userEvent.click(screen.getByRole("button", { name: "Make the invitation" }));
     expect(await screen.findByText("This is the only time the link is shown.")).toBeTruthy();
-    expect((sentTo(sent, "POST /api/v1/invitations")[0]?.body as { limits: { age_limit: unknown } }).limits.age_limit).toEqual({ kind: "birthday", month: 3, year: 2017 });
+    expect(
+      (sentTo(sent, "POST /api/v1/invitations")[0]?.body as { limits: { age_limit: unknown } }).limits.age_limit,
+    ).toEqual({ kind: "birthday", month: 3, year: 2017 });
     expect(screen.getByText("Born March 2017: up to age 9 now")).toBeTruthy();
   } finally {
     vi.useRealTimers();
@@ -461,13 +584,31 @@ test("an invitation's age limit can be a birthday, and the list says the month a
 });
 
 test("a new invitation's rating starts in the server's country, each rating with its meaning (#200, #222)", async () => {
-  const meant = { items: [{ country: "GB", ratings: [{ rating: "U", age: 0, meaning: "Suitable for all" }, { rating: "12A", age: 12, meaning: "Suitable for 12 and over" }] }, { country: "US", ratings: [{ rating: "G", age: 0, meaning: "General audiences" }] }] };
-  signedIn({ ...limitsServer("none").routes, "GET /api/v1/limits/ratings": () => ({ status: 200, body: meant }) }, { ...ownerMe, server: { country: "GB" } });
+  const meant = {
+    items: [
+      {
+        country: "GB",
+        ratings: [
+          { rating: "U", age: 0, meaning: "Suitable for all" },
+          { rating: "12A", age: 12, meaning: "Suitable for 12 and over" },
+        ],
+      },
+      { country: "US", ratings: [{ rating: "G", age: 0, meaning: "General audiences" }] },
+    ],
+  };
+  signedIn(
+    { ...limitsServer("none").routes, "GET /api/v1/limits/ratings": () => ({ status: 200, body: meant }) },
+    { ...ownerMe, server: { country: "GB" } },
+  );
   start("/settings/users/invitations/new");
   const age = await screen.findByRole("group", { name: "Age limit" });
   await userEvent.click(within(age).getByLabelText("A rating"));
   expect((screen.getByLabelText("Ratings of") as HTMLSelectElement).value).toBe("GB");
-  expect(within(screen.getByLabelText("Up to")).getAllByRole("option").map((o) => o.textContent)).toEqual(["U: Suitable for all", "12A: Suitable for 12 and over"]);
+  expect(
+    within(screen.getByLabelText("Up to"))
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["U: Suitable for all", "12A: Suitable for 12 and over"]);
 });
 
 test("withdrawing an invitation used meanwhile says so for the administrator, and the list moves it to used (#224)", async () => {
@@ -480,7 +621,8 @@ test("withdrawing an invitation used meanwhile says so for the administrator, an
         status: 409,
         body: {
           code: "conflict",
-          message: "This invitation was used before it could be withdrawn, so it has made an account. To stop that account signing in, disable it on its page.",
+          message:
+            "This invitation was used before it could be withdrawn, so it has made an account. To stop that account signing in, disable it on its page.",
           details: { reason: "invitation_gone", gone: "used" },
         },
       };
@@ -504,7 +646,11 @@ test("the copy line is worded as it's drawn, so a new language words it again (#
     ...limitsServer("none").routes,
     "POST /api/v1/invitations": (body) => ({
       status: 201,
-      body: { code: "K7QM-3XRP-9TWD-H4NB", path: "/invite/K7QM-3XRP-9TWD-H4NB", invitation: { ...waiting, ...(body as object), expires: "2026-12-03T10:00:00Z" } },
+      body: {
+        code: "K7QM-3XRP-9TWD-H4NB",
+        path: "/invite/K7QM-3XRP-9TWD-H4NB",
+        invitation: { ...waiting, ...(body as object), expires: "2026-12-03T10:00:00Z" },
+      },
     }),
   });
   start("/settings/users/invitations/new");
@@ -529,7 +675,10 @@ test("the copy line is worded as it's drawn, so a new language words it again (#
 test("Watching now follows playing as it starts and stops", async () => {
   const stream = events();
   let watching = 0;
-  signedIn({ "GET /api/v1/accounts": () => ({ status: 200, body: [simonA, { ...priyaA, watching }] }) }, ownerMe, [simonA, priyaA]);
+  signedIn({ "GET /api/v1/accounts": () => ({ status: 200, body: [simonA, { ...priyaA, watching }] }) }, ownerMe, [
+    simonA,
+    priyaA,
+  ]);
   start("/settings/users");
   await screen.findByRole("list", { name: "Accounts" });
   expect(screen.queryByText("Watching now")).toBeNull();
@@ -544,9 +693,15 @@ test("Watching now follows playing as it starts and stops", async () => {
 test("withdrawing an invitation that's gone, or the owner's to withdraw, offers only Close and asks for the list again", async () => {
   for (const answer of [
     { status: 404, body: { code: "not_found", message: "No such invitation." } },
-    { status: 403, body: { code: "forbidden", message: "Only the owner can do that.", details: { reason: "owner_only" } } },
+    {
+      status: 403,
+      body: { code: "forbidden", message: "Only the owner can do that.", details: { reason: "owner_only" } },
+    },
   ]) {
-    const sent = signedIn({ "GET /api/v1/invitations": () => ({ status: 200, body: [waiting] }), "DELETE /api/v1/invitations/i1": () => answer });
+    const sent = signedIn({
+      "GET /api/v1/invitations": () => ({ status: 200, body: [waiting] }),
+      "DELETE /api/v1/invitations/i1": () => answer,
+    });
     start("/settings/users/invitations");
     await userEvent.click(await screen.findByRole("button", { name: "Withdraw the invitation for Sam, next door" }));
     const dialog = await screen.findByRole("dialog", { name: "Withdraw the invitation for Sam, next door?" });

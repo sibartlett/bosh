@@ -113,9 +113,13 @@ test("signing out from the user menu goes to signing in", async () => {
 
 test("a server out of reach says so, keeps the page, and says when it's back", async () => {
   let down = false;
-  const sent = signedIn({ "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"] } }) });
+  const sent = signedIn({
+    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"] } }),
+  });
   const answer = globalThis.fetch;
-  vi.stubGlobal("fetch", (request: Request) => (down ? Promise.reject(new TypeError("Failed to fetch")) : answer(request)));
+  vi.stubGlobal("fetch", (request: Request) =>
+    down ? Promise.reject(new TypeError("Failed to fetch")) : answer(request),
+  );
   const user = userEvent.setup();
   start("/libraries/l1");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
@@ -210,7 +214,9 @@ test("the server's own 503 is its word, not out of reach; a proxy's is", async (
   let proxy = false;
   signedIn({
     "GET /api/v1/libraries/l1/works": () =>
-      proxy ? { status: 503, raw: "Service Unavailable" } : { status: 503, body: { code: "unavailable", message: "The library is being moved." } },
+      proxy
+        ? { status: 503, raw: "Service Unavailable" }
+        : { status: 503, body: { code: "unavailable", message: "The library is being moved." } },
   });
   start("/libraries/l1");
   expect((await screen.findByRole("alert")).textContent).toMatch(/^The library is being moved\./);

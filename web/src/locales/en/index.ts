@@ -32,7 +32,29 @@ import ui from "./ui.json";
 import work from "./work.json";
 
 /** The words built in: each area's, and the early part of those that come later. */
-export const en = { common, ui, shell, browse, home, library, search, person, work, shows, myList, collections, player, remote, settings, backups, setup, signin, profiles, confirm, queue };
+export const en = {
+  common,
+  ui,
+  shell,
+  browse,
+  home,
+  library,
+  search,
+  person,
+  work,
+  shows,
+  myList,
+  collections,
+  player,
+  remote,
+  settings,
+  backups,
+  setup,
+  signin,
+  profiles,
+  confirm,
+  queue,
+};
 
 /** The words that come with the pages loaded on demand (only their types are read here). */
 type Later = {
@@ -50,5 +72,6 @@ type Later = {
 
 /** Every area's words, built in and later together: what the keys are typed by (i18next.d.ts). */
 export type Words = {
-  [N in keyof typeof en | keyof Later]: (N extends keyof typeof en ? (typeof en)[N] : unknown) & (N extends keyof Later ? Later[N] : unknown);
+  [N in keyof typeof en | keyof Later]: (N extends keyof typeof en ? (typeof en)[N] : unknown) &
+    (N extends keyof Later ? Later[N] : unknown);
 };

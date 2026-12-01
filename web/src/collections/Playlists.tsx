@@ -74,7 +74,11 @@ export function PlaylistsPage(_props: { me: Me }) {
             const line = lineOf(playlist, t);
             return (
               <li key={playlist.id}>
-                <Link className="pl-row" to={`/playlists/${playlist.id}`} aria-label={t("playlists.label", { title: playlist.title, line })}>
+                <Link
+                  className="pl-row"
+                  to={`/playlists/${playlist.id}`}
+                  aria-label={t("playlists.label", { title: playlist.title, line })}
+                >
                   <PlaylistCover playlist={playlist} />
                   <span className="pl-row-text">
                     <strong>
@@ -148,7 +152,11 @@ function Playlist_({ id }: { id: string; me: Me }) {
         <Icon name="left" />
         {t("playlist.back")}
       </Link>
-      <Stale className="cl-stale" error={info.isRefetchError ? info.error : entries.isRefetchError ? entries.error : null} retry={() => void refresh()} />
+      <Stale
+        className="cl-stale"
+        error={info.isRefetchError ? info.error : entries.isRefetchError ? entries.error : null}
+        retry={() => void refresh()}
+      />
       <div className="cl-head pl-head">
         <div className="cl-head-art">
           <PlaylistCover playlist={playlist} className="big" />
@@ -157,7 +165,9 @@ function Playlist_({ id }: { id: string; me: Me }) {
           <h1>
             <bdi>{name}</bdi>
           </h1>
-          <p className="cl-facts">{playlist.smart ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}</p>
+          <p className="cl-facts">
+            {playlist.smart ? t("playlist.yoursSmart", { line }) : t("playlist.yours", { line })}
+          </p>
           {words && (
             <div className="cl-source">
               <Icon name="rule" />
@@ -174,7 +184,13 @@ function Playlist_({ id }: { id: string; me: Me }) {
             </div>
           )}
           <div className="cl-actions">
-            <button ref={playRef} type="button" className="cl-play" aria-disabled={works.length === 0 || undefined} onClick={() => works.length > 0 && void playAt(0)}>
+            <button
+              ref={playRef}
+              type="button"
+              className="cl-play"
+              aria-disabled={works.length === 0 || undefined}
+              onClick={() => works.length > 0 && void playAt(0)}
+            >
               <PlayMark />
               {t("page.play")}
             </button>
@@ -182,14 +198,20 @@ function Playlist_({ id }: { id: string; me: Me }) {
               kind="quiet"
               icon="shuffle"
               disabled={works.length < 2}
-              onClick={() => void player.shuffle(works).then((played) => !played && setNote({ text: t("page.nothingToPlay") }))}
+              onClick={() =>
+                void player.shuffle(works).then((played) => !played && setNote({ text: t("page.nothingToPlay") }))
+              }
             >
               {t("page.shuffle")}
             </Button>
-            {!onTv() && <PlaylistMore
-              playlist={playlist}
-              onDeleted={() => void navigate("/playlists", { replace: true, state: { flash: t("playlist.deleted", { name }) } })}
-            />}
+            {!onTv() && (
+              <PlaylistMore
+                playlist={playlist}
+                onDeleted={() =>
+                  void navigate("/playlists", { replace: true, state: { flash: t("playlist.deleted", { name }) } })
+                }
+              />
+            )}
           </div>
           <p className="cl-note" role="status">
             {note?.text}
@@ -203,9 +225,18 @@ function Playlist_({ id }: { id: string; me: Me }) {
       </div>
       {entries.error && !entries.data && <Problem error={entries.error} retry={() => void entries.refetch()} />}
       {!entries.data && !entries.error && <RowsSkeleton />}
-      {entries.data && rows.length === 0 &&
+      {entries.data &&
+        rows.length === 0 &&
         (playlist.smart ? (
-          <EmptyState icon="sliders" title={t("playlist.noMatch")} action={<Link className={buttonClass("secondary")} to={`/playlists/${id}/edit`}>{t("playlist.editRule")}</Link>}>
+          <EmptyState
+            icon="sliders"
+            title={t("playlist.noMatch")}
+            action={
+              <Link className={buttonClass("secondary")} to={`/playlists/${id}/edit`}>
+                {t("playlist.editRule")}
+              </Link>
+            }
+          >
             {t("playlist.noMatchHow")}
           </EmptyState>
         ) : (
@@ -283,16 +314,34 @@ function PlaylistMore({ playlist, onDeleted }: { playlist: Playlist; onDeleted: 
   };
   return (
     <div className="more-group">
-      <button ref={trigger} type="button" className="sheet-secondary" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+      <button
+        ref={trigger}
+        type="button"
+        className="sheet-secondary"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(!open)}
+      >
         <Icon name="more" />
         {t("more.title")}
       </button>
-      <Menu label={t("playlist.more", { name: playlist.title })} title={t("more.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
+      <Menu
+        label={t("playlist.more", { name: playlist.title })}
+        title={t("more.title")}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={trigger}
+        className="more-menu"
+      >
         <Link to={`/playlists/${playlist.id}/edit`} className="cl-menu-link" onClick={() => setOpen(false)}>
           <Icon name="pencil" />
           <span>{t("playlist.rename")}</span>
         </Link>
-        <Link to={playlist.smart ? `/playlists/${playlist.id}/edit` : `/playlists/${playlist.id}/edit?rule=1`} className="cl-menu-link" onClick={() => setOpen(false)}>
+        <Link
+          to={playlist.smart ? `/playlists/${playlist.id}/edit` : `/playlists/${playlist.id}/edit?rule=1`}
+          className="cl-menu-link"
+          onClick={() => setOpen(false)}
+        >
           <Icon name="rule" />
           <span>{playlist.smart ? t("playlist.editRule") : t("playlist.makeSmart")}</span>
         </Link>

@@ -19,7 +19,16 @@ const entry = (id: string, made: string, more: object = {}) => ({
   version: "0.1.0",
   ...more,
 });
-const facts = { made: day(24), opens: "current", keys: true, accounts: 5, libraries: 3, uploads_left_out: 0, version: "0.1.0", server_name: "Sam's server" };
+const facts = {
+  made: day(24),
+  opens: "current",
+  keys: true,
+  accounts: 5,
+  libraries: 3,
+  uploads_left_out: 0,
+  version: "0.1.0",
+  server_name: "Sam's server",
+};
 
 function page(more: object = {}) {
   return {
@@ -38,8 +47,17 @@ function page(more: object = {}) {
       entry("bosh-2026-11-25-0300.backup", day(25)),
       entry("bosh-2026-11-24-0300.backup", day(24)),
       entry("bosh-2026-11-16-0300.backup", day(16), { kept_as: "weekly", kind: "daily" }),
-      entry("bosh-2026-11-10-2241.backup", day(10, 22), { kept_as: "until_next_upgrade", kind: "before_upgrade", version: "0.0.9" }),
-      entry("bosh-2026-11-01-0300.backup", day(1), { kept_as: "weekly", health: "damaged", problem: "It doesn't open: the file is cut short.", keys: false }),
+      entry("bosh-2026-11-10-2241.backup", day(10, 22), {
+        kept_as: "until_next_upgrade",
+        kind: "before_upgrade",
+        version: "0.0.9",
+      }),
+      entry("bosh-2026-11-01-0300.backup", day(1), {
+        kept_as: "weekly",
+        health: "damaged",
+        problem: "It doesn't open: the file is cut short.",
+        keys: false,
+      }),
     ],
     failures: [],
     ...more,
@@ -109,12 +127,16 @@ test("Back up now follows the backup to its end, from the events and the list", 
   stream.send("backups_changed", { stage: "checking" });
   expect(await screen.findByText("Adding uploads and checking it opens…")).toBeTruthy();
   running = null;
-  backups = [entry("bosh-2026-11-26-1012.backup", day(26, 10), { kind: "manual", kept_as: "until_next_backup" }), ...backups];
+  backups = [
+    entry("bosh-2026-11-26-1012.backup", day(26, 10), { kind: "manual", kept_as: "until_next_backup" }),
+    ...backups,
+  ];
   stream.send("backups_changed", { file: "bosh-2026-11-26-1012.backup" });
   expect(await screen.findByText("Backed up and checked.")).toBeTruthy();
   expect(screen.getByText("bosh-2026-11-26-1012.backup")).toBeTruthy();
   // Kept apart, in a group of its own, until the next backup (#195).
-  const manual = screen.getByRole("heading", { name: /^Made with Back up now Kept apart until the next backup/ }).parentElement as HTMLElement;
+  const manual = screen.getByRole("heading", { name: /^Made with Back up now Kept apart until the next backup/ })
+    .parentElement as HTMLElement;
   expect(within(manual).getAllByRole("listitem")).toHaveLength(1);
   // Its group says how it was made; the row doesn't again.
   expect(within(within(manual).getByRole("listitem")).queryByText("Made with Back up now")).toBeNull();
@@ -125,7 +147,10 @@ test("failures since the last good backup are listed with why", async () => {
   signedIn({
     "GET /api/v1/server/backups": () => ({
       status: 200,
-      body: page({ last_good: day(20), failures: [{ at: day(25), kind: "daily", error: "The disk holding the backup folder is full." }] }),
+      body: page({
+        last_good: day(20),
+        failures: [{ at: day(25), kind: "daily", error: "The disk holding the backup folder is full." }],
+      }),
     }),
   });
   start("/settings/backups");
@@ -135,19 +160,50 @@ test("failures since the last good backup are listed with why", async () => {
 
 test("a failure's reason is worded here, with the folder and what the system said as they are", async () => {
   const failures = [
-    { at: day(26), kind: "daily", error: "can't use the backups folder /mnt/b: No space", reason: "folder_unusable", reason_values: { folder: "/mnt/b", said: "No space left on device (os error 28)" } },
-    { at: day(25), kind: "manual", error: "the backups folder /mnt/b isn't there", reason: "no_folder", reason_values: { folder: "/mnt/b" } },
+    {
+      at: day(26),
+      kind: "daily",
+      error: "can't use the backups folder /mnt/b: No space",
+      reason: "folder_unusable",
+      reason_values: { folder: "/mnt/b", said: "No space left on device (os error 28)" },
+    },
+    {
+      at: day(25),
+      kind: "manual",
+      error: "the backups folder /mnt/b isn't there",
+      reason: "no_folder",
+      reason_values: { folder: "/mnt/b" },
+    },
     { at: day(24), kind: "daily", error: "a reason from a newer server", reason: "something_new", reason_values: {} },
-    { at: day(23), kind: "daily", error: "can't read the upload", reason: "upload_unreadable", reason_values: { path: "/data/blobs/ab/abc", said: "Is a directory (os error 21)" } },
-    { at: day(22), kind: "manual", error: "this file isn't a Bosh backup", reason: "check_failed", reason_values: { problem: "not_bosh" } },
+    {
+      at: day(23),
+      kind: "daily",
+      error: "can't read the upload",
+      reason: "upload_unreadable",
+      reason_values: { path: "/data/blobs/ab/abc", said: "Is a directory (os error 21)" },
+    },
+    {
+      at: day(22),
+      kind: "manual",
+      error: "this file isn't a Bosh backup",
+      reason: "check_failed",
+      reason_values: { problem: "not_bosh" },
+    },
   ];
   signedIn({ "GET /api/v1/server/backups": () => ({ status: 200, body: page({ last_good: day(20), failures }) }) });
   start("/settings/backups");
-  expect(await screen.findByText(/Bosh can't use the backups folder \/mnt\/b: No space left on device \(os error 28\)/)).toBeTruthy();
+  expect(
+    await screen.findByText(/Bosh can't use the backups folder \/mnt\/b: No space left on device \(os error 28\)/),
+  ).toBeTruthy();
   expect(screen.getByText(/The backups folder \/mnt\/b isn't there\. Mount it, or choose another\./)).toBeTruthy();
   expect(screen.getByText(/A reason from a newer server/), "one not known here, by the server's words").toBeTruthy();
-  expect(screen.getByText(/An upload couldn't be read at \/data\/blobs\/ab\/abc: Is a directory \(os error 21\)/)).toBeTruthy();
-  expect(screen.getByText(/The backup didn't open when it was checked\.$/), "nothing said: no colon left hanging").toBeTruthy();
+  expect(
+    screen.getByText(/An upload couldn't be read at \/data\/blobs\/ab\/abc: Is a directory \(os error 21\)/),
+  ).toBeTruthy();
+  expect(
+    screen.getByText(/The backup didn't open when it was checked\.$/),
+    "nothing said: no colon left hanging",
+  ).toBeTruthy();
 });
 
 test("the passphrase is set twice over, 12 characters at least; without one, backups say they leave the keys out", async () => {
@@ -174,7 +230,11 @@ test("the passphrase is set twice over, 12 characters at least; without one, bac
   expect(within(dialog).getByText("The two don't match.")).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("The same again"), "y");
   await userEvent.click(within(dialog).getByRole("button", { name: "Set the passphrase" }));
-  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/server/backups/passphrase").map((s) => s.body)).toEqual([{ passphrase: "correct horse battery" }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/server/backups/passphrase").map((s) => s.body)).toEqual([
+      { passphrase: "correct horse battery" },
+    ]),
+  );
   expect((await screen.findAllByText("Passphrase set. The next backup carries the keys.")).length).toBeGreaterThan(0);
   await waitFor(() => expect(screen.queryByText("Backups leave out the server's keys.")).toBeNull());
   expect(screen.getByRole("button", { name: "Change the passphrase…" })).toBeTruthy();
@@ -186,7 +246,11 @@ test("the time and the folder save; a folder that isn't a full path isn't sent",
   });
   start("/settings/backups");
   await userEvent.selectOptions(await screen.findByLabelText("Each day at"), "05:00");
-  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/server/backups/settings").map((s) => s.body)).toEqual([{ daily_at: "05:00" }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/server/backups/settings").map((s) => s.body)).toEqual([
+      { daily_at: "05:00" },
+    ]),
+  );
   const folder = screen.getByLabelText("Folder on the server");
   await userEvent.clear(folder);
   await userEvent.type(folder, "backups");
@@ -195,7 +259,11 @@ test("the time and the folder save; a folder that isn't a full path isn't sent",
   await userEvent.clear(folder);
   await userEvent.type(folder, "/volume1/backups");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/server/backups/settings").at(-1)?.body).toEqual({ folder: "/volume1/backups" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/server/backups/settings").at(-1)?.body).toEqual({
+      folder: "/volume1/backups",
+    }),
+  );
 });
 
 test("restoring checks the backup, asks for its passphrase, says what's replaced, then waits for the restart and signs in again", async () => {
@@ -206,11 +274,19 @@ test("restoring checks the backup, asks for its passphrase, says what's replaced
     "GET /api/v1/server/backups/bosh-2026-11-24-0300.backup/check": () => ({ status: 200, body: facts }),
     "POST /api/v1/server/backups/restore": (body) => {
       if ((body as { passphrase?: string }).passphrase !== "right one here")
-        return { status: 422, body: { code: "wrong_passphrase", message: "That passphrase doesn't open this backup's keys." } };
+        return {
+          status: 422,
+          body: { code: "wrong_passphrase", message: "That passphrase doesn't open this backup's keys." },
+        };
       restored = true;
       return { status: 202, body: { backed_up_first: "bosh-2026-11-26-1014.backup" } };
     },
-    "GET /api/v1/me": () => (!reachable ? { status: 502, raw: "" } : restored ? { status: 401, body: { code: "unauthorized", message: "Sign in first." } } : { status: 200, body: me }),
+    "GET /api/v1/me": () =>
+      !reachable
+        ? { status: 502, raw: "" }
+        : restored
+          ? { status: 401, body: { code: "unauthorized", message: "Sign in first." } }
+          : { status: 200, body: me },
   });
   start("/settings/backups");
   const rows = await screen.findAllByRole("button", { name: /^Restore the backup from/ });
@@ -261,7 +337,9 @@ test("a file is uploaded and checked before it's restored; a damaged or newer on
   await userEvent.upload(dialog.querySelector<HTMLInputElement>("input[type=file]")!, file);
   await userEvent.click(within(dialog).getByRole("button", { name: "Check it" }));
   expect(await within(dialog).findByText("This file isn't a Bosh backup, or it's damaged.")).toBeTruthy();
-  expect(sent.find((s) => s.route === "POST /api/v1/server/backups/uploads")?.headers.get("Content-Type")).toBe("application/octet-stream");
+  expect(sent.find((s) => s.route === "POST /api/v1/server/backups/uploads")?.headers.get("Content-Type")).toBe(
+    "application/octet-stream",
+  );
   answer = { status: 422, body: { code: "backup_newer", message: "It's from Bosh 0.3.0; this server is 0.1.0." } };
   await userEvent.click(within(dialog).getByRole("button", { name: "Check it" }));
   expect(await within(dialog).findByText("This backup is from a newer Bosh.")).toBeTruthy();
@@ -275,8 +353,14 @@ test("a file is uploaded and checked before it's restored; a damaged or newer on
 
 test("an uploaded file the server no longer has is chosen again", async () => {
   signedIn({
-    "POST /api/v1/server/backups/uploads": () => ({ status: 200, body: { upload: "u1", backup: { ...facts, keys: false } } }),
-    "POST /api/v1/server/backups/restore": () => ({ status: 404, body: { code: "not_found", message: "No such backup or upload." } }),
+    "POST /api/v1/server/backups/uploads": () => ({
+      status: 200,
+      body: { upload: "u1", backup: { ...facts, keys: false } },
+    }),
+    "POST /api/v1/server/backups/restore": () => ({
+      status: 404,
+      body: { code: "not_found", message: "No such backup or upload." },
+    }),
   });
   start("/settings/backups");
   await userEvent.click(await screen.findByRole("button", { name: "Restore from a file…" }));
@@ -313,7 +397,10 @@ test("an upload the server wants confirmed asks for the password, then sends the
   start("/settings/backups");
   await userEvent.click(await screen.findByRole("button", { name: "Restore from a file…" }));
   const dialog = await screen.findByRole("dialog", { name: "Restore from a file" });
-  await userEvent.upload(dialog.querySelector<HTMLInputElement>("input[type=file]")!, new File(["SQLite format 3"], "b.backup"));
+  await userEvent.upload(
+    dialog.querySelector<HTMLInputElement>("input[type=file]")!,
+    new File(["SQLite format 3"], "b.backup"),
+  );
   await userEvent.click(within(dialog).getByRole("button", { name: "Check it" }));
   const prompt = await screen.findByRole("dialog", { name: "Confirm it's you" });
   await userEvent.type(within(prompt).getByLabelText("Password"), "right");
@@ -337,7 +424,10 @@ test("a restore's steps follow the stages the server reaches, not the answer alo
   vi.stubGlobal("fetch", async (request: Request) => {
     if (new URL(request.url).pathname === "/api/v1/server/backups/restore") {
       await new Promise<void>((done) => (answer = done));
-      return new Response(JSON.stringify({ backed_up_first: "bosh-2026-11-26-1014.backup" }), { status: 202, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ backed_up_first: "bosh-2026-11-26-1014.backup" }), {
+        status: 202,
+        headers: { "Content-Type": "application/json" },
+      });
     }
     return served(request);
   });
@@ -373,7 +463,9 @@ test("a restore under way when the page opens is followed on its screen, and one
   start("/settings/backups");
   const restoreScreen = await screen.findByRole("dialog", { name: "Restoring Sam's server" });
   expect(within(restoreScreen).getByText("It carries on if you close this page.")).toBeTruthy();
-  expect(within(restoreScreen).getByText(/^Putting the backup in place/, { selector: "strong" }).textContent).toBe("Putting the backup in place, in progress");
+  expect(within(restoreScreen).getByText(/^Putting the backup in place/, { selector: "strong" }).textContent).toBe(
+    "Putting the backup in place, in progress",
+  );
   // Whether it unlocked keys wasn't seen here: it doesn't say which.
   expect(within(restoreScreen).getByText(/^Unlocking the keys, if it holds them/, { selector: "strong" })).toBeTruthy();
   restoring = null;

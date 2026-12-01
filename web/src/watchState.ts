@@ -42,11 +42,18 @@ function refreshPlace(client: QueryClient, work: string): Promise<unknown> {
   const kind = (client.getQueryData(["work", work]) as { kind?: string } | undefined)?.kind;
   const shows =
     listed.length > 0
-      ? listed.flatMap(([key]) => [client.invalidateQueries({ queryKey: key, exact: true }), client.invalidateQueries({ queryKey: ["show", key[1]] })])
+      ? listed.flatMap(([key]) => [
+          client.invalidateQueries({ queryKey: key, exact: true }),
+          client.invalidateQueries({ queryKey: ["show", key[1]] }),
+        ])
       : kind === undefined || kind === "episode"
         ? [client.invalidateQueries({ queryKey: ["show"] }), client.invalidateQueries({ queryKey: ["season"] })]
         : [];
-  return Promise.all([client.invalidateQueries({ queryKey: ["work", work] }), client.invalidateQueries({ queryKey: ["home"] }), ...shows]);
+  return Promise.all([
+    client.invalidateQueries({ queryKey: ["work", work] }),
+    client.invalidateQueries({ queryKey: ["home"] }),
+    ...shows,
+  ]);
 }
 
 /** Whether a season's page, as asked for, lists episode `work`. */

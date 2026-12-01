@@ -118,7 +118,10 @@ function byName(a: Target, b: Target): number {
 /** Puts the listing in `remote`, without this browser's own player. */
 function relist(next: Target[]) {
   listed = next.map(worded).sort(byName);
-  update({ targets: listed.filter((t) => t.id !== remote.self), mine: listed.find((t) => t.id === remote.self)?.queue ?? null });
+  update({
+    targets: listed.filter((t) => t.id !== remote.self),
+    mine: listed.find((t) => t.id === remote.self)?.queue ?? null,
+  });
 }
 
 /** The tab's socket, and what it's waiting on. */
@@ -155,7 +158,10 @@ function quickest(ahead: number, at: number): number {
   return Math.max(...aheads.map((a) => a.ahead));
 }
 let nextId = 1;
-const pending = new Map<number, { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>();
+const pending = new Map<
+  number,
+  { resolve: () => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
+>();
 
 /** What the player does with a command: false when it can't now. */
 type Obeyer = (command: PlayerCommand) => boolean;
@@ -175,7 +181,10 @@ function send(message: ClientMessage): boolean {
 }
 
 /** The browser and system this page runs in, as codes, for people to tell players apart. */
-export function browserCodes(agent: string = globalThis.navigator?.userAgent ?? ""): { browser?: Browser; system?: System } {
+export function browserCodes(agent: string = globalThis.navigator?.userAgent ?? ""): {
+  browser?: Browser;
+  system?: System;
+} {
   const browser: Browser | undefined = /Edg(e|A|iOS)?\//.test(agent)
     ? "edge"
     : /OPR\/|Opera/.test(agent)

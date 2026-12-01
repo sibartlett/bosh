@@ -56,7 +56,8 @@ function rows(url: URL, first: number, total: number) {
   const limit = Number(url.searchParams.get("limit") ?? "50");
   const now = Date.now() - 10 * 60_000;
   const out = [];
-  for (let i = from; i < Math.min(total, from + limit); i++) out.push({ channel: channel(first + i), programs: [program(`Show ${first + i}`, now, 60)] });
+  for (let i = from; i < Math.min(total, from + limit); i++)
+    out.push({ channel: channel(first + i), programs: [program(`Show ${first + i}`, now, 60)] });
   return { rows: out, total, next: from + limit < total ? String(from + limit) : null };
 }
 
@@ -73,7 +74,13 @@ const sessionState = (more: Record<string, unknown> = {}) => ({
   ...more,
 });
 
-const watching = { session: "s1", delivery: "hls", stream: "/api/v1/live/sessions/s1/stream.ts", hls: "/api/v1/live/sessions/s1/index.m3u8", state: sessionState() };
+const watching = {
+  session: "s1",
+  delivery: "hls",
+  stream: "/api/v1/live/sessions/s1/stream.ts",
+  hls: "/api/v1/live/sessions/s1/index.m3u8",
+  state: sessionState(),
+};
 
 /** Signed in to a lineup of one group of three channels, unless `routes` say otherwise. */
 function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
@@ -82,10 +89,19 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
-    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: [groupView("g1", "Entertainment", 3)] } }),
-    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: [], pinned: false } }),
+    "GET /api/v1/live/groups": () => ({
+      status: 200,
+      body: { favorites: 0, recent: 0, items: [groupView("g1", "Entertainment", 3)] },
+    }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: [], pinned: false },
+    }),
     "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url, 101, 3) }),
-    "GET /api/v1/live/channels": (_, url) => ({ status: 200, body: { items: rows(url, 101, 3).rows.map((r) => r.channel), total: 3 } }),
+    "GET /api/v1/live/channels": (_, url) => ({
+      status: 200,
+      body: { items: rows(url, 101, 3).rows.map((r) => r.channel), total: 3 },
+    }),
     "GET /api/v1/live/channels/place": () => ({ status: 200, body: { place: 0 } }),
     "POST /api/v1/live/sessions/s1/report": () => ({ status: 200, body: sessionState() }),
     "DELETE /api/v1/live/sessions/s1": () => ({ status: 204 }),
@@ -114,7 +130,9 @@ test("the guide shows each channel with what's on, and Live TV is in a member's 
   expect(screen.getByRole("link", { name: "Watch 102 Nine" })).toBeTruthy();
   expect(screen.getAllByText("Show 101").length).toBeGreaterThan(0);
   expect(screen.getByRole("grid").getAttribute("aria-rowcount")).toBe("3");
-  const entry = await within(screen.getByRole("navigation", { name: "Main navigation" })).findByRole("link", { name: "Live TV" });
+  const entry = await within(screen.getByRole("navigation", { name: "Main navigation" })).findByRole("link", {
+    name: "Live TV",
+  });
   expect(entry.getAttribute("href")).toBe("/live");
 });
 
@@ -153,7 +171,9 @@ test("a channel opened by its address plays, as \`bun run dev\` runs it too (Str
   const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
   start("/live/watch/ch101", { strict: true });
   expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
-  await waitFor(() => expect(sent.filter((s) => s.route === "POST /api/v1/live/channels/ch101/watch").length).toBeGreaterThan(0));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "POST /api/v1/live/channels/ch101/watch").length).toBeGreaterThan(0),
+  );
 });
 
 test("with no connection free, who holds them is shown, and Take over asks again taking over", async () => {
@@ -202,9 +222,14 @@ test("with no connection free, who holds them is shown, and Take over asks again
   expect(screen.getByText("A recording is never taken over")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Take over the connection playing 501 Sky News" }));
   await waitFor(() => expect(tries).toBe(2));
-  const second = sent.filter((s) => s.route === "POST /api/v1/live/channels/ch101/watch")[1]!.body as Record<string, unknown>;
+  const second = sent.filter((s) => s.route === "POST /api/v1/live/channels/ch101/watch")[1]!.body as Record<
+    string,
+    unknown
+  >;
   expect(second.take_over).toBe("k1");
-  await waitFor(() => expect(screen.queryByRole("heading", { name: "No connection free for this channel" })).toBeNull());
+  await waitFor(() =>
+    expect(screen.queryByRole("heading", { name: "No connection free for this channel" })).toBeNull(),
+  );
 });
 
 test("a session the server ends says why", async () => {
@@ -265,11 +290,16 @@ test("a channel that fails as it plays lets its session go, and Try again asks a
 });
 
 test("many groups: the picker chooses every channel, and 25,000 draw only what's on screen", async () => {
-  const groups = Array.from({ length: 20 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 1250, { region: i < 10 ? "UK" : "US" }));
+  const groups = Array.from({ length: 20 }, (_, i) =>
+    groupView(`g${i}`, `Group ${i}`, 1250, { region: i < 10 ? "UK" : "US" }),
+  );
   const asked: string[] = [];
   signedIn({
     "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
-    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: ["g0"], pinned: false } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: ["g0"], pinned: false },
+    }),
     "GET /api/v1/live/guide": (_, url) => {
       asked.push(url.search);
       const total = url.searchParams.get("group") ? 1250 : 25_000;
@@ -288,7 +318,9 @@ test("many groups: the picker chooses every channel, and 25,000 draw only what's
   expect(drawn).toBeGreaterThan(0);
   expect(drawn).toBeLessThan(120);
   // Only the first window was asked for, never the whole lineup.
-  expect(asked.every((q) => !q.includes("cursor=") || Number(new URLSearchParams(q).get("cursor")) < 25_000)).toBe(true);
+  expect(asked.every((q) => !q.includes("cursor=") || Number(new URLSearchParams(q).get("cursor")) < 25_000)).toBe(
+    true,
+  );
   expect(asked.every((q) => Number(new URLSearchParams(q).get("limit")) <= 100)).toBe(true);
 });
 
@@ -309,14 +341,27 @@ test("a number typed goes to its channel when typing stops", async () => {
   expect(placed).toEqual([]);
   await waitFor(() => expect(placed).toEqual(["102"]), { timeout: 3000 });
   // Its row, at what's on now.
-  await waitFor(() => expect(document.activeElement?.closest("[role=row]")?.querySelector("a")?.getAttribute("aria-label")).toBe("Watch 102 Nine"), { timeout: 3000 });
+  await waitFor(
+    () =>
+      expect(document.activeElement?.closest("[role=row]")?.querySelector("a")?.getAttribute("aria-label")).toBe(
+        "Watch 102 Nine",
+      ),
+    { timeout: 3000 },
+  );
 });
 
 test("channel up opens the next channel at its own address, the last stopped on purpose", async () => {
   const stopped: string[] = [];
   const sent = signedIn({
     "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
-    "POST /api/v1/live/channels/ch102/watch": () => ({ status: 201, body: { ...watching, session: "s2", state: sessionState({ session: "s2", channel: { id: "ch102", name: "Nine", number: "102" } }) } }),
+    "POST /api/v1/live/channels/ch102/watch": () => ({
+      status: 201,
+      body: {
+        ...watching,
+        session: "s2",
+        state: sessionState({ session: "s2", channel: { id: "ch102", name: "Nine", number: "102" } }),
+      },
+    }),
     "DELETE /api/v1/live/sessions/s1": (_, url) => {
       stopped.push(url.search);
       return { status: 204 };
@@ -382,7 +427,10 @@ test("two groups pinned quickly both stay pinned", async () => {
   let pinned: string[] = [];
   const sent = signedIn({
     "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
-    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: pinned.length ? pinned : ["g0"], pinned: pinned.length > 0 } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: pinned.length ? pinned : ["g0"], pinned: pinned.length > 0 },
+    }),
     "PUT /api/v1/live/pins": (body) => {
       pinned = (body as { groups: string[] }).groups;
       return { status: 204 };
@@ -393,6 +441,11 @@ test("two groups pinned quickly both stay pinned", async () => {
   const picker = await screen.findByRole("dialog", { name: "Groups" });
   await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
   await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
-  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([{ groups: ["g3"] }, { groups: ["g3", "g5"] }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([
+      { groups: ["g3"] },
+      { groups: ["g3", "g5"] },
+    ]),
+  );
   expect(pinned).toEqual(["g3", "g5"]);
 });

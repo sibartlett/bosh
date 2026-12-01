@@ -29,7 +29,11 @@ export function Face(props: { id: string; name: string; picture?: string | null;
         props.className,
       )}
     >
-      {props.picture ? <img src={props.picture} alt="" className="size-full rounded-full object-cover" /> : initial(props.name)}
+      {props.picture ? (
+        <img src={props.picture} alt="" className="size-full rounded-full object-cover" />
+      ) : (
+        initial(props.name)
+      )}
       {props.lock && (
         <span className="face-lock">
           <Icon name="lock" />

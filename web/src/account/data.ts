@@ -20,7 +20,8 @@ export type Subtitles = components["schemas"]["SubtitlesName"];
  * Apps and devices is every profile's: the main profile's lists the account's, another profile's its own,
  * so it's listed in the first group for a profile that isn't the main one.
  */
-export type AreaId = "profile" | "appearance" | "notifications" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect" | "data";
+export type AreaId =
+  "profile" | "appearance" | "notifications" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect" | "data";
 
 export const groups: { id: "you" | "account"; areas: AreaId[] }[] = [
   { id: "you", areas: ["profile", "appearance", "notifications", "quick-connect"] },
@@ -112,7 +113,13 @@ export function browserOf(agent: string): { name: string; icon: "computer" | "ph
                   ? "linux"
                   : null;
   const icon = tv ? "tv" : system === "iphone" || (system === "android" && a.includes("mobile")) ? "phone" : "computer";
-  if (!browser) return { name: system ? t("account:sessions.aBrowserOn", { system: t(`account:sessions.systems.${system}`) }) : t("account:sessions.aBrowser"), icon };
+  if (!browser)
+    return {
+      name: system
+        ? t("account:sessions.aBrowserOn", { system: t(`account:sessions.systems.${system}`) })
+        : t("account:sessions.aBrowser"),
+      icon,
+    };
   const named = t(`account:sessions.browsers.${browser}`);
   if (!system) return { name: named, icon };
   return { name: t("account:sessions.on", { browser: named, system: t(`account:sessions.systems.${system}`) }), icon };

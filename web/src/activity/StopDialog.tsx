@@ -55,7 +55,9 @@ export function StopDialog(props: { session: Session; onClose: () => void; onSto
           body: message ? { message } : {},
         }),
       );
-      const words = message ? t("stop.doneWith", { title, device, name: who, message }) : t("stop.done", { title, device });
+      const words = message
+        ? t("stop.doneWith", { title, device, name: who, message })
+        : t("stop.done", { title, device });
       props.onStopped({ session, words });
     } catch (error) {
       // Gone meanwhile: what was asked for has happened.

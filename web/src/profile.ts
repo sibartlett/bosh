@@ -43,11 +43,18 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
 
   const decoders: Decoder[] = [];
   if (either('video/mp4; codecs="avc1.640033"')) {
-    // eslint-disable-next-line bosh/no-literal-words -- codec profiles' names, sent to the server
-    decoders.push(decoder("h264", { profiles: ["Constrained Baseline", "Baseline", "Main", "High"], max_bit_depth: 8 }));
+    decoders.push(
+      // eslint-disable-next-line bosh/no-literal-words -- codec profiles' names, sent to the server
+      decoder("h264", { profiles: ["Constrained Baseline", "Baseline", "Main", "High"], max_bit_depth: 8 }),
+    );
   }
-  // eslint-disable-next-line bosh/no-literal-words -- codec profiles' names, sent to the server
-  const hevc = [either('video/mp4; codecs="hvc1.1.6.L153.B0"') && "Main", either('video/mp4; codecs="hvc1.2.4.L153.B0"') && "Main 10"];
+  // Codec profiles' names, sent to the server.
+  /* eslint-disable bosh/no-literal-words */
+  const hevc = [
+    either('video/mp4; codecs="hvc1.1.6.L153.B0"') && "Main",
+    either('video/mp4; codecs="hvc1.2.4.L153.B0"') && "Main 10",
+  ];
+  /* eslint-enable bosh/no-literal-words */
   const hevcProfiles = hevc.filter((p): p is string => !!p);
   if (hevcProfiles.length) decoders.push(decoder("hevc", { profiles: hevcProfiles }));
   if (either('video/webm; codecs="vp09.00.51.08"')) decoders.push(decoder("vp9"));

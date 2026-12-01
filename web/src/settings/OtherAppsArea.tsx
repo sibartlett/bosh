@@ -69,13 +69,15 @@ export function OtherAppsArea() {
       await client.cancelQueries({ queryKey: otherAppsQuery.queryKey });
       client.setQueryData(otherAppsQuery.queryKey, answer);
       setSaved(true);
-      if (change.quick_connect != null) say(answer.quick_connect ? t("otherApps.quickConnectOn") : t("otherApps.quickConnectOff"));
+      if (change.quick_connect != null)
+        say(answer.quick_connect ? t("otherApps.quickConnectOn") : t("otherApps.quickConnectOff"));
       if (change.discovery != null) say(answer.discovery ? t("otherApps.discoveryOn") : t("otherApps.discoveryOff"));
     },
     onError: () => void client.invalidateQueries({ queryKey: otherAppsQuery.queryKey }),
   });
   const data = settings.data;
-  const shown = (key: "quick_connect" | "discovery") => (save.isPending && save.variables?.[key] != null ? save.variables[key] : data?.[key]) ?? false;
+  const shown = (key: "quick_connect" | "discovery") =>
+    (save.isPending && save.variables?.[key] != null ? save.variables[key] : data?.[key]) ?? false;
   return (
     <div className="flex flex-col gap-section" aria-busy={settings.isPending || undefined}>
       <AreaHead area="other-apps" line={t("otherApps.line")} />

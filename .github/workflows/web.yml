@@ -1,7 +1,8 @@
 name: Web
 
 # The web client's checks (specs/practices.md#ci): its API client generated
-# from the server's OpenAPI document, the types, the tests and the build.
+# from the server's OpenAPI document, the types, the formatting, the tests
+# and the build.
 # On pull requests and pushes to main that change the client or the
 # document, and by hand.
 on:
@@ -10,6 +11,9 @@ on:
       - web/**
       - crates/api/openapi.json
       - package.json
+      - bun.lock
+      - .prettierrc.json5
+      - .prettierignore
       - .github/workflows/web.yml
   push:
     branches: [main]
@@ -17,6 +21,9 @@ on:
       - web/**
       - crates/api/openapi.json
       - package.json
+      - bun.lock
+      - .prettierrc.json5
+      - .prettierignore
       - .github/workflows/web.yml
   workflow_dispatch:
 
@@ -44,6 +51,9 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version-file: package.json
+      # Prettier is the root's (package.json).
+      - run: bun install --frozen-lockfile
+        working-directory: .
       - run: bun install --frozen-lockfile
       - run: bun run check
       - run: bun run build

@@ -31,8 +31,14 @@ const profile = (id: string, name: string, more: Record<string, unknown> = {}) =
 const simon = profile(SIMON, "Simon", { role: "owner", main: true });
 const kids = profile(KIDS, "Kids", { has_pin: true });
 
-const mainMe = { account: { id: ACCOUNT, name: "simon", password_change_needed: false }, profile: { id: SIMON, name: "Simon", role: "owner", main: true } };
-const kidsMe = { account: { id: ACCOUNT, name: "simon", password_change_needed: false }, profile: { id: KIDS, name: "Kids", role: "member", main: false } };
+const mainMe = {
+  account: { id: ACCOUNT, name: "simon", password_change_needed: false },
+  profile: { id: SIMON, name: "Simon", role: "owner", main: true },
+};
+const kidsMe = {
+  account: { id: ACCOUNT, name: "simon", password_change_needed: false },
+  profile: { id: KIDS, name: "Kids", role: "member", main: false },
+};
 
 const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
 const shows = { id: "l2", name: "Shows", kind: "shows", hidden: false };
@@ -42,7 +48,8 @@ const sessions = [
   {
     id: "s1",
     profile: { id: SIMON, name: "Simon" },
-    user_agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+    user_agent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
     address: "192.168.1.34",
     created: "2026-10-02T09:12:00Z",
     last_used: now.toISOString(),
@@ -51,7 +58,8 @@ const sessions = [
   {
     id: "s2",
     profile: { id: KIDS, name: "Kids" },
-    user_agent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+    user_agent:
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
     address: "203.0.113.42",
     created: "2026-10-04T18:30:00Z",
     last_used: "2026-11-02T07:55:00Z",
@@ -67,7 +75,15 @@ function signedIn(more: Record<string, Handler> = {}, who: unknown = mainMe) {
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
     "GET /api/v1/account": () => ({
       status: 200,
-      body: { id: ACCOUNT, name: "simon", home: true, password_change_needed: false, two_step: false, created: "2026-10-02T09:12:00Z", profiles: [simon, kids] },
+      body: {
+        id: ACCOUNT,
+        name: "simon",
+        home: true,
+        password_change_needed: false,
+        two_step: false,
+        created: "2026-10-02T09:12:00Z",
+        profiles: [simon, kids],
+      },
     }),
     "GET /api/v1/account/profiles": () => ({
       status: 200,
@@ -110,7 +126,17 @@ test("the main profile has every area; later ones say so", async () => {
   signedIn();
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  for (const name of ["Profile", "Appearance", "Notifications", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect", "Your data"])
+  for (const name of [
+    "Profile",
+    "Appearance",
+    "Notifications",
+    "Profiles",
+    "Sign-in",
+    "Sessions",
+    "Apps and devices",
+    "Quick Connect",
+    "Your data",
+  ])
     expect(within(nav).getByRole("link", { name: new RegExp(`^${name}(, a later phase)?$`) })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Quick Connect" })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Apps and devices" })).toBeTruthy();
@@ -123,7 +149,10 @@ test("a picture saved in Profile shows in the user menu at once", async () => {
   let saved = false;
   signedIn({
     // Once saved, asking again fails: the menu has the new face from the save's answer.
-    "GET /api/v1/me": () => (saved ? { status: 500, body: { code: "internal", message: "Something went wrong." } } : { status: 200, body: mainMe }),
+    "GET /api/v1/me": () =>
+      saved
+        ? { status: 500, body: { code: "internal", message: "Something went wrong." } }
+        : { status: 200, body: mainMe },
     [`PUT /api/v1/profiles/${SIMON}/picture`]: () => {
       saved = true;
       return { status: 200, body: { ...simon, picture: address } };
@@ -144,10 +173,20 @@ test("a profile that isn't the main one sees only its own pages, and who looks a
   const sent = signedIn({}, kidsMe);
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Profile", "Appearance", "Notifications, a later phase", "Quick Connect", "Apps and devices"]);
-  expect(await within(nav).findByText("Simon's profile looks after the account's sign-in and sessions, and every profile's apps.")).toBeTruthy();
+  expect(
+    within(nav)
+      .getAllByRole("link")
+      .map((l) => l.textContent),
+  ).toEqual(["Profile", "Appearance", "Notifications, a later phase", "Quick Connect", "Apps and devices"]);
+  expect(
+    await within(nav).findByText(
+      "Simon's profile looks after the account's sign-in and sessions, and every profile's apps.",
+    ),
+  ).toBeTruthy();
   // Its PIN says the main profile is never asked.
-  expect(await screen.findByText(/Simon, the account's main profile, is never asked, and can change or remove it\./)).toBeTruthy();
+  expect(
+    await screen.findByText(/Simon, the account's main profile, is never asked, and can change or remove it\./),
+  ).toBeTruthy();
   expect(sent.some((s) => s.route === "GET /api/v1/account" || s.route === "GET /api/v1/account/sessions")).toBe(false);
 });
 
@@ -203,7 +242,11 @@ test("a name the server refuses says why beside the field", async () => {
   signedIn({
     [`PATCH /api/v1/profiles/${SIMON}`]: () => ({
       status: 422,
-      body: { code: "invalid", message: "Use 1 to 64 characters.", details: { fields: { name: "Use 1 to 64 characters." } } },
+      body: {
+        code: "invalid",
+        message: "Use 1 to 64 characters.",
+        details: { fields: { name: "Use 1 to 64 characters." } },
+      },
     }),
   });
   start("/account/profile");
@@ -225,7 +268,9 @@ test("languages and subtitles save as they change", async () => {
   });
   start("/account/profile");
   await userEvent.selectOptions(await screen.findByLabelText("Audio"), "fr");
-  await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ audio_language: "fr" }));
+  await waitFor(() =>
+    expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[0]?.body).toEqual({ audio_language: "fr" }),
+  );
   await userEvent.click(screen.getByRole("radio", { name: "Off" }));
   await waitFor(() => expect(sentTo(sent, `PATCH /api/v1/profiles/${SIMON}`)[1]?.body).toEqual({ subtitles: "off" }));
   // With subtitles off, there's no language to choose for them.
@@ -248,12 +293,22 @@ test("the libraries move and hide for this profile, and the sidebar follows", as
   const down = await screen.findByRole("button", { name: "Move Movies down" });
   expect(screen.getByRole("button", { name: "Move Movies up" }).hasAttribute("disabled")).toBe(true);
   await userEvent.click(down);
-  await waitFor(() => expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/libraries`)[0]?.body).toEqual({ order: ["l2", "l1"], hidden: [] }));
+  await waitFor(() =>
+    expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/libraries`)[0]?.body).toEqual({
+      order: ["l2", "l1"],
+      hidden: [],
+    }),
+  );
   // Focus stays with Movies, on the button that can still move it.
   await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Move Movies up"));
 
   await userEvent.click(screen.getByRole("switch", { name: "Show Shows" }));
-  await waitFor(() => expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/libraries`)[1]?.body).toEqual({ order: ["l2", "l1"], hidden: ["l2"] }));
+  await waitFor(() =>
+    expect(sentTo(sent, `PUT /api/v1/profiles/${SIMON}/libraries`)[1]?.body).toEqual({
+      order: ["l2", "l1"],
+      hidden: ["l2"],
+    }),
+  );
   const sidebar = screen.getByRole("navigation", { name: "Main navigation" });
   await waitFor(() => expect(within(sidebar).queryByRole("link", { name: "Shows" })).toBeNull());
   expect(within(sidebar).getByRole("link", { name: "Movies" })).toBeTruthy();
@@ -297,7 +352,9 @@ test("the account's profiles: a new one starts at the main profile's limits, and
   expect(screen.getByText("Member · PIN")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Add a profile" }));
   const dialog = await screen.findByRole("dialog", { name: "Add a profile" });
-  expect(within(dialog).getByText(/Its limits start as yours \(every library and rating\), so narrow them on the next page/)).toBeTruthy();
+  expect(
+    within(dialog).getByText(/Its limits start as yours \(every library and rating\), so narrow them on the next page/),
+  ).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Add, then set limits" }));
   expect(await within(dialog).findByText("Give the profile a name.")).toBeTruthy();
   await userEvent.type(within(dialog).getByLabelText("Name"), "Priya");
@@ -313,7 +370,11 @@ test("a profile the account can't add says why", async () => {
   signedIn({
     "POST /api/v1/account/profiles": () => ({
       status: 409,
-      body: { code: "conflict", message: "An account has at most 50 profiles.", details: { reason: "too_many_profiles" } },
+      body: {
+        code: "conflict",
+        message: "An account has at most 50 profiles.",
+        details: { reason: "too_many_profiles" },
+      },
     }),
   });
   start("/account/profiles");
@@ -347,7 +408,9 @@ test("the main profile sets another's PIN without being asked for it, and remove
 });
 
 test("a profile that isn't on the account isn't anybody's here", async () => {
-  signedIn({ [`GET /api/v1/profiles/${PRIYA}`]: () => ({ status: 404, body: { code: "not_found", message: "Not there." } }) });
+  signedIn({
+    [`GET /api/v1/profiles/${PRIYA}`]: () => ({ status: 404, body: { code: "not_found", message: "Not there." } }),
+  });
   start(`/account/profiles/${PRIYA}`);
   expect(await screen.findByRole("heading", { level: 1, name: "Nobody by that name" })).toBeTruthy();
 });
@@ -370,7 +433,11 @@ test("changing the password signs out everywhere else unless unticked", async ()
   await userEvent.type(next, "a much longer one");
   await userEvent.click(screen.getByRole("button", { name: "Change password" }));
   expect(await screen.findByText("Password changed. Everything else is signed out; this browser stays.")).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/account/password")[0]?.body).toEqual({ current: "old password", new: "a much longer one", sign_out_elsewhere: true });
+  expect(sentTo(sent, "POST /api/v1/account/password")[0]?.body).toEqual({
+    current: "old password",
+    new: "a much longer one",
+    sign_out_elsewhere: true,
+  });
   expect((current as HTMLInputElement).value).toBe("");
 
   await userEvent.type(current, "a much longer one");
@@ -395,7 +462,14 @@ test("a wrong current password, or a common new one, is said beside its field", 
   expect(await screen.findByText("That isn't your password.")).toBeTruthy();
   await waitFor(() => expect(document.activeElement).toBe(current));
 
-  answer = { status: 422, body: { code: "invalid", message: "That password is too common.", details: { fields: { password: "That password is too common." } } } };
+  answer = {
+    status: 422,
+    body: {
+      code: "invalid",
+      message: "That password is too common.",
+      details: { fields: { password: "That password is too common." } },
+    },
+  };
   await userEvent.click(screen.getByRole("button", { name: "Change password" }));
   expect(await screen.findByText("That password is too common.")).toBeTruthy();
   expect(screen.getByLabelText("New password").getAttribute("aria-invalid")).toBe("true");
@@ -405,7 +479,8 @@ test("a wrong current password, or a common new one, is said beside its field", 
 test("the later phases keep their places on Sign-in", async () => {
   signedIn();
   start("/account/sign-in");
-  for (const name of ["Two-step sign-in", "Passkeys", "Single sign-on"]) expect(await screen.findByRole("heading", { level: 2, name })).toBeTruthy();
+  for (const name of ["Two-step sign-in", "Passkeys", "Single sign-on"])
+    expect(await screen.findByRole("heading", { level: 2, name })).toBeTruthy();
   expect(screen.getAllByText("Phase 1d")).toHaveLength(2);
 });
 
@@ -448,7 +523,9 @@ test("signing out everywhere else asks first, then leaves only this browser", as
   start("/account/sessions");
   await userEvent.click(await screen.findByRole("button", { name: "Sign out everywhere else…" }));
   const dialog = await screen.findByRole("dialog", { name: "Sign out everywhere else?" });
-  expect(within(dialog).getByText(/1 other browser, every Jellyfin app and every app password stop at once/)).toBeTruthy();
+  expect(
+    within(dialog).getByText(/1 other browser, every Jellyfin app and every app password stop at once/),
+  ).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Sign out everywhere else" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/account/sign-out-everywhere")).toHaveLength(1));
   expect(await screen.findByText("Signed out everywhere else.")).toBeTruthy();
@@ -470,7 +547,10 @@ test("signing out everywhere else asks first, then leaves only this browser", as
 
 test("a session that couldn't be signed out says why", async () => {
   signedIn({
-    "DELETE /api/v1/account/sessions/s2": () => ({ status: 404, body: { code: "not_found", message: "That session has ended already." } }),
+    "DELETE /api/v1/account/sessions/s2": () => ({
+      status: 404,
+      body: { code: "not_found", message: "That session has ended already." },
+    }),
   });
   start("/account/sessions");
   await userEvent.click(await screen.findByRole("button", { name: /^Sign out Safari on an iPhone/ }));
@@ -478,8 +558,15 @@ test("a session that couldn't be signed out says why", async () => {
 });
 
 test("browsers are named as people know them", () => {
-  expect(browserOf("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0")).toEqual({ name: "Firefox on Windows", icon: "computer" });
-  expect(browserOf("Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/7.0 TV Safari/537.36")).toEqual({
+  expect(browserOf("Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:133.0) Gecko/20100101 Firefox/133.0")).toEqual({
+    name: "Firefox on Windows",
+    icon: "computer",
+  });
+  expect(
+    browserOf(
+      "Mozilla/5.0 (SMART-TV; Linux; Tizen 8.0) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/7.0 TV Safari/537.36",
+    ),
+  ).toEqual({
     name: "Samsung Internet on a TV",
     icon: "tv",
   });
@@ -531,7 +618,12 @@ test("Quick Connect looks a code up, says where it came from, and approves it as
   await userEvent.type(screen.getByLabelText("Kids's PIN"), "4321");
   await userEvent.click(screen.getByRole("button", { name: "Approve as Kids" }));
   expect(await screen.findByText("Swiftfin on Living Room Apple TV is signing in as Kids.")).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/quick-connect/approve")[0]?.body).toEqual({ request: waiting.id, code: "482913", profile: KIDS, pin: "4321" });
+  expect(sentTo(sent, "POST /api/v1/quick-connect/approve")[0]?.body).toEqual({
+    request: waiting.id,
+    code: "482913",
+    profile: KIDS,
+    pin: "4321",
+  });
   await userEvent.click(screen.getByRole("button", { name: "Enter another code" }));
   expect((screen.getByLabelText("Code from the app") as HTMLInputElement).value).toBe("");
 });
@@ -555,9 +647,15 @@ test("too many wrong codes lock Quick Connect for a while", async () => {
 test("Quick Connect's address fills the code in, through signing in", async () => {
   let signedInYet = false;
   signedIn({
-    "GET /api/v1/me": () => (signedInYet ? { status: 200, body: mainMe } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/me": () =>
+      signedInYet
+        ? { status: 200, body: mainMe }
+        : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Home" } }),
-    "GET /api/v1/account/profiles": () => ({ status: 200, body: [{ id: SIMON, name: "Simon", role: "owner", main: true, current: true, pin_needed: false }] }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: [{ id: SIMON, name: "Simon", role: "owner", main: true, current: true, pin_needed: false }],
+    }),
     "POST /api/v1/auth/sign-in": () => {
       signedInYet = true;
       return { status: 200, body: mainMe };
@@ -598,7 +696,11 @@ test("a lock lifts on its own when it ends, and a code that ends while checked g
   signedIn({
     "POST /api/v1/quick-connect/lookup": () =>
       ++lookups === 1
-        ? { status: 429, headers: { "Retry-After": "60" }, body: { code: "too_many_requests", message: "Too many.", details: { reason: "quick_connect_locked" } } }
+        ? {
+            status: 429,
+            headers: { "Retry-After": "60" },
+            body: { code: "too_many_requests", message: "Too many.", details: { reason: "quick_connect_locked" } },
+          }
         : { status: 200, body: { ...waiting, ends_in: 30 } },
   });
   start("/account/quick-connect");
@@ -647,7 +749,14 @@ const jellyfinApps = [
   },
 ];
 const appPasswords = [
-  { id: "w1", name: "Home Assistant", profile: { id: SIMON, name: "Simon" }, created: "2026-11-02T11:30:00Z", last_used: "2026-11-24T06:00:00Z", apps: 1 },
+  {
+    id: "w1",
+    name: "Home Assistant",
+    profile: { id: SIMON, name: "Simon" },
+    created: "2026-11-02T11:30:00Z",
+    last_used: "2026-11-24T06:00:00Z",
+    apps: 1,
+  },
 ];
 
 test("apps and devices lists Jellyfin apps and app passwords, and ends one after asking", async () => {
@@ -678,7 +787,14 @@ test("apps and devices lists Jellyfin apps and app passwords, and ends one after
 });
 
 test("a new app password is named, shown once with where to type it, and forgotten on leaving", async () => {
-  const made = { id: "w2", name: "Home Assistant", profile: { id: SIMON, name: "Simon" }, created: now.toISOString(), last_used: null, apps: 0 };
+  const made = {
+    id: "w2",
+    name: "Home Assistant",
+    profile: { id: SIMON, name: "Simon" },
+    created: now.toISOString(),
+    last_used: null,
+    apps: 0,
+  };
   let listed: (typeof made)[] = [];
   const sent = signedIn({
     "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: listed } }),
@@ -695,13 +811,17 @@ test("a new app password is named, shown once with where to type it, and forgott
   expect(sentTo(sent, "POST /api/v1/account/app-passwords")).toHaveLength(0);
   await userEvent.type(within(dialog).getByLabelText("What's it for?"), "Home Assistant");
   await userEvent.click(within(dialog).getByRole("button", { name: "Make the password" }));
-  await waitFor(() => expect(sentTo(sent, "POST /api/v1/account/app-passwords")[0]?.body).toEqual({ name: "Home Assistant" }));
+  await waitFor(() =>
+    expect(sentTo(sent, "POST /api/v1/account/app-passwords")[0]?.body).toEqual({ name: "Home Assistant" }),
+  );
 
   const shown = await screen.findByRole("region", { name: "App password for Home Assistant" });
   const field = within(shown).getByLabelText<HTMLInputElement>("The app password");
   expect(field.value).toBe("h7qk-m2xp-9wtd-r4nb-c8fz-j3vs");
   expect(document.activeElement).toBe(field);
-  expect(shown.textContent).toContain("sign in to Bosh as a Jellyfin server with the name simon and this as the password");
+  expect(shown.textContent).toContain(
+    "sign in to Bosh as a Jellyfin server with the name simon and this as the password",
+  );
   expect(within(shown).getByText("You won't see it again.")).toBeTruthy();
   const writeText = vi.fn(() => Promise.resolve());
   vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
@@ -720,8 +840,18 @@ test("a new app password is named, shown once with where to type it, and forgott
 });
 
 test("a profile that isn't the main one has its own apps and devices", async () => {
-  const own = { ...appPasswords[0], id: "w3", name: "Kodi", profile: { id: KIDS, name: "Kids" }, apps: 0, last_used: null };
-  signedIn({ "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: [own] } }) }, kidsMe);
+  const own = {
+    ...appPasswords[0],
+    id: "w3",
+    name: "Kodi",
+    profile: { id: KIDS, name: "Kids" },
+    apps: 0,
+    last_used: null,
+  };
+  signedIn(
+    { "GET /api/v1/account/apps": () => ({ status: 200, body: { jellyfin: [], app_passwords: [own] } }) },
+    kidsMe,
+  );
   start("/account/apps");
   expect(await screen.findByText("Everything signed in as you that isn't a browser.")).toBeTruthy();
   const passwords = await screen.findByRole("region", { name: "App passwords" });

@@ -35,7 +35,17 @@ const tenet = {
   rating: null,
 };
 
-const card = (id: string, title: string) => ({ id, kind: "movie", title, year: 2020, copies: 1, available: true, origin: "provider", ids: [], watched: false });
+const card = (id: string, title: string) => ({
+  id,
+  kind: "movie",
+  title,
+  year: 2020,
+  copies: 1,
+  available: true,
+  origin: "provider",
+  ids: [],
+  watched: false,
+});
 
 function signedIn(routes: Record<string, Handler> = {}) {
   return serve({
@@ -47,7 +57,14 @@ function signedIn(routes: Record<string, Handler> = {}) {
 }
 
 test("a rating reads as stars, in words and short", () => {
-  expect([0, 1, 2, 3, 9, 10].map(starWords)).toEqual(["Not rated", "Half a star", "1 star", "1 and a half stars", "4 and a half stars", "5 stars"]);
+  expect([0, 1, 2, 3, 9, 10].map(starWords)).toEqual([
+    "Not rated",
+    "Half a star",
+    "1 star",
+    "1 and a half stars",
+    "4 and a half stars",
+    "5 stars",
+  ]);
   expect([1, 2, 9, 10].map(starShort)).toEqual(["½", "1", "4½", "5"]);
 });
 
@@ -70,7 +87,9 @@ test("My List on a film's page puts it in the list and takes it out", async () =
   expect(pressed.getAttribute("aria-pressed")).toBe("true");
   expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/my-list").map((s) => s.body)).toEqual([{ listed: true }]);
   await user.click(pressed);
-  await waitFor(() => expect(screen.getByRole("button", { name: "My List" }).getAttribute("aria-pressed")).toBe("false"));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "My List" }).getAttribute("aria-pressed")).toBe("false"),
+  );
   expect(listed).toBe(false);
 });
 
@@ -84,7 +103,10 @@ test("an episode's page can be rated but has no My List", async () => {
 test("a failed change to My List puts the button back and says why", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: tenet }),
-    "PUT /api/v1/works/w1/my-list": () => ({ status: 500, body: { code: "internal", message: "The change couldn't be kept." } }),
+    "PUT /api/v1/works/w1/my-list": () => ({
+      status: 500,
+      body: { code: "internal", message: "The change couldn't be kept." },
+    }),
   });
   const user = userEvent.setup();
   start("/works/w1");
@@ -120,7 +142,9 @@ test("the rating opens five stars that keys move half a star at a time", async (
   expect(stars.getAttribute("aria-valuenow")).toBe("9");
   await waitFor(() => expect(rating).toBe(9));
   // The last written is the last chosen.
-  const ratings = sent.filter((s) => s.route === "PUT /api/v1/works/w1/rating").map((s) => (s.body as { rating: number }).rating);
+  const ratings = sent
+    .filter((s) => s.route === "PUT /api/v1/works/w1/rating")
+    .map((s) => (s.body as { rating: number }).rating);
   expect(ratings.at(-1)).toBe(9);
   // Enter closes it, and focus goes back to the button, which says the rating.
   await user.keyboard("{Enter}");
@@ -153,14 +177,36 @@ test("clicking a star's half sets the rating and closes the menu; clicking it ag
   await user.click(await screen.findByRole("button", { name: "Your rating: 3 stars" }));
   const stars = within(screen.getByRole("dialog")).getByRole("slider");
   const second = stars.querySelectorAll<HTMLElement>(".star")[1] as HTMLElement;
-  vi.spyOn(second, "getBoundingClientRect").mockReturnValue({ left: 100, width: 40, top: 0, height: 40, right: 140, bottom: 40, x: 100, y: 0, toJSON: () => ({}) });
+  vi.spyOn(second, "getBoundingClientRect").mockReturnValue({
+    left: 100,
+    width: 40,
+    top: 0,
+    height: 40,
+    right: 140,
+    bottom: 40,
+    x: 100,
+    y: 0,
+    toJSON: () => ({}),
+  });
   // Its left half: one point, so a star and a half.
   fireEvent.click(second, { clientX: 105 });
   await waitFor(() => expect(rating).toBe(3));
   expect(screen.queryByRole("dialog")).toBeNull();
   await user.click(screen.getByRole("button", { name: "Your rating: 1 and a half stars" }));
-  const again = within(screen.getByRole("dialog")).getByRole("slider").querySelectorAll<HTMLElement>(".star")[1] as HTMLElement;
-  vi.spyOn(again, "getBoundingClientRect").mockReturnValue({ left: 100, width: 40, top: 0, height: 40, right: 140, bottom: 40, x: 100, y: 0, toJSON: () => ({}) });
+  const again = within(screen.getByRole("dialog"))
+    .getByRole("slider")
+    .querySelectorAll<HTMLElement>(".star")[1] as HTMLElement;
+  vi.spyOn(again, "getBoundingClientRect").mockReturnValue({
+    left: 100,
+    width: 40,
+    top: 0,
+    height: 40,
+    right: 140,
+    bottom: 40,
+    x: 100,
+    y: 0,
+    toJSON: () => ({}),
+  });
   fireEvent.click(again, { clientX: 105 });
   await waitFor(() => expect(rating).toBeNull());
 });
@@ -184,7 +230,10 @@ test("My List's page lists the works saved, and says so when there are none", as
 
 test("Home's My List shelf opens the whole list", async () => {
   signedIn({
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "my_list", title: "My List", items: [card("w1", "Tenet")] }] } }),
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: { rows: [{ kind: "my_list", title: "My List", items: [card("w1", "Tenet")] }] },
+    }),
     "GET /api/v1/my-list": () => ({ status: 200, body: { items: [card("w1", "Tenet")], total: 1 } }),
   });
   const user = userEvent.setup();

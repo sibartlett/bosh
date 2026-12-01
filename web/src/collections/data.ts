@@ -106,24 +106,45 @@ export function libraryHomeQuery(library: string) {
 export const change = {
   newCollection: (library: string, body: NewCollection) =>
     call(api.POST("/api/v1/libraries/{id}/collections", { params: { path: { id: library } }, body })),
-  collection: (id: string, body: CollectionChange) => call(api.PATCH("/api/v1/collections/{id}", { params: { path: { id } }, body })),
+  collection: (id: string, body: CollectionChange) =>
+    call(api.PATCH("/api/v1/collections/{id}", { params: { path: { id } }, body })),
   deleteCollection: (id: string) => call(api.DELETE("/api/v1/collections/{id}", { params: { path: { id } } })),
-  addWorks: (id: string, works: string[]) => call(api.POST("/api/v1/collections/{id}/works", { params: { path: { id } }, body: { works } })),
-  removeWork: (id: string, work: string) => call(api.DELETE("/api/v1/collections/{id}/works/{work}", { params: { path: { id, work } } })),
+  addWorks: (id: string, works: string[]) =>
+    call(api.POST("/api/v1/collections/{id}/works", { params: { path: { id } }, body: { works } })),
+  removeWork: (id: string, work: string) =>
+    call(api.DELETE("/api/v1/collections/{id}/works/{work}", { params: { path: { id, work } } })),
   moveWork: (id: string, work: string, index: number) =>
-    call(api.PUT("/api/v1/collections/{id}/works/{work}/position", { params: { path: { id, work } }, body: { index } })),
+    call(
+      api.PUT("/api/v1/collections/{id}/works/{work}/position", { params: { path: { id, work } }, body: { index } }),
+    ),
   newCategory: (library: string, title: string) =>
-    call(api.POST("/api/v1/libraries/{id}/collection-categories", { params: { path: { id: library } }, body: { title } })),
+    call(
+      api.POST("/api/v1/libraries/{id}/collection-categories", { params: { path: { id: library } }, body: { title } }),
+    ),
   newPlaylist: (body: components["schemas"]["NewPlaylistRequest"]) => call(api.POST("/api/v1/playlists", { body })),
-  playlist: (id: string, body: components["schemas"]["PlaylistChangeRequest"]) => call(api.PATCH("/api/v1/playlists/{id}", { params: { path: { id } }, body })),
+  playlist: (id: string, body: components["schemas"]["PlaylistChangeRequest"]) =>
+    call(api.PATCH("/api/v1/playlists/{id}", { params: { path: { id } }, body })),
   deletePlaylist: (id: string) => call(api.DELETE("/api/v1/playlists/{id}", { params: { path: { id } } })),
   addEntries: (id: string, works: string[], at?: number) =>
-    call(api.POST("/api/v1/playlists/{id}/entries", { params: { path: { id } }, body: { works, ...(at === undefined ? {} : { at }) } })),
-  removeEntry: (id: string, entry: string) => call(api.DELETE("/api/v1/playlists/{id}/entries/{entry}", { params: { path: { id, entry } } })),
+    call(
+      api.POST("/api/v1/playlists/{id}/entries", {
+        params: { path: { id } },
+        body: { works, ...(at === undefined ? {} : { at }) },
+      }),
+    ),
+  removeEntry: (id: string, entry: string) =>
+    call(api.DELETE("/api/v1/playlists/{id}/entries/{entry}", { params: { path: { id, entry } } })),
   moveEntry: (id: string, entry: string, index: number) =>
-    call(api.PUT("/api/v1/playlists/{id}/entries/{entry}/position", { params: { path: { id, entry } }, body: { index } })),
+    call(
+      api.PUT("/api/v1/playlists/{id}/entries/{entry}/position", { params: { path: { id, entry } }, body: { index } }),
+    ),
   saveQueue: (session: string, title?: string) =>
-    call(api.POST("/api/v1/playback/{session}/queue/playlist", { params: { path: { session } }, body: title ? { title } : {} })),
+    call(
+      api.POST("/api/v1/playback/{session}/queue/playlist", {
+        params: { path: { session } },
+        body: title ? { title } : {},
+      }),
+    ),
   count: (body: components["schemas"]["CountRequest"]) => call(api.POST("/api/v1/rules/count", { body })),
 };
 

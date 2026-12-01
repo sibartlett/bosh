@@ -14,7 +14,9 @@ type Line = components["schemas"]["HomeLine"];
 /** A step's name, as Home says it. */
 function stepName(step: string): string {
   const key = `home:movingIn.steps.${step}`;
-  return /^[a-z_]+$/.test(step) && i18n.exists(key) ? i18n.t(key as "home:movingIn.steps.backup") : i18n.t("home:movingIn.steps.other");
+  return /^[a-z_]+$/.test(step) && i18n.exists(key)
+    ? i18n.t(key as "home:movingIn.steps.backup")
+    : i18n.t("home:movingIn.steps.other");
 }
 
 export function HomeMovingIn({ line }: { line: Line | null | undefined }) {
@@ -22,7 +24,10 @@ export function HomeMovingIn({ line }: { line: Line | null | undefined }) {
   if (!line) return null;
   if (line.history_coming) {
     return (
-      <section aria-label={t("movingIn.fromPlex")} className="mb-section flex items-start gap-3 rounded-lg bg-sunken px-4 py-3">
+      <section
+        aria-label={t("movingIn.fromPlex")}
+        className="mb-section flex items-start gap-3 rounded-lg bg-sunken px-4 py-3"
+      >
         <span className="grid size-8 shrink-0 place-items-center rounded-md bg-tint-soft text-primary-soft">
           <Icon name="move" className="size-4" />
         </span>
@@ -37,7 +42,10 @@ export function HomeMovingIn({ line }: { line: Line | null | undefined }) {
   const all = line.steps ?? 1;
   const waiting = line.waiting === "plex" ? "plex" : line.waiting === "sign_in" ? "signIn" : null;
   return (
-    <section aria-labelledby="mv-home" className="@container mb-section flex flex-col gap-4 rounded-lg bg-sunken px-4 pt-5 pb-5">
+    <section
+      aria-labelledby="mv-home"
+      className="@container mb-section flex flex-col gap-4 rounded-lg bg-sunken px-4 pt-5 pb-5"
+    >
       <div className="flex items-start gap-4 @max-[34rem]:grid @max-[34rem]:grid-cols-[2.5rem_minmax(0,1fr)] @max-[34rem]:gap-3">
         <span className="grid size-10 place-items-center rounded-md bg-tint-soft text-primary-soft">
           <Icon name={waiting === "plex" ? "offline" : waiting === "signIn" ? "key" : "move"} className="size-5" />
@@ -54,11 +62,24 @@ export function HomeMovingIn({ line }: { line: Line | null | undefined }) {
                 : t("movingIn.step", { step: stepName(line.step), at: done + 1, all })}
           </p>
         </div>
-        <Link className={buttonClass(waiting === "signIn" ? "primary" : "secondary", "self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start")} to="/settings/moving-in">
+        <Link
+          className={buttonClass(
+            waiting === "signIn" ? "primary" : "secondary",
+            "self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start",
+          )}
+          to="/settings/moving-in"
+        >
           {waiting === "signIn" ? t("movingIn.signIn") : t("movingIn.see")}
         </Link>
       </div>
-      {!waiting && <progress className="scan-bar" max={all} value={done + 0.5} aria-label={t("movingIn.barLabel", { at: done + 1, all })} />}
+      {!waiting && (
+        <progress
+          className="scan-bar"
+          max={all}
+          value={done + 0.5}
+          aria-label={t("movingIn.barLabel", { at: done + 1, all })}
+        />
+      )}
     </section>
   );
 }

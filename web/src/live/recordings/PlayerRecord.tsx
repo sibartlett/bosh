@@ -22,7 +22,11 @@ import "./recordings.css";
 export function useRecorder() {
   const me = useQuery(meQuery);
   const records = useRecords(!!me.data);
-  return { profile: me.data?.profile.id ?? "", admin: !!me.data && me.data.profile.role !== "member", records: records === true && !!me.data };
+  return {
+    profile: me.data?.profile.id ?? "",
+    admin: !!me.data && me.data.profile.role !== "member",
+    records: records === true && !!me.data,
+  };
 }
 
 /** "● Recording" on a pill beside the program's title, while it records. */
@@ -92,7 +96,8 @@ function Record(props: {
   const wasShown = useRef(props.open);
   useEffect(() => {
     const shown = props.open || asking;
-    if (wasShown.current && !shown && (document.activeElement === document.body || document.activeElement === null)) button.current?.focus({ preventScroll: true });
+    if (wasShown.current && !shown && (document.activeElement === document.body || document.activeElement === null))
+      button.current?.focus({ preventScroll: true });
     wasShown.current = shown;
   }, [props.open, asking]);
   // A question about a recording that's stopped recording (it ended, or was stopped elsewhere) goes.
@@ -144,7 +149,10 @@ function Record(props: {
                 className="lv-recrow"
                 disabled={busy}
                 onClick={() => {
-                  if (mark.state !== "recording") recording.unrecord.mutate(undefined, { onSuccess: () => setSaid(t("rec.unrecorded", { title: program.title })) });
+                  if (mark.state !== "recording")
+                    recording.unrecord.mutate(undefined, {
+                      onSuccess: () => setSaid(t("rec.unrecorded", { title: program.title })),
+                    });
                   else {
                     close();
                     recording.unrecord.reset();
@@ -153,7 +161,13 @@ function Record(props: {
                 }}
               >
                 <PIcon name="close" />
-                <span>{mark.state === "recording" ? t("rec.stop") : recording.series ? t("program.skip") : t("program.dontRecord")}</span>
+                <span>
+                  {mark.state === "recording"
+                    ? t("rec.stop")
+                    : recording.series
+                      ? t("program.skip")
+                      : t("program.dontRecord")}
+                </span>
               </button>
             </>
           ) : recording.librariesKnown && !recording.library ? (
@@ -164,7 +178,11 @@ function Record(props: {
                 type="button"
                 className="lv-recrow"
                 disabled={busy || !recording.library}
-                onClick={() => recording.record.mutate("program", { onSuccess: (made) => setSaid(t("rule.made", { title: made.title })) })}
+                onClick={() =>
+                  recording.record.mutate("program", {
+                    onSuccess: (made) => setSaid(t("rule.made", { title: made.title })),
+                  })
+                }
               >
                 <PIcon name="record" />
                 <span>
@@ -177,7 +195,11 @@ function Record(props: {
                   type="button"
                   className="lv-recrow"
                   disabled={busy || !recording.library}
-                  onClick={() => recording.record.mutate("series", { onSuccess: (made) => setSaid(t("rule.madeSeries", { title: made.title })) })}
+                  onClick={() =>
+                    recording.record.mutate("series", {
+                      onSuccess: (made) => setSaid(t("rule.madeSeries", { title: made.title })),
+                    })
+                  }
                 >
                   <PIcon name="series" />
                   <span>

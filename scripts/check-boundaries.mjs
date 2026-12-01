@@ -63,8 +63,10 @@ for (const [id, name] of ours) {
 if (reaches(idOf("jellyfin")).includes("api"))
   found.push("jellyfin depends on api: the Jellyfin-compatible API sits beside the server's own");
 for (const api of ["api", "jellyfin"])
-  if (reaches(idOf("cast")).includes(api)) found.push(`cast depends on ${api}: the APIs call casting, not the other way`);
-for (const dep of reaches(idOf("transcoder-api"))) found.push(`transcoder-api depends on ${dep}: it holds only the protocol's types`);
+  if (reaches(idOf("cast")).includes(api))
+    found.push(`cast depends on ${api}: the APIs call casting, not the other way`);
+for (const dep of reaches(idOf("transcoder-api")))
+  found.push(`transcoder-api depends on ${dep}: it holds only the protocol's types`);
 
 /** A TOML line without its comment: a `#` outside quoted strings. */
 function uncommented(line) {
@@ -120,7 +122,10 @@ function lints(path, prefix) {
     read.set(key, { level, priority });
   }
   // An inline table never closed would have hidden every line after it.
-  if (open) found.push(`${path}: an inline table isn't closed, which hides the lines after it: update scripts/check-boundaries.mjs if it's valid TOML`);
+  if (open)
+    found.push(
+      `${path}: an inline table isn't closed, which hides the lines after it: update scripts/check-boundaries.mjs if it's valid TOML`,
+    );
   return read;
 }
 
@@ -129,7 +134,8 @@ const copyShould = new Map(workspaceLints);
 const unsafe = copyShould.get("rust.unsafe_code");
 if (unsafe?.level === "forbid") copyShould.set("rust.unsafe_code", { ...unsafe, level: "deny" });
 const shown = (lint) => (lint ? `${lint.level}${lint.priority ? ` (priority ${lint.priority})` : ""}` : "missing");
-if (!workspaceLints.size) found.push("the workspace's lints weren't found in Cargo.toml: update scripts/check-boundaries.mjs");
+if (!workspaceLints.size)
+  found.push("the workspace's lints weren't found in Cargo.toml: update scripts/check-boundaries.mjs");
 for (const crate of ["scan", "backups"]) {
   const copied = lints(`crates/${crate}/Cargo.toml`, "lints");
   for (const [lint, should] of copyShould) {
@@ -140,7 +146,8 @@ for (const crate of ["scan", "backups"]) {
       );
   }
   for (const lint of copied.keys())
-    if (!copyShould.has(lint)) found.push(`${crate}: has ${lint}, which the workspace's lints don't: keep them the same`);
+    if (!copyShould.has(lint))
+      found.push(`${crate}: has ${lint}, which the workspace's lints don't: keep them the same`);
 }
 
 if (found.length) {

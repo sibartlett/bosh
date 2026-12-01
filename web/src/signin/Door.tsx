@@ -51,7 +51,7 @@ export function Door(props: {
       <aside
         aria-label="Bosh"
         className={cx(
-          "flex flex-col gap-6 wide:col-start-1 wide:row-start-1 wide:row-span-2 wide:px-4 wide:pt-8 wide:pb-4",
+          "flex flex-col gap-6 wide:col-start-1 wide:row-span-2 wide:row-start-1 wide:px-4 wide:pt-8 wide:pb-4",
           "max-wide:flex-row max-wide:flex-wrap max-wide:items-center max-wide:justify-between max-wide:gap-x-4 max-wide:gap-y-2 max-wide:px-gutter max-wide:py-4",
           onArt ? "relative z-[1] bg-transparent" : "border-line bg-sunken max-wide:border-b wide:border-r",
         )}
@@ -66,7 +66,7 @@ export function Door(props: {
         ref={main}
         tabIndex={-1}
         className={cx(
-          "focus:outline-none wide:row-start-1 wide:row-span-2 wide:grid wide:px-[clamp(16px,7vw,112px)] wide:py-section",
+          "focus:outline-none wide:row-span-2 wide:row-start-1 wide:grid wide:px-[clamp(16px,7vw,112px)] wide:py-section",
           "max-wide:px-gutter max-wide:pt-8 max-wide:pb-10",
           onArt ? "wide:col-span-full" : "wide:col-start-2",
           props.steps ? "wide:content-start wide:pt-20" : "wide:content-center",
@@ -77,7 +77,7 @@ export function Door(props: {
         {props.children}
       </main>
       {props.appearance && (
-        <div className="door-foot z-[1] p-4 wide:col-start-1 wide:row-start-2 max-wide:border-t max-wide:border-line max-wide:px-gutter max-wide:pb-8">
+        <div className="door-foot z-[1] p-4 max-wide:border-t max-wide:border-line max-wide:px-gutter max-wide:pb-8 wide:col-start-1 wide:row-start-2">
           <Appearance />
         </div>
       )}
@@ -130,7 +130,7 @@ function Appearance() {
   const name = useId();
   const { t } = useTranslation(["signin", "common"]);
   return (
-    <fieldset className="min-w-0 border-0 p-0 wide:max-w-none max-wide:max-w-[20rem]">
+    <fieldset className="min-w-0 border-0 p-0 max-wide:max-w-[20rem] wide:max-w-none">
       <legend className="mx-3 mb-1.5 p-0 text-xs font-medium text-muted max-wide:mx-0">{t("lightOrDark")}</legend>
       <div className="door-theme flex gap-0.5 rounded-md bg-well p-1">
         {themes.map(([value, icon]) => (
@@ -138,7 +138,7 @@ function Appearance() {
             key={value}
             className={cx(
               "flex min-h-8 min-w-0 flex-1 basis-0 cursor-pointer items-center justify-center gap-1.5 rounded-sm px-1.5 py-1 text-xs font-medium",
-              "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-focus has-[:focus-visible]:outline-offset-1",
+              "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-1 has-[:focus-visible]:outline-focus",
               theme === value
                 ? "border border-line-control bg-raised text-primary-strong shadow-xs"
                 : "text-ink-soft hover:text-ink",
@@ -172,7 +172,10 @@ export function Panel(props: { children: ReactNode; width?: "narrow" | "wide" | 
 /** A screen's title, which focus moves to as the screen changes. */
 export function Title({ children, className }: { children: ReactNode; className?: string }) {
   return (
-    <h1 tabIndex={-1} className={cx("font-display text-heading [overflow-wrap:anywhere] focus:outline-none", className)}>
+    <h1
+      tabIndex={-1}
+      className={cx("font-display text-heading [overflow-wrap:anywhere] focus:outline-none", className)}
+    >
       {children}
     </h1>
   );
@@ -180,5 +183,5 @@ export function Title({ children, className }: { children: ReactNode; className?
 
 /** The line under a title. */
 export function Lede({ children, className }: { children: ReactNode; className?: string }) {
-  return <p className={cx("mt-3 text-lg text-ink-soft [text-wrap:pretty]", className)}>{children}</p>;
+  return <p className={cx("mt-3 text-lg [text-wrap:pretty] text-ink-soft", className)}>{children}</p>;
 }

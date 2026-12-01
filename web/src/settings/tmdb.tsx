@@ -25,8 +25,12 @@ export function tmdbReason(reason: string): string | undefined {
   const key = `settings:tmdb.reasons.${reason}`;
   // Only a reason's own words ("tmdb" alone is the group of TMDB's), in
   // the language shown or the one it falls back to.
-  const words = i18n.languages.map((language) => i18n.getResource(language, "settings", `tmdb.reasons.${reason}`) as unknown).find(Boolean);
-  return typeof words === "string" ? t(key as `settings:tmdb.reasons.${"cant_connect" | "tmdb.key_refused" | "tmdb.no_key"}`) : undefined;
+  const words = i18n.languages
+    .map((language) => i18n.getResource(language, "settings", `tmdb.reasons.${reason}`) as unknown)
+    .find(Boolean);
+  return typeof words === "string"
+    ? t(key as `settings:tmdb.reasons.${"cant_connect" | "tmdb.key_refused" | "tmdb.no_key"}`)
+    : undefined;
 }
 
 export const integrationsQuery = {
@@ -71,9 +75,14 @@ export function useSaveTmdbKey(connection: Connection | null, onSaved?: () => vo
     mutationFn: (key: string) =>
       connection
         ? callWithReason(
-            api.PATCH("/api/v1/connections/{id}", { params: { path: { id: connection.id } }, body: { settings: { [KEY]: key } } }),
+            api.PATCH("/api/v1/connections/{id}", {
+              params: { path: { id: connection.id } },
+              body: { settings: { [KEY]: key } },
+            }),
           )
-        : callWithReason(api.POST("/api/v1/connections", { body: { integration: "tmdb", name: "TMDB", settings: { [KEY]: key } } })),
+        : callWithReason(
+            api.POST("/api/v1/connections", { body: { integration: "tmdb", name: "TMDB", settings: { [KEY]: key } } }),
+          ),
     onSuccess: (answer) => {
       client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) => {
         const others = (list?.items ?? []).filter((c) => c.id !== answer.connection.id);
@@ -90,9 +99,7 @@ export function TmdbCredit({ className, also }: { className?: string; also?: str
   return (
     <p className={className ?? "flex flex-wrap items-center gap-3 text-sm text-muted"}>
       <img src={tmdbLogo} width={96} height={12} alt={t("settings:tmdb.logo")} className="h-auto w-24 shrink-0" />
-      <span>
-        {also ? t("settings:tmdb.creditAlso", { also }) : t("settings:tmdb.credit")}
-      </span>
+      <span>{also ? t("settings:tmdb.creditAlso", { also }) : t("settings:tmdb.credit")}</span>
     </p>
   );
 }

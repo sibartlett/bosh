@@ -34,18 +34,30 @@ export function PlexStep(props: StepProps) {
   const state = sign.data;
   const chosen = state?.signed_in ? state.server : null;
   const tokenLink = (
-    <button type="button" className="cursor-pointer font-semibold text-ink-soft underline hover:text-ink" onClick={() => setMode("token")}>
+    <button
+      type="button"
+      className="cursor-pointer font-semibold text-ink-soft underline hover:text-ink"
+      onClick={() => setMode("token")}
+    >
       {t("plex.useToken")}
     </button>
   );
   let body;
   if (sign.isPending) body = <Skeleton className="mt-8 h-40 w-full" />;
   else if (mode === "waiting") {
-    body = <PlexWaiting className="mt-8" onSignedIn={signedIn} onCancel={() => setMode("start")} tokenLink={tokenLink} />;
+    body = (
+      <PlexWaiting className="mt-8" onSignedIn={signedIn} onCancel={() => setMode("start")} tokenLink={tokenLink} />
+    );
   } else if (chosen && mode !== "server" && mode !== "token") {
     body = (
       <>
-        <Notice tone="good" icon="move" title={t("plex.lookingTitle", { name: chosen.name })} className="mt-8" live={false}>
+        <Notice
+          tone="good"
+          icon="move"
+          title={t("plex.lookingTitle", { name: chosen.name })}
+          className="mt-8"
+          live={false}
+        >
           {t("plex.lookingLine")}
         </Notice>
         <div className="mt-8 flex flex-wrap items-center gap-4 max-wide:gap-2">
@@ -89,7 +101,13 @@ export function PlexStep(props: StepProps) {
   } else {
     body = (
       <div className="mt-8 flex flex-wrap items-center gap-4 max-wide:gap-2">
-        <Button kind="primary" icon="move" className="min-h-12 px-6 text-base max-wide:w-full" busy={signIn.isPending && t("plex.opening")} onClick={() => signIn.mutate()}>
+        <Button
+          kind="primary"
+          icon="move"
+          className="min-h-12 px-6 text-base max-wide:w-full"
+          busy={signIn.isPending && t("plex.opening")}
+          onClick={() => signIn.mutate()}
+        >
           {t("plex.signIn")}
         </Button>
         {tokenLink}

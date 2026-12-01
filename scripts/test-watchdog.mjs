@@ -103,7 +103,11 @@ for (const text of built.stdout.split("\n")) {
   if (!text.startsWith("{")) continue;
   const message = JSON.parse(text);
   if (message.reason !== "compiler-artifact" || !message.executable || !message.profile?.test) continue;
-  programs.push({ executable: message.executable, manifest: message.manifest_path, name: `${message.target.name} (${message.target.kind.join(", ")})` });
+  programs.push({
+    executable: message.executable,
+    manifest: message.manifest_path,
+    name: `${message.target.name} (${message.target.kind.join(", ")})`,
+  });
 }
 console.log(`Running ${programs.length} test programs; any that runs for over ${minutes} minutes is ended.`);
 
@@ -137,7 +141,9 @@ for (const program of programs) {
   const took = Math.round((Date.now() - started) / 1000);
   if (code === "timeout") {
     const stuck = [...tests];
-    console.log(`::error::${program.name} ran for over ${minutes} minutes and was ended. Not finished: ${stuck.join(", ") || "(none named)"}`);
+    console.log(
+      `::error::${program.name} ran for over ${minutes} minutes and was ended. Not finished: ${stuck.join(", ") || "(none named)"}`,
+    );
     failed.push(`${program.name}: ended after ${minutes} minutes (${stuck.length} unfinished: ${stuck.join(", ")})`);
   } else if (code !== 0) {
     failed.push(`${program.name}: failed (exit ${code})`);
@@ -147,7 +153,18 @@ for (const program of programs) {
 }
 
 // ---- The doc tests, unless targets were picked (cargo runs none then) ----
-const TARGETS = ["--lib", "--bins", "--bin", "--tests", "--test", "--examples", "--example", "--benches", "--bench", "--all-targets"];
+const TARGETS = [
+  "--lib",
+  "--bins",
+  "--bin",
+  "--tests",
+  "--test",
+  "--examples",
+  "--example",
+  "--benches",
+  "--bench",
+  "--all-targets",
+];
 if (!cargoArgs.some((a) => TARGETS.includes(a.split("=")[0]))) {
   console.log("\n   Doc-tests");
   const doc = await run("cargo", ["test", "--doc", ...cargoArgs, "--", ...testArgs], {});

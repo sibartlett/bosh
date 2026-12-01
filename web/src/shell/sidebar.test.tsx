@@ -103,7 +103,9 @@ test("opening, the logo is told a classic scrollbar's room, so it ends at the si
   expect(sidebar.style.getPropertyValue("--rail-scrollbar")).toBe("17px");
   // The open column's width, less the padding and that room, holds the logo as it moves.
   const css = readFileSync(fileURLToPath(import.meta.url).replace(/sidebar\.test\.tsx$/, "sidebar.css"), "utf8");
-  expect(css).toMatch(/\.rail-brand \{\s*min-width: min\(118px, calc\(var\(--rail-width\) - 80px - var\(--rail-scrollbar, 0px\)\)\);/);
+  expect(css).toMatch(
+    /\.rail-brand \{\s*min-width: min\(118px, calc\(var\(--rail-width\) - 80px - var\(--rail-scrollbar, 0px\)\)\);/,
+  );
 });
 
 test("libraries sharing an icon carry their initials", async () => {
@@ -112,7 +114,9 @@ test("libraries sharing an icon carry their initials", async () => {
   const sidebar = await screen.findByRole("complementary", { name: "Sidebar" });
   const movies = await within(sidebar).findByRole("link", { name: "Movies" });
   expect(movies.querySelector(".rail-initial")?.textContent).toBe("M");
-  expect(within(sidebar).getByRole("link", { name: "Kids' films" }).querySelector(".rail-initial")?.textContent).toBe("K");
+  expect(within(sidebar).getByRole("link", { name: "Kids' films" }).querySelector(".rail-initial")?.textContent).toBe(
+    "K",
+  );
   expect(within(sidebar).getByRole("link", { name: "Shows" }).querySelector(".rail-initial")).toBeNull();
 });
 

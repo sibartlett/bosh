@@ -65,7 +65,8 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
   const [again, setAgain] = useState("");
   const [problems, setProblems] = useState<{ pin?: string; again?: string }>({});
   const save = useMutation({
-    mutationFn: (value: string) => call(api.PUT("/api/v1/profiles/{id}/pin", { params: { path: { id: props.profile.id } }, body: { pin: value } })),
+    mutationFn: (value: string) =>
+      call(api.PUT("/api/v1/profiles/{id}/pin", { params: { path: { id: props.profile.id } }, body: { pin: value } })),
     onSuccess: props.onSaved,
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {

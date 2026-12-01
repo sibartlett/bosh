@@ -34,9 +34,7 @@ export function LibrariesStep(props: StepProps) {
       <Title>{some ? t("libraries.titleSome") : t("libraries.titleNone")}</Title>
       <Lede>{some ? t("libraries.ledeSome") : t("libraries.ledeNone")}</Lede>
       {props.notice}
-      {added && (
-        <Notice tone="good" title={added} className="mt-6" live={false} />
-      )}
+      {added && <Notice tone="good" title={added} className="mt-6" live={false} />}
       {libraries.error && <Problem className="mt-6" error={libraries.error} retry={() => void libraries.refetch()} />}
       {libraries.error && !libraries.data && <SkipOnly skip={props.skip} />}
       {libraries.isPending && <Skeleton className="mt-8 h-40 w-full" />}
@@ -48,7 +46,7 @@ export function LibrariesStep(props: StepProps) {
                 <Icon name={kindIcon(library.kind)} className="size-5" />
               </span>
               <span className="grid min-w-0">
-                <span className="text-md font-semibold leading-snug">{library.name}</span>
+                <span className="text-md leading-snug font-semibold">{library.name}</span>
                 {details[i]?.data?.locations?.map((location) => (
                   <span key={location.id} className="font-mono text-sm break-all text-muted">
                     {location.root}
@@ -100,7 +98,12 @@ export function LibrariesStep(props: StepProps) {
           }}
         >
           <StepActions main={t("libraries.continue")}>
-            <Button kind="secondary" icon="plus" className="min-h-12 rounded-full px-6 text-base max-wide:w-full" onClick={() => setAnother(true)}>
+            <Button
+              kind="secondary"
+              icon="plus"
+              className="min-h-12 rounded-full px-6 text-base max-wide:w-full"
+              onClick={() => setAnother(true)}
+            >
               {t("libraries.another")}
             </Button>
           </StepActions>
@@ -123,11 +126,19 @@ function DockerNote() {
   return (
     <Notice tone="trouble" title={t("libraries.docker.title")} live={false}>
       <p>
-        <Trans t={t} i18nKey="libraries.docker.mount" components={{ media: <code className={code}>{mountedAt}</code> }} />
+        <Trans
+          t={t}
+          i18nKey="libraries.docker.mount"
+          components={{ media: <code className={code}>{mountedAt}</code> }}
+        />
       </p>
       <code className="self-start rounded-xs bg-raised px-2 py-1 font-mono text-sm break-all">{mountExample}</code>
       <p>
-        <Trans t={t} i18nKey="libraries.docker.compose" components={{ volumes: <code className={code}>{composeKey}</code> }} />
+        <Trans
+          t={t}
+          i18nKey="libraries.docker.compose"
+          components={{ volumes: <code className={code}>{composeKey}</code> }}
+        />
       </p>
     </Notice>
   );

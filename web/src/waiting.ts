@@ -21,7 +21,8 @@ export function useWaiting(admin: boolean): (work: string) => boolean | undefine
   const waiting = useQuery({ ...needsMatchQuery, enabled: admin });
   const items = waiting.data?.items;
   // Failing (and asked again), or paused offline: it isn't waited for.
-  if (admin && waiting.isPending && waiting.failureCount === 0 && waiting.fetchStatus === "fetching") return () => undefined;
+  if (admin && waiting.isPending && waiting.failureCount === 0 && waiting.fetchStatus === "fetching")
+    return () => undefined;
   return (work) => !!items?.some((item) => item.id === work);
 }
 

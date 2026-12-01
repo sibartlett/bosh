@@ -14,7 +14,18 @@ import { lookForLineup } from "../shell/liveEntry";
 import { AreaHead, asError, fieldError } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
 import { Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Spinner } from "../ui";
-import { discoverQuery, factsLine, isKind, isLarge, KINDS, LARGE, lineupOf, liveKey, type Fact, type Kind } from "./data";
+import {
+  discoverQuery,
+  factsLine,
+  isKind,
+  isLarge,
+  KINDS,
+  LARGE,
+  lineupOf,
+  liveKey,
+  type Fact,
+  type Kind,
+} from "./data";
 import { kindIcon, Steps } from "./parts";
 
 type Source = "address" | "file";
@@ -34,11 +45,15 @@ export function AddProvider() {
   const connections = useQuery(connectionsQuery);
   const found = useQuery({ ...discoverQuery, enabled: kind === "hdhomerun" });
   const added = new Set(
-    (connections.data?.items ?? []).filter((c) => c.integration === "hdhomerun").map((c) => String((c.config as Record<string, unknown>).device_id ?? "")),
+    (connections.data?.items ?? [])
+      .filter((c) => c.integration === "hdhomerun")
+      .map((c) => String((c.config as Record<string, unknown>).device_id ?? "")),
   );
   const tuners = found.data?.items ?? [];
   // The first one not yet added is picked to start with.
-  const chosenTuner = tuners.find((x) => x.device_id === tuner && !added.has(x.device_id)) ?? (tuner === null ? (tuners.find((x) => !added.has(x.device_id)) ?? null) : null);
+  const chosenTuner =
+    tuners.find((x) => x.device_id === tuner && !added.has(x.device_id)) ??
+    (tuner === null ? (tuners.find((x) => !added.has(x.device_id)) ?? null) : null);
   const set = (name: string, value: string) => {
     setFields({ ...fields, [name]: value });
     setMissing(missing.filter((m) => m !== name));
@@ -53,7 +68,9 @@ export function AddProvider() {
     };
     switch (kind) {
       case "xtream":
-        return need(["server", "username", "password"]) ? { server: v("server"), username: v("username"), password: v("password") } : null;
+        return need(["server", "username", "password"])
+          ? { server: v("server"), username: v("username"), password: v("password") }
+          : null;
       case "m3u":
         return need([source]) ? { [source]: v(source) } : null;
       case "hdhomerun":
@@ -62,7 +79,12 @@ export function AddProvider() {
     }
   };
   const test = useMutation({
-    mutationFn: (body: Record<string, string>) => call(api.POST("/api/v1/live/providers/test", { body: { integration: kind, settings: body as Record<string, never> } })),
+    mutationFn: (body: Record<string, string>) =>
+      call(
+        api.POST("/api/v1/live/providers/test", {
+          body: { integration: kind, settings: body as Record<string, never> },
+        }),
+      ),
   });
   const tested = test.data ? lineupOf(test.data.facts as Fact[]) : null;
   const large = tested ? isLarge(tested.channels, tested.groups) : false;
@@ -107,11 +129,17 @@ export function AddProvider() {
     add.reset();
     navigate(`/settings/live-tv/providers/new/${next}`, { replace: true });
   };
-  const missingWords = (name: string) => (missing.includes(name) ? t("add.needed") : fieldError(add.error ?? test.error, name));
+  const missingWords = (name: string) =>
+    missing.includes(name) ? t("add.needed") : fieldError(add.error ?? test.error, name);
   const big = large && !add.isPending;
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="live-tv" title={t("add.title")} back={{ to: "/settings/live-tv", label: t("area") }} line={t("add.line", { channels: count(LARGE.channels), groups: count(LARGE.groups) })} />
+      <AreaHead
+        area="live-tv"
+        title={t("add.title")}
+        back={{ to: "/settings/live-tv", label: t("area") }}
+        line={t("add.line", { channels: count(LARGE.channels), groups: count(LARGE.groups) })}
+      />
       {large && <Steps steps={[t("add.steps.connect"), t("add.steps.choose")]} at={0} />}
       <form onSubmit={submit} noValidate className="flex max-w-[44rem] flex-col gap-6">
         <fieldset className="flex flex-col gap-2">
@@ -125,8 +153,18 @@ export function AddProvider() {
                   k === kind ? "border-primary bg-tint-soft" : "border-line bg-raised hover:bg-well",
                 )}
               >
-                <input type="radio" name="live-kind" value={k} checked={k === kind} onChange={() => kindChange(k)} className="sr-only" />
-                <Icon name={kindIcon(k)} className={cx("size-6", k === kind ? "text-primary-strong" : "text-ink-soft")} />
+                <input
+                  type="radio"
+                  name="live-kind"
+                  value={k}
+                  checked={k === kind}
+                  onChange={() => kindChange(k)}
+                  className="sr-only"
+                />
+                <Icon
+                  name={kindIcon(k)}
+                  className={cx("size-6", k === kind ? "text-primary-strong" : "text-ink-soft")}
+                />
                 <strong className="text-md font-semibold">{t(`kinds.${k}.name`)}</strong>
                 <small className="text-sm text-ink-soft">{t(`kinds.${k}.line`)}</small>
               </label>
@@ -223,7 +261,14 @@ export function AddProvider() {
                 className="[&_input]:font-mono"
               />
             )}
-            <NumberStepper label={t("providers.form.limit")} value={limit} min={1} max={1000} onChange={setLimit} hint={t("providers.form.limitM3u")} />
+            <NumberStepper
+              label={t("providers.form.limit")}
+              value={limit}
+              min={1}
+              max={1000}
+              onChange={setLimit}
+              hint={t("providers.form.limitM3u")}
+            />
           </>
         )}
         {kind === "hdhomerun" && (
@@ -243,7 +288,13 @@ export function AddProvider() {
                   {tuners.map((x) => {
                     const already = added.has(x.device_id);
                     return (
-                      <label key={x.device_id} className={cx("flex min-h-11 items-start gap-3 py-1.5", already ? "cursor-default opacity-60" : "cursor-pointer")}>
+                      <label
+                        key={x.device_id}
+                        className={cx(
+                          "flex min-h-11 items-start gap-3 py-1.5",
+                          already ? "cursor-default opacity-60" : "cursor-pointer",
+                        )}
+                      >
                         <input
                           type="radio"
                           name="live-tuner"
@@ -259,7 +310,13 @@ export function AddProvider() {
                         <span className="flex flex-col">
                           <span className="text-md">{t("add.tuner", { id: x.device_id })}</span>
                           <small className="text-sm text-muted">
-                            {[x.address, x.tuners ? t("add.tuners", { count: x.tuners }) : null, already ? t("add.already") : null].filter(Boolean).join(" · ")}
+                            {[
+                              x.address,
+                              x.tuners ? t("add.tuners", { count: x.tuners }) : null,
+                              already ? t("add.already") : null,
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </small>
                         </span>
                       </label>
@@ -268,8 +325,14 @@ export function AddProvider() {
                 </fieldset>
               )}
             </div>
-            <details open={manual || (found.data !== undefined && tuners.length === 0)} onToggle={(e) => setManual((e.currentTarget as HTMLDetailsElement).open)} className="flex flex-col gap-3">
-              <summary className="min-h-11 cursor-pointer content-center text-base font-semibold text-primary-strong">{t("add.notListed")}</summary>
+            <details
+              open={manual || (found.data !== undefined && tuners.length === 0)}
+              onToggle={(e) => setManual((e.currentTarget as HTMLDetailsElement).open)}
+              className="flex flex-col gap-3"
+            >
+              <summary className="min-h-11 cursor-pointer content-center text-base font-semibold text-primary-strong">
+                {t("add.notListed")}
+              </summary>
               <Field
                 label={t("providers.form.hdhomerun.address")}
                 value={fields.address ?? ""}

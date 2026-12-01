@@ -54,11 +54,15 @@ test("an icon button is named, and titled the same", () => {
 });
 
 test("a field is labelled, and described by its hint and its error", () => {
-  render(<Field label="Password" name="password" type="password" hint="At least 8 characters." error="It's too short." />);
+  render(
+    <Field label="Password" name="password" type="password" hint="At least 8 characters." error="It's too short." />,
+  );
   const input = screen.getByLabelText("Password");
   expect(input.getAttribute("aria-invalid")).toBe("true");
   expect(input.hasAttribute("required")).toBe(true);
-  const described = (input.getAttribute("aria-describedby") ?? "").split(" ").map((id) => document.getElementById(id)?.textContent);
+  const described = (input.getAttribute("aria-describedby") ?? "")
+    .split(" ")
+    .map((id) => document.getElementById(id)?.textContent);
   expect(described).toEqual(["At least 8 characters.", "It's too short."]);
 });
 
@@ -97,7 +101,9 @@ test("a switch turns on and off, named by its label", async () => {
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   await userEvent.click(toggle);
   expect(toggle.getAttribute("aria-checked")).toBe("true");
-  expect(document.getElementById(toggle.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Uses the server's processor.");
+  expect(document.getElementById(toggle.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    "Uses the server's processor.",
+  );
 });
 
 test("a number steps within its limits, and what's typed is kept within them", async () => {
@@ -197,7 +203,9 @@ test("a dialog asks, and Escape or Cancel closes it", async () => {
   render(<Wrapped onRemove={remove} />);
   const dialog = screen.getByRole("dialog", { name: "Remove Movies?" });
   expect(dialog.hasAttribute("open")).toBe(true);
-  expect(document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.textContent).toBe("Nothing on disk is touched.");
+  expect(document.getElementById(dialog.getAttribute("aria-describedby") ?? "")?.textContent).toBe(
+    "Nothing on disk is touched.",
+  );
   await userEvent.click(screen.getByRole("button", { name: "Remove the library" }));
   expect(remove).toHaveBeenCalled();
   dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
@@ -418,7 +426,9 @@ test("a stepper's buttons keep to its steps, and a step off from a fractional st
   const changed = vi.fn();
   function Wrapped() {
     const [n, setN] = useState(0.2);
-    return <NumberStepper label="Gain" value={n} min={0.05} max={2} step={0.1} onChange={(v) => (changed(v), setN(v))} />;
+    return (
+      <NumberStepper label="Gain" value={n} min={0.05} max={2} step={0.1} onChange={(v) => (changed(v), setN(v))} />
+    );
   }
   render(<Wrapped />);
   const field = screen.getByLabelText("Gain");
@@ -467,7 +477,16 @@ test("a part with a fault says so, apart from one that didn't load", () => {
 test("a stepper shows its value again when what was set didn't hold, keeping focus", async () => {
   function Failing() {
     const [revision, setRevision] = useState(0);
-    return <NumberStepper label="Streams" value={4} min={1} max={8} revision={revision} onChange={() => setRevision((n) => n + 1)} />;
+    return (
+      <NumberStepper
+        label="Streams"
+        value={4}
+        min={1}
+        max={8}
+        revision={revision}
+        onChange={() => setRevision((n) => n + 1)}
+      />
+    );
   }
   render(<Failing />);
   const more = screen.getByRole("button", { name: "More: Streams" });

@@ -54,12 +54,23 @@ export function useSignIn(after: After) {
 }
 
 /** A button that signs in with Plex, and what went wrong starting it. */
-export function SignInButton(props: { after: After; kind?: "primary" | "secondary"; children?: ReactNode; className?: string }) {
+export function SignInButton(props: {
+  after: After;
+  kind?: "primary" | "secondary";
+  children?: ReactNode;
+  className?: string;
+}) {
   const { t } = useTranslation("movingIn");
   const start = useSignIn(props.after);
   return (
     <>
-      <Button kind={props.kind ?? "primary"} icon="move" busy={start.isPending && t("signIn.opening")} onClick={() => start.mutate()} className={props.className}>
+      <Button
+        kind={props.kind ?? "primary"}
+        icon="move"
+        busy={start.isPending && t("signIn.opening")}
+        onClick={() => start.mutate()}
+        className={props.className}
+      >
         {props.children ?? t("signIn.button")}
       </Button>
       {start.error != null && <Problem error={asError(start.error)} className="basis-full" />}
@@ -90,7 +101,10 @@ function afterOf(state: unknown): After {
 
 /** The area's page for what the move is now. */
 function Overview() {
-  const move = useQuery({ ...moveQuery, refetchInterval: (query) => (underWay(query.state.data?.state) ? runningEvery : false) });
+  const move = useQuery({
+    ...moveQuery,
+    refetchInterval: (query) => (underWay(query.state.data?.state) ? runningEvery : false),
+  });
   const flash = useFlash();
   if (move.isPending) {
     return (
@@ -147,7 +161,10 @@ function Intro({ flash }: { flash: ReactNode }) {
         <ol className="grid gap-3 wide:grid-cols-3">
           {(["signIn", "check", "move"] as const).map((step, n) => (
             <li key={step} className="flex gap-3 rounded-md bg-sunken p-4">
-              <span className="grid size-7 shrink-0 place-items-center rounded-full border border-line-control text-sm font-semibold tabular-nums" aria-hidden="true">
+              <span
+                className="grid size-7 shrink-0 place-items-center rounded-full border border-line-control text-sm font-semibold tabular-nums"
+                aria-hidden="true"
+              >
                 {n + 1}
               </span>
               <div className="flex flex-col gap-1">
@@ -164,9 +181,19 @@ function Intro({ flash }: { flash: ReactNode }) {
           </Link>
         </div>
       </section>
-      <section aria-label={t("intro.listsLabel")} className="grid max-w-[52rem] gap-6 border-t border-line pt-6 wide:grid-cols-2">
-        <Bullets title={t("intro.comes.title")} items={(["libraries", "people", "history", "care", "rules"] as const).map((item) => t(`intro.comes.${item}`))} />
-        <Bullets title={t("intro.stays.title")} items={(["files", "friends", "photos", "settings"] as const).map((item) => t(`intro.stays.${item}`))} quiet />
+      <section
+        aria-label={t("intro.listsLabel")}
+        className="grid max-w-[52rem] gap-6 border-t border-line pt-6 wide:grid-cols-2"
+      >
+        <Bullets
+          title={t("intro.comes.title")}
+          items={(["libraries", "people", "history", "care", "rules"] as const).map((item) => t(`intro.comes.${item}`))}
+        />
+        <Bullets
+          title={t("intro.stays.title")}
+          items={(["files", "friends", "photos", "settings"] as const).map((item) => t(`intro.stays.${item}`))}
+          quiet
+        />
       </section>
     </div>
   );
@@ -179,7 +206,10 @@ function Bullets({ title, items, quiet }: { title: string; items: string[]; quie
       <ul className="flex flex-col gap-2">
         {items.map((item) => (
           <li key={item} className={cx("flex gap-3 text-base", quiet ? "text-ink-soft" : "text-ink")}>
-            <span className={cx("mt-2 size-2 shrink-0 rounded-full", quiet ? "border border-ink-soft" : "bg-primary")} aria-hidden="true" />
+            <span
+              className={cx("mt-2 size-2 shrink-0 rounded-full", quiet ? "border border-ink-soft" : "bg-primary")}
+              aria-hidden="true"
+            />
             {item}
           </li>
         ))}
@@ -205,7 +235,15 @@ function Connect() {
           <Trans
             t={t}
             i18nKey="signIn.blocked"
-            components={{ token: <Link to={`${area}/connect/token`} state={{ after }} className="font-semibold text-ink-soft underline" /> }}
+            components={{
+              token: (
+                <Link
+                  to={`${area}/connect/token`}
+                  state={{ after }}
+                  className="font-semibold text-ink-soft underline"
+                />
+              ),
+            }}
           />
         }
       />
@@ -296,9 +334,19 @@ export function ChoosingSteps({ at }: { at: ChoosingStep }) {
           );
           const name = <span>{t(`choosing.steps.${step}`)}</span>;
           return (
-            <li key={step} aria-current={n === current ? "step" : undefined} className={cx("flex items-center gap-2 text-sm", n === current ? "font-semibold text-ink" : "text-ink-soft")}>
+            <li
+              key={step}
+              aria-current={n === current ? "step" : undefined}
+              className={cx(
+                "flex items-center gap-2 text-sm",
+                n === current ? "font-semibold text-ink" : "text-ink-soft",
+              )}
+            >
               {done ? (
-                <Link to={step === "plex" ? `${area}/server` : `${area}/plan/${step}`} className="flex items-center gap-2 text-inherit no-underline hover:text-ink">
+                <Link
+                  to={step === "plex" ? `${area}/server` : `${area}/plan/${step}`}
+                  className="flex items-center gap-2 text-inherit no-underline hover:text-ink"
+                >
                   {mark}
                   {name}
                 </Link>
@@ -346,7 +394,11 @@ export function PlanFoot(props: {
               {props.status}
             </p>
           )}
-          <Link className={buttonClass("primary", "max-wide:justify-center")} to={props.next.to} onClick={props.next.onClick}>
+          <Link
+            className={buttonClass("primary", "max-wide:justify-center")}
+            to={props.next.to}
+            onClick={props.next.onClick}
+          >
             {props.next.label}
           </Link>
         </div>

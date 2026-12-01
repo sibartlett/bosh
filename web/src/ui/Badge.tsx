@@ -19,9 +19,24 @@ const tones: Record<BadgeTone, string> = {
 const dotted = "gap-1.5 before:size-1.5 before:rounded-full before:bg-current before:content-['']";
 
 /** A small label with full corners: counts, states, "Best match". */
-export function Badge({ tone = "state", className, children }: { tone?: BadgeTone; className?: string; children: ReactNode }) {
+export function Badge({
+  tone = "state",
+  className,
+  children,
+}: {
+  tone?: BadgeTone;
+  className?: string;
+  children: ReactNode;
+}) {
   return (
-    <span className={cx("inline-flex items-center rounded-full px-2 py-0.5 text-2xs font-bold leading-4", tones[tone], (tone === "ok" || tone === "away" || tone === "bad") && dotted, className)}>
+    <span
+      className={cx(
+        "inline-flex items-center rounded-full px-2 py-0.5 text-2xs leading-4 font-bold",
+        tones[tone],
+        (tone === "ok" || tone === "away" || tone === "bad") && dotted,
+        className,
+      )}
+    >
       {children}
     </span>
   );

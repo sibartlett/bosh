@@ -5,7 +5,14 @@ import { forgetShellShown } from "../shell/Shell";
 import { me, serve, start, type Handler } from "../testing";
 
 const status = { casting: false, reachable: true, docker_bridge: false };
-const den = { id: "d1", device: "cast:9f8e", name: "Den TV", protocol: "cast", model: "Chromecast", address: "192.0.2.20:8009" };
+const den = {
+  id: "d1",
+  device: "cast:9f8e",
+  name: "Den TV",
+  protocol: "cast",
+  model: "Chromecast",
+  address: "192.0.2.20:8009",
+};
 const pairing = { device_id: "aabbccddeeff", name: "Living room", paired: 1_795_000_000_000 };
 
 function signedIn(more: Record<string, Handler> = {}) {
@@ -43,7 +50,11 @@ test("casting turns on from its switch, and says why devices can't reach the ser
   expect(screen.getByText("Devices can't reach Bosh.")).toBeTruthy();
   expect(screen.getByText(/without the host's network/)).toBeTruthy();
   await userEvent.click(toggle);
-  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/network/settings").map((s) => s.body)).toEqual([{ casting: true }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/network/settings").map((s) => s.body)).toEqual([
+      { casting: true },
+    ]),
+  );
   expect(await screen.findByText(/Casting on\. Saved\./)).toBeTruthy();
 });
 
@@ -55,7 +66,11 @@ test("a device is added by address, says why one isn't, and is forgotten after a
       if ((body as { address: string }).address === "8.8.8.8")
         return {
           status: 422,
-          body: { code: "invalid", message: "Check the address.", details: { fields: { address: "Not an address of a local network." } } },
+          body: {
+            code: "invalid",
+            message: "Check the address.",
+            details: { fields: { address: "Not an address of a local network." } },
+          },
         };
       devices = [den];
       return { status: 200, body: den };
@@ -93,6 +108,8 @@ test("an AirPlay pairing is listed without its keys and forgotten after asking",
   await userEvent.click(screen.getByRole("button", { name: "Forget Living room" }));
   const dialog = await screen.findByRole("dialog", { name: "Forget the pairing with Living room?" });
   await userEvent.click(within(dialog).getByRole("button", { name: "Forget the pairing" }));
-  await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/network/airplay-pairings/aabbccddeeff")).toBe(true));
+  await waitFor(() =>
+    expect(sent.some((s) => s.route === "DELETE /api/v1/network/airplay-pairings/aabbccddeeff")).toBe(true),
+  );
   expect(await screen.findByText(/None yet/)).toBeTruthy();
 });

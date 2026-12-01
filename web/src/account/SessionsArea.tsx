@@ -22,12 +22,15 @@ export function SessionsArea() {
   const [asking, setAsking] = useState(false);
   const list = useRef<HTMLUListElement>(null);
   const end = useMutation({
-    mutationFn: (session: Session) => call(api.DELETE("/api/v1/account/sessions/{id}", { params: { path: { id: session.id } } })),
+    mutationFn: (session: Session) =>
+      call(api.DELETE("/api/v1/account/sessions/{id}", { params: { path: { id: session.id } } })),
     onSuccess: (_answer, session) => {
       // Focus stays in the list: on the next row's button (else the one before), or the heading.
       const rows = [...(list.current?.querySelectorAll<HTMLElement>("li[data-session]") ?? [])];
       const at = rows.findIndex((row) => row.dataset.session === session.id);
-      const near = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].map((row) => row.dataset.session);
+      const near = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].map(
+        (row) => row.dataset.session,
+      );
       client.setQueryData<Session[]>(sessionsQuery.queryKey, (was) => was?.filter((s) => s.id !== session.id));
       say(t("sessions.signedOutSaid", { name: browserOf(session.user_agent).name }));
       requestAnimationFrame(() => {
@@ -66,7 +69,11 @@ export function SessionsArea() {
         {done && <Notice tone="good" live={false} title={t("sessions.everywhereSaid")} className="max-w-[44rem]" />}
       </div>
       <div className="has-[>div:empty]:absolute">
-        <Stale error={sessions.data ? sessions.error : null} retry={() => void sessions.refetch()} className="max-w-[44rem]" />
+        <Stale
+          error={sessions.data ? sessions.error : null}
+          retry={() => void sessions.refetch()}
+          className="max-w-[44rem]"
+        />
       </div>
       {sessions.error && !sessions.data && <Problem error={sessions.error} retry={() => void sessions.refetch()} />}
       {sessions.isPending && <Skeleton className="h-48 w-full max-w-[52rem]" />}
@@ -74,10 +81,14 @@ export function SessionsArea() {
         <div className="flex flex-col items-start gap-4">
           <ul ref={list} className="w-full max-w-[52rem] border-t border-line">
             {all.map((session) => (
-              <Row key={session.id} session={session} busy={end.isPending && end.variables?.id === session.id}
+              <Row
+                key={session.id}
+                session={session}
+                busy={end.isPending && end.variables?.id === session.id}
                 // One at a time, so each one's answer is seen.
                 held={end.isPending}
-                onEnd={() => end.mutate(session)} />
+                onEnd={() => end.mutate(session)}
+              />
             ))}
           </ul>
           {end.error && <Problem error={asError(end.error)} />}
@@ -98,14 +109,14 @@ export function SessionsArea() {
           description={others > 0 ? t("sessions.everywhereBody", { count: others }) : t("sessions.everywhereApps")}
           actions={
             <>
-              <Button
-                kind="quiet"
-                disabled={everywhere.isPending}
-                onClick={close}
-              >
+              <Button kind="quiet" disabled={everywhere.isPending} onClick={close}>
                 {t("cancel")}
               </Button>
-              <Button kind="primary" busy={everywhere.isPending && t("sessions.signingOut")} onClick={() => everywhere.mutate()}>
+              <Button
+                kind="primary"
+                busy={everywhere.isPending && t("sessions.signingOut")}
+                onClick={() => everywhere.mutate()}
+              >
                 {t("sessions.everywhereConfirm")}
               </Button>
             </>

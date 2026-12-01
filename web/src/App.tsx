@@ -34,7 +34,17 @@ import { WorkPage } from "./work";
 import { LoadBoundary, Logo, Problem, Spinner } from "./ui";
 
 // Settings load on demand (DESIGN.md#mapping-to-the-stack).
-const SettingsPage = lazy(() => withWords(import("./settings/SettingsPage"), ["settings", "backups", "users", "limits", "account", "live", "movingIn"]));
+const SettingsPage = lazy(() =>
+  withWords(import("./settings/SettingsPage"), [
+    "settings",
+    "backups",
+    "users",
+    "limits",
+    "account",
+    "live",
+    "movingIn",
+  ]),
+);
 
 // Activity loads on demand, as Settings do; the player's words name how a session plays.
 const ActivityPage = lazy(() => withWords(import("./activity/ActivityPage"), ["activity", "player", "account"]));
@@ -108,29 +118,51 @@ function Pages() {
           event stream: who stopped it, a channel ended, seek previews made. */}
       <Route
         path="/play/:work"
-        element={<SignedIn>{(me) => <Events profile={me.profile.id}><PlayerRoute /></Events>}</SignedIn>}
+        element={
+          <SignedIn>
+            {(me) => (
+              <Events profile={me.profile.id}>
+                <PlayerRoute />
+              </Events>
+            )}
+          </SignedIn>
+        }
       />
       <Route
         path="/live/watch/:channel"
-        element={<SignedIn>{(me) => <Events profile={me.profile.id}><LiveRoute /></Events>}</SignedIn>}
+        element={
+          <SignedIn>
+            {(me) => (
+              <Events profile={me.profile.id}>
+                <LiveRoute />
+              </Events>
+            )}
+          </SignedIn>
+        }
       />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>
-        <Route
-          path="/"
-          element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>}
-        />
+        <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />
         <Route path="/my-list" element={<MyListPage />} />
-        <Route
-          path="/libraries/:id"
-          element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>}
-        />
+        <Route path="/libraries/:id" element={<WithMe>{(me) => <LibraryPage me={me} />}</WithMe>} />
         {/* A library's sections, its collections and playlists (DESIGN.md#collections-and-playlists). */}
-        <Route path="/libraries/:id/recommended" element={<WithMe>{(me) => <LibraryPage me={me} section="recommended" />}</WithMe>} />
-        <Route path="/libraries/:id/collections" element={<WithMe>{(me) => <LibraryPage me={me} section="collections" />}</WithMe>} />
-        <Route path="/libraries/:id/collections/new" element={<WithMe>{(me) => <NewCollectionPage me={me} />}</WithMe>} />
+        <Route
+          path="/libraries/:id/recommended"
+          element={<WithMe>{(me) => <LibraryPage me={me} section="recommended" />}</WithMe>}
+        />
+        <Route
+          path="/libraries/:id/collections"
+          element={<WithMe>{(me) => <LibraryPage me={me} section="collections" />}</WithMe>}
+        />
+        <Route
+          path="/libraries/:id/collections/new"
+          element={<WithMe>{(me) => <NewCollectionPage me={me} />}</WithMe>}
+        />
         <Route path="/libraries/:id/rows" element={<WithMe>{(me) => <LibraryRowsPage me={me} />}</WithMe>} />
-        <Route path="/libraries/:id/box-sets" element={<WithMe>{(me) => <LibraryPage me={me} section="box-sets" />}</WithMe>} />
+        <Route
+          path="/libraries/:id/box-sets"
+          element={<WithMe>{(me) => <LibraryPage me={me} section="box-sets" />}</WithMe>}
+        />
         <Route path="/box-sets/:id" element={<WithMe>{(me) => <BoxSetPage me={me} />}</WithMe>} />
         <Route path="/box-sets/:id/edit" element={<WithMe>{(me) => <EditBoxSetPage me={me} />}</WithMe>} />
         <Route path="/collections/:id" element={<WithMe>{(me) => <CollectionPage me={me} />}</WithMe>} />
@@ -146,33 +178,13 @@ function Pages() {
         <Route path="/works/:id/:season/:episode" element={<WorkPage />} />
         <Route path="/people/:id" element={<PersonPage />} />
         <Route path="/people/:id/:role" element={<PersonPage />} />
-        <Route
-          path="/search"
-          element={<WithMe>{(me) => <SearchPage me={me} />}</WithMe>}
-        />
-        <Route
-          path="/account/*"
-          element={<WithMe>{(me) => <Account me={me} />}</WithMe>}
-        />
-        <Route
-          path="/activity/*"
-          element={<WithMe>{(me) => <Activity me={me} />}</WithMe>}
-        />
-        <Route
-          path="/live"
-          element={<WithMe>{(me) => <Live me={me} />}</WithMe>}
-        />
+        <Route path="/search" element={<WithMe>{(me) => <SearchPage me={me} />}</WithMe>} />
+        <Route path="/account/*" element={<WithMe>{(me) => <Account me={me} />}</WithMe>} />
+        <Route path="/activity/*" element={<WithMe>{(me) => <Activity me={me} />}</WithMe>} />
+        <Route path="/live" element={<WithMe>{(me) => <Live me={me} />}</WithMe>} />
         {/* Recordings: coming up, recorded and the rules, for a profile that records. */}
-        <Route
-          path="/live/recordings/*"
-          element={<WithMe>{(me) => <Live me={me} />}</WithMe>}
-        />
-        <Route
-          path="/settings/*"
-          element={
-            <WithMe>{(me) => <Settings me={me} />}</WithMe>
-          }
-        />
+        <Route path="/live/recordings/*" element={<WithMe>{(me) => <Live me={me} />}</WithMe>} />
+        <Route path="/settings/*" element={<WithMe>{(me) => <Settings me={me} />}</WithMe>} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -281,8 +293,7 @@ function SignedIn({ children, beforeProfile = false }: { children: (me: Me) => R
     );
   if (setup.data?.needed || setup.data?.keys_needed) return <Navigate to="/setup" replace />;
   // A session that ended while in use says so on the sign-in page.
-  if (signedOut(me.error))
-    return <Navigate to="/sign-in" replace state={endedState(me)} />;
+  if (signedOut(me.error)) return <Navigate to="/sign-in" replace state={endedState(me)} />;
   if (me.error && !me.data)
     return (
       <Outside>
@@ -341,4 +352,3 @@ function Starting() {
     </p>
   );
 }
-

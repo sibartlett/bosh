@@ -13,7 +13,14 @@ import { librariesQuery } from "../shell";
 import { Field, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
 import { HistoryKept } from "./HistoryKept";
-import { countryChoices, countryName, languageChoices, languageNameShown, timeZoneChoices, timeZoneName } from "./places";
+import {
+  countryChoices,
+  countryName,
+  languageChoices,
+  languageNameShown,
+  timeZoneChoices,
+  timeZoneName,
+} from "./places";
 
 type Saved = components["schemas"]["ServerSettingsSaved"];
 type Change = components["schemas"]["ServerSettingsChange"];
@@ -201,7 +208,9 @@ export function refetched(answer: Saved, names: Map<string, string>): string[] {
     lines.push(t("settings:server.follows", { count, libraries, what }));
   }
   if (lines.length === 0) {
-    lines.push(t("settings:server.newLibraries", { language: languageNameShown(language), country: countryName(country) }));
+    lines.push(
+      t("settings:server.newLibraries", { language: languageNameShown(language), country: countryName(country) }),
+    );
   }
   return lines;
 }

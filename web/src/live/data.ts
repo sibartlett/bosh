@@ -125,14 +125,19 @@ export function lineupQuery(filter: Filter, page: number, limit = PER_PAGE) {
       call(
         api.GET("/api/v1/live/lineup", {
           // The cursor is where the page starts, so a page can be jumped to.
-          params: { query: { ...filterBody(filter), limit, cursor: page > 1 ? String((page - 1) * limit) : undefined } },
+          params: {
+            query: { ...filterBody(filter), limit, cursor: page > 1 ? String((page - 1) * limit) : undefined },
+          },
         }),
       ),
   };
 }
 
 /** Every page `read` gives, `size` at a time, to the last: none left out. */
-export async function everyPage<T>(read: (page: number) => Promise<{ items: T[]; total: number }>, size: number): Promise<T[]> {
+export async function everyPage<T>(
+  read: (page: number) => Promise<{ items: T[]; total: number }>,
+  size: number,
+): Promise<T[]> {
   const items: T[] = [];
   for (let page = 1; ; page++) {
     const answer = await read(page);
@@ -213,7 +218,9 @@ function factWords(fact: Fact): string | null {
       const until = v.expires ? day(Number(v.expires)) : null;
       const state = v.state ?? "active";
       if (state === "expired" || state === "disabled") return t(`live:facts.subscription.${state}`);
-      return until ? t(`live:facts.subscription.${state === "trial" ? "trialUntil" : "activeUntil"}`, { date: until }) : t(`live:facts.subscription.${state === "trial" ? "trial" : "active"}`);
+      return until
+        ? t(`live:facts.subscription.${state === "trial" ? "trialUntil" : "activeUntil"}`, { date: until })
+        : t(`live:facts.subscription.${state === "trial" ? "trial" : "active"}`);
     }
     case "hdhomerun.device":
       return v.name ? t("live:facts.device", { name: v.name }) : null;
@@ -247,7 +254,9 @@ export function day(ms: number): string {
 /** A UTC day the server wrote as `2027-03-01`. */
 export function isoDay(text: string): string {
   const at = Date.parse(`${text}T00:00:00Z`);
-  return Number.isNaN(at) ? text : new Date(at).toLocaleDateString(locale(), { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
+  return Number.isNaN(at)
+    ? text
+    : new Date(at).toLocaleDateString(locale(), { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
 /** Why a refresh failed, or what a connection's health says, in words. */
@@ -267,7 +276,9 @@ export function healthOf(connection: Connection | undefined): { state: "ok" | "t
 }
 
 /** Each region's groups, in the order given, the groups without a region last. */
-export function byRegion<G extends { region?: string | null }>(groups: readonly G[]): { region: string; groups: G[] }[] {
+export function byRegion<G extends { region?: string | null }>(
+  groups: readonly G[],
+): { region: string; groups: G[] }[] {
   const out = new Map<string, G[]>();
   for (const group of groups) {
     const key = group.region ?? "";
@@ -290,7 +301,11 @@ export function finds(find: string, region: string, name?: string): boolean {
 
 /** A channel's initials, for a logo missing or not loaded yet. */
 export function initials(name: string): string {
-  const words = name.replace(/[^\p{L}\p{N} ]/gu, " ").trim().split(/\s+/).filter(Boolean);
+  const words = name
+    .replace(/[^\p{L}\p{N} ]/gu, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
   if (words.length === 0) return "?";
   if (words.length === 1) return (words[0] ?? "").slice(0, 2).toUpperCase();
   return words

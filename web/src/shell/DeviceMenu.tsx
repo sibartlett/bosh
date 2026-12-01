@@ -19,8 +19,18 @@ import { QueueView } from "../queue/QueueView";
 import { castsChannels, dismissCastStop, useCastStops } from "../live/cast";
 
 // A channel cast's rows, with its guide's words: loaded once a channel is cast.
-const ChannelNowPlaying = lazy(() => withWords(import("../live/CastNowPlaying").then((m) => ({ default: m.ChannelNowPlaying })), ["live"]));
-const StoppedRow = lazy(() => withWords(import("../live/CastNowPlaying").then((m) => ({ default: m.StoppedRow })), ["live"]));
+const ChannelNowPlaying = lazy(() =>
+  withWords(
+    import("../live/CastNowPlaying").then((m) => ({ default: m.ChannelNowPlaying })),
+    ["live"],
+  ),
+);
+const StoppedRow = lazy(() =>
+  withWords(
+    import("../live/CastNowPlaying").then((m) => ({ default: m.StoppedRow })),
+    ["live"],
+  ),
+);
 
 /** What a target is, for the line under its name: a Jellyfin app by its own name ("Swiftfin 1.3"). */
 function kindOf(target: Target): string {
@@ -89,7 +99,9 @@ export function DeviceMenu() {
   const say = (text: string) => setSaid((was) => ({ text, n: was.n + 1 }));
   const showingQueue = queueOf && on?.id === queueOf && on.queue ? on : null;
   // Channels this profile cast, each with its remote (the server shows a channel cast to its caster alone).
-  const channels = remote.targets.filter((d) => d.reachable && castsChannels(d) && d.state.channel && d.state.playing !== "idle");
+  const channels = remote.targets.filter(
+    (d) => d.reachable && castsChannels(d) && d.state.channel && d.state.playing !== "idle",
+  );
   const stops = useCastStops();
   // A device playing again drops its stopped row: once it's been seen stopped, as the
   // stop's event may come before the device's state does.
@@ -156,7 +168,10 @@ export function DeviceMenu() {
         <Icon name="cast" className="size-6 -translate-y-px stroke-[1.7]" />
         {on && <span className="hidden max-w-[14rem] truncate text-sm font-medium wide:inline">{on.name}</span>}
         {playing > 0 && (
-          <span aria-hidden="true" className="absolute top-[7px] right-[6px] size-2.5 rounded-full bg-accent shadow-[0_0_0_2px_var(--color-paper)]" />
+          <span
+            aria-hidden="true"
+            className="absolute top-[7px] right-[6px] size-2.5 rounded-full bg-accent shadow-[0_0_0_2px_var(--color-paper)]"
+          />
         )}
       </button>
       <Menu
@@ -179,68 +194,79 @@ export function DeviceMenu() {
           />
         ) : (
           <>
-        <h2 className="hidden px-2 pt-1 font-display text-subheading wide:block">{t("devices.casting")}</h2>
-        <div id="remote" aria-live="polite">
-          {on && !channels.some((d) => d.id === on.id) && <NowPlaying key={on.id} target={on} onQueue={() => setQueueOf(on.id)} />}
-          <Suspense fallback={null}>
-            {channels.map((target) => (
-              <ChannelNowPlaying key={target.id} target={target} onRemote={closeMenu} say={say} />
-            ))}
-            {stopped.map((s) => (
-              <StoppedRow
-                key={s.device}
-                stopped={s}
-                onDismissed={() => setTimeout(() => document.querySelector<HTMLElement>('#device-list [aria-pressed="true"]')?.focus(), 0)}
-              />
-            ))}
-          </Suspense>
-          {missing && <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{missing}</p>}
-        </div>
-        <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.goTo")}</p>
-        <div id="device-list" className="flex flex-col gap-0.5">
-          <button type="button" aria-pressed={!remote.chosen} className={row} onClick={() => choose(null)}>
-            <Icon name="computer" className={rowIcon} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              {t("devices.thisBrowser")}
-              <small className="text-xs text-muted">{t("devices.playsHere")}</small>
-            </span>
-            {!remote.chosen && <Icon name="check" className="size-5 text-accent" />}
-          </button>
-          {remote.targets.map((target) => {
-            const line = playingLine(target);
-            const chosen = on?.id === target.id;
-            return (
-              <button
-                key={target.id}
-                type="button"
-                aria-pressed={chosen}
-                aria-disabled={!target.reachable || undefined}
-                className={row}
-                onClick={() => choose(target)}
-              >
-                <Icon name={iconOf(target)} className={rowIcon} />
+            <h2 className="hidden px-2 pt-1 font-display text-subheading wide:block">{t("devices.casting")}</h2>
+            <div id="remote" aria-live="polite">
+              {on && !channels.some((d) => d.id === on.id) && (
+                <NowPlaying key={on.id} target={on} onQueue={() => setQueueOf(on.id)} />
+              )}
+              <Suspense fallback={null}>
+                {channels.map((target) => (
+                  <ChannelNowPlaying key={target.id} target={target} onRemote={closeMenu} say={say} />
+                ))}
+                {stopped.map((s) => (
+                  <StoppedRow
+                    key={s.device}
+                    stopped={s}
+                    onDismissed={() =>
+                      setTimeout(
+                        () => document.querySelector<HTMLElement>('#device-list [aria-pressed="true"]')?.focus(),
+                        0,
+                      )
+                    }
+                  />
+                ))}
+              </Suspense>
+              {missing && <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{missing}</p>}
+            </div>
+            <p className="px-2.5 pt-1 pb-1.5 text-xs font-medium text-muted">{t("devices.goTo")}</p>
+            <div id="device-list" className="flex flex-col gap-0.5">
+              <button type="button" aria-pressed={!remote.chosen} className={row} onClick={() => choose(null)}>
+                <Icon name="computer" className={rowIcon} />
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span className="truncate">{target.name}</span>
-                  <small className="truncate text-xs text-muted">
-                    {target.reachable ? (line ? t("devices.kindAndLine", { kind: kindOf(target), line }) : kindOf(target)) : t("devices.onAnotherProfile")}
-                  </small>
-                  {target.reachable && target.problem && !line && (
-                    <small className="truncate text-xs text-danger">{target.problem}</small>
-                  )}
+                  {t("devices.thisBrowser")}
+                  <small className="text-xs text-muted">{t("devices.playsHere")}</small>
                 </span>
-                {chosen && <Icon name="check" className="size-5 text-accent" />}
+                {!remote.chosen && <Icon name="check" className="size-5 text-accent" />}
               </button>
-            );
-          })}
-        </div>
-        {!remote.online ? (
-          <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{t("devices.offline")}</p>
-        ) : remote.targets.length === 0 ? (
-          <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{t("devices.none")}</p>
-        ) : null}
-        <p role="status" className="px-2.5 text-sm text-muted empty:hidden">
-          {note}
-        </p>
+              {remote.targets.map((target) => {
+                const line = playingLine(target);
+                const chosen = on?.id === target.id;
+                return (
+                  <button
+                    key={target.id}
+                    type="button"
+                    aria-pressed={chosen}
+                    aria-disabled={!target.reachable || undefined}
+                    className={row}
+                    onClick={() => choose(target)}
+                  >
+                    <Icon name={iconOf(target)} className={rowIcon} />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="truncate">{target.name}</span>
+                      <small className="truncate text-xs text-muted">
+                        {target.reachable
+                          ? line
+                            ? t("devices.kindAndLine", { kind: kindOf(target), line })
+                            : kindOf(target)
+                          : t("devices.onAnotherProfile")}
+                      </small>
+                      {target.reachable && target.problem && !line && (
+                        <small className="truncate text-xs text-danger">{target.problem}</small>
+                      )}
+                    </span>
+                    {chosen && <Icon name="check" className="size-5 text-accent" />}
+                  </button>
+                );
+              })}
+            </div>
+            {!remote.online ? (
+              <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{t("devices.offline")}</p>
+            ) : remote.targets.length === 0 ? (
+              <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{t("devices.none")}</p>
+            ) : null}
+            <p role="status" className="px-2.5 text-sm text-muted empty:hidden">
+              {note}
+            </p>
           </>
         )}
         <p className="sr-only" aria-live="polite">
@@ -281,7 +307,11 @@ function NowPlaying({ target, onQueue }: { target: Target; onQueue: () => void }
         {target.can.includes("pause") && (
           <button
             type="button"
-            aria-label={paused ? t("devices.resumeOn", { title, name: target.name }) : t("devices.pauseOn", { title, name: target.name })}
+            aria-label={
+              paused
+                ? t("devices.resumeOn", { title, name: target.name })
+                : t("devices.pauseOn", { title, name: target.name })
+            }
             title={paused ? t("devices.resume") : t("devices.pause")}
             onClick={() => send({ type: paused ? "resume" : "pause" })}
             className="grid size-9 shrink-0 cursor-pointer place-items-center rounded-full bg-well hover:bg-tint"
@@ -337,7 +367,12 @@ function NextLine({ target, onOpen }: { target: Target; onOpen: () => void }) {
     <button
       type="button"
       data-cast-queue={target.id}
-      aria-label={t("queueOnLabel", { name: target.name, line: more ? t("nextMore", { title: coming ? entryName(coming.entry, read?.now?.show) : "", count: more }) : what })}
+      aria-label={t("queueOnLabel", {
+        name: target.name,
+        line: more
+          ? t("nextMore", { title: coming ? entryName(coming.entry, read?.now?.show) : "", count: more })
+          : what,
+      })}
       onClick={onOpen}
       className="mt-0.5 flex w-full cursor-pointer items-center gap-2 rounded-sm px-2.5 py-2 text-left text-sm text-ink-soft hover:bg-well"
     >
@@ -386,13 +421,23 @@ function CastQueue(props: { target: Target; onBack: () => void; onDone: () => vo
         <h2 id="cq-title" className="min-w-0 flex-1 truncate font-display text-subheading">
           {t("queueOn", { name: target.name })}
         </h2>
-        <button type="button" className="min-h-11 cursor-pointer px-2 text-sm font-semibold text-primary-strong wide:hidden" onClick={props.onDone}>
+        <button
+          type="button"
+          className="min-h-11 cursor-pointer px-2 text-sm font-semibold text-primary-strong wide:hidden"
+          onClick={props.onDone}
+        >
           {t("ui:menu.done")}
         </button>
       </div>
       <div className="-mx-1.5 max-h-[min(62vh,560px)] overflow-auto overscroll-contain px-1.5 max-wide:max-h-none">
         {queue.data ? (
-          <QueueView queue={queue.data} id="cq" nowLine={paused ? t("paused") : t("playing")} ownDevice={target.name} say={props.say} />
+          <QueueView
+            queue={queue.data}
+            id="cq"
+            nowLine={paused ? t("paused") : t("playing")}
+            ownDevice={target.name}
+            say={props.say}
+          />
         ) : queue.error ? (
           <p role="alert" className="px-1 text-sm text-danger">
             {queue.error.message}

@@ -1,11 +1,5 @@
 import { expect, test } from "vitest";
-import {
-  addCues,
-  parseCues,
-  subtitleLabel,
-  type Shown,
-  type SubtitleTrack,
-} from "./subtitles";
+import { addCues, parseCues, subtitleLabel, type Shown, type SubtitleTrack } from "./subtitles";
 
 const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
   id: 2,
@@ -21,40 +15,20 @@ const track = (given: Partial<SubtitleTrack>): SubtitleTrack => ({
 });
 
 test("a subtitle file beside the video says so", () => {
-  expect(subtitleLabel(track({ language: "en", external: true }))).toBe(
-    "English · File",
-  );
-  expect(
-    subtitleLabel(track({ id: 573_829_104, codec: "subrip", external: true })),
-  ).toBe("SRT · File");
-  expect(
-    subtitleLabel(
-      track({ id: 12_345_678, codec: "hdmv_pgs_subtitle", external: true }),
-    ),
-  ).toBe("PGS · File");
-  expect(
-    subtitleLabel(
-      track({ id: 573_829_104, codec: "dvb_subtitle", external: true }),
-    ),
-  ).toBe("Subtitles · File");
+  expect(subtitleLabel(track({ language: "en", external: true }))).toBe("English · File");
+  expect(subtitleLabel(track({ id: 573_829_104, codec: "subrip", external: true }))).toBe("SRT · File");
+  expect(subtitleLabel(track({ id: 12_345_678, codec: "hdmv_pgs_subtitle", external: true }))).toBe("PGS · File");
+  expect(subtitleLabel(track({ id: 573_829_104, codec: "dvb_subtitle", external: true }))).toBe("Subtitles · File");
 });
 
 test("a track is named by its language, then its title and flags, said once", () => {
   expect(subtitleLabel(track({ language: "eng" }))).toBe("English");
-  expect(subtitleLabel(track({ language: "eng", title: "English" }))).toBe(
-    "English",
+  expect(subtitleLabel(track({ language: "eng", title: "English" }))).toBe("English");
+  expect(subtitleLabel(track({ language: "eng", title: "Commentary" }))).toBe("English · Commentary");
+  expect(subtitleLabel(track({ language: "eng", title: "English SDH", hearing_impaired: true }))).toBe(
+    "English · English SDH",
   );
-  expect(subtitleLabel(track({ language: "eng", title: "Commentary" }))).toBe(
-    "English · Commentary",
-  );
-  expect(
-    subtitleLabel(
-      track({ language: "eng", title: "English SDH", hearing_impaired: true }),
-    ),
-  ).toBe("English · English SDH");
-  expect(subtitleLabel(track({ language: "eng", forced: true }))).toBe(
-    "English · Forced",
-  );
+  expect(subtitleLabel(track({ language: "eng", forced: true }))).toBe("English · Forced");
   expect(subtitleLabel(track({ title: "Signs" }))).toBe("Signs");
   expect(subtitleLabel(track({}))).toBe("Track 2");
   expect(subtitleLabel(track({ language: "qqx" }))).toBe("qqx");
@@ -76,11 +50,8 @@ test("cues read again are added once, and one whose text changed replaces the on
     removeCue: (cue: string) => cues.splice(cues.indexOf(cue), 1),
   };
   const shown: Shown<string> = new Map();
-  const add = (vtt: string) =>
-    addCues(track, shown, parseCues(vtt), (cue) => cue.text);
-  add(
-    "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm go\n",
-  );
+  const add = (vtt: string) => addCues(track, shown, parseCues(vtt), (cue) => cue.text);
+  add("WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm go\n");
   add(
     "WEBVTT\n\n00:01.000 --> 00:02.000\nHello\n\n00:03.000 --> 00:04.000\nI'm going\n\n00:05.000 --> 00:06.000\nhome\n",
   );

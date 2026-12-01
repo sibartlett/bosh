@@ -26,7 +26,22 @@ import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
-import { Button, controlClass, Dialog, Field, fieldsOf, Icon, kindIcon, Menu, Notice, Problem, Skeleton, Spinner, Stale, type NoticeTone } from "./ui";
+import {
+  Button,
+  controlClass,
+  Dialog,
+  Field,
+  fieldsOf,
+  Icon,
+  kindIcon,
+  Menu,
+  Notice,
+  Problem,
+  Skeleton,
+  Spinner,
+  Stale,
+  type NoticeTone,
+} from "./ui";
 import { markWatched, refreshWatchState, type WatchedChange, type WatchedState } from "./watchState";
 import { episodePath } from "./shows/episodes";
 import { ShowPage } from "./shows/ShowPage";
@@ -71,7 +86,11 @@ function Work({ id, season, episode }: { id: string; season?: string; episode?: 
   return (
     <>
       <Stale className="mb-4" error={work.isRefetchError ? work.error : null} retry={() => void work.refetch()} />
-      {work.data.kind === "show" ? <ShowPage work={work.data} season={season} episode={episode} /> : <Loaded work={work.data} />}
+      {work.data.kind === "show" ? (
+        <ShowPage work={work.data} season={season} episode={episode} />
+      ) : (
+        <Loaded work={work.data} />
+      )}
     </>
   );
 }
@@ -120,7 +139,13 @@ function Loaded({ work }: { work: WorkDetail }) {
       <div className="film-sheet">
         <div className="sheet-side">
           {work.poster ? (
-            <img className="sheet-poster" src={work.poster.address} alt="" width={work.poster.width ?? undefined} height={work.poster.height ?? undefined} />
+            <img
+              className="sheet-poster"
+              src={work.poster.address}
+              alt=""
+              width={work.poster.width ?? undefined}
+              height={work.poster.height ?? undefined}
+            />
           ) : (
             <span className="sheet-poster placeholder">
               <Icon name={kindIcon(work.library?.kind ?? "movies")} />
@@ -145,11 +170,29 @@ function Loaded({ work }: { work: WorkDetail }) {
               {work.watched && <span className="watched-mark">{t("watched")}</span>}
             </p>
           </div>
-          {flash && <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />}
+          {flash && (
+            <Notice tone={flash.tone} alert={flash.tone === "problem"} title={flash.title} className="page-flash" />
+          )}
           <div className="sheet-actions">
-            <PlayButton work={work.id} title={work.title} resume={work.resume} available={work.available} choice={choice} />
-            {work.resume && <FromTheStart work={work.id} title={work.title} label={t("fromStartOf", { title: work.title })} available={work.available} choice={choice} />}
-            {listable(work.kind) && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
+            <PlayButton
+              work={work.id}
+              title={work.title}
+              resume={work.resume}
+              available={work.available}
+              choice={choice}
+            />
+            {work.resume && (
+              <FromTheStart
+                work={work.id}
+                title={work.title}
+                label={t("fromStartOf", { title: work.title })}
+                available={work.available}
+                choice={choice}
+              />
+            )}
+            {listable(work.kind) && (
+              <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
+            )}
             <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
             <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
             {work.copies.length > 0 && (
@@ -189,7 +232,11 @@ function Loaded({ work }: { work: WorkDetail }) {
                   {directors.map((d, i) => (
                     <span key={d.person}>
                       {i > 0 && (i === directors.length - 1 ? t("andLast") : t("common:list.separator"))}
-                      <Link className="byline-link" to={`/people/${d.person}`} state={{ from: { href: `/works/${work.id}`, label: work.title } }}>
+                      <Link
+                        className="byline-link"
+                        to={`/people/${d.person}`}
+                        state={{ from: { href: `/works/${work.id}`, label: work.title } }}
+                      >
                         {d.name}
                       </Link>
                     </span>
@@ -247,7 +294,11 @@ export function Unmatched({ work, waiting }: { work: WorkDetail; waiting: boolea
         <p>
           {t("unmatched.fromFolder", { what })}
           {work.available && ` ${t("unmatched.playsLikeAny")}`}{" "}
-          <Trans t={t} i18nKey="unmatched.chooseHere" components={{ page: <Link className="underline underline-offset-2" to="/settings/libraries/match" /> }} />
+          <Trans
+            t={t}
+            i18nKey="unmatched.chooseHere"
+            components={{ page: <Link className="underline underline-offset-2" to="/settings/libraries/match" /> }}
+          />
         </p>
       </Notice>
     );
@@ -288,7 +339,16 @@ export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | 
   const art = backdrop && backdrop.address !== failed ? backdrop : null;
   return (
     <div className={art ? "film-banner" : "film-banner poster-only"}>
-      {art && <Picture key={art.address} src={art.address} width={art.width} height={art.height} eager onError={() => setFailed(art.address)} />}
+      {art && (
+        <Picture
+          key={art.address}
+          src={art.address}
+          width={art.width}
+          height={art.height}
+          eager
+          onError={() => setFailed(art.address)}
+        />
+      )}
       {library && <BackLink library={library} plain={!art} />}
     </div>
   );
@@ -326,7 +386,8 @@ function copyName(copy: CopyInfo, editions: boolean): string {
 
 /** What a copy is like, in a watcher's words: "Best picture, in HDR", "Plays on every device". */
 function plainNote(copy: CopyInfo): string | null {
-  if (resolution(copy.width, copy.height) === "4K") return isHdr(copy.dynamic_range) ? t("work:copies.bestHdr") : t("work:copies.best");
+  if (resolution(copy.width, copy.height) === "4K")
+    return isHdr(copy.dynamic_range) ? t("work:copies.bestHdr") : t("work:copies.best");
   // Until it's read, what it's like isn't known.
   if (!copy.dynamic_range) return null;
   return isHdr(copy.dynamic_range) ? "HDR" : t("work:copies.everyDevice");
@@ -366,7 +427,10 @@ function copyBytes(copy: CopyInfo): { bytes: number; files: number } {
 function copyNotes(copy: CopyInfo, admin: boolean, where: string | null): NoteLine[] {
   if (!admin) {
     const plain = plainNote(copy);
-    return [...(plain ? [{ text: plain }] : []), ...(copy.available ? [] : [{ text: t("work:copies.unreachable"), off: true }])];
+    return [
+      ...(plain ? [{ text: plain }] : []),
+      ...(copy.available ? [] : [{ text: t("work:copies.unreachable"), off: true }]),
+    ];
   }
   const audio = copy.audio_tracks.find((track) => track.id === copy.audio) ?? copy.audio_tracks[0];
   const range = copy.dynamic_range ? rangeWord(copy.dynamic_range) : t("work:notYetRead");
@@ -420,10 +484,15 @@ export function PlaybackLine(props: {
   // The server's subtitles go with the audio it plays unasked; with other
   // audio, it chooses them again as it plays, so none is claimed here.
   const otherAudio = chosen.audio !== undefined && chosen.audio !== copy.audio;
-  const subtitlesId = chosen.subtitles !== undefined ? chosen.subtitles : otherAudio ? undefined : (copy.subtitles ?? null);
+  const subtitlesId =
+    chosen.subtitles !== undefined ? chosen.subtitles : otherAudio ? undefined : (copy.subtitles ?? null);
   const subtitles = copy.subtitle_tracks.find((track) => track.id === subtitlesId);
   const subtitlesWords =
-    subtitlesId === undefined ? t("plays.subtitlesAsUsual") : subtitles ? t("plays.subtitlesOf", { track: subtitleLabel(subtitles) }) : t("plays.subtitlesOff");
+    subtitlesId === undefined
+      ? t("plays.subtitlesAsUsual")
+      : subtitles
+        ? t("plays.subtitlesOf", { track: subtitleLabel(subtitles) })
+        : t("plays.subtitlesOff");
   // Only administrators can bring an offline copy back, so only they are
   // told of one here. The copy shown is offline when every one is, or
   // when it was chosen and has gone since.
@@ -462,7 +531,14 @@ export function PlaybackLine(props: {
   };
   return (
     <div className="play-line">
-      <button ref={trigger} type="button" className="play-settings" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+      <button
+        ref={trigger}
+        type="button"
+        className="play-settings"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(!open)}
+      >
         <Icon name="sliders" />
         <span>
           {line.length > 0
@@ -479,7 +555,14 @@ export function PlaybackLine(props: {
       <p className="sr-only" role="status">
         {said}
       </p>
-      <Menu label={t("plays.title")} title={t("plays.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="settings-menu">
+      <Menu
+        label={t("plays.title")}
+        title={t("plays.title")}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={trigger}
+        className="settings-menu"
+      >
         <div className="ps-groups">
           {work.copies.length > 1 && (
             <fieldset>
@@ -514,7 +597,9 @@ export function PlaybackLine(props: {
                   name={ids.audio}
                   checked={track.id === audioId}
                   label={audioLabel(track)}
-                  onChoose={() => choose({ ...chosen, audio: track.id }, t("plays.audioSaid", { track: audioLabel(track) }))}
+                  onChoose={() =>
+                    choose({ ...chosen, audio: track.id }, t("plays.audioSaid", { track: audioLabel(track) }))
+                  }
                 />
               ))}
             </fieldset>
@@ -534,7 +619,12 @@ export function PlaybackLine(props: {
                   name={ids.subtitles}
                   checked={track.id === subtitlesId}
                   label={subtitleLabel(track)}
-                  onChoose={() => choose({ ...chosen, subtitles: track.id }, t("plays.subtitlesSaid", { track: subtitleLabel(track) }))}
+                  onChoose={() =>
+                    choose(
+                      { ...chosen, subtitles: track.id },
+                      t("plays.subtitlesSaid", { track: subtitleLabel(track) }),
+                    )
+                  }
                 />
               ))}
             </fieldset>
@@ -549,7 +639,15 @@ export function PlaybackLine(props: {
 }
 
 /** A radio row in How it plays. */
-function Choice(props: { name: string; checked: boolean; disabled?: boolean; label: string; note?: string | null; notes?: NoteLine[]; onChoose: () => void }) {
+function Choice(props: {
+  name: string;
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  note?: string | null;
+  notes?: NoteLine[];
+  onChoose: () => void;
+}) {
   const id = useId();
   const notes = props.notes ?? (props.note ? [{ text: props.note }] : []);
   return (
@@ -577,7 +675,6 @@ function Choice(props: { name: string; checked: boolean; disabled?: boolean; lab
   );
 }
 
-
 /** What an administrator's action did, said on the page. */
 export interface Flash {
   tone: NoticeTone;
@@ -603,7 +700,9 @@ const SEARCH_FROM = 24;
 /** A crew role in words: "Director", "Music"; one the client doesn't know, as the server names it. */
 export function roleWord(role: string): string {
   const key = `work:crew.${role}`;
-  return i18n.exists(key) ? t(key as `work:crew.${"director" | "writer" | "producer" | "composer" | "creator"}`) : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
+  return i18n.exists(key)
+    ? t(key as `work:crew.${"director" | "writer" | "producer" | "composer" | "creator"}`)
+    : role.charAt(0).toLocaleUpperCase(locale()) + role.slice(1);
 }
 
 /** A row in Cast & crew: one person, with every part they had in it. */
@@ -625,14 +724,25 @@ function entries(credits: Credit[]): { cast: Entry[]; crew: Entry[] } {
   const crew = new Map<string, Gathered>();
   for (const credit of credits) {
     const into = credit.role === "cast" ? cast : crew;
-    const entry = into.get(credit.person) ?? { person: credit.person, name: credit.name, photo: credit.photo, parts: [], directs: false };
+    const entry = into.get(credit.person) ?? {
+      person: credit.person,
+      name: credit.name,
+      photo: credit.photo,
+      parts: [],
+      directs: false,
+    };
     const part = credit.role === "cast" ? (credit.character ?? "") : roleWord(credit.role);
     if (part && !entry.parts.includes(part)) entry.parts.push(part);
     if (credit.role === "director") entry.directs = true;
     entry.photo ??= credit.photo;
     into.set(credit.person, entry);
   }
-  const done = (entry: Gathered, by: string): Entry => ({ person: entry.person, name: entry.name, photo: entry.photo, part: entry.parts.join(by) });
+  const done = (entry: Gathered, by: string): Entry => ({
+    person: entry.person,
+    name: entry.name,
+    photo: entry.photo,
+    part: entry.parts.join(by),
+  });
   return {
     cast: [...cast.values()].map((e) => done(e, " / ")),
     crew: [...crew.values()].sort((a, b) => Number(b.directs) - Number(a.directs)).map((e) => done(e, ", ")),
@@ -677,7 +787,13 @@ export function Credits({ work }: { work: Pick<WorkDetail, "id" | "title" | "cre
       {total > SEARCH_FROM && (
         <label className="credit-search">
           <Icon name="search" />
-          <input type="search" aria-label={t("credits.findLabel")} placeholder={t("credits.find")} value={find} onChange={(e) => setFind(e.target.value)} />
+          <input
+            type="search"
+            aria-label={t("credits.findLabel")}
+            placeholder={t("credits.find")}
+            value={find}
+            onChange={(e) => setFind(e.target.value)}
+          />
         </label>
       )}
       {groups.map(([label, list]) => (
@@ -754,7 +870,11 @@ export function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
           {copies.map((copy) => {
             const files = copy.files ?? [];
             const { bytes, files: distinct } = copyBytes(copy);
-            const title = [copy.edition, resolution(copy.width, copy.height) ?? t("notYetRead"), copy.dynamic_range ? rangeWord(copy.dynamic_range) : null]
+            const title = [
+              copy.edition,
+              resolution(copy.width, copy.height) ?? t("notYetRead"),
+              copy.dynamic_range ? rangeWord(copy.dynamic_range) : null,
+            ]
               .filter(Boolean)
               .join(" · ");
             return (
@@ -768,7 +888,9 @@ export function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
                         {size(bytes)} · {t("files.count", { count: distinct })}
                       </small>
                     </span>
-                    <span className={copy.available ? "pill ok" : "pill bad"}>{copy.available ? t("files.online") : t("files.offline")}</span>
+                    <span className={copy.available ? "pill ok" : "pill bad"}>
+                      {copy.available ? t("files.online") : t("files.offline")}
+                    </span>
                   </summary>
                   <dl className="probe">
                     {files.map((file, i) => (
@@ -846,7 +968,9 @@ export function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
 function providerName(provider?: string | null): string {
   if (!provider) return t("work:providers.unknown");
   const key = `work:providers.${provider}`;
-  return i18n.exists(key) ? t(key as `work:providers.${"tmdb" | "imdb" | "tvdb"}`) : provider.toLocaleUpperCase(locale());
+  return i18n.exists(key)
+    ? t(key as `work:providers.${"tmdb" | "imdb" | "tvdb"}`)
+    : provider.toLocaleUpperCase(locale());
 }
 
 /** Where a value or a picture came from, in words. */
@@ -939,11 +1063,25 @@ export function MoreMenu(props: {
   const lists = useWorkListItems({ work, admin: props.admin, trigger, menuOpen: open });
   return (
     <div className="more-group">
-      <button ref={trigger} type="button" className="sheet-secondary" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+      <button
+        ref={trigger}
+        type="button"
+        className="sheet-secondary"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(!open)}
+      >
         <Icon name="more" />
         {t("more.title")}
       </button>
-      <Menu label={t("more.for", { title: work.title })} title={t("more.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
+      <Menu
+        label={t("more.for", { title: work.title })}
+        title={t("more.title")}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={trigger}
+        className="more-menu"
+      >
         {queueable && (
           <QueueMenuItems
             target={target}
@@ -996,41 +1134,41 @@ export function MoreMenu(props: {
           <>
             <p className="menu-head">{t("more.forAdmins")}</p>
             <button type="button" onClick={() => openDialog("fix")}>
-          <Icon name="match" />
-          <span>
-            {matchWord}
-            <small>{tmdb ? t("more.matchedTo", { id: tmdb }) : t("more.notMatched")}</small>
-          </span>
-        </button>
-        <button type="button" onClick={() => openDialog("edit")}>
-          <Icon name="pencil" />
-          <span>
-            {t("edit.title")}
-            <small>{t("more.editHint")}</small>
-          </span>
-        </button>
-        <button type="button" onClick={() => openDialog("art")}>
-          <Icon name="image" />
-          <span>
-            {t("art.title")}
-            <small>{t("more.artHint")}</small>
-          </span>
-        </button>
-        <button
-          type="button"
-         
-          disabled={scan.isPending}
-          onClick={() => {
-            setOpen(false);
-            scan.mutate();
-          }}
-        >
-          <Icon name="scan" />
-          <span>
-            {t("more.scan")}
-            <small>{t("more.scanHint")}</small>
-          </span>
-        </button>
+              <Icon name="match" />
+              <span>
+                {matchWord}
+                <small>{tmdb ? t("more.matchedTo", { id: tmdb }) : t("more.notMatched")}</small>
+              </span>
+            </button>
+            <button type="button" onClick={() => openDialog("edit")}>
+              <Icon name="pencil" />
+              <span>
+                {t("edit.title")}
+                <small>{t("more.editHint")}</small>
+              </span>
+            </button>
+            <button type="button" onClick={() => openDialog("art")}>
+              <Icon name="image" />
+              <span>
+                {t("art.title")}
+                <small>{t("more.artHint")}</small>
+              </span>
+            </button>
+            <button
+              type="button"
+
+              disabled={scan.isPending}
+              onClick={() => {
+                setOpen(false);
+                scan.mutate();
+              }}
+            >
+              <Icon name="scan" />
+              <span>
+                {t("more.scan")}
+                <small>{t("more.scanHint")}</small>
+              </span>
+            </button>
           </>
         )}
       </Menu>
@@ -1045,7 +1183,14 @@ export function MoreMenu(props: {
             <Trans
               t={t}
               i18nKey="fix.now"
-              components={{ id: <>{tmdb}</>, work: <strong>{work.year != null ? t("fix.titleYear", { title: work.title, year: work.year }) : work.title}</strong> }}
+              components={{
+                id: <>{tmdb}</>,
+                work: (
+                  <strong>
+                    {work.year != null ? t("fix.titleYear", { title: work.title, year: work.year }) : work.title}
+                  </strong>
+                ),
+              }}
             />
           ) : (
             t("fix.none")
@@ -1079,7 +1224,9 @@ export function MoreMenu(props: {
 
 /** Why a candidate scored as it did, for and against. */
 function reasons(candidate: Candidate): [boolean, string][] {
-  const why: [boolean, string][] = [[candidate.same_title, candidate.same_title ? t("work:fix.titleMatches") : t("work:fix.titleDiffers")]];
+  const why: [boolean, string][] = [
+    [candidate.same_title, candidate.same_title ? t("work:fix.titleMatches") : t("work:fix.titleDiffers")],
+  ];
   if (candidate.years_off != null) {
     why.push(
       candidate.years_off === 0
@@ -1092,7 +1239,9 @@ function reasons(candidate: Candidate): [boolean, string][] {
 
 /** A candidate's name: "Tenet (2020)". */
 function candidateName(candidate: Candidate): string {
-  return candidate.year != null ? t("work:fix.titleYear", { title: candidate.title, year: candidate.year }) : candidate.title;
+  return candidate.year != null
+    ? t("work:fix.titleYear", { title: candidate.title, year: candidate.year })
+    : candidate.title;
 }
 
 /**
@@ -1100,11 +1249,24 @@ function candidateName(candidate: Candidate): string {
  * for its title and year, best first with why, then searching again or
  * entering an id.
  */
-function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current?: string; onClose: () => void; onDone: (flash: Flash) => void }) {
+function FixBody({
+  work,
+  current,
+  onClose,
+  onDone,
+}: {
+  work: WorkDetail;
+  current?: string;
+  onClose: () => void;
+  onDone: (flash: Flash) => void;
+}) {
   const { t } = useTranslation("work");
   const client = useQueryClient();
   const navigate = useNavigate();
-  const [search, setSearch] = useState<{ title: string; year: number | null }>({ title: work.title, year: work.year ?? null });
+  const [search, setSearch] = useState<{ title: string; year: number | null }>({
+    title: work.title,
+    year: work.year ?? null,
+  });
   const [asked, setAsked] = useState<"list" | "id" | null>(null);
   const library = work.library?.id;
   // A show's candidates are shows, and TheTVDB knows them by id too.
@@ -1130,9 +1292,16 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
   });
   const match = useMutation({
     mutationFn: (to: { provider: string; id: string; name?: string }) =>
-      call(api.POST("/api/v1/works/{id}/match", { params: { path: { id: work.id } }, body: { provider: to.provider, id: to.id } })),
+      call(
+        api.POST("/api/v1/works/{id}/match", {
+          params: { path: { id: work.id } },
+          body: { provider: to.provider, id: to.id },
+        }),
+      ),
     onSuccess: (result, to) => {
-      const said = t("fix.matched", { name: to.name ?? t("fix.providerId", { provider: providerName(to.provider), id: to.id }) });
+      const said = t("fix.matched", {
+        name: to.name ?? t("fix.providerId", { provider: providerName(to.provider), id: to.id }),
+      });
       onClose();
       // Its details, its place in lists and searches: all of it changes.
       void client.invalidateQueries();
@@ -1211,7 +1380,9 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
                   {!isCurrent && (
                     <Button
                       aria-label={t("fix.chooseName", { name: candidateName(c) })}
-                      busy={match.isPending && match.variables?.id === c.id && asked === "list" ? t("fix.choosing") : false}
+                      busy={
+                        match.isPending && match.variables?.id === c.id && asked === "list" ? t("fix.choosing") : false
+                      }
                       disabled={match.isPending}
                       onClick={() => {
                         setAsked("list");
@@ -1231,8 +1402,22 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
         <form className="other-way" onSubmit={searchAgain} noValidate>
           <h4>{t("fix.searchAgain")}</h4>
           <div className="row">
-            <Field label={t("fix.title")} name="title" defaultValue={search.title} autoComplete="off" className="grow" />
-            <Field label={t("fix.year")} name="year" defaultValue={search.year ?? ""} inputMode="numeric" autoComplete="off" required={false} className="year" />
+            <Field
+              label={t("fix.title")}
+              name="title"
+              defaultValue={search.title}
+              autoComplete="off"
+              className="grow"
+            />
+            <Field
+              label={t("fix.year")}
+              name="year"
+              defaultValue={search.year ?? ""}
+              inputMode="numeric"
+              autoComplete="off"
+              required={false}
+              className="year"
+            />
             <Button type="submit" icon="search">
               {t("fix.search")}
             </Button>
@@ -1272,13 +1457,21 @@ function FixBody({ work, current, onClose, onDone }: { work: WorkDetail; current
 /** A field's name: "Sort title"; one the client doesn't know, as the server names it. */
 function fieldLabel(field: string): string {
   const key = `work:fields.${field}`;
-  return i18n.exists(key) ? t(key as `work:fields.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`) : field;
+  return i18n.exists(key)
+    ? t(
+        key as `work:fields.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`,
+      )
+    : field;
 }
 
 /** That a field was saved: "Saved sort title.", a sentence of each field's own; one the client doesn't know, as the server names it. */
 function savedWords(field: string): string {
   const key = `work:edit.savedField.${field}`;
-  return i18n.exists(key) ? t(key as `work:edit.savedField.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`) : t("work:edit.saved", { label: field });
+  return i18n.exists(key)
+    ? t(
+        key as `work:edit.savedField.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`,
+      )
+    : t("work:edit.saved", { label: field });
 }
 
 /** A field's value as its control shows it: genres joined by commas, which `valueOf` splits on, in every language. */
@@ -1326,7 +1519,9 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
       call(
         api.PATCH("/api/v1/works/{id}/fields", {
           params: { path: { id: work.id } },
-          body: (body.revert ? { revert: [body.field] } : { set: { [body.field]: body.set } }) as components["schemas"]["FieldsChange"],
+          body: (body.revert
+            ? { revert: [body.field] }
+            : { set: { [body.field]: body.set } }) as components["schemas"]["FieldsChange"],
         }),
       ),
     onSuccess: (answer: WorkFields, body) => {
@@ -1361,7 +1556,13 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
       </form>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-muted" aria-live="polite">
-          {said === null ? t("edit.saveAsYouGo") : said === "failed" ? null : said.revert ? t("edit.wentBack", { label: fieldLabel(said.field) }) : savedWords(said.field)}
+          {said === null
+            ? t("edit.saveAsYouGo")
+            : said === "failed"
+              ? null
+              : said.revert
+                ? t("edit.wentBack", { label: fieldLabel(said.field) })
+                : savedWords(said.field)}
         </p>
         <Button kind="primary" onClick={onClose}>
           {t("done")}
@@ -1371,7 +1572,13 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
   );
 }
 
-function FieldRow(props: { info: FieldInfo; provider?: string | null; error?: string; onSave: (value: unknown) => void; onRevert: () => void }) {
+function FieldRow(props: {
+  info: FieldInfo;
+  provider?: string | null;
+  error?: string;
+  onSave: (value: unknown) => void;
+  onRevert: () => void;
+}) {
   const { info, provider } = props;
   const { t } = useTranslation("work");
   const id = useId();
@@ -1422,11 +1629,15 @@ function FieldRow(props: { info: FieldInfo; provider?: string | null; error?: st
             <Icon name="pencil" />
             <span>
               {replaced?.on ? t("edit.yourEditOn", { day: shortDay(replaced.on) }) : t("edit.yourEdit")}
-              {replaced && from && ` ${t("edit.replaced", { from, value: valueText(replaced.value) || t("edit.nothing") })}`}
+              {replaced &&
+                from &&
+                ` ${t("edit.replaced", { from, value: valueText(replaced.value) || t("edit.nothing") })}`}
             </span>
             {replaced && (
               <Button kind="quiet" onClick={props.onRevert}>
-                {replaced.source === "provider" ? t("edit.useProvider", { provider: providerName(provider) }) : t("edit.goBack")}
+                {replaced.source === "provider"
+                  ? t("edit.useProvider", { provider: providerName(provider) })
+                  : t("edit.goBack")}
               </Button>
             )}
           </>
@@ -1466,12 +1677,25 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
   const provider = work.ids.find((id) => id.provider === "tmdb") ? "tmdb" : "provider";
   const choose = useMutation({
     mutationFn: (to: { kind: string; option: string | null }) =>
-      call(api.PUT("/api/v1/works/{id}/artwork/{kind}", { params: { path: { id: work.id, kind: to.kind } }, body: { option: to.option } })),
+      call(
+        api.PUT("/api/v1/works/{id}/artwork/{kind}", {
+          params: { path: { id: work.id, kind: to.kind } },
+          body: { option: to.option },
+        }),
+      ),
     onSuccess: (_, to) => {
       void art.refetch();
       void client.invalidateQueries({ queryKey: ["work", work.id] });
       const poster = to.kind === "poster";
-      setSaid(to.option ? (poster ? t("art.posterChosen") : t("art.backdropChosen")) : poster ? t("art.posterLeft") : t("art.backdropLeft"));
+      setSaid(
+        to.option
+          ? poster
+            ? t("art.posterChosen")
+            : t("art.backdropChosen")
+          : poster
+            ? t("art.posterLeft")
+            : t("art.backdropLeft"),
+      );
     },
     onError: (error) => setSaid(error.message),
   });
@@ -1507,8 +1731,19 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
         ))}
       </div>
       {kinds.map((k) => (
-        <div key={k.kind} role="tabpanel" id={`${ids}-panel-${k.kind}`} aria-labelledby={`${ids}-tab-${k.kind}`} hidden={tab !== k.kind}>
-          <ArtGrid kind={k} provider={provider} busy={choose.isPending} onChoose={(option) => choose.mutate({ kind: k.kind, option })} />
+        <div
+          key={k.kind}
+          role="tabpanel"
+          id={`${ids}-panel-${k.kind}`}
+          aria-labelledby={`${ids}-tab-${k.kind}`}
+          hidden={tab !== k.kind}
+        >
+          <ArtGrid
+            kind={k}
+            provider={provider}
+            busy={choose.isPending}
+            onChoose={(option) => choose.mutate({ kind: k.kind, option })}
+          />
         </div>
       ))}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1523,7 +1758,17 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
   );
 }
 
-function ArtGrid({ kind, provider, busy, onChoose }: { kind: ArtworkKind; provider: string; busy: boolean; onChoose: (option: string | null) => void }) {
+function ArtGrid({
+  kind,
+  provider,
+  busy,
+  onChoose,
+}: {
+  kind: ArtworkKind;
+  provider: string;
+  busy: boolean;
+  onChoose: (option: string | null) => void;
+}) {
   const name = useId();
   const { t } = useTranslation("work");
   const poster = kind.kind === "poster";
@@ -1554,14 +1799,19 @@ function ArtGrid({ kind, provider, busy, onChoose }: { kind: ArtworkKind; provid
           <span>
             <strong>{pictureLabel(option, provider)}</strong>
             <small>
-              {[option.width && option.height ? `${option.width} × ${option.height}` : null, !kind.by_owner && option.chosen ? t("art.shownNow") : null]
+              {[
+                option.width && option.height ? `${option.width} × ${option.height}` : null,
+                !kind.by_owner && option.chosen ? t("art.shownNow") : null,
+              ]
                 .filter(Boolean)
                 .join(" · ")}
             </small>
           </span>
         </label>
       ))}
-      {kind.options.length === 0 && <p className="text-sm text-muted">{poster ? t("art.noPosters") : t("art.noBackdrops")}</p>}
+      {kind.options.length === 0 && (
+        <p className="text-sm text-muted">{poster ? t("art.noPosters") : t("art.noBackdrops")}</p>
+      )}
     </fieldset>
   );
 }

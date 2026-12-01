@@ -4,7 +4,15 @@
 // or an outlined star and "Rate", and opens the five stars, a slider for
 // keys, a remote and a controller as much as a pointer.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import type { WorkDetail } from "../api";
 import { Icon, Menu } from "../ui";
@@ -155,7 +163,12 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
       return;
     }
     const rtl = getComputedStyle(event.currentTarget).direction === "rtl";
-    const step: Record<string, number> = { ArrowRight: rtl ? -1 : 1, ArrowUp: 1, ArrowLeft: rtl ? 1 : -1, ArrowDown: -1 };
+    const step: Record<string, number> = {
+      ArrowRight: rtl ? -1 : 1,
+      ArrowUp: 1,
+      ArrowLeft: rtl ? 1 : -1,
+      ArrowDown: -1,
+    };
     let to: number | null = null;
     if (event.key in step) to = Math.max(0, Math.min(10, rating + (step[event.key] ?? 0)));
     else if (["Home", "0", "Delete", "Backspace"].includes(event.key)) to = 0;
@@ -186,7 +199,7 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
       <button
         ref={trigger}
         type="button"
-        className={`sheet-secondary rate-chip${rating ? " is-rated" : ""}`}
+        className={`sheet-secondary rate-chip${rating ? "is-rated" : ""}`}
         aria-label={t("rating.chip", { value: starWords(rating) })}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -196,16 +209,21 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
         <Icon name="star" />
         {rating ? <b>{starShort(rating)}</b> : t("rating.rate")}
       </button>
-      <Menu label={t("rating.for", { title: work.title })} title={t("rating.name")} open={open}
+      <Menu
+        label={t("rating.for", { title: work.title })}
+        title={t("rating.name")}
+        open={open}
         onClose={() => {
           setOpen(false);
           setHover(null);
         }}
-        trigger={trigger} className="more-menu rate-menu">
+        trigger={trigger}
+        className="more-menu rate-menu"
+      >
         <p className="menu-head">{t("rating.name")}</p>
         <div
           ref={stars}
-          className={`my-stars${hover !== null ? " is-hover" : ""}`}
+          className={`my-stars${hover !== null ? "is-hover" : ""}`}
           role="slider"
           tabIndex={0}
           aria-label={t("rating.name")}

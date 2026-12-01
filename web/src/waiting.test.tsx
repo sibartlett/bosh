@@ -15,12 +15,16 @@ afterEach(() => {
 /** `useWaiting` for an administrator, with the client's own retries, slowed. */
 function waitingFor(work: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: 3, retryDelay: 60_000 } } });
-  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
   return renderHook(() => useWaiting(true)(work), { wrapper });
 }
 
 test("a failing list isn't waited for while it's asked again: the work is on its way", async () => {
-  serve({ "GET /api/v1/libraries/needs-match": () => ({ status: 500, body: { code: "internal", message: "Not today." } }) });
+  serve({
+    "GET /api/v1/libraries/needs-match": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+  });
   const { result } = waitingFor("w1");
   expect(result.current).toBeUndefined();
   await waitFor(() => expect(result.current).toBe(false));
@@ -37,7 +41,9 @@ test("a work listed waits; one not listed doesn't", async () => {
 test("anyone but an administrator never waits, and isn't asked", () => {
   const sent = serve({});
   const client = new QueryClient();
-  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  );
   const { result } = renderHook(() => useWaiting(false)("w1"), { wrapper });
   expect(result.current).toBe(false);
   expect(sent).toHaveLength(0);

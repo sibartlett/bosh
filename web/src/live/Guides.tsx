@@ -51,7 +51,9 @@ export function GuidesPage() {
     onMutate: async (ids) => {
       await client.cancelQueries({ queryKey: guidesQuery.queryKey });
       const before = client.getQueryData(guidesQuery.queryKey);
-      client.setQueryData(guidesQuery.queryKey, { items: ids.map((id) => items.find((g) => g.id === id)).filter(Boolean) });
+      client.setQueryData(guidesQuery.queryKey, {
+        items: ids.map((id) => items.find((g) => g.id === id)).filter(Boolean),
+      });
       return { before };
     },
     onError: (_error, _ids, context) => {
@@ -93,7 +95,11 @@ export function GuidesPage() {
               <li
                 key={guide.id}
                 {...reorder.row(guide.id)}
-                className={cx(reorder.dragging === guide.id && "live-dragging", reorder.over === guide.id && reorder.dragging !== guide.id && "live-over", "rounded-lg")}
+                className={cx(
+                  reorder.dragging === guide.id && "live-dragging",
+                  reorder.over === guide.id && reorder.dragging !== guide.id && "live-over",
+                  "rounded-lg",
+                )}
               >
                 <GuideCard
                   guide={guide}
@@ -113,7 +119,9 @@ export function GuidesPage() {
         </div>
       )}
       <DaysAhead />
-      {adding === "kinds" && <AddGuide sd={sdConnection} onClose={() => setAdding(null)} onXmltv={() => setAdding("xmltv")} />}
+      {adding === "kinds" && (
+        <AddGuide sd={sdConnection} onClose={() => setAdding(null)} onXmltv={() => setAdding("xmltv")} />
+      )}
       {adding === "xmltv" && <XmltvDialog onClose={() => setAdding(null)} />}
       {editing && <XmltvDialog guide={editing} connection={byId.get(editing.id)} onClose={() => setEditing(null)} />}
     </div>
@@ -155,7 +163,10 @@ function GuideCard(props: {
     <Pill icon="clock">{t("guides.status.reading")}</Pill>
   );
   return (
-    <article aria-labelledby={`live-g-${g.id}`} className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+    <article
+      aria-labelledby={`live-g-${g.id}`}
+      className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4"
+    >
       <div className="flex flex-wrap items-center gap-3">
         <Grip {...props.grip} title={t("order.drag")} />
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-tint-soft text-primary-soft">
@@ -173,7 +184,13 @@ function GuideCard(props: {
         {status}
         <MoveButtons name={g.name} first={props.first} last={props.last} busy={props.moving} onMove={props.onMove} />
         <div className="flex flex-wrap gap-2 max-sm:w-full">
-          <Button kind="secondary" icon="scan" busy={fetch.isPending && t("guides.fetching")} disabled={fetch.isSuccess} onClick={() => fetch.mutate()}>
+          <Button
+            kind="secondary"
+            icon="scan"
+            busy={fetch.isPending && t("guides.fetching")}
+            disabled={fetch.isSuccess}
+            onClick={() => fetch.mutate()}
+          >
             {fetch.isSuccess ? t("guides.queued") : t("guides.fetch")}
           </Button>
           {sd ? (
@@ -182,7 +199,12 @@ function GuideCard(props: {
               {t("guides.lineups")}
             </Link>
           ) : own ? null : (
-            <Button kind="quiet" icon="pencil" aria-label={t("guides.editName", { name: g.name })} onClick={props.onEdit}>
+            <Button
+              kind="quiet"
+              icon="pencil"
+              aria-label={t("guides.editName", { name: g.name })}
+              onClick={props.onEdit}
+            >
               {t("guides.edit")}
             </Button>
           )}
@@ -210,7 +232,10 @@ function GuideCard(props: {
                 {sd && (
                   <>
                     {" · "}
-                    <Link to="/settings/live-tv/guides/sd/match" className="font-semibold text-primary-strong underline">
+                    <Link
+                      to="/settings/live-tv/guides/sd/match"
+                      className="font-semibold text-primary-strong underline"
+                    >
                       {t("guides.match")}
                     </Link>
                   </>
@@ -233,7 +258,8 @@ function GuideCard(props: {
 function AddGuide({ sd, onClose, onXmltv }: { sd?: Connection; onClose: () => void; onXmltv: () => void }) {
   const { t } = useTranslation("live");
   const navigate = useNavigate();
-  const card = "flex w-full cursor-pointer flex-col items-start gap-1.5 rounded-lg border border-line bg-raised p-4 text-left hover:bg-well";
+  const card =
+    "flex w-full cursor-pointer flex-col items-start gap-1.5 rounded-lg border border-line bg-raised p-4 text-left hover:bg-well";
   return (
     <Dialog open onClose={onClose} title={t("guides.addTitle")} description={t("guides.addLine")}>
       <div className="grid gap-3">
@@ -288,7 +314,9 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
   const save = useMutation({
     mutationFn: async () => {
       const settings =
-        source === "address" ? { address: address.trim() || undefined, file: guide ? null : undefined } : { file: path.trim(), address: guide && hadAddress ? null : undefined };
+        source === "address"
+          ? { address: address.trim() || undefined, file: guide ? null : undefined }
+          : { file: path.trim(), address: guide && hadAddress ? null : undefined };
       if (guide) {
         return call(
           api.PATCH("/api/v1/connections/{id}", {
@@ -297,9 +325,12 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
           }),
         );
       }
-      return call(api.POST("/api/v1/connections", { body: { integration: "xmltv", name: name.trim() || null, settings } }));
+      return call(
+        api.POST("/api/v1/connections", { body: { integration: "xmltv", name: name.trim() || null, settings } }),
+      );
     },
-    onSuccess: (answer) => done(guide ? t("guides.savedSaid") : t("guides.addedSaid", { name: answer.connection.name })),
+    onSuccess: (answer) =>
+      done(guide ? t("guides.savedSaid") : t("guides.addedSaid", { name: answer.connection.name })),
   });
   const remove = useMutation({
     mutationFn: () => call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: guide?.id ?? "" } } })),
@@ -328,7 +359,14 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
   return (
     <Dialog open onClose={onClose} title={guide ? guide.name : t("guides.xmltvTitle")}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
-        <Field label={t("guides.form.name")} required={false} value={name} onChange={(e) => setName(e.target.value)} placeholder={t("guides.form.namePlaceholder")} autoComplete="off" />
+        <Field
+          label={t("guides.form.name")}
+          required={false}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t("guides.form.namePlaceholder")}
+          autoComplete="off"
+        />
         <Segmented<Source>
           legend={t("guides.form.source")}
           value={source}

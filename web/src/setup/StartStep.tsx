@@ -17,8 +17,20 @@ export function StartStep(props: StepProps) {
       <Title>{t("start.title")}</Title>
       {props.notice}
       <div className="mt-8 grid gap-3">
-        <Choice icon="folder" name={t("start.fresh")} about={t("start.freshLine")} current={chosen && !plex} onClick={() => props.choose(false)} />
-        <Choice icon="move" name={t("start.plex")} about={t("start.plexLine")} current={chosen && plex} onClick={() => props.choose(true)} />
+        <Choice
+          icon="folder"
+          name={t("start.fresh")}
+          about={t("start.freshLine")}
+          current={chosen && !plex}
+          onClick={() => props.choose(false)}
+        />
+        <Choice
+          icon="move"
+          name={t("start.plex")}
+          about={t("start.plexLine")}
+          current={chosen && plex}
+          onClick={() => props.choose(true)}
+        />
       </div>
       <button
         type="button"
@@ -43,9 +55,13 @@ function Choice(props: { icon: IconName; name: string; about: string; current: b
         <Icon name={props.icon} className="size-6" />
       </span>
       <span className="grid gap-1">
-        <span className="flex flex-wrap items-center gap-2 text-md font-semibold leading-snug">
+        <span className="flex flex-wrap items-center gap-2 text-md leading-snug font-semibold">
           {props.name}
-          {props.current && <span className="rounded-full bg-tint px-2 py-0.5 text-xs font-semibold text-primary-strong">{t("start.chosen")}</span>}
+          {props.current && (
+            <span className="rounded-full bg-tint px-2 py-0.5 text-xs font-semibold text-primary-strong">
+              {t("start.chosen")}
+            </span>
+          )}
         </span>
         <span className="text-base text-ink-soft">{props.about}</span>
       </span>

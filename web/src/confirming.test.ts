@@ -2,7 +2,8 @@ import { expect, test } from "vitest";
 import { confirming } from "./api";
 import { settleConfirmation } from "./confirm/confirmation";
 
-const refused = () => new Response(JSON.stringify({ code: "confirmation_required", message: "Confirm it's you." }), { status: 403 });
+const refused = () =>
+  new Response(JSON.stringify({ code: "confirmation_required", message: "Confirm it's you." }), { status: 403 });
 const fine = () => new Response("{}", { status: 200 });
 
 test("a request that needn't confirm is sent once (#185)", async () => {

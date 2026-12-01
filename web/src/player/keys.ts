@@ -33,7 +33,29 @@ export interface Focus {
 }
 
 /** Keys a field keeps for itself, unless they're the player's letters. */
-const letters = new Set(["k", "K", "j", "J", "l", "L", "f", "F", "m", "M", "c", "C", "n", "N", "q", "Q", "s", "S", "<", ">", "?"]);
+const letters = new Set([
+  "k",
+  "K",
+  "j",
+  "J",
+  "l",
+  "L",
+  "f",
+  "F",
+  "m",
+  "M",
+  "c",
+  "C",
+  "n",
+  "N",
+  "q",
+  "Q",
+  "s",
+  "S",
+  "<",
+  ">",
+  "?",
+]);
 
 /** What `key` asks of the player; null for a key it leaves alone. */
 export function commandFor(key: string, focus: Focus): Command | null {

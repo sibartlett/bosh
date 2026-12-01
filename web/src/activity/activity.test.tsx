@@ -29,8 +29,21 @@ function day24() {
 }
 
 const disks = [
-  { free_bytes: 2.1e12, total_bytes: 4e12, low: false, holds: [{ what: "data", path: "/var/lib/bosh" }, { what: "transcoding", path: "/var/lib/bosh/transcode" }] },
-  { free_bytes: 3e9, total_bytes: 8e12, low: true, holds: [{ what: "library", name: "Movies", path: "/volume1/movies" }] },
+  {
+    free_bytes: 2.1e12,
+    total_bytes: 4e12,
+    low: false,
+    holds: [
+      { what: "data", path: "/var/lib/bosh" },
+      { what: "transcoding", path: "/var/lib/bosh/transcode" },
+    ],
+  },
+  {
+    free_bytes: 3e9,
+    total_bytes: 8e12,
+    low: true,
+    holds: [{ what: "library", name: "Movies", path: "/volume1/movies" }],
+  },
 ];
 const numbers = { hour: [], transcoder: { up: true, streams: 0, video: 0, hardware: 0, software: 0 }, disks };
 
@@ -66,11 +79,23 @@ function signedIn(more: Record<string, Handler> = {}, who: object = me) {
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/activity/server": () => ({ status: 200, body: numbers }),
     // The head counts what's playing, on every tab.
-    "GET /api/v1/activity/sessions": () => ({ status: 200, body: { items: [], totals: { playing: 0, paused: 0, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 } } }),
+    "GET /api/v1/activity/sessions": () => ({
+      status: 200,
+      body: { items: [], totals: { playing: 0, paused: 0, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 } },
+    }),
     "GET /api/v1/activity/sending": () => ({ status: 200, body: { items: [], clients: 0, kbps: 0 } }),
     "GET /api/v1/activity/dashboard": (_, url) => {
       asked.push(url.search);
-      return { status: 200, body: { range: url.searchParams.get("range") ?? "24h", buckets: day24(), video_limit: 4, hardware_share: 0.91, minutes_at_limit: 12 } };
+      return {
+        status: 200,
+        body: {
+          range: url.searchParams.get("range") ?? "24h",
+          buckets: day24(),
+          video_limit: 4,
+          hardware_share: 0.91,
+          minutes_at_limit: 12,
+        },
+      };
     },
     ...Object.fromEntries(
       Object.entries(more).map(([route, handler]) => [
@@ -103,14 +128,21 @@ test("the dashboard's charts say what matters, read out under the arrow keys, an
   await waitFor(() => expect(at.current).toBe("/activity/dashboard"));
   expect(await screen.findByRole("heading", { level: 1, name: "Activity" })).toBeTruthy();
   const streams = await screen.findByRole("region", { name: "Sessions, by how they play" });
-  expect(within(streams).getByText(/at once\. Ordered by how much the server does/).textContent).toMatch(/Busiest at .+: 8 sessions at once/);
+  expect(within(streams).getByText(/at once\. Ordered by how much the server does/).textContent).toMatch(
+    /Busiest at .+: 8 sessions at once/,
+  );
   // A legend, as there's more than one series.
-  for (const key of ["Direct Play", "Direct Stream or Audio Transcoding", "Video Transcoding"]) expect(within(streams).getAllByText(key).length).toBeGreaterThan(0);
+  for (const key of ["Direct Play", "Direct Stream or Audio Transcoding", "Video Transcoding"])
+    expect(within(streams).getAllByText(key).length).toBeGreaterThan(0);
 
   const conversions = screen.getByRole("region", { name: "The transcoder's video conversions" });
   expect(conversions.textContent).toMatch(/At the limit of 4 for 12 min in all\. 91% converted with the hardware/);
-  expect(screen.getByRole("region", { name: "The processor" }).textContent).toMatch(/Bosh averaged \d+%; the whole computer \d+%/);
-  expect(screen.getByRole("region", { name: "Memory" }).textContent).toMatch(/Bosh averaged 1\.2\sGB; the whole computer 6\sGB of 16\sGB/);
+  expect(screen.getByRole("region", { name: "The processor" }).textContent).toMatch(
+    /Bosh averaged \d+%; the whole computer \d+%/,
+  );
+  expect(screen.getByRole("region", { name: "Memory" }).textContent).toMatch(
+    /Bosh averaged 1\.2\sGB; the whole computer 6\sGB of 16\sGB/,
+  );
 
   // The arrow keys read each hour; End is this hour.
   const plot = within(streams).getByRole("group", { name: /Use the left and right arrows to read each hour/ });
@@ -136,7 +168,9 @@ test("free space names what each disk holds, and a low one says what Bosh does a
   const [first, second] = within(free).getAllByRole("listitem");
   expect(first?.textContent).toMatch(/The data folder and transcoding.*2\.1\sTB free of 4\.0\sTB/);
   expect(first?.textContent).not.toMatch(/Under 5 GB/);
-  expect(second?.textContent).toMatch(/Movies.*3\.0\sGB free of 8\.0\sTB.*Under 5 GB or 5% free\..*New files may not fit/);
+  expect(second?.textContent).toMatch(
+    /Movies.*3\.0\sGB free of 8\.0\sTB.*Under 5 GB or 5% free\..*New files may not fit/,
+  );
   expect(screen.getByText("Space is low on the disk with Movies.")).toBeTruthy();
 });
 
@@ -157,7 +191,14 @@ test("History lists plays by day, filters them in the address, shows earlier one
           items: [
             play("1", today, { ended: null, finished: false, position_ms: 10 * 60_000 }),
             play("2", yesterday, {
-              work: { id: "w2", kind: "episode", title: "Bad Dates", season: 5, episode: 1, show: { id: "s", name: "Slow Horses" } },
+              work: {
+                id: "w2",
+                kind: "episode",
+                title: "Bad Dates",
+                season: 5,
+                episode: 1,
+                show: { id: "s", name: "Slow Horses" },
+              },
               library: { id: "ls", name: "Shows" },
               method: "direct",
               finished: false,
@@ -165,9 +206,18 @@ test("History lists plays by day, filters them in the address, shows earlier one
               duration_ms: 100 * 60_000,
             }),
             // Brought from Plex when the household moved in.
-            play("4", yesterday - hour, { device: { name: "Living Room TV", kind: "plex", app: "Plex", version: "" }, method: "direct" }),
+            play("4", yesterday - hour, {
+              device: { name: "Living Room TV", kind: "plex", app: "Plex", version: "" },
+              method: "direct",
+            }),
             // And one whose copy's length wasn't known.
-            play("5", yesterday - 2 * hour, { device: { name: "iOS", kind: "plex", app: "Plex", version: "" }, method: "direct", played_ms: 0, position_ms: null, duration_ms: null }),
+            play("5", yesterday - 2 * hour, {
+              device: { name: "iOS", kind: "plex", app: "Plex", version: "" },
+              method: "direct",
+              played_ms: 0,
+              position_ms: null,
+              duration_ms: null,
+            }),
           ],
           next: "1700000000000.abc",
           choices,
@@ -180,7 +230,9 @@ test("History lists plays by day, filters them in the address, shows earlier one
   expect(await screen.findByRole("heading", { level: 2, name: "Today" })).toBeTruthy();
   expect(screen.getByRole("heading", { level: 2, name: "Yesterday" })).toBeTruthy();
   const rows = screen.getAllByRole("listitem");
-  expect(rows[0]?.textContent).toMatch(/Film 1.*2020 · Movies.*Priya.*Living Room Apple TV.*Video Transcoding.*47 min.*Watching now/);
+  expect(rows[0]?.textContent).toMatch(
+    /Film 1.*2020 · Movies.*Priya.*Living Room Apple TV.*Video Transcoding.*47 min.*Watching now/,
+  );
   expect(rows[1]?.textContent).toMatch(/Slow Horses.*S5 E1 · “Bad Dates” · Shows.*Direct Play.*Stopped at 41%/);
   expect(rows[2]?.textContent).toMatch(/Film 4.*Living Room TV.*Played on Plex.*47 min.*Finished/);
   expect(rows[2]?.textContent).not.toMatch(/Direct Play/);
@@ -190,7 +242,9 @@ test("History lists plays by day, filters them in the address, shows earlier one
   expect(within(rows[0]!).getByRole("link", { name: "Film 1" }).getAttribute("href")).toBe("/works/w1");
   expect(within(rows[1]!).getByRole("link", { name: "Slow Horses" }).getAttribute("href")).toBe("/works/w2");
   expect(screen.getByText("Plays are kept for a year.")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Change in Settings → Server" }).getAttribute("href")).toBe("/settings/server#server-history");
+  expect(screen.getByRole("link", { name: "Change in Settings → Server" }).getAttribute("href")).toBe(
+    "/settings/server#server-history",
+  );
 
   await userEvent.click(screen.getByRole("button", { name: "Show earlier plays" }));
   expect(await screen.findByText("Film 3")).toBeTruthy();
@@ -206,7 +260,12 @@ test("History lists plays by day, filters them in the address, shows earlier one
 });
 
 test("a server with no plays yet says what History will show", async () => {
-  signedIn({ "GET /api/v1/activity/history": () => ({ status: 200, body: { items: [], choices: { profiles: [], libraries: [], devices: [] }, kept: "forever" } }) });
+  signedIn({
+    "GET /api/v1/activity/history": () => ({
+      status: 200,
+      body: { items: [], choices: { profiles: [], libraries: [], devices: [] }, kept: "forever" },
+    }),
+  });
   start("/activity/history");
   expect(await screen.findByRole("heading", { name: "No plays yet" })).toBeTruthy();
   expect(screen.getByText("Plays are kept forever.")).toBeTruthy();
@@ -234,14 +293,24 @@ test("Settings → Server → History asks before a shorter time, naming the pla
   const { sent, asked } = signedIn({
     "GET /api/v1/server/settings": () => ({
       status: 200,
-      body: { name: "Den", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" },
+      body: {
+        name: "Den",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
     }),
     "GET /api/v1/server/history": () => ({ status: 200, body: { keep } }),
     "PUT /api/v1/server/history": (body) => {
       keep = (body as { keep: string }).keep;
       return { status: 200, body: { keep } };
     },
-    "GET /api/v1/server/history/kept-out": () => ({ status: 200, body: { plays: 1204, any: true, before: "2026-08-26T00:00:00Z" } }),
+    "GET /api/v1/server/history/kept-out": () => ({
+      status: 200,
+      body: { plays: 1204, any: true, before: "2026-08-26T00:00:00Z" },
+    }),
   });
   start("/settings/server");
   const select = await screen.findByLabelText("Keep plays for");
@@ -252,11 +321,18 @@ test("Settings → Server → History asks before a shorter time, naming the pla
   expect(asked).toContain("?keep=3m");
   expect(sent.some((s) => s.route === "PUT /api/v1/server/history")).toBe(false);
   await userEvent.click(within(dialog).getByRole("button", { name: "Keep 3 months" }));
-  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/server/history").map((s) => s.body)).toEqual([{ keep: "3m" }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/server/history").map((s) => s.body)).toEqual([{ keep: "3m" }]),
+  );
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 
   await userEvent.selectOptions(screen.getByLabelText("Keep plays for"), "forever");
-  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/server/history").map((s) => s.body)).toEqual([{ keep: "3m" }, { keep: "forever" }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/server/history").map((s) => s.body)).toEqual([
+      { keep: "3m" },
+      { keep: "forever" },
+    ]),
+  );
   expect(sent.filter((s) => s.route === "GET /api/v1/server/history/kept-out")).toHaveLength(1);
 });
 
@@ -265,10 +341,20 @@ test("another administrator shortening how long plays are kept is told every acc
     {
       "GET /api/v1/server/settings": () => ({
         status: 200,
-        body: { name: "Den", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" },
+        body: {
+          name: "Den",
+          language: "en",
+          country: "US",
+          time_zone: "Europe/London",
+          time_zone_set: false,
+          host_time_zone: "Europe/London",
+        },
       }),
       "GET /api/v1/server/history": () => ({ status: 200, body: { keep: "1y" } }),
-      "GET /api/v1/server/history/kept-out": () => ({ status: 200, body: { any: true, before: "2026-08-26T00:00:00Z" } }),
+      "GET /api/v1/server/history/kept-out": () => ({
+        status: 200,
+        body: { any: true, before: "2026-08-26T00:00:00Z" },
+      }),
     },
     { ...me, profile: { ...me.profile, role: "admin" } },
   );
@@ -341,7 +427,11 @@ test("the network says when nothing was sent, and nobody is being sent anything"
   signedIn({
     "GET /api/v1/activity/dashboard": (_, url) => ({
       status: 200,
-      body: { range: url.searchParams.get("range") ?? "24h", buckets: day24().map((b) => ({ ...b, sent_home: undefined, sent_away: undefined })), minutes_at_limit: 0 },
+      body: {
+        range: url.searchParams.get("range") ?? "24h",
+        buckets: day24().map((b) => ({ ...b, sent_home: undefined, sent_away: undefined })),
+        minutes_at_limit: 0,
+      },
     }),
   });
   start("/activity/dashboard");
@@ -358,7 +448,9 @@ test("hours Bosh wasn't running aren't blamed on counting", async () => {
       body: {
         range: url.searchParams.get("range") ?? "24h",
         // Installed 21 hours ago: nothing at all before then.
-        buckets: day24().map((b, i) => (i < 3 ? { start: b.start, plays: { direct: 0, streamed: 0, video: 0 }, video_conversions: 0 } : b)),
+        buckets: day24().map((b, i) =>
+          i < 3 ? { start: b.start, plays: { direct: 0, streamed: 0, video: 0 }, video_conversions: 0 } : b,
+        ),
         minutes_at_limit: 0,
       },
     }),
@@ -395,9 +487,18 @@ test("who Bosh is sending to stays under an as-of line when a later ask fails", 
   vi.useFakeTimers({ shouldAdvanceTime: true });
   try {
     let fails = false;
-    const line = { profile: { id: "pp", name: "Priya" }, device: null, address: "192.168.1.40", home: true, kbps: 2_000 };
+    const line = {
+      profile: { id: "pp", name: "Priya" },
+      device: null,
+      address: "192.168.1.40",
+      home: true,
+      kbps: 2_000,
+    };
     signedIn({
-      "GET /api/v1/activity/sending": () => (fails ? { status: 500, body: { error: { code: "internal" } } } : { status: 200, body: { items: [line], clients: 1, kbps: line.kbps } }),
+      "GET /api/v1/activity/sending": () =>
+        fails
+          ? { status: 500, body: { error: { code: "internal" } } }
+          : { status: 200, body: { items: [line], clients: 1, kbps: line.kbps } },
     });
     start("/activity/dashboard");
     const now = await screen.findByRole("region", { name: "Sending now" });

@@ -9,7 +9,18 @@
 // as watched (left to the page on a limited profile's cards). A TV has
 // none: OK opens the page, where More is.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent,
+  type MouseEvent,
+  type PointerEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -46,7 +57,11 @@ function useSpot(open: boolean, anchor: RefObject<HTMLElement | null>, width = 3
       if (!box) return;
       const left = Math.max(12, Math.min(box.right - width, window.innerWidth - width - 12));
       const below = window.innerHeight - box.bottom;
-      setSpot(below > 320 || below > box.top ? { position: "fixed", left, top: box.bottom + 4, zIndex: 40 } : { position: "fixed", left, bottom: window.innerHeight - box.top + 4, zIndex: 40 });
+      setSpot(
+        below > 320 || below > box.top
+          ? { position: "fixed", left, top: box.bottom + 4, zIndex: 40 }
+          : { position: "fixed", left, bottom: window.innerHeight - box.top + 4, zIndex: 40 },
+      );
     };
     place();
     window.addEventListener("resize", place);
@@ -73,7 +88,15 @@ function Floating({ style, children }: { style: CSSProperties | undefined; child
  * The card and its ⋯: the link (`card`), a long-press or the context-menu
  * key on it opening the menu, and the ⋯ beside its caption.
  */
-export function CardWithMenu({ work, children, label }: { work: WorkSummary; label: string; children: (handlers: CardHandlers) => ReactNode }) {
+export function CardWithMenu({
+  work,
+  children,
+  label,
+}: {
+  work: WorkSummary;
+  label: string;
+  children: (handlers: CardHandlers) => ReactNode;
+}) {
   const { t } = useTranslation("collections");
   const [open, setOpen] = useState<"menu" | "picker" | null>(null);
   const link = useRef<HTMLAnchorElement>(null);
@@ -95,7 +118,11 @@ export function CardWithMenu({ work, children, label }: { work: WorkSummary; lab
     onContextMenu: (event) => {
       // The context-menu key, or a long-press: this card's menu. A mouse's
       // right button keeps the browser's own (open in a new tab).
-      if (viaKey.current || held.current?.opened || (event.nativeEvent as globalThis.PointerEvent).pointerType === "touch") {
+      if (
+        viaKey.current ||
+        held.current?.opened ||
+        (event.nativeEvent as globalThis.PointerEvent).pointerType === "touch"
+      ) {
         event.preventDefault();
         viaKey.current = false;
         setOpen("menu");
@@ -113,7 +140,8 @@ export function CardWithMenu({ work, children, label }: { work: WorkSummary; lab
     onPointerUp: () => window.clearTimeout(held.current?.timer),
     onPointerCancel: () => window.clearTimeout(held.current?.timer),
     onPointerMove: (event) => {
-      if (event.pointerType === "touch" && (Math.abs(event.movementX) > 4 || Math.abs(event.movementY) > 4)) window.clearTimeout(held.current?.timer);
+      if (event.pointerType === "touch" && (Math.abs(event.movementX) > 4 || Math.abs(event.movementY) > 4))
+        window.clearTimeout(held.current?.timer);
     },
     onClick: (event) => {
       // The press that opened the menu doesn't open the page too.
@@ -165,7 +193,17 @@ export interface CardHandlers {
   onClick?: (event: MouseEvent<HTMLAnchorElement>) => void;
 }
 
-function CardPicker({ work, anchor, back, onClose }: { work: WorkSummary; anchor: RefObject<HTMLElement | null>; back: RefObject<HTMLElement | null>; onClose: () => void }) {
+function CardPicker({
+  work,
+  anchor,
+  back,
+  onClose,
+}: {
+  work: WorkSummary;
+  anchor: RefObject<HTMLElement | null>;
+  back: RefObject<HTMLElement | null>;
+  onClose: () => void;
+}) {
   const spot = useSpot(true, anchor, 360);
   return (
     <Floating style={spot}>
@@ -219,7 +257,11 @@ function CardMenuPanel(props: {
     try {
       const state = await setListed(work.id, !listed);
       void refreshList(client, work.id);
-      done(state.listed ? t("collections:card.listed", { title: work.title }) : t("collections:card.unlisted", { title: work.title }));
+      done(
+        state.listed
+          ? t("collections:card.listed", { title: work.title })
+          : t("collections:card.unlisted", { title: work.title }),
+      );
     } catch (error) {
       done((error as Error).message);
     }
@@ -243,7 +285,14 @@ function CardMenuPanel(props: {
   };
   return (
     <Floating style={spot}>
-      <Menu label={t("collections:card.menuFor", { title: work.title })} title={work.title} open onClose={props.onClose} trigger={props.back} className="more-menu card-menu">
+      <Menu
+        label={t("collections:card.menuFor", { title: work.title })}
+        title={work.title}
+        open
+        onClose={props.onClose}
+        trigger={props.back}
+        className="more-menu card-menu"
+      >
         {queueable && (
           <QueueMenuItems
             target={target}
@@ -251,11 +300,13 @@ function CardMenuPanel(props: {
             title={work.title}
             onPick={() => undefined}
             onAdded={(added) =>
-              done(added.message, () =>
-                void added.undo().then(
-                  (said) => done(said),
-                  (error: Error) => done(error.message),
-                ),
+              done(
+                added.message,
+                () =>
+                  void added.undo().then(
+                    (said) => done(said),
+                    (error: Error) => done(error.message),
+                  ),
               )
             }
             onProblem={(message) => done(message)}

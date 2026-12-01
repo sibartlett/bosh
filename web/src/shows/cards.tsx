@@ -39,12 +39,24 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
     available: work.available,
     sayWhy: true,
   });
-  const detail = !show.next && work.resume?.duration_ms && place !== null ? timeLeft(work.resume.position_ms, work.resume.duration_ms) : t("card.next");
+  const detail =
+    !show.next && work.resume?.duration_ms && place !== null
+      ? timeLeft(work.resume.position_ms, work.resume.duration_ms)
+      : t("card.next");
   const picture = show.still ?? work.backdrop ?? work.poster;
-  const label = place !== null ? t("card.resume", { show: show.show_title, line, detail }) : t("card.play", { show: show.show_title, line, detail });
+  const label =
+    place !== null
+      ? t("card.resume", { show: show.show_title, line, detail })
+      : t("card.play", { show: show.show_title, line, detail });
   return (
     <>
-      <button type="button" className="resume-card" aria-label={label} aria-disabled={!work.available || undefined} onClick={() => start(place !== null ? undefined : 0)}>
+      <button
+        type="button"
+        className="resume-card"
+        aria-label={label}
+        aria-disabled={!work.available || undefined}
+        onClick={() => start(place !== null ? undefined : 0)}
+      >
         <ResumeArt picture={picture} place={place} kind="tv" />
         <strong>
           <bdi>{show.show_title}</bdi>
@@ -64,9 +76,12 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
   const { t } = useTranslation("browse");
   const place = share(work.resume);
   const unavailable = work.available ? null : t("poster.unavailable");
-  const left = work.resume?.duration_ms && place !== null ? timeLeft(work.resume.position_ms, work.resume.duration_ms) : null;
+  const left =
+    work.resume?.duration_ms && place !== null ? timeLeft(work.resume.position_ms, work.resume.duration_ms) : null;
   const { start, status } = usePlayWhere({ work: work.id, title: work.title, available: work.available, sayWhy: true });
-  const label = left ? t("resumeCard.resume", { title: work.title, detail: left }) : t("resumeCard.play", { title: work.title });
+  const label = left
+    ? t("resumeCard.resume", { title: work.title, detail: left })
+    : t("resumeCard.play", { title: work.title });
   return (
     <>
       <button
@@ -77,8 +92,14 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
         onClick={() => start(place !== null ? undefined : 0)}
       >
         <ResumeArt picture={work.backdrop} place={place} kind="movie" />
-        {unavailable && <span className="badges"><span className="badge state">{unavailable}</span></span>}
-        <strong><bdi>{work.title}</bdi></strong>
+        {unavailable && (
+          <span className="badges">
+            <span className="badge state">{unavailable}</span>
+          </span>
+        )}
+        <strong>
+          <bdi>{work.title}</bdi>
+        </strong>
         {work.year != null && <small>{work.year}</small>}
         {left && <small>{left}</small>}
       </button>
@@ -87,7 +108,15 @@ export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; ar
   );
 }
 
-function ResumeArt({ picture, place, kind }: { picture: WorkInfo["backdrop"]; place: number | null; kind: "tv" | "movie" }) {
+function ResumeArt({
+  picture,
+  place,
+  kind,
+}: {
+  picture: WorkInfo["backdrop"];
+  place: number | null;
+  kind: "tv" | "movie";
+}) {
   return (
     <span className="resume-still">
       {picture ? <Picture src={picture.address} width={picture.width} height={picture.height} /> : <Icon name={kind} />}

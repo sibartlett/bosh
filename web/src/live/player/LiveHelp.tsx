@@ -53,21 +53,22 @@ export function LiveHelp({ onClose, remote }: { onClose: () => void; remote?: { 
                 <dd>{t(`live:keys.remote.${key}`, { device: remote.device })}</dd>
               </div>
             ))}
-          {!remote && KEYS.map((key) => (
-            <div key={key}>
-              <dt>
-                {t(`live:keys.${key}.keys`)
-                  .split("|")
-                  .map((k, i) => (
-                    <span key={k}>
-                      {i > 0 && ` ${t("live:keys.or")} `}
-                      <kbd>{k}</kbd>
-                    </span>
-                  ))}
-              </dt>
-              <dd>{t(`live:keys.${key}.does`)}</dd>
-            </div>
-          ))}
+          {!remote &&
+            KEYS.map((key) => (
+              <div key={key}>
+                <dt>
+                  {t(`live:keys.${key}.keys`)
+                    .split("|")
+                    .map((k, i) => (
+                      <span key={k}>
+                        {i > 0 && ` ${t("live:keys.or")} `}
+                        <kbd>{k}</kbd>
+                      </span>
+                    ))}
+                </dt>
+                <dd>{t(`live:keys.${key}.does`)}</dd>
+              </div>
+            ))}
         </dl>
         {remote && <p className="p-hint lv-help-note">{t("live:keys.remote.note", { device: remote.device })}</p>}
       </div>

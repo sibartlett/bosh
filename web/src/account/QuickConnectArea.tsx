@@ -45,7 +45,9 @@ function deviceIcon(device: string): "phone" | "computer" | "tv" {
 
 /** Until when approving is locked, from a refusal that says so. */
 function lockedUntil(error: unknown): number | null {
-  return error instanceof Failure && error.reason === "quick_connect_locked" ? Date.now() + (error.retryAfter ?? 600) * 1000 : null;
+  return error instanceof Failure && error.reason === "quick_connect_locked"
+    ? Date.now() + (error.retryAfter ?? 600) * 1000
+    : null;
 }
 
 function isOff(error: unknown): boolean {
@@ -92,7 +94,8 @@ export function QuickConnectArea({ me }: { me: Me }) {
   const lookup = useMutation({
     mutationFn: (typed: string) => call(api.POST("/api/v1/quick-connect/lookup", { body: { code: typed } })),
     // When it ends, by this browser's clock: from the seconds the server says are left, as the clocks may differ.
-    onSuccess: (request, typed) => setStage({ kind: "check", code: typed, request, endsAt: Date.now() + request.ends_in * 1000 }),
+    onSuccess: (request, typed) =>
+      setStage({ kind: "check", code: typed, request, endsAt: Date.now() + request.ends_in * 1000 }),
     onError: (error) => {
       const until = lockedUntil(error);
       if (until) return setLocked(until);
@@ -144,10 +147,16 @@ export function QuickConnectArea({ me }: { me: Me }) {
           <Notice
             tone="good"
             live={false}
-            title={t("quickConnect.doneTitle", { app: request.app || t("quickConnect.anApp"), device: request.device || t("quickConnect.aDevice"), name: stage.as })}
+            title={t("quickConnect.doneTitle", {
+              app: request.app || t("quickConnect.anApp"),
+              device: request.device || t("quickConnect.aDevice"),
+              name: stage.as,
+            })}
             action={<Button onClick={() => back()}>{t("quickConnect.another")}</Button>}
           >
-            <p className="text-pretty">{me.profile.main ? t("quickConnect.doneLine") : t("quickConnect.doneLineMain")}</p>
+            <p className="text-pretty">
+              {me.profile.main ? t("quickConnect.doneLine") : t("quickConnect.doneLineMain")}
+            </p>
           </Notice>
         </div>
       </div>
@@ -187,7 +196,13 @@ export function QuickConnectArea({ me }: { me: Me }) {
           <p className="text-pretty">{`${tryAgainIn(Math.max(1, Math.ceil((locked - current) / 1000)))} ${t("quickConnect.lockedLine")}`}</p>
         </Notice>
       ) : (
-        <Notice tone="trouble" icon="shield" live={false} title={t("quickConnect.warnTitle")} className="max-w-[44rem] bg-caution-soft [&>svg]:text-caution">
+        <Notice
+          tone="trouble"
+          icon="shield"
+          live={false}
+          title={t("quickConnect.warnTitle")}
+          className="max-w-[44rem] bg-caution-soft [&>svg]:text-caution"
+        >
           <p className="text-pretty">{t("quickConnect.warn")}</p>
         </Notice>
       )}
@@ -259,7 +274,8 @@ function Check(props: {
         return setPinError(t("quickConnect.pinNeeded", { name }));
       }
       if (error.code === "pin_locked") return setPinError(t("quickConnect.pinStopped", { name }));
-      if (error.status === 429) return setPinError(`${t("quickConnect.pinResting", { name })} ${tryAgainIn(error.retryAfter ?? 900)}`);
+      if (error.status === 429)
+        return setPinError(`${t("quickConnect.pinResting", { name })} ${tryAgainIn(error.retryAfter ?? 900)}`);
     },
   });
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -281,17 +297,37 @@ function Check(props: {
     const timer = window.setTimeout(onGone, Math.max(0, endsAt - Date.now()));
     return () => window.clearTimeout(timer);
   }, [endsAt, onGone, approving]);
-  const shownError = approve.error && approve.error instanceof Failure && !pinError && !lockedUntil(approve.error) && !isOff(approve.error) && !isNotWaiting(approve.error) ? approve.error : null;
+  const shownError =
+    approve.error &&
+    approve.error instanceof Failure &&
+    !pinError &&
+    !lockedUntil(approve.error) &&
+    !isOff(approve.error) &&
+    !isNotWaiting(approve.error)
+      ? approve.error
+      : null;
   // A div as a region: the page frame takes the top padding off its first
   // section, which is meant for plain sections, not this card.
   return (
-    <div role="region" aria-labelledby={headingId} className="flex max-w-[44rem] flex-col rounded-lg border border-line bg-raised p-6 max-sm:rounded-md max-sm:p-4">
+    <div
+      role="region"
+      aria-labelledby={headingId}
+      className="flex max-w-[44rem] flex-col rounded-lg border border-line bg-raised p-6 max-sm:rounded-md max-sm:p-4"
+    >
       <div className="flex items-center gap-3.5">
-        <span className="grid size-12 shrink-0 place-items-center rounded-md bg-tint-soft text-primary-strong" aria-hidden="true">
+        <span
+          className="grid size-12 shrink-0 place-items-center rounded-md bg-tint-soft text-primary-strong"
+          aria-hidden="true"
+        >
           <Icon name={deviceIcon(request.device)} className="size-6" />
         </span>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h2 id={headingId} ref={props.headingRef} tabIndex={-1} className="text-subheading font-semibold focus:outline-none">
+          <h2
+            id={headingId}
+            ref={props.headingRef}
+            tabIndex={-1}
+            className="text-subheading font-semibold focus:outline-none"
+          >
             {app} {request.version && <span className="text-base font-normal text-muted">{request.version}</span>}
           </h2>
           <p className="text-md text-ink-soft">{t("quickConnect.saysOn", { device })}</p>
@@ -322,7 +358,13 @@ function Check(props: {
         </dd>
       </dl>
       {!request.home_network && (
-        <Notice tone="trouble" icon="alert" live={false} title={t("quickConnect.awayTitle")} className="mt-4 bg-caution-soft [&>svg]:text-caution">
+        <Notice
+          tone="trouble"
+          icon="alert"
+          live={false}
+          title={t("quickConnect.awayTitle")}
+          className="mt-4 bg-caution-soft [&>svg]:text-caution"
+        >
           <p className="text-pretty">{t("quickConnect.awayLine")}</p>
         </Notice>
       )}
@@ -357,8 +399,18 @@ function Check(props: {
             className="mt-4 max-w-56 [&_input]:font-mono [&_input]:tracking-[0.2em]"
           />
         )}
-        {!pick?.pin_needed && pinError && <p role="alert" className="mt-4 text-sm text-danger">{pinError}</p>}
-        <Notice tone="trouble" icon="shield" live={false} title={t("quickConnect.finalTitle")} className="mt-5 mb-4 bg-caution-soft [&>svg]:text-caution">
+        {!pick?.pin_needed && pinError && (
+          <p role="alert" className="mt-4 text-sm text-danger">
+            {pinError}
+          </p>
+        )}
+        <Notice
+          tone="trouble"
+          icon="shield"
+          live={false}
+          title={t("quickConnect.finalTitle")}
+          className="mt-5 mb-4 bg-caution-soft [&>svg]:text-caution"
+        >
           <p className="text-pretty">{t("quickConnect.final", { name: pick?.name ?? "" })}</p>
         </Notice>
         <div className="flex flex-wrap gap-3 max-sm:[&>button]:flex-[1_1_100%]">
@@ -385,7 +437,13 @@ function ProfileChoice({ pick, checked, onChoose }: { pick: Pick; checked: boole
         checked ? "bg-tint shadow-[inset_0_0_0_1.5px_var(--color-primary-strong)]" : "hover:bg-well",
       )}
     >
-      <input type="radio" name="quick-connect-profile" checked={checked} onChange={onChoose} className="size-[18px] shrink-0 accent-primary" />
+      <input
+        type="radio"
+        name="quick-connect-profile"
+        checked={checked}
+        onChange={onChoose}
+        className="size-[18px] shrink-0 accent-primary"
+      />
       <Face id={pick.id} name={pick.name} picture={pick.picture} className="size-11 text-[19px]" />
       <span className="flex min-w-0 flex-col gap-0.5">
         <strong className="font-semibold">{pick.name}</strong>

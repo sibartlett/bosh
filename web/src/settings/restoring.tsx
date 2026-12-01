@@ -10,49 +10,29 @@ import { madeAt, type BackupFacts } from "./backups";
 
 /** What a checked backup is: when it was made and by what, whether it opens here, and what it holds. */
 /** `opens` false where the screen says so already (the first-start check). */
-export function Facts({
-  facts,
-  className,
-  opens = true,
-}: {
-  facts: BackupFacts;
-  className?: string;
-  opens?: boolean;
-}) {
+export function Facts({ facts, className, opens = true }: { facts: BackupFacts; className?: string; opens?: boolean }) {
   const { t } = useTranslation("backups");
-  const holds = [
-    t("facts.accounts", { count: facts.accounts }),
-    t("facts.libraries", { count: facts.libraries }),
-  ];
+  const holds = [t("facts.accounts", { count: facts.accounts }), t("facts.libraries", { count: facts.libraries })];
   const rows: [string, React.ReactNode][] = [];
   if (facts.server_name) rows.push([t("facts.server"), facts.server_name]);
   rows.push([
     t("facts.made"),
-    facts.version
-      ? t("facts.madeBy", { when: madeAt(facts.made), version: facts.version })
-      : madeAt(facts.made),
+    facts.version ? t("facts.madeBy", { when: madeAt(facts.made), version: facts.version }) : madeAt(facts.made),
   ]);
   if (opens)
     rows.push([
       t("facts.opens"),
       <span key="opens" className="inline-flex items-start gap-1.5">
         <Icon name="check" className="mt-0.5 size-4 shrink-0 text-accent" />
-        {facts.opens === "older"
-          ? t("facts.opensOlder")
-          : t("facts.opensCurrent")}
+        {facts.opens === "older" ? t("facts.opensOlder") : t("facts.opensCurrent")}
       </span>,
     ]);
   rows.push([
     t("facts.holds"),
-    facts.keys
-      ? andList([...holds, t("facts.theKeys")])
-      : t("facts.holdsWithoutKeys", { things: andList(holds) }),
+    facts.keys ? andList([...holds, t("facts.theKeys")]) : t("facts.holdsWithoutKeys", { things: andList(holds) }),
   ]);
   if (facts.uploads_left_out > 0)
-    rows.push([
-      t("facts.leftOut"),
-      t("facts.uploadsLeftOut", { count: facts.uploads_left_out }),
-    ]);
+    rows.push([t("facts.leftOut"), t("facts.uploadsLeftOut", { count: facts.uploads_left_out })]);
   return (
     <dl className={cx("grid border-t border-line text-base", className)}>
       {rows.map(([term, detail]) => (
@@ -94,37 +74,22 @@ export function RestoreSteps({ steps, at }: { steps: Step[]; at: number }) {
         {steps.map((step, n) => {
           const state = n < at ? "done" : n === at ? "now" : "next";
           return (
-            <li
-              key={step.title}
-              className={cx(
-                "flex items-start gap-3",
-                state === "next" ? "text-muted" : "text-ink",
-              )}
-            >
+            <li key={step.title} className={cx("flex items-start gap-3", state === "next" ? "text-muted" : "text-ink")}>
               {state === "done" ? (
                 <Icon name="check" className="size-5 shrink-0 text-accent" />
               ) : state === "now" ? (
                 <Spinner />
               ) : (
-                <span
-                  className="size-5 shrink-0 rounded-full border-[1.5px] border-line-control"
-                  aria-hidden="true"
-                />
+                <span className="size-5 shrink-0 rounded-full border-[1.5px] border-line-control" aria-hidden="true" />
               )}
               <span className="grid gap-0.5">
                 <strong className="font-medium">
                   {step.title}
                   <span className="sr-only">
-                    {state === "done"
-                      ? t("steps.done")
-                      : state === "now"
-                        ? t("steps.now")
-                        : ""}
+                    {state === "done" ? t("steps.done") : state === "now" ? t("steps.now") : ""}
                   </span>
                 </strong>
-                {state !== "next" && step.detail && (
-                  <small className="text-sm text-ink-soft">{step.detail}</small>
-                )}
+                {state !== "next" && step.detail && <small className="text-sm text-ink-soft">{step.detail}</small>}
               </span>
             </li>
           );
@@ -155,8 +120,7 @@ export function useHeldOpen(
       return;
     }
     requestAnimationFrame(() => {
-      if (box.current?.querySelector("dialog")?.open === false)
-        setKey((n) => n + 1);
+      if (box.current?.querySelector("dialog")?.open === false) setKey((n) => n + 1);
     });
   };
   return { box, key, close };

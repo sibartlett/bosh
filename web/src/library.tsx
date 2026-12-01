@@ -43,7 +43,11 @@ export function withFirst(first: Page, pages: Page[]): Page {
   const shared = [...first.items].reverse().find((work) => was.has(work.id));
   const from = shared ? (was.get(shared.id) ?? -1) + 1 : 0;
   const now = new Set(first.items.map((work) => work.id));
-  return { ...first, items: [...first.items, ...old.items.slice(from).filter((work) => !now.has(work.id))], next: old.next };
+  return {
+    ...first,
+    items: [...first.items, ...old.items.slice(from).filter((work) => !now.has(work.id))],
+    next: old.next,
+  };
 }
 
 function worksPage(id: string, after: string, filters: Filters = {}) {
@@ -54,7 +58,13 @@ function worksPage(id: string, after: string, filters: Filters = {}) {
   );
 }
 
-export function LibraryPage({ me, section = "library" }: { me: Me; section?: "library" | "recommended" | "collections" | "box-sets" }) {
+export function LibraryPage({
+  me,
+  section = "library",
+}: {
+  me: Me;
+  section?: "library" | "recommended" | "collections" | "box-sets";
+}) {
   const { id = "" } = useParams();
   // Another library starts at its top.
   if (section !== "library") return <LibrarySection key={id} id={id} me={me} section={section} />;
@@ -62,7 +72,13 @@ export function LibraryPage({ me, section = "library" }: { me: Me; section?: "li
 }
 
 /** The library's head: its icon and name, then its sections. */
-function LibraryHead({ library, children }: { library: { id: string; name: string; kind: string } | undefined; children?: ReactNode }) {
+function LibraryHead({
+  library,
+  children,
+}: {
+  library: { id: string; name: string; kind: string } | undefined;
+  children?: ReactNode;
+}) {
   return (
     <div className="library-head">
       <div className="library-name">
@@ -76,7 +92,15 @@ function LibraryHead({ library, children }: { library: { id: string; name: strin
 }
 
 /** Recommended, Collections, or a movie library's Box sets. */
-function LibrarySection({ id, me, section }: { id: string; me: Me; section: "recommended" | "collections" | "box-sets" }) {
+function LibrarySection({
+  id,
+  me,
+  section,
+}: {
+  id: string;
+  me: Me;
+  section: "recommended" | "collections" | "box-sets";
+}) {
   const libraries = useQuery(librariesQuery);
   const library = libraries.data?.items.find((l) => l.id === id);
   if (libraries.data && (!library || (section === "box-sets" && library.kind !== "movies"))) return <NothingHere />;
@@ -135,7 +159,9 @@ function Library({ id, me }: { id: string; me: Me }) {
     ...scanQuery(id),
     enabled: asked,
     refetchInterval: (query) =>
-      query.state.data?.queued && !query.state.data.scanning ? waitingEvery(Math.max(askedAt.current, endedAt.current)) : false,
+      query.state.data?.queued && !query.state.data.scanning
+        ? waitingEvery(Math.max(askedAt.current, endedAt.current))
+        : false,
   });
   const settled = asked && status.data !== undefined && !status.data.queued && status.dataUpdatedAt >= askedAt.current;
   useEffect(() => {
@@ -203,15 +229,19 @@ function Library({ id, me }: { id: string; me: Me }) {
   }, [hasNextPage, isFetchingNextPage, nextFailed, fetchNextPage]);
 
   // One the profile doesn't see answers as one that doesn't exist.
-  if ((libraries.data && !library) || (works.error instanceof Failure && works.error.status === 404)) return <NothingHere />;
+  if ((libraries.data && !library) || (works.error instanceof Failure && works.error.status === 404))
+    return <NothingHere />;
   // A work moved from one page to the next while they're refreshed
   // separately shows once.
   const seen = new Set<string>();
-  const items = (works.data?.pages.flatMap((page) => page.items) ?? []).filter((work) => !seen.has(work.id) && seen.add(work.id));
+  const items = (works.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (work) => !seen.has(work.id) && seen.add(work.id),
+  );
   const total = works.data?.pages[0]?.total;
   // Movies and shows have Filters; the other kinds' come with them.
   const filterable = library?.kind === "movies" || library?.kind === "shows";
-  const noun = (n: number) => (library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) }));
+  const noun = (n: number) =>
+    library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) });
   return (
     <div className="library">
       <LibraryHead library={library}>
@@ -243,7 +273,9 @@ function Library({ id, me }: { id: string; me: Me }) {
       {scan.error && <Problem error={scan.error} />}
       {nextFailed && <Problem error={nextFailed} />}
       {/* A failure after they're shown leaves them shown, and says so above. */}
-      {works.error && !works.isFetchNextPageError && !works.data && <Problem error={works.error} retry={() => void works.refetch()} />}
+      {works.error && !works.isFetchNextPageError && !works.data && (
+        <Problem error={works.error} retry={() => void works.refetch()} />
+      )}
       {!works.data && !works.error && <GridSkeleton />}
       {works.data &&
         (items.length === 0 && filtered ? (

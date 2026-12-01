@@ -49,7 +49,11 @@ export function SdPage() {
   const at = STEPS.indexOf(step);
   return (
     <div className="flex flex-col gap-section">
-      <AreaHead area="live-tv" title={t("sd.title")} back={{ to: "/settings/live-tv/guides", label: t("tabs.guides") }} />
+      <AreaHead
+        area="live-tv"
+        title={t("sd.title")}
+        back={{ to: "/settings/live-tv/guides", label: t("tabs.guides") }}
+      />
       <Steps steps={[t("sd.steps.signIn"), t("sd.steps.lineups"), t("sd.steps.match")]} at={at} />
       {connections.error && <Problem error={connections.error} retry={() => void connections.refetch()} />}
       {connections.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
@@ -79,7 +83,8 @@ function SignIn({ sd }: { sd?: Connection }) {
   const signIn = useMutation({
     mutationFn: () => {
       const settings = { username: username.trim(), password };
-      if (sd) return call(api.PATCH("/api/v1/connections/{id}", { params: { path: { id: sd.id } }, body: { settings } }));
+      if (sd)
+        return call(api.PATCH("/api/v1/connections/{id}", { params: { path: { id: sd.id } }, body: { settings } }));
       return call(api.POST("/api/v1/connections", { body: { integration: SD, name: null, settings } }));
     },
     onSuccess: () => {
@@ -123,9 +128,9 @@ function SignIn({ sd }: { sd?: Connection }) {
         hint={t("sd.passwordHint")}
         error={empty && !password ? t("add.needed") : fieldError(signIn.error, "settings.password")}
       />
-      {signIn.error != null && !fieldError(signIn.error, "settings.username") && !fieldError(signIn.error, "settings.password") && (
-        <Problem error={asError(signIn.error)} />
-      )}
+      {signIn.error != null &&
+        !fieldError(signIn.error, "settings.username") &&
+        !fieldError(signIn.error, "settings.password") && <Problem error={asError(signIn.error)} />}
       <div className="flex flex-wrap gap-3">
         <Button type="submit" kind="primary" busy={signIn.isPending && t("sd.signingIn")}>
           {t("sd.signIn")}
@@ -175,12 +180,20 @@ function Lineups({ sd }: { sd: Connection }) {
   };
   const add = useMutation({
     mutationFn: (lineup: { id: string; name: string }) =>
-      call(api.PUT("/api/v1/connections/{id}/schedules-direct/lineups/{lineup}", { params: { path: { id: sd.id, lineup: lineup.id } } })),
+      call(
+        api.PUT("/api/v1/connections/{id}/schedules-direct/lineups/{lineup}", {
+          params: { path: { id: sd.id, lineup: lineup.id } },
+        }),
+      ),
     onSuccess: (answer, lineup) => changed(answer, t("sd.addedSaid", { name: lineup.name })),
   });
   const remove = useMutation({
     mutationFn: (lineup: { id: string; name: string }) =>
-      call(api.DELETE("/api/v1/connections/{id}/schedules-direct/lineups/{lineup}", { params: { path: { id: sd.id, lineup: lineup.id } } })),
+      call(
+        api.DELETE("/api/v1/connections/{id}/schedules-direct/lineups/{lineup}", {
+          params: { path: { id: sd.id, lineup: lineup.id } },
+        }),
+      ),
     onSuccess: (answer, lineup) => changed(answer, t("sd.removedSaid", { name: lineup.name })),
   });
   const mine = account.data?.lineups ?? [];
@@ -196,7 +209,9 @@ function Lineups({ sd }: { sd: Connection }) {
     if (!country) return;
     setSearch({ country, postal: chosen?.one_postal_code ? (chosen.postal_code_example ?? "") : postal.trim() });
   };
-  const found = (headends.data?.items ?? []).flatMap((h) => h.lineups.map((l) => ({ ...l, transport: h.transport, location: h.location })));
+  const found = (headends.data?.items ?? []).flatMap((h) =>
+    h.lineups.map((l) => ({ ...l, transport: h.transport, location: h.location })),
+  );
   const error = add.error ?? remove.error;
   return (
     <>
@@ -272,7 +287,13 @@ function Lineups({ sd }: { sd: Connection }) {
               className="min-w-[9rem] flex-[1_1_9rem]"
             />
           )}
-          <Button type="submit" kind="secondary" icon="search" disabled={!country || (!chosen?.one_postal_code && !postal.trim())} busy={headends.isFetching && t("sd.finding")}>
+          <Button
+            type="submit"
+            kind="secondary"
+            icon="search"
+            disabled={!country || (!chosen?.one_postal_code && !postal.trim())}
+            busy={headends.isFetching && t("sd.finding")}
+          >
             {t("sd.find")}
           </Button>
         </form>
@@ -281,7 +302,10 @@ function Lineups({ sd }: { sd: Connection }) {
           (found.length === 0 ? (
             <p className="text-base text-muted">{t("sd.noneFound")}</p>
           ) : (
-            <ul aria-label={t("sd.found")} className="flex max-w-[44rem] flex-col divide-y divide-line rounded-lg border border-line bg-raised">
+            <ul
+              aria-label={t("sd.found")}
+              className="flex max-w-[44rem] flex-col divide-y divide-line rounded-lg border border-line bg-raised"
+            >
               {found.map((l) => {
                 const has = mine.some((m) => m.id === l.id);
                 return (
@@ -309,7 +333,11 @@ function Lineups({ sd }: { sd: Connection }) {
         {full && headends.data && <p className="text-sm text-muted">{t("sd.full", { count: most })}</p>}
       </Section>
       <div className="flex flex-wrap gap-3">
-        <Link className={cx(buttonClass("primary"), !mine.length && "pointer-events-none opacity-50")} aria-disabled={!mine.length || undefined} to="/settings/live-tv/guides/sd/match">
+        <Link
+          className={cx(buttonClass("primary"), !mine.length && "pointer-events-none opacity-50")}
+          aria-disabled={!mine.length || undefined}
+          to="/settings/live-tv/guides/sd/match"
+        >
           {t("sd.next")}
         </Link>
         <Link className={buttonClass("quiet")} to="/settings/live-tv/guides">
@@ -323,7 +351,10 @@ function Lineups({ sd }: { sd: Connection }) {
 function LineupRow(props: { name: string; transport?: string | null; location?: string | null; children: ReactNode }) {
   return (
     <li className="flex min-h-[60px] flex-wrap items-center gap-3 px-4 py-2">
-      <Icon name={props.transport?.toLowerCase() === "antenna" ? "antenna" : "tv"} className="size-5 shrink-0 text-ink-soft" />
+      <Icon
+        name={props.transport?.toLowerCase() === "antenna" ? "antenna" : "tv"}
+        className="size-5 shrink-0 text-ink-soft"
+      />
       <span className="grid min-w-0 flex-1 leading-snug">
         <strong className="font-medium">{props.name}</strong>
         <small className="text-sm text-muted">{[props.transport, props.location].filter(Boolean).join(" · ")}</small>
@@ -337,7 +368,12 @@ type How = "number" | "callSign" | "set" | "ask";
 const NONE = "none";
 
 /** How a channel matches a station: its guide channel already, by number, by call sign, or asked. */
-function matchOf(channel: EditorChannel, sdId: string, stations: readonly SdStation[], tuners: readonly string[]): { how: How; station?: SdStation } {
+function matchOf(
+  channel: EditorChannel,
+  sdId: string,
+  stations: readonly SdStation[],
+  tuners: readonly string[],
+): { how: How; station?: SdStation } {
   if (channel.guide === sdId && channel.guide_channel) {
     const station = stations.find((s) => s.id === channel.guide_channel);
     if (station) {
@@ -346,13 +382,16 @@ function matchOf(channel: EditorChannel, sdId: string, stations: readonly SdStat
     }
   }
   // Another guide stays, set by hand or matched; only a tuner's own is matched here.
-  if (channel.guide && channel.guide !== sdId && (channel.set.includes("guide") || !tuners.includes(channel.guide))) return { how: "set" };
+  if (channel.guide && channel.guide !== sdId && (channel.set.includes("guide") || !tuners.includes(channel.guide)))
+    return { how: "set" };
   if (channel.number) {
     const byNumber = stations.filter((s) => s.numbers.includes(channel.number ?? ""));
     if (byNumber.length === 1) return { how: "number", station: byNumber[0] };
   }
   const name = channel.name.toLowerCase();
-  const byCall = stations.filter((s) => s.call_sign && name.split(/[^a-z0-9-]+/).includes(s.call_sign.toLowerCase().replace(/-?dt\d*$/, "")));
+  const byCall = stations.filter(
+    (s) => s.call_sign && name.split(/[^a-z0-9-]+/).includes(s.call_sign.toLowerCase().replace(/-?dt\d*$/, "")),
+  );
   if (byCall.length === 1) return { how: "callSign", station: byCall[0] };
   return { how: "ask" };
 }
@@ -374,7 +413,10 @@ function Match({ sd }: { sd: Connection }) {
     queryFn: async () => {
       const seen = new Map<string, EditorChannel>();
       for (const provider of tunerIds) {
-        const channels = await everyPage((page) => lineupQuery({ ...noFilter, provider }, page, MATCH_PAGE).queryFn(), MATCH_PAGE);
+        const channels = await everyPage(
+          (page) => lineupQuery({ ...noFilter, provider }, page, MATCH_PAGE).queryFn(),
+          MATCH_PAGE,
+        );
         for (const channel of channels) seen.set(channel.id, channel);
       }
       return { items: [...seen.values()] };
@@ -391,11 +433,18 @@ function Match({ sd }: { sd: Connection }) {
   };
   // Asked every 3 seconds while it's read, for 2 minutes from opening at most.
   const [opened] = useState(() => Date.now());
-  const guides = useQuery({ ...guidesQuery, refetchInterval: (q) => (isReading(q.state.data) && Date.now() - opened < 120_000 ? 3000 : false) });
+  const guides = useQuery({
+    ...guidesQuery,
+    refetchInterval: (q) => (isReading(q.state.data) && Date.now() - opened < 120_000 ? 3000 : false),
+  });
   const reading = isReading(guides.data);
   const [picks, setPicks] = useState<Record<string, string>>({});
   const rows = useMemo(
-    () => (lineup.data?.items ?? []).map((channel) => ({ channel, ...matchOf(channel, sd.id, stations.data?.items ?? [], tunerIds) })),
+    () =>
+      (lineup.data?.items ?? []).map((channel) => ({
+        channel,
+        ...matchOf(channel, sd.id, stations.data?.items ?? [], tunerIds),
+      })),
     [lineup.data, stations.data, sd.id],
   );
   const asked = rows.filter((r) => r.how === "ask");
@@ -403,36 +452,54 @@ function Match({ sd }: { sd: Connection }) {
     mutationFn: async () => {
       const changes = rows.flatMap((r) => {
         const pick = picks[r.channel.id];
-        const station = r.how === "ask" ? (pick && pick !== NONE ? pick : undefined) : r.how !== "set" && r.channel.guide_channel !== r.station?.id ? r.station?.id : undefined;
+        const station =
+          r.how === "ask"
+            ? pick && pick !== NONE
+              ? pick
+              : undefined
+            : r.how !== "set" && r.channel.guide_channel !== r.station?.id
+              ? r.station?.id
+              : undefined;
         return station ? [{ id: r.channel.id, station }] : [];
       });
       for (const change of changes) {
-        await call(api.PATCH("/api/v1/live/lineup/{id}", { params: { path: { id: change.id } }, body: { guide: sd.id, guide_channel: change.station } }));
+        await call(
+          api.PATCH("/api/v1/live/lineup/{id}", {
+            params: { path: { id: change.id } },
+            body: { guide: sd.id, guide_channel: change.station },
+          }),
+        );
       }
       await call(api.POST("/api/v1/live/guides/{id}/refresh", { params: { path: { id: sd.id } } }));
       // The channels that take Schedules Direct's guide now: those just set, and those already on it.
-      return rows.filter((r) => (r.how === "ask" ? Boolean(picks[r.channel.id] && picks[r.channel.id] !== NONE) : Boolean(r.station))).length;
+      return rows.filter((r) =>
+        r.how === "ask" ? Boolean(picks[r.channel.id] && picks[r.channel.id] !== NONE) : Boolean(r.station),
+      ).length;
     },
     onSuccess: (changed) => {
       void client.invalidateQueries({ queryKey: liveKey });
-      navigate("/settings/live-tv/guides", { state: { flash: t("sd.doneFlash", { count: changed, shown: count(changed) }) } });
+      navigate("/settings/live-tv/guides", {
+        state: { flash: t("sd.doneFlash", { count: changed, shown: count(changed) }) },
+      });
     },
   });
   if (providers.error || stations.error || lineup.error) {
     const error = providers.error ?? stations.error ?? lineup.error;
-    return <Problem error={asError(error)} retry={() => void Promise.all([providers.refetch(), stations.refetch(), lineup.refetch()])} />;
+    return (
+      <Problem
+        error={asError(error)}
+        retry={() => void Promise.all([providers.refetch(), stations.refetch(), lineup.refetch()])}
+      />
+    );
   }
-  if (providers.isPending || stations.isPending || (tuners.length > 0 && lineup.isPending)) return <Skeleton className="h-80 w-full max-w-[52rem]" />;
+  if (providers.isPending || stations.isPending || (tuners.length > 0 && lineup.isPending))
+    return <Skeleton className="h-80 w-full max-w-[52rem]" />;
   if (tuners.length === 0 || rows.length === 0) {
     return (
       <div className="flex max-w-[44rem] flex-col gap-4">
         <p className="text-base text-ink-soft">{t("sd.noTuner")}</p>
         <div className="flex flex-wrap gap-3">
-          <Button
-            kind="primary"
-            busy={save.isPending && t("saving")}
-            onClick={() => save.mutate()}
-          >
+          <Button kind="primary" busy={save.isPending && t("saving")} onClick={() => save.mutate()}>
             {t("sd.fetch")}
           </Button>
           <Link className={buttonClass("quiet")} to="/settings/live-tv/providers/new/hdhomerun">
@@ -444,10 +511,15 @@ function Match({ sd }: { sd: Connection }) {
     );
   }
   const options = stations.data?.items ?? [];
-  const stationName = (s: SdStation) => [s.call_sign ?? s.name, s.numbers.length ? `(${s.numbers.join(", ")}${s.affiliate ? `, ${s.affiliate}` : ""})` : ""].filter(Boolean).join(" ");
+  const stationName = (s: SdStation) =>
+    [s.call_sign ?? s.name, s.numbers.length ? `(${s.numbers.join(", ")}${s.affiliate ? `, ${s.affiliate}` : ""})` : ""]
+      .filter(Boolean)
+      .join(" ");
   return (
     <>
-      <p className="max-w-[44rem] text-base text-ink-soft">{asked.length ? t("sd.matchLine", { count: asked.length }) : t("sd.matchedAll")}</p>
+      <p className="max-w-[44rem] text-base text-ink-soft">
+        {asked.length ? t("sd.matchLine", { count: asked.length }) : t("sd.matchedAll")}
+      </p>
       <div className="relative max-w-[52rem] overflow-x-auto rounded-lg border border-line bg-raised">
         <table className="w-full border-collapse text-base">
           <thead>
@@ -468,7 +540,10 @@ function Match({ sd }: { sd: Connection }) {
               const label = [channel.number, channel.name].filter(Boolean).join(" ");
               const pick = picks[channel.id] ?? "";
               return (
-                <tr key={channel.id} className={cx("border-b border-line last:border-b-0", how === "ask" && !pick && "bg-caution-soft")}>
+                <tr
+                  key={channel.id}
+                  className={cx("border-b border-line last:border-b-0", how === "ask" && !pick && "bg-caution-soft")}
+                >
                   <th scope="row" className="px-4 py-2 text-left font-medium">
                     <span className="flex items-center gap-3">
                       <ChannelLogo id={channel.id} name={channel.name} logo={channel.logo} />

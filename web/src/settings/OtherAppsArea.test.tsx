@@ -21,14 +21,24 @@ test("Quick Connect turns off from its switch, and says what off means", async (
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/other-apps/settings": () => ({ status: 200, body: { quick_connect: true, discovery: true, discovery_state: "listening" } }),
-    "PATCH /api/v1/other-apps/settings": (body) => ({ status: 200, body: { quick_connect: true, discovery: true, discovery_state: "listening", ...(body as object) } }),
+    "GET /api/v1/other-apps/settings": () => ({
+      status: 200,
+      body: { quick_connect: true, discovery: true, discovery_state: "listening" },
+    }),
+    "PATCH /api/v1/other-apps/settings": (body) => ({
+      status: 200,
+      body: { quick_connect: true, discovery: true, discovery_state: "listening", ...(body as object) },
+    }),
   });
   start("/settings/other-apps");
   const toggle = await screen.findByRole("switch", { name: /Quick Connect/ });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   await userEvent.click(toggle);
-  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/other-apps/settings").map((s) => s.body)).toEqual([{ quick_connect: false }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/other-apps/settings").map((s) => s.body)).toEqual([
+      { quick_connect: false },
+    ]),
+  );
   expect(await screen.findByText(/Quick Connect off\. Saved\./)).toBeTruthy();
   expect(screen.getByText(/apps hide their Quick Connect button/)).toBeTruthy();
 });
@@ -39,7 +49,10 @@ function serveSettings(settings: { discovery: boolean; discovery_state: string |
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/other-apps/settings": () => ({ status: 200, body: { quick_connect: true, ...settings } }),
-    "PATCH /api/v1/other-apps/settings": (body) => ({ status: 200, body: { quick_connect: true, ...settings, ...(body as object), discovery_state: "off" } }),
+    "PATCH /api/v1/other-apps/settings": (body) => ({
+      status: 200,
+      body: { quick_connect: true, ...settings, ...(body as object), discovery_state: "off" },
+    }),
   });
 }
 
@@ -50,7 +63,11 @@ test("Answering apps looking for servers turns off from its switch", async () =>
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(screen.getByText(/on UDP port 7359/)).toBeTruthy();
   await userEvent.click(toggle);
-  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/other-apps/settings").map((s) => s.body)).toEqual([{ discovery: false }]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/other-apps/settings").map((s) => s.body)).toEqual([
+      { discovery: false },
+    ]),
+  );
   expect(await screen.findByText(/Apps don't find Bosh by themselves\. Saved\./)).toBeTruthy();
   expect(screen.getByText(/people type its address in them/)).toBeTruthy();
 });
@@ -94,7 +111,10 @@ test("Turned on, the page follows discovery until it answers", async () => {
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/other-apps/settings": () => {
       asked += 1;
-      return { status: 200, body: { quick_connect: true, discovery: true, discovery_state: asked < 2 ? "off" : "port_taken" } };
+      return {
+        status: 200,
+        body: { quick_connect: true, discovery: true, discovery_state: asked < 2 ? "off" : "port_taken" },
+      };
     },
   });
   start("/settings/other-apps");

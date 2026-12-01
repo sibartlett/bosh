@@ -121,7 +121,11 @@ function queueServer(next: Entry[] = [thing, alien, missiles], more: Partial<Que
     "GET /api/v1/playback/s1/queue": () => ({ status: 200, body: queue() }),
     "POST /api/v1/playback/s1/queue": (body) => {
       const { works: added, at } = body as { works: string[]; at: "next" | "last" };
-      const fresh = added.map((work) => ({ ...(works[work] ?? { work, kind: "film" as const, title: work }), id: `e${made++}`, work }));
+      const fresh = added.map((work) => ({
+        ...(works[work] ?? { work, kind: "film" as const, title: work }),
+        id: `e${made++}`,
+        work,
+      }));
       entries = at === "next" ? [...fresh, ...entries] : [...entries, ...fresh];
       return changed();
     },
@@ -136,7 +140,8 @@ function queueServer(next: Entry[] = [thing, alien, missiles], more: Partial<Que
   };
   for (const id of ["e1", "e2", "e3", ...Array.from({ length: 20 }, (_, n) => `e${100 + n}`)]) {
     routes[`DELETE /api/v1/playback/s1/queue/${id}`] = () => {
-      if (!entries.some((e) => e.id === id)) return { status: 409, body: { code: "conflict", message: "That's not in the queue any more." } };
+      if (!entries.some((e) => e.id === id))
+        return { status: 409, body: { code: "conflict", message: "That's not in the queue any more." } };
       entries = entries.filter((e) => e.id !== id);
       return changed();
     };
@@ -196,7 +201,8 @@ async function view(server: ReturnType<typeof queueServer>, onPlay = vi.fn(), sa
   return { sent, client, onPlay, say };
 }
 
-const rowNames = () => [...document.querySelectorAll(".q-list:not(.is-source) .q-row strong")].map((n) => n.textContent);
+const rowNames = () =>
+  [...document.querySelectorAll(".q-list:not(.is-source) .q-row strong")].map((n) => n.textContent);
 
 test("a row is removed, and Undo puts it back where it was", async () => {
   const server = queueServer();
@@ -232,7 +238,9 @@ test("Move up and Move down put a row after the one before, and can't go past th
   expect(up.getAttribute("aria-disabled")).toBe("true");
   await user.click(up);
   expect(sent).toHaveLength(0);
-  expect(screen.getByRole("button", { name: "Move Slow Horses · S5 E4 · Missiles down" }).getAttribute("aria-disabled")).toBe("true");
+  expect(
+    screen.getByRole("button", { name: "Move Slow Horses · S5 E4 · Missiles down" }).getAttribute("aria-disabled"),
+  ).toBe("true");
 
   await user.click(screen.getByRole("button", { name: "Move The Thing down" }));
   await vi.waitFor(() => expect(rowNames()).toEqual(["Alien", "The Thing", "Slow Horses"]));
@@ -272,7 +280,10 @@ test("Shuffle and Clear say what they did, and Undo puts the order and the title
   expect(screen.getByRole("status").textContent).toContain("Up next is clear.");
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await vi.waitFor(() => expect(server.titles).toEqual(["The Thing", "Alien", "Missiles"]));
-  expect(sent.at(-1)).toMatchObject({ route: "POST /api/v1/playback/s1/queue", body: { works: ["w2", "w3", "w4"], at: "last" } });
+  expect(sent.at(-1)).toMatchObject({
+    route: "POST /api/v1/playback/s1/queue",
+    body: { works: ["w2", "w3", "w4"], at: "last" },
+  });
 });
 
 test("a row gone on another device says the queue changed, and shows it as it is", async () => {
@@ -300,8 +311,10 @@ test("the queue held by an app is shown, not changed; an empty one says how it f
 
 // ---- In the player ----
 
-const reported = (sent: { route: string; body: unknown }[]) => sent.filter((s) => s.route === "POST /api/v1/playback/s1/report").map((s) => s.body);
-const plays = (sent: { route: string; body: unknown }[]) => sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body as Record<string, unknown>);
+const reported = (sent: { route: string; body: unknown }[]) =>
+  sent.filter((s) => s.route === "POST /api/v1/playback/s1/report").map((s) => s.body);
+const plays = (sent: { route: string; body: unknown }[]) =>
+  sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body as Record<string, unknown>);
 const video = () => screen.getByLabelText("Video") as HTMLVideoElement;
 
 test("the player's Queue says how many are next, opens with Q, and a row plays now in this one's place", async () => {
@@ -334,7 +347,13 @@ test("the player's Queue says how many are next, opens with Q, and a row plays n
 
 test("Up next counts at the end and plays on by itself; Autoplay off waits; Still watching? asks", async () => {
   const server = queueServer([thing]);
-  let next: Record<string, unknown> = { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false };
+  let next: Record<string, unknown> = {
+    entry: thing,
+    from_source: false,
+    autoplay: true,
+    count_s: 10,
+    still_watching: false,
+  };
   const sent = signedIn({
     ...server.routes,
     "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
@@ -358,7 +377,10 @@ test("Up next counts at the end and plays on by itself; Autoplay off waits; Stil
 
   // The server's still-watching check: asks, doesn't count, and Keep watching plays on.
   next = { ...next, still_watching: true };
-  const again = signedIn({ ...server.routes, "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }) });
+  const again = signedIn({
+    ...server.routes,
+    "POST /api/v1/playback/s1/report": () => ({ status: 200, body: { next } }),
+  });
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   await vi.waitFor(() => expect(video().src).not.toBe(""));
   video().dispatchEvent(new Event("playing"));
@@ -393,7 +415,10 @@ test("Up next counts at the end and plays on by itself; Autoplay off waits; Stil
 
 test("a queue kept from earlier is said once, with Show it and Clear it", async () => {
   const server = queueServer([thing, alien]);
-  const sent = signedIn({ ...server.routes, "POST /api/v1/play": () => ({ status: 200, body: { ...decision, queue_kept: 2 } }) });
+  const sent = signedIn({
+    ...server.routes,
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, queue_kept: 2 } }),
+  });
   const user = userEvent.setup();
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   const kept = await screen.findByText("Your queue from earlier is still here: 2 up next.");
@@ -402,7 +427,10 @@ test("a queue kept from earlier is said once, with Show it and Clear it", async 
   expect(screen.queryByText("Your queue from earlier is still here: 2 up next.")).toBeNull();
   cleanup();
 
-  const again = signedIn({ ...server.routes, "POST /api/v1/play": () => ({ status: 200, body: { ...decision, queue_kept: 2 } }) });
+  const again = signedIn({
+    ...server.routes,
+    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, queue_kept: 2 } }),
+  });
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   const said = await screen.findByText("Your queue from earlier is still here: 2 up next.");
   await user.click(within(said.closest(".p-kept") as HTMLElement).getByRole("button", { name: "Clear it" }));
@@ -428,7 +456,13 @@ async function connected(sockets: FakeSocket[], targets: unknown[] = []): Promis
   await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(0));
   const socket = sockets.at(-1)!;
   socket.accept();
-  socket.say({ type: "targets", targets: [...targets, { ...laptop, id: "t-self", name: "This one", device: undefined, queue: undefined, state: { playing: "idle" } }] });
+  socket.say({
+    type: "targets",
+    targets: [
+      ...targets,
+      { ...laptop, id: "t-self", name: "This one", device: undefined, queue: undefined, state: { playing: "idle" } },
+    ],
+  });
   socket.say({ type: "announced", id: "t-self" });
   return socket;
 }
@@ -478,7 +512,9 @@ test("Play next follows Play to the device it goes to, and the cast menu says wh
   // Its queue opens in the menu, Back to Casting.
   await user.click(line);
   expect(within(menu).getByRole("heading", { name: "Queue on Kitchen TV" })).toBeTruthy();
-  await vi.waitFor(() => expect(within(menu).getByRole("button", { name: "Remove Alien from the queue" })).toBeTruthy());
+  await vi.waitFor(() =>
+    expect(within(menu).getByRole("button", { name: "Remove Alien from the queue" })).toBeTruthy(),
+  );
   // Rows on another device aren't played from here.
   expect(within(menu).queryByRole("button", { name: /Play now/ })).toBeNull();
   await user.click(within(menu).getByRole("button", { name: "Back to Casting" }));
@@ -486,14 +522,20 @@ test("Play next follows Play to the device it goes to, and the cast menu says wh
 
   await user.click(screen.getByRole("button", { name: "More" }));
   const more = screen.getByRole("dialog", { name: "More for Tenet" });
-  expect((await within(more).findByRole("button", { name: /Play next/ })).textContent).toContain("After Heat on Kitchen TV");
-  expect(within(more).getByRole("button", { name: /Add to queue/ }).textContent).toContain("After 3 more on Kitchen TV");
+  expect((await within(more).findByRole("button", { name: /Play next/ })).textContent).toContain(
+    "After Heat on Kitchen TV",
+  );
+  expect(within(more).getByRole("button", { name: /Add to queue/ }).textContent).toContain(
+    "After 3 more on Kitchen TV",
+  );
   await user.keyboard("{Escape}");
 
   // The TV stops: they go.
   socket.say({ type: "target", target: { ...laptop, state: { playing: "idle" }, queue: undefined } });
   await user.click(screen.getByRole("button", { name: "More" }));
-  expect(within(screen.getByRole("dialog", { name: "More for Tenet" })).queryByRole("button", { name: /Play next/ })).toBeNull();
+  expect(
+    within(screen.getByRole("dialog", { name: "More for Tenet" })).queryByRole("button", { name: /Play next/ }),
+  ).toBeNull();
 });
 
 // ---- Account and Activity ----
@@ -512,13 +554,17 @@ test("Account → Profile → Playing sets Autoplay for the profile", async () =
   const autoplay = await screen.findByRole("switch", { name: "Autoplay" });
   expect(autoplay.getAttribute("aria-checked")).toBe("true");
   await user.click(autoplay);
-  await vi.waitFor(() => expect(sent.find((s) => s.route === "PATCH /api/v1/profiles/p")?.body).toEqual({ playing: { autoplay: false } }));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "PATCH /api/v1/profiles/p")?.body).toEqual({ playing: { autoplay: false } }),
+  );
   expect(await screen.findByText(/Off: when one ends, the next waits for you/)).toBeTruthy();
 });
 
 test("a report answered without what's next keeps Up next near the end, and drops it once it's further back", async () => {
   const server = queueServer([thing]);
-  let answer: Record<string, unknown> = { next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false } };
+  let answer: Record<string, unknown> = {
+    next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false },
+  };
   let length = 20_000;
   let reports = 0;
   signedIn({
@@ -556,13 +602,20 @@ test("a report answered without what's next keeps Up next near the end, and drop
 
 test("Up next named at the credits is kept there, well before the last 30 seconds", async () => {
   const server = queueServer([thing]);
-  let answer: Record<string, unknown> = { next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false } };
+  let answer: Record<string, unknown> = {
+    next: { entry: thing, from_source: false, autoplay: true, count_s: 10, still_watching: false },
+  };
   let reports = 0;
   signedIn({
     ...server.routes,
     "POST /api/v1/play": () => ({
       status: 200,
-      body: { ...decision, start_ms: 5_200_000, markers: [{ kind: "credits", start_ms: 5_000_000, end_ms: 5_900_000 }], chapters: [] },
+      body: {
+        ...decision,
+        start_ms: 5_200_000,
+        markers: [{ kind: "credits", start_ms: 5_000_000, end_ms: 5_900_000 }],
+        chapters: [],
+      },
     }),
     "POST /api/v1/playback/s1/report": () => {
       reports += 1;
@@ -588,7 +641,9 @@ test("Undo after Clear that the server refuses keeps Undo, to try again", async 
   let refuse = true;
   const add = server.routes["POST /api/v1/playback/s1/queue"]!;
   server.routes["POST /api/v1/playback/s1/queue"] = (body, url) =>
-    refuse ? { status: 429, body: { code: "too_many_requests", message: "Too many changes at once." } } : add(body, url);
+    refuse
+      ? { status: 429, body: { code: "too_many_requests", message: "Too many changes at once." } }
+      : add(body, url);
   await view(server);
   const user = userEvent.setup();
   await user.click(screen.getByRole("button", { name: "Clear" }));

@@ -7,7 +7,16 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { cx, Icon } from "../ui";
 import { count } from "../format";
-import { finishLater, isLaterStep, stepIndex, stepName, stepRail, stepsFor, type Progress, type StepId } from "./progress";
+import {
+  finishLater,
+  isLaterStep,
+  stepIndex,
+  stepName,
+  stepRail,
+  stepsFor,
+  type Progress,
+  type StepId,
+} from "./progress";
 
 export function Steps({ at, progress }: { at: StepId; progress: Progress | null }) {
   const { t } = useTranslation("setup");
@@ -108,7 +117,11 @@ export function Steps({ at, progress }: { at: StepId; progress: Progress | null 
                 key={step.id}
                 className={cx(
                   "h-1 min-w-4 flex-1 rounded-full",
-                  marked === "current" || marked === "done" ? "bg-primary" : marked === "skipped" ? "bg-line-strong" : "bg-line",
+                  marked === "current" || marked === "done"
+                    ? "bg-primary"
+                    : marked === "skipped"
+                      ? "bg-line-strong"
+                      : "bg-line",
                 )}
               />
             );
@@ -117,7 +130,7 @@ export function Steps({ at, progress }: { at: StepId; progress: Progress | null 
       </p>
       {opened && (
         <>
-          <p className="mx-3 mt-4 text-sm text-muted [text-wrap:pretty] max-wide:mx-0 max-wide:mt-1.5 max-wide:text-xs">
+          <p className="mx-3 mt-4 text-sm [text-wrap:pretty] text-muted max-wide:mx-0 max-wide:mt-1.5 max-wide:text-xs">
             {t("rail.skipAny")}
           </p>
           <Link

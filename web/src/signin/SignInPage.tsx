@@ -30,13 +30,16 @@ type Said = { tone: NoticeTone; title: string; more?: ReactNode };
 
 /** What a failed sign-in says, by how it failed. */
 function saidFor(error: Failure): Said {
-  if (error.status === 401) return { tone: "problem", title: t("signin:failed.wrong"), more: t("signin:failed.checkBoth") };
+  if (error.status === 401)
+    return { tone: "problem", title: t("signin:failed.wrong"), more: t("signin:failed.checkBoth") };
   if (error.status === 429)
     return error.retryAfter
       ? { tone: "problem", title: t("signin:failed.tooMany"), more: tryAgainIn(error.retryAfter) }
       : { tone: "problem", title: error.message };
-  if (error.status === 503) return { tone: "trouble", title: t("signin:failed.busy"), more: t("signin:failed.inAMoment") };
-  if (error.status === 0) return { tone: "trouble", title: t("signin:failed.unreachable"), more: t("signin:failed.checkConnection") };
+  if (error.status === 503)
+    return { tone: "trouble", title: t("signin:failed.busy"), more: t("signin:failed.inAMoment") };
+  if (error.status === 0)
+    return { tone: "trouble", title: t("signin:failed.unreachable"), more: t("signin:failed.checkConnection") };
   return { tone: "problem", title: error.message };
 }
 
@@ -56,7 +59,8 @@ export function SignInPage() {
   useEffect(() => dropLook(), []);
   // What was kept came from the server as it was before: it's asked for afresh.
   useEffect(() => {
-    if (restored) client.removeQueries({ predicate: (query) => !["setup", "server"].includes(String(query.queryKey[0])) });
+    if (restored)
+      client.removeQueries({ predicate: (query) => !["setup", "server"].includes(String(query.queryKey[0])) });
   }, [client, restored]);
   const noticeId = useId();
   const [name, setName] = useState("");
@@ -94,10 +98,13 @@ export function SignInPage() {
   useEffect(() => {
     if (lockedUntil === null) return;
     // The wait over, what said to wait goes too.
-    const wait = setTimeout(() => {
-      setLockedUntil(null);
-      signIn.reset();
-    }, Math.max(0, lockedUntil - Date.now()));
+    const wait = setTimeout(
+      () => {
+        setLockedUntil(null);
+        signIn.reset();
+      },
+      Math.max(0, lockedUntil - Date.now()),
+    );
     return () => clearTimeout(wait);
     // The mutation's reset is stable.
   }, [lockedUntil]);
@@ -112,11 +119,11 @@ export function SignInPage() {
       : restored && !tried
         ? { tone: "good", title: t("restored.title", { when: madeAt(restored) }), more: t("restored.signInAgain") }
         : ended
-        ? (() => {
-            const [title, more] = endedBecause(ended);
-            return { tone: "trouble" as const, title, more };
-          })()
-        : null;
+          ? (() => {
+              const [title, more] = endedBecause(ended);
+              return { tone: "trouble" as const, title, more };
+            })()
+          : null;
   const locked = lockedUntil !== null;
   const serverName = server.data?.name;
 
@@ -147,7 +154,12 @@ export function SignInPage() {
             </Notice>
           )}
         </div>
-        <form onSubmit={submit} noValidate aria-busy={signIn.isPending || undefined} className="mt-6 flex flex-col gap-5">
+        <form
+          onSubmit={submit}
+          noValidate
+          aria-busy={signIn.isPending || undefined}
+          className="mt-6 flex flex-col gap-5"
+        >
           <div ref={nameField}>
             <Field
               label={t("name")}
@@ -196,12 +208,16 @@ export function SignInPage() {
             </Button>
           </div>
         </form>
-        <div className="mt-6 flex flex-col gap-1 text-sm text-muted [text-wrap:pretty]">
+        <div className="mt-6 flex flex-col gap-1 text-sm [text-wrap:pretty] text-muted">
           <p>
             <Trans t={t} i18nKey="forgot" components={{ strong: <strong className="font-semibold text-ink" /> }} />
           </p>
           <p className="mt-4">
-            <Trans t={t} i18nKey="haveInvitation" components={{ code: <Link to="/invite" className="font-medium text-primary-strong" /> }} />
+            <Trans
+              t={t}
+              i18nKey="haveInvitation"
+              components={{ code: <Link to="/invite" className="font-medium text-primary-strong" /> }}
+            />
           </p>
           <p className="mt-4 text-xs">{t("staySignedIn")}</p>
         </div>

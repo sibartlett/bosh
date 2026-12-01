@@ -21,7 +21,20 @@ const movies = { id: "l1", name: "Movies", kind: "movies" };
 const member = { ...me, profile: { ...me.profile, role: "member" } };
 
 function work(id: string, title: string, year: number | null, more: Record<string, unknown> = {}) {
-  return { id, kind: "movie", title, year, copies: [], available: true, origin: "provider", ids: [], genres: [], credits: [], watched: false, ...more };
+  return {
+    id,
+    kind: "movie",
+    title,
+    year,
+    copies: [],
+    available: true,
+    origin: "provider",
+    ids: [],
+    genres: [],
+    credits: [],
+    watched: false,
+    ...more,
+  };
 }
 
 const work_ = (id: string) => work(id, "Tenet", 2020, { library: movies, duration_ms: 9_000_000 });
@@ -40,7 +53,11 @@ function signedIn(routes: Record<string, Handler>, who: unknown = me) {
 function tenetServer(who: unknown = me) {
   const place = { position_ms: 2_400_000, duration_ms: 9_000_000 };
   let watched = false;
-  const tenet = () => ({ ...work("w1", "Tenet", 2020, { duration_ms: 9_000_000, library: movies }), watched, ...(watched ? { held: place } : { resume: place }) });
+  const tenet = () => ({
+    ...work("w1", "Tenet", 2020, { duration_ms: 9_000_000, library: movies }),
+    watched,
+    ...(watched ? { held: place } : { resume: place }),
+  });
   const sent = signedIn(
     {
       "GET /api/v1/works/w1": () => ({ status: 200, body: tenet() }),
@@ -49,7 +66,12 @@ function tenetServer(who: unknown = me) {
         watched = (body as { watched: boolean }).watched;
         return {
           status: 200,
-          body: { watched, ...(watched ? { held: place } : { resume: place }), was_watched: was, undo: was ? "w1.1.5" : "w0.0.-" },
+          body: {
+            watched,
+            ...(watched ? { held: place } : { resume: place }),
+            was_watched: was,
+            undo: was ? "w1.1.5" : "w0.0.-",
+          },
         };
       },
     },
@@ -105,7 +127,10 @@ test("an administrator's More has the marks, then their tools", async () => {
 test("a mark refused says why, and offers no Undo", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: work("w1", "Tenet", 2020) }),
-    "PUT /api/v1/works/w1/watched": () => ({ status: 500, body: { code: "internal", message: "The mark couldn't be kept." } }),
+    "PUT /api/v1/works/w1/watched": () => ({
+      status: 500,
+      body: { code: "internal", message: "The mark couldn't be kept." },
+    }),
   });
   const user = userEvent.setup();
   start("/works/w1");
@@ -124,7 +149,15 @@ test("Continue Watching's × takes a work off, and Undo puts it back", async () 
   const sent = signedIn({
     "GET /api/v1/home": () => ({
       status: 200,
-      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: hidden ? [heat, tenet] : [heat, ronin, tenet] }] },
+      body: {
+        rows: [
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: hidden ? [heat, tenet] : [heat, ronin, tenet],
+          },
+        ],
+      },
     }),
     "PUT /api/v1/works/w2/hidden": (body) => {
       const was = hidden;
@@ -148,7 +181,9 @@ test("Continue Watching's × takes a work off, and Undo puts it back", async () 
   expect(await within(row).findByText("Put back.")).toBeTruthy();
   expect(await within(row).findByRole("button", { name: /^Resume Ronin, / })).toBeTruthy();
   expect(sent.filter((s) => s.route === "PUT /api/v1/works/w2/hidden").at(-1)?.body).toEqual({ hidden: false });
-  await vi.waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Ronin, / })));
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Ronin, / })),
+  );
 });
 
 test("the last work taken off leaves its Undo, which focus goes to", async () => {
@@ -158,13 +193,15 @@ test("the last work taken off leaves its Undo, which focus goes to", async () =>
     "GET /api/v1/home": () => ({
       status: 200,
       body: {
-        rows: hidden ? [] : [
-          {
-            kind: "continue_watching",
-            title: "Continue Watching",
-            items: [work("w2", "Ronin", 1998, { resume })],
-          },
-        ],
+        rows: hidden
+          ? []
+          : [
+              {
+                kind: "continue_watching",
+                title: "Continue Watching",
+                items: [work("w2", "Ronin", 1998, { resume })],
+              },
+            ],
       },
     }),
     "PUT /api/v1/works/w2/hidden": () => {
@@ -184,7 +221,10 @@ test("a mark made elsewhere updates the badge and the place without a reload", a
   const stream = events();
   let watched = false;
   signedIn({
-    "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 1, items: [work("w3", "Tenet", 2020, { watched })] } }),
+    "GET /api/v1/libraries/l1/works": () => ({
+      status: 200,
+      body: { total: 1, items: [work("w3", "Tenet", 2020, { watched })] },
+    }),
   });
   start("/libraries/l1");
   expect(await screen.findByRole("link", { name: "Tenet, 2020" })).toBeTruthy();
@@ -226,9 +266,20 @@ test("a × refused says why and brings Home back as the server has it", async ()
   signedIn({
     "GET /api/v1/home": () => ({
       status: 200,
-      body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: [work("w1", "Heat", 1995, { resume }), work("w2", "Ronin", 1998, { resume })] }] },
+      body: {
+        rows: [
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: [work("w1", "Heat", 1995, { resume }), work("w2", "Ronin", 1998, { resume })],
+          },
+        ],
+      },
     }),
-    "PUT /api/v1/works/w2/hidden": () => ({ status: 500, body: { code: "internal", message: "The mark couldn't be kept." } }),
+    "PUT /api/v1/works/w2/hidden": () => ({
+      status: 500,
+      body: { code: "internal", message: "The mark couldn't be kept." },
+    }),
   });
   const user = userEvent.setup();
   start();

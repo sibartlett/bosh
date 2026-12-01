@@ -44,7 +44,8 @@ export function UnlockKeys() {
     return () => clearTimeout(wait);
   }, [until]);
   const unlock = useMutation({
-    mutationFn: (answer: { passphrase?: string; without_keys?: boolean }) => callWithCode(api.POST("/api/v1/auth/setup/keys", { body: { code, ...answer } })),
+    mutationFn: (answer: { passphrase?: string; without_keys?: boolean }) =>
+      callWithCode(api.POST("/api/v1/auth/setup/keys", { body: { code, ...answer } })),
     onMutate: () => setStage("going"),
     onSuccess: () => {
       if (state.data?.backup) noteRestored(state.data.backup.made);
@@ -145,13 +146,20 @@ function Ask(props: {
     if (now.passphrase) return passField.current?.querySelector("input")?.focus();
     props.onUnlock(passphrase);
   };
-  const other = props.error != null && !wrongPassphrase && !(props.error instanceof Failure && [403, 429].includes(props.error.status));
+  const other =
+    props.error != null &&
+    !wrongPassphrase &&
+    !(props.error instanceof Failure && [403, 429].includes(props.error.status));
   const name = props.backup.server_name;
   return (
     <Panel width="wide">
       <Title>{t("keys.title")}</Title>
-      <Lede>{name ? t("keys.ledeNamed", { server: name, when: madeAt(props.backup.made) }) : t("keys.lede", { when: madeAt(props.backup.made) })}</Lede>
-      <div role="alert" id={noticeId} className={locked || ("problem" in (refused ?? {})) ? "mt-6" : undefined}>
+      <Lede>
+        {name
+          ? t("keys.ledeNamed", { server: name, when: madeAt(props.backup.made) })
+          : t("keys.lede", { when: madeAt(props.backup.made) })}
+      </Lede>
+      <div role="alert" id={noticeId} className={locked || "problem" in (refused ?? {}) ? "mt-6" : undefined}>
         {refused && "locked" in refused && <Notice tone="problem" title={refused.locked} live={false} />}
         {refused && "problem" in refused && <Notice tone="problem" title={refused.problem} live={false} />}
       </div>
@@ -192,7 +200,12 @@ function Ask(props: {
         </div>
         {other && <Problem error={asError(props.error)} />}
         <div className="mt-3 flex flex-wrap items-center gap-4 max-wide:gap-2">
-          <Button type="submit" kind="primary" aria-disabled={locked || undefined} className="min-h-12 px-6 text-base max-wide:w-full">
+          <Button
+            type="submit"
+            kind="primary"
+            aria-disabled={locked || undefined}
+            className="min-h-12 px-6 text-base max-wide:w-full"
+          >
             {t("keys.unlock")}
           </Button>
           <button

@@ -62,7 +62,12 @@ export function liftCue(cue: Liftable, clear: number) {
  * `lifted`: on the cues there now, on each one as it comes to show, and
  * as the window changes size. Returns what undoes it.
  */
-export function keepCuesClear(video: HTMLVideoElement, controls: HTMLElement | null, lifted: boolean, aligns = alignsCues()): () => void {
+export function keepCuesClear(
+  video: HTMLVideoElement,
+  controls: HTMLElement | null,
+  lifted: boolean,
+  aligns = alignsCues(),
+): () => void {
   /** How far up, in px, and the picture's height. */
   const measure = () => {
     const height = video.getBoundingClientRect().height;

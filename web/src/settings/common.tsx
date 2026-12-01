@@ -78,7 +78,10 @@ export function AreaHead(props: {
     <header className="flex flex-col gap-2">
       <Link
         to={back.to}
-        className={cx("inline-flex min-h-11 items-center gap-1 self-start text-sm font-semibold text-ink-soft no-underline hover:text-ink", !props.back && "wide:hidden")}
+        className={cx(
+          "inline-flex min-h-11 items-center gap-1 self-start text-sm font-semibold text-ink-soft no-underline hover:text-ink",
+          !props.back && "wide:hidden",
+        )}
       >
         <Icon name="left" className="size-5" />
         {back.label}
@@ -126,7 +129,12 @@ export function Choose(props: {
   return (
     <Field label={props.label} error={props.error} hint={props.hint} className="min-w-[14rem] flex-1">
       {(control) => (
-        <select {...control} value={props.value} disabled={props.disabled} onChange={(event) => props.onChange(event.target.value)}>
+        <select
+          {...control}
+          value={props.value}
+          disabled={props.disabled}
+          onChange={(event) => props.onChange(event.target.value)}
+        >
           {props.choices.map((choice) => (
             <option key={choice.value} value={choice.value}>
               {choice.label}
@@ -227,7 +235,9 @@ export function reasonOf(error: unknown): string | undefined {
 }
 
 /** `call`, keeping the reason the server gave for a failure. */
-export async function callWithReason<T>(request: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+export async function callWithReason<T>(
+  request: Promise<{ data?: T; error?: unknown; response: Response }>,
+): Promise<T> {
   const answer = await request.catch(() => null);
   // No answer: `call` says so in its words.
   if (answer === null) return call(request);

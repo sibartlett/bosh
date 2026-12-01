@@ -42,11 +42,13 @@ export function AppsArea({ me }: { me: Me }) {
       const rows = [...(page.current?.querySelectorAll<HTMLElement>("li[data-app]") ?? [])];
       const at = rows.findIndex((row) => row.dataset.app === id);
       const near = [...rows.slice(at + 1), ...rows.slice(0, Math.max(at, 0)).reverse()].map((row) => row.dataset.app);
-      client.setQueryData<Apps>(appsQuery.queryKey, (was) =>
-        was && {
-          jellyfin: was.jellyfin.filter((a) => a.id !== id && !(what.kind === "password" && signedInWith(a) === id)),
-          app_passwords: was.app_passwords.filter((p) => p.id !== id),
-        },
+      client.setQueryData<Apps>(
+        appsQuery.queryKey,
+        (was) =>
+          was && {
+            jellyfin: was.jellyfin.filter((a) => a.id !== id && !(what.kind === "password" && signedInWith(a) === id)),
+            app_passwords: was.app_passwords.filter((p) => p.id !== id),
+          },
       );
       say(t("apps.endedSaid", { name: what.kind === "jellyfin" ? appName(what.app) : what.password.name }));
       setEnding(null);
@@ -74,7 +76,10 @@ export function AppsArea({ me }: { me: Me }) {
             setMade(null);
             // Focus stays near: on the way to make another.
             requestAnimationFrame(() =>
-              (page.current?.querySelector<HTMLElement>("button[data-app-new]") ?? document.querySelector<HTMLElement>("main h1"))?.focus(),
+              (
+                page.current?.querySelector<HTMLElement>("button[data-app-new]") ??
+                document.querySelector<HTMLElement>("main h1")
+              )?.focus(),
             );
           }}
         />
@@ -86,15 +91,35 @@ export function AppsArea({ me }: { me: Me }) {
       {apps.isPending && <Skeleton className="h-64 w-full max-w-[52rem]" />}
       {data && (
         <>
-          <Group id="apps-jellyfin" title={t("apps.jellyfin")} count={data.jellyfin.length} line={t("apps.jellyfinLine")}>
+          <Group
+            id="apps-jellyfin"
+            title={t("apps.jellyfin")}
+            count={data.jellyfin.length}
+            line={t("apps.jellyfinLine")}
+          >
             {data.jellyfin.map((app) => (
-              <JellyfinRow key={app.id} app={app} me={me} held={end.isPending} onEnd={() => setEnding({ kind: "jellyfin", app })} />
+              <JellyfinRow
+                key={app.id}
+                app={app}
+                me={me}
+                held={end.isPending}
+                onEnd={() => setEnding({ kind: "jellyfin", app })}
+              />
             ))}
           </Group>
-          <Group id="apps-passwords" title={t("apps.passwords")} count={data.app_passwords.length} line={t("apps.passwordsLine")}>
+          <Group
+            id="apps-passwords"
+            title={t("apps.passwords")}
+            count={data.app_passwords.length}
+            line={t("apps.passwordsLine")}
+          >
             {data.app_passwords.map((password) => (
-              <PasswordRow key={password.id} password={password} held={end.isPending}
-                onEnd={() => setEnding({ kind: "password", password })} />
+              <PasswordRow
+                key={password.id}
+                password={password}
+                held={end.isPending}
+                onEnd={() => setEnding({ kind: "password", password })}
+              />
             ))}
           </Group>
           <div className="-mt-2">
@@ -175,7 +200,15 @@ function Group(props: { id: string; title: string; count: number; line: string; 
   );
 }
 
-function Row(props: { id: string; icon: IconName; name: string; lines: string[]; endLabel: string; held: boolean; onEnd: () => void }) {
+function Row(props: {
+  id: string;
+  icon: IconName;
+  name: string;
+  lines: string[];
+  endLabel: string;
+  held: boolean;
+  onEnd: () => void;
+}) {
   const { t } = useTranslation("account");
   return (
     <li data-app={props.id} className="flex flex-wrap items-center gap-x-3.5 gap-y-2 border-b border-line py-4">
@@ -185,7 +218,7 @@ function Row(props: { id: string; icon: IconName; name: string; lines: string[];
       <span className="flex min-w-0 flex-1 basis-56 flex-col gap-0.5">
         <strong className="font-medium break-words">{props.name}</strong>
         {props.lines.map((line) => (
-          <small key={line} className="text-sm text-muted break-words">
+          <small key={line} className="text-sm break-words text-muted">
             {line}
           </small>
         ))}
@@ -202,7 +235,9 @@ function how(app: JellyfinApp, me: Me): string {
   const by = app.signed_in_by;
   if (by.by === "quick_connect") {
     return by.approved_by
-      ? translate("account:apps.byQuickConnect", { name: by.approved_by.id === me.profile.id ? me.profile.name : by.approved_by.name })
+      ? translate("account:apps.byQuickConnect", {
+          name: by.approved_by.id === me.profile.id ? me.profile.name : by.approved_by.name,
+        })
       : translate("account:apps.byQuickConnectGone");
   }
   if (by.by === "app_password") return translate("account:apps.byAppPassword", { name: by.app_password.name });
@@ -214,8 +249,11 @@ function JellyfinRow({ app, me, held, onEnd }: { app: JellyfinApp; me: Me; held:
   const name = appName(app);
   const first = when(app.created);
   const last = when(app.last_used);
-  const where = [app.device && app.device !== name ? app.device : null, t("apps.as", { name: app.profile.name }),
-    app.address ? t(app.home_network ? "apps.fromHome" : "apps.from", { address: app.address }) : null];
+  const where = [
+    app.device && app.device !== name ? app.device : null,
+    t("apps.as", { name: app.profile.name }),
+    app.address ? t(app.home_network ? "apps.fromHome" : "apps.from", { address: app.address }) : null,
+  ];
   return (
     <Row
       id={app.id}
@@ -325,8 +363,9 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
   const make = useMutation({
     mutationFn: (value: string) => call(api.POST("/api/v1/account/app-passwords", { body: { name: value } })),
     onSuccess: (answer) => {
-      client.setQueryData<Apps>(appsQuery.queryKey, (was) =>
-        was && { ...was, app_passwords: [answer.app_password, ...was.app_passwords] },
+      client.setQueryData<Apps>(
+        appsQuery.queryKey,
+        (was) => was && { ...was, app_passwords: [answer.app_password, ...was.app_passwords] },
       );
       void client.invalidateQueries({ queryKey: appsQuery.queryKey });
       onMade({ name: answer.app_password.name, password: answer.password });
@@ -346,7 +385,13 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
     make.mutate(value);
   };
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={t("apps.newTitle")} description={t("apps.newLine", { name: me.profile.name })}>
+    <Dialog
+      key={held.key}
+      open
+      onClose={held.onClose}
+      title={t("apps.newTitle")}
+      description={t("apps.newLine", { name: me.profile.name })}
+    >
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field
           label={t("apps.newName")}

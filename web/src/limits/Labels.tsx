@@ -98,7 +98,11 @@ export function Labels(props: {
   const intro = [
     props.admin ? t("labels.introAdmin") : t("labels.introMain"),
     hasAge ? t("labels.useAge", { who }) : t("labels.useNoAge", { who }),
-    subject ? (props.admin ? t("labels.neverReads", { name: subject }) : t("labels.neverReadsMain", { name: subject })) : t("labels.neverReadsThey"),
+    subject
+      ? props.admin
+        ? t("labels.neverReads", { name: subject })
+        : t("labels.neverReadsMain", { name: subject })
+      : t("labels.neverReadsThey"),
   ].join(" ");
   return (
     <Section id={props.headingId ?? `${id}-h`} title={t("labels.title")} saved={props.saved}>
@@ -133,12 +137,24 @@ export function Labels(props: {
             locked={locked}
             onRemove={(l) => remove("hidden", l)}
           />
-          <AddLabel list="hidden" left={left} full={value.hidden.length >= LABELS_AT_MOST} none={props.available.length === 0} onAdd={(l) => add("hidden", l)} />
+          <AddLabel
+            list="hidden"
+            left={left}
+            full={value.hidden.length >= LABELS_AT_MOST}
+            none={props.available.length === 0}
+            onAdd={(l) => add("hidden", l)}
+          />
         </Group>
         {hasAge ? (
           <Group icon="check" heading={t("labels.alsoTitle")} hint={t("labels.alsoHint")}>
             <Chips kind="show" labels={value.shown} onRemove={(l) => remove("shown", l)} />
-            <AddLabel list="shown" left={left} full={value.shown.length >= LABELS_AT_MOST} none={props.available.length === 0} onAdd={(l) => add("shown", l)} />
+            <AddLabel
+              list="shown"
+              left={left}
+              full={value.shown.length >= LABELS_AT_MOST}
+              none={props.available.length === 0}
+              onAdd={(l) => add("shown", l)}
+            />
             {value.shown.length > 0 && (
               <ModeChoice
                 value={value.show}
@@ -155,7 +171,13 @@ export function Labels(props: {
             hint={idle ? undefined : subject ? t("labels.onlyHint", { name: subject }) : t("labels.onlyHintThey")}
           >
             <Chips kind="show" idle={idle} labels={value.shown} onRemove={(l) => remove("shown", l)} />
-            <AddLabel list="shown" left={left} full={value.shown.length >= LABELS_AT_MOST} none={props.available.length === 0} onAdd={(l) => add("shown", l)} />
+            <AddLabel
+              list="shown"
+              left={left}
+              full={value.shown.length >= LABELS_AT_MOST}
+              none={props.available.length === 0}
+              onAdd={(l) => add("shown", l)}
+            />
             {idle && (
               <p className="flex items-start gap-2 text-sm text-muted">
                 <Icon name="clock" className="mt-0.5 size-4" />
@@ -205,7 +227,13 @@ function Group(props: { icon: "hidden" | "check"; heading: string; hint?: string
   );
 }
 
-function Chips(props: { kind: "hide" | "show"; labels: string[]; locked?: string[]; idle?: boolean; onRemove: (label: string) => void }) {
+function Chips(props: {
+  kind: "hide" | "show";
+  labels: string[];
+  locked?: string[];
+  idle?: boolean;
+  onRemove: (label: string) => void;
+}) {
   const { t } = useTranslation("limits");
   if (!props.labels.length) return <p className="text-sm text-muted">{t("labels.none")}</p>;
   return (
@@ -218,7 +246,11 @@ function Chips(props: { kind: "hide" | "show"; labels: string[]; locked?: string
             className={cx(
               "inline-flex min-h-9 items-center gap-1.5 rounded-full pl-3 text-sm font-medium",
               locked ? "pr-3" : "pr-1",
-              props.idle ? "bg-well text-ink-soft" : props.kind === "hide" ? "bg-danger-soft text-danger" : "bg-tint-soft text-primary-strong",
+              props.idle
+                ? "bg-well text-ink-soft"
+                : props.kind === "hide"
+                  ? "bg-danger-soft text-danger"
+                  : "bg-tint-soft text-primary-strong",
             )}
           >
             <Icon name={props.kind === "hide" ? "hidden" : "check"} className="size-4" />
@@ -232,7 +264,9 @@ function Chips(props: { kind: "hide" | "show"; labels: string[]; locked?: string
               <button
                 type="button"
                 onClick={() => props.onRemove(label)}
-                aria-label={props.kind === "hide" ? t("labels.stopHiding", { label }) : t("labels.stopShowing", { label })}
+                aria-label={
+                  props.kind === "hide" ? t("labels.stopHiding", { label }) : t("labels.stopShowing", { label })
+                }
                 className="grid size-7 cursor-pointer place-items-center rounded-full hover:bg-raised/60 pointer-coarse:size-11"
               >
                 <Icon name="close" className="size-4" />
@@ -245,7 +279,13 @@ function Chips(props: { kind: "hide" | "show"; labels: string[]; locked?: string
   );
 }
 
-function AddLabel(props: { list: "hidden" | "shown"; left: readonly string[]; full: boolean; none: boolean; onAdd: (label: string) => void }) {
+function AddLabel(props: {
+  list: "hidden" | "shown";
+  left: readonly string[];
+  full: boolean;
+  none: boolean;
+  onAdd: (label: string) => void;
+}) {
   const { t } = useTranslation("limits");
   const id = useId();
   if (props.none) return <p className="text-sm text-muted">{t("labels.noneOnServer")}</p>;
@@ -272,7 +312,12 @@ function AddLabel(props: { list: "hidden" | "shown"; left: readonly string[]; fu
   );
 }
 
-function ModeChoice(props: { value: ShowMode; who: string; subject: string | null; onChange: (mode: ShowMode) => void }) {
+function ModeChoice(props: {
+  value: ShowMode;
+  who: string;
+  subject: string | null;
+  onChange: (mode: ShowMode) => void;
+}) {
   const { t } = useTranslation("limits");
   const name = useId();
   const choices: { value: ShowMode; label: string; line: string }[] = [

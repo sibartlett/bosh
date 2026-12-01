@@ -67,14 +67,24 @@ export type Marked = { season: number } | "show";
 function putMarks(show: string, what: Marked, body: { watched?: boolean; restore?: string }) {
   return what === "show"
     ? call(api.PUT("/api/v1/shows/{id}/watched", { params: { path: { id: show } }, body }))
-    : call(api.PUT("/api/v1/shows/{id}/seasons/{number}/watched", { params: { path: { id: show, number: what.season } }, body }));
+    : call(
+        api.PUT("/api/v1/shows/{id}/seasons/{number}/watched", {
+          params: { path: { id: show, number: what.season } },
+          body,
+        }),
+      );
 }
 
 /**
  * Marks a season's episodes, or the whole show's, watched or not; resolves
  * with what puts their marks back, for Undo.
  */
-export async function markEpisodes(client: QueryClient, show: string, what: Marked, watched: boolean): Promise<() => Promise<void>> {
+export async function markEpisodes(
+  client: QueryClient,
+  show: string,
+  what: Marked,
+  watched: boolean,
+): Promise<() => Promise<void>> {
   let ids: string[] = [];
   try {
     const marked = await putMarks(show, what, { watched });
@@ -92,7 +102,12 @@ export async function markEpisodes(client: QueryClient, show: string, what: Mark
 }
 
 /** Marks one episode (both, for two in one file) watched or not. */
-export async function markEpisode(client: QueryClient, show: string, episode: EpisodeInfo, watched: boolean): Promise<void> {
+export async function markEpisode(
+  client: QueryClient,
+  show: string,
+  episode: EpisodeInfo,
+  watched: boolean,
+): Promise<void> {
   try {
     await markWatched(episode.id, { watched });
   } finally {

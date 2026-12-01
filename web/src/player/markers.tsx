@@ -71,9 +71,13 @@ export function markersFrom(
     .filter((m) => m.kind === "intro")
     .map((m) => ({ start_ms: m.start_ms, end_ms: m.end_ms }))
     .sort((a, b) => a.start_ms - b.start_ms);
-  const credits = all.filter((m) => m.kind === "credits" && length > 0 && m.start_ms >= length / 2 && m.start_ms < length).map((m) => m.start_ms);
+  const credits = all
+    .filter((m) => m.kind === "credits" && length > 0 && m.start_ms >= length / 2 && m.start_ms < length)
+    .map((m) => m.start_ms);
   return {
-    chapters: [...(chapters ?? [])].sort((a, b) => a.start_ms - b.start_ms).map((c, i) => (c.name.trim() ? c : { ...c, name: numbered(i + 1), numbered: true })),
+    chapters: [...(chapters ?? [])]
+      .sort((a, b) => a.start_ms - b.start_ms)
+      .map((c, i) => (c.name.trim() ? c : { ...c, name: numbered(i + 1), numbered: true })),
     intros,
     credits_ms: credits.length > 0 ? Math.max(...credits) : null,
     preview: spriteFrom(previews),
@@ -97,7 +101,8 @@ export function nextFrom(markers: Markers, length: number): number {
 export function spriteFrom(previews: Previews | null | undefined): ((ms: number) => Sprite | null) | null {
   if (!previews) return null;
   const { width, height, interval_ms, columns, rows, count, sheets } = previews;
-  if (width <= 0 || height <= 0 || interval_ms <= 0 || columns <= 0 || rows <= 0 || count <= 0 || sheets.length === 0) return null;
+  if (width <= 0 || height <= 0 || interval_ms <= 0 || columns <= 0 || rows <= 0 || count <= 0 || sheets.length === 0)
+    return null;
   const perSheet = columns * rows;
   return (ms: number) => {
     const k = Math.min(count - 1, Math.max(0, Math.floor(ms / interval_ms)));
@@ -124,7 +129,13 @@ export function chapterAt(chapters: Chapter[], ms: number): Chapter | null {
  * new `next` (another entry, or one named afresh after a seek back) starts
  * the count again.
  */
-export function useUpNext(next: NextUp | null, time: number, live: boolean, autoplay: boolean, onGo: (entry: Entry) => void) {
+export function useUpNext(
+  next: NextUp | null,
+  time: number,
+  live: boolean,
+  autoplay: boolean,
+  onGo: (entry: Entry) => void,
+) {
   const [stayed, setStayed] = useState<string | null>(null);
   const since = useRef<{ entry: string; at: number } | null>(null);
   const gone = useRef<string | null>(null);
@@ -132,7 +143,8 @@ export function useUpNext(next: NextUp | null, time: number, live: boolean, auto
   const asking = shown && next.still_watching;
   const counting = shown && next.autoplay && autoplay && !asking && stayed !== next.entry.id;
   if (!counting) since.current = null;
-  else if (since.current?.entry !== next.entry.id || time < since.current.at) since.current = { entry: next.entry.id, at: time };
+  else if (since.current?.entry !== next.entry.id || time < since.current.at)
+    since.current = { entry: next.entry.id, at: time };
   const seconds = next?.count_s || UP_NEXT_SECONDS;
   const left = since.current === null ? seconds : Math.max(0, seconds - (time - since.current.at) / 1000);
   // Nothing next any more (a seek back): staying is forgotten.
@@ -202,7 +214,11 @@ export function UpNext(props: {
       <div className="p-upnext-actions">
         <button type="button" className="p-action" onClick={props.onPlay}>
           {props.counting ? (
-            <span className="p-ring" aria-hidden="true" style={{ "--left": String(props.left / props.seconds) } as CSSProperties}>
+            <span
+              className="p-ring"
+              aria-hidden="true"
+              style={{ "--left": String(props.left / props.seconds) } as CSSProperties}
+            >
               <svg viewBox="0 0 36 36">
                 <circle className="p-ring-track" cx="18" cy="18" r="16" />
                 <circle cx="18" cy="18" r="16" />
@@ -212,7 +228,11 @@ export function UpNext(props: {
           ) : (
             <PIcon name="play" />
           )}
-          {props.asking ? t("upNextCard.keepWatching") : props.counting ? t("upNextCard.playNow") : t("upNextCard.play")}
+          {props.asking
+            ? t("upNextCard.keepWatching")
+            : props.counting
+              ? t("upNextCard.playNow")
+              : t("upNextCard.play")}
         </button>
         <button type="button" className="p-quiet" onClick={props.onStay}>
           {props.counting ? t("upNextCard.stay") : t("upNextCard.notNow")}
@@ -247,7 +267,11 @@ export const SKIP_ALONE_MS = 8_000;
  * shows only with the controls (specs/web.md#the-player).
  */
 export function useSkipAlone(entered: string | null, showable: boolean, known = true): boolean {
-  const [count, setCount] = useState<{ entered: string | null; counting: boolean; over: boolean }>({ entered, counting: false, over: false });
+  const [count, setCount] = useState<{ entered: string | null; counting: boolean; over: boolean }>({
+    entered,
+    counting: false,
+    over: false,
+  });
   let now = count;
   if (known) {
     // Another intro, or none: start over, at once rather than an effect later.
@@ -258,7 +282,10 @@ export function useSkipAlone(entered: string | null, showable: boolean, known = 
   useEffect(() => {
     if (now.entered === null || !now.counting) return;
     const counted = now.entered;
-    const timer = setTimeout(() => setCount((was) => (was.entered === counted ? { ...was, over: true } : was)), SKIP_ALONE_MS);
+    const timer = setTimeout(
+      () => setCount((was) => (was.entered === counted ? { ...was, over: true } : was)),
+      SKIP_ALONE_MS,
+    );
     return () => clearTimeout(timer);
   }, [now.entered, now.counting]);
   return known && entered !== null && !now.over;
@@ -270,7 +297,11 @@ export function useSkipAlone(entered: string | null, showable: boolean, known = 
  * or the intro over), it says so, since no pointerleave or blur may come.
  * Only what it said itself is taken back: the bars share the hover.
  */
-export function SkipIntro(props: { onSkip: () => void; onHover: (over: boolean) => void; onFocused: (focused: boolean) => void }) {
+export function SkipIntro(props: {
+  onSkip: () => void;
+  onHover: (over: boolean) => void;
+  onFocused: (focused: boolean) => void;
+}) {
   const { t } = useTranslation("player");
   const { onHover, onFocused } = props;
   const latest = useRef({ onHover, onFocused });

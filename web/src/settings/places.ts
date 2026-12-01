@@ -42,13 +42,17 @@ export function countryName(code: string): string {
 /** The languages to choose from, by name, with `current` among them. */
 export function languageChoices(current: string): { value: string; label: string }[] {
   const tags = languages.includes(current) ? languages : [...languages, current];
-  return tags.map((tag) => ({ value: tag, label: languageName(tag) })).sort((a, b) => a.label.localeCompare(b.label, locale()));
+  return tags
+    .map((tag) => ({ value: tag, label: languageName(tag) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale()));
 }
 
 /** The countries to choose from, by name, with `current` among them. */
 export function countryChoices(current: string): { value: string; label: string }[] {
   const codes = countries.includes(current) ? countries : [...countries, current];
-  return codes.map((code) => ({ value: code, label: countryName(code) })).sort((a, b) => a.label.localeCompare(b.label, locale()));
+  return codes
+    .map((code) => ({ value: code, label: countryName(code) }))
+    .sort((a, b) => a.label.localeCompare(b.label, locale()));
 }
 
 /** The choice that follows the server's, as against one set. */
@@ -62,7 +66,10 @@ export function withServers(
   choices: { value: string; label: string }[],
   named: string | undefined,
 ): { value: string; label: string }[] {
-  return [{ value: followsServer, label: named ? t("settings:place.serversNamed", { named }) : t("settings:place.servers") }, ...choices];
+  return [
+    { value: followsServer, label: named ? t("settings:place.serversNamed", { named }) : t("settings:place.servers") },
+    ...choices,
+  ];
 }
 
 /**
@@ -112,7 +119,9 @@ export function browserTimeZone(): string | undefined {
 /** "UTC+1" for a zone now, where the browser can say. */
 function offsetNow(zone: string, locale: string): string | undefined {
   try {
-    const parts = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "shortOffset" }).formatToParts(new Date());
+    const parts = new Intl.DateTimeFormat(locale, { timeZone: zone, timeZoneName: "shortOffset" }).formatToParts(
+      new Date(),
+    );
     return parts.find((part) => part.type === "timeZoneName")?.value;
   } catch {
     return undefined;
@@ -133,8 +142,14 @@ let zoneChoices: { locale: string; quarter: number; choices: { value: string; la
 export function timeZoneChoices(current: string): { value: string; label: string }[] {
   const quarter = Math.floor(Date.now() / 900_000);
   if (zoneChoices?.locale !== locale() || zoneChoices.quarter !== quarter) {
-    zoneChoices = { locale: locale(), quarter, choices: timeZones().map((zone) => ({ value: zone, label: timeZoneName(zone) })) };
+    zoneChoices = {
+      locale: locale(),
+      quarter,
+      choices: timeZones().map((zone) => ({ value: zone, label: timeZoneName(zone) })),
+    };
   }
   const { choices } = zoneChoices;
-  return choices.some((choice) => choice.value === current) ? choices : [{ value: current, label: timeZoneName(current) }, ...choices];
+  return choices.some((choice) => choice.value === current)
+    ? choices
+    : [{ value: current, label: timeZoneName(current) }, ...choices];
 }

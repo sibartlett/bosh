@@ -10,7 +10,20 @@ import { Link, Navigate, useNavigate, useParams } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { andList, count, someNames } from "../format";
 import { AreaHead, asError, useFlash, useSay } from "../settings/common";
-import { Badge, Button, cx, Field, FolderPicker, Icon, kindIcon, Notice, Problem, Spinner, Switch, type IconName } from "../ui";
+import {
+  Badge,
+  Button,
+  cx,
+  Field,
+  FolderPicker,
+  Icon,
+  kindIcon,
+  Notice,
+  Problem,
+  Spinner,
+  Switch,
+  type IconName,
+} from "../ui";
 import {
   aboutOf,
   area,
@@ -53,7 +66,10 @@ function isPlanStep(step: string | undefined): step is PlanStep {
 function usePlan() {
   const chosen = useChoices();
   const sign = useQuery(signInQuery);
-  const plan = useQuery({ ...planQuery, refetchInterval: (query) => (query.state.data && !query.state.data.ready ? lookingEvery : false) });
+  const plan = useQuery({
+    ...planQuery,
+    refetchInterval: (query) => (query.state.data && !query.state.data.ready ? lookingEvery : false),
+  });
   const again = useMutation({
     mutationFn: (id: string) => call(api.POST("/api/v1/moving-in/plex/server", { body: { id } })),
     onSuccess: () => void plan.refetch(),
@@ -66,7 +82,13 @@ function usePlan() {
   useEffect(() => {
     if (found) keepPlan(found);
   }, [found]);
-  return { plan, again, noServer, signedOut: signedOut(plan.error) || sign.data?.signed_in === false, kept: chosen.plan };
+  return {
+    plan,
+    again,
+    noServer,
+    signedOut: signedOut(plan.error) || sign.data?.signed_in === false,
+    kept: chosen.plan,
+  };
 }
 
 export function PlanPage({ me }: { me: Me }) {
@@ -82,7 +104,13 @@ export function PlanPage({ me }: { me: Me }) {
     if (answer && !answer.ready) wasLooking.current = true;
     if (answer?.ready && answer.plan && wasLooking.current) {
       wasLooking.current = false;
-      say(t("looking.found", { libraries: answer.plan.libraries.length, people: answer.plan.people.length, name: answer.plan.server.name }));
+      say(
+        t("looking.found", {
+          libraries: answer.plan.libraries.length,
+          people: answer.plan.people.length,
+          name: answer.plan.server.name,
+        }),
+      );
     }
   }, [answer, say, t]);
   if (!isPlanStep(step)) return <Navigate to={`${area}/plan/libraries`} replace />;
@@ -125,20 +153,41 @@ export function PlanPage({ me }: { me: Me }) {
 }
 
 /** Looking through Plex: the dry run, its checks ticked off. */
-function Looking({ checks }: { checks: { libraries: boolean; folders: boolean; people: boolean; watched: boolean } | undefined }) {
+function Looking({
+  checks,
+}: {
+  checks: { libraries: boolean; folders: boolean; people: boolean; watched: boolean } | undefined;
+}) {
   const { t } = useTranslation("movingIn");
-  const rows = (["libraries", "folders", "people", "watched"] as const).map((id) => ({ id, done: Boolean(checks?.[id]) }));
+  const rows = (["libraries", "folders", "people", "watched"] as const).map((id) => ({
+    id,
+    done: Boolean(checks?.[id]),
+  }));
   const now = rows.find((r) => !r.done)?.id;
   return (
     <div className="flex max-w-[44rem] flex-col gap-4 rounded-lg bg-sunken p-6" role="status" aria-busy="true">
       <p className="text-base text-ink-soft">{t("looking.line")}</p>
       <ul className="flex flex-col gap-3">
         {rows.map((row) => (
-          <li key={row.id} className={cx("flex items-center gap-3 text-base", row.done ? "text-ink" : row.id === now ? "font-medium text-ink" : "text-muted")}>
-            {row.done ? <Icon name="check" className="size-5 text-primary" /> : row.id === now ? <Spinner /> : <Icon name="clock" className="size-5" />}
+          <li
+            key={row.id}
+            className={cx(
+              "flex items-center gap-3 text-base",
+              row.done ? "text-ink" : row.id === now ? "font-medium text-ink" : "text-muted",
+            )}
+          >
+            {row.done ? (
+              <Icon name="check" className="size-5 text-primary" />
+            ) : row.id === now ? (
+              <Spinner />
+            ) : (
+              <Icon name="clock" className="size-5" />
+            )}
             <span>
               {t(`looking.checks.${row.id}`)}
-              <span className="sr-only">{row.done ? t("looking.doneMark") : row.id === now ? t("looking.nowMark") : ""}</span>
+              <span className="sr-only">
+                {row.done ? t("looking.doneMark") : row.id === now ? t("looking.nowMark") : ""}
+              </span>
             </span>
           </li>
         ))}
@@ -181,7 +230,11 @@ function Libraries({ plan }: { plan: Plan }) {
   const [tried, setTried] = useState(false);
   // Brought without its folder found: the move would leave it out.
   const unplaced = plan.libraries.filter((l) => l.status === "where_is_it" && libraryChoice(l, chosen).bring).length;
-  const lines = [found ? t("libraries.found", { count: found }) : null, look ? t("libraries.needLook", { count: look }) : null, ask ? t("libraries.notFound", { count: ask }) : null].filter((x): x is string => Boolean(x));
+  const lines = [
+    found ? t("libraries.found", { count: found }) : null,
+    look ? t("libraries.needLook", { count: look }) : null,
+    ask ? t("libraries.notFound", { count: ask }) : null,
+  ].filter((x): x is string => Boolean(x));
   return (
     <>
       <p className="max-w-[52rem] text-base text-ink-soft">
@@ -249,7 +302,12 @@ function LibraryCard({ library, chosen, tried }: { library: PlanLibrary; chosen:
       )}
     >
       <div className="flex flex-wrap items-center gap-3">
-        <span className={cx("grid size-10 place-items-center rounded-md", off || behind ? "bg-well text-muted" : "bg-tint-soft text-primary-soft")}>
+        <span
+          className={cx(
+            "grid size-10 place-items-center rounded-md",
+            off || behind ? "bg-well text-muted" : "bg-tint-soft text-primary-soft",
+          )}
+        >
           <Icon name={library.kind === "photos" ? "image" : kindIcon(library.kind)} className="size-5" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col">
@@ -284,10 +342,23 @@ function LibraryCard({ library, chosen, tried }: { library: PlanLibrary; chosen:
   );
 }
 
-function Dest({ icon, children, caution, quiet }: { icon: IconName; children: ReactNode; caution?: boolean; quiet?: boolean }) {
+function Dest({
+  icon,
+  children,
+  caution,
+  quiet,
+}: {
+  icon: IconName;
+  children: ReactNode;
+  caution?: boolean;
+  quiet?: boolean;
+}) {
   return (
     <p className={cx("flex items-start gap-2 text-base", quiet ? "text-ink-soft" : "text-ink")}>
-      <Icon name={icon} className={cx("mt-0.5 size-5 shrink-0", caution ? "text-caution" : quiet ? "text-muted" : "text-primary")} />
+      <Icon
+        name={icon}
+        className={cx("mt-0.5 size-5 shrink-0", caution ? "text-caution" : quiet ? "text-muted" : "text-primary")}
+      />
       <span>{children}</span>
     </p>
   );
@@ -303,8 +374,15 @@ function Where({ library, chosen, tried }: { library: PlanLibrary; chosen: Choic
     case "already_here":
       return (
         <Dest icon="check">
-          <Trans t={t} i18nKey="libraries.into" values={{ name: library.into_name ?? "" }} components={{ strong: <strong className="font-semibold" /> }} />{" "}
-          <small className="text-sm text-muted">{t("libraries.intoCheck", { paths: plexPaths, checked, sampled })}</small>
+          <Trans
+            t={t}
+            i18nKey="libraries.into"
+            values={{ name: library.into_name ?? "" }}
+            components={{ strong: <strong className="font-semibold" /> }}
+          />{" "}
+          <small className="text-sm text-muted">
+            {t("libraries.intoCheck", { paths: plexPaths, checked, sampled })}
+          </small>
         </Dest>
       );
     case "check_this": {
@@ -312,18 +390,24 @@ function Where({ library, chosen, tried }: { library: PlanLibrary; chosen: Choic
       return (
         <>
           <Dest icon="alert" caution>
-            {t("libraries.split", { split: andList((library.split ?? []).map((s) => t("libraries.splitPart", { count: s.files, name: s.name }))) })}
+            {t("libraries.split", {
+              split: andList(
+                (library.split ?? []).map((s) => t("libraries.splitPart", { count: s.files, name: s.name })),
+              ),
+            })}
           </Dest>
-          <Field
-            label={t("libraries.goesInto")}
-            hint={t("libraries.goesIntoHint")}
-            className="max-w-[24rem]"
-          >
+          <Field label={t("libraries.goesInto")} hint={t("libraries.goesIntoHint")} className="max-w-[24rem]">
             {(control) => (
               <select
                 {...control}
                 value={value}
-                onChange={(event) => chooseLibrary(library.section, event.target.value === "new" ? { asNew: true } : { asNew: false, into: event.target.value }, choice)}
+                onChange={(event) =>
+                  chooseLibrary(
+                    library.section,
+                    event.target.value === "new" ? { asNew: true } : { asNew: false, into: event.target.value },
+                    choice,
+                  )
+                }
               >
                 {(library.split ?? []).map((s) => (
                   <option key={s.library} value={s.library}>
@@ -341,7 +425,18 @@ function Where({ library, chosen, tried }: { library: PlanLibrary; chosen: Choic
       return (
         <>
           <Dest icon="plus">
-            <Trans t={t} i18nKey={library.kind === "shows" ? "libraries.newShows" : library.kind === "music" ? "libraries.newMusic" : "libraries.newMovies"} values={{ name: library.title }} components={{ strong: <strong className="font-semibold" /> }} />
+            <Trans
+              t={t}
+              i18nKey={
+                library.kind === "shows"
+                  ? "libraries.newShows"
+                  : library.kind === "music"
+                    ? "libraries.newMusic"
+                    : "libraries.newMovies"
+              }
+              values={{ name: library.title }}
+              components={{ strong: <strong className="font-semibold" /> }}
+            />
           </Dest>
           {library.folders.map((folder) => (
             <FolderPair key={folder.plex_path} folder={folder} />
@@ -355,7 +450,11 @@ function Where({ library, chosen, tried }: { library: PlanLibrary; chosen: Choic
             {t("libraries.cantFind")}
           </Dest>
           {library.folders.map((folder) =>
-            folder.path ? <FolderPair key={folder.plex_path} folder={folder} /> : <FolderAsk key={folder.plex_path} folder={folder} example={library.example} required={tried} />,
+            folder.path ? (
+              <FolderPair key={folder.plex_path} folder={folder} />
+            ) : (
+              <FolderAsk key={folder.plex_path} folder={folder} example={library.example} required={tried} />
+            ),
           )}
         </>
       );
@@ -387,8 +486,13 @@ export function FolderPair({ folder }: { folder: PlanFolder }) {
             {folder.sampled === 0
               ? t("libraries.thereNoFiles")
               : all
-                ? t(folder.how === "looked_for" ? "libraries.foundAll" : "libraries.thereAll", { count: folder.sampled })
-                : t(folder.how === "looked_for" ? "libraries.foundSome" : "libraries.thereSome", { count: folder.sampled, checked: folder.checked })}
+                ? t(folder.how === "looked_for" ? "libraries.foundAll" : "libraries.thereAll", {
+                    count: folder.sampled,
+                  })
+                : t(folder.how === "looked_for" ? "libraries.foundSome" : "libraries.thereSome", {
+                    count: folder.sampled,
+                    checked: folder.checked,
+                  })}
           </small>
         </dd>
       </div>
@@ -397,7 +501,15 @@ export function FolderPair({ folder }: { folder: PlanFolder }) {
 }
 
 /** A folder Bosh couldn't find, chosen on the server's disk, and checked by Plex's own files. */
-export function FolderAsk({ folder, example, required }: { folder: PlanFolder; example?: string | null; required?: boolean }) {
+export function FolderAsk({
+  folder,
+  example,
+  required,
+}: {
+  folder: PlanFolder;
+  example?: string | null;
+  required?: boolean;
+}) {
   const { t } = useTranslation("movingIn");
   const client = useQueryClient();
   const say = useSay();
@@ -406,7 +518,8 @@ export function FolderAsk({ folder, example, required }: { folder: PlanFolder; e
   const [missing, setMissing] = useState(false);
   const [notThere, setNotThere] = useState<{ path: string; example?: string | null } | null>(null);
   const check = useMutation({
-    mutationFn: (chosen: string) => call(api.POST("/api/v1/moving-in/plex/folder", { body: { plex_path: folder.plex_path, path: chosen } })),
+    mutationFn: (chosen: string) =>
+      call(api.POST("/api/v1/moving-in/plex/folder", { body: { plex_path: folder.plex_path, path: chosen } })),
     onSuccess: (result, chosen) => {
       if (!result.found) {
         setNotThere({ path: chosen, example: result.example ?? example });
@@ -423,14 +536,16 @@ export function FolderAsk({ folder, example, required }: { folder: PlanFolder; e
     setNotThere(null);
     check.mutate(chosen);
   };
-  const fieldError = check.error instanceof Failure ? (check.error.fields.path ?? check.error.fields.plex_path) : undefined;
-  const error = missing || (required && path === null)
-    ? t("libraries.askMissing")
-    : notThere
-      ? notThere.example
-        ? t("libraries.notThereExample", { path: notThere.path, example: notThere.example })
-        : t("libraries.notThere", { path: notThere.path })
-      : fieldError;
+  const fieldError =
+    check.error instanceof Failure ? (check.error.fields.path ?? check.error.fields.plex_path) : undefined;
+  const error =
+    missing || (required && path === null)
+      ? t("libraries.askMissing")
+      : notThere
+        ? notThere.example
+          ? t("libraries.notThereExample", { path: notThere.path, example: notThere.example })
+          : t("libraries.notThere", { path: notThere.path })
+        : fieldError;
   return (
     <div role="group" aria-labelledby={`${id}-q`} data-folder-ask className="flex flex-col gap-2">
       <p id={`${id}-q`} className="text-sm font-semibold text-ink-soft">
@@ -472,7 +587,13 @@ function People({ plan, me }: { plan: Plan; me: Me }) {
         <p className="flex max-w-[52rem] items-start gap-2 text-base text-ink-soft">
           <Icon name="person" className="mt-0.5 size-5 shrink-0 text-muted" />
           <span>
-            <Trans t={t} i18nKey="people.friends" count={plan.friends} values={{ n: count(plan.friends) }} components={{ users: <Link to="/settings/users" className="font-semibold" /> }} />
+            <Trans
+              t={t}
+              i18nKey="people.friends"
+              count={plan.friends}
+              values={{ n: count(plan.friends) }}
+              components={{ users: <Link to="/settings/users" className="font-semibold" /> }}
+            />
           </span>
         </p>
       )}
@@ -484,15 +605,39 @@ function People({ plan, me }: { plan: Plan; me: Me }) {
 /** A person's avatar: Plex's initial on a tone. */
 export function Avatar({ name, small }: { name: string; small?: boolean }) {
   const tone = (([...name].reduce((n, c) => n + (c.codePointAt(0) ?? 0), 0) % 4) + 1) as 1 | 2 | 3 | 4;
-  const tones = { 1: "bg-tint text-primary-strong", 2: "bg-spring-soft text-on-spring", 3: "bg-well text-ink", 4: "bg-caution-soft text-ink" };
+  const tones = {
+    1: "bg-tint text-primary-strong",
+    2: "bg-spring-soft text-on-spring",
+    3: "bg-well text-ink",
+    4: "bg-caution-soft text-ink",
+  };
   return (
-    <span className={cx("grid shrink-0 place-items-center rounded-full font-semibold", small ? "size-8 text-sm" : "size-10 text-md", tones[tone])} aria-hidden="true">
+    <span
+      className={cx(
+        "grid shrink-0 place-items-center rounded-full font-semibold",
+        small ? "size-8 text-sm" : "size-10 text-md",
+        tones[tone],
+      )}
+      aria-hidden="true"
+    >
       {[...name][0]?.toLocaleUpperCase() ?? ""}
     </span>
   );
 }
 
-function PersonCard({ person, plan, chosen, checked, me }: { person: PlanPerson; plan: Plan; chosen: Choices; checked: Record<string, string>; me: Me }) {
+function PersonCard({
+  person,
+  plan,
+  chosen,
+  checked,
+  me,
+}: {
+  person: PlanPerson;
+  plan: Plan;
+  chosen: Choices;
+  checked: Record<string, string>;
+  me: Me;
+}) {
   const { t } = useTranslation("movingIn");
   const choice = personChoice(person, chosen);
   const out = choice.becomes === "leave_out";
@@ -500,7 +645,13 @@ function PersonCard({ person, plan, chosen, checked, me }: { person: PlanPerson;
   const headingId = useId();
   const preset = presetName(person.restriction);
   const what =
-    person.kind === "you" ? t("people.kinds.you") : person.kind === "member" ? t("people.kinds.member") : preset ? t("people.kinds.managedPreset", { preset }) : t("people.kinds.managed");
+    person.kind === "you"
+      ? t("people.kinds.you")
+      : person.kind === "member"
+        ? t("people.kinds.member")
+        : preset
+          ? t("people.kinds.managedPreset", { preset })
+          : t("people.kinds.managed");
   return (
     <li
       aria-labelledby={headingId}
@@ -521,9 +672,20 @@ function PersonCard({ person, plan, chosen, checked, me }: { person: PlanPerson;
         {missingPin && <Badge className="bg-caution-soft text-ink">{t("people.needsPin")}</Badge>}
       </div>
       <div className="flex flex-col gap-3 pl-13 max-wide:pl-0">
-        {person.kind === "you" ? <You me={me} checked={checked} pin={person.protected} /> : <BecomesField person={person} choice={choice} />}
+        {person.kind === "you" ? (
+          <You me={me} checked={checked} pin={person.protected} />
+        ) : (
+          <BecomesField person={person} choice={choice} />
+        )}
         {!out && person.kind !== "you" && <Limits person={person} plan={plan} />}
-        {!out && person.kind !== "you" && person.protected && <PinRow person={person} becomes={choice.becomes} joined={choice.becomes === "join" ? person.profile_name : null} checked={checked} />}
+        {!out && person.kind !== "you" && person.protected && (
+          <PinRow
+            person={person}
+            becomes={choice.becomes}
+            joined={choice.becomes === "join" ? person.profile_name : null}
+            checked={checked}
+          />
+        )}
       </div>
     </li>
   );
@@ -540,7 +702,12 @@ function You({ me, checked, pin }: { me: Me; checked: Record<string, string>; pi
   return (
     <>
       <Dest icon="person">
-        <Trans t={t} i18nKey="people.yourProfile" values={{ name: me.profile.name }} components={{ strong: <strong className="font-semibold" /> }} />
+        <Trans
+          t={t}
+          i18nKey="people.yourProfile"
+          values={{ name: me.profile.name }}
+          components={{ strong: <strong className="font-semibold" /> }}
+        />
       </Dest>
       {!pin ? null : open ? (
         <Field
@@ -564,13 +731,27 @@ function You({ me, checked, pin }: { me: Me; checked: Record<string, string>; pi
   );
 }
 
-function BecomesField({ person, choice }: { person: PlanPerson; choice: { becomes: PlanPerson["becomes"]; profile?: string } }) {
+function BecomesField({
+  person,
+  choice,
+}: {
+  person: PlanPerson;
+  choice: { becomes: PlanPerson["becomes"]; profile?: string };
+}) {
   const { t } = useTranslation("movingIn");
   const options: { value: string; label: string }[] = [];
-  if (person.found_again) options.push({ value: "profile", label: t("people.becomes.foundAgain", { name: person.profile_name ?? person.name }) });
+  if (person.found_again)
+    options.push({
+      value: "profile",
+      label: t("people.becomes.foundAgain", { name: person.profile_name ?? person.name }),
+    });
   else {
-    if (person.profile && person.profile_name) options.push({ value: "join", label: t("people.becomes.join", { name: person.profile_name }) });
-    options.push({ value: "profile", label: person.profile ? t("people.becomes.newProfile") : t("people.becomes.profile") });
+    if (person.profile && person.profile_name)
+      options.push({ value: "join", label: t("people.becomes.join", { name: person.profile_name }) });
+    options.push({
+      value: "profile",
+      label: person.profile ? t("people.becomes.newProfile") : t("people.becomes.profile"),
+    });
   }
   if (person.can_be_account) options.push({ value: "account", label: t("people.becomes.account") });
   options.push({ value: "leave_out", label: t("people.becomes.leaveOut") });
@@ -590,7 +771,10 @@ function BecomesField({ person, choice }: { person: PlanPerson; choice: { become
           value={choice.becomes}
           onChange={(event) => {
             const becomes = event.target.value as PlanPerson["becomes"];
-            choosePerson(person.plex_user, { becomes, profile: becomes === "join" ? (person.profile ?? undefined) : undefined });
+            choosePerson(person.plex_user, {
+              becomes,
+              profile: becomes === "join" ? (person.profile ?? undefined) : undefined,
+            });
           }}
         >
           {options.map((o) => (
@@ -610,17 +794,34 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
   const l = person.limits;
   const items: { icon: IconName; text: string }[] = [];
   const preset = presetName(person.restriction);
-  if (l.age != null) items.push({ icon: "lock", text: preset ? t("limits.agePreset", { age: l.age, preset }) : t("limits.age", { age: l.age }) });
+  if (l.age != null)
+    items.push({
+      icon: "lock",
+      text: preset ? t("limits.agePreset", { age: l.age, preset }) : t("limits.age", { age: l.age }),
+    });
   if (l.sections) {
-    const names = l.sections.map((s) => plan.libraries.find((x) => x.section === s)?.title).filter((x): x is string => Boolean(x));
-    items.push({ icon: "folder", text: names.length ? t("limits.opens", { libraries: andList(names) }) : t("limits.opensNone") });
-  } else if (l.age != null || l.hidden?.length || l.shown?.length) items.push({ icon: "folder", text: t("limits.opensAll") });
+    const names = l.sections
+      .map((s) => plan.libraries.find((x) => x.section === s)?.title)
+      .filter((x): x is string => Boolean(x));
+    items.push({
+      icon: "folder",
+      text: names.length ? t("limits.opens", { libraries: andList(names) }) : t("limits.opensNone"),
+    });
+  } else if (l.age != null || l.hidden?.length || l.shown?.length)
+    items.push({ icon: "folder", text: t("limits.opensAll") });
   if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: andList(l.hidden) }) });
   if (l.shown?.length) items.push({ icon: "tag", text: t("limits.shown", { labels: andList(l.shown) }) });
-  for (const code of l.not_kept ?? []) items.push({ icon: "alert", text: t(`limits.notKept.${code}` as "limits.notKept.other", { defaultValue: t("limits.notKept.other") }) });
+  for (const code of l.not_kept ?? [])
+    items.push({
+      icon: "alert",
+      text: t(`limits.notKept.${code}` as "limits.notKept.other", { defaultValue: t("limits.notKept.other") }),
+    });
   if (items.length === 0) items.push({ icon: "check", text: t("limits.none") });
   return (
-    <ul className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-ink-soft" aria-label={t("limits.label", { name: person.name })}>
+    <ul
+      className="flex flex-wrap gap-x-5 gap-y-1.5 text-sm text-ink-soft"
+      aria-label={t("limits.label", { name: person.name })}
+    >
       {items.map((item) => (
         <li key={item.text} className="flex items-center gap-1.5">
           <Icon name={item.icon} className="size-4 shrink-0 text-muted" />
@@ -632,7 +833,17 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
 }
 
 /** A protected Home user's Plex PIN, typed and checked with Plex. */
-function PinRow({ person, becomes, joined, checked }: { person: PlanPerson; becomes: PlanPerson["becomes"]; joined?: string | null; checked: Record<string, string> }) {
+function PinRow({
+  person,
+  becomes,
+  joined,
+  checked,
+}: {
+  person: PlanPerson;
+  becomes: PlanPerson["becomes"];
+  joined?: string | null;
+  checked: Record<string, string>;
+}) {
   const { t } = useTranslation("movingIn");
   const [pin, setTyped] = useState("");
   const [wrongShape, setWrongShape] = useState(false);
@@ -640,7 +851,8 @@ function PinRow({ person, becomes, joined, checked }: { person: PlanPerson; beco
   const input = useRef<HTMLInputElement>(null);
   const change = useRef<HTMLButtonElement>(null);
   const check = useMutation({
-    mutationFn: (typed: string) => call(api.POST("/api/v1/moving-in/plex/pin", { body: { plex_user: person.plex_user, pin: typed } })),
+    mutationFn: (typed: string) =>
+      call(api.POST("/api/v1/moving-in/plex/pin", { body: { plex_user: person.plex_user, pin: typed } })),
     onSuccess: (_, typed) => {
       setPin(person.plex_user, typed);
       setTyped("");
@@ -687,10 +899,17 @@ function PinRow({ person, becomes, joined, checked }: { person: PlanPerson; beco
           inputMode="numeric"
           autoComplete="off"
           className="max-w-[12rem] [&_input]:font-mono [&_input]:tracking-[.3em]"
-          hint={becomes === "account" ? t("pin.hintAccount", { name: person.name }) : t("pin.hint", { name: person.name })}
+          hint={
+            becomes === "account" ? t("pin.hintAccount", { name: person.name }) : t("pin.hint", { name: person.name })
+          }
           error={wrongShape ? t("pin.shape") : fieldError}
         />
-        <Button type="submit" kind="secondary" busy={check.isPending && t("pin.checking")} className="mb-[1.6rem] max-wide:mb-0">
+        <Button
+          type="submit"
+          kind="secondary"
+          busy={check.isPending && t("pin.checking")}
+          className="mb-[1.6rem] max-wide:mb-0"
+        >
           {t("pin.check")}
         </Button>
       </div>
@@ -718,7 +937,13 @@ function BringPage({ plan }: { plan: Plan }) {
     {
       key: "watch_history",
       icon: "played",
-      line: t("bring.historyLine", { watched: count(c.watched), inProgress: count(c.inProgress), ratings: count(c.ratings), count: c.people.length, people: count(c.people.length) }),
+      line: t("bring.historyLine", {
+        watched: count(c.watched),
+        inProgress: count(c.inProgress),
+        ratings: count(c.ratings),
+        count: c.people.length,
+        people: count(c.people.length),
+      }),
     },
     { key: "collections_and_playlists", icon: "stack", line: t("bring.collectionsLine") },
     { key: "matches_and_edits", icon: "pencil", line: t("bring.editsLine") },
@@ -728,11 +953,23 @@ function BringPage({ plan }: { plan: Plan }) {
     <>
       <ul className="flex max-w-[52rem] flex-col border-t border-line">
         {rows.map((row) => (
-          <li key={row.key} className={cx("flex items-start gap-4 border-b border-line py-4", !chosen.bring[row.key] && "text-ink-soft")}>
+          <li
+            key={row.key}
+            className={cx(
+              "flex items-start gap-4 border-b border-line py-4",
+              !chosen.bring[row.key] && "text-ink-soft",
+            )}
+          >
             <span className="grid size-10 shrink-0 place-items-center rounded-md bg-tint-soft text-primary-soft">
               <Icon name={row.icon} className="size-5" />
             </span>
-            <Switch className="flex-1" label={t(`bring.parts.${row.key}`)} hint={row.line} checked={chosen.bring[row.key]} onChange={(on) => chooseBring({ [row.key]: on })} />
+            <Switch
+              className="flex-1"
+              label={t(`bring.parts.${row.key}`)}
+              hint={row.line}
+              checked={chosen.bring[row.key]}
+              onChange={(on) => chooseBring({ [row.key]: on })}
+            />
           </li>
         ))}
       </ul>
@@ -768,7 +1005,15 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
     ...(libraries.length ? [{ icon: "movie" as const, text: someNames(libraries.map((l) => l.title)) }] : []),
     ...(c.people.length ? [{ icon: "person" as const, text: someNames(c.people.map((p) => p.name)) }] : []),
   ];
-  if (chosen.bring.watch_history) comesList.push({ icon: "played", text: t("check.history", { watched: count(c.watched), inProgress: count(c.inProgress), ratings: count(c.ratings) }) });
+  if (chosen.bring.watch_history)
+    comesList.push({
+      icon: "played",
+      text: t("check.history", {
+        watched: count(c.watched),
+        inProgress: count(c.inProgress),
+        ratings: count(c.ratings),
+      }),
+    });
   if (chosen.bring.collections_and_playlists) comesList.push({ icon: "stack", text: t("check.collections") });
   if (chosen.bring.matches_and_edits) comesList.push({ icon: "pencil", text: t("check.edits") });
   if (chosen.bring.recording_rules) comesList.push({ icon: "record", text: t("check.rules") });
@@ -776,15 +1021,23 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
     ...plan.libraries
       .filter((l) => !comes(l, chosen))
       .map((l) =>
-        l.status === "stays_behind" ? t("check.staysPhotos", { name: l.title }) : l.status === "where_is_it" && libraryChoice(l, chosen).bring ? t("check.staysWhere", { name: l.title }) : t("check.staysLeftOut", { name: l.title }),
+        l.status === "stays_behind"
+          ? t("check.staysPhotos", { name: l.title })
+          : l.status === "where_is_it" && libraryChoice(l, chosen).bring
+            ? t("check.staysWhere", { name: l.title })
+            : t("check.staysLeftOut", { name: l.title }),
       ),
-    ...plan.people.filter((p) => personChoice(p, chosen).becomes === "leave_out").map((p) => t("check.staysLeftOut", { name: p.name })),
+    ...plan.people
+      .filter((p) => personChoice(p, chosen).becomes === "leave_out")
+      .map((p) => t("check.staysLeftOut", { name: p.name })),
     ...plan.people.filter((p) => needsPin(p, chosen, checked)).map((p) => t("check.staysPin", { name: p.name })),
     ...(plan.friends > 0 ? [t("check.staysFriends", { count: plan.friends, n: count(plan.friends) })] : []),
   ];
   const error = start.error;
   const about = aboutOf(error);
-  const aboutName = about ? (plan.people.find((p) => p.plex_user === about)?.name ?? plan.libraries.find((l) => l.section === about)?.title) : undefined;
+  const aboutName = about
+    ? (plan.people.find((p) => p.plex_user === about)?.name ?? plan.libraries.find((l) => l.section === about)?.title)
+    : undefined;
   const fields = error instanceof Failure ? error.fields : {};
   const fixAt = fields.people || fields.pin ? "people" : fields.libraries ? "libraries" : null;
   const signedOutNow = forgot || codeOf(error) === "plex_signed_out";
@@ -792,7 +1045,14 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
     <>
       <p className="max-w-[52rem] text-base text-ink-soft">{t("check.lede", { name: plan.server.name })}</p>
       <SumList id="mv-comes" title={t("check.comesTitle")} items={comesList} />
-      {stays.length > 0 && <SumList id="mv-stays" title={t("check.staysTitle")} items={stays.map((text) => ({ icon: "minus" as const, text }))} quiet />}
+      {stays.length > 0 && (
+        <SumList
+          id="mv-stays"
+          title={t("check.staysTitle")}
+          items={stays.map((text) => ({ icon: "minus" as const, text }))}
+          quiet
+        />
+      )}
       <section aria-labelledby="mv-first" className="flex max-w-[52rem] flex-col gap-3 rounded-lg bg-sunken p-5">
         <h2 id="mv-first" className="sr-only">
           {t("check.whatHappens")}
@@ -804,9 +1064,7 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
           <SumItem icon="shield">
             <Trans t={t} i18nKey="check.plexUnchanged" components={{ strong: <strong className="font-semibold" /> }} />
           </SumItem>
-          <SumItem icon="clock">
-            {t("check.time")}
-          </SumItem>
+          <SumItem icon="clock">{t("check.time")}</SumItem>
         </ul>
       </section>
       {error != null && !signedOutNow && codeOf(error) !== "move_running" && (
@@ -847,7 +1105,17 @@ function Check({ plan, forgot }: { plan: Plan; forgot: boolean }) {
   );
 }
 
-export function SumList({ id, title, items, quiet }: { id: string; title: string; items: { icon: IconName; text: ReactNode }[]; quiet?: boolean }) {
+export function SumList({
+  id,
+  title,
+  items,
+  quiet,
+}: {
+  id: string;
+  title: string;
+  items: { icon: IconName; text: ReactNode }[];
+  quiet?: boolean;
+}) {
   return (
     <section aria-labelledby={id} className="flex max-w-[52rem] flex-col gap-3">
       <h2 id={id} className="font-display text-subheading">
@@ -864,10 +1132,23 @@ export function SumList({ id, title, items, quiet }: { id: string; title: string
   );
 }
 
-export function SumItem({ icon, children, quiet, caution }: { icon: IconName; children: ReactNode; quiet?: boolean; caution?: boolean }) {
+export function SumItem({
+  icon,
+  children,
+  quiet,
+  caution,
+}: {
+  icon: IconName;
+  children: ReactNode;
+  quiet?: boolean;
+  caution?: boolean;
+}) {
   return (
     <li className="flex items-start gap-3 text-base">
-      <Icon name={icon} className={cx("mt-0.5 size-5 shrink-0", caution ? "text-caution" : quiet ? "text-muted" : "text-primary")} />
+      <Icon
+        name={icon}
+        className={cx("mt-0.5 size-5 shrink-0", caution ? "text-caution" : quiet ? "text-muted" : "text-primary")}
+      />
       <span className="min-w-0">{children}</span>
     </li>
   );

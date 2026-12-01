@@ -34,7 +34,10 @@ export function HomePage({ me }: { me: Me }) {
   const libraries = useQuery(librariesQuery);
   const scanning = useScanning();
   // While a move from Plex is on its way, asked again now and then: a profile whose history is coming hears no events of it.
-  const home = useQuery({ ...homeQuery, refetchInterval: (query) => (scanning.size > 0 ? fillEvery : query.state.data?.moving_in ? movingEvery : false) });
+  const home = useQuery({
+    ...homeQuery,
+    refetchInterval: (query) => (scanning.size > 0 ? fillEvery : query.state.data?.moving_in ? movingEvery : false),
+  });
   // Continue Watching's Undo line, kept here: Home isn't empty while it shows.
   const [removed, setRemoved] = useState<Removed | null>(null);
   const arrived = useArrivals(
@@ -43,7 +46,8 @@ export function HomePage({ me }: { me: Me }) {
   );
   // A failure after they're shown leaves them shown, and says so above.
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
-  if (libraries.error && !libraries.data) return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
+  if (libraries.error && !libraries.data)
+    return <Problem error={libraries.error} retry={() => void libraries.refetch()} />;
   if (!home.data || !libraries.data) {
     return (
       <div className="home" aria-busy="true">
@@ -70,8 +74,16 @@ export function HomePage({ me }: { me: Me }) {
         <h1 className="sr-only">{t("title")}</h1>
         {stale}
         <HomeMovingIn line={home.data.moving_in} />
-        <EmptyState icon="libraries" title={t("noLibraries.title")} action={isAdmin(me) && <AddLibrary kind="primary" />}>
-          {isAdmin(me) ? t("noLibraries.admin") : me.server?.owner ? t("noLibraries.memberNamed", { owner: me.server.owner }) : t("noLibraries.member")}
+        <EmptyState
+          icon="libraries"
+          title={t("noLibraries.title")}
+          action={isAdmin(me) && <AddLibrary kind="primary" />}
+        >
+          {isAdmin(me)
+            ? t("noLibraries.admin")
+            : me.server?.owner
+              ? t("noLibraries.memberNamed", { owner: me.server.owner })
+              : t("noLibraries.member")}
         </EmptyState>
       </div>
     );
@@ -93,9 +105,16 @@ export function HomePage({ me }: { me: Me }) {
         removed={removed}
         setRemoved={setRemoved}
       />
-      {rows.filter((row) => row.kind !== "continue_watching").map((row) => (
-        <Row key={`${row.kind}-${row.library ?? ""}-${row.collection ?? ""}`} row={row} items={row.items} arrived={arrived} />
-      ))}
+      {rows
+        .filter((row) => row.kind !== "continue_watching")
+        .map((row) => (
+          <Row
+            key={`${row.kind}-${row.library ?? ""}-${row.collection ?? ""}`}
+            row={row}
+            items={row.items}
+            arrived={arrived}
+          />
+        ))}
       {empty && (
         <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
           {t("empty.body")}
@@ -120,11 +139,14 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
   // A library row's link to the whole library: "All movies", for a movie library.
   const label = kind === "movies" ? t("allMovies") : kind === "shows" ? t("allShows") : t("seeAll");
   // My List's link to the whole list: "All of My List".
-  const more = row.kind === "my_list"
-    ? { to: "/my-list", label: t("myList:all") }
-    : row.collection
-      ? { to: `/collections/${row.collection}`, label: t("collections:viewCollection") }
-      : row.library ? { to: `/libraries/${row.library}`, label } : undefined;
+  const more =
+    row.kind === "my_list"
+      ? { to: "/my-list", label: t("myList:all") }
+      : row.collection
+        ? { to: `/collections/${row.collection}`, label: t("collections:viewCollection") }
+        : row.library
+          ? { to: `/libraries/${row.library}`, label }
+          : undefined;
   return (
     <Shelf title={row.title} more={more}>
       {items.map((work) => (
@@ -184,7 +206,13 @@ function ContinueRow({
     void client.cancelQueries({ queryKey: homeQuery.queryKey });
     client.setQueryData<{ rows: HomeRow[] }>(
       homeQuery.queryKey,
-      (before) => before && { ...before, rows: before.rows.map((r) => (r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work.id) } : r)) },
+      (before) =>
+        before && {
+          ...before,
+          rows: before.rows.map((r) =>
+            r.kind === "continue_watching" ? { ...r, items: r.items.filter((w) => w.id !== work.id) } : r,
+          ),
+        },
     );
     setRemoved({ work: work.id, title: work.title });
     setFocusNext(next);
@@ -202,7 +230,8 @@ function ContinueRow({
   useEffect(() => {
     if (focusNext === null) return;
     setFocusNext(null);
-    const find = () => (focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null);
+    const find = () =>
+      focusNext ? shelf.current?.querySelector<HTMLElement>(`[data-work="${focusNext}"] :is(a, .resume-card)`) : null;
     const next = find();
     if (next) return next.focus();
     if (focusNext === "") return undoButton.current?.focus();
@@ -232,7 +261,11 @@ function ContinueRow({
       <Shelf title={title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
           <div key={work.id} className="resume-item" data-work={work.id}>
-            {episodeOf(work) ? <EpisodeCard work={work} show={episodeOf(work)!} /> : <MovieResumeCard work={work} arriving={arrived(work.id)} />}
+            {episodeOf(work) ? (
+              <EpisodeCard work={work} show={episodeOf(work)!} />
+            ) : (
+              <MovieResumeCard work={work} arriving={arrived(work.id)} />
+            )}
             <button
               type="button"
               className="resume-hide"
@@ -261,7 +294,10 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
   // Said only when the person moves, not when a scan brings a new one.
   const [said, setSaid] = useState<{ work: string; at: number; total: number; text: string } | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
-  const index = Math.max(0, items.findIndex(({ work }) => work.id === selected));
+  const index = Math.max(
+    0,
+    items.findIndex(({ work }) => work.id === selected),
+  );
   const { work, library, season } = items[index]!;
   const name = libraries.find((entry) => entry.id === library)?.name;
   const details = `/works/${work.id}`;
@@ -270,7 +306,12 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     if (!next) return;
     setSelected(next.work.id);
     const at = index + step + 1;
-    setSaid({ work: next.work.id, at, total: items.length, text: t("hero.slide", { title: next.work.title, at, total: items.length }) });
+    setSaid({
+      work: next.work.id,
+      at,
+      total: items.length,
+      text: t("hero.slide", { title: next.work.title, at, total: items.length }),
+    });
   };
   const facts = season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
   return (
@@ -281,7 +322,9 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
           const point = event.touches.length === 1 ? event.touches[0] : null;
           touch.current = point ? { x: point.clientX, y: point.clientY } : null;
         }}
-        onTouchCancel={() => { touch.current = null; }}
+        onTouchCancel={() => {
+          touch.current = null;
+        }}
         onTouchEnd={(event) => {
           const start = touch.current;
           touch.current = null;
@@ -291,26 +334,50 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
           if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(end.clientY - start.y)) move(dx < 0 ? 1 : -1);
         }}
       >
-        {work.backdrop && <Picture key={work.backdrop.address} className="backdrop" src={work.backdrop.address} eager />}
+        {work.backdrop && (
+          <Picture key={work.backdrop.address} className="backdrop" src={work.backdrop.address} eager />
+        )}
         <div className="feature-top">
           <p className="feature-library">{name ? t("hero.newIn", { library: name }) : t("hero.recentlyAdded")}</p>
           {items.length > 1 && (
             <div className="feature-controls">
-              <button type="button" aria-label={t("hero.previous")} aria-disabled={index === 0} onClick={() => move(-1)}>
+              <button
+                type="button"
+                aria-label={t("hero.previous")}
+                aria-disabled={index === 0}
+                onClick={() => move(-1)}
+              >
                 <Icon name="left" className="size-4" />
               </button>
               <span>{t("hero.position", { at: index + 1, total: items.length })}</span>
-              <button type="button" aria-label={t("hero.next")} aria-disabled={index === items.length - 1} onClick={() => move(1)}>
+              <button
+                type="button"
+                aria-label={t("hero.next")}
+                aria-disabled={index === items.length - 1}
+                onClick={() => move(1)}
+              >
                 <Icon name="right" className="size-4" />
               </button>
             </div>
           )}
         </div>
         <div className="hero-copy">
-          <h2 className="hero-title"><Link to={details}><bdi>{work.title}</bdi></Link></h2>
+          <h2 className="hero-title">
+            <Link to={details}>
+              <bdi>{work.title}</bdi>
+            </Link>
+          </h2>
           {facts != null && <p className="film-meta">{facts}</p>}
-          {work.summary && <p className="summary" dir="auto">{work.summary}</p>}
-          <div className="hero-actions"><Link className="detail-link" to={details}>{t("hero.details")}</Link></div>
+          {work.summary && (
+            <p className="summary" dir="auto">
+              {work.summary}
+            </p>
+          )}
+          <div className="hero-actions">
+            <Link className="detail-link" to={details}>
+              {t("hero.details")}
+            </Link>
+          </div>
         </div>
       </div>
       <p className="sr-only" aria-live="polite">

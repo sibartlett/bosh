@@ -12,7 +12,16 @@ import { api, call } from "../api";
 import { date, size, when } from "../format";
 import { locale, t as translate } from "../i18n";
 import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
-import { backupsQuery, madeAt, nextAt, timeOfDay, type BackupEntry, type BackupFailure, type BackupsPage, type Uploaded } from "./backups";
+import {
+  backupsQuery,
+  madeAt,
+  nextAt,
+  timeOfDay,
+  type BackupEntry,
+  type BackupFailure,
+  type BackupsPage,
+  type Uploaded,
+} from "./backups";
 import { AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
 import { FileDialog, RestoreFlow, RestoreScreen, type Target } from "./RestoreFlow";
 import { useHeldOpen } from "./restoring";
@@ -29,7 +38,13 @@ export function BackupsArea() {
   const client = useQueryClient();
   const say = useSay();
   // Back up now was pressed: the backups listed then, and the last failure, to tell when it's done.
-  const [asked, setAsked] = useState<{ ids: ReadonlySet<string>; failed: string | null; seenRunning: boolean; askedAt: number; overAt?: number } | null>(null);
+  const [asked, setAsked] = useState<{
+    ids: ReadonlySet<string>;
+    failed: string | null;
+    seenRunning: boolean;
+    askedAt: number;
+    overAt?: number;
+  } | null>(null);
   const page = useQuery({
     ...backupsQuery,
     refetchInterval: (query) => (query.state.data?.running || asked ? whileRunning : false),
@@ -46,7 +61,12 @@ export function BackupsArea() {
     onMutate: () => {
       setFlash(null);
       setStopped(false);
-      setAsked({ ids: new Set(page.data?.backups.map((b) => b.id)), failed: page.data?.failures[0]?.at ?? null, seenRunning: false, askedAt: Date.now() });
+      setAsked({
+        ids: new Set(page.data?.backups.map((b) => b.id)),
+        failed: page.data?.failures[0]?.at ?? null,
+        seenRunning: false,
+        askedAt: Date.now(),
+      });
     },
     onSuccess: () => {
       say(t("now.started"));
@@ -245,8 +265,16 @@ function Status({ data, running }: { data: BackupsPage; running: boolean }) {
   const stage = data.running === "copying" ? 1 : data.running === "checking" ? 2 : 0;
   return (
     <div className="grid max-w-[44rem] gap-3">
-      <p className={cx("m-0 flex items-start gap-3 rounded-md px-4 py-3.5 text-base", stale ? "bg-well" : "bg-tint-soft")}>
-        <Icon name={stale ? "alert" : "shield"} className={cx("mt-0.5 size-5 shrink-0", stale ? "text-caution" : "text-primary-strong")} />
+      <p
+        className={cx(
+          "m-0 flex items-start gap-3 rounded-md px-4 py-3.5 text-base",
+          stale ? "bg-well" : "bg-tint-soft",
+        )}
+      >
+        <Icon
+          name={stale ? "alert" : "shield"}
+          className={cx("mt-0.5 size-5 shrink-0", stale ? "text-caution" : "text-primary-strong")}
+        />
         <span>
           <strong className="font-semibold">
             {data.last_good ? t("status.lastGood", { when: when(data.last_good) }) : t("status.noneYet")}
@@ -257,9 +285,18 @@ function Status({ data, running }: { data: BackupsPage; running: boolean }) {
       {running && (
         <div className="grid gap-2">
           <p className="m-0 text-sm font-semibold">
-            {data.running === "copying" ? t("now.copying") : data.running === "checking" ? t("now.checking") : t("now.starting")}
+            {data.running === "copying"
+              ? t("now.copying")
+              : data.running === "checking"
+                ? t("now.checking")
+                : t("now.starting")}
           </p>
-          <progress className="h-1.5 w-full max-w-[32rem] accent-primary" max={3} value={stage} aria-label={t("now.progress")} />
+          <progress
+            className="h-1.5 w-full max-w-[32rem] accent-primary"
+            max={3}
+            value={stage}
+            aria-label={t("now.progress")}
+          />
         </div>
       )}
       {data.failures.length > 0 && (
@@ -287,13 +324,23 @@ function cap(text: string): string {
 type Group = { id: string; keptAs: string[]; title: string; line: string };
 
 /** The backups, in the groups rotation keeps them in, each with its size and health. */
-function List(props: { data: BackupsPage; fresh: string | null; onRestore: (entry: BackupEntry) => void; onFile: () => void }) {
+function List(props: {
+  data: BackupsPage;
+  fresh: string | null;
+  onRestore: (entry: BackupEntry) => void;
+  onFile: () => void;
+}) {
   const { t } = useTranslation("backups");
   const { data } = props;
   const groups: Group[] = [
     { id: "manual", keptAs: ["until_next_backup"], title: t("list.manual"), line: t("list.manualLine") },
     { id: "daily", keptAs: ["daily"], title: t("list.daily"), line: t("list.dailyLine", { count: data.keep_daily }) },
-    { id: "weekly", keptAs: ["weekly"], title: t("list.weekly"), line: t("list.weeklyLine", { count: data.keep_weekly }) },
+    {
+      id: "weekly",
+      keptAs: ["weekly"],
+      title: t("list.weekly"),
+      line: t("list.weeklyLine", { count: data.keep_weekly }),
+    },
     { id: "upgrade", keptAs: ["until_next_upgrade"], title: t("list.upgrade"), line: t("list.upgradeLine") },
     { id: "moving", keptAs: ["a_month"], title: t("list.moving"), line: t("list.movingLine") },
     { id: "restore", keptAs: ["until_next_restore"], title: t("list.restore"), line: t("list.restoreLine") },
@@ -301,7 +348,8 @@ function List(props: { data: BackupsPage; fresh: string | null; onRestore: (entr
   ];
   const known = groups.flatMap((g) => g.keptAs);
   // A reason to keep that this version doesn't know goes with the daily ones.
-  const inGroup = (entry: BackupEntry, group: Group) => group.keptAs.includes(entry.kept_as) || (group.id === "daily" && !known.includes(entry.kept_as));
+  const inGroup = (entry: BackupEntry, group: Group) =>
+    group.keptAs.includes(entry.kept_as) || (group.id === "daily" && !known.includes(entry.kept_as));
   return (
     <section aria-labelledby="backups-list" className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -324,7 +372,12 @@ function List(props: { data: BackupsPage; fresh: string | null; onRestore: (entr
             </h3>
             <ul className="border-t border-line">
               {entries.map((entry) => (
-                <Row key={entry.id} entry={entry} fresh={entry.id === props.fresh} onRestore={() => props.onRestore(entry)} />
+                <Row
+                  key={entry.id}
+                  entry={entry}
+                  fresh={entry.id === props.fresh}
+                  onRestore={() => props.onRestore(entry)}
+                />
               ))}
             </ul>
           </div>
@@ -341,24 +394,27 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
   // Today's and yesterday's say their time; older ones add it.
   const then = new Date(entry.made);
   const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const time = Math.round((day(new Date()) - day(then)) / 86_400_000) > 1 ? date(then, { hour: "numeric", minute: "2-digit" }) : "";
+  const time =
+    Math.round((day(new Date()) - day(then)) / 86_400_000) > 1
+      ? date(then, { hour: "numeric", minute: "2-digit" })
+      : "";
   const kind =
     // Its group says it was made with Back up now.
     entry.kept_as === "until_next_backup"
       ? null
       : entry.kind === "manual"
-      ? t("kind.manual")
-      : entry.kind === "before_upgrade"
-        ? entry.version
-          ? t("kind.beforeUpgradeFrom", { version: entry.version })
-          : t("kind.beforeUpgrade")
-        : entry.kind === "before_restore"
-          ? t("kind.beforeRestore")
-          : entry.kind === "before_moving_in"
-            ? t("kind.beforeMovingIn")
-            : entry.kind === "before_catching_up"
-              ? t("kind.beforeCatchingUp")
-              : null;
+        ? t("kind.manual")
+        : entry.kind === "before_upgrade"
+          ? entry.version
+            ? t("kind.beforeUpgradeFrom", { version: entry.version })
+            : t("kind.beforeUpgrade")
+          : entry.kind === "before_restore"
+            ? t("kind.beforeRestore")
+            : entry.kind === "before_moving_in"
+              ? t("kind.beforeMovingIn")
+              : entry.kind === "before_catching_up"
+                ? t("kind.beforeCatchingUp")
+                : null;
   return (
     <li
       id={`backup-${entry.id}`}
@@ -383,10 +439,17 @@ function Row({ entry, fresh, onRestore }: { entry: BackupEntry; fresh: boolean; 
           </small>
         )}
       </span>
-      <span className="text-right text-sm text-ink-soft tabular-nums max-wide:col-start-2 max-wide:row-start-1">{size(entry.size)}</span>
+      <span className="text-right text-sm text-ink-soft tabular-nums max-wide:col-start-2 max-wide:row-start-1">
+        {size(entry.size)}
+      </span>
       <span className="justify-self-end max-wide:col-start-2 max-wide:row-start-2">
         {!damaged && (
-          <Button kind="secondary" className="min-h-9 px-3" aria-label={t("list.restoreNamed", { when: madeAt(entry.made) })} onClick={onRestore}>
+          <Button
+            kind="secondary"
+            className="min-h-9 px-3"
+            aria-label={t("list.restoreNamed", { when: madeAt(entry.made) })}
+            onClick={onRestore}
+          >
             {t("list.restoreAction")}
           </Button>
         )}
@@ -468,7 +531,10 @@ function Where({ data }: { data: BackupsPage }) {
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const folder = typed.trim();
-    const now = !folder.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(folder) && !folder.startsWith("\\\\") ? t("where.fullPath") : undefined;
+    const now =
+      !folder.startsWith("/") && !/^[A-Za-z]:[\\/]/.test(folder) && !folder.startsWith("\\\\")
+        ? t("where.fullPath")
+        : undefined;
     setProblem(now);
     if (!now && !save.isPending) save.mutate(folder);
   };
@@ -496,7 +562,8 @@ function Where({ data }: { data: BackupsPage }) {
         </Button>
       </form>
       <p className="-mt-2 text-sm text-muted">
-        {data.folder_is_default ? t("where.inData") : null} {newest ? t("where.eachSize", { size: size(newest.size) }) : null} {t("where.share")}
+        {data.folder_is_default ? t("where.inData") : null}{" "}
+        {newest ? t("where.eachSize", { size: size(newest.size) }) : null} {t("where.share")}
       </p>
       {!data.folder_is_default && (
         <Button kind="quiet" className="-ml-2 self-start" onClick={() => save.mutate(null)} disabled={save.isPending}>
@@ -578,7 +645,9 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
   const set = useMutation({
     mutationFn: (passphrase: string) => call(api.PUT("/api/v1/server/backups/passphrase", { body: { passphrase } })),
     onSuccess: (passphrase) => {
-      client.setQueryData(backupsQuery.queryKey, (was: BackupsPage | undefined) => (was ? { ...was, passphrase } : was));
+      client.setQueryData(backupsQuery.queryKey, (was: BackupsPage | undefined) =>
+        was ? { ...was, passphrase } : was,
+      );
       void client.invalidateQueries({ queryKey: backupsQuery.queryKey });
       props.onSet();
     },
@@ -596,58 +665,59 @@ function PassphraseDialog(props: { changing: boolean; onClose: () => void; onSet
     };
     if (now.first) now.again = undefined;
     setProblems(now);
-    if (now.first || now.again) return requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+    if (now.first || now.again)
+      return requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
     set.mutate(first);
   };
   const serverSaid = fieldError(set.error, "passphrase");
   const held = useHeldOpen(set.isPending, props.onClose);
   return (
     <div ref={held.box} className="contents">
-    <Dialog
-      key={held.key}
-      open
-      onClose={held.close}
-      title={props.changing ? t("passphrase.changeTitle") : t("passphrase.setTitle")}
-      description={`${props.changing ? t("passphrase.changeLede") : t("passphrase.setLede")} ${t("passphrase.writeDown")}`}
-      actions={
-        <>
-          <Button kind="secondary" onClick={props.onClose} disabled={set.isPending}>
-            {t("cancel")}
-          </Button>
-          <Button type="submit" form={formId} kind="primary" busy={set.isPending && t("passphrase.setting")}>
-            {props.changing ? t("passphrase.useNew") : t("passphrase.set")}
-          </Button>
-        </>
-      }
-    >
-      <form ref={form} id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
-        <Field
-          label={t("passphrase.label")}
-          type="password"
-          autoComplete="new-password"
-          value={first}
-          hint={t("passphrase.hint")}
-          error={problems.first ?? serverSaid}
-          onChange={(event) => {
-            setFirst(event.target.value);
-            setProblems((was) => ({ ...was, first: undefined }));
-            if (serverSaid) set.reset();
-          }}
-        />
-        <Field
-          label={t("passphrase.again")}
-          type="password"
-          autoComplete="new-password"
-          value={again}
-          error={problems.again}
-          onChange={(event) => {
-            setAgain(event.target.value);
-            setProblems((was) => ({ ...was, again: undefined }));
-          }}
-        />
-      </form>
-      {set.error != null && !serverSaid && <Problem error={asError(set.error)} />}
-    </Dialog>
+      <Dialog
+        key={held.key}
+        open
+        onClose={held.close}
+        title={props.changing ? t("passphrase.changeTitle") : t("passphrase.setTitle")}
+        description={`${props.changing ? t("passphrase.changeLede") : t("passphrase.setLede")} ${t("passphrase.writeDown")}`}
+        actions={
+          <>
+            <Button kind="secondary" onClick={props.onClose} disabled={set.isPending}>
+              {t("cancel")}
+            </Button>
+            <Button type="submit" form={formId} kind="primary" busy={set.isPending && t("passphrase.setting")}>
+              {props.changing ? t("passphrase.useNew") : t("passphrase.set")}
+            </Button>
+          </>
+        }
+      >
+        <form ref={form} id={formId} onSubmit={submit} noValidate className="flex flex-col gap-4">
+          <Field
+            label={t("passphrase.label")}
+            type="password"
+            autoComplete="new-password"
+            value={first}
+            hint={t("passphrase.hint")}
+            error={problems.first ?? serverSaid}
+            onChange={(event) => {
+              setFirst(event.target.value);
+              setProblems((was) => ({ ...was, first: undefined }));
+              if (serverSaid) set.reset();
+            }}
+          />
+          <Field
+            label={t("passphrase.again")}
+            type="password"
+            autoComplete="new-password"
+            value={again}
+            error={problems.again}
+            onChange={(event) => {
+              setAgain(event.target.value);
+              setProblems((was) => ({ ...was, again: undefined }));
+            }}
+          />
+        </form>
+        {set.error != null && !serverSaid && <Problem error={asError(set.error)} />}
+      </Dialog>
     </div>
   );
 }
@@ -671,7 +741,9 @@ export function failedBecause(failure: BackupFailure): string {
       return translate("backups:failed.reasons.uploadUnreadable", { path: values.path ?? "", said });
     case "check_failed":
       // Nothing said where the check found it isn't a backup at all.
-      return said ? translate("backups:failed.reasons.checkFailed", { said }) : translate("backups:failed.reasons.checkFailedPlain");
+      return said
+        ? translate("backups:failed.reasons.checkFailed", { said })
+        : translate("backups:failed.reasons.checkFailedPlain");
     case "database":
       return translate("backups:failed.reasons.database", { said });
     case "uploads":

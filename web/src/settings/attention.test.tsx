@@ -34,7 +34,18 @@ const detail = (more: Record<string, unknown> = {}) => ({
   country_follows: true,
   locations: [{ ...folder, ...more }],
 });
-const idle = { scanning: false, first: false, listed: true, found: 0, to_read: 0, read: 0, grouped: 0, files: 1342, identified: 1342, fetched: 1342 };
+const idle = {
+  scanning: false,
+  first: false,
+  listed: true,
+  found: 0,
+  to_read: 0,
+  read: 0,
+  grouped: 0,
+  files: 1342,
+  identified: 1342,
+  fetched: 1342,
+};
 
 const beast = {
   id: "w1",
@@ -60,7 +71,17 @@ const beast = {
         { kind: "something_new", good: true },
       ],
     },
-    { provider: "tmdb", id: "760104", title: "The Beast", year: 2023, score: 41, reasons: [{ kind: "title_partly", good: false }, { kind: "year_off", good: false, years_off: 3 }] },
+    {
+      provider: "tmdb",
+      id: "760104",
+      title: "The Beast",
+      year: 2023,
+      score: 41,
+      reasons: [
+        { kind: "title_partly", good: false },
+        { kind: "year_off", good: false, years_off: 3 },
+      ],
+    },
   ],
 };
 const waiting = (items: unknown[]) => ({ status: 200, body: { items, total: items.length } });
@@ -127,7 +148,11 @@ test("Libraries has three tabs, each with what waits in it", async () => {
   await userEvent.click(within(tabs).getByRole("link", { name: /Needs a match/ }));
   expect(at.current).toBe("/settings/libraries/match");
   expect(await screen.findByRole("heading", { level: 1, name: "Needs a match" })).toBeTruthy();
-  await userEvent.click(within(screen.getByRole("navigation", { name: "Libraries sections" })).getByRole("link", { name: /Files with problems/ }));
+  await userEvent.click(
+    within(screen.getByRole("navigation", { name: "Libraries sections" })).getByRole("link", {
+      name: /Files with problems/,
+    }),
+  );
   expect(at.current).toBe("/settings/libraries/problems");
   expect(await screen.findByRole("heading", { level: 1, name: "Files with problems" })).toBeTruthy();
 });
@@ -141,10 +166,41 @@ const wish = {
   parsed: { title: "Wish", year: 2023 },
   matched: "2026-11-24T09:31:00Z",
   settled: "votes",
-  chosen: { provider: "tmdb", id: "1022796", kind: "movie", title: "Wish", year: 2023, score: 100, same_title: true, votes: 2400, poster: "/api/v1/metadata/posters/tmdb/wish.jpg", reasons: [] },
+  chosen: {
+    provider: "tmdb",
+    id: "1022796",
+    kind: "movie",
+    title: "Wish",
+    year: 2023,
+    score: 100,
+    same_title: true,
+    votes: 2400,
+    poster: "/api/v1/metadata/posters/tmdb/wish.jpg",
+    reasons: [],
+  },
   runners_up: [
-    { provider: "tmdb", id: "1136496", kind: "movie", title: "Wish", year: 2023, score: 100, same_title: true, votes: 3, reasons: [] },
-    { provider: "tmdb", id: "1257708", kind: "movie", title: "Wish", year: 2023, score: 100, same_title: true, votes: 1, reasons: [] },
+    {
+      provider: "tmdb",
+      id: "1136496",
+      kind: "movie",
+      title: "Wish",
+      year: 2023,
+      score: 100,
+      same_title: true,
+      votes: 3,
+      reasons: [],
+    },
+    {
+      provider: "tmdb",
+      id: "1257708",
+      kind: "movie",
+      title: "Wish",
+      year: 2023,
+      score: 100,
+      same_title: true,
+      votes: 1,
+      reasons: [],
+    },
   ],
 };
 
@@ -172,9 +228,15 @@ test("another candidate can be chosen from a close call", async () => {
   start("/settings/libraries/match");
   const others = await screen.findByRole("list", { name: "The others that came close to Wish (2023)" });
   await userEvent.click(within(others).getByRole("button", { name: "Choose Wish (2023) · TMDB 1257708 instead" }));
-  expect(sentTo(sent, "POST /api/v1/works/w9/match")[0]?.body).toEqual({ provider: "tmdb", id: "1257708", alike: false });
+  expect(sentTo(sent, "POST /api/v1/works/w9/match")[0]?.body).toEqual({
+    provider: "tmdb",
+    id: "1257708",
+    alike: false,
+  });
   const list = screen.getByRole("list", { name: /Matched, worth a look/ });
-  expect(await within(list).findByText("Matched to Wish (2023) · TMDB 1257708 instead. Bosh is fetching its details.")).toBeTruthy();
+  expect(
+    await within(list).findByText("Matched to Wish (2023) · TMDB 1257708 instead. Bosh is fetching its details."),
+  ).toBeTruthy();
   expect(within(list).queryByRole("button", { name: /is right$/ })).toBeNull();
 });
 
@@ -189,12 +251,20 @@ test("a work to be looked up again says so, not when it last was", async () => {
 test("each way a close call was settled is said", async () => {
   const { settledText } = await import("./attention");
   const said = (more: Record<string, unknown>) => settledText({ ...wish, ...more } as typeof wish);
-  expect(said({ settled: "runtime", chosen: { ...wish.chosen, runtime: 95 } })).toBe("Its runtime, 95 min, is the one close to this copy's.");
-  expect(said({ settled: "popularity" })).toBe("It's the most popular on TMDB of the 2 others that scored the same.");
-  expect(said({ settled: "order", runners_up: [wish.runners_up[0]] })).toBe("TMDB listed it before the 1 other that scored the same.");
-  expect(said({ settled: "score", chosen: { ...wish.chosen, score: 100 }, runners_up: [{ ...wish.runners_up[0], score: 89 }] })).toBe(
-    "It scored 100, a little ahead of the next at 89.",
+  expect(said({ settled: "runtime", chosen: { ...wish.chosen, runtime: 95 } })).toBe(
+    "Its runtime, 95 min, is the one close to this copy's.",
   );
+  expect(said({ settled: "popularity" })).toBe("It's the most popular on TMDB of the 2 others that scored the same.");
+  expect(said({ settled: "order", runners_up: [wish.runners_up[0]] })).toBe(
+    "TMDB listed it before the 1 other that scored the same.",
+  );
+  expect(
+    said({
+      settled: "score",
+      chosen: { ...wish.chosen, score: 100 },
+      runners_up: [{ ...wish.runners_up[0], score: 89 }],
+    }),
+  ).toBe("It scored 100, a little ahead of the next at 89.");
   expect(said({ settled: "something_new" })).toBe("Other candidates scored the same.");
 });
 
@@ -208,22 +278,49 @@ test("one taken by its title alone says how far off its year is", async () => {
     chosen: { ...wish.chosen, title: "Beast", year: 2024, years_off: 2 },
   };
   const said = (more: Record<string, unknown>) => settledText({ ...beast, ...more } as typeof wish);
-  expect(said({ settled: "year" })).toBe("The year in the file name is 2026; this one is 2024. Of those with the same title, its year is nearest.");
-  expect(said({ settled: "title" })).toBe("The year in the file name is 2026; this one is 2024. It's the only candidate with the same title.");
-  expect(said({ settled: "year", parsed: undefined })).toBe("Its year is 2 years off the file name's. Of those with the same title, its year is nearest.");
-  expect(settledText({ ...wish, settled: "title" } as typeof wish)).toBe("It's the only candidate with the same title.");
+  expect(said({ settled: "year" })).toBe(
+    "The year in the file name is 2026; this one is 2024. Of those with the same title, its year is nearest.",
+  );
+  expect(said({ settled: "title" })).toBe(
+    "The year in the file name is 2026; this one is 2024. It's the only candidate with the same title.",
+  );
+  expect(said({ settled: "year", parsed: undefined })).toBe(
+    "Its year is 2 years off the file name's. Of those with the same title, its year is nearest.",
+  );
+  expect(settledText({ ...wish, settled: "title" } as typeof wish)).toBe(
+    "It's the only candidate with the same title.",
+  );
   // A name that says otherwise isn't quoted.
   expect(said({ settled: "year", parsed: { title: "Beast", year: 2025 } })).toContain("Its year is 2 years off");
   // The votes are against those as far off as it, not one further off.
-  const off = (id: string, votes: number, years_off: number) => ({ ...wish.runners_up[0], id, votes, score: wish.chosen.score, years_off });
+  const off = (id: string, votes: number, years_off: number) => ({
+    ...wish.runners_up[0],
+    id,
+    votes,
+    score: wish.chosen.score,
+    years_off,
+  });
   const chosen = { ...beast.chosen, votes: 900 };
-  expect(said({ settled: "votes", chosen, runners_up: [off("a", 300, 2), off("b", 5000, 10)] })).toContain("900, against 300.");
+  expect(said({ settled: "votes", chosen, runners_up: [off("a", 300, 2), off("b", 5000, 10)] })).toContain(
+    "900, against 300.",
+  );
 });
 
 test("a candidate the runtime ruled out isn't what the votes were against", async () => {
   const { settledText } = await import("./attention");
-  const ruledOut = { ...wish.runners_up[0], id: "77", votes: 9000, runtime: 40, runtime_agrees: false, ruled_out: true };
-  const item = { ...wish, chosen: { ...wish.chosen, runtime: 92, runtime_agrees: true }, runners_up: [ruledOut, wish.runners_up[1]] };
+  const ruledOut = {
+    ...wish.runners_up[0],
+    id: "77",
+    votes: 9000,
+    runtime: 40,
+    runtime_agrees: false,
+    ruled_out: true,
+  };
+  const item = {
+    ...wish,
+    chosen: { ...wish.chosen, runtime: 92, runtime_agrees: true },
+    runners_up: [ruledOut, wish.runners_up[1]],
+  };
   expect(settledText(item as typeof wish)).toBe("It has the most votes on TMDB: 2,400, against 1.");
   signedIn({ "GET /api/v1/libraries/close-calls": () => waiting([item]) });
   start("/settings/libraries/match");
@@ -268,19 +365,24 @@ test("a work waiting shows its path, what was read from it, and its candidates w
   expect(parsed.textContent).toContain("Title Beast");
   expect(parsed.textContent).toContain("Edition Director's Cut");
   const candidates = within(item).getByRole("list", { name: "Candidates, best first" });
-  const [best, other] = within(candidates).getAllByRole("listitem", { name: undefined }).filter((li) => li.parentElement === candidates);
+  const [best, other] = within(candidates)
+    .getAllByRole("listitem", { name: undefined })
+    .filter((li) => li.parentElement === candidates);
   expect(best?.textContent).toContain("Score 72 out of 100");
   expect(best?.textContent).toContain("Best match");
   expect(best?.querySelector("img")?.getAttribute("src")).toBe(beast.candidates[0]?.poster);
   const why = within(best as HTMLElement).getByRole("list", { name: "Why it scored 72" });
   // A reason this client doesn't know isn't said.
-  expect(within(why).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
-    "For: The title matches exactly",
-    "For: The year matches: 2026",
-  ]);
+  expect(
+    within(why)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["For: The title matches exactly", "For: The year matches: 2026"]);
   expect(other?.textContent).toContain("Against: The year is 3 years off");
   expect(other?.textContent).not.toContain("Best match");
-  expect(within(item).getByRole("checkbox", { name: "Also match the 2 other files named alike in Movies/Beast (2026)" })).toHaveProperty("checked", true);
+  expect(
+    within(item).getByRole("checkbox", { name: "Also match the 2 other files named alike in Movies/Beast (2026)" }),
+  ).toHaveProperty("checked", true);
 });
 
 test("choosing a candidate matches the works named alike too, and says so where it was", async () => {
@@ -294,9 +396,15 @@ test("choosing a candidate matches the works named alike too, and says so where 
   });
   start("/settings/libraries/match");
   await userEvent.click(await screen.findByRole("button", { name: "Choose Beast (2026)" }));
-  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({ provider: "tmdb", id: "1180221", alike: true });
+  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({
+    provider: "tmdb",
+    id: "1180221",
+    alike: true,
+  });
   const list = screen.getByRole("list", { name: "Works waiting for a match" });
-  expect(await within(list).findByText(/with the 2 other files named alike\. Bosh is fetching its details/)).toBeTruthy();
+  expect(
+    await within(list).findByText(/with the 2 other files named alike\. Bosh is fetching its details/),
+  ).toBeTruthy();
   // The list is read again; what was chosen stays, said, and the count goes.
   await waitFor(() => expect(sentTo(sent, "GET /api/v1/libraries/needs-match").length).toBeGreaterThan(1));
   expect(within(list).getByText(/Matched to/).textContent).toContain("Beast (2026)");
@@ -312,15 +420,36 @@ test("left unticked, a choice is the one work's alone", async () => {
   start("/settings/libraries/match");
   await userEvent.click(await screen.findByRole("checkbox", { name: /Also match the 2 other files/ }));
   await userEvent.click(screen.getByRole("button", { name: "Choose The Beast (2023)" }));
-  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({ provider: "tmdb", id: "760104", alike: false });
+  expect(sentTo(sent, "POST /api/v1/works/w1/match")[0]?.body).toEqual({
+    provider: "tmdb",
+    id: "760104",
+    alike: false,
+  });
   const list = screen.getByRole("list", { name: "Works waiting for a match" });
   expect(await within(list).findByText(/Bosh is fetching its details/)).toBeTruthy();
   expect(within(list).queryByText(/other files named alike\./)).toBeNull();
 });
 
 test("searching again and entering an id find other candidates", async () => {
-  const heat = { provider: "tmdb", id: "949", title: "Heat", year: 1995, score: 95, reasons: [{ kind: "title_same", good: true }, { kind: "year_same", good: true }] };
-  const entered = { provider: "tmdb", id: "577922", title: "Tenet", year: 2020, score: 100, reasons: [{ kind: "entered", good: true }] };
+  const heat = {
+    provider: "tmdb",
+    id: "949",
+    title: "Heat",
+    year: 1995,
+    score: 95,
+    reasons: [
+      { kind: "title_same", good: true },
+      { kind: "year_same", good: true },
+    ],
+  };
+  const entered = {
+    provider: "tmdb",
+    id: "577922",
+    title: "Tenet",
+    year: 2020,
+    score: 100,
+    reasons: [{ kind: "entered", good: true }],
+  };
   // The search a work page's Fix the match uses too.
   const asked: Record<string, string>[] = [];
   signedIn({
@@ -329,7 +458,14 @@ test("searching again and entering an id find other candidates", async () => {
       const query = Object.fromEntries(url.searchParams);
       asked.push(query);
       if (query.year === "99") {
-        return { status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { year: "Enter a year from 1870 on." } } } };
+        return {
+          status: 422,
+          body: {
+            code: "invalid",
+            message: "Check the fields.",
+            details: { fields: { year: "Enter a year from 1870 on." } },
+          },
+        };
       }
       return { status: 200, body: { items: query.id ? [entered] : [heat] } };
     },
@@ -394,10 +530,27 @@ test("a choice the server refuses says why, and nothing changes", async () => {
 
 test("a file Bosh itself couldn't keep the probe of says so in its own words, not FFprobe's", async () => {
   const tooLong = { ...rejected, id: "p3", cause: "probe_too_long", reason: undefined };
-  const unanswered = { ...rejected, id: "p4", path: "/media/Movies/Alien (1979)/Alien.mkv", cause: "answer_unreadable", reason: undefined };
+  const unanswered = {
+    ...rejected,
+    id: "p4",
+    path: "/media/Movies/Alien (1979)/Alien.mkv",
+    cause: "answer_unreadable",
+    reason: undefined,
+  };
   const ffprobe = { ...rejected, id: "p5", path: "/media/Movies/Heat (1995)/Heat.mkv", cause: "ffprobe" };
-  const unknown = { ...rejected, id: "p6", path: "/media/Movies/Up (2009)/Up.mkv", cause: "something_new", reason: undefined };
-  signedIn({ "GET /api/v1/libraries/problems": () => ({ status: 200, body: { items: [tooLong, unanswered, ffprobe, unknown], total: 4 } }) });
+  const unknown = {
+    ...rejected,
+    id: "p6",
+    path: "/media/Movies/Up (2009)/Up.mkv",
+    cause: "something_new",
+    reason: undefined,
+  };
+  signedIn({
+    "GET /api/v1/libraries/problems": () => ({
+      status: 200,
+      body: { items: [tooLong, unanswered, ffprobe, unknown], total: 4 },
+    }),
+  });
   start("/settings/libraries/problems");
   const list = await screen.findByRole("list", { name: "Files with problems" });
   expect(within(list).getByText("FFprobe read it, but found more in it than Bosh keeps for a file.")).toBeTruthy();
@@ -419,7 +572,11 @@ test("files with problems each say why and what to do, and can be tried again no
     "GET /api/v1/libraries/problems": () => {
       // Tried again: it's listed as being tried, then read.
       if (retried) asked += 1;
-      const items = !retried ? [unreadable, rejected] : asked < 2 ? [{ ...unreadable, retrying: true, retry_at: null }, rejected] : [rejected];
+      const items = !retried
+        ? [unreadable, rejected]
+        : asked < 2
+          ? [{ ...unreadable, retrying: true, retry_at: null }, rejected]
+          : [rejected];
       return { status: 200, body: { items, total: items.length } };
     },
     "POST /api/v1/libraries/problems/p1/retry": () => {
@@ -470,7 +627,9 @@ test("a file tried again stays trying when the list can't be read again", async 
   let retried = false;
   signedIn({
     "GET /api/v1/libraries/problems": () =>
-      retried ? { status: 500, body: { code: "internal", message: "Broke." } } : { status: 200, body: { items: [rejected], total: 1 } },
+      retried
+        ? { status: 500, body: { code: "internal", message: "Broke." } }
+        : { status: 200, body: { items: [rejected], total: 1 } },
     "POST /api/v1/libraries/problems/p2/retry": () => {
       retried = true;
       return { status: 202 };
@@ -509,11 +668,25 @@ test("a library's card shows its scan's stages and time left while it runs, then
   start("/settings/libraries");
   expect(await screen.findByText(/^Last scanned (today|yesterday|Nov 24)/)).toBeTruthy();
 
-  status = { ...idle, scanning: true, first: true, listed: false, found: 900, to_read: 900, read: 120, grouped: 100, files: 100, identified: 40, fetched: 10 };
+  status = {
+    ...idle,
+    scanning: true,
+    first: true,
+    listed: false,
+    found: 900,
+    to_read: 900,
+    read: 120,
+    grouped: 100,
+    files: 100,
+    identified: 40,
+    fetched: 10,
+  };
   stream.send("scan_started", { library: "l1", location: "f1", scan: 1 });
   const scan = await screen.findByRole("group", { name: "Scanning" });
   expect(within(scan).getByText("Working out the time left…")).toBeTruthy();
-  const stages = within(scan).getAllByRole("listitem").map((li) => li.textContent);
+  const stages = within(scan)
+    .getAllByRole("listitem")
+    .map((li) => li.textContent);
   expect(stages).toEqual(["Found (now)900", "Read120", "Grouped100", "Identified40", "Fetched10"]);
   expect(screen.getByRole("button", { name: "Scanning…" })).toHaveProperty("disabled", true);
 
@@ -536,7 +709,12 @@ test("a folder's row says how it finds changes, when it was last scanned and its
 });
 
 test("a folder not watched is checked on a schedule, and one never scanned says so", async () => {
-  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ watched: false, walk_every_hours: 6, last_scanned: null, files: 0 }) }) });
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail({ watched: false, walk_every_hours: 6, last_scanned: null, files: 0 }),
+    }),
+  });
   start("/settings/libraries");
   expect(await screen.findByText("Checks for changes every 6 hours · Last scanned not yet · 0 files")).toBeTruthy();
 });
@@ -602,7 +780,12 @@ test("an offline folder says what that means, is checked again, and its files ca
 });
 
 test("an offline folder's row has a quiet Offline pill and its folder's icon, not the indicator's danger", async () => {
-  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ reachable: false, offline_since: "2026-11-20T08:00:00Z" }) }) });
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail({ reachable: false, offline_since: "2026-11-20T08:00:00Z" }),
+    }),
+  });
   start("/settings/libraries");
   const row = (await screen.findByText("/media/Movies")).closest("li") as HTMLElement;
   const pill = within(row).getByText("Offline");
@@ -626,11 +809,20 @@ test("a show waiting for a match has the TV's icon, a film the movie's", async (
     "GET /api/v1/libraries/needs-match": () =>
       waiting([
         { ...beast, candidates: [] },
-        { ...beast, id: "w2", title: "Severance", library: { id: "l2", name: "TV Shows" }, path: "/media/TV/Severance/Season 1/Severance.S01E01.mkv", candidates: [] },
+        {
+          ...beast,
+          id: "w2",
+          title: "Severance",
+          library: { id: "l2", name: "TV Shows" },
+          path: "/media/TV/Severance/Season 1/Severance.S01E01.mkv",
+          candidates: [],
+        },
       ]),
   });
   start("/settings/libraries/match");
   const show = await screen.findByRole("heading", { level: 2, name: /Severance/ });
   await waitFor(() => expect(show.querySelector("path")?.getAttribute("d")).toBe(drawn("tv")));
-  expect(screen.getByRole("heading", { level: 2, name: /Beast/ }).querySelector("path")?.getAttribute("d")).toBe(drawn("movie"));
+  expect(screen.getByRole("heading", { level: 2, name: /Beast/ }).querySelector("path")?.getAttribute("d")).toBe(
+    drawn("movie"),
+  );
 });

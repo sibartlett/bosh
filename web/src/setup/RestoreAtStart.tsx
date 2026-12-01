@@ -75,7 +75,12 @@ export function RestoreAtStart() {
       }
     },
   });
-  const title = stage === "start" ? t("restore.startPageTitle") : stage === "going" ? t("restore.goingPageTitle") : t("restore.checkPageTitle");
+  const title =
+    stage === "start"
+      ? t("restore.startPageTitle")
+      : stage === "going"
+        ? t("restore.goingPageTitle")
+        : t("restore.checkPageTitle");
   return (
     <Door steps screen={stage}>
       <title>{title}</title>
@@ -231,12 +236,21 @@ function Start(props: {
           )}
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-4">
-          <Button type="submit" kind="primary" busy={upload.isPending && t("restore.checking")} aria-disabled={locked || undefined} className="min-h-12 px-6 text-base max-wide:w-full">
+          <Button
+            type="submit"
+            kind="primary"
+            busy={upload.isPending && t("restore.checking")}
+            aria-disabled={locked || undefined}
+            className="min-h-12 px-6 text-base max-wide:w-full"
+          >
             {t("restore.check")}
           </Button>
         </div>
       </form>
-      <Link to="/setup" className="mt-8 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-soft no-underline hover:text-ink">
+      <Link
+        to="/setup"
+        className="mt-8 inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-soft no-underline hover:text-ink"
+      >
         <Icon name="left" className="size-5" />
         {t("restore.setUpInstead")}
       </Link>
@@ -245,7 +259,15 @@ function Start(props: {
 }
 
 /** The backup checked: its facts, its passphrase, and what comes after. */
-function Check(props: { uploaded: Uploaded; error: unknown; passphrase: string; setPassphrase: (passphrase: string) => void; onRestore: (passphrase?: string) => void; onWithoutKeys: () => void; onAnother: () => void }) {
+function Check(props: {
+  uploaded: Uploaded;
+  error: unknown;
+  passphrase: string;
+  setPassphrase: (passphrase: string) => void;
+  onRestore: (passphrase?: string) => void;
+  onWithoutKeys: () => void;
+  onAnother: () => void;
+}) {
   const { t } = useTranslation("setup");
   const facts = props.uploaded.backup;
   const { passphrase, setPassphrase } = props;
@@ -280,7 +302,9 @@ function Check(props: { uploaded: Uploaded; error: unknown; passphrase: string; 
               type="password"
               autoComplete="off"
               value={passphrase}
-              error={missing || needed ? t("restore.enterPassphrase") : wrong ? t("restore.wrongPassphrase") : undefined}
+              error={
+                missing || needed ? t("restore.enterPassphrase") : wrong ? t("restore.wrongPassphrase") : undefined
+              }
               hint={t("restore.passphraseHint")}
               onChange={(event) => {
                 setPassphrase(event.target.value);
@@ -316,7 +340,11 @@ function Check(props: { uploaded: Uploaded; error: unknown; passphrase: string; 
           )}
         </div>
       </form>
-      <button type="button" onClick={props.onAnother} className="mt-8 inline-flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-ink-soft hover:text-ink">
+      <button
+        type="button"
+        onClick={props.onAnother}
+        className="mt-8 inline-flex min-h-11 cursor-pointer items-center gap-1 text-sm font-semibold text-ink-soft hover:text-ink"
+      >
         <Icon name="left" className="size-5" />
         {t("restore.another")}
       </button>
@@ -325,7 +353,14 @@ function Check(props: { uploaded: Uploaded; error: unknown; passphrase: string; 
 }
 
 /** Going on without a backup's keys: what that means, then go, or back to the passphrase. */
-export function WithoutKeys(props: { title: string; lede: string; go: string; busy?: string | false; onGo: () => void; onBack: () => void }) {
+export function WithoutKeys(props: {
+  title: string;
+  lede: string;
+  go: string;
+  busy?: string | false;
+  onGo: () => void;
+  onBack: () => void;
+}) {
   const { t } = useTranslation("setup");
   return (
     <Panel width="wide">
@@ -337,10 +372,19 @@ export function WithoutKeys(props: { title: string; lede: string; go: string; bu
         <li>{t("restore.nokeysTwoStep")}</li>
       </ul>
       <div className="mt-8 flex flex-wrap items-center gap-4 max-wide:gap-2">
-        <Button kind="primary" busy={props.busy} onClick={props.onGo} className="min-h-12 px-6 text-base max-wide:w-full">
+        <Button
+          kind="primary"
+          busy={props.busy}
+          onClick={props.onGo}
+          className="min-h-12 px-6 text-base max-wide:w-full"
+        >
           {props.go}
         </Button>
-        <Button kind="secondary" onClick={props.onBack} className="min-h-12 rounded-full px-6 text-base max-wide:w-full">
+        <Button
+          kind="secondary"
+          onClick={props.onBack}
+          className="min-h-12 rounded-full px-6 text-base max-wide:w-full"
+        >
           {t("restore.backToPassphrase")}
         </Button>
       </div>
@@ -383,9 +427,15 @@ export function Going(props: {
     };
   }, [props.ready, client, navigate]);
   const steps = props.unlockOnly
-    ? [{ title: props.keys ? tb("steps.unlocking") : t("restore.makingKeys") }, { title: t("restore.starting"), detail: tb("steps.underAMinute") }]
+    ? [
+        { title: props.keys ? tb("steps.unlocking") : t("restore.makingKeys") },
+        { title: t("restore.starting"), detail: tb("steps.underAMinute") },
+      ]
     : [
-        { title: tb("steps.checking"), detail: props.facts.opens === "older" ? t("restore.opensOlder") : t("restore.opensHere") },
+        {
+          title: tb("steps.checking"),
+          detail: props.facts.opens === "older" ? t("restore.opensOlder") : t("restore.opensHere"),
+        },
         { title: props.keys ? tb("steps.unlocking") : t("restore.makingKeys") },
         { title: t("restore.putting") },
         // Restarted by hand: no telling how long that takes.
@@ -402,7 +452,9 @@ export function Going(props: {
           {tb("screen.byHandMore")}
         </Notice>
       )}
-      {props.ready && !props.byHand && <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{tb("screen.wait")}</p>}
+      {props.ready && !props.byHand && (
+        <p className="mt-5 rounded-md bg-well px-4 py-3 text-base">{tb("screen.wait")}</p>
+      )}
       {longer && !props.byHand && (
         <Notice tone="trouble" title={tb("screen.longer")} className="mt-5">
           {tb("screen.longerMore")}

@@ -45,7 +45,8 @@ export function HistoryKept() {
   const { hash } = useLocation();
   const shown = Boolean(kept.data);
   useEffect(() => {
-    if (shown && hash === "#server-history") document.getElementById("server-history")?.scrollIntoView?.({ block: "start" });
+    if (shown && hash === "#server-history")
+      document.getElementById("server-history")?.scrollIntoView?.({ block: "start" });
   }, [shown, hash]);
 
   const now = kept.data && isKeep(kept.data.keep) ? kept.data.keep : null;
@@ -78,7 +79,11 @@ export function HistoryKept() {
           title={
             asking.plays == null
               ? t("server.shortenAllTitle", { date: shortDate(asking.before) })
-              : t("server.shortenTitle", { count: asking.plays, shown: count(asking.plays), date: shortDate(asking.before) })
+              : t("server.shortenTitle", {
+                  count: asking.plays,
+                  shown: count(asking.plays),
+                  date: shortDate(asking.before),
+                })
           }
           confirm={t("server.shorten", { keep: keepWord(asking.keep) })}
           busy={save.isPending ? t("server.shorten", { keep: keepWord(asking.keep) }) : false}

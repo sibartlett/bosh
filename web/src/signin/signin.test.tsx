@@ -66,7 +66,10 @@ test("signing in goes home, the button saying so while it works", async () => {
   const served = globalThis.fetch;
   vi.stubGlobal("fetch", async (request: Request) =>
     new URL(request.url).pathname === "/api/v1/auth/sign-in"
-      ? waiting.then((a) => new Response(JSON.stringify(a.body), { status: a.status, headers: { "Content-Type": "application/json" } }))
+      ? waiting.then(
+          (a) =>
+            new Response(JSON.stringify(a.body), { status: a.status, headers: { "Content-Type": "application/json" } }),
+        )
       : served(request),
   );
   start("/sign-in");
@@ -91,7 +94,10 @@ test("an empty name or password is said beside it, and nothing is sent", async (
 });
 
 test("a wrong name or password is one message, the password cleared and the name kept", async () => {
-  signInServer(() => ({ status: 401, body: { code: "unauthorized", message: "The sign-in name or password is wrong." } }));
+  signInServer(() => ({
+    status: 401,
+    body: { code: "unauthorized", message: "The sign-in name or password is wrong." },
+  }));
   start("/sign-in");
   await typeAndSend();
   expect((await screen.findByRole("alert")).textContent).toContain("That sign-in name and password don't match.");
@@ -113,7 +119,9 @@ test("too many tries says how long to wait, and Sign in waits with it", async ()
   start("/sign-in");
   await typeAndSend();
   expect((await screen.findByRole("alert")).textContent).toBe("Too many tries.Try again in 10 minutes.");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Sign in" }).getAttribute("aria-disabled")).toBe("true"));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Sign in" }).getAttribute("aria-disabled")).toBe("true"),
+  );
 });
 
 test("a busy server says to try again in a moment", async () => {
@@ -124,18 +132,24 @@ test("a busy server says to try again in a moment", async () => {
   }));
   start("/sign-in");
   await typeAndSend();
-  expect((await screen.findByRole("alert")).textContent).toBe("The server is checking too many passwords right now.Try again in a moment.");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "The server is checking too many passwords right now.Try again in a moment.",
+  );
 });
 
 test("a server that can't be reached while signing in says so", async () => {
   signInServer(() => ({ status: 200, body: me }));
   const served = globalThis.fetch;
   vi.stubGlobal("fetch", (request: Request) =>
-    new URL(request.url).pathname === "/api/v1/auth/sign-in" ? Promise.reject(new TypeError("Failed to fetch")) : served(request),
+    new URL(request.url).pathname === "/api/v1/auth/sign-in"
+      ? Promise.reject(new TypeError("Failed to fetch"))
+      : served(request),
   );
   start("/sign-in");
   await typeAndSend();
-  expect((await screen.findByRole("alert")).textContent).toBe("Can't reach the server.Check your connection, then try again.");
+  expect((await screen.findByRole("alert")).textContent).toBe(
+    "Can't reach the server.Check your connection, then try again.",
+  );
 });
 
 /** Signed in at Home until the libraries are asked for again, when the session has ended for `reason`. */
@@ -146,7 +160,10 @@ function endsSession(reason?: string) {
     "GET /api/v1/me": () =>
       signedIn
         ? { status: 200, body: me }
-        : { status: 401, body: { code: "unauthorized", message: "Sign in first.", details: reason ? { reason } : null } },
+        : {
+            status: 401,
+            body: { code: "unauthorized", message: "Sign in first.", details: reason ? { reason } : null },
+          },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Sam's server" } }),
     "GET /api/v1/libraries": () => {
       if (signedIn) {
@@ -180,7 +197,10 @@ test("signed out by a restore while in use, the sign-in page says the server was
 test("opening the page after a restore ended this browser's session says the server was restored", async () => {
   serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 401, body: { code: "unauthorized", message: "Sign in first.", details: { reason: "server_restored" } } }),
+    "GET /api/v1/me": () => ({
+      status: 401,
+      body: { code: "unauthorized", message: "Sign in first.", details: { reason: "server_restored" } },
+    }),
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Sam's server" } }),
   });
   start("/");
@@ -220,13 +240,22 @@ test("why the session ended isn't said again once signing in has been tried", as
   serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
     "GET /api/v1/me": () =>
-      signedIn ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first.", details: { reason: "signed_out_by_admin" } } },
+      signedIn
+        ? { status: 200, body: me }
+        : {
+            status: 401,
+            body: { code: "unauthorized", message: "Sign in first.", details: { reason: "signed_out_by_admin" } },
+          },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: null } }),
     "GET /api/v1/libraries": () => {
       signedIn = false;
       return { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
     },
-    "POST /api/v1/auth/sign-in": () => ({ status: 429, body: { code: "too_many_requests", message: "Too many attempts." }, headers: { "Retry-After": "60" } }),
+    "POST /api/v1/auth/sign-in": () => ({
+      status: 429,
+      body: { code: "too_many_requests", message: "Too many attempts." },
+      headers: { "Retry-After": "60" },
+    }),
   });
   start("/");
   expect(await screen.findByText("An administrator signed you out of this browser.")).toBeTruthy();

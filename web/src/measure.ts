@@ -103,7 +103,9 @@ export class Measurer {
       buffered_ms: this.ahead,
       waits: this.waits,
       waiting:
-        this.waitFrom === null ? null : { duration_ms: Math.max(0, Math.round(now - this.waitFrom)), ahead_ms: this.waitAhead },
+        this.waitFrom === null
+          ? null
+          : { duration_ms: Math.max(0, Math.round(now - this.waitFrom)), ahead_ms: this.waitAhead },
       delivery: this.delivery,
       downloaded: this.count ? { bytes: Math.round(this.bytes), ms: Math.round(this.ms), count: this.count } : null,
     };

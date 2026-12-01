@@ -150,7 +150,14 @@ export function ChartCard(props: ChartProps) {
           j === shown.length - 1 ? (
             <path key={`${i}-${j}`} className={cls} d={roundTop(x, y1, columnWidth, tall)} />
           ) : (
-            <rect key={`${i}-${j}`} className={cls} x={x.toFixed(1)} y={y1.toFixed(1)} width={columnWidth.toFixed(1)} height={tall.toFixed(1)} />
+            <rect
+              key={`${i}-${j}`}
+              className={cls}
+              x={x.toFixed(1)}
+              y={y1.toFixed(1)}
+              width={columnWidth.toFixed(1)}
+              height={tall.toFixed(1)}
+            />
           ),
         );
         sum += v;
@@ -162,7 +169,9 @@ export function ChartCard(props: ChartProps) {
   const linePaths = props.line ? runs(props.line.values).map((run) => linePath(points(run))) : [];
   // A lone point has no line to draw: a dot shows it.
   const lineDots = props.line
-    ? runs(props.line.values).filter((run) => run.length === 1).flatMap((run) => run)
+    ? runs(props.line.values)
+        .filter((run) => run.length === 1)
+        .flatMap((run) => run)
     : [];
 
   const every = n <= 8 ? 1 : n <= 24 ? (w > 520 ? 3 : 6) : w > 520 ? 5 : 7;
@@ -186,7 +195,11 @@ export function ChartCard(props: ChartProps) {
   };
   const tipText = (i: number) => {
     const { rows, total } = tipRows(i);
-    return [props.heads[i], ...rows.map((r) => `${r.name}: ${r.value == null ? "–" : props.format(r.value)}`), ...(total == null ? [] : [`${t("dashboard.total")}: ${props.format(total)}`])].join(", ");
+    return [
+      props.heads[i],
+      ...rows.map((r) => `${r.name}: ${r.value == null ? "–" : props.format(r.value)}`),
+      ...(total == null ? [] : [`${t("dashboard.total")}: ${props.format(total)}`]),
+    ].join(", ");
   };
 
   const index = (event: PointerEvent<SVGRectElement>) => {
@@ -199,7 +212,15 @@ export function ChartCard(props: ChartProps) {
     if (!n) return;
     const now = at ?? n - 1;
     const next =
-      event.key === "ArrowLeft" ? now - 1 : event.key === "ArrowRight" ? now + 1 : event.key === "Home" ? 0 : event.key === "End" ? n - 1 : null;
+      event.key === "ArrowLeft"
+        ? now - 1
+        : event.key === "ArrowRight"
+          ? now + 1
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? n - 1
+              : null;
     if (next == null) return;
     event.preventDefault();
     const i = Math.max(0, Math.min(n - 1, next));
@@ -252,14 +273,22 @@ export function ChartCard(props: ChartProps) {
           ))}
           {props.limit && (
             <>
-              <line className="limit" x1={pad.left} x2={w - pad.right} y1={y(props.limit.value)} y2={y(props.limit.value)} />
+              <line
+                className="limit"
+                x1={pad.left}
+                x2={w - pad.right}
+                y1={y(props.limit.value)}
+                y2={y(props.limit.value)}
+              />
               <text className="limit-label" x={w - 6} y={y(props.limit.value) - 5} textAnchor="end">
                 {props.limit.label}
               </text>
             </>
           )}
           <g className="marks">
-            {at != null && props.stacks && <rect className="col-hover" x={pad.left + at * step} y={pad.top} width={step} height={ih} />}
+            {at != null && props.stacks && (
+              <rect className="col-hover" x={pad.left + at * step} y={pad.top} width={step} height={ih} />
+            )}
             {columns}
             {areaPaths.map((d, k) => (
               <path key={`a${k}`} className="a1" d={d} />
@@ -273,7 +302,9 @@ export function ChartCard(props: ChartProps) {
             {at != null && !props.stacks && (
               <>
                 <line className="cross" x1={cx_(at)} x2={cx_(at)} y1={pad.top} y2={pad.top + ih} />
-                {props.line && props.line.values[at] != null && <circle className="dot c3" cx={cx_(at)} cy={y(props.line.values[at] ?? 0)} r={4} />}
+                {props.line && props.line.values[at] != null && (
+                  <circle className="dot c3" cx={cx_(at)} cy={y(props.line.values[at] ?? 0)} r={4} />
+                )}
               </>
             )}
           </g>

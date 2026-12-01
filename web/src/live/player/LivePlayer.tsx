@@ -18,13 +18,33 @@ import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/sock
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { casts, castsChannels, channelDevices, takeHandedOver } from "../cast";
 import { ChannelLogo } from "../logo";
-import { channelLabel, LIVE_ENDED_EVENT, report, stop, watch, watchingSession, type Busy, type Ended, type SessionState, type Watching } from "../watch";
+import {
+  channelLabel,
+  LIVE_ENDED_EVENT,
+  report,
+  stop,
+  watch,
+  watchingSession,
+  type Busy,
+  type Ended,
+  type SessionState,
+  type Watching,
+} from "../watch";
 import { BusyCard, EndedCard, FailedCard, OfflineCard } from "./cards";
 import { CastButton, CastPanel } from "./CastPanel";
 import { GuideBand } from "./GuideBand";
 import { LiveHelp } from "./LiveHelp";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
-import { behindWords, channelQuery, neighborsQuery, nowAndNext, programLine, spokenBehind, timeOfDay, timeSpan } from "./data";
+import {
+  behindWords,
+  channelQuery,
+  neighborsQuery,
+  nowAndNext,
+  programLine,
+  spokenBehind,
+  timeOfDay,
+  timeSpan,
+} from "./data";
 import { playHls, playTs, type Stream } from "./stream";
 import "../../player/player.css";
 import "./livePlayer.css";
@@ -85,7 +105,10 @@ export default function LivePlayer(props: {
   const term = props.opened?.number || props.opened?.name || brief?.number || brief?.name || null;
   const info = useQuery({ ...channelQuery(channel, term), retry: false });
   const view = info.data?.channel;
-  const neighbors = useQuery({ ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? brief?.number ?? null), retry: false });
+  const neighbors = useQuery({
+    ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? brief?.number ?? null),
+    retry: false,
+  });
   // Asked again: Try again, or Take over a connection.
   const [attempt, setAttempt] = useState<{ n: number; takeOver: string | null }>({ n: 0, takeOver: null });
   const miniRef = useRef(mini);
@@ -205,7 +228,11 @@ export default function LivePlayer(props: {
   useEffect(() => {
     if (!state) return;
     const was = held.current;
-    held.current = { at: performance.now(), held: state.held_ms, growing: state.held_ms > was.held + 1000 || was.held === 0 };
+    held.current = {
+      at: performance.now(),
+      held: state.held_ms,
+      growing: state.held_ms > was.held + 1000 || was.held === 0,
+    };
   }, [state]);
   const heldNow = () => {
     const h = held.current;
@@ -265,7 +292,12 @@ export default function LivePlayer(props: {
       const url = from >= LIVE_WITHIN_MS ? `${watching.stream}?behind_ms=${from}` : watching.stream;
       opened = playTs(element, url, events, () => !pausedRef.current, lastReader.current);
     } else {
-      opened = playHls(element, watching.hls && watching.delivery === "ts" ? watching.hls : watching.stream, events, behind.current);
+      opened = playHls(
+        element,
+        watching.hls && watching.delivery === "ts" ? watching.hls : watching.stream,
+        events,
+        behind.current,
+      );
     }
     stream.current = opened;
     return () => {
@@ -351,7 +383,8 @@ export default function LivePlayer(props: {
     // Where it is already (live, or the same place): a raw stream isn't reopened for it.
     const there = Math.abs(to - from) < 500 || (to < LIVE_WITHIN_MS && from < LIVE_WITHIN_MS);
     if (there) {
-      if (announce) say(to < LIVE_WITHIN_MS ? t("watch.saidLive") : t("watch.saidBehind", { behind: spokenBehind(to) }));
+      if (announce)
+        say(to < LIVE_WITHIN_MS ? t("watch.saidLive") : t("watch.saidBehind", { behind: spokenBehind(to) }));
       return;
     }
     if (delivery === "hls") stream.current?.seekBehind(to);
@@ -404,10 +437,16 @@ export default function LivePlayer(props: {
       pausedAt.current = null;
       setPaused(false);
       if (delivery === "hls") element?.play()?.catch(() => undefined);
-      say(behind.current >= LIVE_WITHIN_MS ? t("watch.saidPlayingBehind", { behind: spokenBehind(behind.current) }) : t("watch.saidPlayingLive"));
+      say(
+        behind.current >= LIVE_WITHIN_MS
+          ? t("watch.saidPlayingBehind", { behind: spokenBehind(behind.current) })
+          : t("watch.saidPlayingLive"),
+      );
     }
   };
-  const goTo = (to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined) => {
+  const goTo = (
+    to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined,
+  ) => {
     if (!to) return;
     setPanel(null);
     props.onSwitch(to.id, { name: to.name, number: to.number, logo: to.logo, group: to.group });
@@ -434,7 +473,8 @@ export default function LivePlayer(props: {
   const toggleFullScreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     else if (root.current?.requestFullscreen) void root.current.requestFullscreen().catch(() => undefined);
-    else (video.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.();
+    else
+      (video.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null)?.webkitEnterFullscreen?.();
   };
 
   // ---- Panels: the guide over the picture, and the keys ----
@@ -459,7 +499,13 @@ export default function LivePlayer(props: {
   const chosen = remote.chosen?.id ?? null;
   const wasChosen = useRef(chosen);
   const castTo = (target: Target) =>
-    props.onCast(target, sessionRef.current, { ...(props.opened ?? {}), name, number: number ?? undefined, logo: logo.logo, group: view?.group ?? props.opened?.group ?? null });
+    props.onCast(target, sessionRef.current, {
+      ...(props.opened ?? {}),
+      name,
+      number: number ?? undefined,
+      logo: logo.logo,
+      group: view?.group ?? props.opened?.group ?? null,
+    });
   useEffect(() => {
     const was = wasChosen.current;
     wasChosen.current = chosen;
@@ -574,7 +620,8 @@ export default function LivePlayer(props: {
     const session = globalThis.navigator?.mediaSession;
     if (!session) return;
     try {
-      if (typeof MediaMetadata !== "undefined") session.metadata = new MediaMetadata({ title: programTitle ?? label, artist: label });
+      if (typeof MediaMetadata !== "undefined")
+        session.metadata = new MediaMetadata({ title: programTitle ?? label, artist: label });
       session.setActionHandler("play", () => pausedRef.current && toggleRef.current());
       session.setActionHandler("pause", () => !pausedRef.current && toggleRef.current());
     } catch {
@@ -599,12 +646,19 @@ export default function LivePlayer(props: {
   const quiet = volume.muted || volume.level === 0;
   const heldShown = Math.max(shown.held, shown.behind, 1);
   const at = Math.max(0, Math.min(1, 1 - shown.behind / heldShown));
-  const progress = now.now ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start))) : null;
+  const progress = now.now
+    ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start)))
+    : null;
   const stopLabel = t(name ? "watch.stopWatching" : "watch.stopWatchingUnnamed", { name });
   const liveness = isBehind ? (
     <>
       <span className="lv-behind">{t("watch.behind", { time: behindWords(shown.behind) })}</span>
-      <button type="button" className="lv-tolive" title={t("player:ui.withKey", { what: t("watch.backToLive"), key: "E" })} onClick={toLive}>
+      <button
+        type="button"
+        className="lv-tolive"
+        title={t("player:ui.withKey", { what: t("watch.backToLive"), key: "E" })}
+        onClick={toLive}
+      >
         <PIcon name="toLive" className="lv-fill" />
         {t("watch.backToLive")}
       </button>
@@ -627,9 +681,19 @@ export default function LivePlayer(props: {
         onRetry={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
       />
     );
-  else if (card?.kind === "offline") overlay = <OfflineCard name={name} onNext={neighbors.data?.up ? channelUp : null} onGuide={props.onGuide} />;
-  else if (card?.kind === "ended") overlay = <EndedCard name={name} ended={card.ended} onChoose={() => setPanel("guide")} onGuide={props.onGuide} />;
-  else if (card?.kind === "failed") overlay = <FailedCard name={name} message={card.message} onRetry={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))} onGuide={props.onGuide} />;
+  else if (card?.kind === "offline")
+    overlay = <OfflineCard name={name} onNext={neighbors.data?.up ? channelUp : null} onGuide={props.onGuide} />;
+  else if (card?.kind === "ended")
+    overlay = <EndedCard name={name} ended={card.ended} onChoose={() => setPanel("guide")} onGuide={props.onGuide} />;
+  else if (card?.kind === "failed")
+    overlay = (
+      <FailedCard
+        name={name}
+        message={card.message}
+        onRetry={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
+        onGuide={props.onGuide}
+      />
+    );
   else if (card?.kind === "starting" && !mini)
     overlay = (
       <div className="p-overlay" role="status">
@@ -646,7 +710,16 @@ export default function LivePlayer(props: {
   return (
     <section
       ref={root}
-      className={["player", "lv-player", mini && "mini", paused && "is-paused", showing && "is-blocked", idle && !mini && "p-idle"].filter(Boolean).join(" ")}
+      className={[
+        "player",
+        "lv-player",
+        mini && "mini",
+        paused && "is-paused",
+        showing && "is-blocked",
+        idle && !mini && "p-idle",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       aria-labelledby="lv-p-title"
       onPointerMove={() => !mini && poke()}
     >
@@ -678,7 +751,13 @@ export default function LivePlayer(props: {
             </div>
           )}
           <div className="p-top">
-            <button type="button" className="p-button" aria-label={showing ? t("watch.backToGuide") : t("player:ui.leaveKeeps")} title={showing ? t("watch.backToGuide") : t("player:ui.leave")} onClick={leave}>
+            <button
+              type="button"
+              className="p-button"
+              aria-label={showing ? t("watch.backToGuide") : t("player:ui.leaveKeeps")}
+              title={showing ? t("watch.backToGuide") : t("player:ui.leave")}
+              onClick={leave}
+            >
               <PIcon name={showing ? "left" : "minimize"} />
             </button>
             <div className="p-titles lv-ptitles">
@@ -688,24 +767,55 @@ export default function LivePlayer(props: {
                   {programTitle ?? name}
                   <RecordingPill channel={view} program={now.now} />
                 </h2>
-                <p>{[label, now.now ? programLine(now.now) : null, now.now ? timeSpan(now.now.start, now.now.stop) : null].filter(Boolean).join(" · ")}</p>
+                <p>
+                  {[
+                    label,
+                    now.now ? programLine(now.now) : null,
+                    now.now ? timeSpan(now.now.start, now.now.stop) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </div>
             </div>
             {casts() && !showing && (
-              <CastButton ref={castButton} device={null} open={panel === "cast"} onClick={() => (panel === "cast" ? closeGuide() : setPanel("cast"))} />
+              <CastButton
+                ref={castButton}
+                device={null}
+                open={panel === "cast"}
+                onClick={() => (panel === "cast" ? closeGuide() : setPanel("cast"))}
+              />
             )}
-            <button type="button" className="p-button p-help-button" aria-label={t("player:help.title")} title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })} onClick={() => setHelp(true)}>
+            <button
+              type="button"
+              className="p-button p-help-button"
+              aria-label={t("player:help.title")}
+              title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })}
+              onClick={() => setHelp(true)}
+            >
               <PIcon name="keyboard" />
             </button>
             {!showing && (
-              <button type="button" className="p-button" aria-label={stopLabel} title={t("watch.stopTitle")} onClick={props.onClose}>
+              <button
+                type="button"
+                className="p-button"
+                aria-label={stopLabel}
+                title={t("watch.stopTitle")}
+                onClick={props.onClose}
+              >
                 <PIcon name="close" />
               </button>
             )}
           </div>
           <div className="p-center">
             {/* On a phone the steps sit either side of play, as the films' player has them. */}
-            <button type="button" className="p-button p-skip-step" aria-label={t("player:ui.back10")} tabIndex={-1} onClick={() => goBehind(behindNow() + STEP_MS)}>
+            <button
+              type="button"
+              className="p-button p-skip-step"
+              aria-label={t("player:ui.back10")}
+              tabIndex={-1}
+              onClick={() => goBehind(behindNow() + STEP_MS)}
+            >
               <PIcon name="back10" />
             </button>
             <button type="button" className="p-button p-big" aria-label={playLabel} tabIndex={-1} onClick={toggle}>
@@ -728,7 +838,8 @@ export default function LivePlayer(props: {
                 <p>
                   <PIcon name="swap" />
                   <span>
-                    <strong>{t("watch.switching")}</strong> {t(name ? "watch.switchingLine" : "watch.switchingLineUnnamed", { name })}
+                    <strong>{t("watch.switching")}</strong>{" "}
+                    {t(name ? "watch.switchingLine" : "watch.switchingLineUnnamed", { name })}
                   </span>
                 </p>
               ) : (
@@ -749,7 +860,9 @@ export default function LivePlayer(props: {
                 aria-valuemin={0}
                 aria-valuemax={Math.round(heldShown / 1000)}
                 aria-valuenow={Math.round((heldShown - shown.behind) / 1000)}
-                aria-valuetext={isBehind ? t("watch.saidBehind", { behind: spokenBehind(shown.behind) }) : t("watch.live")}
+                aria-valuetext={
+                  isBehind ? t("watch.saidBehind", { behind: spokenBehind(shown.behind) }) : t("watch.live")
+                }
                 aria-disabled={blocked || undefined}
                 onClick={(event) => {
                   const box = event.currentTarget.getBoundingClientRect();
@@ -786,10 +899,23 @@ export default function LivePlayer(props: {
             )}
             <div className="p-controls">
               <div className="p-group">
-                <button ref={playButton} type="button" className="p-button p-play" aria-label={playLabel} title={t("player:ui.withKey", { what: playLabel, key: "K" })} onClick={toggle}>
+                <button
+                  ref={playButton}
+                  type="button"
+                  className="p-button p-play"
+                  aria-label={playLabel}
+                  title={t("player:ui.withKey", { what: playLabel, key: "K" })}
+                  onClick={toggle}
+                >
                   <PIcon name={paused ? "play" : "pause"} />
                 </button>
-                <button type="button" className="p-button p-step" aria-label={t("player:ui.back10")} title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })} onClick={() => goBehind(behindNow() + STEP_MS)}>
+                <button
+                  type="button"
+                  className="p-button p-step"
+                  aria-label={t("player:ui.back10")}
+                  title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })}
+                  onClick={() => goBehind(behindNow() + STEP_MS)}
+                >
                   <PIcon name="back10" />
                 </button>
                 <button
@@ -806,7 +932,11 @@ export default function LivePlayer(props: {
                 <button
                   type="button"
                   className="p-button lv-ch"
-                  aria-label={neighbors.data?.up ? t("watch.channelUpTo", { name: channelLabel(neighbors.data.up) }) : t("watch.channelUp")}
+                  aria-label={
+                    neighbors.data?.up
+                      ? t("watch.channelUpTo", { name: channelLabel(neighbors.data.up) })
+                      : t("watch.channelUp")
+                  }
                   title={t("player:ui.withKey", { what: t("watch.channelUp"), key: t("keys.pageUp") })}
                   aria-disabled={!neighbors.data?.up || undefined}
                   onClick={channelUp}
@@ -816,7 +946,11 @@ export default function LivePlayer(props: {
                 <button
                   type="button"
                   className="p-button lv-ch"
-                  aria-label={neighbors.data?.down ? t("watch.channelDownTo", { name: channelLabel(neighbors.data.down) }) : t("watch.channelDown")}
+                  aria-label={
+                    neighbors.data?.down
+                      ? t("watch.channelDownTo", { name: channelLabel(neighbors.data.down) })
+                      : t("watch.channelDown")
+                  }
                   title={t("player:ui.withKey", { what: t("watch.channelDown"), key: t("keys.pageDown") })}
                   aria-disabled={!neighbors.data?.down || undefined}
                   onClick={channelDown}
@@ -828,7 +962,10 @@ export default function LivePlayer(props: {
                     type="button"
                     className="p-button"
                     aria-label={quiet ? t("player:ui.unmute") : t("player:ui.mute")}
-                    title={t("player:ui.withKey", { what: quiet ? t("player:ui.unmute") : t("player:ui.mute"), key: "M" })}
+                    title={t("player:ui.withKey", {
+                      what: quiet ? t("player:ui.unmute") : t("player:ui.mute"),
+                      key: "M",
+                    })}
                     onClick={toggleMute}
                   >
                     <PIcon name={quiet ? "muted" : "volume"} />
@@ -849,7 +986,13 @@ export default function LivePlayer(props: {
                 </div>
               </div>
               <div className="p-group">
-                <PlayerRecord channel={view} program={now.now} open={recording && !blocked} onOpen={setRecording} onAsking={setAsking} />
+                <PlayerRecord
+                  channel={view}
+                  program={now.now}
+                  open={recording && !blocked}
+                  onOpen={setRecording}
+                  onAsking={setAsking}
+                />
                 <button
                   ref={guideButton}
                   type="button"
@@ -866,7 +1009,10 @@ export default function LivePlayer(props: {
                   type="button"
                   className="p-button"
                   aria-label={fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen")}
-                  title={t("player:ui.withKey", { what: fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen"), key: "F" })}
+                  title={t("player:ui.withKey", {
+                    what: fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen"),
+                    key: "F",
+                  })}
                   onClick={toggleFullScreen}
                 >
                   <PIcon name={fullScreen ? "unfull" : "full"} />
@@ -930,18 +1076,42 @@ export default function LivePlayer(props: {
             </small>
           </button>
           {watching && isBehind && (
-            <button type="button" className="p-button lv-mini-tolive" aria-label={t("watch.backToLive")} title={t("watch.backToLive")} onClick={toLive}>
+            <button
+              type="button"
+              className="p-button lv-mini-tolive"
+              aria-label={t("watch.backToLive")}
+              title={t("watch.backToLive")}
+              onClick={toLive}
+            >
               <PIcon name="toLive" className="lv-fill" />
               <span aria-hidden="true">{t("watch.live")}</span>
             </button>
           )}
-          <button type="button" className="p-button" aria-label={playLabel} onClick={toggle} aria-disabled={!watching || undefined}>
+          <button
+            type="button"
+            className="p-button"
+            aria-label={playLabel}
+            onClick={toggle}
+            aria-disabled={!watching || undefined}
+          >
             <PIcon name={paused ? "play" : "pause"} />
           </button>
-          <button type="button" className="p-button p-mini-expand" aria-label={t("player:ui.open")} title={t("player:ui.open")} onClick={props.onExpand}>
+          <button
+            type="button"
+            className="p-button p-mini-expand"
+            aria-label={t("player:ui.open")}
+            title={t("player:ui.open")}
+            onClick={props.onExpand}
+          >
             <PIcon name="expand" />
           </button>
-          <button type="button" className="p-button" aria-label={stopLabel} title={t("watch.stopTitle")} onClick={props.onClose}>
+          <button
+            type="button"
+            className="p-button"
+            aria-label={stopLabel}
+            title={t("watch.stopTitle")}
+            onClick={props.onClose}
+          >
             <PIcon name="close" />
           </button>
           {progress !== null && (

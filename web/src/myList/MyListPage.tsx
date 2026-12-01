@@ -35,7 +35,9 @@ export function MyListPage() {
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   // A work moved from one page to the next while they're refreshed shows once.
   const seen = new Set<string>();
-  const items = (list.data?.pages.flatMap((page) => page.items) ?? []).filter((work) => !seen.has(work.id) && seen.add(work.id));
+  const items = (list.data?.pages.flatMap((page) => page.items) ?? []).filter(
+    (work) => !seen.has(work.id) && seen.add(work.id),
+  );
   const total = list.data?.pages[0]?.total;
   return (
     <div className="library">
@@ -52,7 +54,9 @@ export function MyListPage() {
         </p>
       )}
       {isFetchNextPageError && list.error && <Problem error={list.error} />}
-      {list.error && !list.isFetchNextPageError && !list.data && <Problem error={list.error} retry={() => void list.refetch()} />}
+      {list.error && !list.isFetchNextPageError && !list.data && (
+        <Problem error={list.error} retry={() => void list.refetch()} />
+      )}
       {!list.data && !list.error && <GridSkeleton />}
       {list.data &&
         (items.length === 0 ? (

@@ -54,13 +54,55 @@ export default function SettingsPage({ me }: { me: Me }) {
     <Announcer>
       <Routes>
         <Route index element={<Index />} />
-        <Route path="libraries/new" element={<Beside area="libraries"><LibraryPage id={null} /></Beside>} />
-        <Route path="libraries/match" element={<Beside area="libraries"><NeedsMatchPage /></Beside>} />
-        <Route path="libraries/problems" element={<Beside area="libraries"><ProblemsPage /></Beside>} />
+        <Route
+          path="libraries/new"
+          element={
+            <Beside area="libraries">
+              <LibraryPage id={null} />
+            </Beside>
+          }
+        />
+        <Route
+          path="libraries/match"
+          element={
+            <Beside area="libraries">
+              <NeedsMatchPage />
+            </Beside>
+          }
+        />
+        <Route
+          path="libraries/problems"
+          element={
+            <Beside area="libraries">
+              <ProblemsPage />
+            </Beside>
+          }
+        />
         <Route path="libraries/:id" element={<LibraryById />} />
-        <Route path="users/*" element={<Beside area="users"><UsersArea me={me} /></Beside>} />
-        <Route path="live-tv/*" element={<Beside area="live-tv"><LiveSettings /></Beside>} />
-        <Route path="moving-in/*" element={<Beside area="moving-in"><MovingInArea me={me} /></Beside>} />
+        <Route
+          path="users/*"
+          element={
+            <Beside area="users">
+              <UsersArea me={me} />
+            </Beside>
+          }
+        />
+        <Route
+          path="live-tv/*"
+          element={
+            <Beside area="live-tv">
+              <LiveSettings />
+            </Beside>
+          }
+        />
+        <Route
+          path="moving-in/*"
+          element={
+            <Beside area="moving-in">
+              <MovingInArea me={me} />
+            </Beside>
+          }
+        />
         <Route path=":area" element={<AreaById />} />
         <Route path="*" element={<Navigate to="/settings" replace />} />
       </Routes>
@@ -151,7 +193,7 @@ function Nav({ current }: { current: AreaId | null }) {
                   aria-current={id === current ? "page" : undefined}
                   className={cx(
                     "flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-md no-underline",
-                    id === current ? "bg-tint text-primary-strong font-semibold" : "text-ink hover:bg-well",
+                    id === current ? "bg-tint font-semibold text-primary-strong" : "text-ink hover:bg-well",
                   )}
                 >
                   <span className="flex min-w-0 flex-1 flex-col">
@@ -159,7 +201,11 @@ function Nav({ current }: { current: AreaId | null }) {
                     {/* The line under each name only where the list is a page of its own. */}
                     {current === null && <span className="text-sm font-normal text-muted">{areaLine(id)}</span>}
                   </span>
-                  {id === "activity" && !!playing.data && <span className="shrink-0 text-xs text-muted">{t("shell:activityPlaying", { count: playing.data })}</span>}
+                  {id === "activity" && !!playing.data && (
+                    <span className="shrink-0 text-xs text-muted">
+                      {t("shell:activityPlaying", { count: playing.data })}
+                    </span>
+                  )}
                   {current === null && <Icon name="right" className="size-5 text-muted" />}
                 </NavLink>
               </li>

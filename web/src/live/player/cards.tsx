@@ -11,9 +11,14 @@ import { PIcon, type PlayerIconName } from "../../player/icons";
 import { ChannelLogo } from "../logo";
 import { channelLabel, type Busy, type Ended } from "../watch";
 
-
 /** A card about a cast names its device first: "For Kitchen TV", "Was on Kitchen TV". */
-export function Card(props: { icon: PlayerIconName; title: string; className?: string; pill?: string | null; children: ReactNode }) {
+export function Card(props: {
+  icon: PlayerIconName;
+  title: string;
+  className?: string;
+  pill?: string | null;
+  children: ReactNode;
+}) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     ref.current?.querySelector<HTMLElement>(".p-card-actions .p-first")?.focus({ preventScroll: true });
@@ -72,12 +77,24 @@ export function BusyCard(props: {
   const takeable = props.connections.find((c) => c.can_take_over && !c.yours);
   const names = takeable ? takeable.viewers.map((v) => v.name).filter((n): n is string => !!n) : [];
   return (
-    <Card icon="alert" title={t(props.name ? "busy.title" : "busy.titleUnnamed", { name: props.name })} className="lv-noconn" pill={props.pill}>
+    <Card
+      icon="alert"
+      title={t(props.name ? "busy.title" : "busy.titleUnnamed", { name: props.name })}
+      className="lv-noconn"
+      pill={props.pill}
+    >
       <p>
         {providers.length > 0
           ? props.connections.length === 2
-            ? t(props.name ? "busy.lineBoth" : "busy.lineBothUnnamed", { name: props.name, providers: andList(providers) })
-            : t(props.name ? "busy.line" : "busy.lineUnnamed", { name: props.name, providers: andList(providers), count: props.connections.length })
+            ? t(props.name ? "busy.lineBoth" : "busy.lineBothUnnamed", {
+                name: props.name,
+                providers: andList(providers),
+              })
+            : t(props.name ? "busy.line" : "busy.lineUnnamed", {
+                name: props.name,
+                providers: andList(providers),
+                count: props.connections.length,
+              })
           : t(props.name ? "busy.lineNone" : "busy.lineNoneUnnamed", { name: props.name })}
       </p>
       {props.connections.length > 0 && (
@@ -91,7 +108,11 @@ export function BusyCard(props: {
                   {busyWho(busy)}
                   {busy.yours && !busy.recording ? ` · ${t("busy.yours")}` : ""}
                 </small>
-                {!busy.can_take_over && <small className="lv-conn-why">{busy.recording ? t("busy.neverRecording") : t("busy.onlyThey")}</small>}
+                {!busy.can_take_over && (
+                  <small className="lv-conn-why">
+                    {busy.recording ? t("busy.neverRecording") : t("busy.onlyThey")}
+                  </small>
+                )}
               </span>
               {busy.can_take_over && (
                 <button
@@ -120,7 +141,11 @@ export function BusyCard(props: {
       ) : (
         props.connections.some((c) => c.can_take_over) && (
           <p className="lv-noconn-note">
-            {takeable ? (names.length > 0 ? t("busy.takeNote", { names: andList(names) }) : t("busy.takeNoteSomeone")) : t("busy.takeNoteYours")}
+            {takeable
+              ? names.length > 0
+                ? t("busy.takeNote", { names: andList(names) })
+                : t("busy.takeNoteSomeone")
+              : t("busy.takeNoteYours")}
           </p>
         )
       )}
@@ -138,10 +163,20 @@ export function BusyCard(props: {
 }
 
 /** Every feed of the channel is off the air. */
-export function OfflineCard(props: { name: string; onNext: (() => void) | null; onGuide: () => void; nextLabel?: string; pill?: string | null }) {
+export function OfflineCard(props: {
+  name: string;
+  onNext: (() => void) | null;
+  onGuide: () => void;
+  nextLabel?: string;
+  pill?: string | null;
+}) {
   const { t } = useTranslation("live");
   return (
-    <Card icon="offline" title={t(props.name ? "offline.title" : "offline.titleUnnamed", { name: props.name })} pill={props.pill}>
+    <Card
+      icon="offline"
+      title={t(props.name ? "offline.title" : "offline.titleUnnamed", { name: props.name })}
+      pill={props.pill}
+    >
       <p>{t("offline.line")}</p>
       <div className="p-card-actions">
         {props.onNext && (
@@ -159,7 +194,13 @@ export function OfflineCard(props: { name: string; onNext: (() => void) | null; 
 }
 
 /** The session ended other than by this player: taken over, a recording, stopped, the channel gone. */
-export function EndedCard(props: { name: string; ended: Ended; onChoose: () => void; onGuide: () => void; pill?: string | null }) {
+export function EndedCard(props: {
+  name: string;
+  ended: Ended;
+  onChoose: () => void;
+  onGuide: () => void;
+  pill?: string | null;
+}) {
   const { t } = useTranslation("live");
   const { ended } = props;
   let title: string;
@@ -216,10 +257,21 @@ export function EndedCard(props: { name: string; ended: Ended; onChoose: () => v
 }
 
 /** The channel couldn't be played here, in the server's words. */
-export function FailedCard(props: { name: string; message: string; onRetry: () => void; onGuide: () => void; title?: string; pill?: string | null }) {
+export function FailedCard(props: {
+  name: string;
+  message: string;
+  onRetry: () => void;
+  onGuide: () => void;
+  title?: string;
+  pill?: string | null;
+}) {
   const { t } = useTranslation("live");
   return (
-    <Card icon="alert" title={props.title ?? t(props.name ? "failed.title" : "failed.titleUnnamed", { name: props.name })} pill={props.pill}>
+    <Card
+      icon="alert"
+      title={props.title ?? t(props.name ? "failed.title" : "failed.titleUnnamed", { name: props.name })}
+      pill={props.pill}
+    >
       <p className="p-card-message">{props.message || t("failed.line")}</p>
       <div className="p-card-actions">
         <button type="button" className="p-action p-first" onClick={props.onRetry}>

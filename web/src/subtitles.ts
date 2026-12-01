@@ -11,9 +11,7 @@ export const AGAIN_EVERY_MS = 5_000;
 /** A language's name in the language shown, from the code a file gives ("eng", "fre", "en"); the code where the browser can't name it. */
 export function languageName(code: string): string {
   try {
-    const name = new Intl.DisplayNames(locale(), { type: "language" }).of(
-      code,
-    );
+    const name = new Intl.DisplayNames(locale(), { type: "language" }).of(code);
     if (name && name.toLowerCase() !== code.toLowerCase()) return name;
   } catch {
     // Not a code the browser takes.
@@ -28,19 +26,11 @@ export function subtitleLabel(track: SubtitleTrack): string {
   // A file's number is no name: it's named by its format ("SRT · File"),
   // which tells apart the files a video's name alone gives.
   parts.push(
-    language ??
-      track.title ??
-      (track.external ? formatName(track.codec) : t("audio.track", { id: track.id })),
+    language ?? track.title ?? (track.external ? formatName(track.codec) : t("audio.track", { id: track.id })),
   );
-  if (
-    track.title &&
-    language &&
-    track.title.toLowerCase() !== language.toLowerCase()
-  )
-    parts.push(track.title);
+  if (track.title && language && track.title.toLowerCase() !== language.toLowerCase()) parts.push(track.title);
   if (track.forced && !/forced/i.test(track.title ?? "")) parts.push(t("subtitles.forced"));
-  if (track.hearing_impaired && !/sdh|hearing/i.test(track.title ?? ""))
-    parts.push(t("subtitles.sdh"));
+  if (track.hearing_impaired && !/sdh|hearing/i.test(track.title ?? "")) parts.push(t("subtitles.sdh"));
   if (track.external) parts.push(t("subtitles.file"));
   return parts.join(" · ");
 }
@@ -64,15 +54,9 @@ export interface Fetched {
 }
 
 /** Fetches subtitles beside the stream: all of them, or those the server has read so far. */
-export async function fetchSubtitles(
-  url: string,
-  signal: AbortSignal,
-): Promise<Fetched> {
-  const response = await globalThis.fetch(
-    new Request(new URL(url, globalThis.location.origin).href, { signal }),
-  );
-  if (!response.ok)
-    throw new Error(t("subtitles.answered", { status: response.status }));
+export async function fetchSubtitles(url: string, signal: AbortSignal): Promise<Fetched> {
+  const response = await globalThis.fetch(new Request(new URL(url, globalThis.location.origin).href, { signal }));
+  if (!response.ok) throw new Error(t("subtitles.answered", { status: response.status }));
   return {
     text: await response.text(),
     complete: response.headers.get("X-Bosh-Complete") !== "0",
@@ -115,12 +99,7 @@ function seconds(time: string): number | null {
   const match = /^(?:(\d+):)?(\d{2}):(\d{2})\.(\d{3})$/.exec(time.trim());
   if (!match) return null;
   const [, hours, minutes, secs, ms] = match;
-  return (
-    Number(hours ?? 0) * 3600 +
-    Number(minutes) * 60 +
-    Number(secs) +
-    Number(ms) / 1000
-  );
+  return Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(secs) + Number(ms) / 1000;
 }
 
 /** The cues of a WebVTT file, as the transcoder writes them; blocks that aren't cues (the header, notes, styles) left out. */

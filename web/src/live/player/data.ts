@@ -22,7 +22,9 @@ export function channelQuery(channel: string, term: string | null) {
     queryFn: async (): Promise<{ channel: ChannelView; programs: ProgramView[] } | null> => {
       const at = Date.now();
       const page = await call(
-        api.GET("/api/v1/live/guide", { params: { query: { q: term ?? "", limit: 20, from: at - 6 * HOUR, to: at + 12 * HOUR } } }),
+        api.GET("/api/v1/live/guide", {
+          params: { query: { q: term ?? "", limit: 20, from: at - 6 * HOUR, to: at + 12 * HOUR } },
+        }),
       );
       const row = page.rows.find((r) => r.channel.id === channel);
       return row ? { channel: row.channel, programs: row.programs } : null;
@@ -41,7 +43,9 @@ export function neighborsQuery(channel: string, number: string | null) {
       const place = found.place;
       if (place === null || place === undefined) return { up: null, down: null };
       const from = Math.max(0, place - 1);
-      const page = await call(api.GET("/api/v1/live/channels", { params: { query: { cursor: String(from), limit: 3 } } }));
+      const page = await call(
+        api.GET("/api/v1/live/channels", { params: { query: { cursor: String(from), limit: 3 } } }),
+      );
       const mid = place - from;
       if (page.items[mid]?.id !== channel) return { up: null, down: null };
       // Up is the higher number, as on a remote.
@@ -51,7 +55,10 @@ export function neighborsQuery(channel: string, number: string | null) {
 }
 
 /** What's on at `at`, and what's next. */
-export function nowAndNext(programs: readonly ProgramView[], at: number): { now: ProgramView | null; next: ProgramView | null } {
+export function nowAndNext(
+  programs: readonly ProgramView[],
+  at: number,
+): { now: ProgramView | null; next: ProgramView | null } {
   const now = programs.find((p) => p.start <= at && at < p.stop) ?? null;
   const after = now ? now.stop : at;
   const next = programs.find((p) => p.start >= after) ?? null;
@@ -72,7 +79,8 @@ export function timeOfDay(ms: number): string {
 /** "8:00 – 9:00 PM", as the guide writes a program's time. */
 export function timeSpan(start: number, stop: number): string {
   // Across midnight, a range would add both dates: the times alone, as the guide has them.
-  if (new Date(start).toDateString() !== new Date(stop).toDateString()) return `${timeOfDay(start)} – ${timeOfDay(stop)}`;
+  if (new Date(start).toDateString() !== new Date(stop).toDateString())
+    return `${timeOfDay(start)} – ${timeOfDay(stop)}`;
   try {
     return new Intl.DateTimeFormat(locale(), { hour: "numeric", minute: "2-digit" }).formatRange(start, stop);
   } catch {
@@ -92,5 +100,8 @@ export function spokenBehind(ms: number): string {
   const rest = seconds % 60;
   if (minutes === 0) return t("live:watch.seconds", { count: rest });
   if (rest === 0) return t("live:watch.minutes", { count: minutes });
-  return t("live:watch.minutesSeconds", { minutes: t("live:watch.minutes", { count: minutes }), seconds: t("live:watch.seconds", { count: rest }) });
+  return t("live:watch.minutesSeconds", {
+    minutes: t("live:watch.minutes", { count: minutes }),
+    seconds: t("live:watch.seconds", { count: rest }),
+  });
 }

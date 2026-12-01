@@ -11,7 +11,17 @@ import { Failure } from "../api";
 import { change as lists, refreshPlaylists } from "../collections/data";
 import { PlaylistPicker } from "../collections/PlaylistPicker";
 import { duration } from "../format";
-import { change, entryLabel, entryPictures, episodeLine, queueKey, rowLine, rowTitle, type Entry, type Queue } from "./data";
+import {
+  change,
+  entryLabel,
+  entryPictures,
+  episodeLine,
+  queueKey,
+  rowLine,
+  rowTitle,
+  type Entry,
+  type Queue,
+} from "./data";
 import { QIcon } from "./icons";
 import "./queue.css";
 
@@ -58,7 +68,15 @@ function Art({ entry }: { entry: Entry }) {
 }
 
 /** A row's words: its title, its line, and who added it from another device. */
-function Words({ entry, ownDevice, line = rowLine(entry) }: { entry: Entry; ownDevice?: string | null; line?: string }) {
+function Words({
+  entry,
+  ownDevice,
+  line = rowLine(entry),
+}: {
+  entry: Entry;
+  ownDevice?: string | null;
+  line?: string;
+}) {
   const { t } = useTranslation("queue");
   const by = entry.added_by?.device;
   return (
@@ -126,7 +144,10 @@ export function QueueView(props: {
     } catch (error) {
       // Changed elsewhere meanwhile (an entry gone): shown as it is now.
       if (error instanceof PartlyUndone)
-        setNote({ text: error.why instanceof Failure && error.why.status === 409 ? t("changedElsewhere") : error.message, undo: error.rest });
+        setNote({
+          text: error.why instanceof Failure && error.why.status === 409 ? t("changedElsewhere") : error.message,
+          undo: error.rest,
+        });
       else if (error instanceof Failure && error.status === 409) setNote({ text: t("changedElsewhere") });
       else setNote({ text: error instanceof Error ? error.message : String(error) });
       void client.invalidateQueries({ queryKey: queueKey(queue.session) });
@@ -323,7 +344,11 @@ export function QueueView(props: {
               <Art entry={now} />
               <Words
                 entry={now}
-                line={now.kind === "episode" ? [rowLine(now), props.nowLine].filter(Boolean).join(" · ") : (props.nowLine ?? rowLine(now))}
+                line={
+                  now.kind === "episode"
+                    ? [rowLine(now), props.nowLine].filter(Boolean).join(" · ")
+                    : (props.nowLine ?? rowLine(now))
+                }
               />
               <button
                 ref={pickFrom}
@@ -336,7 +361,16 @@ export function QueueView(props: {
               >
                 <QIcon name="playlistAdd" />
               </button>
-              {picking && <PlaylistPicker work={now.work} title={rowTitle(now)} open onClose={() => setPicking(false)} trigger={pickFrom} onNight={props.night} />}
+              {picking && (
+                <PlaylistPicker
+                  work={now.work}
+                  title={rowTitle(now)}
+                  open
+                  onClose={() => setPicking(false)}
+                  trigger={pickFrom}
+                  onNight={props.night}
+                />
+              )}
             </div>
           </section>
         )}
@@ -364,7 +398,12 @@ export function QueueView(props: {
             )}
           </div>
           {entries.length > 0 ? (
-            <ol className="q-list" aria-labelledby={`${id}-next`} onDragOver={(event) => drag && event.preventDefault()} onDrop={drop}>
+            <ol
+              className="q-list"
+              aria-labelledby={`${id}-next`}
+              onDragOver={(event) => drag && event.preventDefault()}
+              onDrop={drop}
+            >
               {shown.map((entry, index) => {
                 const label = entryLabel(entry);
                 const at = entries.indexOf(entry);
@@ -384,7 +423,12 @@ export function QueueView(props: {
                       </span>
                     )}
                     {props.onPlay && !readOnly ? (
-                      <button type="button" className="q-main" aria-label={t("playNow", { title: label })} onClick={() => props.onPlay?.(entry)}>
+                      <button
+                        type="button"
+                        className="q-main"
+                        aria-label={t("playNow", { title: label })}
+                        onClick={() => props.onPlay?.(entry)}
+                      >
                         <Art entry={entry} />
                         <Words entry={entry} ownDevice={props.ownDevice} />
                       </button>
@@ -451,9 +495,7 @@ export function QueueView(props: {
         </section>
         {source && sourceNext.length > 0 && (
           <section className="q-section" aria-labelledby={`${id}-source`}>
-            <h4 id={`${id}-source`}>
-              {t("nextIn", { name: source.title })}
-            </h4>
+            <h4 id={`${id}-source`}>{t("nextIn", { name: source.title })}</h4>
             <ol className="q-list is-source">
               {sourceNext.map((entry) => (
                 <li key={entry.id} className="q-row is-source">

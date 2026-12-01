@@ -11,7 +11,6 @@ import { i18n, t } from "../i18n";
 import { qualityName } from "../quality";
 import type { components } from "../schema";
 
-
 export type Range = "24h" | "7d" | "30d";
 export const RANGES: readonly Range[] = ["24h", "7d", "30d"];
 
@@ -95,7 +94,8 @@ export const sessionsQuery = {
 export function jobsQuery(shown: { kind: string; class: ClassName } | null) {
   return {
     queryKey: ["activity", "jobs", shown?.kind ?? null, shown?.class ?? null],
-    queryFn: () => call(api.GET("/api/v1/jobs", { params: { query: shown ? { kind: shown.kind, class: shown.class } : {} } })),
+    queryFn: () =>
+      call(api.GET("/api/v1/jobs", { params: { query: shown ? { kind: shown.kind, class: shown.class } : {} } })),
     refetchInterval: JOBS_AGAIN_MS,
     // Opening a kind's jobs keeps the queue shown while they come.
     placeholderData: (previous: Jobs | undefined) => previous,
@@ -251,7 +251,9 @@ export function ioRows(session: Session): [string, string, string][] {
         .join(" · ")
     : "—";
   const audioIn = audio
-    ? [audio.language ? languageName(audio.language) : null, codecName(audio.codec), channels(audio.channels)].filter(Boolean).join(" · ")
+    ? [audio.language ? languageName(audio.language) : null, codecName(audio.codec), channels(audio.channels)]
+        .filter(Boolean)
+        .join(" · ")
     : "—";
   const videoOut = direct
     ? asItIs
@@ -305,7 +307,30 @@ function languageName(code: string): string {
 }
 
 /** The three-letter codes files carry most, as two. */
-const THREE: Record<string, string> = { eng: "en", fre: "fr", fra: "fr", ger: "de", deu: "de", spa: "es", ita: "it", jpn: "ja", kor: "ko", chi: "zh", zho: "zh", por: "pt", rus: "ru", dut: "nl", nld: "nl", swe: "sv", nor: "no", dan: "da", fin: "fi", pol: "pl", hin: "hi", ara: "ar" };
+const THREE: Record<string, string> = {
+  eng: "en",
+  fre: "fr",
+  fra: "fr",
+  ger: "de",
+  deu: "de",
+  spa: "es",
+  ita: "it",
+  jpn: "ja",
+  kor: "ko",
+  chi: "zh",
+  zho: "zh",
+  por: "pt",
+  rus: "ru",
+  dut: "nl",
+  nld: "nl",
+  swe: "sv",
+  nor: "no",
+  dan: "da",
+  fin: "fi",
+  pol: "pl",
+  hin: "hi",
+  ara: "ar",
+};
 
 /** Why it plays as it does, in Activity's words (about the player, not this browser). */
 export function reasonWords(reason: string): string {
@@ -318,7 +343,11 @@ export function kindName(kind: string): string {
   // Kinds are dotted ("scan.location"); their words' keys can't be.
   const key = `activity:tasks.kinds.${kind.replaceAll(".", "_")}`;
   // A kind with no words yet reads as background work, never as its id.
-  return t((/^[a-z_.]+$/.test(kind) && i18n.exists(key) ? key : "activity:tasks.kinds.unknown") as "activity:tasks.kinds.scan_location");
+  return t(
+    (/^[a-z_.]+$/.test(kind) && i18n.exists(key)
+      ? key
+      : "activity:tasks.kinds.unknown") as "activity:tasks.kinds.scan_location",
+  );
 }
 
 /** What a job is for: its library and folder, as far as they're known. */
