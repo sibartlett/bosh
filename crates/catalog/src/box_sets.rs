@@ -529,11 +529,11 @@ impl Catalog {
             });
         }
         if !chosen_is_a_film {
-            for o in own.iter().filter(|o| o.source == "owner" && o.chosen && o.film.is_none()) {
+            for o in own.iter().filter(|o| o.source == "owner" && o.chosen) {
                 out.push(BoxSetPoster {
                     id: o.id,
                     source: "owner".to_owned(),
-                    film: None,
+                    film: o.film,
                     hash: o.blob.as_deref().and_then(hash_of).map(str::to_owned),
                     url: None,
                     width: o.width,
@@ -588,9 +588,16 @@ impl Catalog {
                 sqlx::query!("DELETE FROM artwork WHERE box_set_id = ?1 AND kind = 'poster' AND source = 'owner'", id)
                     .execute(&mut *tx)
                     .await?;
-                sqlx::query!("UPDATE artwork SET chosen = 0 WHERE box_set_id = ?1 AND kind = 'poster'", id)
-                    .execute(&mut *tx)
-                    .await?;
+                // The set's own stays chosen beneath it, and fetched: what
+                // a profile that may not see the film is shown.
+                sqlx::query!(
+                    "UPDATE artwork SET chosen = (id = (SELECT id FROM artwork WHERE box_set_id = ?1 AND kind = 'poster'
+                                                     AND source = 'provider' ORDER BY rank, id LIMIT 1))
+                     WHERE box_set_id = ?1 AND kind = 'poster'",
+                    id
+                )
+                .execute(&mut *tx)
+                .await?;
                 let row = self.context.new_id();
                 sqlx::query!(
                     "INSERT INTO artwork (id, box_set_id, film_id, kind, source, chosen)
@@ -682,7 +689,7 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        let film = rows.iter().find(|r| r.chosen).and_then(|r| r.film);
+        let film = rows.iter().find_map(|r| r.film.filter(|_| r.chosen));
         let picture = rows.iter().filter(|r| r.film.is_none() && (r.chosen || r.source == "provider")).find_map(|r| {
             let hash = hash_of(r.blob.as_deref()?)?.to_owned();
             Some(Picture { kind: "poster".to_owned(), hash, width: r.width, height: r.height })

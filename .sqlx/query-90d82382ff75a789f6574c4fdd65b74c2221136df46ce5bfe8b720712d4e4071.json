@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET film_id = ?2 WHERE film_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "90d82382ff75a789f6574c4fdd65b74c2221136df46ce5bfe8b720712d4e4071"
+}

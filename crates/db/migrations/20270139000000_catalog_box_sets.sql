@@ -124,7 +124,8 @@ CREATE TABLE artwork_owned (
     fetch_retry_at    INTEGER,
     fetch_error       TEXT,
     fetch_tier        INTEGER NOT NULL DEFAULT 4,
-    CHECK ((work_id IS NULL) != (box_set_id IS NULL))
+    CHECK ((work_id IS NULL) != (box_set_id IS NULL)),
+    CHECK (film_id IS NULL OR (box_set_id IS NOT NULL AND source = 'owner' AND blob IS NULL))
 );
 INSERT INTO artwork_owned (id, work_id, kind, source, language, blob, url, width, height, rank, chosen,
                            fetch_tries, fetch_retry_at, fetch_error, fetch_tier)
@@ -136,6 +137,7 @@ ALTER TABLE artwork_owned RENAME TO artwork;
 
 CREATE INDEX artwork_by_work ON artwork (work_id, kind, chosen DESC, rank);
 CREATE INDEX artwork_by_box_set ON artwork (box_set_id, kind, chosen DESC, rank) WHERE box_set_id IS NOT NULL;
+CREATE INDEX artwork_by_film ON artwork (film_id) WHERE film_id IS NOT NULL;
 CREATE INDEX artwork_by_blob ON artwork (blob) WHERE blob IS NOT NULL;
 CREATE INDEX artwork_to_take_over ON artwork (id) WHERE chosen = 1 AND source = 'provider' AND rank != 0;
 CREATE INDEX artwork_by_provider_rank ON artwork (work_id, kind, rank, id) WHERE source = 'provider';
