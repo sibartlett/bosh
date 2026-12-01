@@ -546,8 +546,9 @@ impl MovingIn {
     /// Gives `profile` the Plex picture at `thumb`, once: not over a
     /// picture of its own, and not again after a move brought it (one
     /// taken off here since stays off). An initial-only picture isn't
-    /// brought; the profile shows its own initial. Only a picture kept is
-    /// marked brought, so moving in again looks once more for the rest.
+    /// brought; the profile shows its own initial. A picture kept, or a
+    /// profile's own, is marked brought; moving in again looks once more
+    /// for the rest.
     async fn bring_profile_picture(
         &self,
         run: &Run,
@@ -562,18 +563,22 @@ impl MovingIn {
             return Ok(());
         }
         let accounts = &self.inner.accounts;
-        if accounts.profile_by_id(profile).await.map_err(failed)?.is_none_or(|p| p.picture.is_some()) {
-            return Ok(());
+        let Some(here) = accounts.profile_by_id(profile).await.map_err(failed)? else { return Ok(()) };
+        let mark = async || store.set_brought(&run.server_id, PICTURE, plex_user, Some(profile), None).await;
+        if here.picture.is_some() {
+            return mark().await.map_err(failed);
         }
         let bytes = match tv.profile_picture(token, thumb).await {
             Ok(Some(bytes)) => bytes,
             Ok(None) => return Ok(()),
-            Err(err @ PlexError::Unreachable(_)) => {
+            Err(
+                err @ (PlexError::Unreachable(_) | PlexError::Refused | PlexError::NotFound | PlexError::Forbidden),
+            ) => {
                 tracing::warn!(%profile, "Plex's profile picture couldn't be read: {err}");
                 progress.not_kept.push("picture_unread".to_owned());
                 return Ok(());
             }
-            // Gone, refused, or too large: trying again won't change it.
+            // Too large, or at an address the server may not ask.
             Err(err) => {
                 tracing::warn!(%profile, "Plex's profile picture can't be brought: {err}");
                 progress.not_kept.push("picture_unsupported".to_owned());
@@ -581,7 +586,8 @@ impl MovingIn {
             }
         };
         match accounts.keep_moved_picture(profile, &bytes).await {
-            Ok(()) => store.set_brought(&run.server_id, PICTURE, plex_user, Some(profile), None).await.map_err(failed),
+            // Kept, or one set here meanwhile: its own, as above.
+            Ok(()) => mark().await.map_err(failed),
             Err(accounts::AccountsError::Invalid { .. }) => {
                 tracing::warn!(%profile, "Plex gave a profile picture of a kind or size profiles can't keep");
                 progress.not_kept.push("picture_unsupported".to_owned());

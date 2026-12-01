@@ -830,8 +830,8 @@ impl PlexTv {
             // it answers.
             Ok(answer) if self.initial_only(&answer.url) => Ok(None),
             Ok(answer) => Ok(Some(checked(part(answer)?)?.body)),
-            // What asking again won't change: too large, or an address
-            // the server may not ask.
+            // Not Plex being away: too large, or an address the server
+            // may not ask.
             Err(
                 err @ (OutsideError::TooLarge { .. }
                 | OutsideError::Forbidden { .. }
