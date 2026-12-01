@@ -69,6 +69,13 @@ impl ListPlace {
         }
     }
 }
+
+/// A rule's own order, as a place names it: a place made in another (the
+/// rule changed meanwhile) isn't one in this.
+pub(crate) fn rule_order(rule: &SmartRule) -> String {
+    format!("rule:{}:{}", rule.sort, if rule.descending { "desc" } else { "asc" })
+}
+
 /// How many works the preview shows.
 const PREVIEW_WORKS: u32 = 8;
 
@@ -475,7 +482,6 @@ pub(crate) async fn works(
         Some(sort @ ("release" | "title" | "added")) => Some(sort),
         Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
     };
-    let order = sort.unwrap_or("custom");
     let after = match paging::after::<ListPlace>(page.after.as_deref()) {
         Ok(after) => after,
         Err(response) => return *response,
@@ -485,6 +491,13 @@ pub(crate) async fn works(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
+    // The order the page is in, as its places name it: the one asked, else
+    // the collection's, else its rule's own.
+    let order = match (sort.unwrap_or(&collection.sort), &collection.rule) {
+        ("custom", Some(rule)) => rule_order(rule),
+        (order, _) => order.to_owned(),
+    };
+    let order = order.as_str();
     // A place in this order, in this kind of collection; else not one.
     let after = match after {
         None => None,

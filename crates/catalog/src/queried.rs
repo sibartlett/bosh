@@ -318,7 +318,7 @@ impl Catalog {
         let at_most = query.at_most.map(i64::from);
         let run = |offset: i64, limit: i64, after_kind: Option<&'static str>| {
             sqlx::query!(
-                r#"WITH found AS (
+                r#"WITH found AS MATERIALIZED (
                  SELECT w.id, w.kind, w.title, w.sort_title, w.year,
                           (SELECT v.library_id FROM library_works v WHERE v.work_id = w.id
                              AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))

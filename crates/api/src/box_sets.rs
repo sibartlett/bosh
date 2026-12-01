@@ -277,7 +277,7 @@ pub(crate) async fn list(
     let Ok(Path(library)) = id else {
         return ApiError::not_found().into_response();
     };
-    let Ok(Query(query)) = query else { return paging::bad_limit() };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
     let limit = match paging::limit(query.limit) {
         Ok(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
         Err(response) => return *response,

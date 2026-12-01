@@ -29,6 +29,12 @@ pub(crate) fn bad_after() -> Response {
     ApiError::new(ErrorCode::BadRequest, "paging.badAfter").into_response()
 }
 
+/// A page's query that can't be read: a `limit` that isn't a number, or
+/// a parameter given twice.
+pub(crate) fn bad_query() -> Response {
+    ApiError::new(ErrorCode::BadRequest, "paging.badQuery").into_response()
+}
+
 /// The page's size: `limit`, 1 to 200, else 50.
 pub(crate) fn limit(asked: Option<i64>) -> Result<u32, Box<Response>> {
     u32::try_from(asked.unwrap_or(PAGE.into()))

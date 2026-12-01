@@ -101,7 +101,7 @@ pub(crate) async fn list(
     if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
-    let Ok(Query(query)) = query else { return paging::bad_limit() };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
     let limit = match paging::limit(query.limit) {
         Ok(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
         Err(response) => return *response,

@@ -59,9 +59,6 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   }
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
-  // Channels' names by id, from what's listed: rules keep only the id.
-  const channels = new Map<string, string>();
-  for (const r of [...(schedule.data?.items ?? []), ...ended]) channels.set(r.channel, r.channel_name);
   const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
   const context = {
     profile: props.profile,
@@ -70,8 +67,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     whose,
     onSaid: setSaid,
     onDone: setDone,
-    onRule: (r: Rule) =>
-      setRule({ kind: "edit", rule: r, channel: r.channel ? { name: channels.get(r.channel) ?? "" } : null }),
+    onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: r.channel_name ?? "" } : null }),
   };
 
   const tabs: [RecordingsTab, string, string, number | undefined][] = [
@@ -80,8 +76,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     ["rules", "/live/recordings/rules", t("rec.tabs.rules"), rules.data?.items.length],
   ];
   let body: ReactNode;
-  if (props.tab === "rules")
-    body = <Rules query={rules} context={context} channels={channels} schedule={schedule.data?.items ?? []} />;
+  if (props.tab === "rules") body = <Rules query={rules} context={context} schedule={schedule.data?.items ?? []} />;
   else if (props.tab === "recorded") body = <Recorded query={recorded} items={ended} context={context} />;
   else body = <ComingUp query={schedule} context={context} done={done} />;
   return (
@@ -704,7 +699,6 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
 function Rules(props: {
   query: { data?: { items: Rule[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
   context: Context;
-  channels: ReadonlyMap<string, string>;
   schedule: readonly Recording[];
 }) {
   const { t } = useTranslation("live");
@@ -733,9 +727,7 @@ function Rules(props: {
       <ul className="lv-rules">
         {items.map((rule) => {
           const owner = context.whose(rule.profile);
-          const channel = rule.channel
-            ? (props.channels.get(rule.channel) ?? t("rule.oneChannel"))
-            : t("rule.anyChannel");
+          const channel = rule.channel ? (rule.channel_name ?? t("rule.oneChannel")) : t("rule.anyChannel");
           return (
             <li key={rule.id}>
               <button type="button" className="lv-rmain" onClick={() => context.onRule(rule)}>

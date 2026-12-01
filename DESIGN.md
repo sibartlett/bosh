@@ -1794,8 +1794,8 @@ to play.
   (52px), the title in semibold with its year or episode and library,
   the profile's picture and name, the device with how it played under it
   (a play brought from Plex says "Played on Plex" there instead),
-  and how long with Finished or where it stopped. Show earlier plays at
-  the foot. On phones a row is three lines beside the still, the time and
+  and how long with Finished or where it stopped. Earlier plays load
+  as the foot comes near, with Show earlier plays there too. On phones a row is three lines beside the still, the time and
   length at the right.
 - **States**: nothing playing is an empty state (the film icon, "Nothing's
   playing", what shows here, and See what was watched) while The server

@@ -910,6 +910,13 @@ async fn a_place_another_list_made_or_none_made_is_refused() {
     // A place in one manual collection, in the same order, reads in another.
     let page = s.page("owner", &with(&other, "sort=title"), 2, Some(&by_title)).await;
     assert_eq!(titles(&page), by(|_| None, false)[1..3]);
+    // A rule's place is one in its order: once the rule sorts otherwise, it isn't.
+    assert_eq!(titles(&s.page("owner", &smart, 1, Some(&rule)).await), by(year, false)[1..2]);
+    let collection = smart.trim_end_matches("/works");
+    let resorted = json!({ "version": 1, "kind": "movie", "match": { "all": [] },
+                           "sort": { "by": "year", "descending": true } });
+    s.ok("owner", Method::PATCH, collection, Some(json!({ "rule": resorted }))).await;
+    assert_eq!(s.refused("owner", &with(&smart, &format!("after={rule}"))).await, BAD_AFTER);
 }
 
 #[tokio::test]

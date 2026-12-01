@@ -32494,6 +32494,13 @@
             "format": "uuid",
             "description": "A series only on this channel; null for any channel."
           },
+          "channel_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That channel's name, or the name it had when it last recorded;\nnull for any channel."
+          },
           "created": {
             "type": "integer",
             "format": "int64",

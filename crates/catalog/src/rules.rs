@@ -929,7 +929,7 @@ impl Catalog {
 
     /// [`Catalog::evaluate_rule_in`] a page at a time, by keyset
     /// (api.md#listings): at most `limit` after `after`, in `order` or the
-    /// rule's own.
+    /// rule's own, the whole list at most `at_most`.
     #[allow(clippy::too_many_arguments, reason = "the evaluation's own, the order and the page")]
     pub async fn evaluate_rule_after(
         &self,
@@ -940,10 +940,35 @@ impl Catalog {
         order: Option<(&str, bool)>,
         after: Option<&RulePlace>,
         limit: u32,
+        at_most: u32,
     ) -> Result<RulePage, CatalogError> {
         let mut sorted = rule.clone();
         if let Some((sort, descending)) = order {
             (sorted.sort, sorted.descending) = (sort.to_owned(), descending);
+        }
+        let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
+        if sorted.works_sort() == WorksSort::Random {
+            // The day's shuffle, as `evaluate_rule` makes it (the rule as
+            // saved is its seed); a page starts after the work shown last,
+            // where it is now.
+            let found = self.evaluate_rule(access, profile, &sorted, scope, 0, at_most).await?;
+            let start = match after {
+                Some(RulePlace::Shuffled { at, id }) => found
+                    .items
+                    .iter()
+                    .position(|w| w.id == *id)
+                    .map_or_else(|| usize::try_from(*at).unwrap_or(usize::MAX), |n| n + 1),
+                _ => 0,
+            };
+            let mut items: Vec<Queried> = found.items.into_iter().skip(start).take(wanted.saturating_add(1)).collect();
+            let next = if items.len() > wanted {
+                items.truncate(wanted);
+                let at = u32::try_from(start + items.len()).unwrap_or(u32::MAX);
+                items.last().map(|w| RulePlace::Shuffled { at, id: w.id })
+            } else {
+                None
+            };
+            return Ok(RulePage { items, total: found.total, next });
         }
         let reordered = sorted.sort != rule.sort || sorted.descending != rule.descending;
         let mut query = WorksQuery {
@@ -955,40 +980,15 @@ impl Catalog {
             limit: limit.saturating_add(1),
             ..WorksQuery::default()
         };
-        match rule.limit.filter(|_| reordered) {
+        let cap = rule.limit.map_or(at_most, |l| l.min(at_most));
+        if rule.limit.is_some() && reordered {
             // A rule with a limit keeps the works it chooses in its own
             // order, sorted then as asked.
-            Some(cap) => {
-                let chosen = self.evaluate_rule(access, profile, rule, scope, 0, cap).await?;
-                query.only = Some(chosen.items.iter().map(|w| w.id).collect());
-            }
-            None => {
-                query.only = self.matching(profile, rule, scope).await?.map(|ids| ids.into_iter().collect());
-                query.at_most = rule.limit;
-            }
-        }
-        if query.sort == WorksSort::Random {
-            // The day's shuffle, whole, as `evaluate_rule` makes it; a page
-            // starts after the work shown last, where it is now.
-            let found = self.evaluate_rule(access, profile, &sorted, scope, 0, u32::MAX).await?;
-            let start = match after {
-                Some(RulePlace::Shuffled { at, id }) => found
-                    .items
-                    .iter()
-                    .position(|w| w.id == *id)
-                    .map_or_else(|| usize::try_from(*at).unwrap_or(usize::MAX), |n| n + 1),
-                _ => 0,
-            };
-            let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
-            let mut items: Vec<Queried> = found.items.into_iter().skip(start).take(wanted.saturating_add(1)).collect();
-            let next = if items.len() > wanted {
-                items.truncate(wanted);
-                let at = u32::try_from(start + items.len()).unwrap_or(u32::MAX);
-                items.last().map(|w| RulePlace::Shuffled { at, id: w.id })
-            } else {
-                None
-            };
-            return Ok(RulePage { items, total: found.total, next });
+            let chosen = self.evaluate_rule(access, profile, rule, scope, 0, cap).await?;
+            query.only = Some(chosen.items.iter().map(|w| w.id).collect());
+        } else {
+            query.only = self.matching(profile, rule, scope).await?.map(|ids| ids.into_iter().collect());
+            query.at_most = (cap != u32::MAX).then_some(cap);
         }
         query.after = match after {
             Some(RulePlace::Sorted(place)) => Some(place.clone()),
@@ -996,7 +996,6 @@ impl Catalog {
         };
         let page = self.query_works(access, &query).await?;
         let mut items = page.items;
-        let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
         let next = if items.len() > wanted {
             items.truncate(wanted);
             items.last().map(|w| RulePlace::Sorted(w.place()))

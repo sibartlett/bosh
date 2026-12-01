@@ -179,6 +179,9 @@ pub struct Rule {
     pub title: String,
     /// A series only on this channel; null for any channel.
     pub channel: Option<Uuid>,
+    /// That channel's name, or the name it had when it last recorded;
+    /// null for any channel.
+    pub channel_name: Option<String>,
     /// Seconds recorded before the program starts.
     pub padding_before: u32,
     /// Seconds recorded after it ends.
@@ -520,6 +523,9 @@ impl Recordings {
             r#"SELECT r.id AS "id: Uuid", r.profile_id AS "profile: Uuid", r.library_id AS "library: Uuid", r.kind,
                       r.title, r.only_channel AS "only_channel: Uuid", r.padding_before, r.padding_after, r.keep,
                       r.keep_count, r.priority, r.created,
+                      COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),
+                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id
+                                AND x.channel_id = r.only_channel ORDER BY x.start DESC LIMIT 1)) AS channel_name,
                       (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id
                            AND x.state IN ('scheduled', 'recording')) AS "next: i64"
                FROM live_rules r WHERE (?1 OR r.profile_id = ?2) ORDER BY r.created"#,
@@ -544,6 +550,7 @@ impl Recordings {
                 library: r.library,
                 kind: RuleKind::parse(&r.kind),
                 title: r.title,
+                channel_name: r.only_channel.and(r.channel_name),
                 channel: r.only_channel,
                 padding_before: seconds(r.padding_before),
                 padding_after: seconds(r.padding_after),
@@ -813,7 +820,8 @@ impl Recordings {
         limit: i64,
     ) -> Result<RecordingsPage, LiveError> {
         let (after_start, after_id) = (after.map(|a| a.0), after.map(|a| a.1));
-        let db = self.0.live.0.db.read();
+        // The page and its count as one moment.
+        let mut read = self.0.live.0.db.read().begin().await?;
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", start FROM live_recordings
                WHERE state IN ('recorded', 'missed', 'failed') AND (?1 OR profile_id = ?2)
@@ -825,7 +833,7 @@ impl Recordings {
             after_id,
             limit.saturating_add(1)
         )
-        .fetch_all(db)
+        .fetch_all(&mut *read)
         .await?;
         let total = sqlx::query_scalar!(
             r#"SELECT COUNT(*) AS "n!: i64" FROM live_recordings
@@ -833,7 +841,7 @@ impl Recordings {
             asker.admin,
             asker.profile
         )
-        .fetch_one(db)
+        .fetch_one(&mut *read)
         .await?;
         let wanted = usize::try_from(limit).unwrap_or(0);
         let next = rows.get(wanted).and(rows.get(wanted.saturating_sub(1))).map(|r| (r.start, r.id));

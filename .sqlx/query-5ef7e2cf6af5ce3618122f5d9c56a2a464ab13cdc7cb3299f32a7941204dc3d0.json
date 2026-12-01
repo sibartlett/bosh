@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.location_id AS \"location!: Uuid\", l.root, f.path\n           FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n           WHERE c.work_id = ?1\n           ORDER BY c.added, c.id, p.position",
+  "query": "SELECT f.location_id AS \"location!: Uuid\", l.root, f.path\n           FROM copies c JOIN copy_parts p ON p.copy_id = c.id\n           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id\n           WHERE c.work_id = ?1 AND (?2 IS NULL OR l.library_id = ?2)\n           ORDER BY c.added, c.id, p.position",
   "describe": {
     "columns": [
       {
@@ -38,7 +38,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -46,5 +46,5 @@
       false
     ]
   },
-  "hash": "d3e19e0aa59e0bdc1792782e46888104100eb0a8be1e25a6a5526e876e612c68"
+  "hash": "5ef7e2cf6af5ce3618122f5d9c56a2a464ab13cdc7cb3299f32a7941204dc3d0"
 }

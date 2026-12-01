@@ -453,12 +453,19 @@ impl Catalog {
                 Some(PlaylistPlace::Rule(place)) => Some(place),
                 Some(PlaylistPlace::Entry { .. }) => return Ok(None),
             };
-            // As many as the whole list has: its rule's limit, else the
-            // most a playlist holds.
-            let mut capped = rule.clone();
-            capped.limit = Some(rule.limit.map_or(ENTRIES_AT_MOST as u32, |l| l.min(ENTRIES_AT_MOST as u32)));
+            // As many as `playlist_entries` gives: its rule's limit, else
+            // the most a playlist holds.
             let page = self
-                .evaluate_rule_after(access, playlist.profile, &capped, RuleScope::Everywhere, None, after, limit)
+                .evaluate_rule_after(
+                    access,
+                    playlist.profile,
+                    rule,
+                    RuleScope::Everywhere,
+                    None,
+                    after,
+                    limit,
+                    ENTRIES_AT_MOST as u32,
+                )
                 .await?;
             return Ok(Some(PlaylistEntries {
                 items: page.items.into_iter().map(|w| PlaylistEntry { id: w.id, work: w.id }).collect(),

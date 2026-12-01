@@ -87,6 +87,7 @@ const rule = (more: Record<string, unknown> = {}) => ({
   kind: "program",
   title: "Silo",
   channel: "ch101",
+  channel_name: "Seven",
   padding_before: 0,
   padding_after: 0,
   keep: "all",

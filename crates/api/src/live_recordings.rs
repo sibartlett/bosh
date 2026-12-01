@@ -299,7 +299,7 @@ pub(crate) async fn list_recordings(
     query: Result<Query<RecordingsQuery>, QueryRejection>,
 ) -> Response {
     let (recordings, asker, _) = take!(recording(&state, &headers).await);
-    let Ok(Query(query)) = query else { return paging::bad_limit() };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
     let limit = take!(paging::limit(query.limit));
     // Where the page before ended: its last recording's start, and its id.
     let after = take!(paging::after::<i64>(query.after.as_deref())).map(|(id, at)| (at, id));

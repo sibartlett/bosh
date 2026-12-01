@@ -15,7 +15,7 @@ use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::artwork::PictureInfo;
-use crate::collections::{ListPlace, MoveRequest, failed, in_order, rule_problem};
+use crate::collections::{ListPlace, MoveRequest, failed, in_order, rule_order, rule_problem};
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::WorkInfo;
@@ -407,7 +407,7 @@ pub(crate) async fn entries(
         Err(response) => return *response,
     };
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let Ok(Query(query)) = query else { return paging::bad_limit() };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
     let limit = match paging::limit(query.limit) {
         Ok(limit) => limit,
         Err(response) => return *response,
@@ -426,7 +426,7 @@ pub(crate) async fn entries(
         Some((id, ListPlace::Entry(position))) if playlist.rule.is_none() => {
             Some(PlaylistPlace::Entry { position, id })
         }
-        Some((id, place)) => match place.rule(id, "").filter(|_| playlist.rule.is_some()) {
+        Some((id, place)) => match playlist.rule.as_ref().and_then(|rule| place.rule(id, &rule_order(rule))) {
             Some(place) => Some(PlaylistPlace::Rule(place)),
             None => return paging::bad_after(),
         },
@@ -439,7 +439,8 @@ pub(crate) async fn entries(
         let next = page.next.map(|place| match place {
             PlaylistPlace::Entry { position, id } => paging::write_keys(id, &ListPlace::Entry(position)),
             PlaylistPlace::Rule(place) => {
-                let (id, place) = ListPlace::of_rule(place, "");
+                let order = playlist.rule.as_ref().map(rule_order).unwrap_or_default();
+                let (id, place) = ListPlace::of_rule(place, &order);
                 paging::write_keys(id, &place)
             }
         });

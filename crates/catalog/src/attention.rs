@@ -483,9 +483,10 @@ async fn waiting_in(
         r#"SELECT f.location_id AS "location!: Uuid", l.root, f.path
            FROM copies c JOIN copy_parts p ON p.copy_id = c.id
            JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-           WHERE c.work_id = ?1
+           WHERE c.work_id = ?1 AND (?2 IS NULL OR l.library_id = ?2)
            ORDER BY c.added, c.id, p.position"#,
-        work
+        work,
+        library
     )
     .fetch_all(&mut **read)
     .await?;

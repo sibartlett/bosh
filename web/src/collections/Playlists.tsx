@@ -298,19 +298,27 @@ function Playlist_({ id }: { id: string; me: Me }) {
             await entries.refetch();
           }}
           onRemove={async (row, at) => {
+            // Undo puts it back after the entry it followed: those not loaded, or not seen by this profile, stay put.
+            const before = at > 0 ? rows[at - 1]?.key : undefined;
             try {
               await change.removeEntry(id, row.key);
               await refresh();
               setNote({
                 text: t("playlist.removed", { title: row.work.title, name }),
                 undo: () =>
-                  void change.addEntries(id, [row.work.id], at).then(
-                    () => {
-                      setNote({ text: t("playlist.putBack", { title: row.work.title }) });
-                      void refresh();
-                    },
-                    (error: Error) => setNote({ text: error.message }),
-                  ),
+                  void change
+                    .addEntries(id, [row.work.id])
+                    .then((added) => {
+                      const entry = added.items[0]?.id;
+                      return entry && change.moveEntry(id, entry, before ? { after: before } : { index: 0 });
+                    })
+                    .then(
+                      () => {
+                        setNote({ text: t("playlist.putBack", { title: row.work.title }) });
+                        void refresh();
+                      },
+                      (error: Error) => setNote({ text: error.message }),
+                    ),
               });
             } catch (error) {
               setNote({ text: (error as Error).message });

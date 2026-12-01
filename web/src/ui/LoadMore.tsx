@@ -19,8 +19,8 @@ export interface Paged {
 /** How near the end of a list the next page starts loading. */
 const ahead = "800px 0px";
 
-/** The end of a list: the next page loads as it comes near; Show more asks for it too. */
-export function LoadMore({ list, className }: { list: Paged; className?: string }) {
+/** The end of a list: the next page loads as it comes near; Show more (or `label`) asks for it too. */
+export function LoadMore({ list, className, label }: { list: Paged; className?: string; label?: string }) {
   const { t } = useTranslation("ui");
   const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = list;
@@ -43,7 +43,7 @@ export function LoadMore({ list, className }: { list: Paged; className?: string 
       {hasNextPage && (
         <p className={className ?? "load-more"}>
           <Button busy={isFetchingNextPage && t("list.loadingMore")} onClick={() => void fetchNextPage()}>
-            {t("list.showMore")}
+            {label ?? t("list.showMore")}
           </Button>
         </p>
       )}

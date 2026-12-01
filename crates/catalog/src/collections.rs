@@ -1087,7 +1087,7 @@ impl Catalog {
             };
             let order = sort_order(sort.unwrap_or(&collection.sort));
             let scope = RuleScope::Library(collection.library);
-            let page = self.evaluate_rule_after(access, profile, rule, scope, order, after, limit).await?;
+            let page = self.evaluate_rule_after(access, profile, rule, scope, order, after, limit, u32::MAX).await?;
             return Ok(Some(CollectionWorks {
                 items: page.items.into_iter().map(|w| w.id).collect(),
                 total: page.total,
