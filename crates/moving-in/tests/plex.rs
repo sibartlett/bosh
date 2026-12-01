@@ -437,6 +437,8 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     // A picture changed on Plex since stays as brought; one taken off here
     // since stays off.
     fake.add_picture("/users/uuid-robin/avatar", profile_picture(40));
+    let sam_picture = profile_picture(30);
+    fake.add_picture("/users/uuid-sam/avatar", sam_picture.clone());
     let mut tx = s.db.write().await.unwrap();
     sqlx::query("DELETE FROM profile_pictures WHERE profile_id = ?1").bind(s.profile).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
@@ -450,6 +452,7 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     assert_eq!(profiles, 3, "Alex, Robin and Sam, found again");
     assert_eq!(saved_picture(robin).await, Some((robin_picture, "image/png".to_owned())));
     assert_eq!(saved_picture(s.profile).await, None, "a picture taken off here isn't brought again");
+    assert_eq!(saved_picture(sam_profile).await, Some((sam_picture, "image/png".to_owned())), "chosen on Plex since");
 
     // Undo: the database restored is as the catch-up's backup began, the
     // run in it at the backup, with its job queued, and the restore backed

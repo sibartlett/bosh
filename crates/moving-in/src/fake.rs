@@ -278,7 +278,8 @@ impl FakePlex {
     }
 
     /// Sends a Home user's avatar (`/users/<uuid>/avatar`) on to `path`,
-    /// as plex.tv does to its initial-only picture (`/avatars/…`).
+    /// as plex.tv does to its initial-only picture (`/avatars/…`), until
+    /// they have a picture of their own.
     pub fn redirect_avatar(&self, uuid: &str, path: &str) {
         self.inner.store.lock().unwrap().avatar_redirects.insert(uuid.to_owned(), path.to_owned());
     }
@@ -422,7 +423,7 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                     store.avatar_redirects.get(*uuid).cloned(),
                 )
             };
-            if let Some(to) = redirect {
+            if let (None, Some(to)) = (&picture, redirect) {
                 return (StatusCode::FOUND, [(header::LOCATION, format!("{}{}", fake.url(), &to[1..]))])
                     .into_response();
             }

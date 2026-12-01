@@ -830,7 +830,15 @@ impl PlexTv {
             // it answers.
             Ok(answer) if self.initial_only(&answer.url) => Ok(None),
             Ok(answer) => Ok(Some(checked(part(answer)?)?.body)),
-            Err(err @ OutsideError::TooLarge { .. }) => Err(PlexError::Unreadable(err.to_string())),
+            // What asking again won't change: too large, or an address
+            // the server may not ask.
+            Err(
+                err @ (OutsideError::TooLarge { .. }
+                | OutsideError::Forbidden { .. }
+                | OutsideError::BadAddress
+                | OutsideError::InsecureRedirect { .. }
+                | OutsideError::TooManyRedirects { .. }),
+            ) => Err(PlexError::Unreadable(err.to_string())),
             Err(err) => Err(err.into()),
         }
     }

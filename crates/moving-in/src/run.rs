@@ -546,7 +546,8 @@ impl MovingIn {
     /// Gives `profile` the Plex picture at `thumb`, once: not over a
     /// picture of its own, and not again after a move brought it (one
     /// taken off here since stays off). An initial-only picture isn't
-    /// brought; the profile shows its own initial.
+    /// brought; the profile shows its own initial. Only a picture kept is
+    /// marked brought, so moving in again looks once more for the rest.
     async fn bring_profile_picture(
         &self,
         run: &Run,
@@ -560,28 +561,34 @@ impl MovingIn {
         if earlier.is_some_and(|thing| thing.target == Some(profile)) {
             return Ok(());
         }
-        let has_own =
-            self.inner.accounts.profile_by_id(profile).await.map_err(failed)?.is_some_and(|p| p.picture.is_some());
-        if !has_own {
-            match tv.profile_picture(token, thumb).await {
-                Ok(Some(bytes)) => match self.inner.accounts.keep_moved_picture(profile, &bytes).await {
-                    Ok(()) => {}
-                    Err(accounts::AccountsError::Invalid { .. }) => {
-                        tracing::warn!(%profile, "Plex gave a profile picture of a kind or size profiles can't keep");
-                        progress.not_kept.push("picture_unsupported".to_owned());
-                    }
-                    Err(err) => return Err(failed(err)),
-                },
-                Ok(None) => {}
-                // Not marked brought: moving in again tries once more.
-                Err(err) => {
-                    tracing::warn!(%profile, "Plex's profile picture couldn't be read: {err}");
-                    progress.not_kept.push("picture_unread".to_owned());
-                    return Ok(());
-                }
-            }
+        let accounts = &self.inner.accounts;
+        if accounts.profile_by_id(profile).await.map_err(failed)?.is_none_or(|p| p.picture.is_some()) {
+            return Ok(());
         }
-        store.set_brought(&run.server_id, PICTURE, plex_user, Some(profile), None).await.map_err(failed)
+        let bytes = match tv.profile_picture(token, thumb).await {
+            Ok(Some(bytes)) => bytes,
+            Ok(None) => return Ok(()),
+            Err(err @ PlexError::Unreachable(_)) => {
+                tracing::warn!(%profile, "Plex's profile picture couldn't be read: {err}");
+                progress.not_kept.push("picture_unread".to_owned());
+                return Ok(());
+            }
+            // Gone, refused, or too large: trying again won't change it.
+            Err(err) => {
+                tracing::warn!(%profile, "Plex's profile picture can't be brought: {err}");
+                progress.not_kept.push("picture_unsupported".to_owned());
+                return Ok(());
+            }
+        };
+        match accounts.keep_moved_picture(profile, &bytes).await {
+            Ok(()) => store.set_brought(&run.server_id, PICTURE, plex_user, Some(profile), None).await.map_err(failed),
+            Err(accounts::AccountsError::Invalid { .. }) => {
+                tracing::warn!(%profile, "Plex gave a profile picture of a kind or size profiles can't keep");
+                progress.not_kept.push("picture_unsupported".to_owned());
+                Ok(())
+            }
+            Err(err) => Err(failed(err)),
+        }
     }
 
     /// Gives `profile` the Plex PIN typed for `choice`, where it may take
