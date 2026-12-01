@@ -107,11 +107,11 @@ export function Menu(props: {
       )}
     >
       {props.title && (
-        <div className="flex items-center justify-between gap-4 px-2 pb-1 wide:hidden">
-          <h2 className="font-display text-subheading">{props.title}</h2>
+        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-2 pb-1 wide:hidden">
+          <h2 className="min-w-0 text-base leading-tight font-semibold wrap-anywhere">{props.title}</h2>
           <button
             type="button"
-            className="min-h-11 cursor-pointer px-2 text-sm font-semibold text-primary-strong"
+            className="menu-done min-h-11 min-w-11 cursor-pointer rounded-md px-2 text-sm font-semibold text-primary-strong"
             onClick={() => {
               props.onClose();
               props.trigger.current?.focus();
@@ -119,7 +119,7 @@ export function Menu(props: {
           >
             {t("menu.done")}
           </button>
-        </div>
+        </header>
       )}
       {props.children}
     </div>

@@ -268,7 +268,7 @@ function CardMenuPanel(props: {
         {listable(work.kind) && (
           <button type="button" aria-pressed={listed} onClick={() => void toggleList()}>
             <Icon name={listed ? "check" : "myList"} />
-            <span>{listed ? t("myList:removeFrom", { title: work.title }) : t("myList:addTo", { title: work.title })}</span>
+            <span>{listed ? t("myList:inList") : t("myList:addToList")}</span>
           </button>
         )}
         <button type="button" onClick={props.onPicker}>

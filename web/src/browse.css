@@ -6,13 +6,13 @@
 .play-line {
   position: relative;
 }
-.more-menu button {
+.more-menu button:not(.menu-done) {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   text-align: left;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 10px;
   border: 0;
   border-radius: var(--radius-sm);
