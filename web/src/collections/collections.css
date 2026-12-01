@@ -92,19 +92,6 @@
 }
 
 /* ---- A library's Collections tab ---- */
-.cl-tabbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin: 0 0 8px;
-}
-.cl-tabbar p {
-  margin: 0;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-}
 .cl-arrange {
   margin: var(--space-section) 0 0;
   padding-top: 16px;
@@ -1469,9 +1456,6 @@
   background-size: 6px 6px;
   background-repeat: no-repeat;
 }
-.cl-newcat {
-  margin-top: -4px;
-}
 @media (max-width: 680px) {
   /* A condition in two lines: field and comparison side by side, then the value. */
   .cl-f,
@@ -1703,6 +1687,7 @@
   color: var(--color-ink-soft);
 }
 .cl-sort select,
+.cl-tabtools select,
 .cl-editor select,
 .rows-add select,
 .cl-as select {
@@ -1724,6 +1709,7 @@
   background-repeat: no-repeat;
 }
 .cl-sort select:focus-visible,
+.cl-tabtools select:focus-visible,
 .rows-add select:focus-visible,
 .cl-as select:focus-visible {
   outline: 3px solid var(--color-focus);
@@ -1731,6 +1717,7 @@
 }
 @media (pointer: coarse) {
   .cl-sort select,
+  .cl-tabtools select,
   .rows-add select {
     min-height: 44px;
   }
@@ -1779,14 +1766,80 @@
 .cl-in .shelf {
   margin-top: 0;
 }
-.cl-category .shelf {
-  margin-top: 24px;
-}
-.cl-tabbar {
+.cl-tabtools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
   margin-top: 8px;
 }
-.cl-tabbar .link-button {
-  font-size: var(--text-sm);
+.cl-tabtools label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--color-ink-soft);
+}
+.cl-tabnew {
+  margin-left: auto;
+}
+.cl-find {
+  position: relative;
+  display: block;
+  flex: 0 1 280px;
+  min-width: min(200px, 100%);
+}
+.cl-find .icon {
+  position: absolute;
+  top: 50%;
+  left: 12px;
+  width: 18px;
+  height: 18px;
+  transform: translateY(-50%);
+  color: var(--color-muted);
+  pointer-events: none;
+}
+.cl-find input {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 12px 6px 38px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-sm);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 400 var(--text-base) var(--font-sans);
+}
+.cl-find input::placeholder {
+  color: var(--color-muted);
+}
+.cl-find input:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 1px;
+}
+@media (pointer: coarse) {
+  .cl-find input {
+    min-height: 44px;
+  }
+}
+.cl-grid[aria-busy="true"] {
+  opacity: 0.6;
+  transition: opacity 0.15s;
+}
+.cl-nothing-found {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 32px 0;
+  color: var(--color-ink-soft);
+}
+.cl-nothing-found p {
+  margin: 0;
+}
+@media (max-width: 600px) {
+  .cl-tabtools .cl-find {
+    flex-basis: 100%;
+    order: -1;
+  }
 }
 .cl-arrange a,
 .cl-arrange .link-button {

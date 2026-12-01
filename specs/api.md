@@ -91,7 +91,7 @@ composes](#screens-the-server-composes) · [Media
 addresses](#media-addresses) · [Events](#events) · [Remote
 control](#remote-control) · [Languages](#languages) · [Caching](#caching) ·
 [Limits](#limits) · [Headers](#headers) · [The OpenAPI
-document](#the-openapi-document) · [Box sets](#box-sets) · [Route families](#route-families) · [Open
+document](#the-openapi-document) · [Box sets](#box-sets) · [Collections](#collections) · [Route families](#route-families) · [Open
 questions](#open-questions)
 
 ## Basics
@@ -690,6 +690,21 @@ none answers `404`, as a work it can't see does
   route; a client that still sends it gets `400` naming it. This is a
   change to `v1` that takes something away: the one release that makes
   box sets notes it, and the OpenAPI check is told of it.
+
+## Collections
+
+- **A library's collections**: `GET /libraries/{id}/collections` gives
+  them as one list, `items`, in the order `sort` asks: `title` (A to Z by
+  sort title, the default), `added` (newest first) or `updated` (last
+  changed first: its name, summary, rule, order or works). `q` keeps
+  those whose name holds its words in order, accents and case aside, a
+  built-in one's by the name in the request's language; up to 200
+  characters. An order there isn't, or a longer `q`, is `422`.
+- **Gone**: collection categories, with their routes
+  (`/libraries/{id}/collection-categories`,
+  `/collection-categories/{id}`), the list's `categories` and a
+  collection's `category`. This is a change to `v1` that takes something
+  away: the release that drops them notes it.
 
 ## Route families
 

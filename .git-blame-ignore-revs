@@ -1,5 +1,5 @@
 # Formatting-only commits, which git blame skips once told to:
 #   git config blame.ignoreRevsFile .git-blame-ignore-revs
 
-# Format with Prettier
-d4e3a63ee3fefaef7382bf54b1e12f06cbdedfd2
+# repo: enforce Prettier formatting (#407), which reformatted the web client
+b594ef2ce294e520023f1eb044b0a74c8a1ae603

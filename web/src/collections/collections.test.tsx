@@ -38,7 +38,6 @@ const lateNight = {
   library: "l1",
   count: 2,
   for_whoever_is_looking: false,
-  category: "k1",
   sort: "custom",
   summary: "After dark.",
   made: { kind: "manual", builtin: null, home_row: null, library_row: null, kept_by: null, renamed: false, rule: null },
@@ -49,7 +48,6 @@ const topUnwatched = {
   library: "l1",
   count: 0,
   for_whoever_is_looking: true,
-  category: null,
   sort: "rule",
   made: {
     kind: "smart",
@@ -125,19 +123,21 @@ test("a rule goes to the server and back as it was, and a refusal finds its row"
   expect(counting.places.get("0")).toBe(rule.match.items[1]?.key);
 });
 
-test("a library's Collections tab has a shelf per category, and its line and New collection for administrators", async () => {
+test("a library's Collections tab is one grid, with its count and New collection for administrators", async () => {
   signedIn({
-    "GET /api/v1/libraries/l1/collections": () => ({
-      status: 200,
-      body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight, topUnwatched] },
-    }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight, topUnwatched] } }),
   });
   start("/libraries/l1/collections");
-  expect(await screen.findByRole("heading", { name: "Highlights" })).toBeTruthy();
-  expect(screen.getByRole("heading", { name: "More collections" })).toBeTruthy();
-  expect(screen.getByText("2 collections in Movies, in 1 category")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Late Night, 2 movies" }).getAttribute("href")).toBe("/collections/c1");
-  expect(screen.getByRole("link", { name: "Top Unwatched, Smart · 0 movies" })).toBeTruthy();
+  const late = await screen.findByRole("link", { name: "Late Night, 2 movies" });
+  expect(late.getAttribute("href")).toBe("/collections/c1");
+  const grid = late.closest("ul")!;
+  expect(within(grid).getAllByRole("listitem")).toHaveLength(2);
+  expect(within(grid).getByRole("link", { name: "Top Unwatched, Smart · 0 movies" })).toBeTruthy();
+  expect(screen.getByText("2 collections").getAttribute("role")).toBe("status");
+  expect((screen.getByLabelText("Sort") as HTMLSelectElement).value).toBe("title");
+  // A few: no search.
+  expect(screen.queryByRole("searchbox", { name: "Find a collection in Movies" })).toBeNull();
+  expect(screen.queryByText(/categor/i)).toBeNull();
   expect(screen.getByRole("link", { name: "New collection" }).getAttribute("href")).toBe(
     "/libraries/l1/collections/new",
   );
@@ -145,10 +145,121 @@ test("a library's Collections tab has a shelf per category, and its line and New
   expect(within(sections).getByRole("link", { name: "Collections" }).getAttribute("aria-current")).toBe("page");
 });
 
+test("the Collections tab asks the server for the order chosen, and keeps it in the address", async () => {
+  const asked: string[] = [];
+  signedIn(
+    {
+      "GET /api/v1/libraries/l1/collections": (_, url) => {
+        asked.push(url.search);
+        const items =
+          url.searchParams.get("sort") === "updated" ? [topUnwatched, lateNight] : [lateNight, topUnwatched];
+        return { status: 200, body: { items: items.map((c) => ({ ...c, made: null })) } };
+      },
+    },
+    member,
+  );
+  const user = userEvent.setup();
+  start("/libraries/l1/collections");
+  await screen.findByRole("link", { name: "Late Night, 2 movies" });
+  expect(screen.queryByRole("link", { name: "New collection" })).toBeNull();
+  const sort = screen.getByLabelText("Sort");
+  expect(
+    within(sort)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["A to Z", "Recently added", "Recently updated"]);
+  await user.selectOptions(sort, "updated");
+  await waitFor(() =>
+    expect(screen.getAllByRole("link", { name: /movies/ }).map((a) => a.textContent)).toEqual([
+      "Top UnwatchedTop Unwatched0 movies",
+      "Late NightLate Night2 movies",
+    ]),
+  );
+  expect(asked).toEqual(["", "?sort=updated"]);
+  expect(at.current).toBe("/libraries/l1/collections?sort=updated");
+  // A to Z again leaves the address plain.
+  await user.selectOptions(sort, "title");
+  await waitFor(() => expect(at.current).toBe("/libraries/l1/collections"));
+});
+
+test("past a screenful the Collections tab offers a search, and says when nothing's called that", async () => {
+  const many = Array.from({ length: 25 }, (_, i) => ({
+    ...lateNight,
+    id: `m${i}`,
+    title: `Shelf ${String(i + 1).padStart(2, "0")}`,
+  }));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": (_, url) => {
+      const q = url.searchParams.get("q") ?? "";
+      if (q) asked.push(q);
+      const items = q === "shelf 1" ? many.filter((c) => c.title.startsWith("Shelf 1")) : q ? [] : many;
+      return { status: 200, body: { items } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections");
+  const find = await screen.findByRole("searchbox", { name: "Find a collection in Movies" });
+  expect(screen.getByText("25 collections").getAttribute("role")).toBe("status");
+  await user.type(find, "shelf 1");
+  expect(await screen.findByText("10 found")).toBeTruthy();
+  expect(screen.getAllByRole("listitem")).toHaveLength(10);
+  // Asked once the typing stopped, not for each letter.
+  expect(asked).toEqual(["shelf 1"]);
+  expect(at.current).toBe("/libraries/l1/collections?q=shelf+1");
+  await user.clear(find);
+  await user.type(find, "zebra");
+  expect(await screen.findByText("No collection’s name has “zebra” in it.")).toBeTruthy();
+  expect(screen.queryByText("0 found")?.className).toContain("sr-only");
+  await user.click(screen.getByRole("button", { name: "Clear the search" }));
+  await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(25));
+  // Back in the field, so the search can be typed again.
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Find a collection in Movies" })),
+  );
+});
+
+test("a search that fails says so, with Try again, rather than waiting forever", async () => {
+  let fail = true;
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": (_, url) =>
+      url.searchParams.get("q")
+        ? fail
+          ? { status: 503, body: { code: "unavailable", message: "The catalog is busy." } }
+          : { status: 200, body: { items: [lateNight] } }
+        : { status: 200, body: { items: [lateNight, topUnwatched] } },
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections?q=late");
+  expect(await screen.findByText("The catalog is busy.")).toBeTruthy();
+  expect(screen.queryByRole("list")).toBeNull();
+  fail = false;
+  await user.click(screen.getByRole("button", { name: "Try again" }));
+  expect(await screen.findByRole("link", { name: "Late Night, 2 movies" })).toBeTruthy();
+  expect(screen.getByText("1 found")).toBeTruthy();
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Find a collection in Movies" })),
+  );
+});
+
+test("an order that fails to load keeps Sort, so A to Z can be chosen again", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": (_, url) =>
+      url.searchParams.get("sort")
+        ? { status: 503, body: { code: "unavailable", message: "The catalog is busy." } }
+        : { status: 200, body: { items: [lateNight] } },
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections?sort=updated");
+  expect(await screen.findByText("The catalog is busy.")).toBeTruthy();
+  await user.selectOptions(screen.getByLabelText("Sort"), "title");
+  expect(await screen.findByRole("link", { name: "Late Night, 2 movies" })).toBeTruthy();
+});
+
 test("a member's empty Collections tab names who makes them, with no New collection", async () => {
   signedIn(
     {
-      "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [] } }),
+      "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
     },
     { ...member, server: { owner: "Simon" } },
   );
@@ -214,10 +325,7 @@ test("an administrator reads how a smart collection is kept, and pins it to the 
 
 test("the editor checks a condition left empty on its row, and marks the row the server refuses", async () => {
   const sent = signedIn({
-    "GET /api/v1/libraries/l1/collections": () => ({
-      status: 200,
-      body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight] },
-    }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [lateNight] } }),
     "GET /api/v1/libraries/l1/genres": () => ({ status: 200, body: { items: ["Thriller"] } }),
     "POST /api/v1/rules/count": () => ({
       status: 200,
@@ -255,7 +363,7 @@ test("the editor checks a condition left empty on its row, and marks the row the
 test("the editor's preview counts the rule for the person asking", async () => {
   const counted: unknown[] = [];
   signedIn({
-    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [] } }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
     "POST /api/v1/rules/count": (body) => {
       counted.push(body);
       return { status: 200, body: { total: 12, items: [card("w1", "Tenet")], for_whoever_is_looking: false } };
@@ -268,10 +376,21 @@ test("the editor's preview counts the rule for the person asking", async () => {
   expect(counted[0]).toMatchObject({ library: "l1", rule: { version: 1, kind: "movie" } });
 });
 
-test("a new category is named in a field under the select, made before the collection", async () => {
+test("the editor of a collection a tool keeps says the tool puts it back", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/collections/c2": () => ({ status: 200, body: topUnwatched }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+  });
+  start("/collections/c2/edit");
+  expect(await screen.findByText("Library sync puts it back at its next run")).toBeTruthy();
+});
+
+test("the editor has no Category, and makes a collection of chosen titles", async () => {
   const sent = signedIn({
-    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [] } }),
-    "POST /api/v1/libraries/l1/collection-categories": () => ({ status: 200, body: { id: "k9", title: "Directors" } }),
+    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { items: [] } }),
     "POST /api/v1/libraries/l1/collections": () => ({ status: 200, body: { ...lateNight, id: "c9", title: "Picks" } }),
     "GET /api/v1/collections/c9": () => ({ status: 200, body: { ...lateNight, id: "c9", title: "Picks" } }),
     "GET /api/v1/collections/c9/works": () => ({ status: 200, body: { items: [], total: 0 } }),
@@ -279,15 +398,12 @@ test("a new category is named in a field under the select, made before the colle
   const user = userEvent.setup();
   start("/libraries/l1/collections/new");
   await user.type(await screen.findByLabelText("Name"), "Picks");
+  expect(screen.queryByLabelText("Category")).toBeNull();
   await user.click(screen.getByRole("radio", { name: "Titles you choose" }));
-  await user.selectOptions(screen.getByLabelText("Category"), "new");
-  await user.click(screen.getByRole("button", { name: "Make the collection" }));
-  expect(await screen.findByText("Name the new category, or choose another.")).toBeTruthy();
-  await user.type(screen.getByLabelText("The new category’s name"), "Directors");
   await user.click(screen.getByRole("button", { name: "Make the collection" }));
   await waitFor(() => expect(at.current).toBe("/collections/c9"));
   const made = sent.find((s) => s.route === "POST /api/v1/libraries/l1/collections");
-  expect(made?.body).toMatchObject({ title: "Picks", category: "k9", works: [] });
+  expect(made?.body).toEqual({ title: "Picks", works: [], on_home: false, on_library_home: false });
 });
 
 test("a member's smart playlist has no Label field", async () => {
@@ -467,7 +583,7 @@ test("Home's rows are arranged in place: moved, taken off and added, each saved"
     },
     "GET /api/v1/libraries/l1/collections": () => ({
       status: 200,
-      body: { categories: [], items: [lateNight, topUnwatched, { ...lateNight, id: "c4", title: "Comfort" }] },
+      body: { items: [lateNight, topUnwatched, { ...lateNight, id: "c4", title: "Comfort" }] },
     }),
   });
   const user = userEvent.setup();

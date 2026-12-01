@@ -41,6 +41,7 @@
     art: "M4 5h16v14H4z M4 15l5-5 4 4 2-2 5 5 M15 9h.01",
     library: "M4 4h4v16H4z M10 4h4v16h-4z M16.5 4.5l3.5-1 3 15.5-3.5 1z",
     lock: "M7 11V8a5 5 0 0 1 10 0v3 M5 11h14v10H5z",
+    search: "M15.5 15.5 21 21 M18 10.5a7.5 7.5 0 1 1-15 0 7.5 7.5 0 0 1 15 0",
   };
   const ic = (name, cls = "cl-icon") =>
     `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="${P[name]}"/></svg>`;
@@ -85,7 +86,8 @@
       id: "recently-added",
       library: "library",
       name: "Recently Added",
-      category: "Highlights",
+      added: 400,
+      updated: 400,
       kind: "smart",
       builtIn: true,
       rule: { list: "movies", where: R("all", []), sort: "added", limit: 0 },
@@ -95,7 +97,8 @@
       id: "recently-released",
       library: "library",
       name: "Recently Released",
-      category: "Highlights",
+      added: 400,
+      updated: 400,
       kind: "smart",
       builtIn: true,
       rule: { list: "movies", where: R("all", [C("released", "last", [1, "years"])]), sort: "released", limit: 0 },
@@ -105,7 +108,8 @@
       id: "top-rated",
       library: "library",
       name: "Top Rated",
-      category: "Highlights",
+      added: 400,
+      updated: 400,
       kind: "smart",
       builtIn: true,
       rule: { list: "movies", where: R("all", [C("audience", "least", 7)]), sort: "audience", limit: 0 },
@@ -119,7 +123,8 @@
       id: "top-unwatched",
       library: "library",
       name: "Top Unwatched",
-      category: "Highlights",
+      added: 400,
+      updated: 400,
       kind: "smart",
       builtIn: true,
       rule: {
@@ -139,7 +144,8 @@
       id: "late-night",
       library: "library",
       name: "Late Night",
-      category: "Moods",
+      added: 60,
+      updated: 3,
       kind: "smart",
       summary: "Thrillers, horror and anything rated R that you haven’t seen yet, for when the house is asleep.",
       rule: {
@@ -167,7 +173,8 @@
       id: "holiday-favorites",
       library: "library",
       name: "Holiday Favorites",
-      category: "Seasonal",
+      added: 30,
+      updated: 30,
       kind: "manual",
       from: "plex",
       sort: "custom",
@@ -178,7 +185,8 @@
       id: "trending",
       library: "library",
       name: "Trending This Week",
-      category: "Trending",
+      added: 90,
+      updated: 1,
       kind: "manual",
       from: "tool",
       tool: "Library sync",
@@ -196,7 +204,8 @@
       id: "animation",
       library: "library",
       name: "Animated Adventures",
-      category: "Family",
+      added: 12,
+      updated: 9,
       kind: "manual",
       sort: "custom",
       items: ["film-6791110621", "film-1338530881", "film-1886871755", "film-6779829484"],
@@ -205,7 +214,8 @@
       id: "kids-recently-added",
       library: "kids-movies",
       name: "Recently Added",
-      category: "Highlights",
+      added: 200,
+      updated: 200,
       kind: "smart",
       builtIn: true,
       rule: { list: "movies", where: R("all", []), sort: "added", limit: 0 },
@@ -215,7 +225,8 @@
       id: "christmas",
       library: "kids-movies",
       name: "Christmas",
-      category: "Seasonal",
+      added: 25,
+      updated: 25,
       kind: "manual",
       sort: "custom",
       items: ["film-1440401528", "film-286621192", "film-1592867461", "film-344796733", "film-581019360"],
@@ -224,7 +235,8 @@
       id: "kids-animated",
       library: "kids-movies",
       name: "Animated Adventures",
-      category: "Family",
+      added: 14,
+      updated: 6,
       kind: "manual",
       sort: "custom",
       items: ["film-6791110621", "film-1338530881", "film-1886871755", "film-6779829484", "film-6805025142"],
@@ -236,10 +248,54 @@
     library: ["recently-released", "top-rated", "late-night", "holiday-favorites", "trending"],
     "kids-movies": ["kids-recently-added", "christmas", "kids-animated"],
   };
-  // The sample states this file adds, in the address: ?cl=… (empty, loading, error, nocollections).
+  // The sample states this file adds, in the address: ?cl=… (empty, loading,
+  // error, nocollections, many: more than a screen holds, so the tab offers
+  // a search).
   const clState = new URLSearchParams(location.search).get("cl") || "";
   collections.length = 0;
   if (clState !== "nocollections") collections.push(...sample);
+  if (clState === "many") {
+    const more = [
+      "Oscar Winners",
+      "The Nolan Films",
+      "Edge of Your Seat",
+      "Sunday Afternoon",
+      "Rainy Day",
+      "Date Night",
+      "Feel-Good Picks",
+      "Heist Films",
+      "Space and Beyond",
+      "Courtroom Drama",
+      "Road Trips",
+      "Based on a True Story",
+      "Under 90 Minutes",
+      "Cult Classics",
+      "The ’80s",
+      "The ’90s",
+      "Foreign Language",
+      "Musicals",
+      "Sports Stories",
+      "Westerns",
+      "Whodunits",
+      "Coming of Age",
+      "Directors’ Debuts",
+      "Long Weekend",
+      "Critics’ Picks",
+      "Época de Oro",
+    ];
+    more.forEach((name, i) =>
+      collections.push({
+        id: `more-${i}`,
+        library: "library",
+        name,
+        kind: "manual",
+        sort: "custom",
+        added: 5 + i * 7,
+        updated: 2 + ((i * 11) % 40),
+        items: films.slice(i % 20, (i % 20) + 4).map((f) => f[0]),
+      }),
+    );
+  }
 
   // What a profile sees of a collection: only in the libraries it sees, only
   // the works its limits let through. A collection with none isn't listed.
@@ -421,7 +477,6 @@
     const items = plItems(p);
     return `<a class="pl-row" href="#playlists/${p.id}">${mosaic(items)}<span class="pl-row-text"><strong>${esc(p.name)}</strong><small>${p.kind === "smart" ? `${ic("rule", "cl-icon tiny")}Updates itself · ` : ""}${plural(items.length, kindsOf(items))}${items.length ? ` · ${runtime(items.reduce((t, s) => t + entryInfo(s).minutes, 0))}` : ""}</small></span>${ic("more", "cl-icon chevron")}</a>`;
   };
-  // The library's Collections tab: one shelf per category, Highlights first.
   collectionPage = function (id) {
     if (id) {
       location.replace(`#collection/${id}`);
@@ -442,47 +497,98 @@
   /* ---------- Pages a library draws ---------- */
   const libRoute = (parts) => accessibleLibraries.find((l) => l.id === parts[0] && l.id !== "playlists");
   const kindWord = (lib) => (lib.id === "shows" ? "show" : "film");
+  // The library's Collections tab: one grid, A to Z unless another order is
+  // chosen; a search once there are more than a screen holds.
+  const TAB_ORDERS = [
+    ["title", "A to Z"],
+    ["added", "Recently added"],
+    ["updated", "Recently updated"],
+  ];
+  const FIND_PAST = 24;
+  const tabOrder = () =>
+    TAB_ORDERS.find(([k]) => k === new URLSearchParams(location.search).get("order"))?.[0] || "title";
+  let tabFind = "";
+  const fold = (text) => text.normalize("NFD").replace(/[̀-ͯ]/g, "").toLocaleLowerCase().replace(/[’']/g, "");
+  const sortName = (name) => name.toLocaleLowerCase().replace(/^(the|a|an) /, "");
+  function tabList(lib) {
+    const order = tabOrder();
+    const words = fold(tabFind.trim());
+    return visible()
+      .filter((c) => c.library === lib.id && (!words || fold(c.name).includes(words)))
+      .sort(
+        (a, b) =>
+          (order === "added" ? a.added - b.added : order === "updated" ? a.updated - b.updated : 0) ||
+          sortName(a.name).localeCompare(sortName(b.name)),
+      );
+  }
+  function tabResults(lib) {
+    const found = tabList(lib);
+    if (!found.length)
+      return `<div class="cl-nothing-found"><p>No collection’s name has “${esc(tabFind.trim())}” in it.</p><button type="button" class="link-button" data-cl-clear>Clear the search</button></div>`;
+    return `<div class="grid cl-tab">${found.map(collectionPoster).join("")}</div>`;
+  }
+  const tabCount = (n) => (tabFind.trim() ? `${n} found` : plural(n, "collection"));
   function collectionsTab(lib) {
     const mine = visible().filter((c) => c.library === lib.id);
-    const head =
-      mock.admin && !isTV()
-        ? `<div class="cl-tabbar adm"><p>${mine.length ? `${plural(mine.length, "collection")} in ${esc(lib.name)}, in ${plural(new Set(mine.map((c) => c.category)).size, "category", "categories")}.` : ""}</p><a class="btn secondary" href="#collection/new/${lib.id}">${ic("plus", "adm-icon")}New collection</a></div>`
-        : "";
-    if (clState === "loading") return head + skeletonShelves(2);
+    if (clState === "loading")
+      return `<div class="cl-skel-grid cl-tab" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(6)}</div><p class="sr-only" role="status">Loading collections…</p>`;
     if (!mine.length) {
-      return (
-        head +
-        (mock.admin
-          ? emptyState(
-              "collection",
-              `No collections in ${lib.name} yet`,
-              `A collection gathers ${kindWord(lib)}s you choose, or every one a rule finds, such as unwatched thrillers. Put one on Home and everyone sees it as a row.`,
-              `<a href="#collection/new/${lib.id}">New collection</a>`,
-            )
-          : emptyState(
-              "collection",
-              "No collections here yet",
-              `Collections gather ${kindWord(lib)}s that go together. ${serverSample.owner || "Simon"}, who runs this server, makes them.`,
-            ))
-      );
+      return mock.admin
+        ? emptyState(
+            "collection",
+            `No collections in ${lib.name} yet`,
+            `A collection gathers ${kindWord(lib)}s you choose, or every one a rule finds, such as unwatched thrillers. Put one on Home and everyone sees it as a row.`,
+            `<a href="#collection/new/${lib.id}">New collection</a>`,
+          )
+        : emptyState(
+            "collection",
+            "No collections here yet",
+            `Collections gather ${kindWord(lib)}s that go together. ${serverSample.owner || "Simon"}, who runs this server, makes them.`,
+          );
     }
-    const order = ["Highlights"];
-    const cats = [...new Set(mine.map((c) => c.category))].sort(
-      (a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b),
-    );
-    return (
-      head +
-      cats
-        .map(
-          (cat) =>
-            `<section class="movie-shelf"><div class="heading"><h2>${esc(cat)}</h2>${shelfControls(esc(cat))}</div><div class="poster-row">${mine
-              .filter((c) => c.category === cat)
-              .map(collectionPoster)
-              .join("")}</div></section>`,
-        )
-        .join("")
-    );
+    const searchable = mine.length > FIND_PAST || tabFind;
+    const order = tabOrder();
+    const bar =
+      `<div class="tools cl-tabtools"><label>Sort <select data-cl-taborder>${TAB_ORDERS.map(([k, l]) => `<option value="${k}"${k === order ? " selected" : ""}>${l}</option>`).join("")}</select></label>` +
+      (searchable
+        ? `<span class="cl-find">${ic("search")}<input type="search" data-cl-find value="${esc(tabFind)}" placeholder="Find a collection" aria-label="Find a collection in ${esc(lib.name)}" autocomplete="off" maxlength="200"></span>`
+        : "") +
+      `<small role="status" data-cl-count>${tabCount(tabList(lib).length)}</small>` +
+      (mock.admin && !isTV()
+        ? `<a class="btn secondary adm" href="#collection/new/${lib.id}">${ic("plus", "adm-icon")}New collection</a>`
+        : "") +
+      "</div>";
+    return `<h2 class="sr-only">Collections in ${esc(lib.name)}</h2>${bar}<div data-cl-results>${tabResults(lib)}</div>`;
   }
+  // Typing finds as it goes: the grid and the count change, the field keeps its place.
+  document.addEventListener("input", (e) => {
+    const t = e.target.closest?.("[data-cl-find]");
+    if (!t) return;
+    tabFind = t.value;
+    const lib = libRoute(location.hash.slice(1).split("/"));
+    if (!lib) return;
+    view.querySelector("[data-cl-results]").innerHTML = tabResults(lib);
+    view.querySelector("[data-cl-count]").textContent = tabCount(tabList(lib).length);
+  });
+  document.addEventListener("change", (e) => {
+    const s = e.target.closest?.("[data-cl-taborder]");
+    if (!s) return;
+    const u = new URL(location.href);
+    if (s.value === "title") u.searchParams.delete("order");
+    else u.searchParams.set("order", s.value);
+    history.replaceState(null, "", u);
+    route();
+    view.querySelector("[data-cl-taborder]")?.focus();
+  });
+  document.addEventListener("click", (e) => {
+    if (!e.target.closest?.("[data-cl-clear]")) return;
+    tabFind = "";
+    route();
+    view.querySelector("[data-cl-find]")?.focus();
+  });
+  window.addEventListener("hashchange", () => {
+    tabFind = "";
+  });
   function recommendedTab(lib) {
     const r = (rows[lib.id] || [])
       .map(byId)
@@ -536,12 +642,6 @@
   });
 
   /* ---------- Skeletons, empty and error ---------- */
-  const skeletonShelves = (n) =>
-    Array.from(
-      { length: n },
-      () =>
-        `<div class="cl-skel-shelf" aria-hidden="true"><span class="cl-skel line w30"></span><div class="cl-skel-row">${'<span class="cl-skel poster"></span>'.repeat(6)}</div></div>`,
-    ).join("") + '<p class="sr-only" role="status">Loading collections…</p>';
   const skeletonPage = (square) =>
     `<div class="cl-head" aria-hidden="true"><span class="cl-skel ${square ? "square" : "poster"} cl-head-art"></span><div class="cl-head-text"><span class="cl-skel line w60 tall"></span><span class="cl-skel line w30"></span><span class="cl-skel line w80"></span><span class="cl-skel line w40"></span></div></div><div class="cl-skel-grid" aria-hidden="true">${'<span class="cl-skel poster"></span>'.repeat(12)}</div><p class="sr-only" role="status">Loading…</p>`;
   const outOfDate = () =>
@@ -797,7 +897,7 @@
       onLib = (rows[c.library] || []).includes(c.id);
     return `<button class="sheet-secondary sheet-more" popovertarget="cl-more">${ic("more")}More</button>
   <div class="flyout more-menu" id="cl-more" popover aria-label="More for ${esc(c.name)}"><div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" popovertarget="cl-more" popovertargetaction="hide">Done</button></div>
-  <a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}<small>${c.from === "tool" ? `${c.tool ? toolName(c) : "The tool"} puts it back at its next run` : c.kind === "smart" ? "Its name, category and rule" : "Its name, category and summary"}</small></span></a>
+  <a href="#collection/${c.id}/edit">${ic("edit")}<span>Edit${c.kind === "smart" ? " the rule" : ""}<small>${c.from === "tool" ? `${c.tool ? toolName(c) : "The tool"} puts it back at its next run` : c.kind === "smart" ? "Its name and rule" : "Its name and summary"}</small></span></a>
   ${c.kind === "manual" && c.sort === "custom" ? `<button type="button" data-cl-order>${ic("grip")}<span>Change the order<small>${c.from === "tool" ? `${c.tool ? toolName(c) : "The tool"} puts it back at its next run` : "Drag, or move one at a time"}</small></span></button>` : ""}
   <hr><p class="menu-head">Show as a row on</p>
   <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-pin="home">${ic(onHome ? "check" : "home")}<span>Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : "For everyone, after My List"}</small></span></button>
@@ -1320,7 +1420,6 @@
       draft = {
         key: location.hash,
         name: item?.name || "",
-        category: item?.category || (what === "collection" ? "Moods" : ""),
         summary: item?.summary || "",
         smart: wantRule || item?.kind === "smart" || false,
         rule: JSON.parse(JSON.stringify(item?.rule || blankRule(lib?.id === "shows" ? "shows" : "movies"))),
@@ -1329,7 +1428,6 @@
         as: me.id,
         errors: {},
         saveError: "",
-        newCatName: "",
       };
       if (flagged(parts, "check")) {
         // the server's check, failed: a name it can't find
@@ -1346,7 +1444,6 @@
     const title = isNew
       ? `New ${label}${lib && what === "collection" ? ` in ${esc(lib.name)}` : ""}`
       : `Edit ${esc(item.name)}`;
-    const cats = [...new Set(collections.filter((c) => c.library === lib?.id).map((c) => c.category))];
     const kindChoice = `<fieldset class="seg cl-kind"><legend>What’s in it</legend><div class="seg-track">
       <label><input type="radio" name="cl-kind" value="manual"${d.smart ? "" : " checked"}><span>Titles you choose</span></label>
       <label><input type="radio" name="cl-kind" value="smart"${d.smart ? " checked" : ""}><span>Whatever a rule finds</span></label></div></fieldset>
@@ -1358,20 +1455,7 @@
       <label><input type="checkbox" data-d="libHome"${d.libHome ? " checked" : ""}><span>${poss(lib.name)} home<small>In Recommended, in the order set there</small></span></label></fieldset>`
         : "";
     const fields = `<div class="field"><label for="cl-name">Name</label><input id="cl-name" data-d="name" value="${esc(d.name)}" maxlength="100" autocomplete="off"${d.errors.name ? ' aria-invalid="true" aria-describedby="cl-name-err"' : ""}>${d.errors.name ? `<p class="field-error" id="cl-name-err">${A.svg("alert")}Give the ${label} a name.</p>` : ""}</div>
-    ${
-      what === "collection"
-        ? `<div class="row"><div class="field grow"><label for="cl-cat">Category</label><select id="cl-cat" data-d="category">${[
-            ...new Set([...cats, d.category]),
-          ]
-            .filter((c) => c !== "__new")
-            .map((c) => `<option${c === d.category ? " selected" : ""}>${esc(c)}</option>`)
-            .join(
-              "",
-            )}<option value="__new"${d.category === "__new" ? " selected" : ""}>A new category…</option></select><p class="hint">Collections are grouped by it in Collections.${item?.from === "tool" ? ` ${poss(item.tool || "The tool")} label names it, unless you choose.` : ""}</p></div></div>
-    ${d.category === "__new" ? `<div class="field cl-newcat"><label for="cl-newcat">The new category’s name</label><input id="cl-newcat" data-d="newCatName" value="${esc(d.newCatName)}" maxlength="50" autocomplete="off"${d.errors.newCat ? ' aria-invalid="true" aria-describedby="cl-newcat-err"' : ""}>${d.errors.newCat ? `<p class="field-error" id="cl-newcat-err">${A.svg("alert")}Name the new category, or choose one above.</p>` : ""}</div>` : ""}
-    <div class="field"><label for="cl-sum">Summary <span class="optional">(optional)</span></label><textarea id="cl-sum" data-d="summary" rows="2" maxlength="500">${esc(d.summary)}</textarea></div>`
-        : ""
-    }`;
+    ${what === "collection" ? `<div class="field"><label for="cl-sum">Summary <span class="optional">(optional)</span></label><textarea id="cl-sum" data-d="summary" rows="2" maxlength="500">${esc(d.summary)}</textarea></div>` : ""}`;
     const count = d.smart ? evaluate(d.rule, d.as) : [];
     const listWord = LISTS[d.rule.list][1];
     const waiting = d.smart ? incomplete(d.rule.where) : [];
@@ -1654,8 +1738,8 @@
       else if (k === "limit") d.rule.limit = Math.max(1, Math.min(1000, Number(t.value) || 1));
       else if (k === "as") d.as = t.value;
       else d[k] = t.value;
-      if (["name", "summary", "newCatName"].includes(k)) return;
-      redrawEditor(k === "category" && t.value === "__new" ? "#cl-newcat" : `[data-d="${k}"]`);
+      if (["name", "summary"].includes(k)) return;
+      redrawEditor(`[data-d="${k}"]`);
       return;
     }
     const at = t.dataset.at;
@@ -1693,8 +1777,7 @@
   });
   document.addEventListener("input", (e) => {
     const t = e.target;
-    if (t.closest?.(".cl-editor") && ["name", "summary", "newCatName"].includes(t.dataset.d))
-      draft[t.dataset.d] = t.value;
+    if (t.closest?.(".cl-editor") && ["name", "summary"].includes(t.dataset.d)) draft[t.dataset.d] = t.value;
   });
   document.addEventListener("submit", (e) => {
     const form = e.target.closest(".cl-editor");
@@ -1722,10 +1805,6 @@
         ).name || "your libraries",
       );
     if (!d.errors.server) delete d.errors.server;
-    if (d.category === "__new") {
-      if (d.newCatName.trim()) d.category = d.newCatName.trim().slice(0, 50);
-      else d.errors.newCat = true;
-    }
     if (Object.keys(d.errors).length) {
       redrawEditor();
       const first = view.querySelector("[aria-invalid=true]");
@@ -1745,11 +1824,12 @@
           items: [],
           sort: "custom",
           kind: "manual",
+          added: 0,
         };
         collections.push(c);
       }
       if (c.builtIn) c.renamed = name !== "Recently Added";
-      Object.assign(c, { name, category: d.category, summary: d.summary.trim() });
+      Object.assign(c, { name, summary: d.summary.trim(), updated: 0 });
       // A smart one made by hand keeps what its rule found, in that order.
       // Not the administrator's own result: what it holds before any viewer's part.
       if (!d.smart && c.kind === "smart") {
@@ -2185,6 +2265,7 @@
   <a href="${go("", "#title/film-521035514")}">A film’s page: In collections, More → Add to a playlist</a>
   <a href="${go("cl=empty", "#playlists")}">No playlists yet</a>
   <a href="${go("cl=nocollections", "#library/collections")}">No collections yet</a>
+  <a href="${go("cl=many", "#library/collections")}">Many collections, with a search</a>
   <a href="${go("cl=loading", "#collection/late-night")}">A collection loading</a>
   <a href="${go("cl=error", "#collection/late-night")}">A collection out of date</a>
   <a href="${go("", "#collection/top-unwatched")}">Top Unwatched</a>

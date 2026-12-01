@@ -24,6 +24,7 @@ import {
   orderable,
   refreshCollections,
   rowsQuery,
+  toolName,
   WORKS_PAGE,
   type Collection,
   type CollectionSort,
@@ -400,13 +401,6 @@ function SourceBox({ collection, rule }: { collection: Collection; rule: ReturnT
       )}
     </>
   );
-}
-
-/** The tool that keeps a collection, by its token's name, or "another tool". */
-export function toolName(collection: Collection, t: (key: "source.anotherTool") => string): string | null {
-  const tool = collection.made?.kept_by;
-  if (tool === undefined || tool === null) return null;
-  return tool || t("source.anotherTool");
 }
 
 /** More (administrators): Edit, Change the order, the rows it's on, Delete. */

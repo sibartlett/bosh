@@ -794,8 +794,28 @@ underneath. Drawn in `collections.js` and `collections.css` (**Mockup
 states → Collections and playlists**).
 
 **A library's Collections tab** (`index.html#library/collections`): one
-shelf per category, Highlights first (the four Bosh starts with), then
-the rest A to Z. A collection's poster is 2:3 like a film's,
+grid of the library's collections (the four Bosh starts with among them),
+A to Z unless another order is chosen. Pinning one to Home or the
+library's home is how it's highlighted; the tab doesn't group them. Above
+the grid, the bar the Library tab has (`.tools`, ruled above and below):
+
+- **Sort**, a select: A to Z (by sort title, so "The" doesn't count),
+  Recently added, Recently updated (its name, summary, rule, order or
+  works last changed). The order stays in the address (`?sort=added`;
+  the mockup's `?order=`), so Back returns to it.
+- **Find a collection**, a search field with the search icon inside it
+  (`.cl-find`, up to 280px; on a phone a whole line of its own, first), shown
+  only once the library has more collections than fit on a screen (more
+  than 24). It finds by name as you type, a moment after the typing
+  stops; accents and case don't count. When nothing has that in its name,
+  one line says so in place of the grid, with **Clear the search**.
+- The count beside it, quiet (`sm`, `muted`): "12 collections", or "3
+  found" while searching. It's the bar's status, so a screen reader hears
+  it change; when nothing is found only a screen reader hears it, as the
+  line in the grid's place says so.
+- For administrators, **New collection** at the bar's end.
+
+A collection's poster is 2:3 like a film's,
 with its name over it in the display face (`.collection-cover`), and under
 it the name and how many ("12 films"). The picture is the artwork an
 administrator chose; otherwise one made by hand shows its first work's
@@ -804,10 +824,9 @@ lean on (it changes, and it's the first card under it anyway), so Bosh
 draws one: the rule's mark (a person, where it's different for each
 person) at 55 % `on-night` in the top corner, on one of four dark fields
 mixed from `night` with `forest` or a profile color, picked by the
-collection so a shelf of them isn't one cover four times.
-Administrators also read what keeps it ("Smart · 12 films"), and get a line above the shelves, "10 collections in Movies, in 6
-categories", with **New collection** at its end. Nobody else sees how a
-collection is made.
+collection so a grid of them isn't one cover four times.
+Administrators also read what keeps it ("Smart · 12 films"). Nobody else
+sees how a collection is made.
 
 **A collection's page** (`#collection/late-night`):
 
@@ -863,11 +882,7 @@ collection is made.
 has the room it needs and a phone gets the whole screen. Its title at
 `heading` ("New collection in Movies", "Edit Late Night"), then:
 
-- Name; for a collection, Category (the library's, and "A new category…",
-  which opens a name field under the select; Save asks for the name there
-  if it's empty), with "Library sync’s label names it, unless you choose"
-  on a collection a tool keeps, and Summary
-  (optional).
+- Name; for a collection, Summary (optional).
 - **What’s in it**, a segmented choice: *Titles you choose* or *Whatever a
   rule finds*, with a line under it saying what that means.
 - **The rule**, under a rule (`line`), headed at `subheading`:
@@ -1019,7 +1034,7 @@ limits later hide drops out of the list and its count.
 #### States
 
 - **Loading**: skeletons in the page's shape: the cover, the title's lines
-  and the grid (`?cl=loading#collection/late-night`); shelves for the tab;
+  and the grid (`?cl=loading#collection/late-night`); a grid for the tab;
   rows for Playlists.
 - **Out of date**: the `trouble` notice above the page ("This page
   couldn’t be brought up to date.", the server's words, Retry;
@@ -1028,6 +1043,10 @@ limits later hide drops out of the list and its count.
   - No collections: administrators, "No collections in Movies yet" with
     what one is and New collection; others, "No collections here yet …
     Simon, who runs this server, makes them." (`?cl=nocollections`).
+  - A search that finds nothing: "No collection’s name has “zebra” in
+    it." in the grid's place, with **Clear the search**, which puts the
+    cursor back in the field (`?cl=many#library/collections`, then type).
+    A search that fails is the `problem` notice with Try again.
   - A rule that finds nothing (administrators): "Nothing matches this rule
     yet", Edit the rule.
   - **Nothing here for this profile**: a collection different for each

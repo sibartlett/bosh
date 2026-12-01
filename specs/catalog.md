@@ -593,8 +593,8 @@ Kept per profile, on works, never on copies or files:
 
 - **Collections**: works grouped by the owner (manual) or by a rule
   (smart: genre, label, year, rating, credit, any field listings filter
-  on), shown in a library, with categories and pinned rows as Pley has
-  them. A collection is what people made: by hand, by a rule, brought
+  on), shown in a library as one list, A to Z or newest or last changed
+  first, found by name; pinned to a row to highlight one. A collection is what people made: by hand, by a rule, brought
   from Plex, or kept by a tool through the Plex- or Jellyfin-compatible
   API. Book series are collections the server makes, with their source.
   TMDB's film series aren't collections: they're [box sets](#box-sets).
@@ -622,13 +622,19 @@ Kept per profile, on works, never on copies or files:
   editable, and the editor says the tool puts it back at its next run.
 - **Box sets** aren't collections ([Box sets](#box-sets)): no work's
   collections, the Collections tab or a row lists one.
-- Built: the tables (`collections`, `collection_categories`,
+- **No categories**: a library's collections were once grouped in
+  categories (Highlights and the administrators' own). Now that box sets
+  are their own thing, what's left is what people made, and a shelf per
+  group wasn't worth what it cost; the migration that drops them converts
+  nothing, and a pin to a row is how one is highlighted.
+- Built: the tables (`collections`,
   `collection_works`, `playlists`, `playlist_entries`),
   in backups as every table is; a removed profile's playlists go with
-  it. Routes: `/api/v1/libraries/{id}/collections`,
+  it. Routes: `/api/v1/libraries/{id}/collections` (`sort`: `title`, the
+  default, `added` or `updated`; `q`: the words a name holds, accents and
+  case aside),
   `/api/v1/collections/{id}` (and `/works`, `/works/{work}`,
-  `/works/{work}/position`), `/api/v1/libraries/{id}/collection-categories`,
-  `/api/v1/collection-categories/{id}`, `/api/v1/works/{id}/collections`,
+  `/works/{work}/position`), `/api/v1/works/{id}/collections`,
   `/api/v1/playlists` (and `/{id}`, `/{id}/entries`,
   `/{id}/entries/{entry}`, `/{id}/entries/{entry}/position`),
   `/api/v1/works/{id}/playlists`, and
@@ -726,7 +732,7 @@ movies belong to.
   TMDB, a film's, or their own, as [Artwork](#artwork) keeps choices)
   and hide it. Nothing
   else is edited: its name, summary, films and order are TMDB's, so there
-  are no rules, categories, ordering or deleting. A hidden box set is
+  are no rules, ordering or deleting. A hidden box set is
   kept, as is its poster, and comes back as it was when shown again.
 - **Where one shows**: a movie library's Box sets, its films' pages ("Part
   of"), its own page, search (its own kind, after collections), and the
@@ -788,15 +794,14 @@ A box set shows to a profile only through the films it may see
 
 ### From collections to box sets
 
-Box sets used to be collections each movie library made, in a Box sets
-category, unless its "Make collections from TMDB" was off. The migration
+Box sets used to be collections each movie library made, unless its "Make collections from TMDB" was off. The migration
 that makes `box_sets` keeps nothing of them:
 
 - builds the box sets from `work_box_sets`, and fetches their parts and
   pictures at the next refresh (until then, a box set lists the films the
   server has);
 - removes each collection the server made for a box set, with its row
-  pins, the Box sets category, and the poster chosen for it. None becomes
+  pins and the poster chosen for it. None becomes
   an ordinary collection; a row pinned to one goes with it;
 - drops the `collections.tmdb` library setting ("Make collections from
   TMDB"). Box sets aren't collections now, so a tool's collections of the
@@ -831,9 +836,9 @@ collections put on that library's home, in their order.
 
 ### Built-in collections
 
-Each movie and show library starts with four smart collections in the
-Highlights category, which administrators change, rename, hide or delete
-like any other (and can make again):
+Each movie and show library starts with four smart collections, which
+administrators change, rename, hide or delete like any other (and can
+make again):
 
 | Collection | Rule | Starts on |
 |---|---|---|

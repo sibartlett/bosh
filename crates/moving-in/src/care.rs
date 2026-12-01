@@ -589,7 +589,6 @@ impl MovingIn {
             library: here.library,
             title: title.clone(),
             summary: summary.clone(),
-            category: None,
             works: if rule.is_some() {
                 Vec::new()
             } else {

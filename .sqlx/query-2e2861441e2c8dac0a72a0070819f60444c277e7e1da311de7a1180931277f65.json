@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET kept_by = ?2, kept_by_name = ?3\n                 WHERE id = ?1 AND (kept_by IS NOT ?2 OR kept_by_name IS NOT ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "2e2861441e2c8dac0a72a0070819f60444c277e7e1da311de7a1180931277f65"
+}

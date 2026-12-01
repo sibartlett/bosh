@@ -1,0 +1,218 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id!: Uuid\", c.library_id AS \"library_id!: Uuid\", c.builtin, c.title, c.renamed AS \"renamed!: bool\", c.summary, c.kind, c.rule, c.sort, c.poster,\n                      c.home_position, c.library_position, c.kept_by AS \"kept_by?: Uuid\", c.kept_by_name,\n                      c.created, c.updated, c.seq\n               FROM collections c\n               WHERE c.id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library_id!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "builtin",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "builtin"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "renamed!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "renamed"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "rule",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "rule"
+          }
+        }
+      },
+      {
+        "name": "sort",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "sort"
+          }
+        }
+      },
+      {
+        "name": "poster",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "poster"
+          }
+        }
+      },
+      {
+        "name": "home_position",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "home_position"
+          }
+        }
+      },
+      {
+        "name": "library_position",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "library_position"
+          }
+        }
+      },
+      {
+        "name": "kept_by?: Uuid",
+        "ordinal": 12,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "kept_by"
+          }
+        }
+      },
+      {
+        "name": "kept_by_name",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "kept_by_name"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "updated",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "updated"
+          }
+        }
+      },
+      {
+        "name": "seq",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "seq"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9269f7cb4867a7e35ddad6379c0287f59ec706e20b52a8b0b835b28d911940da"
+}

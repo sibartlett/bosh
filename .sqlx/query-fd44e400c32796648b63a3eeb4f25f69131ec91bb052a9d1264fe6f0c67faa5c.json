@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE collections SET sort = 'custom', seq = ?2,\n                                    updated = CASE WHEN ?4 OR sort != 'custom' THEN ?3 ELSE updated END\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "fd44e400c32796648b63a3eeb4f25f69131ec91bb052a9d1264fe6f0c67faa5c"
+}

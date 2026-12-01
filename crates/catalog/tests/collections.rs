@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use catalog::{
-    Access, Catalog, CatalogError, CollectionChange, CollectionKind, ListKind, NewCollection, RowPlace, Rule,
-    RuleScope, SmartRule,
+    Access, Catalog, CatalogError, CollectionChange, CollectionKind, CollectionOrder, ListKind, NewCollection,
+    RowPlace, Rule, RuleScope, SmartRule,
 };
 use context::{Context, ManualClock, SeededRandom};
 use serde_json::json;
@@ -25,6 +25,7 @@ struct Fixture {
     _dir: tempfile::TempDir,
     db: db::Db,
     catalog: Catalog,
+    clock: Arc<ManualClock>,
     next: u128,
 }
 
@@ -33,7 +34,7 @@ async fn fixture() -> Fixture {
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     db.migrate().await.unwrap();
     let clock = Arc::new(ManualClock::at_unix_secs(NOW));
-    let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
+    let catalog = Catalog::new(Context::new(clock.clone(), Arc::new(SeededRandom::new(7))), db.clone());
     let mut tx = db.write().await.unwrap();
     for (id, name, position) in [(MOVIES, "Movies", 1), (OTHER, "Kids Movies", 2)] {
         sqlx::query(
@@ -56,7 +57,7 @@ async fn fixture() -> Fixture {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    Fixture { _dir: dir, db, catalog, next: 1 }
+    Fixture { _dir: dir, db, catalog, clock, next: 1 }
 }
 
 impl Fixture {
@@ -256,7 +257,6 @@ async fn built_in_collections_are_made_once() {
             library: MOVIES,
             title: "Top Unwatched".into(),
             summary: None,
-            category: None,
             rule: None,
             works: Vec::new(),
             builtin: Some("top_unwatched".into()),
@@ -280,7 +280,6 @@ async fn a_manual_collection_keeps_its_order() {
         library: MOVIES,
         title: "Late Night".into(),
         summary: Some("After dark.".into()),
-        category: None,
         rule: None,
         works: vec![heat, inception],
         builtin: None,
@@ -379,7 +378,6 @@ async fn a_limited_rule_keeps_its_works_in_another_order() {
         library: MOVIES,
         title: "Best two".into(),
         summary: None,
-        category: None,
         rule: Some(rule),
         works: Vec::new(),
         builtin: None,
@@ -400,28 +398,57 @@ async fn a_limited_rule_keeps_its_works_in_another_order() {
 }
 
 #[tokio::test]
-async fn a_renamed_built_in_category_stays_built_in() {
-    let (f, _) = movies().await;
-    f.catalog.make_built_in_collections().await.unwrap();
-    let highlights = f.catalog.categories(MOVIES).await.unwrap().into_iter().next().unwrap();
-    assert_eq!(highlights.builtin.as_deref(), Some("highlights"));
-    let renamed = f.catalog.rename_category(highlights.id, "Picks").await.unwrap().unwrap();
-    assert_eq!((renamed.builtin.as_deref(), renamed.title.as_deref()), (Some("highlights"), Some("Picks")));
-    // Made again, Recently Added goes back in it, not a new Highlights.
-    let recent = f.catalog.library_collections(MOVIES).await.unwrap();
-    let recent = recent.iter().find(|c| c.builtin.as_deref() == Some("recently_added")).unwrap();
-    f.catalog.remove_collection(recent.id).await.unwrap();
-    let new = NewCollection {
-        library: MOVIES,
-        title: "Recently Added".into(),
-        summary: None,
-        category: None,
-        rule: None,
-        works: Vec::new(),
-        builtin: Some("recently_added".into()),
-        kept_by: None,
-    };
-    let made = f.catalog.add_collection(new).await.unwrap();
-    assert_eq!(made.category, Some(highlights.id));
-    assert_eq!(f.catalog.categories(MOVIES).await.unwrap().len(), 1);
+async fn a_library_lists_its_collections_by_title_newest_or_last_changed() {
+    let (f, [inception, heat, _, _]) = movies().await;
+    let mut made = Vec::new();
+    for title in ["Autumn", "Late Night", "The Zebra Files"] {
+        let new = NewCollection {
+            library: MOVIES,
+            title: title.into(),
+            summary: None,
+            rule: None,
+            works: vec![heat],
+            builtin: None,
+            kept_by: None,
+        };
+        made.push(f.catalog.add_collection(new).await.unwrap().id);
+        f.clock.advance(std::time::Duration::from_secs(60));
+    }
+    let titles = |list: Vec<catalog::Collection>| list.into_iter().map(|c| c.title).collect::<Vec<_>>();
+    // A to Z by sort title: "The" doesn't count.
+    let by_title = f.catalog.library_collections_in(MOVIES, CollectionOrder::Title).await.unwrap();
+    assert_eq!(titles(by_title), ["Autumn", "Late Night", "The Zebra Files"]);
+    let by_added = f.catalog.library_collections_in(MOVIES, CollectionOrder::Added).await.unwrap();
+    assert_eq!(titles(by_added), ["The Zebra Files", "Late Night", "Autumn"]);
+    // Works added count as a change; the first one made is now the last changed.
+    f.catalog.add_to_collection(made[0], &[inception], None).await.unwrap();
+    let by_updated = f.catalog.library_collections_in(MOVIES, CollectionOrder::Updated).await.unwrap();
+    assert_eq!(titles(by_updated), ["Autumn", "The Zebra Files", "Late Night"]);
+    // As does a new name.
+    f.clock.advance(std::time::Duration::from_secs(60));
+    let change = CollectionChange { title: Some("Late Late Night".into()), ..CollectionChange::default() };
+    let renamed = f.catalog.change_collection(made[1], change).await.unwrap().unwrap();
+    assert!(renamed.updated > renamed.created);
+    let by_updated = f.catalog.library_collections_in(MOVIES, CollectionOrder::Updated).await.unwrap();
+    assert_eq!(titles(by_updated)[0], "Late Late Night");
+    // What changes nothing doesn't count: the same name again, works it
+    // holds already, one it doesn't taken out, a work moved where it is.
+    f.clock.advance(std::time::Duration::from_secs(60));
+    let same = CollectionChange { title: Some("Autumn".into()), ..CollectionChange::default() };
+    f.catalog.change_collection(made[0], same).await.unwrap().unwrap();
+    f.catalog.add_to_collection(made[0], &[heat], None).await.unwrap();
+    f.catalog.remove_from_collection(made[2], &[inception], None).await.unwrap();
+    f.catalog.move_in_collection(made[2], heat, 0).await.unwrap().unwrap();
+    let by_updated = f.catalog.library_collections_in(MOVIES, CollectionOrder::Updated).await.unwrap();
+    assert_eq!(titles(by_updated)[0], "Late Late Night");
+    // A tool taking one over moves its seq, not its place in that order;
+    // the same tool again moves nothing.
+    let before = f.catalog.collection(made[0]).await.unwrap().unwrap();
+    let tool = Some((Uuid::from_u128(77), "Library sync".to_owned()));
+    f.catalog.add_to_collection(made[0], &[heat], tool.clone()).await.unwrap();
+    let taken = f.catalog.collection(made[0]).await.unwrap().unwrap();
+    assert!(taken.seq > before.seq);
+    assert_eq!((taken.updated, taken.kept_by_name.as_deref()), (before.updated, Some("Library sync")));
+    f.catalog.add_to_collection(made[0], &[heat], tool).await.unwrap();
+    assert_eq!(f.catalog.collection(made[0]).await.unwrap().unwrap().seq, taken.seq);
 }

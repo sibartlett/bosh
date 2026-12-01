@@ -1,4 +1,4 @@
-//! Collections, their categories and the rows they're pinned on
+//! Collections and the rows they're pinned on
 //! (catalog.md#collections-and-playlists, catalog.md#pinned-rows): a
 //! library's collections, as a profile sees them, and for administrators
 //! making, changing, ordering and deleting them; smart rules checked as
@@ -17,7 +17,9 @@ use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, CatalogError, Collection, CollectionChange, NewCollection, RowPlace, SmartRule};
+use catalog::{
+    Access, CatalogError, Collection, CollectionChange, CollectionOrder, NewCollection, RowPlace, SmartRule,
+};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -46,9 +48,6 @@ pub(crate) struct CollectionInfo {
     title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
-    /// Its category, if it's in one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    category: Option<Uuid>,
     /// How many works it holds that the profile may see.
     count: i64,
     /// Its first work's poster, for its cover.
@@ -93,24 +92,23 @@ pub(crate) struct MadeInfo {
     library_row: Option<i64>,
 }
 
-/// A library's category of collections.
-#[derive(Serialize, ToSchema)]
-pub(crate) struct CategoryInfo {
-    id: Uuid,
-    /// In the request's language, for a built-in one not renamed.
-    title: String,
-    /// `highlights` for the one Bosh makes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    builtin: Option<String>,
-}
-
-/// A library's collections and their categories.
+/// A library's collections.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CollectionList {
-    /// Highlights first, then the rest A to Z.
-    categories: Vec<CategoryInfo>,
-    /// By title.
+    /// In the order asked.
     items: Vec<CollectionInfo>,
+}
+
+/// Which of a library's collections, in which order.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct CollectionsQuery {
+    /// `title` (A to Z, the default), `added` (newest first) or `updated`
+    /// (last changed first).
+    sort: Option<String>,
+    /// Only those whose name holds these words, as typed; accents and case
+    /// don't count.
+    q: Option<String>,
 }
 
 /// A collection's name for people: a built-in one's in `language` until
@@ -124,25 +122,15 @@ pub(crate) fn title_of(collection: &Collection, language: Lang) -> String {
     }
 }
 
-/// A built-in collection's or category's name, as a key.
+/// A built-in collection's name, as a key.
 fn built_in_key(builtin: &str) -> Option<&'static str> {
     Some(match builtin {
         "recently_added" => "builtIn.recently_added",
         "recently_released" => "builtIn.recently_released",
         "top_rated" => "builtIn.top_rated",
         "top_unwatched" => "builtIn.top_unwatched",
-        "highlights" => "builtIn.highlights",
         _ => return None,
     })
-}
-
-fn category_info(category: catalog::Category, language: Lang) -> CategoryInfo {
-    let title = match (&category.title, &category.builtin) {
-        (Some(title), _) => title.clone(),
-        (None, Some(builtin)) => built_in_key(builtin).map(|k| language.t(k)).unwrap_or_default(),
-        (None, None) => String::new(),
-    };
-    CategoryInfo { id: category.id, title, builtin: category.builtin }
 }
 
 /// `collections` as `profile` sees them, through `access`: those left with
@@ -199,7 +187,6 @@ fn info(
         library: collection.library,
         title,
         summary: collection.summary,
-        category: collection.category,
         count,
         poster,
         for_whoever_is_looking: viewer,
@@ -236,18 +223,20 @@ async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Acc
     Ok((viewer, effective.access))
 }
 
-/// A library's collections and categories, as the signed-in profile sees
-/// them: one left with nothing for it isn't listed (one whose rule is
-/// about the person looking is). Administrators see every one, with how
-/// it's made.
+/// A library's collections, as the signed-in profile sees them, in the
+/// order asked: one left with nothing for it isn't listed (one whose rule
+/// is about the person looking is). Administrators see every one, with
+/// how it's made.
 #[utoipa::path(
     get,
     path = "/libraries/{id}/collections",
     operation_id = "list_collections",
     tag = "collections",
-    params(("id" = Uuid, Path, description = "The library's id")),
+    params(("id" = Uuid, Path, description = "The library's id"), CollectionsQuery),
     responses(
         (status = 200, description = "The library's collections", body = CollectionList),
+        (status = 400, description = "The query can't be read", body = ApiError),
+        (status = 422, description = "There's no such order, or the search is too long", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such library", body = ApiError),
     ),
@@ -258,12 +247,30 @@ pub(crate) async fn list(
     language: Lang,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<CollectionsQuery>, QueryRejection>,
 ) -> Response {
     let (viewer, access) = match signed_in(&state, &headers).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
     let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badListQuery").into_response();
+    };
+    let order = match query.sort.as_deref() {
+        None | Some("title") => CollectionOrder::Title,
+        Some("added") => CollectionOrder::Added,
+        Some("updated") => CollectionOrder::Updated,
+        Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
+    };
+    let wanted = query.q.as_deref().map(str::trim).unwrap_or_default();
+    if wanted.chars().count() > catalog::QUERY_AT_MOST {
+        return ApiError::invalid("q", "catalog.collections.queryTooLong").into_response();
+    }
+    // A search with nothing a name could hold (only punctuation) finds
+    // nothing, rather than everything.
+    let searching = !wanted.is_empty();
+    let wanted = catalog::fold(wanted).join(" ");
     if !access.sees_library(library) {
         return ApiError::not_found().into_response();
     }
@@ -273,16 +280,14 @@ pub(crate) async fn list(
         Err(err) => return internal(&err),
     }
     let answer = async {
-        let collections = state.catalog.library_collections(library).await?;
+        let mut collections = state.catalog.library_collections_in(library, order).await?;
+        // By the name people read: a built-in one's in their language.
+        if searching {
+            collections
+                .retain(|c| !wanted.is_empty() && catalog::fold(&title_of(c, language)).join(" ").contains(&wanted));
+        }
         let items = infos(&state, language, viewer.profile, &access, collections, viewer.admin).await?;
-        let categories = state.catalog.categories(library).await?;
-        // Watchers see the categories that hold something for them.
-        let categories = categories
-            .into_iter()
-            .filter(|c| viewer.admin || items.iter().any(|i| i.category == Some(c.id)))
-            .map(|c| category_info(c, language))
-            .collect();
-        Ok::<_, CatalogError>(CollectionList { categories, items })
+        Ok::<_, CatalogError>(CollectionList { items })
     };
     match answer.await {
         Ok(list) => Json(list).into_response(),
@@ -436,9 +441,6 @@ pub(crate) struct NewCollectionRequest {
     /// Up to 4,000 characters.
     #[serde(default)]
     summary: Option<String>,
-    /// One of the library's categories.
-    #[serde(default)]
-    category: Option<Uuid>,
     /// A smart collection's rule (catalog.md#smart-rules); none for works
     /// chosen by hand.
     #[serde(default)]
@@ -523,7 +525,6 @@ pub(crate) async fn add(
         library,
         title,
         summary: request.summary,
-        category: request.category,
         rule,
         works: request.works,
         builtin: request.builtin,
@@ -647,10 +648,6 @@ pub(crate) struct CollectionChangeRequest {
     #[serde(default, deserialize_with = "present")]
     #[schema(value_type = Option<String>)]
     summary: Option<Option<String>>,
-    /// Null takes it out of its category.
-    #[serde(default, deserialize_with = "present")]
-    #[schema(value_type = Option<Uuid>)]
-    category: Option<Option<Uuid>>,
     /// A new rule, making it smart; null makes a smart one a fixed list of
     /// what its rule finds now. Not for a box set.
     #[serde(default, deserialize_with = "present")]
@@ -668,7 +665,7 @@ fn present<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(field: D) -> R
     Option::<T>::deserialize(field).map(Some)
 }
 
-/// Changes a collection: its name, summary, category, rule, order, and
+/// Changes a collection: its name, summary, rule, order, and
 /// whether it's on Home or its library's home. One a tool keeps is changed
 /// too, and the tool puts it back at its next run.
 #[utoipa::path(
@@ -727,7 +724,6 @@ pub(crate) async fn change(
     let change = CollectionChange {
         title: request.title,
         summary: request.summary,
-        category: request.category,
         rule,
         sort: request.sort,
         kept_by: None,
@@ -970,137 +966,6 @@ pub(crate) async fn of_work(
             Json(items).into_response()
         }
         Err(err) => internal(&err),
-    }
-}
-
-/// A category's name.
-#[derive(Deserialize, ToSchema)]
-#[serde(deny_unknown_fields)]
-pub(crate) struct CategoryRequest {
-    /// 1 to 200 characters, not another of the library's.
-    title: String,
-}
-
-/// Adds a category to a library.
-#[utoipa::path(
-    post,
-    path = "/libraries/{id}/collection-categories",
-    operation_id = "add_collection_category",
-    tag = "collections",
-    params(("id" = Uuid, Path, description = "The library's id")),
-    request_body = CategoryRequest,
-    responses(
-        (status = 201, description = "Added", body = CategoryInfo),
-        (status = 400, description = "The body isn't a category", body = ApiError),
-        (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 404, description = "There's no such library", body = ApiError),
-        (status = 422, description = "The name can't be used", body = ApiError),
-    ),
-    extensions(("x-access" = json!("session"))),
-)]
-pub(crate) async fn add_category(
-    State(state): State<AppState>,
-    language: Lang,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    request: Result<Json<CategoryRequest>, JsonRejection>,
-) -> Response {
-    if let Err(response) = manager(&state, &headers).await {
-        return *response;
-    }
-    let Ok(Path(library)) = id else { return ApiError::not_found().into_response() };
-    let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
-    };
-    match state.catalog.add_category(library, &request.title).await {
-        Ok(Some(category)) => {
-            crate::libraries::publish(&state, library);
-            (StatusCode::CREATED, Json(category_info(category, language))).into_response()
-        }
-        Ok(None) => ApiError::not_found().into_response(),
-        Err(err) => failed(&err),
-    }
-}
-
-/// Renames a category; a built-in one is then named so in every language.
-#[utoipa::path(
-    patch,
-    path = "/collection-categories/{id}",
-    operation_id = "rename_collection_category",
-    tag = "collections",
-    params(("id" = Uuid, Path, description = "The category's id")),
-    request_body = CategoryRequest,
-    responses(
-        (status = 200, description = "Renamed", body = CategoryInfo),
-        (status = 400, description = "The body isn't a category", body = ApiError),
-        (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 404, description = "There's no such category", body = ApiError),
-        (status = 422, description = "The name can't be used", body = ApiError),
-    ),
-    extensions(("x-access" = json!("session"))),
-)]
-pub(crate) async fn rename_category(
-    State(state): State<AppState>,
-    language: Lang,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-    request: Result<Json<CategoryRequest>, JsonRejection>,
-) -> Response {
-    if let Err(response) = manager(&state, &headers).await {
-        return *response;
-    }
-    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let Ok(Json(request)) = request else {
-        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
-    };
-    match state.catalog.rename_category(id, &request.title).await {
-        Ok(Some(category)) => {
-            crate::libraries::publish(&state, category.library);
-            Json(category_info(category, language)).into_response()
-        }
-        Ok(None) => ApiError::not_found().into_response(),
-        Err(err) => failed(&err),
-    }
-}
-
-/// Removes a category; its collections stay, in none.
-#[utoipa::path(
-    delete,
-    path = "/collection-categories/{id}",
-    operation_id = "remove_collection_category",
-    tag = "collections",
-    params(("id" = Uuid, Path, description = "The category's id")),
-    responses(
-        (status = 204, description = "Removed"),
-        (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Not an administrator", body = ApiError),
-        (status = 404, description = "There's no such category", body = ApiError),
-    ),
-    extensions(("x-access" = json!("session"))),
-)]
-pub(crate) async fn remove_category(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    id: Result<Path<Uuid>, PathRejection>,
-) -> Response {
-    if let Err(response) = manager(&state, &headers).await {
-        return *response;
-    }
-    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    let library = match state.catalog.category(id).await {
-        Ok(Some(category)) => category.library,
-        Ok(None) => return ApiError::not_found().into_response(),
-        Err(err) => return internal(&err),
-    };
-    match state.catalog.remove_category(id).await {
-        Ok(true) => {
-            crate::libraries::publish(&state, library);
-            StatusCode::NO_CONTENT.into_response()
-        }
-        Ok(false) => ApiError::not_found().into_response(),
-        Err(err) => failed(&err),
     }
 }
 
