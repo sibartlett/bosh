@@ -486,12 +486,8 @@ test("a playlist's rows move and come out with Undo, and say where they went", a
     },
     "POST /api/v1/playlists/p1/entries": () => {
       const added = { id: "e4", work: card("w2", "Dune") };
-      order = [...order, added];
+      order = [added, ...order];
       return { status: 200, body: { items: [added] } };
-    },
-    "PUT /api/v1/playlists/p1/entries/e4/position": (body) => {
-      order = place(order, "e4", body);
-      return { status: 200, body: { items: order } };
     },
   });
   const user = userEvent.setup();
@@ -507,12 +503,10 @@ test("a playlist's rows move and come out with Undo, and say where they went", a
   expect(await screen.findByText("Took Dune out of Family Night.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playlists/p1/entries")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/playlists/p1/entries")?.body).toEqual({ works: ["w2"] });
   // Dune was first, so it goes back first, whatever isn't loaded.
-  await waitFor(() =>
-    expect(sent.find((s) => s.route === "PUT /api/v1/playlists/p1/entries/e4/position")?.body).toEqual({ index: 0 }),
-  );
+  expect(sent.find((s) => s.route === "POST /api/v1/playlists/p1/entries")?.body).toEqual({ works: ["w2"], at: 0 });
   expect(await screen.findByText("Put Dune back.")).toBeTruthy();
+  expect(sent.some((s) => s.route === "PUT /api/v1/playlists/p1/entries/e4/position")).toBe(false);
 });
 
 test("a smart playlist's rows are numbered, without Move or Remove, its rule above them", async () => {

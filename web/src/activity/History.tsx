@@ -123,7 +123,9 @@ export function History() {
       <p className="sr-only" role="status">
         {waiting ? "" : t("history.plays", { count: plays.length })}
       </p>
-      {history.error && <Problem error={history.error} retry={() => void history.refetch()} />}
+      {history.error && !history.isFetchNextPageError && (
+        <Problem error={history.error} retry={() => void history.refetch()} />
+      )}
       {plays.length === 0 && !waiting ? (
         <EmptyState
           icon="search"

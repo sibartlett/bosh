@@ -336,13 +336,13 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                       .addWorks(id, [row.key])
                       .then(() => change.moveWork(id, row.key, before ? { after: before } : { index: 0 }))
                       .then(
-                        () => {
-                          setNote({ text: t("order.putBack", { title: row.work.title }) });
-                          void works.refetch();
-                          void refreshCollections(client);
-                        },
+                        () => setNote({ text: t("order.putBack", { title: row.work.title }) }),
                         (error: Error) => setNote({ text: error.message }),
-                      ),
+                      )
+                      .finally(() => {
+                        void works.refetch();
+                        void refreshCollections(client);
+                      }),
                 });
               } catch (error) {
                 setNote({ text: (error as Error).message });

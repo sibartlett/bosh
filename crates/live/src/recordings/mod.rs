@@ -525,7 +525,8 @@ impl Recordings {
                       r.keep_count, r.priority, r.created,
                       COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),
                                (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id
-                                AND x.channel_id = r.only_channel ORDER BY x.start DESC LIMIT 1)) AS channel_name,
+                                AND x.channel_id = r.only_channel AND x.state IN ('recorded', 'missed', 'failed')
+                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,
                       (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id
                            AND x.state IN ('scheduled', 'recording')) AS "next: i64"
                FROM live_rules r WHERE (?1 OR r.profile_id = ?2) ORDER BY r.created"#,

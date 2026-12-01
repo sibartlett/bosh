@@ -306,19 +306,19 @@ function Playlist_({ id }: { id: string; me: Me }) {
               setNote({
                 text: t("playlist.removed", { title: row.work.title, name }),
                 undo: () =>
-                  void change
-                    .addEntries(id, [row.work.id])
-                    .then((added) => {
-                      const entry = added.items[0]?.id;
-                      return entry && change.moveEntry(id, entry, before ? { after: before } : { index: 0 });
-                    })
+                  void (
+                    before
+                      ? change.addEntries(id, [row.work.id]).then((added) => {
+                          const entry = added.items[0]?.id;
+                          return entry && change.moveEntry(id, entry, { after: before });
+                        })
+                      : change.addEntries(id, [row.work.id], 0)
+                  )
                     .then(
-                      () => {
-                        setNote({ text: t("playlist.putBack", { title: row.work.title }) });
-                        void refresh();
-                      },
+                      () => setNote({ text: t("playlist.putBack", { title: row.work.title }) }),
                       (error: Error) => setNote({ text: error.message }),
-                    ),
+                    )
+                    .finally(() => void refresh()),
               });
             } catch (error) {
               setNote({ text: (error as Error).message });

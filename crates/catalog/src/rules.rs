@@ -968,7 +968,7 @@ impl Catalog {
             } else {
                 None
             };
-            return Ok(RulePage { items, total: found.total, next });
+            return Ok(RulePage { items, total: found.total.min(i64::from(at_most)), next });
         }
         let reordered = sorted.sort != rule.sort || sorted.descending != rule.descending;
         let mut query = WorksQuery {
