@@ -618,6 +618,7 @@ mod tests {
                     main10: false,
                     low_power: false,
                     max_sizes: Vec::new(),
+                    reorder_frames: None,
                 }],
                 ..Default::default()
             },
@@ -718,6 +719,7 @@ mod tests {
                     main10: false,
                     low_power: false,
                     max_sizes: Vec::new(),
+                    reorder_frames: None,
                 }],
                 ..Default::default()
             },

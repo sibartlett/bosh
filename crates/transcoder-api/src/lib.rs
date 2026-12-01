@@ -583,6 +583,12 @@ pub struct EncoderInfo {
     /// (#306).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub max_sizes: Vec<(u32, u32)>,
+    /// How many frames a hardware encoder shows a keyframe after it decodes
+    /// it, with the options jobs give it: measured at start-up, as its
+    /// driver decides on B-frames. `None` where that failed, and for the
+    /// software encoders, whose delay the transcoder knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reorder_frames: Option<u8>,
 }
 
 impl EncoderInfo {
@@ -714,6 +720,12 @@ pub struct Capabilities {
     /// (a slow disk or share) catches up faster than real time.
     #[serde(default)]
     pub readrate_catchup: bool,
+    /// The `noise` bitstream filter takes a `drop` expression (FFmpeg 5.1):
+    /// a process restarted partway through cuts the sound it copies, read
+    /// apart from the video, with it. Without it, copied sound is read
+    /// with the video.
+    #[serde(default)]
+    pub noise_drop: bool,
     /// FFmpeg's `chromaprint` muxer is available: audio fingerprints for
     /// intro and credits detection (`POST /v1/fingerprint`).
     #[serde(default)]

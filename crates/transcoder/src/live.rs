@@ -958,6 +958,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let x264 = EncoderInfo {
             name: "libx264".into(),
@@ -967,6 +968,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let mut plan = Plan {
             video: Some(stream("mpeg2video", 1080, true)),
@@ -997,6 +999,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let ff = Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -1042,6 +1045,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let ff = |encoders| Ffmpeg {
             ffmpeg: "ffmpeg".into(),

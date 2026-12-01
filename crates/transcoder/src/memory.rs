@@ -513,6 +513,7 @@ mod tests {
             src_height: 2160,
             width: 3840,
             height: 2160,
+            frame_rate: 24.0,
             bitrate_kbps: 20_000,
             tonemap: None,
             tonemap_quality: Default::default(),
@@ -563,6 +564,7 @@ mod tests {
             catchup: false,
             warnings: vec![],
             segment_format: Default::default(),
+            sound_read_apart: true,
         };
         let media = MediaInfo::default();
         // 4K at 20 Mbps with a quarter to spare, and AAC: 25.192 Mbps for 3 minutes.

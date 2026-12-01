@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/job.rs (https://github.com/pley-media-server/pley, commit
-// 58a033afd; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
+// 58a033afd; Rockchip from commit f1abe05b7, #361; the automatic preset's rework from commit
+// b1699ddf1, #301), Copyright (c) 2026 the Pley authors.
 //! HLS transcode jobs.
 //!
 //! A job owns a fixed segment layout (its VOD playlist never changes) and at
@@ -39,7 +40,9 @@ use crate::hls;
 use crate::keyframes::KeyframeStore;
 use crate::memory::{self, Lease, MemoryStore};
 use crate::metrics::Metrics;
-use crate::plan::{ArgsContext, Burn, MAX_DURATION_MS, PROCESS_WINDOW, Pipeline, Plan, READRATE, READRATE_BURST_MS};
+use crate::plan::{
+    ArgsContext, Burn, MAX_DURATION_MS, PROCESS_WINDOW, Pipeline, Plan, READRATE, READRATE_BURST_MS, READRATE_CATCHUP,
+};
 use crate::probe::Prober;
 use crate::share::{self, Lessons, Share};
 use crate::tsedit::{self, Edited, Edits};
@@ -102,6 +105,9 @@ pub const MIN_BITRATE_KBPS: u32 = 1_000;
 /// leaves as they are: the next is likely being fetched already.
 const REBITRATE_KEEP: u32 = 2;
 const RESUME_AHEAD: Duration = Duration::from_secs(60);
+/// How often a process paused for another player's start ([`Job::yields`])
+/// looks again: that start may end, and its own player come closer.
+const YIELD_LOOK: Duration = Duration::from_millis(250);
 
 /// How long a process starting waits for one making an init ahead to give
 /// its slot up ([`Slots::take_yielding`]): FFmpeg takes 0.1-0.3 s to exit.
@@ -341,6 +347,10 @@ pub struct JobManager {
     memory_available: AtomicU64,
     /// What jobs falling behind their players taught (see [`crate::share`]).
     lessons: Mutex<Lessons>,
+    /// Since when the jobs tone mapping on the GPU have been the same:
+    /// until their speeds are measured beside each other, nothing is
+    /// learned from them.
+    tonemapping_settled: Mutex<share::Settled>,
     /// The videos ([`transcoder_api::decode_key`]) FFmpeg's own
     /// hardware decoder failed on, of jobs Quick Sync could decode in its
     /// place ([`Plan::quick_sync_would_decode`]): the next ones start there.
@@ -361,7 +371,34 @@ pub struct JobManager {
     /// Whether the CPU may decode for a GPU that falls behind (see
     /// [`crate::share`]).
     cpu_decode: AtomicBool,
+    /// What the software encoder's presets were measured to make, for each
+    /// kind of job ([`Plan::encode_kind`]): what the automatic preset goes
+    /// by (see [`crate::adaptive`]).
+    preset_speeds: Mutex<HashMap<String, adaptive::Speeds>>,
+    /// The software encodes running, as the reaper last saw them: whether a
+    /// process's speed is its preset's alone, and whether jobs may move for
+    /// how many there are.
+    crowd: Mutex<adaptive::Crowd>,
 }
+
+/// The kinds of job whose presets' speeds are kept ([`JobManager::preset_speeds`]):
+/// past that many, those that tell nothing any more go.
+const PRESET_KINDS: usize = 64;
+
+/// How often the reaper looks at the jobs.
+const REAP_EVERY: Duration = Duration::from_secs(5);
+/// How often the automatic preset looks at them (see [`JobManager::adapt`]):
+/// a process started for a waiting player makes many seconds of video a
+/// second at its quick preset, and moves as soon as its speed is known.
+const ADAPT_EVERY: Duration = Duration::from_secs(1);
+/// The fastest the players play (× real time): the web app's and Android's
+/// speed menus go up to 2.
+const FASTEST_PLAYBACK: f64 = 2.0;
+
+/// How near the read rate's limit (ms of video) a process counts as held by
+/// it: FFmpeg limits what it reads, which is a few seconds ahead of what it
+/// has written, and it starts a moment after the process does.
+const HELD_WITHIN_MS: i64 = 10_000;
 
 pub struct Job {
     pub id: String,
@@ -728,11 +765,31 @@ struct Runtime {
     /// The automatic preset of the running process (index in
     /// [`adaptive::LADDER`]), and when it started or moved.
     preset: Option<(usize, Instant)>,
+    /// Whether that process started at one quick for a waiting player, to
+    /// hand over to the steady one ([`adaptive::hand_over`]).
+    quick: bool,
+    /// The preset it last left for a faster one beside other software
+    /// encodes, which it stays off while as many run ([`adaptive::Left`]).
+    left: Option<adaptive::Left>,
+    /// What kind of software encode its process is ([`Plan::encode_kind`]),
+    /// as the GPU's load and failed decoders left it: what its preset's
+    /// speeds are kept under.
+    kind: Option<String>,
+    /// Its kind with the CPU decoding in the GPU's place
+    /// ([`Plan::without_gpu_decoding`]): what `kind` becomes once FFmpeg
+    /// says it couldn't decode the video there ([`Job::gpu_decoding_failed`]).
+    kind_on_cpu: Option<String>,
+    /// The kind of the process FFmpeg last said couldn't decode the video on
+    /// the GPU: a later one of that kind asks for the same decoder and
+    /// decodes on the CPU too, so it is kept under its kind there from its
+    /// start.
+    fell_back: Option<String>,
     /// What the latest process does on the GPU, when libplacebo tone maps
     /// (see [`crate::share`]).
     share: Option<Share>,
-    /// What a restart costs this job: from starting FFmpeg to its first
-    /// segment (the latest process's), and stopping the one before.
+    /// What a restart for a waiting request costs this job: from starting
+    /// FFmpeg to its first segment (the latest such process's), and
+    /// stopping the one before.
     start_cost: Option<Duration>,
     stop_cost: Option<Duration>,
 }
@@ -782,6 +839,9 @@ struct Proc {
     /// Whether it is paused (see [`PAUSE_AHEAD`]): its task suspends or
     /// resumes it as this changes. Its segment reader pauses it too.
     pause: Arc<watch::Sender<bool>>,
+    /// Whether its task holds it suspended now: paused far ahead of its
+    /// player, or making way for another player's start ([`Job::yields`]).
+    suspended: Arc<AtomicBool>,
 }
 
 /// How fast a process has been going over the last few seconds. FFmpeg's
@@ -791,6 +851,9 @@ struct Proc {
 struct Pace {
     /// When the process was where (ms of media), oldest first.
     samples: VecDeque<(Instant, i64)>,
+    /// It was paused and went on: FFmpeg's own average counts the time it
+    /// stood still from then on, and tells nothing.
+    resumed: bool,
 }
 
 impl Pace {
@@ -801,6 +864,12 @@ impl Pace {
     /// How long its steady speed is measured over, which judges its share
     /// of the GPU (see [`share::verdict`]).
     const STEADY: Duration = Duration::from_secs(20);
+
+    /// It was paused and goes on: its speed is measured anew.
+    fn went_on(&mut self) {
+        self.samples.clear();
+        self.resumed = true;
+    }
 
     fn record(&mut self, at: Instant, out_ms: i64) {
         self.samples.push_back((at, out_ms));
@@ -817,6 +886,15 @@ impl Pace {
     /// The same over the last 20 s, once there are 15.
     fn steady_speed(&self) -> Option<f64> {
         self.speed_over(Self::STEADY, Self::STEADY * 3 / 4)
+    }
+
+    /// Its speed as last measured, over the last 4 s and over all it has of
+    /// the last 20 s, with when that was and where the process was then (ms
+    /// of media): a paused process keeps what it last made.
+    fn latest(&self) -> Option<(f64, f64, Instant, i64)> {
+        let &(at, out_ms) = self.samples.back()?;
+        let lately = self.speed()?;
+        Some((lately, self.speed_over(Self::STEADY, Self::MIN_SPAN).unwrap_or(lately), at, out_ms))
     }
 
     /// The speed from the latest sample `window` old (or the oldest) to the
@@ -843,15 +921,28 @@ impl Proc {
         n >= next && n < self.end && n <= next + self.lookahead
     }
 
-    async fn stop(mut self) {
+    /// Stops it, and says where it stopped: the first segment it didn't
+    /// make. A segment it listed just before is ready by then, so a process
+    /// started in its place goes on after it rather than writing it again
+    /// while it may be served.
+    async fn stop(mut self) -> u32 {
         if let Some(kill) = self.kill.take() {
             let _ = kill.send(());
         }
         let _ = tokio::time::timeout(Duration::from_secs(10), self.exited.wait_for(|exited| *exited)).await;
+        self.next.load(Relaxed)
     }
 
     fn paused(&self) -> bool {
         *self.pause.borrow()
+    }
+
+    /// Whether it makes nothing now: its task holds it suspended, far ahead
+    /// of its player or while another player's start has the processor.
+    /// Where a process can't be suspended (macOS), one meant to pause goes
+    /// on at the read rate, and counts as going.
+    fn halted(&self) -> bool {
+        self.suspended.load(Relaxed)
     }
 
     /// Pauses or resumes the process; whether that changed anything. Its
@@ -859,7 +950,7 @@ impl Proc {
     fn set_paused(&self, on: bool) -> bool {
         let changed = self.pause.send_if_modified(|paused| std::mem::replace(paused, on) != on);
         if changed && !on {
-            self.pace.lock().samples.clear();
+            self.pace.lock().went_on();
         }
         changed
     }
@@ -901,10 +992,13 @@ impl JobManager {
             cpu: Arc::default(),
             memory_available: AtomicU64::new(u64::MAX),
             lessons: Mutex::default(),
+            tonemapping_settled: Mutex::default(),
             decode_failed: Mutex::default(),
             opencl_failed: Mutex::default(),
             hdr10_metadata: Mutex::default(),
             cpu_decode: AtomicBool::new(true),
+            preset_speeds: Mutex::default(),
+            crowd: Mutex::default(),
         })
     }
 
@@ -981,8 +1075,9 @@ impl JobManager {
         }
         self.note_creation();
         let creating = Instant::now();
-        // Until its process takes over (see `spawn`).
-        let _starting = self.background.start();
+        // Until its process takes over (see `spawn`), with its player
+        // waiting; a job for later starts none, and keeps nobody waiting.
+        let _starting = if req.deferred { self.background.start() } else { self.background.start_waited() };
         let input = PathBuf::from(&req.input);
         // An address ([`crate::source`]) is there or not once it is read.
         match tokio::fs::metadata(&input).await {
@@ -1172,10 +1267,17 @@ impl JobManager {
             });
         }
         // Start producing right away so the first segment request is fast,
-        // unless the job is for later.
-        if !job.request.deferred
-            && let Err(err) = self.ensure_producing(&job, start_segment).await
-        {
+        // unless the job is for later. Its player asks for that segment
+        // next, and waits for it.
+        let started = if job.request.deferred {
+            Ok(())
+        } else {
+            let waiting = Waiting::register(&job, start_segment);
+            let started = self.ensure_producing(&job, start_segment).await;
+            drop(waiting);
+            started
+        };
+        if let Err(err) = started {
             if matches!(err, ApiError::Busy(_)) {
                 self.remove(&id).await;
                 return Err(err);
@@ -1593,7 +1695,10 @@ impl JobManager {
         Some(InitEncoder {
             hardware: hw && fallback.is_none(),
             stand_in: fallback.map(|e| e.name.clone()),
-            preset: (software && auto).then(|| adaptive::start(adaptive::target(self.load_for(job)), 0.0)),
+            preset: (software && auto).then(|| {
+                let (kind, _) = job.encode_kinds(&job.plan);
+                self.start_preset(job, 0, kind.as_deref()).0
+            }),
         })
     }
 
@@ -1690,11 +1795,11 @@ impl JobManager {
             // A segment the player waits for: a paused process goes on at once.
             p.set_paused(false);
             if p.will_produce(n) {
-                match job.throttled_wait(p, n) {
+                match job.restart_wait(p, n) {
                     None => return Ok(()),
                     Some(wait) => tracing::debug!(
                         job = %job.id,
-                        "segment {n}: restarting rather than waiting {:.1} s for the throttled process",
+                        "segment {n}: restarting rather than waiting {:.1} s for the process",
                         wait.as_secs_f64()
                     ),
                 }
@@ -1780,11 +1885,6 @@ impl JobManager {
         }
     }
 
-    /// Software encodes running now.
-    fn software_encodes(&self) -> u32 {
-        self.renditions().iter().filter(|job| job.encodes_in_software()).count() as u32
-    }
-
     /// What the automatic preset depends on for `job` now, counting it.
     fn load_for(&self, job: &Job) -> adaptive::Load {
         let (pixels, hevc) = job
@@ -1793,54 +1893,165 @@ impl JobManager {
             .as_ref()
             .map_or((0, false), |v| (v.width.max(0) as u64 * v.height.max(0) as u64, v.codec == VideoCodec::Hevc));
         let others = self.renditions().iter().filter(|j| j.id != job.id && j.encodes_in_software()).count() as u32;
-        adaptive::Load { software_jobs: others + 1, cores: crate::util::processors(), pixels, hevc }
+        let fps = job.plan.source_rate(&job.media).map_or(24.0, |(_, fps)| fps);
+        adaptive::Load {
+            software_jobs: others + 1,
+            cores: crate::util::processors(),
+            pixels,
+            fps,
+            hevc,
+            segment_secs: job.plan.segment_seconds,
+        }
     }
 
-    /// Moves jobs on the automatic preset a step faster or slower when their
-    /// lead over the player and their speed call for it (see
-    /// [`crate::adaptive`]), restarting ffmpeg where it was.
+    /// The preset the next process of `job` starts with at segment `start`,
+    /// on the automatic preset: by what jobs of its `kind` were measured to
+    /// make, or the load's before any was (see [`adaptive::start`]); and
+    /// whether it is one quick for a waiting player. An fMP4 job keeps its
+    /// first process's (see [`InitEncoder`]), which never moves: the steady
+    /// one.
+    fn start_preset(&self, job: &Job, start: u32, kind: Option<&str>) -> (usize, bool) {
+        let now = Instant::now();
+        let speeds = kind.and_then(|kind| self.preset_speeds.lock().get(kind).cloned()).unwrap_or_default();
+        let (current, left) = {
+            let rt = job.runtime.lock();
+            (rt.preset.map(|(preset, _)| preset), rt.left)
+        };
+        let lead = if job.fmp4() { f64::INFINITY } else { job.lead_secs(start) };
+        let load = self.load_for(job);
+        let preset = adaptive::start(&speeds, load, lead, current, now);
+        let ceiling = left.and_then(|left| left.ceiling(load.software_jobs, now));
+        (ceiling.map_or(preset, |ceiling| preset.min(ceiling)), lead <= 0.0)
+    }
+
+    /// Learns what the presets of jobs on the automatic one make from how
+    /// their processes go, and moves a job whose lead over the player and
+    /// speed call for another preset (see [`crate::adaptive`]), restarting
+    /// ffmpeg where it was.
     async fn adapt(self: &Arc<Self>) {
-        if self.software_encodes() == 0 {
+        let now = Instant::now();
+        let jobs = self.renditions();
+        // The software encodes running, and those of them encoding now
+        // rather than paused far ahead: one whose process is being started
+        // or stopped counts as encoding.
+        let (mut software, mut encoding) = (0, 0);
+        for job in jobs.iter().filter(|job| job.encodes_in_software()) {
+            software += 1;
+            let process = job.process.try_lock();
+            if process.map_or(true, |p| p.as_ref().is_some_and(|p| p.running() && !p.halted())) {
+                encoding += 1;
+            }
+        }
+        let crowd = {
+            let mut crowd = self.crowd.lock();
+            crowd.tick(software, encoding, now);
+            *crowd
+        };
+        if software == 0 {
             return;
         }
-        for job in self.renditions() {
-            // An fMP4 job's preset is that of its init (see [`InitEncoder`]),
-            // and one making its init ahead makes it at the preset a process
-            // would start at now, which `refresh_ahead` compares.
-            if job.init_encoder.lock().is_some() || job.making_ahead() {
-                continue;
-            }
-            let Some((current, moved_at)) = job.runtime.lock().preset else { continue };
+        for job in &jobs {
             let Ok(mut guard) = job.process.try_lock() else { continue };
-            // A paused process is far ahead already: it moves once it goes on.
-            let Some(proc) = guard.as_ref().filter(|p| p.running() && !p.paused()) else { continue };
+            let Some(proc) = guard.as_ref().filter(|p| p.running()) else { continue };
+            // Read under the process's lock: a seek may have just started
+            // another one.
+            let (preset, quick, left, kind) = {
+                let rt = job.runtime.lock();
+                (rt.preset, rt.quick, rt.left, rt.kind.clone())
+            };
+            let (Some((current, moved_at)), Some(kind)) = (preset, kind) else { continue };
             let next = proc.next.load(Relaxed);
             if next >= proc.end {
                 continue;
             }
-            // How fast it goes lately (FFmpeg's own speed averages in its
-            // burst, and the time it was paused).
-            let speed = proc.pace.lock().speed().or_else(|| job.runtime.lock().process.as_ref().and_then(|p| p.speed));
-            let lead = job.lead_secs(next);
-            let target = adaptive::target(self.load_for(&job));
-            let to = match adaptive::decide(current, target, lead, speed, moved_at.elapsed()) {
-                adaptive::Move::Faster => current - 1,
-                adaptive::Move::Slower => current + 1,
-                adaptive::Move::Stay => continue,
+            let load = self.load_for(job);
+            let sharing = load.software_jobs;
+            let measured = job.measured(proc);
+            // A paused process makes nothing now: what it made before tells
+            // of its preset, not of how it goes.
+            let going = measured.filter(|_| !proc.halted());
+            let speed = going.map(|(speed, ..)| speed);
+            let made = going.and_then(|(_, of_its_preset, _)| match of_its_preset {
+                adaptive::Measured::Exactly(made) => Some(made),
+                adaptive::Measured::AtLeast(_) => None,
+            });
+            let (lead, ahead) = (job.lead_secs(next), job.ahead_of_player(proc, next));
+            let (to, expected) = {
+                let mut kinds = self.preset_speeds.lock();
+                if kinds.len() >= PRESET_KINDS && !kinds.contains_key(&kind) {
+                    kinds.retain(|_, speeds| speeds.any(now));
+                }
+                let speeds = kinds.entry(kind).or_default();
+                // As fast as it goes, a process tells what its preset makes
+                // only if no other encode ran beside it meanwhile.
+                if let Some((_, of_its_preset, at)) = measured
+                    && (crowd.alone(at, Pace::STEADY + ADAPT_EVERY)
+                        || matches!(of_its_preset, adaptive::Measured::AtLeast(_)))
+                {
+                    speeds.learn(current, of_its_preset, at);
+                }
+                // An fMP4 job's preset is that of its init (see
+                // [`InitEncoder`]), and one making its init ahead makes it at
+                // the preset a process would start at now, which
+                // `refresh_ahead` compares. And nothing waits for a process
+                // its player went past, into segments made before (a seek):
+                // it is left to end where they begin. Nor is one moved while
+                // a request waits for a segment it won't make (a seek): that
+                // request restarts it there.
+                let pinned = job.init_encoder.lock().is_some() || job.making_ahead();
+                let passed = lead < -f64::from(proc.lookahead) * job.plan.segment_seconds;
+                if pinned || passed || job.sought_elsewhere(next, proc.lookahead) {
+                    continue;
+                }
+                let ceiling = left.and_then(|left| left.ceiling(sharing, now));
+                let going = adaptive::Going {
+                    preset: current,
+                    speed,
+                    made,
+                    lead_secs: lead,
+                    since_move: moved_at.elapsed(),
+                    jobs: sharing,
+                    settled: crowd.settled(now),
+                    ceiling,
+                };
+                // A process started quick for a waiting player hands over to
+                // the steady preset once its speed is known: what it made
+                // before it paused, where it got far enough ahead first (a
+                // quick preset on a big computer makes a minute and a half
+                // of video in seconds).
+                let hand_over = quick && measured.is_some();
+                let to = adaptive::decide(speeds, going, now).or_else(|| {
+                    hand_over
+                        .then(|| adaptive::hand_over(speeds, load, current, moved_at.elapsed(), ahead, ceiling, now))?
+                });
+                let Some(to) = to else { continue };
+                (to, speeds.expect(to, now).map(|alone| alone / f64::from(sharing.max(1))))
             };
+            let times = |speed: Option<f64>| speed.map_or("?".into(), |s| format!("{s:.1}"));
             tracing::info!(
                 job = %job.id,
-                "preset {} → {} ({lead:.0} s ahead of the player at {}× real time)",
+                "preset {} → {} ({ahead:.0} s ahead of the player, making {}× real time, {}× expected)",
                 adaptive::LADDER[current],
                 adaptive::LADDER[to],
-                speed.map_or("?".into(), |s| format!("{s:.1}"))
+                times(measured.map(|(_, of_its_preset, _)| of_its_preset.speed())),
+                times(expected)
             );
-            if let Some(old) = guard.take() {
-                old.stop().await;
+            if let Some(left) = adaptive::Left::moved(current, to, sharing, now) {
+                job.runtime.lock().left = Some(left);
             }
-            match self.restart(&job, next, Some(to)) {
-                Ok(process) => *guard = Some(process),
-                Err(err) => tracing::warn!(job = %job.id, "could not restart at a new preset: {err:?}"),
+            let Some(old) = guard.take() else { continue };
+            let (lookahead, end) = (old.lookahead, old.end);
+            let next = old.stop().await;
+            // A seek that came while it stopped starts the next process
+            // where it asks, as soon as it has the lock: one started here
+            // would be stopped again at once.
+            if job.sought_elsewhere(next, lookahead) {
+                tracing::debug!(job = %job.id, "preset move left to a seek");
+            } else if next < end {
+                match self.restart(job, next, Some(to)) {
+                    Ok(process) => *guard = Some(process),
+                    Err(err) => tracing::warn!(job = %job.id, "could not restart at a new preset: {err:?}"),
+                }
             }
             drop(guard);
             job.notify.notify_waiters();
@@ -2007,13 +2218,18 @@ impl JobManager {
     /// what the others get done (see [`share::verdict`]).
     fn judge(&self) {
         let (load, cpu_busy, now) = (self.tonemapping_load(), self.cpu.busy(), Instant::now());
+        // Speeds measured before other jobs ended tell of the load there
+        // was, more than there is.
+        if !self.tonemapping_settled.lock().for_at_least(load, Pace::STEADY, now) {
+            return;
+        }
         // What each process making on the GPU gets done (its speed, and the
         // work that is), and those that have run long enough to be judged.
         let mut going = Vec::new();
         for job in self.renditions() {
             let Some(share) = job.runtime.lock().share else { continue };
             let Ok(guard) = job.process.try_lock() else { continue };
-            let Some(proc) = guard.as_ref().filter(|p| p.running() && !p.paused()) else { continue };
+            let Some(proc) = guard.as_ref().filter(|p| p.running() && !p.halted()) else { continue };
             let Some(speed) = proc.pace.lock().steady_speed() else { continue };
             let next = proc.next.load(Relaxed);
             let judged = next < proc.end && proc.started.elapsed() >= share::JUDGE_AFTER;
@@ -2126,12 +2342,14 @@ impl JobManager {
                 decoder(want)
             );
             let preset = job.runtime.lock().preset.map(|(i, _)| i);
-            if let Some(old) = guard.take() {
-                old.stop().await;
-            }
-            match self.restart(&job, next, preset) {
-                Ok(process) => *guard = Some(process),
-                Err(err) => tracing::warn!(job = %job.id, "could not restart for the GPU's load: {err:?}"),
+            let Some(old) = guard.take() else { continue };
+            let end = old.end;
+            let next = old.stop().await;
+            if next < end {
+                match self.restart(&job, next, preset) {
+                    Ok(process) => *guard = Some(process),
+                    Err(err) => tracing::warn!(job = %job.id, "could not restart for the GPU's load: {err:?}"),
+                }
             }
             drop(guard);
             job.notify.notify_waiters();
@@ -2185,25 +2403,6 @@ impl JobManager {
             _ => {}
         }
 
-        // The software encoder's preset: the planned one, or the automatic
-        // one, which starts a step faster when nothing is ready ahead.
-        let software = planned.is_some() && (!want_hw || fallback.is_some());
-        let auto = job.plan.video.as_ref().is_some_and(|v| v.preset == adaptive::AUTO);
-        let chosen = (software && auto).then(|| {
-            preset.unwrap_or_else(|| adaptive::start(adaptive::target(self.load_for(job)), job.lead_secs(start)))
-        });
-        let preset_name = match chosen {
-            Some(i) => Some(adaptive::LADDER[i].to_owned()),
-            None if software => job.plan.video.as_ref().map(|v| v.preset.clone()),
-            None => None,
-        };
-        let ctx = ArgsContext {
-            input: &job.input,
-            encoder: fallback,
-            relative_split_times: self.ff.segment_times_relative,
-            preset: preset_name.as_deref(),
-            shader_cache: self.shader_cache.as_deref(),
-        };
         // What the GPU's load leaves it, and a bitrate the player asked for
         // since: the same plan with them.
         let share = self.gpu_share(job, hw && fallback.is_none());
@@ -2227,6 +2426,40 @@ impl JobManager {
             }
             plan
         });
+        // What kind of encode it is, as it runs: what its preset's speeds
+        // are kept under. A process asks for the GPU's decoder again where
+        // it couldn't decode this video, and FFmpeg decodes on the CPU again.
+        let (kind, kind_on_cpu) = job.encode_kinds(adjusted.as_ref().unwrap_or(plan));
+        // The software encoder's preset: the planned one, or the automatic
+        // one, which starts fast enough for the player to wait little when
+        // nothing is ready ahead.
+        let software = planned.is_some() && (!want_hw || fallback.is_some());
+        let auto = job.plan.video.as_ref().is_some_and(|v| v.preset == adaptive::AUTO);
+        let (chosen, quick) = match preset {
+            _ if !(software && auto) => (None, false),
+            // At the preset it runs at (the GPU's share, memory): one
+            // started quick still hands over.
+            Some(preset) => {
+                let rt = job.runtime.lock();
+                (Some(preset), rt.quick && rt.preset.is_some_and(|(current, _)| current == preset))
+            }
+            None => {
+                let (preset, quick) = self.start_preset(job, start, kind.as_deref());
+                (Some(preset), quick)
+            }
+        };
+        let preset_name = match chosen {
+            Some(i) => Some(adaptive::LADDER[i].to_owned()),
+            None if software => job.plan.video.as_ref().map(|v| v.preset.clone()),
+            None => None,
+        };
+        let ctx = ArgsContext {
+            input: &job.input,
+            encoder: fallback,
+            relative_split_times: self.ff.segment_times_relative,
+            preset: preset_name.as_deref(),
+            shader_cache: self.shader_cache.as_deref(),
+        };
         let args = adjusted.as_ref().unwrap_or(plan).ffmpeg_args(&ctx, start, end);
         tracing::debug!(job = %job.id, "ffmpeg {}", args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" "));
         // It writes its segments where it runs.
@@ -2237,7 +2470,18 @@ impl JobManager {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        let starting = self.background.start();
+        // A player waits for its first segment (Play, a seek), or it starts
+        // ahead of the player (another preset, bitrate or share of the GPU):
+        // processes far ahead of their players pause only for the first (see
+        // `Job::yields`). Asked by the request itself: early on, a player
+        // has every segment made, and a hand-over keeps it waiting for none
+        // unless it goes on asking for the one being made (see
+        // `Job::ahead_of_player`).
+        let awaited = job.is_awaited(|m| m == start);
+        let starting = match awaited {
+            true => self.background.start_waited(),
+            false => self.background.start(),
+        };
         let spawned = Instant::now();
         let mut child =
             cmd.spawn().map_err(|err| ApiError::Internal(anyhow::anyhow!("failed to start ffmpeg: {err}")))?;
@@ -2257,6 +2501,9 @@ impl JobManager {
             rt.state = JobState::Running;
             rt.encoder_override = fallback.cloned();
             rt.preset = chosen.map(|i| (i, Instant::now()));
+            rt.quick = quick;
+            rt.kind = kind;
+            rt.kind_on_cpu = kind_on_cpu;
             rt.share = share;
             rt.process = Some(ProcessStatus {
                 pid: child.id(),
@@ -2280,6 +2527,9 @@ impl JobManager {
             place,
             next: next.clone(),
             spawned,
+            // A move to another preset isn't what a request's restart
+            // costs, whoever asks for its first segment meanwhile.
+            awaited: awaited && preset.is_none(),
             starting: Some(starting),
             metrics: self.metrics.clone(),
             pause: pause_tx.clone(),
@@ -2300,7 +2550,7 @@ impl JobManager {
                 None
             })
         };
-        tokio::spawn(read_progress(job.clone(), stderr, start_ms, tail.clone(), pace.clone()));
+        tokio::spawn(read_progress(job.clone(), stderr, start_ms, tail.clone(), pace.clone(), generation));
 
         let (exit_tx, exit_rx) = watch::channel(false);
         let (kill_tx, mut kill_rx) = oneshot::channel::<()>();
@@ -2310,10 +2560,39 @@ impl JobManager {
         let metrics = self.metrics.clone();
         let job_ref = job.clone();
         let next_ref = next.clone();
+        let pace_ref = pace.clone();
+        let background = self.background.clone();
+        let suspended_flag = Arc::new(AtomicBool::new(false));
+        let suspended_ref = suspended_flag.clone();
         tokio::spawn(async move {
             // What was done to it: Windows counts suspensions.
             let mut suspended = false;
+            // Paused far ahead of its player (see `PAUSE_AHEAD`).
+            let mut far_ahead = false;
+            let mut changes = background.changes();
             let waited = loop {
+                // While another player waits for a start, it pauses too
+                // when far enough ahead of its own (see `Job::yields`).
+                let someone_waits = background.waited();
+                let yields = someone_waits && job_ref.yields(next_ref.load(Relaxed));
+                let on = far_ahead || yields;
+                // Between polls of `wait`: the pid is still the child's.
+                if on != suspended && background::pause(&child, on) {
+                    suspended = on;
+                    suspended_ref.store(on, Relaxed);
+                    if !on {
+                        pace_ref.lock().went_on();
+                    }
+                    tracing::debug!(
+                        job = %job_ref.id,
+                        "ffmpeg {}",
+                        match (on, far_ahead) {
+                            (true, true) => "paused: far enough ahead of the player",
+                            (true, false) => "paused: another player waits for a start",
+                            (false, _) => "resumed",
+                        }
+                    );
+                }
                 tokio::select! {
                     status = child.wait() => break Some(status),
                     _ = &mut kill_rx => break None,
@@ -2330,18 +2609,11 @@ impl JobManager {
                         slot.keep();
                         yielded = None;
                     }
-                    // Between polls of `wait`: the pid is still the child's.
-                    Ok(()) = pause_rx.changed() => {
-                        let on = *pause_rx.borrow_and_update();
-                        if on != suspended && background::pause(&child, on) {
-                            suspended = on;
-                            tracing::debug!(
-                                job = %job_ref.id,
-                                "ffmpeg {}",
-                                if on { "paused: far enough ahead of the player" } else { "resumed" }
-                            );
-                        }
-                    }
+                    Ok(()) = pause_rx.changed() => far_ahead = *pause_rx.borrow_and_update(),
+                    Ok(()) = changes.changed() => {}
+                    // A start lasts a while at most, its own player may come
+                    // closer, and one bursting ahead gets far enough to yield.
+                    () = tokio::time::sleep(YIELD_LOOK), if someone_waits => {}
                 }
             };
             let (status, killed) = match waited {
@@ -2386,6 +2658,7 @@ impl JobManager {
             exited: exit_rx,
             kill: Some(kill_tx),
             pause: pause_tx,
+            suspended: suspended_flag,
         })
     }
 
@@ -2414,11 +2687,16 @@ impl JobManager {
     pub fn spawn_reaper(self: &Arc<Self>) {
         let weak = Arc::downgrade(self);
         tokio::spawn(async move {
-            let mut tick = tokio::time::interval(Duration::from_secs(5));
-            loop {
+            let mut tick = tokio::time::interval(ADAPT_EVERY);
+            let reap_every = (REAP_EVERY.as_secs_f64() / ADAPT_EVERY.as_secs_f64()).round() as u32;
+            for n in (0..reap_every).cycle() {
                 tick.tick().await;
                 let Some(mgr) = weak.upgrade() else { break };
-                mgr.reap().await;
+                if n == 0 {
+                    mgr.reap().await;
+                } else {
+                    mgr.adapt().await;
+                }
             }
         });
     }
@@ -2454,8 +2732,8 @@ impl JobManager {
         }
         tracing::info!(job = %job.id, "memory runs short: its segments go to disk from now on");
         let Some(old) = guard.take_if(|p| p.running() && p.place == Place::Memory) else { return };
-        let (next, end, paused) = (old.next.load(Relaxed), old.end, old.paused());
-        old.stop().await;
+        let (end, paused) = (old.end, old.paused());
+        let next = old.stop().await;
         if !paused && next < end {
             let preset = job.runtime.lock().preset.map(|(i, _)| i);
             // One making an init ahead goes on in a slot that still gives
@@ -2781,24 +3059,32 @@ impl Job {
     }
 
     /// The wait for segment `n` from process `p`, which will produce it, when
-    /// restarting at `n` is quicker, so the request doesn't wait. That is when
-    /// the process is held back by the read rate: past its burst, going at
-    /// that rate (the encoder isn't what limits it), so slower than a new
-    /// process with a burst of its own. And when the wait is longer than a
+    /// restarting at `n` is quicker, so the request doesn't wait. A restart
+    /// skips the segments before `n` (a skip forward, past a whole segment
+    /// at least), and starts quick on the automatic preset; for the segment
+    /// being made and the one after, it is quicker only when the read rate
+    /// holds the process back: past its burst, going at that rate (the
+    /// encoder isn't what limits it), so slower than a new process with a
+    /// burst of its own. A player that fetches two at once may ask for the
+    /// one after first, and would have the process restarted for it and
+    /// again for the one before. And only when the wait is longer than a
     /// restart costs this job, and no other request waits for a segment the
     /// process is about to make (players that fetch several at once).
-    fn throttled_wait(&self, p: &Proc, n: u32) -> Option<Duration> {
+    fn restart_wait(&self, p: &Proc, n: u32) -> Option<Duration> {
         let bounds = &self.plan.boundaries;
         let next = p.next.load(Relaxed) as usize;
         let n = n as usize;
-        if !self.plan.throttle || n < next || n + 1 >= bounds.len() || next + 1 >= bounds.len() {
+        if n < next || n + 1 >= bounds.len() || next + 1 >= bounds.len() {
             return None;
         }
-        if bounds[next] - bounds[p.start as usize] < READRATE_BURST_MS {
-            return None;
-        }
-        let speed = p.pace.lock().speed()?;
-        if (speed - READRATE).abs() > READRATE * 0.1 {
+        // A process that stands still (its input stopped coming: a disk
+        // waking, a share that hangs) has no wait to count: the request
+        // waits for it, as long as any request waits for a segment.
+        let speed = p.pace.lock().speed().filter(|speed| *speed > 0.0)?;
+        let held = self.plan.throttle
+            && bounds[next] - bounds[p.start as usize] >= READRATE_BURST_MS
+            && (speed - READRATE).abs() <= READRATE * 0.1;
+        if n <= next + 1 && !held {
             return None;
         }
         // Up to the end of `n`, from halfway through the one being made.
@@ -2833,6 +3119,62 @@ impl Job {
         }
     }
 
+    /// What process `p` was last measured to make at its preset (see
+    /// [`adaptive::Measured`]): over its last 4 s, over its last 20 s (4 s
+    /// of film take a third more or less than the next), and when. It goes
+    /// as fast as the computer makes it unless FFmpeg's read rate holds it,
+    /// which works like this (`readrate_sleep` in FFmpeg's
+    /// `ffmpeg_demux.c`): the first 120 s of video are read freely. Past
+    /// them, a process may have read as much video as time has gone by
+    /// since it started, and those 120 s: at that limit it is held to real
+    /// time. Behind the limit (it is slower than that, or was paused), it
+    /// is held to twice real time until it reaches it, counted from when it
+    /// last fell further behind than it had been: paused again before it
+    /// caught up, it reads freely for a while. An FFmpeg without
+    /// `-readrate_catchup` reads freely there. A speed under what holds it
+    /// is the computer's, and one over it is at least what the preset
+    /// makes.
+    fn measured(&self, p: &Proc) -> Option<(adaptive::Measured, adaptive::Measured, Instant)> {
+        use adaptive::Measured::{AtLeast, Exactly};
+        let (speed, steady, at, out_ms) = p.pace.lock().latest()?;
+        let made_ms = out_ms - self.plan.boundaries.get(p.start as usize).copied()?;
+        let held_to = if !self.plan.throttle || made_ms <= READRATE_BURST_MS - HELD_WITHIN_MS {
+            f64::INFINITY
+        } else {
+            let running_ms = at.saturating_duration_since(p.started).as_secs_f64() * 1000.0;
+            let limit_ms = READRATE_BURST_MS as f64 + running_ms * READRATE;
+            match (made_ms as f64) < limit_ms - HELD_WITHIN_MS as f64 {
+                true if self.plan.catchup => READRATE_CATCHUP,
+                true => f64::INFINITY,
+                false => READRATE,
+            }
+        };
+        // FFmpeg keeps to the read rate within a hundredth.
+        let told = |speed: f64| if speed < held_to * 0.97 { Exactly(speed) } else { AtLeast(speed) };
+        Some((told(speed), told(steady), at))
+    }
+
+    /// Whether a process at segment `next` pauses while another player
+    /// waits for a start ([`Background::start_waited`]), so that start has
+    /// the processor: it has more video ready past the segment its own
+    /// player asked for last than that start lasts at most
+    /// ([`background::MAX_START`]), on top of what that player fetched,
+    /// and no request of its own waits for a segment it has yet to make.
+    fn yields(&self, next: u32) -> bool {
+        self.plan.throttle
+            && self.lead_secs(next) >= background::MAX_START.as_secs_f64()
+            && !self.is_awaited(|m| m >= next)
+    }
+
+    /// Whether a request waits for a segment that isn't made and that a
+    /// process at segment `next` won't make soon (`lookahead` segments
+    /// ahead at most, see [`Proc::will_produce`]): a seek, which restarts
+    /// the process where it asks.
+    fn sought_elsewhere(&self, next: u32, lookahead: u32) -> bool {
+        let waiting = self.waiting.lock().clone();
+        waiting.into_iter().any(|m| (m < next || m > next + lookahead) && !self.is_ready(m))
+    }
+
     /// Whether a process at segment `next` is far enough ahead of the
     /// player to pause (see [`PAUSE_AHEAD`]), and no request waits for a
     /// segment it has yet to make.
@@ -2850,6 +3192,26 @@ impl Job {
     fn lead_secs(&self, next: u32) -> f64 {
         let asked = self.last_requested.load(Relaxed);
         (f64::from(next) - f64::from(asked) - 1.0) * self.plan.segment_seconds
+    }
+
+    /// Seconds of video ready past where the player can be, with process
+    /// `p` at segment `next`: more than [`Self::lead_secs`] says early in
+    /// the process, while the player asks for each segment as it comes. The
+    /// player was at most a segment into where `p` started, and has played
+    /// since at [`FASTEST_PLAYBACK`] at most. One that asks for the segment
+    /// being made, or for the one after it with it (FFmpeg's HLS reader
+    /// fetches two at once), is taken to have all that was made before:
+    /// with a buffer longer than the read rate's burst it asks so for as
+    /// long as it plays. A skip forward that lands on one of those two is
+    /// taken for it, and may wait for a hand-over once. A request further
+    /// on is a skip forward: nothing hands over while that player waits.
+    fn ahead_of_player(&self, p: &Proc, next: u32) -> f64 {
+        let lead = self.lead_secs(next);
+        if self.last_requested.load(Relaxed) > next.saturating_add(1) {
+            return lead;
+        }
+        let made = f64::from(next.saturating_sub(p.start + 1)) * self.plan.segment_seconds;
+        lead.max(made - FASTEST_PLAYBACK * p.started.elapsed().as_secs_f64())
     }
 
     /// [`Self::segment_path`] of segment `n`, made and handed out, saying
@@ -2954,6 +3316,36 @@ impl Job {
         if self.warn(GPU_DECODING_FAILED) {
             tracing::warn!(job = %self.id, "hardware decoding failed: decoding on the CPU");
         }
+    }
+
+    /// FFmpeg said process `generation` couldn't decode the video on the
+    /// GPU ([`Job::decoded_in_software`]). Where that is the latest
+    /// process, its preset's speeds are kept under its kind on the CPU from
+    /// then on: it says so as its decoder starts, before anything is
+    /// measured. One stopped since changes no other's kind.
+    fn gpu_decoding_failed(&self, generation: u64) {
+        {
+            let mut guard = self.runtime.lock();
+            let rt = &mut *guard;
+            if rt.generation == generation && rt.kind != rt.kind_on_cpu {
+                rt.fell_back = std::mem::replace(&mut rt.kind, rt.kind_on_cpu.clone());
+            }
+        }
+        self.decoded_in_software();
+    }
+
+    /// What kind of software encode a process of this job running `plan` is
+    /// ([`Plan::encode_kind`]), and its kind once FFmpeg decodes the video
+    /// on the CPU in the GPU's place ([`Plan::without_gpu_decoding`]): the
+    /// latter from the start where an earlier process of that kind did
+    /// ([`Runtime::fell_back`]).
+    fn encode_kinds(&self, plan: &Plan) -> (Option<String>, Option<String>) {
+        let kind = plan.encode_kind(&self.media);
+        let on_cpu = plan.without_gpu_decoding().encode_kind(&self.media);
+        if kind.is_some() && kind == self.runtime.lock().fell_back {
+            return (on_cpu.clone(), on_cpu);
+        }
+        (kind, on_cpu)
     }
 
     pub fn record_served(&self, bytes: u64) {
@@ -3230,8 +3622,16 @@ impl Job {
     }
 
     fn own_status(&self) -> JobStatus {
+        // A process paused far ahead of its player makes nothing: no speed,
+        // rather than its last one.
+        let paused =
+            self.process.try_lock().is_ok_and(|guard| guard.as_ref().is_some_and(|p| p.running() && p.halted()));
         let rt = self.runtime.lock();
         let mut video = self.plan.video_plan(&self.media, rt.encoder_override.as_ref());
+        // The bitrate its player asked for since (see `JobManager::set_bitrate`).
+        if let (Some(v), Some(kbps)) = (video.as_mut().filter(|v| v.mode != VideoMode::Copy), *self.bitrate.lock()) {
+            v.bitrate_kbps = Some(kbps);
+        }
         // Quick Sync's own decoder failed: FFmpeg's paired with the encoder
         // took over (see `Plan::without_quick_sync_decoding`).
         if rt.qsv_decode_failed
@@ -3290,7 +3690,12 @@ impl Job {
             segments_ready: self.ready_count.load(Relaxed),
             video,
             audio: self.plan.audio_plan(&self.media),
-            process: rt.process.clone(),
+            process: rt.process.clone().map(|mut process| {
+                if paused {
+                    (process.speed, process.fps) = (None, None);
+                }
+                process
+            }),
             restarts: rt.restarts,
             served_segments: self.served_segments.load(Relaxed),
             served_bytes: self.served_bytes.load(Relaxed),
@@ -3303,17 +3708,27 @@ impl Job {
         }
     }
 
-    /// A process's progress, with its speed over the last seconds (`recent`)
-    /// rather than FFmpeg's own, an average since it started.
-    fn update_progress(&self, progress: &HashMap<String, String>, start_ms: i64, recent: Option<f64>) {
+    /// A process's progress, with its speed and frame rate over the last
+    /// seconds (`recent`) rather than FFmpeg's own, averages since it
+    /// started: those stand in until the first seconds are measured, while
+    /// they tell (`averages`: not once it was paused, which they count as
+    /// time it was slow in).
+    fn update_progress(&self, progress: &HashMap<String, String>, start_ms: i64, recent: Option<f64>, averages: bool) {
         let mut rt = self.runtime.lock();
         let Some(p) = rt.process.as_mut() else { return };
         let num = |k: &str| progress.get(k).and_then(|v| v.trim().parse::<f64>().ok());
         p.frame = num("frame").map(|v| v as u64);
-        p.fps = num("fps").filter(|v| *v > 0.0);
+        let average_fps = num("fps").filter(|v| *v > 0.0);
         let average =
             progress.get("speed").and_then(|v| v.trim().trim_end_matches('x').parse().ok()).filter(|v: &f64| *v > 0.0);
-        p.speed = recent.filter(|v| *v > 0.0).or(average);
+        let recent = recent.filter(|v| *v > 0.0);
+        p.speed = recent.or(average.filter(|_| averages));
+        let rate = self.plan.video.as_ref().filter(|v| !v.copy).and_then(|v| self.media.stream(v.stream_index));
+        let rate = rate.and_then(|s| s.frame_rate).filter(|rate| rate.is_finite() && *rate > 0.0);
+        p.fps = match frames_a_second(recent, rate, average_fps.zip(average)) {
+            Some(fps) => Some(fps),
+            None => average_fps.filter(|_| averages),
+        };
         p.bitrate_kbps = progress.get("bitrate").and_then(|v| v.trim().trim_end_matches("kbits/s").parse().ok());
         p.total_size = num("total_size").map(|v| v as u64);
         p.dup_frames = num("dup_frames").map(|v| v as u64);
@@ -3324,6 +3739,17 @@ impl Job {
     }
 }
 
+/// The frames a second a process makes at `speed` × real time: that many
+/// times the video's frame `rate`, which a transcode keeps. Without a rate
+/// known, FFmpeg's average frames a second over its average speed
+/// (`averages`), both over the same time, are the frames in a second of
+/// video, though they read up to a third low for a process's first few
+/// seconds.
+fn frames_a_second(speed: Option<f64>, rate: Option<f64>, averages: Option<(f64, f64)>) -> Option<f64> {
+    let speed = speed?;
+    rate.or(averages.map(|(fps, average)| fps / average)).map(|rate| speed * rate)
+}
+
 /// The segments a process has made so far, and what each one made does:
 /// for either reader ([`read_segment_list`], [`read_fragments`]).
 struct SegmentsMade {
@@ -3331,6 +3757,9 @@ struct SegmentsMade {
     place: Place,
     next: Arc<AtomicU32>,
     spawned: Instant,
+    /// Whether it was started for a request waiting for its first segment,
+    /// by that request.
+    awaited: bool,
     /// Held until it made [`STARTED_AFTER`] segments.
     starting: Option<Starting>,
     metrics: Arc<Metrics>,
@@ -3343,7 +3772,9 @@ impl SegmentsMade {
     fn segment(&mut self, n: u32) {
         let job = &self.job;
         tracing::trace!(job = %job.id, "segment {n} ready");
-        if self.count == 0 {
+        // What a restart for a waiting request costs (see
+        // `Job::restart_wait`): not a move to another preset.
+        if self.count == 0 && self.awaited {
             job.runtime.lock().start_cost = Some(self.spawned.elapsed());
         }
         segment_written(job, &self.next, n, self.place);
@@ -3610,12 +4041,15 @@ fn segment_written(job: &Job, next: &AtomicU32, n: u32, place: Place) {
     job.notify.notify_waiters();
 }
 
+/// Reads the log and progress of process `generation` of `job`, started at
+/// `start_ms`.
 async fn read_progress(
     job: Arc<Job>,
     stderr: impl AsyncRead + Unpin,
     start_ms: i64,
     tail: Arc<Mutex<VecDeque<String>>>,
     pace: Arc<Mutex<Pace>>,
+    generation: u64,
 ) {
     const PROGRESS_KEYS: [&str; 12] = [
         "frame",
@@ -3640,10 +4074,14 @@ async fn read_progress(
                 if key == "progress" {
                     let out_us = block.get("out_time_us").and_then(|v| v.trim().parse::<f64>().ok());
                     let mut recent = None;
+                    // FFmpeg's own speed and frame rate are averages since
+                    // it started: right until it is first paused.
+                    let mut averages = true;
                     if let Some(us) = out_us.filter(|us| *us >= 0.0) {
                         let out_ms = start_ms + (us / 1000.0) as i64;
                         let mut pace = pace.lock();
                         pace.record(Instant::now(), out_ms);
+                        averages = !pace.resumed;
                         recent = pace.speed().map(|speed| {
                             // Held to the read rate past its burst: real time, as meant
                             // (players take less than 1× for a transcoder falling behind).
@@ -3653,7 +4091,7 @@ async fn read_progress(
                             if paced { READRATE } else { speed }
                         });
                     }
-                    job.update_progress(&block, start_ms, recent);
+                    job.update_progress(&block, start_ms, recent, averages);
                     block.clear();
                 } else {
                     block.insert(key.to_owned(), value.to_owned());
@@ -3663,7 +4101,7 @@ async fn read_progress(
         }
         let line = line.trim();
         if crate::ffmpeg::hardware_decoder_failed(line) {
-            job.decoded_in_software();
+            job.gpu_decoding_failed(generation);
         }
         if !line.is_empty() {
             let mut tail = tail.lock();
@@ -3820,6 +4258,7 @@ mod tests {
             exited,
             kill: None,
             pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
         };
         assert!(!p.will_produce(9), "already passed (pruned or skipped): must restart");
         assert!(p.will_produce(10));
@@ -3869,6 +4308,7 @@ mod tests {
             exited,
             kill: None,
             pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
         };
         let at = |next: u32, asked: u32| {
             p.next.store(next, Relaxed);
@@ -3880,8 +4320,16 @@ mod tests {
         job.pace_lead(&p);
         assert!(!p.paused());
         assert!(!job.far_ahead(100));
+        assert!(!job.yields(100));
 
         job.plan.throttle = true;
+        // While another player waits for a start, it pauses from 20 s ahead.
+        at(10, 0);
+        assert!(!job.yields(10), "18 s ahead");
+        at(11, 0);
+        assert!(job.yields(11), "20 s ahead");
+        at(11, 11);
+        assert!(!job.yields(11), "its own player waits");
         job.runtime.lock().process = Some(ProcessStatus { speed: Some(1.0), ..Default::default() });
         at(40, 0);
         job.pace_lead(&p);
@@ -3913,8 +4361,178 @@ mod tests {
         assert!(!p.paused());
     }
 
+    /// A process of `job` from segment 0, with the speed of its last 4 s at
+    /// `out_ms` of video.
+    fn going(out_ms: i64, speed: f64) -> (Proc, watch::Sender<bool>) {
+        let (exit_tx, exited) = watch::channel(false);
+        let pace = Arc::new(Mutex::new(Pace::default()));
+        let now = Instant::now();
+        pace.lock().record(now.checked_sub(Duration::from_secs(4)).unwrap(), out_ms - (4_000.0 * speed).round() as i64);
+        pace.lock().record(now, out_ms);
+        let p = Proc {
+            start: 0,
+            end: 500,
+            place: Place::Disk,
+            started: now,
+            next: Arc::new(AtomicU32::new(10)),
+            lookahead: 6,
+            pace,
+            exited,
+            kill: None,
+            pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
+        };
+        (p, exit_tx)
+    }
+
     #[test]
-    fn seeks_just_past_a_throttled_process_restart_it() {
+    fn a_process_tells_what_its_preset_makes_while_nothing_else_holds_it_back() {
+        use adaptive::Measured::{AtLeast, Exactly};
+        let dir = crate::testing::tempdir();
+        let mut job = job(dir.path(), (0..=500).map(|i| i * 2_000).collect());
+        job.plan.segment_seconds = 2.0;
+        let measured = |job: &Job, out_ms: i64, speed: f64| {
+            let (p, _exit) = going(out_ms, speed);
+            job.measured(&p).map(|(now, ..)| now)
+        };
+        // Without throttling, every speed is the computer's.
+        assert_eq!(measured(&job, 300_000, 1.0), Some(Exactly(1.0)));
+        // Throttled, so is the speed of its first two minutes of video.
+        (job.plan.throttle, job.plan.catchup) = (true, true);
+        assert_eq!(measured(&job, 60_000, 4.5), Some(Exactly(4.5)));
+        assert_eq!(measured(&job, 60_000, 1.0), Some(Exactly(1.0)), "a slow computer's real time");
+        // Past them, at the read rate's limit (as much video as time went
+        // by, and those two minutes), it is held to real time, or to
+        // something more as it gets there (a process that made 12 × real
+        // time read 4, then 1.4, on its way to 1): it could make more.
+        assert_eq!(measured(&job, 200_000, 1.0), Some(AtLeast(1.0)));
+        assert_eq!(measured(&job, 200_000, 2.0), Some(AtLeast(2.0)));
+        assert_eq!(measured(&job, 200_000, 1.4), Some(AtLeast(1.4)));
+        // Under real time, the computer holds it back.
+        assert_eq!(measured(&job, 200_000, 0.7), Some(Exactly(0.7)));
+        // Behind the limit (200 s of video after 300 s: a slow computer, or
+        // a process that was paused), it is held to twice real time, and
+        // anything under that is the computer's.
+        let behind = |job: &Job, speed: f64| {
+            let (mut p, _exit) = going(200_000, speed);
+            p.started = p.started.checked_sub(Duration::from_secs(300)).unwrap();
+            job.measured(&p).map(|(now, ..)| now)
+        };
+        assert_eq!(behind(&job, 1.4), Some(Exactly(1.4)));
+        assert_eq!(behind(&job, 1.0), Some(Exactly(1.0)));
+        assert_eq!(behind(&job, 2.0), Some(AtLeast(2.0)));
+        // An FFmpeg that can't catch up at a rate of its own reads freely
+        // there.
+        job.plan.catchup = false;
+        assert_eq!(behind(&job, 2.0), Some(Exactly(2.0)));
+        job.plan.catchup = true;
+        // The last seconds before the two minutes end count as past them:
+        // FFmpeg has read further than it has written.
+        assert_eq!(measured(&job, 115_000, 8.0), Some(AtLeast(8.0)));
+        // Of its preset, a burst tells by all of its last 20 s: 4.5 × real
+        // time over the last 4, after 10 s at 3.
+        let (p, _exit) = going(60_000, 4.5);
+        let first = p.pace.lock().samples[0];
+        p.pace.lock().samples.push_front((first.0.checked_sub(Duration::from_secs(10)).unwrap(), first.1 - 30_000));
+        let (now, of_its_preset, _) = job.measured(&p).unwrap();
+        assert_eq!(now, Exactly(4.5));
+        assert!(matches!(of_its_preset, Exactly(speed) if (speed - 48.0 / 14.0).abs() < 1e-9), "{of_its_preset:?}");
+        // Too young to tell.
+        let (p, _exit) = going(60_000, 4.5);
+        p.pace.lock().samples.pop_front();
+        assert_eq!(job.measured(&p), None);
+    }
+
+    /// A process stopped says where it stopped once the segments it listed
+    /// are in: one started in its place goes on after them, rather than
+    /// writing again a segment that may be served.
+    #[tokio::test]
+    async fn a_stopped_process_says_where_it_stopped() {
+        let (exit_tx, exited) = watch::channel(false);
+        let (kill_tx, kill_rx) = oneshot::channel::<()>();
+        let next = Arc::new(AtomicU32::new(5));
+        let p = Proc {
+            start: 0,
+            end: 50,
+            place: Place::Disk,
+            started: Instant::now(),
+            next: next.clone(),
+            lookahead: 6,
+            pace: Arc::default(),
+            exited,
+            kill: Some(kill_tx),
+            pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
+        };
+        // Segment 5 was listed just before the kill, and read after it.
+        tokio::spawn(async move {
+            let _ = kill_rx.await;
+            next.store(6, Relaxed);
+            let _ = exit_tx.send(true);
+        });
+        assert_eq!(p.stop().await, 6);
+    }
+
+    /// What a player has ahead of it early in a process: all that was made
+    /// since the process started, less what it can have played, for as long
+    /// as it asks for each segment as it comes.
+    #[test]
+    fn a_player_asking_for_each_segment_as_it_comes_has_what_was_made() {
+        let dir = crate::testing::tempdir();
+        let mut job = job(dir.path(), (0..=500).map(|i| i * 2_000).collect());
+        job.plan.segment_seconds = 2.0;
+        // From segment 0, 3 s ago, 20 segments made: 38 s past its first,
+        // of which a player has played 6 s at most.
+        let (mut p, _exit) = going(40_000, 8.0);
+        p.started = p.started.checked_sub(Duration::from_secs(3)).unwrap();
+        let ahead = |p: &Proc, asked: u32| {
+            job.last_requested.store(asked, Relaxed);
+            job.ahead_of_player(p, 20)
+        };
+        let has_it_all = |ahead: f64| (ahead - 32.0).abs() < 0.5;
+        assert!(has_it_all(ahead(&p, 19)), "the last one made");
+        assert!(has_it_all(ahead(&p, 20)), "the one being made");
+        assert!(has_it_all(ahead(&p, 21)), "and the one after it, fetched with it");
+        assert_eq!(ahead(&p, 22), -6.0, "past those two, a skip forward: that player waits");
+        assert_eq!(ahead(&p, 24), -10.0);
+        // Long in the process, what is ready past the segment it asked for.
+        p.started = p.started.checked_sub(Duration::from_secs(60)).unwrap();
+        assert_eq!(ahead(&p, 9), 20.0);
+        assert_eq!(ahead(&p, 20), -2.0, "nothing to spare: it waits for the one being made");
+    }
+
+    #[test]
+    fn a_paused_process_reports_no_speed() {
+        let dir = crate::testing::tempdir();
+        let mut job = job(dir.path(), (0..=500).map(|i| i * 2_000).collect());
+        (job.plan.segment_seconds, job.plan.throttle) = (2.0, true);
+        job.runtime.lock().process = Some(ProcessStatus { speed: Some(3.8), fps: Some(91.0), ..Default::default() });
+        let (p, _exit) = going(60_000, 3.8);
+        // Paused by the reader of its segments once it is far ahead, and
+        // suspended by its task: nothing comes from FFmpeg while it stands
+        // still, and its status doesn't go on saying 3.8×.
+        p.pause.send_replace(true);
+        p.suspended.store(true, Relaxed);
+        *job.process.try_lock().unwrap() = Some(p);
+        let process = job.status().process.unwrap();
+        assert_eq!((process.speed, process.fps), (None, None));
+        // What it made before still tells what its preset makes.
+        let guard = job.process.try_lock().unwrap();
+        let measured = job.measured(guard.as_ref().unwrap()).map(|(_, of_its_preset, _)| of_its_preset);
+        assert_eq!(measured, Some(adaptive::Measured::Exactly(3.8)));
+        guard.as_ref().unwrap().pause.send_replace(false);
+        guard.as_ref().unwrap().suspended.store(false, Relaxed);
+        drop(guard);
+        assert_eq!(job.status().process.unwrap().speed, Some(3.8));
+        // Where a process can't be suspended (macOS), one meant to pause
+        // goes on at the read rate, and its status goes on saying so.
+        job.process.try_lock().unwrap().as_ref().unwrap().pause.send_replace(true);
+        let process = job.status().process.unwrap();
+        assert_eq!((process.speed, process.fps), (Some(3.8), Some(91.0)));
+    }
+
+    #[test]
+    fn seeks_just_past_a_process_restart_it_where_that_is_quicker() {
         let dir = crate::testing::tempdir();
         let mut job = job(dir.path(), (0..=100).map(|i| i * 2_000).collect());
         job.plan.segment_seconds = 2.0;
@@ -3931,6 +4549,7 @@ mod tests {
             exited,
             kill: None,
             pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
         };
         let going = |speed: f64| {
             let at = Instant::now();
@@ -3940,38 +4559,53 @@ mod tests {
             pace.record(at + Duration::from_secs(3), 140_000 + (3_000.0 * speed) as i64);
         };
         going(1.0);
-        assert_eq!(job.throttled_wait(&p, 72), None, "no restart measured yet");
+        assert_eq!(job.restart_wait(&p, 72), None, "no restart measured yet");
         job.runtime.lock().start_cost = Some(Duration::from_millis(1_100));
         job.runtime.lock().stop_cost = Some(Duration::from_millis(100));
 
         // Two segments past the one being made: 2.5 segments of 2 s at real
         // time, against 1.2 s to restart.
-        let wait = job.throttled_wait(&p, 72).unwrap();
+        let wait = job.restart_wait(&p, 72).unwrap();
         assert!((wait.as_secs_f64() - 5.0).abs() < 0.001, "{wait:?}");
-        assert_eq!(job.throttled_wait(&p, 70), None, "half a segment: no quicker to restart");
-        // (a) Still in its burst (100 s made of 120).
+        // The one being made: half a segment, 1 s, at the read rate.
+        assert_eq!(job.restart_wait(&p, 70), None, "no quicker to restart");
+        job.runtime.lock().start_cost = Some(Duration::from_millis(500));
+        assert!(job.restart_wait(&p, 70).is_some(), "a quick start beats the read rate");
+        job.runtime.lock().start_cost = Some(Duration::from_millis(1_100));
+        // Held to the read rate, the one after it too: 1.5 segments, 3 s.
+        assert!(job.restart_wait(&p, 71).is_some());
+        // Where the encoder is what limits it, in its burst (100 s made of
+        // 120) or slower than the read rate: a restart skips the segments
+        // before, and is quicker only past the one being made and the next,
+        // which a player fetching two at once may ask for first.
         p.next.store(50, Relaxed);
-        assert_eq!(job.throttled_wait(&p, 52), None);
+        assert!(job.restart_wait(&p, 52).is_some());
         p.next.store(70, Relaxed);
-        // (b) Slower than the read rate: the encoder is what limits it.
         going(0.7);
-        assert_eq!(job.throttled_wait(&p, 72), None);
+        assert!(job.restart_wait(&p, 72).is_some());
+        assert_eq!(job.restart_wait(&p, 70), None);
+        assert_eq!(job.restart_wait(&p, 71), None, "4.3 s to wait, but a skip passes a segment at least");
+        going(8.0);
+        assert_eq!(job.restart_wait(&p, 72), None, "0.6 s to wait at 8× real time");
+        // Standing still (its input stopped coming): no wait to count.
+        going(0.0);
+        assert_eq!(job.restart_wait(&p, 72), None);
         going(1.05);
-        assert!(job.throttled_wait(&p, 72).is_some());
         // (c) A restart costing more than the wait.
         job.runtime.lock().start_cost = Some(Duration::from_secs(6));
-        assert_eq!(job.throttled_wait(&p, 72), None);
+        assert_eq!(job.restart_wait(&p, 72), None);
         job.runtime.lock().start_cost = Some(Duration::from_millis(1_100));
         // (d) Another request waits for a segment the process is about to make.
         let other = Waiting::register(&job, 71);
-        assert_eq!(job.throttled_wait(&p, 72), None);
+        assert_eq!(job.restart_wait(&p, 72), None);
         drop(other);
         let this = Waiting::register(&job, 72);
-        assert!(job.throttled_wait(&p, 72).is_some(), "the request itself doesn't count");
+        assert!(job.restart_wait(&p, 72).is_some(), "the request itself doesn't count");
         drop(this);
-        // Not throttled at all.
+        // Not throttled: the same past the one being made.
         job.plan.throttle = false;
-        assert_eq!(job.throttled_wait(&p, 72), None);
+        assert!(job.restart_wait(&p, 72).is_some());
+        assert_eq!(job.restart_wait(&p, 70), None);
     }
 
     #[test]
@@ -4020,6 +4654,7 @@ mod tests {
             catchup: false,
             warnings: vec![],
             segment_format: Default::default(),
+            sound_read_apart: true,
         };
         let job = Job::new(
             "test".into(),
@@ -4162,12 +4797,16 @@ mod tests {
         let jobs = manager_with(dir.path(), ff);
         let background = jobs.background.clone();
         let seen = Arc::new(AtomicBool::new(false));
+        let waited = Arc::new(AtomicBool::new(false));
         let watch = tokio::spawn({
-            let (background, seen) = (background.clone(), seen.clone());
+            let (background, seen, waited) = (background.clone(), seen.clone(), waited.clone());
             async move {
                 loop {
                     if background.starting() {
                         seen.store(true, Relaxed);
+                    }
+                    if background.waited() {
+                        waited.store(true, Relaxed);
                     }
                     tokio::time::sleep(Duration::from_millis(1)).await;
                 }
@@ -4186,11 +4825,14 @@ mod tests {
         jobs.segment(&job, STARTED_AFTER - 1).await.unwrap();
         watch.abort();
         assert!(seen.load(Relaxed), "held while the job started");
+        assert!(waited.load(Relaxed), "its player waited");
+        assert!(job.runtime.lock().start_cost.is_some(), "what a restart for a waiting player costs");
         let deadline = Instant::now() + Duration::from_secs(5);
         while background.starting() && Instant::now() < deadline {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         assert!(!background.starting(), "started once its first segments are out");
+        assert!(!background.waited());
         jobs.remove(&created.id).await;
         tokio::time::sleep(background::AFTER_TRANSCODE + Duration::from_millis(100)).await;
         assert!(!background.held(), "free once nothing transcodes");
@@ -4339,6 +4981,7 @@ mod tests {
                     main10: false,
                     low_power: false,
                     max_sizes: Vec::new(),
+                    reorder_frames: None,
                 }],
                 ..Default::default()
             },
@@ -4396,6 +5039,7 @@ mod tests {
                     main10: false,
                     low_power: false,
                     max_sizes: Vec::new(),
+                    reorder_frames: None,
                 }],
                 ..Default::default()
             },
@@ -4570,6 +5214,7 @@ mod tests {
             exited,
             kill: Some(kill_tx),
             pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
         }
     }
 
@@ -4915,6 +5560,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let ff = Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -5008,11 +5654,13 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let caps = transcoder_api::Capabilities {
             ffmpeg_available: true,
             ffprobe_available: true,
             encoders: vec![x264],
+            noise_drop: true,
             ..Default::default()
         };
         let ff = Ffmpeg { ffmpeg: "ffmpeg".into(), ffprobe: "ffprobe".into(), caps, segment_times_relative: true };
@@ -5068,7 +5716,10 @@ mod tests {
         };
         // The player has asked for segment 1: from segment 3 on, the stream goes on at 1.5 Mbps.
         job.last_requested.store(1, Relaxed);
+        let own = job.plan.video.as_ref().unwrap().bitrate_kbps;
+        assert_eq!(job.status().video.unwrap().bitrate_kbps, Some(own));
         assert_eq!(jobs.set_bitrate(&job, 1_500).await.unwrap(), 1_500);
+        assert_eq!(job.status().video.unwrap().bitrate_kbps, Some(1_500), "its status says what it makes now");
         // (A process still running restarts at once: segment 3 may be made again already.)
         assert!(job.is_ready(1) && job.is_ready(2), "what the player may be fetching stays");
         assert_eq!(size(&job.segment_path(2)), before[2].0, "and is the same");
@@ -5080,7 +5731,6 @@ mod tests {
         }
         // Asked again, nothing changes; never above the job's own, nor below 1 Mbps.
         assert_eq!(jobs.set_bitrate(&job, 1_500).await.unwrap(), 1_500);
-        let own = job.plan.video.as_ref().unwrap().bitrate_kbps;
         assert_eq!(jobs.set_bitrate(&job, 50_000).await.unwrap(), own);
         assert_eq!(jobs.set_bitrate(&job, 10).await.unwrap(), MIN_BITRATE_KBPS);
         jobs.remove(&created.id).await;
@@ -5369,7 +6019,7 @@ mod tests {
         let block = |pairs: &[(&str, &str)]| -> HashMap<String, String> {
             pairs.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect()
         };
-        job.update_progress(&block(&[("fps", "50")]), 0, None);
+        job.update_progress(&block(&[("fps", "50")]), 0, None, true);
         assert!(job.status().process.is_none(), "no process, nothing to update");
 
         job.runtime.lock().process = Some(ProcessStatus::default());
@@ -5384,19 +6034,41 @@ mod tests {
             ]),
             12_000,
             None,
+            true,
         );
         let p = job.status().process.unwrap();
         assert_eq!((p.frame, p.fps, p.speed, p.bitrate_kbps), (Some(120), Some(48.5), Some(2.1), Some(3000.5)));
         // How fast it went lately wins over FFmpeg's average since it started.
-        job.update_progress(&block(&[("speed", "6.2x")]), 12_000, Some(1.0));
+        job.update_progress(&block(&[("speed", "6.2x")]), 12_000, Some(1.0), true);
         assert_eq!(job.status().process.unwrap().speed, Some(1.0));
         assert_eq!((p.out_time_ms, p.drop_frames), (17_000, Some(2)), "absolute media time");
+        // The frames a second with it: FFmpeg's 150 at 6.2× are 24.2 for
+        // each second of video, whatever it makes now.
+        job.update_progress(&block(&[("speed", "6.2x"), ("fps", "150")]), 12_000, Some(2.0), true);
+        let p = job.status().process.unwrap();
+        assert_eq!((p.speed, p.fps.map(|fps| (fps * 10.0).round())), (Some(2.0), Some(484.0)));
+        // Where the video's frame rate is known, by that: a process's first
+        // averages gave 19 frames to a second of a 24 fps film.
+        assert_eq!(frames_a_second(Some(4.3), Some(24.0), Some((110.0, 5.74))), Some(4.3 * 24.0));
+        assert_eq!(frames_a_second(None, Some(24.0), Some((110.0, 5.74))), None, "no speed yet");
+
+        // Once it was paused, FFmpeg's averages count the time it stood
+        // still: 0.5× and 12 frames a second of a process that keeps ahead.
+        // Nothing is said until its speed is measured again.
+        let after_a_pause = block(&[("speed", "0.5x"), ("fps", "12")]);
+        job.update_progress(&after_a_pause, 12_000, None, false);
+        let p = job.status().process.unwrap();
+        assert_eq!((p.speed, p.fps), (None, None));
+        job.update_progress(&after_a_pause, 12_000, Some(2.0), false);
+        let p = job.status().process.unwrap();
+        assert_eq!((p.speed, p.fps), (Some(2.0), Some(48.0)));
 
         // Values ffmpeg doesn't know yet.
         job.update_progress(
             &block(&[("fps", "0.00"), ("speed", "N/A"), ("bitrate", "N/A"), ("out_time_us", "-9223372036854775807")]),
             12_000,
             None,
+            true,
         );
         let p = job.status().process.unwrap();
         assert_eq!((p.fps, p.speed, p.bitrate_kbps), (None, None, None));
@@ -5412,13 +6084,13 @@ mod tests {
         let stderr: &[u8] = b"frame=1\nprogress=continue\n\
             [hevc @ 000001c1] Failed setup for format vulkan: hwaccel initialisation returned error.\n\
             frame=2\nprogress=continue\n";
-        read_progress(job.clone(), stderr, 0, tail.clone(), pace).await;
+        read_progress(job.clone(), stderr, 0, tail.clone(), pace, 0).await;
         assert!(job.runtime.lock().decoded_in_software);
         assert_eq!(job.status().warnings, ["GPU decoding failed, using the CPU"]);
         assert_eq!(tail.lock().len(), 1, "the line is kept for a failure's message too");
 
         let fine = Arc::new(self::job(dir.path(), vec![0, 4_000]));
-        read_progress(fine.clone(), &b"frame=1\nprogress=continue\n"[..], 0, tail, Arc::default()).await;
+        read_progress(fine.clone(), &b"frame=1\nprogress=continue\n"[..], 0, tail, Arc::default(), 0).await;
         assert!(!fine.runtime.lock().decoded_in_software && fine.status().warnings.is_empty());
     }
 
@@ -5434,6 +6106,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let ff = Ffmpeg {
             ffmpeg: "ffmpeg".into(),
@@ -5470,6 +6143,115 @@ mod tests {
         assert_eq!(shown(&job), (Some("cpu".into()), Some("hybrid".into())));
     }
 
+    /// Where FFmpeg decodes on the CPU a video the GPU couldn't (NVIDIA's,
+    /// beside a software encode on the automatic preset), what its process
+    /// makes is kept under the kind of encode it is there, from the moment
+    /// it says so, and the job's next process of that kind starts under it.
+    /// A process stopped since changes no other's kind.
+    #[tokio::test]
+    async fn speeds_made_where_the_gpu_couldnt_decode_are_kept_as_the_cpus() {
+        use transcoder_api::{EncoderInfo, HwAccel, MediaStream, StreamKind, VideoRequest};
+        let dir = crate::testing::tempdir();
+        let ff = || {
+            let encoder = |name: &str, accel: HwAccel| EncoderInfo {
+                name: name.into(),
+                codec: VideoCodec::H264,
+                hardware: accel != HwAccel::None,
+                accel,
+                main10: false,
+                low_power: false,
+                max_sizes: Vec::new(),
+                reorder_frames: None,
+            };
+            Ffmpeg {
+                ffmpeg: dir.path().join("no-ffmpeg"),
+                ffprobe: dir.path().join("no-ffprobe"),
+                caps: transcoder_api::Capabilities {
+                    ffmpeg_available: true,
+                    encoders: vec![encoder("h264_nvenc", HwAccel::Nvenc), encoder("libx264", HwAccel::None)],
+                    hwaccels: vec!["cuda".into()],
+                    ..Default::default()
+                },
+                segment_times_relative: true,
+            }
+        };
+        let video = MediaStream {
+            kind: StreamKind::Video,
+            codec: "h264".into(),
+            width: Some(1920),
+            height: Some(1080),
+            frame_rate: Some(24.0),
+            ..Default::default()
+        };
+        let media = MediaInfo { duration_ms: Some(60_000), streams: vec![video], ..Default::default() };
+        let mut req =
+            JobRequest { input: "/media/movie.mkv".into(), video: Some(VideoRequest::default()), ..Default::default() };
+        req.options.hwaccel = HwAccel::None;
+        req.options.preset = Some(adaptive::AUTO.into());
+        let plan = Plan::build(&req, &media, &ff(), None).unwrap();
+        let v = plan.video.as_ref().unwrap();
+        assert_eq!((v.hw_decode.as_deref(), v.encoder.as_ref().map(|e| e.hardware)), (Some("cuda"), Some(false)));
+        // On the CPU, it is what a job planned to decode there is.
+        let (on_gpu, on_cpu) = (plan.encode_kind(&media), plan.without_gpu_decoding().encode_kind(&media));
+        req.options.hardware_decoding = false;
+        assert_eq!(on_cpu, Plan::build(&req, &media, &ff(), None).unwrap().encode_kind(&media));
+        assert!(on_gpu.is_some() && on_gpu != on_cpu, "{on_gpu:?}");
+
+        let mut job = job(dir.path(), plan.boundaries.clone());
+        (job.plan, job.media) = (plan.clone(), Arc::new(media));
+        let job = Arc::new(job);
+        // Its second process, as started: at `faster`, on the GPU's kind.
+        let (kind, kind_on_cpu) = job.encode_kinds(&plan);
+        assert_eq!((&kind, &kind_on_cpu), (&on_gpu, &on_cpu));
+        {
+            let mut rt = job.runtime.lock();
+            (rt.generation, rt.kind, rt.kind_on_cpu) = (2, kind, kind_on_cpu);
+            rt.state = JobState::Running;
+            rt.process = Some(ProcessStatus::default());
+            rt.preset = Some((3, Instant::now()));
+        }
+        let fell_back = |generation: u64| {
+            let stderr: &[u8] =
+                b"[h264 @ 0x55d0] Failed setup for format cuda: hwaccel initialisation returned error.\n";
+            read_progress(job.clone(), stderr, 0, Arc::default(), Arc::default(), generation)
+        };
+        // Said by the process before it: the job says so, its kind stays.
+        fell_back(1).await;
+        assert!(job.runtime.lock().decoded_in_software);
+        assert_eq!(job.runtime.lock().kind, on_gpu);
+        // Said by its own: the CPU's kind from then on, and from the start
+        // for the next process of the GPU's.
+        fell_back(2).await;
+        assert_eq!(job.runtime.lock().kind, on_cpu);
+        assert_eq!(job.encode_kinds(&plan), (on_cpu.clone(), on_cpu.clone()));
+
+        // It makes three times real time: learned for the CPU's kind alone.
+        let jobs = manager_with(dir.path(), ff());
+        jobs.jobs.lock().insert(job.id.clone(), job.clone());
+        let pace = Arc::new(Mutex::new(Pace::default()));
+        let (now, from) = (Instant::now(), job.plan.boundaries[2]);
+        pace.lock().record(now.checked_sub(Duration::from_secs(3)).unwrap(), from);
+        pace.lock().record(now, from + 9_000);
+        *job.process.lock().await = Some(Proc {
+            start: 2,
+            end: 10,
+            place: Place::Disk,
+            started: Instant::now(),
+            next: Arc::new(AtomicU32::new(2)),
+            lookahead: 3,
+            pace,
+            exited: watch::channel(false).1,
+            kill: None,
+            pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
+        });
+        jobs.adapt().await;
+        let speeds = jobs.preset_speeds.lock();
+        let at_faster = |kind: &Option<String>| speeds.get(kind.as_ref().unwrap()).and_then(|s| s.expect(3, now));
+        assert!(at_faster(&on_cpu).is_some_and(|speed| (speed - 3.0).abs() < 0.01), "{:?}", speeds.keys());
+        assert_eq!(at_faster(&on_gpu), None, "{:?}", speeds.keys());
+    }
+
     /// What an Iris Xe passes at start-up on Windows with Pley's FFmpeg:
     /// Quick Sync's encoder, its pipeline and its tone mapping, libplacebo
     /// at the speeds it measures, and OpenCL's tone mapping of Dolby Vision.
@@ -5483,6 +6265,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         Ffmpeg {
             ffmpeg: dir.join("no-ffmpeg"),
@@ -5728,6 +6511,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let ff = Ffmpeg {
             ffmpeg: dir.path().join("no-ffmpeg"),
@@ -5855,6 +6639,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let caps = Capabilities {
             ffmpeg_available: true,
@@ -6290,6 +7075,75 @@ mod tests {
         Some((input, jobs))
     }
 
+    /// The first segment of a process that starts past the beginning (a
+    /// seek, a move to another preset) has its sound start where the one
+    /// before it ends, made by a process going on through: no hole for
+    /// players to stop at, its sound copied or converted. Needs FFmpeg
+    /// (skipped otherwise).
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_process_past_the_beginning_leaves_no_hole_in_the_sound() {
+        use transcoder_api::{AudioMode, AudioRequest, TranscodeOptions, VideoRequest};
+        let dir = crate::testing::tempdir();
+        let Some((input, jobs)) = with_sound(dir.path()) else { return };
+        let ask = |start_ms: Option<i64>, mode: AudioMode| JobRequest {
+            input: input.to_string_lossy().into_owned(),
+            video: Some(VideoRequest { mode: VideoMode::Transcode, ..Default::default() }),
+            audio: Some(AudioRequest { mode, ..Default::default() }),
+            segment_seconds: Some(2.0),
+            start_ms,
+            options: TranscodeOptions {
+                throttle: false,
+                in_memory: false,
+                preset: Some("veryfast".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        // Where a segment's sound starts and ends (s).
+        let sound = |path: &Path| {
+            let out = std::process::Command::new("ffprobe")
+                .args(["-v", "error", "-select_streams", "a", "-show_entries", "packet=pts_time,duration_time"])
+                .args(["-of", "csv=p=0"])
+                .arg(path)
+                .output()
+                .unwrap();
+            let packets: Vec<(f64, f64)> = String::from_utf8_lossy(&out.stdout)
+                .lines()
+                .filter_map(|line| {
+                    let mut fields = line.split(',').map(|f| f.trim().parse::<f64>());
+                    Some((fields.next()?.ok()?, fields.next()?.ok()?))
+                })
+                .collect();
+            let starts = packets.iter().map(|p| p.0).fold(f64::INFINITY, f64::min);
+            let ends = packets.iter().map(|p| p.0 + p.1).fold(f64::NEG_INFINITY, f64::max);
+            (starts, ends)
+        };
+        for mode in [AudioMode::Copy, AudioMode::Transcode] {
+            let through = jobs.create(ask(None, mode)).await.unwrap();
+            let through = jobs.get(&through.id).unwrap();
+            let (_, before_ends) = sound(&jobs.segment(&through, 2).await.unwrap());
+            let started = jobs.create(ask(Some(6_000), mode)).await.unwrap();
+            let started = jobs.get(&started.id).unwrap();
+            let (first_starts, _) = sound(&jobs.segment(&started, 3).await.unwrap());
+            // It was the video's two frames short (80 ms). Copied, the very
+            // next packet; converted, over the last a frame at most, and
+            // the encoder's first, silent (1024 samples at 48 kHz: 21 ms
+            // each), which players drop.
+            let hole = first_starts - before_ends;
+            let (least, most) = if mode == AudioMode::Copy { (-0.001, 0.001) } else { (-0.045, 0.001) };
+            assert!(hole > least && hole < most, "{mode:?}: {before_ends:.3} to {first_starts:.3}");
+            // A process held between two stretches made before (a skip back
+            // after a seek, here one segment long) ends its sound where the
+            // next segment's starts, however far before its start the seek
+            // landed (on this file's keyframe 2 s before).
+            let (_, held_ends) = sound(&jobs.segment(&started, 2).await.unwrap());
+            let hole = first_starts - held_ends;
+            assert!(hole > least && hole < most, "{mode:?}, held: {held_ends:.3} to {first_starts:.3}");
+            jobs.remove(&through.id).await;
+            jobs.remove(&started.id).await;
+        }
+    }
+
     /// fMP4 segments of 2 s of `input`, its video made as `mode` says and
     /// its sound AAC, made at full speed with x264's `veryfast`.
     fn fmp4_request(input: &Path, mode: VideoMode) -> JobRequest {
@@ -6558,7 +7412,7 @@ mod tests {
     fn fmp4_restarts_keep_the_encoder_their_init_was_made_with() {
         let gpu = InitEncoder { hardware: true, stand_in: None, preset: None };
         let x264 = InitEncoder { hardware: false, stand_in: Some("libx264".into()), preset: Some(2) };
-        let software = InitEncoder { hardware: false, stand_in: None, preset: Some(4) };
+        let software = InitEncoder { hardware: false, stand_in: None, preset: Some(3) };
         // (pinned, planned on the GPU, a stand-in, the hardware failed, preset asked, a hardware session).
         let choose = |pinned: Option<&InitEncoder>, failed: bool, preset: Option<usize>, hw_slot: bool| {
             restart_encoder(pinned, true, true, failed, preset, hw_slot)
@@ -6583,7 +7437,7 @@ mod tests {
 
         // Made by the stand-in: it stays, with a hardware session free,
         // at its preset whatever is asked.
-        assert_eq!(choose(Some(&x264), false, Some(5), true).unwrap(), (EncoderChoice::Kept, Some(2)));
+        assert_eq!(choose(Some(&x264), false, Some(3), true).unwrap(), (EncoderChoice::Kept, Some(2)));
         assert_eq!(choose(Some(&x264), true, None, false).unwrap(), (EncoderChoice::Kept, Some(2)));
         let err = restart_encoder(Some(&x264), true, false, false, None, true).unwrap_err();
         assert!(matches!(err, ApiError::Failed(_)), "{err:?}");
@@ -6591,7 +7445,7 @@ mod tests {
         // A software encode planned: the planned encoder, at the init's preset.
         assert_eq!(
             restart_encoder(Some(&software), false, false, false, Some(0), false).unwrap(),
-            (EncoderChoice::Planned, Some(4))
+            (EncoderChoice::Planned, Some(3))
         );
         assert_eq!(
             restart_encoder(None, false, false, false, Some(0), false).unwrap(),
@@ -6615,7 +7469,8 @@ mod tests {
     /// A job on the automatic preset, made to look behind its player with
     /// a process that is slow (a stand-in for the real one, stopped): what
     /// `adapt` does with it.
-    async fn adapted(format: SegmentFormat) -> (Option<usize>, Option<usize>) {
+    /// `sought`: a request waits for that segment meanwhile (a seek).
+    async fn adapted(format: SegmentFormat, sought: Option<u32>) -> (Option<usize>, Option<usize>) {
         let dir = crate::testing::tempdir();
         let Some((input, jobs)) = with_sound(dir.path()) else { return (None, None) };
         let mut req = fmp4_request(&input, VideoMode::Transcode);
@@ -6629,8 +7484,13 @@ mod tests {
         }
         let pinned = job.init_encoder.lock().as_ref().and_then(|e| e.preset);
         assert_eq!(pinned.is_some(), format == SegmentFormat::Fmp4, "an fMP4 job's preset is its init's");
-        // Its exit sender gone: stopping it doesn't wait.
+        // Its exit sender gone: stopping it doesn't wait. In its burst, at
+        // half real time over the last 3 s.
         let (_, exited) = watch::channel(false);
+        let pace = Arc::new(Mutex::new(Pace::default()));
+        let (now, from) = (Instant::now(), job.plan.boundaries[5]);
+        pace.lock().record(now.checked_sub(Duration::from_secs(3)).unwrap(), from);
+        pace.lock().record(now, from + 1_500);
         *job.process.lock().await = Some(Proc {
             start: 5,
             end: 15,
@@ -6638,10 +7498,11 @@ mod tests {
             started: Instant::now(),
             next: Arc::new(AtomicU32::new(5)),
             lookahead: 6,
-            pace: Arc::default(),
+            pace,
             exited,
             kill: None,
             pause: Arc::new(watch::channel(false).0),
+            suspended: Arc::default(),
         });
         job.last_requested.store(5, Relaxed);
         {
@@ -6650,8 +7511,13 @@ mod tests {
             rt.process = Some(ProcessStatus { speed: Some(0.5), ..Default::default() });
             rt.preset = Some((3, Instant::now().checked_sub(Duration::from_secs(60)).unwrap()));
         }
+        let seek = sought.map(|n| Waiting::register(&job, n));
         jobs.adapt().await;
         let after = job.runtime.lock().preset.map(|(i, _)| i);
+        if seek.is_some() {
+            assert_eq!(job.process.lock().await.as_ref().map(|p| p.start), Some(5), "left for the seek to restart");
+        }
+        drop(seek);
         if format == SegmentFormat::Fmp4 {
             assert_eq!(job.process.lock().await.as_ref().map(|p| p.start), Some(5), "left alone");
             // Made again later, it is at the init's preset.
@@ -6667,13 +7533,40 @@ mod tests {
 
     #[tokio::test(flavor = "multi_thread")]
     async fn the_automatic_preset_moves_ts_jobs_only() {
-        let (ts, _) = adapted(SegmentFormat::Ts).await;
-        let (fmp4, _) = adapted(SegmentFormat::Fmp4).await;
+        let (ts, _) = adapted(SegmentFormat::Ts, None).await;
+        let (fmp4, _) = adapted(SegmentFormat::Fmp4, None).await;
         if ts.is_none() {
             return;
         }
-        assert_eq!(ts, Some(2), "behind its player and slow: a step faster");
+        assert_eq!(ts, Some(0), "behind its player at half real time: the fastest, at once");
         assert_eq!(fmp4, Some(3), "pinned: where it was");
+    }
+
+    /// A request for a segment far from the process (a seek) restarts it
+    /// there: a move meanwhile would start a process only to stop it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_preset_move_leaves_the_process_to_a_seek() {
+        let (moved, _) = adapted(SegmentFormat::Ts, Some(40)).await;
+        if moved.is_none() {
+            return;
+        }
+        assert_eq!(moved, Some(3), "not moved");
+    }
+
+    #[test]
+    fn a_request_far_from_the_process_is_a_seek() {
+        let dir = crate::testing::tempdir();
+        let job = job(dir.path(), (0..=100).map(|i| i * 2_000).collect());
+        job.mark_ready(30, Place::Disk);
+        // A process at segment 10 makes the next 6 soon.
+        let asked = |n| {
+            let _waiting = Waiting::register(&job, n);
+            job.sought_elsewhere(10, 6)
+        };
+        assert!(!asked(10) && !asked(16), "it makes them");
+        assert!(asked(17) && asked(9) && asked(40), "it doesn't");
+        assert!(!asked(30), "made already: it is served as it is");
+        assert!(!job.sought_elsewhere(10, 6), "nobody waits");
     }
 
     /// Each rendition of an fMP4 job has its own init, its segments laid
@@ -6743,6 +7636,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let caps = transcoder_api::Capabilities {
             ffmpeg_available: true,
@@ -6800,6 +7694,7 @@ mod tests {
                 place: Place::Disk,
                 next: Arc::new(AtomicU32::new(start)),
                 spawned: Instant::now(),
+                awaited: false,
                 starting: Some(background.start()),
                 metrics: Arc::default(),
                 pause: Arc::new(watch::channel(false).0),
