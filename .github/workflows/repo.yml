@@ -1,14 +1,22 @@
 name: Repository
 
-# What belongs to no single part: the workflows themselves, and the
-# spelling of the docs (specs/practices.md#from-pley). On pull requests
-# and pushes to main that change them, and by hand.
+# What belongs to no single part: the workflows themselves, the spelling
+# of the docs, and Prettier's formatting (specs/practices.md#from-pley).
+# On pull requests and pushes to main that change them, and by hand.
 on:
   pull_request:
     paths:
       - .github/workflows/**
-      - scripts/check-spelling.mjs
+      - scripts/**
       - package.json
+      # What Prettier formats outside web/, which web.yml checks.
+      - bun.lock
+      - .prettierrc.json5
+      - .prettierignore
+      - mockups/web/**
+      - tools/**/*.json
+      - "**/*.yml"
+      - "**/*.yaml"
       # What the spelling check reads: docs, and the apps' English words.
       - "**/*.md"
       - "**/locales/en/**"
@@ -20,8 +28,16 @@ on:
     branches: [main]
     paths:
       - .github/workflows/**
-      - scripts/check-spelling.mjs
+      - scripts/**
       - package.json
+      # What Prettier formats outside web/, which web.yml checks.
+      - bun.lock
+      - .prettierrc.json5
+      - .prettierignore
+      - mockups/web/**
+      - tools/**/*.json
+      - "**/*.yml"
+      - "**/*.yaml"
       # What the spelling check reads: docs, and the apps' English words.
       - "**/*.md"
       - "**/locales/en/**"
@@ -67,3 +83,17 @@ jobs:
         with:
           bun-version-file: package.json
       - run: bun scripts/check-spelling.mjs
+
+  formatting:
+    name: Formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile
+      - run: bun run format:check

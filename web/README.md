@@ -14,9 +14,10 @@ in `src/ui/`, the shell in `src/shell/`, and the browsing pieces
 set and text size (`src/shell/look.ts`), before the page draws.
 
 ```sh
-bun install
+bun install && (cd .. && bun install)   # Prettier is the root's
 bun run dev        # http://localhost:5173, the API passed to cargo run -p bosh on 2674
-bun run check      # the generated client, types, words outside the catalogs, and tests
+bun run check      # the generated client, types, words outside the catalogs, formatting, and tests
+bun run format     # Prettier, as the root's .prettierrc.json5 says
 bun run build      # dist/, which release builds of the server embed
 ```
 

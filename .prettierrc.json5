@@ -1,0 +1,9 @@
+// Prettier's settings for the web client, the mockups, the scripts and the
+// YAML (.prettierignore says what it leaves alone).
+{
+  // The same width as rustfmt's max_width (rustfmt.toml).
+  printWidth: 120,
+  plugins: ["prettier-plugin-tailwindcss"],
+  // The design tokens and variants the class order follows.
+  tailwindStylesheet: "./web/src/styles.css",
+}
