@@ -180,6 +180,7 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
                     main10: true,
                     low_power: false,
                     max_sizes: Vec::new(),
+                    reorder_frames: None,
                 }]
             } else {
                 Vec::new()

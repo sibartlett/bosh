@@ -583,6 +583,12 @@ pub struct EncoderInfo {
     /// (#306).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub max_sizes: Vec<(u32, u32)>,
+    /// How many frames a hardware encoder shows a keyframe after it decodes
+    /// it, with the options jobs give it: measured at start-up, as its
+    /// driver decides on B-frames. `None` where that failed, and for the
+    /// software encoders, whose delay the transcoder knows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reorder_frames: Option<u8>,
 }
 
 impl EncoderInfo {

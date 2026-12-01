@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/ffmpeg.rs (https://github.com/pley-media-server/pley, commit
 // 58a033afd; Rockchip from commit f1abe05b7, #361; the device tree from commits bd4ea9478, #371, and
-// 8a060412d, #374), Copyright (c) 2026 the Pley authors.
+// 8a060412d, #374; the automatic preset's rework from commit b1699ddf1, #301), Copyright (c) 2026 the
+// Pley authors.
 //! Discovery of the local FFmpeg installation: version, working encoders
 //! (test-encodes, not just "compiled in"), tone mappers, throttling support and
 //! segment muxer semantics. Results are cached on disk keyed by the binaries'
@@ -26,7 +27,7 @@ use crate::devices::{self, ChipHidden};
 use crate::util::{self, resolve_executable};
 
 /// Bump when detection logic changes so stale caches are ignored.
-const DETECTION_REVISION: u32 = 33;
+const DETECTION_REVISION: u32 = 34;
 
 pub struct Ffmpeg {
     pub ffmpeg: PathBuf,
@@ -341,6 +342,32 @@ fn leak(s: String) -> &'static str {
     Box::leak(s.into_boxed_str())
 }
 
+/// What a start-up encode with an encoder of `accel` reads, before its own
+/// options: `frames` frames of lavfi's `input`, in 10 bits for `main10`,
+/// on the device of the encoder's GPU (uploaded to VAAPI's), as jobs give
+/// it its frames.
+fn encoder_input(accel: HwAccel, main10: bool, input: &str, frames: u32) -> Vec<String> {
+    let mut args: Vec<&str> = vec!["-hide_banner", "-nostdin", "-loglevel", "error"];
+    if accel == HwAccel::Vaapi {
+        args.extend(["-vaapi_device", devices::vaapi_device()]);
+    }
+    // On Intel's GPU, as jobs encode.
+    let qsv = crate::plan::qsv_vaapi_devices(devices::qsv_device());
+    if accel == HwAccel::Qsv && crate::plan::QSV_ON_VAAPI {
+        args.extend(qsv.iter().map(String::as_str));
+    }
+    let frames = frames.to_string();
+    args.extend(["-f", "lavfi", "-i", input, "-frames:v", &frames]);
+    match (accel, main10) {
+        (HwAccel::Vaapi, false) => args.extend(["-vf", "format=nv12,hwupload"]),
+        (HwAccel::Vaapi, true) => args.extend(["-vf", "format=p010,hwupload"]),
+        (HwAccel::Rkmpp, _) => args.extend(["-pix_fmt", "nv12"]),
+        (_, false) => args.extend(["-pix_fmt", "yuv420p"]),
+        (_, true) => args.extend(["-pix_fmt", crate::plan::ten_bit_format(accel)]),
+    }
+    args.into_iter().map(str::to_owned).collect()
+}
+
 /// A test encode with `name`; `main10`: 10-bit HEVC (Main 10), as
 /// transcodes that keep HDR encode it ([`crate::plan`]'s encoder arguments);
 /// `low_power`: Quick Sync's low-power mode, which older Intel GPUs lack.
@@ -397,23 +424,8 @@ async fn test_encoder_at(
     size: (u32, u32),
 ) -> bool {
     let source = format!("color=black:s={}x{}:r=25:d=0.2", size.0, size.1);
-    let mut args: Vec<&str> = vec!["-hide_banner", "-nostdin", "-loglevel", "error"];
-    if accel == HwAccel::Vaapi {
-        args.extend(["-vaapi_device", devices::vaapi_device()]);
-    }
-    // On Intel's GPU, as jobs encode.
-    let qsv = crate::plan::qsv_vaapi_devices(devices::qsv_device());
-    if accel == HwAccel::Qsv && crate::plan::QSV_ON_VAAPI {
-        args.extend(qsv.iter().map(String::as_str));
-    }
-    args.extend(["-f", "lavfi", "-i", &source, "-frames:v", "3"]);
-    match (accel, main10) {
-        (HwAccel::Vaapi, false) => args.extend(["-vf", "format=nv12,hwupload"]),
-        (HwAccel::Vaapi, true) => args.extend(["-vf", "format=p010,hwupload"]),
-        (HwAccel::Rkmpp, _) => args.extend(["-pix_fmt", "nv12"]),
-        (_, false) => args.extend(["-pix_fmt", "yuv420p"]),
-        (_, true) => args.extend(["-pix_fmt", crate::plan::ten_bit_format(accel)]),
-    }
+    let input = encoder_input(accel, main10, &source, 3);
+    let mut args: Vec<&str> = input.iter().map(String::as_str).collect();
     args.extend(["-c:v", name]);
     if low_power {
         args.extend(crate::plan::QSV_LOW_POWER);
@@ -447,6 +459,68 @@ async fn test_encoder_at(
     }
     args.extend(["-f", "null", "-"]);
     passes(ffmpeg, &args).await
+}
+
+/// The frame rate of [`measure_reorder`]'s frames.
+const REORDER_TEST_RATE: f64 = 25.0;
+
+/// The most frames [`measure_reorder`] believes an encoder holds back:
+/// x264's and x265's deepest B-frame pyramids hold back fewer.
+const MAX_REORDER_FRAMES: f64 = 8.0;
+
+/// How many frames the encoder that `options` set up (as jobs give them,
+/// `-c:v` first) shows a keyframe after it decodes it, with its frames on
+/// the device of `accel`: ten frames of a moving picture, a keyframe forced
+/// at the start and halfway, as segments force them, timed by FFmpeg's
+/// `framecrc`. The segment muxer cuts where a keyframe comes in decoding
+/// order, which is where a process restarted there starts its sound
+/// ([`crate::plan`]'s reorder delay). `None` where the encode fails, or
+/// its times make no sense.
+async fn measure_reorder(ffmpeg: &Path, accel: HwAccel, options: &[String]) -> Option<u8> {
+    let mut args = encoder_input(accel, false, &format!("testsrc2=s=320x240:r={REORDER_TEST_RATE}"), 10);
+    args.extend(options.iter().cloned());
+    args.extend(["-force_key_frames", "expr:gte(t,n_forced*0.2)", "-f", "framecrc", "-"].map(String::from));
+    let refs: Vec<&str> = args.iter().map(String::as_str).collect();
+    let out = run(ffmpeg, &refs, Duration::from_secs(30)).await.filter(|out| out.success)?;
+    reorder_frames(&out.text, REORDER_TEST_RATE)
+}
+
+/// The most frames a keyframe of a `framecrc` listing of video at `fps`
+/// frames a second is shown after it is decoded. `None` without a time
+/// base or a keyframe, where a packet has no time or is decoded after it
+/// is shown, and past [`MAX_REORDER_FRAMES`].
+fn reorder_frames(listing: &str, fps: f64) -> Option<u8> {
+    let mut base = None;
+    let mut most = None::<f64>;
+    for line in listing.lines().map(str::trim) {
+        if let Some(tb) = line.strip_prefix("#tb 0:") {
+            let (num, den) = tb.trim().split_once('/')?;
+            let (num, den) = (num.parse::<i64>().ok()?, den.parse::<i64>().ok()?);
+            base = (num > 0 && den > 0).then_some((num as f64, den as f64));
+            continue;
+        }
+        // The stream, decoding and presentation times, duration, size and
+        // checksum; then the flags, where they aren't a keyframe's alone.
+        let fields: Vec<&str> = line.split(',').map(str::trim).collect();
+        let ["0", dts, pts, _, _, _, ref rest @ ..] = fields[..] else { continue };
+        let (Ok(dts), Ok(pts)) = (dts.parse::<i64>(), pts.parse::<i64>()) else { continue };
+        // FFmpeg writes no time as the least number there is.
+        if dts == i64::MIN || pts == i64::MIN || dts > pts {
+            return None;
+        }
+        let flags = match rest.iter().find_map(|field| field.strip_prefix("F=0x")) {
+            Some(hex) => u32::from_str_radix(hex, 16).ok()?,
+            None => 1,
+        };
+        if flags & 1 == 0 {
+            continue;
+        }
+        let (num, den) = base?;
+        let frames = pts.checked_sub(dts)? as f64 * num / den * fps;
+        most = Some(most.map_or(frames, |most| most.max(frames)));
+    }
+    let frames = most?.round();
+    (frames <= MAX_REORDER_FRAMES).then_some(frames as u8)
 }
 
 /// Whether `filter` (`h264_metadata`, `hevc_metadata`) writes a sample
@@ -839,18 +913,30 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
                 && (!main10 || test_encoder(ffmpeg, name, *accel, true, true).await);
             let max_sizes =
                 if ok && *accel == HwAccel::Rkmpp { rkmpp_max_sizes(ffmpeg, name).await } else { Vec::new() };
-            (
-                EncoderInfo {
-                    name: (*name).to_owned(),
-                    codec: *codec,
-                    hardware: *accel != HwAccel::None,
-                    accel: *accel,
-                    main10,
-                    low_power,
-                    max_sizes,
-                },
-                ok,
-            )
+            let info = EncoderInfo {
+                name: (*name).to_owned(),
+                codec: *codec,
+                hardware: *accel != HwAccel::None,
+                accel: *accel,
+                main10,
+                low_power,
+                max_sizes,
+                reorder_frames: None,
+            };
+            // The frames a hardware encoder holds back, which its driver
+            // decides, with the options jobs give it (low power included);
+            // the software encoders' are known.
+            let reorder_frames = if ok && info.hardware {
+                let options = crate::plan::encoder_options(&info, *codec, 1000, None, "veryfast", false);
+                let frames = measure_reorder(ffmpeg, *accel, &options).await;
+                if frames.is_none() {
+                    tracing::debug!("{name}'s reorder delay couldn't be measured: counted as none");
+                }
+                frames
+            } else {
+                None
+            };
+            (EncoderInfo { reorder_frames, ..info }, ok)
         }
     }));
 
@@ -1614,6 +1700,7 @@ mod tests {
             main10,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         // As detection lists them: hardware first, Rockchip's HEVC 8-bit only.
         let ff = Ffmpeg {
@@ -1749,6 +1836,67 @@ mod tests {
         }
     }
 
+    /// What FFmpeg 9.0's `framecrc` lists of x264's ten frames at 25 a
+    /// second, keyframes forced at 0 and 5 (they say no `F=`), with its
+    /// B-frames two deep.
+    const X264_FRAMECRC: &str = "#software: Lavf63.1.102\n#tb 0: 1/25\n#media_type 0: video\n#codec_id 0: h264\n\
+        #dimensions 0: 320x240\n#sar 0: 1/1\n\
+        0,         -2,          0,        1,     5254, 0x3951c295, S=1, Quality stats,        8, 0x08310108\n\
+        0,         -1,          4,        1,     2404, 0x94a8aaef, F=0x0, S=1, Quality stats,        8, 0x08350109\n\
+        0,          0,          2,        1,     1504, 0x5e90e704, F=0x0, S=1, Quality stats,        8, 0x0839010a\n\
+        0,          1,          1,        1,     1049, 0xa1ca0ef4, F=0x0, S=1, Quality stats,        8, 0x0839010a\n\
+        0,          2,          3,        1,     1114, 0x2b992290, F=0x0, S=1, Quality stats,        8, 0x164a038a\n\
+        0,          3,          5,        1,     5352, 0xbc9d4cc9, S=1, Quality stats,        8, 0x16420388\n\
+        0,          4,          9,        1,     1853, 0x33dcaf83, F=0x0, S=1, Quality stats,        8, 0x16460389\n";
+
+    #[test]
+    fn a_keyframes_reorder_delay_is_read_from_framecrc() {
+        assert_eq!(reorder_frames(X264_FRAMECRC, 25.0), Some(2));
+        // In a time base of its own; the larger keyframe's counts.
+        let listing = "#tb 0: 1/90000\n0, 0, 3600, 3600, 10, 0x1\n0, 3600, 14400, 3600, 10, 0x2, F=0x5\n\
+            0, 7200, 7200, 3600, 10, 0x3, F=0x10\n";
+        assert_eq!(reorder_frames(listing, 25.0), Some(3));
+        // None held back.
+        assert_eq!(reorder_frames("#tb 0: 1/25\n0, 0, 0, 1, 10, 0x1\n0, 1, 1, 1, 10, 0x2, F=0x0\n", 25.0), Some(0));
+        // A frame decoded after it is shown, a packet without a time, more
+        // than is believed, no keyframe, no time base, nothing.
+        for listing in [
+            "#tb 0: 1/25\n0, 0, 0, 1, 10, 0x1\n0, 2, 1, 1, 10, 0x2, F=0x0\n",
+            "#tb 0: 1/25\n0, -9223372036854775808, 0, 1, 10, 0x1\n",
+            "#tb 0: 1/25\n0, -9, 0, 1, 10, 0x1\n",
+            "#tb 0: 1/25\n0, 0, 1, 1, 10, 0x1, F=0x0\n",
+            "0, -2, 0, 1, 10, 0x1\n",
+            "",
+        ] {
+            assert_eq!(reorder_frames(listing, 25.0), None, "{listing}");
+        }
+    }
+
+    /// The measurement of a hardware encoder's delay, run on x264, whose
+    /// delay the transcoder knows ([`crate::plan`]'s reorder delay): its
+    /// usual two frames, the automatic preset's quickest rung's too, none
+    /// for its own `ultrafast`, and as many as its B-frames without a
+    /// pyramid.
+    #[tokio::test]
+    async fn an_encoders_reorder_delay_is_measured_with_the_jobs_options() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let x264 = enc("libx264", HwAccel::None);
+        let measured = |preset: &'static str, auto: bool, extra: &'static [&'static str]| {
+            let mut options = crate::plan::encoder_options(&x264, VideoCodec::H264, 1000, None, preset, auto);
+            options.extend(extra.iter().map(|o| o.to_string()));
+            async move { measure_reorder(Path::new("ffmpeg"), HwAccel::None, &options).await }
+        };
+        assert_eq!(measured("veryfast", false, &[]).await, Some(2));
+        assert_eq!(measured("ultrafast", true, &[]).await, Some(2));
+        assert_eq!(measured("ultrafast", false, &[]).await, Some(0));
+        assert_eq!(measured("veryfast", false, &["-bf", "1"]).await, Some(1));
+        assert_eq!(measured("veryfast", false, &["-bf", "0"]).await, Some(0));
+        // An encode that fails.
+        assert_eq!(measured("veryfast", false, &["-profile:v", "nonsense"]).await, None);
+    }
+
     fn enc(name: &str, accel: HwAccel) -> EncoderInfo {
         EncoderInfo {
             name: name.into(),
@@ -1758,6 +1906,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         }
     }
 

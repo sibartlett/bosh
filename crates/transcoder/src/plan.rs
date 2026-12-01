@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // From Pley's apps/transcoder/src/plan.rs (https://github.com/pley-media-server/pley, commit
-// 58a033afd; Rockchip from commit f1abe05b7, #361), Copyright (c) 2026 the Pley authors.
+// 58a033afd; Rockchip from commit f1abe05b7, #361; the automatic preset's rework from commit
+// b1699ddf1, #301), Copyright (c) 2026 the Pley authors.
 //! Turns a [`JobRequest`] plus [`MediaInfo`] into a concrete plan (segment
 //! layout, encoder, filters, tone mapping) and renders ffmpeg command lines for
 //! any window of segments.
@@ -66,6 +67,7 @@ pub const ZSCALE_TONEMAP: &str = "zscale=t=linear:npl=100,format=gbrpf32le,zscal
 pub fn zscale_tonemap(w: i64, h: i64) -> String {
     ZSCALE_TONEMAP.replacen("zscale=t=linear", &format!("zscale=w={w}:h={h}:t=linear"), 1)
 }
+
 /// libplacebo tone maps by the stream's own metadata (HDR10's mastering
 /// display and content light levels, Dolby Vision's and HDR10+'s per scene)
 /// rather than by the peak it measures in the frames it has seen. Each
@@ -420,6 +422,9 @@ pub struct VideoOut {
     pub src_height: i64,
     pub width: i64,
     pub height: i64,
+    /// The source's frames a second (24 where it doesn't say), which the
+    /// encoder's reorder delay is counted in ([`reorder_ms`]).
+    pub frame_rate: f64,
     pub bitrate_kbps: u32,
     pub tonemap: Option<Tonemapper>,
     /// What libplacebo does of its work (see [`tonemap_quality`]).
@@ -628,6 +633,8 @@ pub fn vulkan_encoder() -> EncoderInfo {
         main10: false,
         low_power: false,
         max_sizes: Vec::new(),
+        // Jobs give it no B-frames ([`encoder_options`]).
+        reorder_frames: Some(0),
     }
 }
 
@@ -746,6 +753,14 @@ pub struct Plan {
     pub warnings: Vec<String>,
     /// How its segments are packaged (see [`Plan::build`]).
     pub segment_format: SegmentFormat,
+    /// Whether a process that starts past the beginning may read its sound
+    /// from an input of its own (see [`Plan::ffmpeg_args`]). Not from an
+    /// address ([`crate::source`]): it would be asked twice at once, where
+    /// whoever relays the media keeps one connection to it. Nor from a file
+    /// whose timestamps may jump ([`timestamps_jump`]): FFmpeg sets a jump
+    /// right an input at a time, by the stream that meets it, and the
+    /// sound read apart would come loose from the picture.
+    pub sound_read_apart: bool,
 }
 
 impl Plan {
@@ -820,6 +835,7 @@ impl Plan {
                         src_height,
                         width: src_width,
                         height: src_height,
+                        frame_rate: frame_rate(src),
                         bitrate_kbps: 0,
                         tonemap: None,
                         tonemap_quality: TonemapQuality::High,
@@ -1099,6 +1115,7 @@ impl Plan {
                         src_height,
                         width,
                         height,
+                        frame_rate: frame_rate(src),
                         bitrate_kbps: bitrate,
                         tonemap,
                         // Alone on the GPU: a job counts the others (see
@@ -1255,6 +1272,7 @@ impl Plan {
             catchup: req.options.throttle && ff.caps.readrate && ff.caps.readrate_catchup,
             warnings,
             segment_format,
+            sound_read_apart: !crate::source::is_remote(Path::new(&req.input)) && !timestamps_jump(media),
         })
     }
 
@@ -1464,12 +1482,50 @@ impl Plan {
         plan
     }
 
+    /// This plan as FFmpeg runs it where it couldn't set the GPU's decoder
+    /// up for the video (`-hwaccel`, which falls back): the CPU decodes it,
+    /// and the frames come to memory whole, as for a job planned to decode
+    /// there. What its encode is then ([`Plan::encode_kind`]).
+    pub fn without_gpu_decoding(&self) -> Plan {
+        let mut plan = self.clone();
+        if let Some(v) = plan.video.as_mut().filter(|v| !v.copy && v.hw_decode.is_some()) {
+            v.hw_decode = None;
+            v.gpu_scale = None;
+            v.pipeline = Pipeline::Software;
+        }
+        plan
+    }
+
     /// The pixels a frame of the source has and its frame rate: what
     /// decoding it takes (see [`crate::share::decode_cores`]).
     pub fn source_rate(&self, media: &MediaInfo) -> Option<(u64, f64)> {
         let v = self.video.as_ref().filter(|v| !v.copy)?;
-        let fps = media.stream(v.stream_index).and_then(|s| s.frame_rate).filter(|f| f.is_finite() && *f > 0.0);
-        Some((v.src_width.max(1) as u64 * v.src_height.max(1) as u64, fps.unwrap_or(24.0).min(120.0)))
+        let fps = media.stream(v.stream_index).map_or(24.0, frame_rate);
+        Some((v.src_width.max(1) as u64 * v.src_height.max(1) as u64, fps))
+    }
+
+    /// What a software encode of this video takes of its computer, besides
+    /// the preset: the codecs, the sizes, the frame rate, and what is done to
+    /// the frames on the way. Jobs alike share what each preset was measured
+    /// to make ([`crate::adaptive::Speeds`]). `None` for a copy.
+    pub fn encode_kind(&self, media: &MediaInfo) -> Option<String> {
+        let v = self.video.as_ref().filter(|v| !v.copy)?;
+        let (_, fps) = self.source_rate(media)?;
+        let codec_in = media.stream(v.stream_index).map_or("", |s| s.codec.as_str());
+        Some(format!(
+            "{codec_in} {}x{} to {:?} {}x{} at {fps:.0}, decoder {:?}, scaler {:?}, tone mapper {:?}, {}{}{}",
+            v.src_width,
+            v.src_height,
+            v.codec,
+            v.width,
+            v.height,
+            v.hw_decode,
+            v.gpu_scale,
+            v.tonemap,
+            if v.hdr.is_some() { "HDR " } else { "" },
+            if v.deinterlace { "deinterlaced " } else { "" },
+            if self.burn.is_some() { "subtitles" } else { "" },
+        ))
     }
 
     /// This plan for one process with `share` of the GPU: its tone mapping
@@ -1855,13 +1911,16 @@ impl Plan {
         }
 
         // Main input.
-        if self.throttle {
-            let (rate, burst) = (trim_float(READRATE), (READRATE_BURST_MS / 1000).to_string());
-            a.push_all(["-readrate", &rate, "-readrate_initial_burst", &burst]);
-            if self.catchup {
-                a.push_all(["-readrate_catchup", &trim_float(READRATE_CATCHUP)]);
+        let throttle = |a: &mut Args| {
+            if self.throttle {
+                let (rate, burst) = (trim_float(READRATE), (READRATE_BURST_MS / 1000).to_string());
+                a.push_all(["-readrate", &rate, "-readrate_initial_burst", &burst]);
+                if self.catchup {
+                    a.push_all(["-readrate_catchup", &trim_float(READRATE_CATCHUP)]);
+                }
             }
-        }
+        };
+        throttle(&mut a);
         if seek_ms > 0 {
             // Converted audio starts at the keyframe like the copied video,
             // instead of at the seek point: no hole where an older process's
@@ -1871,12 +1930,16 @@ impl Plan {
             }
             a.push_all(["-ss", &secs(seek_ms)]);
         }
-        if let Some((au, (option, value))) = self.audio.as_ref().and_then(|au| au.partial_decode.map(|d| (au, d))) {
-            a.push_all([&format!("-{option}:{}", au.stream_index), value]);
-        }
+        let partial_decode = |a: &mut Args| {
+            if let Some((au, (option, value))) = self.audio.as_ref().and_then(|au| au.partial_decode.map(|d| (au, d))) {
+                a.push_all([&format!("-{option}:{}", au.stream_index), value]);
+            }
+        };
+        partial_decode(&mut a);
         a.push_all(input_options(ctx.input).iter().copied());
         a.push("-i");
         a.push_os(input_arg(ctx.input));
+        let mut inputs = 1;
 
         // Optional bitmap subtitle file as a second input.
         if let Some(Burn::ImageFile { path, .. }) = &self.burn {
@@ -1886,7 +1949,55 @@ impl Plan {
             a.push_all(MEDIA_INPUT_OPTIONS);
             a.push("-i");
             a.push_os(input_arg(path));
+            inputs += 1;
         }
+
+        // A process that starts past the beginning (another preset, a seek)
+        // starts its sound as one going on through its first keyframe would
+        // have. The segment muxer cuts where that keyframe comes in decoding
+        // order, which the encoder's reorder delay puts that much before it
+        // is shown: the sound up to it went into this segment, and the one
+        // before, made by the process before, ends that much short. Started
+        // with the video, the sound would leave a hole there, which players
+        // stop at. It comes from a reading of the input of its own, that
+        // much earlier, and up to as much before the end, its timestamps
+        // that much below the video's: copied, the packets from there on
+        // (FFmpeg would drop all those under the video's first as before the
+        // seek point); converted, the sound from there on, as the seek's
+        // own trim would leave out the same. Not where the input can't be
+        // read twice alike ([`Plan::sound_read_apart`]): there the sound
+        // starts with the video, as it did.
+        let lead_ms = match (&self.video, encoder, &self.audio) {
+            (Some(v), Some(enc), Some(_))
+                if seek_ms > 0 && !copy && self.segment_format == SegmentFormat::Ts && self.sound_read_apart =>
+            {
+                reorder_ms(enc, v, ctx.preset).min(seek_ms)
+            }
+            _ => 0,
+        };
+        // Where that sound ends, for a process that ends before the file
+        // does (segments made before come after it): before the video's
+        // first frame where the lead is longer than the process, at a frame
+        // every second or fewer. Neither sound ends by a length given to
+        // the reading (`-t`): FFmpeg takes none under zero, and without an
+        // accurate seek counts it from the keyframe the seek landed on,
+        // seconds before in a file with few of them.
+        let sound_ends_ms = (lead_ms > 0 && end < self.segment_count()).then(|| end_ms - seek_ms - lead_ms);
+        let audio_input = if lead_ms > 0 {
+            throttle(&mut a);
+            let copied = self.audio.as_ref().is_some_and(|au| au.copy);
+            if !copied {
+                a.push("-noaccurate_seek");
+            }
+            a.push_all(["-ss", &secs(seek_ms - lead_ms), "-itsoffset", &format!("-{}", secs(lead_ms))]);
+            partial_decode(&mut a);
+            a.push_all(input_options(ctx.input).iter().copied());
+            a.push("-i");
+            a.push_os(input_arg(ctx.input));
+            inputs
+        } else {
+            0
+        };
 
         if seek_ms > 0 {
             a.push_all(["-output_ts_offset", &secs(seek_ms)]);
@@ -1921,8 +2032,13 @@ impl Plan {
         // Audio.
         match &self.audio {
             Some(au) => {
-                a.push_all(["-map", &format!("0:{}", au.stream_index)]);
-                if au.copy {
+                a.push_all(["-map", &format!("{audio_input}:{}", au.stream_index)]);
+                if au.copy && lead_ms > 0 {
+                    let ends =
+                        sound_ends_ms.map(|ms| format!("+gte(pts*tb\\,{})", signed_secs(ms))).unwrap_or_default();
+                    let drop = format!("noise=drop=lt(pts*tb\\,-{}){ends}", secs(lead_ms));
+                    a.push_all(["-c:a", "copy", "-bsf:a", &drop]);
+                } else if au.copy {
                     a.push_all(["-c:a", "copy"]);
                     // FFmpeg copies the packets the demuxer's seek landed
                     // on before the seek point too (`-copypriorss` -1): up
@@ -1936,8 +2052,13 @@ impl Plan {
                         a.push_all(["-copypriorss:a", "0"]);
                     }
                 } else {
-                    if let Some(downmix) = au.downmix {
-                        a.push_all(["-af", downmix]);
+                    let trim = (lead_ms > 0).then(|| {
+                        let ends = sound_ends_ms.map(|ms| format!(":end={}", signed_secs(ms))).unwrap_or_default();
+                        format!("atrim=start=-{}{ends}", secs(lead_ms))
+                    });
+                    let filters: Vec<&str> = trim.as_deref().into_iter().chain(au.downmix).collect();
+                    if !filters.is_empty() {
+                        a.push_all(["-af", &filters.join(",")]);
                     }
                     a.push_all([
                         "-c:a",
@@ -2394,10 +2515,63 @@ pub fn sample_aspect_at(num: i64, den: i64) -> Option<(i64, i64)> {
     (n != d).then_some((n, d))
 }
 
+/// [`secs`] of a time that may be before zero.
+fn signed_secs(ms: i64) -> String {
+    if ms < 0 { format!("-{}", secs(-ms)) } else { secs(ms) }
+}
+
+/// Whether FFmpeg sets jumps in this file's timestamps right as it reads
+/// it: it does for the formats that say theirs may jump (MPEG-TS, MPEG-PS
+/// and Ogg, of those Bosh reads), recordings and joined files above all.
+fn timestamps_jump(media: &MediaInfo) -> bool {
+    match media.format_name.as_deref() {
+        Some(name) => name.split(',').any(|n| matches!(n, "mpegts" | "mpegtsraw" | "mpeg" | "ogg")),
+        None => matches!(media.container.as_deref(), Some("ts" | "mpeg" | "ogg")),
+    }
+}
+
+/// A video stream's frames a second: 24 where it doesn't say, 120 at most.
+fn frame_rate(src: &MediaStream) -> f64 {
+    src.frame_rate.filter(|f| f.is_finite() && *f > 0.0).unwrap_or(24.0).min(120.0)
+}
+
+/// How long the encoder holds a frame back between coding and showing it
+/// (ms): x264 and x265 put their B-frames in a pyramid, two frames deep,
+/// but for x264's own `ultrafast`, which codes none (the automatic preset's
+/// keeps them, see [`encoder_options`]). The GPU's encoders, whose drivers
+/// decide, as measured at start-up ([`EncoderInfo::reorder_frames`]); none
+/// where that failed.
+fn reorder_ms(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> i64 {
+    let frames = if !matches!(enc.accel, HwAccel::None | HwAccel::Auto) {
+        enc.reorder_frames.unwrap_or(0)
+    } else {
+        let preset = preset.unwrap_or(if v.preset == AUTO { "veryfast" } else { &v.preset });
+        if v.codec == VideoCodec::H264 && preset == "ultrafast" && v.preset != AUTO { 0 } else { 2 }
+    };
+    (f64::from(frames) * 1000.0 / v.frame_rate).round() as i64
+}
+
 fn encoder_args(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> Vec<String> {
-    let br = v.bitrate_kbps;
     // `auto` is the transcoder's to choose; one it didn't is a plain default.
-    let preset = preset.unwrap_or(if v.preset == AUTO { "veryfast" } else { &v.preset }).to_owned();
+    let auto = v.preset == AUTO;
+    let preset = preset.unwrap_or(if auto { "veryfast" } else { &v.preset });
+    encoder_options(enc, v.codec, v.bitrate_kbps, v.hdr, preset, auto)
+}
+
+/// The options jobs give the encoder `enc` for `codec` at `kbps`, in `hdr`
+/// where HDR is kept, at the software encoder's `preset` (`auto`: the
+/// automatic preset's). The start-up measurement of a hardware encoder's
+/// delay takes them too ([`crate::ffmpeg`]).
+pub fn encoder_options(
+    enc: &EncoderInfo,
+    codec: VideoCodec,
+    kbps: u32,
+    hdr: Option<HdrOut>,
+    preset: &str,
+    auto: bool,
+) -> Vec<String> {
+    let br = kbps;
+    let preset = preset.to_owned();
     let rate = |s: &mut Vec<String>| {
         s.extend([
             "-b:v".into(),
@@ -2408,9 +2582,9 @@ fn encoder_args(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> Vec<St
             format!("{}k", br * 2),
         ]);
     };
-    let h264 = v.codec == VideoCodec::H264;
+    let h264 = codec == VideoCodec::H264;
     // HDR is kept in HEVC Main 10 (see `hdr_output`).
-    let profile = match (h264, v.hdr.is_some()) {
+    let profile = match (h264, hdr.is_some()) {
         (true, _) => "high",
         (false, false) => "main",
         (false, true) => "main10",
@@ -2459,7 +2633,7 @@ fn encoder_args(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> Vec<St
             s.extend(VAAPI_VBR.iter().map(|o| o.to_string()));
             rate(&mut s);
             s.extend(["-g", "9999"].map(String::from));
-            if v.hdr.is_some() {
+            if hdr.is_some() {
                 s.extend(["-profile:v", profile].map(String::from));
             }
         }
@@ -2472,7 +2646,7 @@ fn encoder_args(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> Vec<St
         HwAccel::Videotoolbox => {
             rate(&mut s);
             s.extend(["-allow_sw", "1", "-realtime", "1", "-g", "9999"].map(String::from));
-            if v.hdr.is_some() {
+            if hdr.is_some() {
                 s.extend(["-profile:v", profile].map(String::from));
             }
         }
@@ -2486,7 +2660,18 @@ fn encoder_args(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> Vec<St
         // No encoder of this transcoder's has an acceleration it doesn't know.
         HwAccel::None | HwAccel::Auto | HwAccel::Unknown => {
             if h264 {
+                // The automatic preset's quickest rung keeps the B-frames and
+                // 8×8 transforms ultrafast leaves out: the stream stays High
+                // profile with the others' two frames of delay, so a move
+                // between rungs (a start's hand-over above all) changes
+                // neither, where players would see a jump in decoding times.
+                // About a sixth slower than x264's own ultrafast, and better
+                // at the same bitrate.
+                let quick = auto && preset == "ultrafast";
                 s.extend(["-preset".into(), preset, "-crf".into(), "21".into()]);
+                if quick {
+                    s.extend(["-x264-params", "bframes=3:8x8dct=1"].map(String::from));
+                }
                 s.extend(["-maxrate".into(), format!("{br}k"), "-bufsize".into(), format!("{}k", br * 2)]);
                 s.extend(
                     ["-profile:v", "high", "-sc_threshold", "0", "-forced-idr", "1", "-g", "9999"].map(String::from),
@@ -2500,14 +2685,14 @@ fn encoder_args(enc: &EncoderInfo, v: &VideoOut, preset: Option<&str>) -> Vec<St
                     ["-x265-params", "log-level=error:scenecut=0:open-gop=0:keyint=9999:repeat-headers=1"]
                         .map(String::from),
                 );
-                if v.hdr.is_some() {
+                if hdr.is_some() {
                     // A source's Dolby Vision metadata stays out.
                     s.extend(["-profile:v", profile, "-dolbyvision", "0"].map(String::from));
                 }
             }
         }
     }
-    if let Some(hdr) = v.hdr {
+    if let Some(hdr) = hdr {
         // Said in the stream itself, whatever the frames were tagged with.
         s.extend(
             ["-color_primaries", "bt2020", "-color_trc", hdr.transfer(), "-colorspace", "bt2020nc"].map(String::from),
@@ -2814,6 +2999,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         }
     }
 
@@ -2826,6 +3012,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         }
     }
 
@@ -2970,6 +3157,194 @@ mod tests {
         }
     }
 
+    /// The automatic preset's rungs make streams of one shape: High profile,
+    /// with the B-frames' two frames between decoding and showing. A move
+    /// between them (a start's hand-over) is no jump in decoding times.
+    #[test]
+    fn the_automatic_presets_rungs_make_streams_alike() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let mut req = request();
+        req.options.preset = Some(AUTO.into());
+        let plan = Plan::build(&req, &media(DynamicRange::Sdr, None), &ff, None).unwrap();
+        let auto = plan.video.clone().unwrap();
+        let by_hand = VideoOut { preset: "ultrafast".into(), ..auto.clone() };
+        let args = |v: &VideoOut, preset: &str| encoder_args(&x264(), v, Some(preset));
+        assert!(args(&auto, "ultrafast").join(" ").contains("-x264-params bframes=3:8x8dct=1"));
+        assert!(!args(&auto, "superfast").join(" ").contains("-x264-params"));
+        assert!(!args(&by_hand, "ultrafast").join(" ").contains("-x264-params"), "x264's own when asked for");
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = crate::testing::tempdir();
+        // Its profile, B-frame delay, and its first packet's presentation
+        // less decoding time (90 kHz).
+        let shape = |preset: &str| {
+            let out = dir.path().join(format!("{preset}.ts"));
+            let made = std::process::Command::new("ffmpeg")
+                .args([
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-y",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "testsrc2=size=640x360:rate=24",
+                ])
+                .args(["-t", "2"])
+                .args(args(&auto, preset))
+                .args(["-f", "mpegts"])
+                .arg(&out)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{}", String::from_utf8_lossy(&made.stderr));
+            let probe = |entries: &str, intervals: &[&str]| {
+                let out = std::process::Command::new("ffprobe")
+                    .args(["-v", "error", "-select_streams", "v", "-show_entries", entries, "-of", "csv=p=0"])
+                    .args(intervals)
+                    .arg(&out)
+                    .output()
+                    .unwrap();
+                String::from_utf8_lossy(&out.stdout).lines().next().unwrap_or_default().to_owned()
+            };
+            let stream = probe("stream=profile,has_b_frames", &[]);
+            let packet = probe("packet=pts,dts", &["-read_intervals", "%+#1"]);
+            let times = packet.split(',').filter(|t| !t.trim().is_empty());
+            let delay = times.map(|t| t.trim().parse::<i64>().unwrap()).reduce(|pts, dts| pts - dts);
+            (stream, delay)
+        };
+        let quick = shape(crate::adaptive::LADDER[0]);
+        assert_eq!(quick, (String::from("High,2"), Some(7_500)));
+        for preset in &crate::adaptive::LADDER[1..] {
+            assert_eq!(shape(preset), quick, "{preset}");
+        }
+    }
+
+    /// A process that starts past the beginning reads its sound from the
+    /// input on its own, the encoder's reorder delay earlier, and up to as
+    /// much before its end: where a process going on through its first
+    /// keyframe would have started that segment's sound.
+    #[test]
+    fn a_process_past_the_beginning_starts_its_sound_as_one_going_on_would() {
+        let mut req = request();
+        req.options.preset = Some(AUTO.into());
+        let film = media(DynamicRange::Sdr, None);
+        let plan = Plan::build(&req, &film, &ffmpeg_with(vec![x264()], vec![]), None).unwrap();
+        // Two frames at 24 a second: 83 ms. Converted, the sound from there
+        // on.
+        // It ends before the file does (segments made before come after
+        // it): its own trim ends the sound as much before that, where a
+        // length given to the reading would count from the keyframe the
+        // seek landed on.
+        let args = args_string(&plan, 3, 6);
+        assert!(args.contains("-noaccurate_seek -ss 11.917 -itsoffset -0.083 "), "{args}");
+        assert!(!args.contains("-itsoffset -0.083 -t "), "{args}");
+        assert!(args.contains("-map 1:1 ") && args.contains("-af atrim=start=-0.083:end=11.917"), "{args}");
+        assert!(args.contains("-output_ts_offset 12.000") && !args.contains("copypriorss"), "{args}");
+        // Copied, its packets from there on.
+        let mut copied = req.clone();
+        copied.audio = Some(AudioRequest { mode: AudioMode::Copy, ..Default::default() });
+        let plan_copied = Plan::build(&copied, &film, &ffmpeg_with(vec![x264()], vec![]), None).unwrap();
+        let args = args_string(&plan_copied, 3, 6);
+        assert!(args.contains("-ss 11.917 -itsoffset -0.083 ") && !args.contains("-noaccurate_seek"), "{args}");
+        assert!(!args.contains("-itsoffset -0.083 -t "), "{args}");
+        assert!(args.contains("-c:a copy -bsf:a noise=drop=lt(pts*tb\\,-0.083)+gte(pts*tb\\,11.917) "), "{args}");
+        assert!(!args.contains("copypriorss"), "{args}");
+        let to_end = args_string(&plan, 3, plan.segment_count());
+        assert!(to_end.contains("-ss 11.917 -itsoffset -0.083 ") && !to_end.contains("-t "), "{to_end}");
+        assert!(to_end.contains("-af atrim=start=-0.083") && !to_end.contains(":end="), "{to_end}");
+        let copied_to_end = args_string(&plan_copied, 3, plan_copied.segment_count());
+        assert!(copied_to_end.contains("noise=drop=lt(pts*tb\\,-0.083) "), "{copied_to_end}");
+        // A frame every four seconds: the lead's two frames are longer than
+        // a process of one segment, whose sound ends before its video
+        // starts.
+        let mut slides = film.clone();
+        slides.streams[0].frame_rate = Some(0.25);
+        let plan = Plan::build(&req, &slides, &ffmpeg_with(vec![x264()], vec![]), None).unwrap();
+        let args = args_string(&plan, 3, 4);
+        assert!(args.contains("-ss 4.000 -itsoffset -8.000 ") && !args.contains("-itsoffset -8.000 -t "), "{args}");
+        assert!(args.contains("-af atrim=start=-8.000:end=-4.000"), "{args}");
+        let plan = Plan::build(&copied, &slides, &ffmpeg_with(vec![x264()], vec![]), None).unwrap();
+        let args = args_string(&plan, 3, 4);
+        assert!(args.contains("noise=drop=lt(pts*tb\\,-8.000)+gte(pts*tb\\,-4.000) "), "{args}");
+        // From the beginning, the sound starts with the video.
+        assert!(!args_string(&plan, 0, 3).contains("-itsoffset"));
+        // x264's own ultrafast, asked for, holds no frame back.
+        req.options.preset = Some("ultrafast".into());
+        let plan = Plan::build(&req, &film, &ffmpeg_with(vec![x264()], vec![]), None).unwrap();
+        assert!(!args_string(&plan, 3, 6).contains("-itsoffset"));
+        // Nor for a GPU's encoder whose delay start-up couldn't measure.
+        req.options.preset = None;
+        let plan = Plan::build(&req, &film, &ffmpeg_with(vec![nvenc()], vec![]), None).unwrap();
+        let args = args_string(&plan, 3, 6);
+        assert!(args.contains("h264_nvenc") && !args.contains("-itsoffset"), "{args}");
+        // Measured, as for x264: NVENC's driver holding two frames back,
+        // VAAPI's one (42 ms), another none.
+        let measured = |req: &JobRequest, enc: EncoderInfo, frames: u8| {
+            let enc = EncoderInfo { reorder_frames: Some(frames), ..enc };
+            let plan = Plan::build(req, &film, &ffmpeg_with(vec![enc], vec![]), None).unwrap();
+            args_string(&plan, 3, 6)
+        };
+        let args = measured(&req, nvenc(), 2);
+        assert!(args.contains("-noaccurate_seek -ss 11.917 -itsoffset -0.083 "), "{args}");
+        assert!(!args.contains("-itsoffset -0.083 -t "), "{args}");
+        assert!(args.contains("-map 1:1 ") && args.contains("-af atrim=start=-0.083:end=11.917"), "{args}");
+        let args = measured(&copied, nvenc(), 2);
+        assert!(args.contains("-c:a copy -bsf:a noise=drop=lt(pts*tb\\,-0.083)+gte(pts*tb\\,11.917) "), "{args}");
+        let vaapi = EncoderInfo { name: "h264_vaapi".into(), accel: HwAccel::Vaapi, ..nvenc() };
+        let args = measured(&req, vaapi, 1);
+        assert!(args.contains("h264_vaapi") && args.contains("-ss 11.958 -itsoffset -0.042 "), "{args}");
+        assert!(!measured(&req, nvenc(), 0).contains("-itsoffset"));
+        // x264 standing in for a GPU's encoder holds back its own two.
+        let plan = Plan::build(&req, &film, &ffmpeg_with(vec![nvenc(), x264()], vec![]), None).unwrap();
+        let stand_in = x264();
+        let ctx = ArgsContext {
+            input: Path::new("/media/movie.mkv"),
+            encoder: Some(&stand_in),
+            relative_split_times: true,
+            preset: Some("veryfast"),
+            shader_cache: None,
+        };
+        let args: Vec<String> = plan.ffmpeg_args(&ctx, 3, 6).iter().map(|a| a.to_string_lossy().into()).collect();
+        let args = args.join(" ");
+        assert!(args.contains("libx264") && args.contains("-ss 11.917 -itsoffset -0.083 "), "{args}");
+    }
+
+    /// The sound is read with the video, as it was, where reading the input
+    /// twice wouldn't do: an address is asked once at a time, and FFmpeg sets
+    /// a jump in an MPEG-TS file's timestamps right for each reading by
+    /// itself, which would leave the sound apart from the picture.
+    #[test]
+    fn an_address_or_a_file_whose_timestamps_jump_is_read_once() {
+        let ff = ffmpeg_with(vec![x264()], vec![]);
+        let mut req = request();
+        req.options.preset = Some(AUTO.into());
+        let film = media(DynamicRange::Sdr, None);
+        let inputs = |args: &str| args.split(' ').filter(|arg| *arg == "-i").count();
+        let plan = Plan::build(&req, &film, &ff, None).unwrap();
+        assert!(plan.sound_read_apart);
+        assert_eq!(inputs(&args_string(&plan, 3, 6)), 2);
+
+        let mut recording = film.clone();
+        for (format, container) in [(Some("mpegts"), "ts"), (Some("mpeg"), "mpeg"), (Some("ogg"), "ogg"), (None, "ts")]
+        {
+            recording.format_name = format.map(String::from);
+            recording.container = Some(container.into());
+            let plan = Plan::build(&req, &recording, &ff, None).unwrap();
+            assert!(!plan.sound_read_apart, "{format:?} {container}");
+            let args = args_string(&plan, 3, 6);
+            assert_eq!(inputs(&args), 1, "{args}");
+            assert!(args.contains("-ss 12.000") && !args.contains("-itsoffset") && !args.contains("atrim"), "{args}");
+        }
+
+        req.input = "http://127.0.0.1:7539/api/strm/0123456789abcdef/media.mkv".into();
+        let plan = Plan::build(&req, &film, &ff, None).unwrap();
+        assert!(!plan.sound_read_apart);
+        let args = args_string(&plan, 3, 6);
+        assert_eq!(inputs(&args), 1, "{args}");
+        assert!(!args.contains("-itsoffset"), "{args}");
+    }
+
     #[test]
     fn a_conversion_to_mp4_makes_text_subtitles_its_own_and_tags_hevc_for_quicktime() {
         let ff = ffmpeg_with(vec![x264()], vec![]);
@@ -3076,6 +3451,7 @@ mod tests {
             catchup: false,
             warnings: vec![],
             segment_format: SegmentFormat::Ts,
+            sound_read_apart: true,
         };
         assert_eq!(plan.segment_for(0), 0);
         assert_eq!(plan.segment_for(3_999), 0);
@@ -3338,6 +3714,7 @@ mod tests {
                 main10: false,
                 low_power,
                 max_sizes: Vec::new(),
+                reorder_frames: None,
             };
             let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ffmpeg_with(vec![enc], vec![]), None)
                 .unwrap();
@@ -3362,6 +3739,7 @@ mod tests {
                 main10: false,
                 low_power: false,
                 max_sizes: Vec::new(),
+                reorder_frames: None,
             };
             let plan = Plan::build(&request(), &media(DynamicRange::Sdr, None), &ffmpeg_with(vec![enc], vec![]), None)
                 .unwrap();
@@ -3811,6 +4189,7 @@ mod tests {
             main10,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let mappers = [Tonemapper::Libplacebo, Tonemapper::Opencl, Tonemapper::Zscale];
         let mappers = mappers.into_iter().filter(|m| vulkan || *m != Tonemapper::Libplacebo).collect();
@@ -4798,6 +5177,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let mut ff = ffmpeg_with(vec![amf, x264()], vec![Tonemapper::Libplacebo, Tonemapper::Opencl]);
         ff.caps.hwaccels = ["d3d11va", "vulkan"].map(String::from).to_vec();
@@ -4829,6 +5209,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         }
     }
 
@@ -5363,8 +5744,11 @@ mod tests {
         assert!(plan.video.as_ref().unwrap().copy);
     }
 
-    /// Copied sound beside transcoded video starts at the seek point, as the
-    /// video does, not with the packets before it the seek landed on.
+    /// Copied sound beside transcoded video leaves out the packets before
+    /// the seek point the seek landed on: it starts where a process going on
+    /// through would have started the segment's sound, the encoder's reorder
+    /// delay before the video, or with the video for an encoder that holds
+    /// no frame back.
     #[test]
     fn copied_audio_after_a_restart_leaves_out_what_came_before_the_seek() {
         let ff = ffmpeg_with(vec![x264()], vec![]);
@@ -5373,7 +5757,16 @@ mod tests {
         let plan = Plan::build(&req, &media(DynamicRange::Sdr, None), &ff, None).unwrap();
         assert!(plan.audio.as_ref().unwrap().copy && !plan.video.as_ref().unwrap().copy);
         let args = args_string(&plan, 3, 8);
+        assert!(args.contains("-ss 11.917 -itsoffset -0.083"), "{args}");
+        assert!(
+            args.contains("-c:a copy -bsf:a noise=drop=lt(pts*tb\\,-0.083)+gte(pts*tb\\,19.917) -map_metadata"),
+            "{args}"
+        );
+        req.options.preset = Some("ultrafast".into());
+        let plan = Plan::build(&req, &media(DynamicRange::Sdr, None), &ff, None).unwrap();
+        let args = args_string(&plan, 3, 8);
         assert!(args.contains("-ss 12.000") && args.contains("-c:a copy -copypriorss:a 0 -map_metadata"), "{args}");
+        req.options.preset = None;
         // Nothing to leave out from the start.
         assert!(!args_string(&plan, 0, 8).contains("copypriorss"));
         // A remux keeps the sound from its keyframe, with its video.

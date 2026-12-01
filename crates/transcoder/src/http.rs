@@ -1081,6 +1081,7 @@ mod tests {
             main10: false,
             low_power: false,
             max_sizes: Vec::new(),
+            reorder_frames: None,
         };
         let caps = Capabilities {
             ffmpeg_available: true,

@@ -702,6 +702,15 @@ them:
   It tests each acceleration's paths when it starts and uses the best
   that passed (`auto`, what the server asks for); with none, the
   processor.
+- **Software encodes** run at x264's `veryfast`: the server asks for no
+  preset. The transcoder's automatic preset (`auto`), which goes by the
+  speed it measures, is there for when the server asks for it
+  ([TRANSCODER.md](../docs/TRANSCODER.md#the-automatic-preset)).
+- **Starts come first**: while a player waits for a start or a seek, the
+  transcoder pauses other transcodes 20 s or more ahead of their players.
+  A process it starts partway through (a seek, another bitrate or share of
+  the GPU) takes over with no gap in the sound
+  ([TRANSCODER.md](../docs/TRANSCODER.md#segments-on-demand)).
 - It can run on another computer; the server reaches it by address and
   token, and reads go through the read proxy over that address.
 - **Fenced in**, since FFmpeg parses files from anywhere: it reads media
