@@ -756,8 +756,9 @@ For an identified work, in the library's language and country
   then without text, then any; one chosen as [catalog.md](catalog.md#artwork)
   says, the others listed for the owner to pick from. Pictures are
   fetched once, by hash, at the size the server serves from.
-- **Collections**: box sets from TMDB where the library makes them (a
-  switch per movie library), series from Audnexus for books.
+- **Box sets** from TMDB for movies, with every film TMDB lists in each
+  ([catalog.md](catalog.md#box-sets)); series from Audnexus for books, as
+  collections.
 - **Other languages** on demand, when a person whose language differs
   opens the work ([catalog.md](catalog.md#languages)).
 - A first scan fetches the newest works first, so what was just added is

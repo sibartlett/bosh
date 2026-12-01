@@ -59,7 +59,8 @@ const audience = id => 5 + ((parseInt(id.replace(/\D/g, '').slice(-3), 10) || 0)
 const arrived = id => films.findIndex(f => f[0] === id);
 
 /* ---------- The sample collections ---------- */
-// kind: manual (by hand), smart (a rule), tmdb (a box set the server makes).
+// kind: manual (by hand) or smart (a rule). Box sets aren't collections:
+// box-sets.js draws them.
 // from: where it came from, for administrators (plex, or tool: a tool with a
 // token, by the name the administrator gave the token).
 // The rule is kept as data; `pick` stands in for the server evaluating it
@@ -82,10 +83,6 @@ const sample = [
     rule: { list: 'movies', where: R('all', [R('any', [C('genre', 'is', ['Thriller', 'Horror']), C('rating', 'is', ['R'])]), C('watch', 'is', 'unwatched')]), sort: 'added', limit: 20 },
     pick: () => films.filter(f => (['Thriller', 'Horror'].includes(f[3]) || creditsOf(f[0]).rating === 'R') && watchState(f[0]) !== 'Watched').map(f => f[0]).slice(0, 20),
     pickAll: () => films.filter(f => ['Thriller', 'Horror'].includes(f[3]) || creditsOf(f[0]).rating === 'R').map(f => f[0]) },
-  { id: 'hunger-games', library: 'library', name: 'The Hunger Games Collection', category: 'Box sets', kind: 'tmdb', sort: 'released',
-    summary: 'The Hunger Games, from Suzanne Collins’ novels: Panem’s yearly games, and the tributes who won them.', items: ['film-521035514', 'film-1715087295'] },
-  { id: 'home-alone', library: 'library', name: 'Home Alone Collection', category: 'Box sets', kind: 'tmdb', sort: 'released',
-    summary: 'Kevin McCallister, left behind for the holidays twice, and the burglars who wish he hadn’t been.', items: ['film-344796733', 'film-581019360'] },
   { id: 'holiday-favorites', library: 'library', name: 'Holiday Favorites', category: 'Seasonal', kind: 'manual', from: 'plex', sort: 'custom',
     plexWhy: 'its Plex filter used “Unmatched”, which Bosh doesn’t have',
     items: ['film-344796733', 'film-581019360', 'film-1440401528', 'film-286621192', 'film-1592867461'] },
@@ -103,7 +100,7 @@ const sample = [
 // Rows on Home and on each library's home, in the administrators' order.
 const rows = {
   home: ['recently-added', 'kids-recently-added', 'late-night', 'holiday-favorites'],
-  library: ['recently-released', 'top-rated', 'late-night', 'hunger-games', 'trending'],
+  library: ['recently-released', 'top-rated', 'late-night', 'holiday-favorites', 'trending'],
   'kids-movies': ['kids-recently-added', 'christmas', 'kids-animated'],
 };
 // The sample states this file adds, in the address: ?cl=… (empty, loading, error, nocollections).
@@ -169,8 +166,8 @@ const runtime = mins => { const h = Math.floor(mins / 60), m = mins % 60; return
 const kindsOf = specs => { const k = new Set(specs.map(s => entryInfo(s).kind)); return k.size === 1 ? { film: 'film', episode: 'episode', show: 'show' }[[...k][0]] : 'title'; };
 
 /* ---------- Covers ---------- */
-// Chosen artwork comes first (the mockup has none). A box set has TMDB's
-// poster, and one made by hand shows its first work's. A smart collection's
+// Chosen artwork comes first (the mockup has none). One made by hand shows
+// its first work's poster. A smart collection's
 // first poster changes, and is the first card under it anyway, so it gets a
 // drawn cover: its mark on one of the theme's dark fields, a person for one
 // that's different for each person.
@@ -194,7 +191,7 @@ function mosaic(specs, cls = '') {
 // A collection's poster: its cover, its name and how many works.
 collectionPoster = function (c) {
   const n = allOf(c).length;
-  const what = c.kind === 'smart' && mock.admin ? 'Smart · ' : c.kind === 'tmdb' && mock.admin ? 'Box set · ' : '';
+  const what = c.kind === 'smart' && mock.admin ? 'Smart · ' : '';
   return `<a class="entry" href="#collection/${c.id}" aria-label="${esc(c.name)}, ${plural(n, 'film')}">${coverArt(c)}<strong>${esc(c.name)}</strong><small>${what}${plural(n, 'film')}</small></a>`;
 };
 playlistRow = function (p) {
@@ -224,7 +221,7 @@ function collectionsTab(lib) {
       ? emptyState('collection', `No collections in ${lib.name} yet`, `A collection gathers ${kindWord(lib)}s you choose, or every one a rule finds, such as unwatched thrillers. Put one on Home and everyone sees it as a row.`, `<a href="#collection/new/${lib.id}">New collection</a>`)
       : emptyState('collection', 'No collections here yet', `Collections gather ${kindWord(lib)}s that go together. ${serverSample.owner || 'Simon'}, who runs this server, makes them.`));
   }
-  const order = ['Highlights', 'Box sets'];
+  const order = ['Highlights'];
   const cats = [...new Set(mine.map(c => c.category))].sort((a, b) => (order.indexOf(a) + 1 || 99) - (order.indexOf(b) + 1 || 99) || a.localeCompare(b));
   return head + cats.map(cat => `<section class="movie-shelf"><div class="heading"><h2>${esc(cat)}</h2>${shelfControls(esc(cat))}</div><div class="poster-row">${mine.filter(c => c.category === cat).map(collectionPoster).join('')}</div></section>`).join('');
 }
@@ -327,7 +324,7 @@ function groupWords(g, top) {
   const parts = g.items.map(n => n.items ? (n.items.length ? `(${groupWords(n)})` : '') : condWords(n)).filter(Boolean);
   return parts.join(g.match === 'all' ? ' and ' : ' or ');
 }
-const SORTS = [['added', 'Date added, newest first'], ['released', 'Release date, newest first'], ['title', 'Title, A to Z'], ['audience', 'Audience rating, highest first'], ['custom', 'Their own order (box sets: release date)']];
+const SORTS = [['added', 'Date added, newest first'], ['released', 'Release date, newest first'], ['title', 'Title, A to Z'], ['audience', 'Audience rating, highest first'], ['custom', 'Their own order']];
 const LISTS = { movies: ['Movies', 'movie'], shows: ['Shows', 'show'], seasons: ['Seasons', 'season'], episodes: ['Episodes', 'episode'] };
 // The rule as a lead and a short list, one line for each condition at the top:
 // "The first 20 movies, newest added first, where: · genre is … · …".
@@ -352,9 +349,7 @@ function collectionHeader(c, ids, sortedIds) {
   // What only administrators read: where it comes from and what keeps it.
   const adminLine = !mock.admin ? '' : c.kind === 'smart'
     ? `<div class="cl-source">${ic('rule')}<div class="cl-source-body"><span class="cl-source-name">Updates itself${viewerRule(c) ? ' <span class="cl-viewer">' + ic('person', 'cl-icon tiny') + 'Different for each person</span>' : ''}</span>${ruleHtml(c.rule)}</div></div>`
-    : c.kind === 'tmdb'
-      ? `<div class="cl-source">${ic('box')}<p><span class="cl-source-name">A box set from TMDB</span> Bosh adds each film of the set as it arrives in ${esc(lib.name)}. To stop making box sets, turn off <a href="#settings/libraries/${lib.id}">Make collections from TMDB</a>.</p></div>`
-      : c.from === 'tool'
+    : c.from === 'tool'
         ? `<div class="cl-source">${ic('sync')}<p><span class="cl-source-name">Kept by ${toolName(c)}</span> A tool makes this collection on its own schedule: what you change here lasts until its next run.</p></div>`
         : c.from === 'plex'
           ? `<div class="cl-source">${ic('info')}<p><span class="cl-source-name">Brought from Plex as a fixed list</span> It was smart in Plex, but ${esc(c.plexWhy)}, so it came as the films it held then. <a href="#collection/${c.id}/edit/rule">Give it a rule</a></p></div>`
@@ -373,13 +368,13 @@ function collectionMore(c) {
   const lib = libOf(c), onHome = rows.home.includes(c.id), onLib = (rows[c.library] || []).includes(c.id);
   return `<button class="sheet-secondary sheet-more" popovertarget="cl-more">${ic('more')}More</button>
   <div class="flyout more-menu" id="cl-more" popover aria-label="More for ${esc(c.name)}"><div class="menu-top"><h2 class="menu-head">${esc(c.name)}</h2><button type="button" class="menu-done" popovertarget="cl-more" popovertargetaction="hide">Done</button></div>
-  <a href="#collection/${c.id}/edit">${ic('edit')}<span>Edit${c.kind === 'smart' ? ' the rule' : ''}<small>${c.from === 'tool' ? `${c.tool ? toolName(c) : 'The tool'} puts it back at its next run` : c.kind === 'smart' ? 'Its name, category and rule' : c.kind === 'tmdb' ? 'Its name and category; TMDB keeps the films' : 'Its name, category and summary'}</small></span></a>
+  <a href="#collection/${c.id}/edit">${ic('edit')}<span>Edit${c.kind === 'smart' ? ' the rule' : ''}<small>${c.from === 'tool' ? `${c.tool ? toolName(c) : 'The tool'} puts it back at its next run` : c.kind === 'smart' ? 'Its name, category and rule' : 'Its name, category and summary'}</small></span></a>
   ${c.kind === 'manual' && c.sort === 'custom' ? `<button type="button" data-cl-order>${ic('grip')}<span>Change the order<small>${c.from === 'tool' ? `${c.tool ? toolName(c) : 'The tool'} puts it back at its next run` : 'Drag, or move one at a time'}</small></span></button>` : ''}
   <hr><p class="menu-head">Show as a row on</p>
   <button type="button" role="menuitemcheckbox" aria-checked="${onHome}" data-cl-pin="home">${ic(onHome ? 'check' : 'home')}<span>Home<small>${onHome ? `Row ${rows.home.indexOf(c.id) + 1} of ${rows.home.length}, for everyone` : 'For everyone, after My List'}</small></span></button>
   <button type="button" role="menuitemcheckbox" aria-checked="${onLib}" data-cl-pin="${esc(c.library)}">${ic(onLib ? 'check' : 'library')}<span>${poss(lib.name)} home<small>${onLib ? `Row ${rows[c.library].indexOf(c.id) + 1} of ${rows[c.library].length}` : 'In Recommended'}</small></span></button>
   <hr><button type="button" data-cl-art>${ic('art')}<span>Choose artwork<small>Its poster and background</small></span></button>
-  <button type="button" data-cl-delete class="cl-danger">${ic('trash')}<span>Delete the collection<small>${c.kind === 'tmdb' ? 'TMDB’s sets come back at the next refresh unless they’re off' : 'Not its films: they stay in ' + esc(lib.name)}</small></span></button></div>`;
+  <button type="button" data-cl-delete class="cl-danger">${ic('trash')}<span>Delete the collection<small>Not its films: they stay in ${esc(lib.name)}</small></span></button></div>`;
 }
 function collectionView(c) {
   const ids = allOf(c);
@@ -507,7 +502,7 @@ document.addEventListener('click', e => {
     document.getElementById('cl-more')?.hidePopover();
     const placed = ['home', c.library].filter(w => (rows[w] || []).includes(c.id)).map(w => w === 'home' ? 'Home' : `${poss(libOf(c).name, false)} home`);
     return A.askFirst({ title: `Delete ${esc(c.name)}?`, confirm: 'Delete the collection',
-      body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(' and ')}` : ''}. Its ${plural(allOf(c).length, 'film')} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? '<p>It’s one of the four Bosh starts with: New collection can make it again.</p>' : c.kind === 'tmdb' ? '<p>TMDB’s box sets are made again at the next refresh, unless Make collections from TMDB is off.</p>' : '<p>This can’t be undone.</p>'}`,
+      body: `<p>The collection goes for everyone${placed.length ? `, and its row on ${placed.join(' and ')}` : ''}. Its ${plural(allOf(c).length, 'film')} stay in ${esc(libOf(c).name)}.</p>${c.builtIn ? '<p>It’s one of the four Bosh starts with: New collection can make it again.</p>' : '<p>This can’t be undone.</p>'}`,
       onConfirm: () => { const lib = c.library; collections.splice(collections.indexOf(c), 1); for (const k in rows) rows[k] = rows[k].filter(x => x !== c.id); location.hash = `#${lib}/collections`; setTimeout(() => say(`Deleted ${c.name}.`), 100); } });
   }
   if (t.closest('[data-cl-art]')) { document.getElementById('cl-more')?.hidePopover(); say('Choose artwork opens as it does on a work’s page.'); }
@@ -652,10 +647,9 @@ function drawEditor({ what, item, lib, isNew }) {
   const d = draft;
   if (d.errors.server) serverCheck(d, lib?.name || 'your libraries');
   const label = what === 'collection' ? 'collection' : 'playlist';
-  const tmdb = item?.kind === 'tmdb';
   const title = isNew ? `New ${label}${lib && what === 'collection' ? ` in ${esc(lib.name)}` : ''}` : `Edit ${esc(item.name)}`;
   const cats = [...new Set(collections.filter(c => c.library === lib?.id).map(c => c.category))];
-  const kindChoice = tmdb ? '' : `<fieldset class="seg cl-kind"><legend>What’s in it</legend><div class="seg-track">
+  const kindChoice = `<fieldset class="seg cl-kind"><legend>What’s in it</legend><div class="seg-track">
       <label><input type="radio" name="cl-kind" value="manual"${d.smart ? '' : ' checked'}><span>Titles you choose</span></label>
       <label><input type="radio" name="cl-kind" value="smart"${d.smart ? ' checked' : ''}><span>Whatever a rule finds</span></label></div></fieldset>
       <p class="hint cl-kind-hint">${d.smart ? `A rule keeps it up to date: titles join and leave as ${what === 'collection' ? 'the library' : 'your libraries'} change${what === 'collection' ? ', and anything about the person looking is worked out for each person' : ''}.` : isNew ? `Starts empty: add titles from More on their page${what === 'collection' ? '' : ' or card'}.` : `${plural(item.items?.length || 0, 'title')}, in the order you set.`}</p>`;
@@ -687,7 +681,7 @@ function drawEditor({ what, item, lib, isNew }) {
     </section>` : '';
   view.innerHTML = `<a class="back" href="${isNew ? (what === 'collection' ? `#${lib.id}/collections` : '#playlists') : (what === 'collection' ? `#collection/${item.id}` : `#playlists/${item.id}`)}">← ${isNew ? (what === 'collection' ? `${poss(lib.name)} collections` : 'Playlists') : esc(item.name)}</a>
   <form class="adm cl-editor${d.smart ? ' has-preview' : ''}" novalidate data-what="${what}">
-    <div class="cl-ed-main"><h1>${title}</h1>${tmdb ? `<p class="hint">TMDB keeps which films are in it, and their order.</p>` : ''}
+    <div class="cl-ed-main"><h1>${title}</h1>
     ${fields}${kindChoice}${builder}${pins}
     ${d.saveError ? `<div class="notice problem" role="alert">${A.svg('alert')}<p>${esc(d.saveError)}</p></div>` : ''}
     <div class="cl-ed-foot"><button type="submit" class="btn primary">${isNew ? `Make the ${label}` : 'Save'}</button><a class="btn quiet" href="${isNew ? (what === 'collection' ? `#${lib.id}/collections` : '#playlists') : (what === 'collection' ? `#collection/${item.id}` : `#playlists/${item.id}`)}">Cancel</a>${d.smart ? `<span class="cl-ed-count" aria-hidden="true"><b>${count.length}</b> ${count.length === 1 ? listWord : listWord + 's'}</span>` : ''}</div></div>
@@ -837,13 +831,11 @@ document.addEventListener('submit', e => {
     if (!c) { c = { id: 'c-' + Date.now().toString(36), library: location.hash.split('/')[2] || 'library', items: [], sort: 'custom', kind: 'manual' }; collections.push(c); }
     if (c.builtIn) c.renamed = name !== 'Recently Added';
     Object.assign(c, { name, category: d.category, summary: d.summary.trim() });
-    if (c.kind !== 'tmdb') {
-      // A smart one made by hand keeps what its rule found, in that order.
-      // Not the administrator's own result: what it holds before any viewer's part.
-      if (!d.smart && c.kind === 'smart') { c.items = (c.pickAll ? c.pickAll().filter(seen) : allOf(c)).slice(0, c.rule.limit || undefined); c.sort = 'custom'; delete c.pick; delete c.pickAll; }
-      c.kind = d.smart ? 'smart' : 'manual';
-      if (d.smart) { c.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); c.pick = () => evaluate(r2, me.id); const r3 = { ...r2, where: withoutViewer(r2.where), limit: 0 }; c.pickAll = () => evaluate(r3, me.id); }
-    }
+    // A smart one made by hand keeps what its rule found, in that order.
+    // Not the administrator's own result: what it holds before any viewer's part.
+    if (!d.smart && c.kind === 'smart') { c.items = (c.pickAll ? c.pickAll().filter(seen) : allOf(c)).slice(0, c.rule.limit || undefined); c.sort = 'custom'; delete c.pick; delete c.pickAll; }
+    c.kind = d.smart ? 'smart' : 'manual';
+    if (d.smart) { c.rule = d.rule; const r2 = JSON.parse(JSON.stringify(d.rule)); c.pick = () => evaluate(r2, me.id); const r3 = { ...r2, where: withoutViewer(r2.where), limit: 0 }; c.pickAll = () => evaluate(r3, me.id); }
     for (const [k, on] of [['home', d.home], [c.library, d.libHome]]) { rows[k] ||= []; const has = rows[k].includes(c.id); if (on && !has) rows[k].push(c.id); if (!on && has) rows[k] = rows[k].filter(x => x !== c.id); }
     draft = null; location.hash = `#collection/${c.id}`;
     setTimeout(() => say(id === 'new' ? `Made ${name}.` : 'Saved.'), 100);
@@ -869,7 +861,7 @@ extraPages.rows = {
     rows[where] ||= [];
     const fixed = where === 'home' ? [['Continue Watching', 'Each person’s own'], ['My List', 'Each person’s own'], ['Live TV now', 'Each person’s favorite channels']] : [['Continue Watching', `Each person’s own, in ${lib.name}`]];
     const list = rows[where].map(byId).filter(Boolean);
-    const merged = c => where === 'home' && c.builtIn && c.id.endsWith('recently-added') ? `Its own row, as “${rowName(c)}”` : `${esc(libOf(c).name)} · ${c.kind === 'smart' ? 'Smart' : c.kind === 'tmdb' ? 'Box set' : 'By hand'}`;
+    const merged = c => where === 'home' && c.builtIn && c.id.endsWith('recently-added') ? `Its own row, as “${rowName(c)}”` : `${esc(libOf(c).name)} · ${c.kind === 'smart' ? 'Smart' : 'By hand'}`;
     const others = visible().filter(c => !rows[where].includes(c.id) && (where === 'home' || c.library === where));
     view.innerHTML = `<a class="back" href="${where === 'home' ? '#home' : `#${where}/recommended`}">← ${where === 'home' ? 'Home' : esc(lib.name)}</a>
     <div class="adm rows-page"><h1>${where === 'home' ? 'Home’s rows' : `Rows on ${poss(lib.name)} home`}</h1>
@@ -1028,7 +1020,6 @@ const go = (q, h) => `${location.pathname}${q ? `?${q}` : ''}${h}`;
 addMock('Collections and playlists', `
   <a href="${go('', '#library/collections')}">Movies → Collections</a>
   <a href="${go('', '#collection/late-night')}">Late Night: smart, different for each person</a>
-  <a href="${go('', '#collection/hunger-games')}">A box set from TMDB</a>
   <a href="${go('', '#collection/holiday-favorites')}">Brought from Plex as a fixed list</a>
   <a href="${go('', '#collection/trending')}">Kept by a tool</a>
   <a href="${go('', '#collection/animation')}">By hand (More → Change the order)</a>
@@ -1042,7 +1033,7 @@ addMock('Collections and playlists', `
   <a href="${go('', '#playlists/sunday')}">A playlist of films and episodes</a>
   <a href="${go('', '#playlists/unseen-thrillers')}">A smart playlist</a>
   <a href="${go('', '#playlists/new')}">New playlist</a>
-  <a href="${go('', '#title/film-521035514')}">A film’s page: In a collection, More → Add to a playlist</a>
+  <a href="${go('', '#title/film-521035514')}">A film’s page: In collections, More → Add to a playlist</a>
   <a href="${go('cl=empty', '#playlists')}">No playlists yet</a>
   <a href="${go('cl=nocollections', '#library/collections')}">No collections yet</a>
   <a href="${go('cl=loading', '#collection/late-night')}">A collection loading</a>

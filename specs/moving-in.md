@@ -348,7 +348,9 @@ finds Plex's shows and seasons through their episodes found.
   Plex (Kometa marks its own with a label) is a collection like any; the
   report marks it as kept by a tool, never naming the tool, and the
   tool's token marks it once the tool is pointed at this server
-  ([plex.md](plex.md#kometa)).
+  ([plex.md](plex.md#kometa)). A Plex collection that is one of TMDB's
+  film series comes as its box set instead, unless the household made
+  something of it ([plex.md](plex.md#plex-collections-that-are-box-sets)).
 - **Playlists** (collections and playlists on): each person's video
   playlists, read as that person (a protected Home user's needs their
   PIN typed for the move; without it, the report says theirs weren't

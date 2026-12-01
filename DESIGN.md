@@ -787,25 +787,25 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
 
 Groups of works ([catalog.md](specs/catalog.md#collections-and-playlists)):
 a **collection** is a library's, made by administrators for everyone; a
-**playlist** is a profile's own. Both are lists of works, so one
+**playlist** is a profile's own. A film series as TMDB lists it is
+neither: it's a [box set](#box-sets). Both are lists of works, so one
 collection or playlist can hold what a copy, a scan or a match changes
 underneath. Drawn in `collections.js` and `collections.css` (**Mockup
 states → Collections and playlists**).
 
 **A library's Collections tab** (`index.html#library/collections`): one
 shelf per category, Highlights first (the four Bosh starts with), then
-Box sets, then the rest A to Z. A collection's poster is 2:3 like a film's,
+the rest A to Z. A collection's poster is 2:3 like a film's,
 with its name over it in the display face (`.collection-cover`), and under
 it the name and how many ("12 films"). The picture is the artwork an
-administrator chose; otherwise a box set's is TMDB's, and one made by hand
-shows its first work's poster. A smart collection has no first poster to
+administrator chose; otherwise one made by hand shows its first work's
+poster. A smart collection has no first poster to
 lean on (it changes, and it's the first card under it anyway), so Bosh
 draws one: the rule's mark (a person, where it's different for each
 person) at 55 % `on-night` in the top corner, on one of four dark fields
 mixed from `night` with `forest` or a profile color, picked by the
 collection so a shelf of them isn't one cover four times.
-Administrators also read what keeps it ("Smart · 12 films", "Box set · 2
-films"), and get a line above the shelves, "10 collections in Movies, in 6
+Administrators also read what keeps it ("Smart · 12 films"), and get a line above the shelves, "10 collections in Movies, in 6
 categories", with **New collection** at its end. Nobody else sees how a
 collection is made.
 
@@ -830,12 +830,6 @@ collection is made.
     first 20 movies, newest added first, where:" · "genre is “Thriller” or
     “Horror” or content rating is “R”" · "the person looking hasn’t
     watched it").
-  - *A box set from TMDB*: Bosh adds each film of the set as it arrives,
-    and "To stop making box sets, turn off **Make collections from
-    TMDB**", linked to the library's setting, with no reason given.
-    Turning it off asks first ("The box sets already made are removed.
-    They come back if you turn it on again.") and removes them at once;
-    turning it on makes them again from what's known of its movies.
   - *Kept by Library sync*, named as the administrator named the tool's
     token ("Kept by another tool" without one): "A tool makes this
     collection on its own schedule: what you change here lasts until its
@@ -854,15 +848,15 @@ collection is made.
   **Home** and **Movies’ home** as checks, each saying where it sits
   ("Row 3 of 4, for everyone"); Choose artwork; **Delete the collection**
   in `danger`, saying the films stay. Deleting asks first, naming the rows
-  it leaves; a built-in one says New collection can make it again, a box
-  set that TMDB makes it again unless that's off. Pinning or unpinning
+  it leaves; a built-in one says New collection can make it again. Pinning or unpinning
   says so under the actions with Undo, and where to arrange the rows.
 - **Change the order** turns the grid into the ordered list ([Reordering a
   list](#reordering-a-list)) with "Drag a film, or use its arrows.
   Changes save as you go, and everyone sees the new order." and **Done**.
 - A work's page lists the collections it's in after its cast, as a shelf
   of their posters, "In a collection" or "In collections"
-  (`#title/film-521035514`).
+  (`#title/film-521035514`). Its box set isn't one of them: it has its
+  own strip ([Box sets](#box-sets)).
 
 **The editor** (`#collection/late-night/edit`, `#collection/new/library`,
 `#playlists/new`, `#playlists/<id>/edit`): a page, not a dialog, so a rule
@@ -873,8 +867,7 @@ has the room it needs and a phone gets the whole screen. Its title at
   which opens a name field under the select; Save asks for the name there
   if it's empty), with "Library sync’s label names it, unless you choose"
   on a collection a tool keeps, and Summary
-  (optional). A box set says TMDB keeps which films and their order, and
-  has no rule.
+  (optional).
 - **What’s in it**, a segmented choice: *Titles you choose* or *Whatever a
   rule finds*, with a line under it saying what that means.
 - **The rule**, under a rule (`line`), headed at `subheading`:
@@ -1048,6 +1041,112 @@ limits later hide drops out of the list and its count.
   with focus, no card menus and no editing (the rule builder and Rows are
   for a desk or a phone); the ordered list's buttons only on the row with
   focus.
+
+### Box sets
+
+A film series as TMDB lists it ([catalog.md](specs/catalog.md#box-sets)):
+its films and their order are TMDB's, so nobody makes, fills or orders
+one. It isn't a collection: the Collections tab, Home's rows and "In
+collections" never show one. Drawn in `box-sets.js` and `box-sets.css`
+(**Mockup states → Box sets**).
+
+**The cover**: TMDB's poster for the set, or the one an administrator
+chose, with no lettering over it (a set's poster carries its own title, as
+a film's does). Behind it, two edges offset up and to the right (4px and
+8px, `sunken` then `well`, a `line-strong` hairline): the films behind the
+first, so a box set never reads as a film in a grid or in search.
+
+**A movie library's Box sets tab** (`#library/box-sets`), after
+Collections in the section links; a show library has none. One grid of
+covers, A to Z without "The", each with its name and how many: "2 of 6
+films", the films here of those TMDB lists. A set is listed when the
+library has two of its films; one with a single film here shows only on
+that film's page. Administrators see hidden sets under a rule at the foot,
+headed **Hidden**, their covers at half strength and "Hidden · 2 of 5
+films" under them (`?bs=hidden`); nobody else sees them anywhere. Empty:
+"No box sets in Movies yet", "When Movies has two films of a series,
+they're gathered here.", and Browse Movies (`?bs=none`).
+
+**A box set's page** (`#box-set/hunger-games`): a collection's page
+([Collections and playlists](#collections-and-playlists)) without what
+people make.
+
+- "← Movies’ box sets", then the head: the cover, the name at `title`,
+  the facts line ("2 of 6 films · 2012–2026 · 5 h": the years TMDB's films
+  span, the running time of those here), TMDB's summary, and the actions:
+  **Play** starts at the first film here the person hasn't watched, and
+  names it once they've begun ("Play Catching Fire"), the queue going on
+  through the rest in order; **Edit** (quiet, a pencil) for
+  administrators, not on a TV. No Shuffle and no Sort: a series has one
+  order.
+- **The films**, every one TMDB lists, in release order, a numbered list
+  (`ol`) laid out as the grid. A film here is its poster, title, and the
+  year, with "Watched" where the person has seen it; it opens its page. A
+  film the server doesn't have is TMDB's poster in grayscale at half
+  strength (the mockup has no such posters, so a dashed `well` tile with
+  the film mark stands in), its title in `muted` and "2013 · Not here" in
+  `faint`. It isn't a link and has no hover or menu; it reads as "Catching
+  Fire, 2013, not on this server". The graying and the words both say it,
+  so it never rests on color.
+- A hidden set (administrators only) says so in the quiet box under the
+  summary: **Hidden**, "Nobody sees it in Movies, on its films’ pages or
+  in search.", and **Show it again**, which opens the editor
+  (`?bs=hidden#box-set/home-alone`).
+
+**On a film's page** (`#title/film-521035514`): "Part of **The Hunger
+Games Collection**" right under the details, above the cast, at the shelf
+heading's size, the set's name a link to its page, and "2 of 6 films"
+beside it in `muted`. Under it, a shelf of the films here only, in release
+order, smaller than a library's (`clamp(112px, 11vw, 150px)`): this film
+outlined in `primary-soft` with "2012 · This film" in `primary-strong`,
+not a link (`aria-current="page"`); the others open their pages. When
+it's the only film of the set here, the heading line stands alone, "Part
+of Toy Story Collection · 1 of 5 films", and opens the page where the rest
+are grayed (`#title/film-6791110621`). A hidden set shows nothing.
+
+**The editor** (`#box-set/hunger-games/edit`; administrators, not on a
+TV): a page like a collection's editor, its title at `heading` ("Edit The
+Hunger Games Collection"), one line, "TMDB keeps which films are in it,
+and their order.", then two parts under rules, each saving on its own with
+"Saved" by its heading ([Saving on its own](#saving-on-its-own)):
+
+- **Poster**: Choose artwork's tiles, on the page: TMDB's poster,
+  "Automatic choice", first; each film here's poster; Add a picture.
+  Choosing one saves it.
+- **Who sees it**: the switch **Show this box set**, on unless hidden.
+  Under it, "Off, it leaves the Box sets tab, its films’ pages and search,
+  for everyone. Its films stay."; once off, "Hidden from everyone, here
+  and in other apps. Its films stay." Hiding isn't asked about first: the
+  same switch brings it back.
+
+Nothing else is edited: not its name, summary, films or order.
+
+**Search** lists box sets as their own kind, "Box sets" after Collections
+in the kinds, each with its cover and count (`#search/home`).
+
+#### Box sets for a limited profile
+
+A box set shows to a profile only through the films it may see. A profile
+that sees the whole server reads "2 of 6 films" and the films that aren't
+here, grayed. A profile with any limit (on libraries, age or labels)
+reads only the films it may watch: "2 films", nothing grayed and no "of"
+(`#box-set/home-alone` as Kids). A film its limits hide and a film the
+server doesn't have are alike to it: neither is shown or counted. Showing
+the missing ones would put titles and posters a limit exists to keep away
+in front of a child (the server can't check a missing film's rating or
+labels), and showing them while leaving hidden ones out would let the gaps
+in TMDB's list tell which films the server keeps from them. The tab lists
+a set with two films the profile may see in that library; the strip on a
+film's page needs another film it may see; a set with none answers
+**Nothing here** at its address.
+
+#### Box set states
+
+- **Loading**: a collection's skeleton for the page (`?bs=loading`); a
+  grid of poster skeletons for the tab.
+- **Out of date**: the `trouble` notice, as on a collection's page.
+- **TV**: the page at the TV's sizes, Play first with focus; the films
+  not here aren't focusable; no Edit, and hidden sets aren't drawn.
 
 ### Buttons
 
@@ -2970,6 +3069,10 @@ What the mockup uses, and the rules for the client:
   later phase, recorded under Later phases on today's pages.
 - **Touch targets** are 44px on touch screens; a switch's hint sits right
   under it; the no-keys list has bullets.
+- **Box sets are their own thing** (2026-12-01): TMDB's film series leave
+  collections for a Box sets tab, a "Part of" strip and a page of their
+  own; administrators choose only the poster and whether it shows; the
+  "Make collections from TMDB" setting goes.
 
 ## Open questions
 
