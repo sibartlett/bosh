@@ -1075,8 +1075,9 @@ impl JobManager {
         }
         self.note_creation();
         let creating = Instant::now();
-        // Until its process takes over (see `spawn`), with its player waiting.
-        let _starting = self.background.start_waited();
+        // Until its process takes over (see `spawn`), with its player
+        // waiting; a job for later starts none, and keeps nobody waiting.
+        let _starting = if req.deferred { self.background.start() } else { self.background.start_waited() };
         let input = PathBuf::from(&req.input);
         // An address ([`crate::source`]) is there or not once it is read.
         match tokio::fs::metadata(&input).await {
@@ -2436,7 +2437,12 @@ impl JobManager {
         let auto = job.plan.video.as_ref().is_some_and(|v| v.preset == adaptive::AUTO);
         let (chosen, quick) = match preset {
             _ if !(software && auto) => (None, false),
-            Some(preset) => (Some(preset), false),
+            // At the preset it runs at (the GPU's share, memory): one
+            // started quick still hands over.
+            Some(preset) => {
+                let rt = job.runtime.lock();
+                (Some(preset), rt.quick && rt.preset.is_some_and(|(current, _)| current == preset))
+            }
             None => {
                 let (preset, quick) = self.start_preset(job, start, kind.as_deref());
                 (Some(preset), quick)
@@ -3154,7 +3160,9 @@ impl Job {
     /// player asked for last than that start lasts at most
     /// ([`background::MAX_START`]), on top of what that player fetched.
     fn yields(&self, next: u32) -> bool {
-        self.plan.throttle && self.lead_secs(next) >= background::MAX_START.as_secs_f64()
+        self.plan.throttle
+            && self.lead_secs(next) >= background::MAX_START.as_secs_f64()
+            && !self.is_awaited(|m| m >= next)
     }
 
     /// Whether a request waits for a segment that isn't made and that a
@@ -5651,6 +5659,7 @@ mod tests {
             ffmpeg_available: true,
             ffprobe_available: true,
             encoders: vec![x264],
+            noise_drop: true,
             ..Default::default()
         };
         let ff = Ffmpeg { ffmpeg: "ffmpeg".into(), ffprobe: "ffprobe".into(), caps, segment_times_relative: true };

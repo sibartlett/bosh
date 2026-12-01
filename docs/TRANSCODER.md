@@ -229,6 +229,7 @@ before using what it names:
 | `subtitle_burn_image`, `subtitle_burn_text` | picture and text subtitles can be burned in |
 | `qsv_overlay` | Quick Sync lays picture subtitles on frames it decoded ([Subtitle burn-in](#subtitle-burn-in)) |
 | `readrate`, `readrate_catchup` | `-readrate` and `-readrate_catchup` work ([Throttling](#throttling)) |
+| `noise_drop` | the `noise` bitstream filter takes `drop` (FFmpeg 5.1), which cuts copied sound read apart from the video ([Segments on demand](#segments-on-demand)) |
 | `chromaprint` | `POST /v1/fingerprint` works |
 | `hls_master_playlist` | jobs have `master.m3u8`, and remuxes honor `dolby_vision` and `strip_hdr10plus` |
 | `hdr_transcode` | a 10-bit HEVC encoder works: transcodes can keep HDR |
@@ -680,7 +681,8 @@ A segment that exists is served from disk or memory. Otherwise:
   an address ([Remote inputs](#remote-inputs)), which would be asked twice
   at once, and an MPEG-TS, MPEG-PS or Ogg file, where FFmpeg sets a jump
   in the timestamps right for each reading by itself and the sound would
-  come apart from the picture.
+  come apart from the picture. Copied sound is read with the video too
+  where FFmpeg's `noise` filter has no `drop` (`noise_drop`).
 - **Remux seeks** use `-noaccurate_seek`, so converted audio starts at the
   keyframe like the copied video. They land 140 ms past the boundary
   keyframe (at most halfway to the next) where FFmpeg moves B-frame seeks

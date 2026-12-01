@@ -720,6 +720,12 @@ pub struct Capabilities {
     /// (a slow disk or share) catches up faster than real time.
     #[serde(default)]
     pub readrate_catchup: bool,
+    /// The `noise` bitstream filter takes a `drop` expression (FFmpeg 5.1):
+    /// a process restarted partway through cuts the sound it copies, read
+    /// apart from the video, with it. Without it, copied sound is read
+    /// with the video.
+    #[serde(default)]
+    pub noise_drop: bool,
     /// FFmpeg's `chromaprint` muxer is available: audio fingerprints for
     /// intro and credits detection (`POST /v1/fingerprint`).
     #[serde(default)]

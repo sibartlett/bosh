@@ -1266,13 +1266,17 @@ impl Plan {
             seek_at,
             segment_seconds,
             video,
-            audio,
             burn,
             throttle: req.options.throttle && ff.caps.readrate,
             catchup: req.options.throttle && ff.caps.readrate && ff.caps.readrate_catchup,
             warnings,
             segment_format,
-            sound_read_apart: !crate::source::is_remote(Path::new(&req.input)) && !timestamps_jump(media),
+            // Copied sound read apart is cut with the `noise` filter's
+            // `drop`, which an older FFmpeg lacks.
+            sound_read_apart: !crate::source::is_remote(Path::new(&req.input))
+                && !timestamps_jump(media)
+                && (audio.as_ref().is_none_or(|au| !au.copy) || ff.caps.noise_drop),
+            audio,
         })
     }
 
@@ -2984,6 +2988,7 @@ mod tests {
                 subtitle_burn_image: true,
                 subtitle_burn_text: true,
                 readrate: true,
+                noise_drop: true,
                 ..Default::default()
             },
             segment_times_relative: true,
@@ -3336,6 +3341,17 @@ mod tests {
             assert_eq!(inputs(&args), 1, "{args}");
             assert!(args.contains("-ss 12.000") && !args.contains("-itsoffset") && !args.contains("atrim"), "{args}");
         }
+
+        // Copied sound, where FFmpeg's `noise` filter has no `drop` to cut
+        // it with (before FFmpeg 5.1); converted sound is cut by `atrim`.
+        let mut old = ffmpeg_with(vec![x264()], vec![]);
+        old.caps.noise_drop = false;
+        let mut copied = req.clone();
+        copied.audio = Some(AudioRequest { mode: AudioMode::Copy, ..Default::default() });
+        let plan = Plan::build(&copied, &film, &old, None).unwrap();
+        assert!(!plan.sound_read_apart);
+        assert_eq!(inputs(&args_string(&plan, 3, 6)), 1);
+        assert!(Plan::build(&req, &film, &old, None).unwrap().sound_read_apart);
 
         req.input = "http://127.0.0.1:7539/api/strm/0123456789abcdef/media.mkv".into();
         let plan = Plan::build(&req, &film, &ff, None).unwrap();

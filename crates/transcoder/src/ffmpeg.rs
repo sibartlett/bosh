@@ -849,7 +849,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
         ..Default::default()
     };
     let timeout = Duration::from_secs(30);
-    let (version, probe, encoders, hwaccels, filters, muxers, bsfs, placebo_help, opencl_help) = tokio::join!(
+    let (version, probe, encoders, hwaccels, filters, muxers, bsfs, placebo_help, opencl_help, noise_help) = tokio::join!(
         run(ffmpeg, &["-hide_banner", "-version"], timeout),
         run(ffprobe, &["-hide_banner", "-version"], timeout),
         run(ffmpeg, &["-hide_banner", "-encoders"], timeout),
@@ -859,6 +859,7 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
         run(ffmpeg, &["-hide_banner", "-bsfs"], timeout),
         run(ffmpeg, &["-hide_banner", "-h", "filter=libplacebo"], timeout),
         run(ffmpeg, &["-hide_banner", "-h", "filter=tonemap_opencl"], timeout),
+        run(ffmpeg, &["-hide_banner", "-h", "bsf=noise"], timeout),
     );
     let Some(version) = version.filter(|o| o.success) else {
         return (caps, true);
@@ -1052,6 +1053,9 @@ async fn detect_capabilities(ffmpeg: &Path, ffprobe: &Path) -> (Capabilities, bo
     caps.subtitle_burn_text = has("subtitles");
     caps.readrate = readrate;
     caps.readrate_catchup = catchup;
+    // The `noise` filter's `drop` expression (FFmpeg 5.1), which copied
+    // sound read apart from the video is cut with.
+    caps.noise_drop = noise_help.is_some_and(|o| lists_option(&o.text, "-drop"));
     caps.amf_upload = amf_upload && caps.encoders.iter().any(|e| e.name == "h264_amf");
 
     // The GPU tone mappers whose frames reach VAAPI's encoder (Linux).
