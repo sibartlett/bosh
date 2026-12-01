@@ -919,7 +919,9 @@ impl MovingIn {
                 return Ok(Step::Wait(LOOK_AGAIN, Some("files")));
             }
             if !settled_before {
-                return Ok(Step::Wait(Duration::ZERO, None));
+                // As waiting as it was: the label doesn't come and go.
+                let waiting = run.progress.waiting.is_some().then_some("files");
+                return Ok(Step::Wait(Duration::ZERO, waiting));
             }
         }
         self.inner.store.not_found_rest(run.id).await.map_err(failed)?;

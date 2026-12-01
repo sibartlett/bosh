@@ -358,17 +358,21 @@ async fn a_title_placed_while_the_move_looks_is_found() {
     let first = Arc::new(AtomicBool::new(true));
     let held = Arc::new(AtomicBool::new(false));
     let ended = Arc::new(AtomicBool::new(false));
+    let problem: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
     let looked: moving_in::OnLooked = Arc::new({
-        let (hold, db, first, held, ended) = (hold.clone(), db.clone(), first.clone(), held.clone(), ended.clone());
+        let (hold, db, first) = (hold.clone(), db.clone(), first.clone());
+        let (held, ended, problem) = (held.clone(), ended.clone(), problem.clone());
         move || {
-            let (hold, db, first, held, ended) = (hold.clone(), db.clone(), first.clone(), held.clone(), ended.clone());
+            let (hold, db, first) = (hold.clone(), db.clone(), first.clone());
+            let (held, ended, problem) = (held.clone(), ended.clone(), problem.clone());
             Box::pin(async move {
                 if !first.swap(false, Ordering::SeqCst) {
                     return;
                 }
                 // The first look is over, the TV library's scan held at the
-                // gate: it reads and places the episode now, and ends.
-                for _ in 0..400 {
+                // gate: it reads and places the episode now, and ends. Each
+                // wait is short of the 10 s `until` gives the move.
+                for _ in 0..160 {
                     if hold.entered.load(Ordering::SeqCst) {
                         break;
                     }
@@ -377,12 +381,18 @@ async fn a_title_placed_while_the_move_looks_is_found() {
                 held.store(hold.entered.load(Ordering::SeqCst), Ordering::SeqCst);
                 hold.gate.add_permits(1);
                 let Some(db) = db.get() else { return };
-                for _ in 0..400 {
-                    let scans: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE kind = ?1")
+                for _ in 0..160 {
+                    let scans: Result<i64, _> = sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE kind = ?1")
                         .bind(scan::SCAN_LOCATION)
                         .fetch_one(db.read())
-                        .await
-                        .unwrap_or(1);
+                        .await;
+                    let scans = match scans {
+                        Ok(scans) => scans,
+                        Err(err) => {
+                            *problem.lock().unwrap() = Some(err.to_string());
+                            return;
+                        }
+                    };
                     if scans == 0 {
                         ended.store(true, Ordering::SeqCst);
                         return;
@@ -398,6 +408,7 @@ async fn a_title_placed_while_the_move_looks_is_found() {
     let _ = s.plan().await;
     s.moving_in.start(s.account, s.profile, StartRequest::default()).await.unwrap();
     s.until(MoveStateName::Finished).await;
+    assert_eq!(*problem.lock().unwrap(), None, "the jobs could be read");
     assert!(held.load(Ordering::SeqCst), "the scan was held through the first look");
     assert!(ended.load(Ordering::SeqCst), "the scan ended before the move went on");
 

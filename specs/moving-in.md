@@ -164,8 +164,8 @@ each Plex title among the server's works:
 - A Plex title with several files (versions, parts) maps to the copies of
   one work; its edition, where Plex has one, becomes the copies' edition.
 - The move looks again while the libraries' scans and matches run, for
-  up to 12 hours, and once more after they end: a title a scan placed
-  while the move looked isn't missed.
+  up to 12 hours, and once more after they end: a title placed by a scan
+  that ran as a look began isn't missed.
 - Titles not found are listed in the report, by library.
 
 ## People and limits
