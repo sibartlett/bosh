@@ -182,7 +182,7 @@ test("History lists plays by day, filters them in the address, shows earlier one
   const yesterday = startOfToday.getTime() - 3 * hour;
   const { asked } = signedIn({
     "GET /api/v1/activity/history": (_, url) => {
-      if (url.searchParams.get("before"))
+      if (url.searchParams.get("after"))
         return { status: 200, body: { items: [play("3", yesterday - 30 * hour)], choices, kept: "1y" } };
       if (url.searchParams.get("profile") === "pk") return { status: 200, body: { items: [], choices, kept: "1y" } };
       return {
@@ -248,7 +248,7 @@ test("History lists plays by day, filters them in the address, shows earlier one
 
   await userEvent.click(screen.getByRole("button", { name: "Show earlier plays" }));
   expect(await screen.findByText("Film 3")).toBeTruthy();
-  expect(asked).toContain("?before=1700000000000.abc");
+  expect(asked).toContain("?after=1700000000000.abc");
   expect(screen.queryByRole("button", { name: "Show earlier plays" })).toBeNull();
 
   await userEvent.selectOptions(screen.getByLabelText("Profile"), "pk");

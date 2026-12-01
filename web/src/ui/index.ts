@@ -10,6 +10,7 @@ export { FolderPicker } from "./FolderPicker";
 export { Icon, kindIcon, type IconName } from "./Icon";
 export { LaterBox, PhasePill } from "./Later";
 export { LoadBoundary } from "./LoadBoundary";
+export { allPages, LoadMore, pagesItems, type Paged } from "./LoadMore";
 export { BrandIcon, Logo } from "./Logo";
 export { Menu, menuItemClass, useDismiss } from "./Menu";
 export { Notice, Problem, Stale, type NoticeTone } from "./Notice";

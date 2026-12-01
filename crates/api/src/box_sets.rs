@@ -13,12 +13,13 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{Access, BoxSetCover, BoxSetPart, BoxSetView, CatalogError};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::artwork::{PictureInfo, PictureQuery, serve_blob};
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{WorkInfo, cards};
+use crate::paging;
 use crate::{AppState, Viewer};
 
 /// A box set, as a listing gives it.
@@ -42,12 +43,27 @@ pub(crate) struct BoxSetCard {
     hidden: Option<bool>,
 }
 
-/// A library's box sets.
+/// A page of a library's box sets.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct BoxSetList {
     /// Those with two of their films in the library that the profile may
     /// see, by name without "The".
     items: Vec<BoxSetCard>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// Every one listed.
+    total: i64,
+}
+
+/// A page of a library's box sets.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct BoxSetsQuery {
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// A page's `next`: the page after it.
+    after: Option<String>,
 }
 
 /// The years a box set's films span.
@@ -231,17 +247,18 @@ async fn page(
     })
 }
 
-/// A movie library's box sets, as the signed-in profile sees them: those
-/// with two of their films there that it may see. Administrators see
-/// hidden ones too, marked.
+/// A movie library's box sets, as the signed-in profile sees them, a page
+/// at a time: those with two of their films there that it may see.
+/// Administrators see hidden ones too, marked.
 #[utoipa::path(
     get,
     path = "/libraries/{id}/box-sets",
     operation_id = "list_box_sets",
     tag = "libraries",
-    params(("id" = Uuid, Path, description = "The library's id")),
+    params(("id" = Uuid, Path, description = "The library's id"), BoxSetsQuery),
     responses(
-        (status = 200, description = "Its box sets", body = BoxSetList),
+        (status = 200, description = "A page of its box sets", body = BoxSetList),
+        (status = 400, description = "`limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such library, or the profile doesn't see it", body = ApiError),
     ),
@@ -251,6 +268,7 @@ pub(crate) async fn list(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<BoxSetsQuery>, QueryRejection>,
 ) -> Response {
     let (viewer, access) = match signed_in(&state, &headers).await {
         Ok(signed_in) => signed_in,
@@ -259,13 +277,38 @@ pub(crate) async fn list(
     let Ok(Path(library)) = id else {
         return ApiError::not_found().into_response();
     };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
+        Err(response) => return *response,
+    };
+    // Where the page before ended: its last set's sort name, and its id.
+    let after = match paging::after::<String>(query.after.as_deref()) {
+        Ok(after) => after,
+        Err(response) => return *response,
+    };
     match state.catalog.library(library).await {
         Ok(Some(_)) if access.sees_library(library) => {}
         Ok(_) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     }
-    match state.catalog.library_box_sets(&access, library, viewer.admin).await {
-        Ok(views) => Json(BoxSetList { items: views.iter().map(|v| card(v, viewer.admin)).collect() }).into_response(),
+    let page = state
+        .catalog
+        .library_box_sets_after(
+            &access,
+            library,
+            viewer.admin,
+            after.as_ref().map(|(id, name)| (name.as_str(), *id)),
+            limit,
+        )
+        .await;
+    match page {
+        Ok(page) => Json(BoxSetList {
+            items: page.items.iter().map(|v| card(v, viewer.admin)).collect(),
+            next: page.next.map(|(name, id)| paging::write_keys(id, &name)),
+            total: page.total,
+        })
+        .into_response(),
         Err(err) => internal(&err),
     }
 }

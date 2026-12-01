@@ -6,16 +6,37 @@
 // update itself, Delete the playlist), then its entries as the ordered
 // list, films, episodes and shows mixed. A smart playlist's entries are
 // numbered rows without Move or Remove, its rule in words above them.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me } from "../api";
 import { PlayMark } from "../browse";
 import { NothingHere } from "../nothingHere";
-import { Button, buttonClass, Dialog, EmptyState, Icon, Menu, Problem, Skeleton, Stale } from "../ui";
+import {
+  Button,
+  buttonClass,
+  Dialog,
+  EmptyState,
+  Icon,
+  LoadMore,
+  Menu,
+  pagesItems,
+  Problem,
+  Skeleton,
+  Stale,
+} from "../ui";
 import { PlaylistCover, titlesCount } from "./covers";
-import { change, entriesQuery, playlistQuery, playlistsQuery, refreshPlaylists, type Playlist } from "./data";
+import {
+  allEntries,
+  change,
+  entriesPages,
+  movedTo,
+  playlistQuery,
+  playlistsQuery,
+  refreshPlaylists,
+  type Playlist,
+} from "./data";
 import { OrderedList } from "./OrderedList";
 import { onTv, usePlayList } from "./playing";
 import { readRule, ruleWords } from "./rules";
@@ -109,7 +130,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const client = useQueryClient();
   const navigate = useNavigate();
   const info = useQuery(playlistQuery(id));
-  const entries = useQuery(entriesQuery(id));
+  const entries = useInfiniteQuery(entriesPages(id));
   const player = usePlayList();
   // On a TV, Play has focus first, and the playlist isn't changed there (DESIGN.md#states).
   const playRef = useRef<HTMLButtonElement>(null);
@@ -135,7 +156,8 @@ function Playlist_({ id }: { id: string; me: Me }) {
         <RowsSkeleton />
       </div>
     );
-  const rows = (entries.data?.items ?? []).map((entry) => ({ key: entry.id, work: entry.work }));
+  // What's loaded: always the playlist's first entries, a page at a time.
+  const rows = pagesItems(entries.data, (entry) => entry.id).map((entry) => ({ key: entry.id, work: entry.work }));
   const works = rows.map((row) => row.work);
   const name = playlist.title;
   const rule = playlist.smart && playlist.rule ? readRule(playlist.rule) : null;
@@ -143,6 +165,15 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const refresh = () => Promise.all([entries.refetch(), refreshPlaylists(client)]);
   const playAt = async (at: number) => {
     if (!(await player.play({ kind: "playlist", id }, works, at))) setNote({ text: t("page.nothingToPlay") });
+  };
+  // Shuffle takes the whole playlist, not only what's loaded.
+  const shuffle = async () => {
+    try {
+      const every = entries.hasNextPage ? (await allEntries(id)).map((entry) => entry.work) : works;
+      if (!(await player.shuffle(every))) setNote({ text: t("page.nothingToPlay") });
+    } catch (error) {
+      setNote({ text: (error as Error).message });
+    }
   };
   const line = titlesCount(playlist.count);
   return (
@@ -197,10 +228,8 @@ function Playlist_({ id }: { id: string; me: Me }) {
             <Button
               kind="quiet"
               icon="shuffle"
-              disabled={works.length < 2}
-              onClick={() =>
-                void player.shuffle(works).then((played) => !played && setNote({ text: t("page.nothingToPlay") }))
-              }
+              disabled={works.length < 2 && !entries.hasNextPage}
+              onClick={() => void shuffle()}
             >
               {t("page.shuffle")}
             </Button>
@@ -253,26 +282,44 @@ function Playlist_({ id }: { id: string; me: Me }) {
           onPlay={(at) => void playAt(at)}
           onMove={async (key, to) => {
             try {
-              await change.moveEntry(id, key, to);
+              // Right after the entry now before it: those not loaded, or not seen by this profile, stay put.
+              await change.moveEntry(
+                id,
+                key,
+                movedTo(
+                  rows.map((row) => row.key),
+                  key,
+                  to,
+                ),
+              );
             } catch (error) {
               setNote({ text: (error as Error).message });
             }
             await entries.refetch();
           }}
           onRemove={async (row, at) => {
+            // Undo puts it back after the entry it followed: those not loaded, or not seen by this profile, stay put.
+            const before = at > 0 ? rows[at - 1]?.key : undefined;
             try {
               await change.removeEntry(id, row.key);
               await refresh();
               setNote({
                 text: t("playlist.removed", { title: row.work.title, name }),
                 undo: () =>
-                  void change.addEntries(id, [row.work.id], at).then(
-                    () => {
-                      setNote({ text: t("playlist.putBack", { title: row.work.title }) });
-                      void refresh();
-                    },
-                    (error: Error) => setNote({ text: error.message }),
-                  ),
+                  void (
+                    before
+                      ? change.addEntries(id, [row.work.id]).then((added) => {
+                          const entry = added.items[0]?.id;
+                          if (!entry) throw new Error(t("playlist.notPutBack", { title: row.work.title }));
+                          return change.moveEntry(id, entry, { after: before });
+                        })
+                      : change.addEntries(id, [row.work.id], 0)
+                  )
+                    .then(
+                      () => setNote({ text: t("playlist.putBack", { title: row.work.title }) }),
+                      (error: Error) => setNote({ text: error.message }),
+                    )
+                    .finally(() => void refresh()),
               });
             } catch (error) {
               setNote({ text: (error as Error).message });
@@ -280,6 +327,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
           }}
         />
       )}
+      <LoadMore list={entries} />
     </div>
   );
 }

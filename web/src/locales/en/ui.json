@@ -46,5 +46,9 @@
     "newer": "<strong>The server has a newer Bosh.</strong> Reload to use it.",
     "reload": "Reload",
     "later": "Later"
+  },
+  "list": {
+    "showMore": "Show more",
+    "loadingMore": "Loading more…"
   }
 }

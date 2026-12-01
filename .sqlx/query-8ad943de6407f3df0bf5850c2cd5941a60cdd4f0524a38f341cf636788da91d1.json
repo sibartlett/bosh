@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS \"added!: i64\",\n                      lw.library_id AS \"library!: Uuid\", l.name AS library_name, a.tried, a.provider, a.candidates\n               FROM match_attempts a JOIN works w ON w.id = a.work_id\n               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id\n               WHERE w.origin = 'unidentified' AND (?1 IS NULL OR lw.library_id = ?1)\n               ORDER BY COALESCE(lw.added, 0) DESC, w.id DESC",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS \"added!: i64\",\n                  lw.library_id AS \"library!: Uuid\", l.name AS library_name, a.tried, a.provider, a.candidates\n           FROM match_attempts a JOIN works w ON w.id = a.work_id\n           JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id\n           WHERE w.origin = 'unidentified' AND w.id = ?1 AND (?2 IS NULL OR lw.library_id = ?2)\n           ORDER BY COALESCE(lw.added, 0) DESC LIMIT 1",
   "describe": {
     "columns": [
       {
@@ -121,7 +121,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       true,
@@ -137,5 +137,5 @@
       false
     ]
   },
-  "hash": "9c974215a51896ac5d2a858598319f311fab4b989853fdef503ae4035193b7de"
+  "hash": "8ad943de6407f3df0bf5850c2cd5941a60cdd4f0524a38f341cf636788da91d1"
 }

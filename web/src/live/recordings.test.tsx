@@ -87,6 +87,7 @@ const rule = (more: Record<string, unknown> = {}) => ({
   kind: "program",
   title: "Silo",
   channel: "ch101",
+  channel_name: "Seven",
   padding_before: 0,
   padding_after: 0,
   keep: "all",
@@ -504,6 +505,49 @@ test("what was recorded is listed with what it became, and deleting one asks fir
   await userEvent.click(screen.getByRole("button", { name: "Play: Silo" }));
   expect(at.current).toBe("/play/w-silo-2-6");
   expect(at.state).toEqual({ title: "Silo", copy: "c1", start_ms: 0 });
+});
+
+test("what was recorded pages in as the list ends, counted on its tab; a page that fails says so and Show more asks again", async () => {
+  let broken = true;
+  const asked: string[] = [];
+  const day = 86_400_000;
+  signedIn({
+    "GET /api/v1/live/recordings": (_, url) => {
+      const after = url.searchParams.get("after") ?? "";
+      asked.push(after);
+      if (after === "n1" && broken) return { status: 500, body: { code: "internal", message: "The next page broke." } };
+      return after === "n1"
+        ? {
+            status: 200,
+            body: {
+              total: 2,
+              items: [recording({ id: "rec8", title: "Football", state: "missed", start: tonight - 4 * day })],
+            },
+          }
+        : {
+            status: 200,
+            body: {
+              total: 2,
+              next: "n1",
+              items: [
+                recording({ id: "rec7", state: "recorded", start: tonight - 2 * day, stop: tonight - 2 * day + HOUR }),
+              ],
+            },
+          };
+    },
+  });
+  start("/live/recordings/recorded");
+  expect(await screen.findByText("Silo")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Recorded2" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByText("The next page broke.")).toBeTruthy();
+  expect(asked).toContain("n1");
+  expect(screen.getByText("Silo")).toBeTruthy();
+  broken = false;
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByText("Football")).toBeTruthy();
+  expect(screen.queryByText("The next page broke.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
 test("the schedule is asked again when the event stream says it changed", async () => {

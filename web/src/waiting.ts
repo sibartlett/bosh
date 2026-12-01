@@ -5,14 +5,25 @@
 import { useQuery } from "@tanstack/react-query";
 import { api, call } from "./api";
 
+/** Every Needs a match query starts with this key: what changes the list asks them all again. */
+export const needsMatchKey = ["settings", "needs-match"] as const;
+
+/** The most a page of a list holds (specs/api.md#listings). */
+const pageMost = 200;
+
+/**
+ * The newest works waiting, one page of the most a page holds: what a
+ * work's page reads to tell whether it waits. Settings' list pages in
+ * apart from it.
+ */
 export const needsMatchQuery = {
-  queryKey: ["settings", "needs-match"],
-  queryFn: () => call(api.GET("/api/v1/libraries/needs-match")),
+  queryKey: [...needsMatchKey, "newest"],
+  queryFn: () => call(api.GET("/api/v1/libraries/needs-match", { params: { query: { limit: pageMost } } })),
 };
 
 /**
  * Whether a work waits in Needs a match, as far as the list says: it
- * lists the newest 100, so one waiting beyond them reads as on its way,
+ * reads the newest 200, so one waiting beyond them reads as on its way,
  * as every work does when the list can't be had. Undefined while it's
  * asked for, so nothing is said that changes once it comes; never, for
  * anyone but an administrator.
@@ -25,14 +36,3 @@ export function useWaiting(admin: boolean): (work: string) => boolean | undefine
     return () => undefined;
   return (work) => !!items?.some((item) => item.id === work);
 }
-
-/**
- * The close calls (specs/scanning.md#needs-a-match): works matched
- * without a clear lead, listed under Needs a match for an administrator to
- * check. They aren't waiting: they play as matched, and the tab's count
- * leaves them out.
- */
-export const closeCallsQuery = {
-  queryKey: ["settings", "close-calls"],
-  queryFn: () => call(api.GET("/api/v1/libraries/close-calls")),
-};

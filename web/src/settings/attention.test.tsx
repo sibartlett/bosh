@@ -157,6 +157,52 @@ test("Libraries has three tabs, each with what waits in it", async () => {
   expect(await screen.findByRole("heading", { level: 1, name: "Files with problems" })).toBeTruthy();
 });
 
+test("the works waiting page in: Show more asks for the next, the tab counts them all, and the end has no Show more", async () => {
+  const later = { ...beast, id: "w2", title: "Ronin", path: "/media/Movies/Ronin (1998)/Ronin.mkv" };
+  const sent = signedIn({
+    "GET /api/v1/libraries/needs-match": (_, url) =>
+      url.searchParams.get("after") === "n1"
+        ? { status: 200, body: { items: [later], total: 2 } }
+        : { status: 200, body: { items: [beast], next: "n1", total: 2 } },
+  });
+  start("/settings/libraries/match");
+  const list = await screen.findByRole("list", { name: "Works waiting for a match" });
+  expect(within(list).getByRole("listitem", { name: /Beast/ })).toBeTruthy();
+  expect(await screen.findByRole("link", { name: "Needs a match, 2 waiting" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await within(list).findByRole("listitem", { name: /Ronin/ })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(sentTo(sent, "GET /api/v1/libraries/needs-match").length).toBeGreaterThanOrEqual(2);
+});
+
+test("files with problems page in; a page that fails says so, and Show more asks again", async () => {
+  let broken = true;
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/problems": (_, url) => {
+      const after = url.searchParams.get("after") ?? "";
+      asked.push(after);
+      if (after === "n1" && broken) return { status: 500, body: { code: "internal", message: "The next page broke." } };
+      return after === "n1"
+        ? { status: 200, body: { items: [rejected], total: 2 } }
+        : { status: 200, body: { items: [unreadable], next: "n1", total: 2 } };
+    },
+  });
+  start("/settings/libraries/problems");
+  const list = await screen.findByRole("list", { name: "Files with problems" });
+  expect(within(list).getByText("/media/Movies/Heat (1995)/Heat.mkv")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByText("The next page broke.")).toBeTruthy();
+  expect(asked).toContain("n1");
+  // What was read stays.
+  expect(within(list).getByText("/media/Movies/Heat (1995)/Heat.mkv")).toBeTruthy();
+  broken = false;
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await within(list).findByText("/media/Movies/Ronin (1998)/Ronin.avi")).toBeTruthy();
+  expect(screen.queryByText("The next page broke.")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+});
+
 const wish = {
   id: "w9",
   library: { id: "l1", name: "Movies" },
@@ -218,6 +264,23 @@ test("close calls are listed quietly under the works waiting, and not counted", 
   expect(within(others).getAllByRole("listitem")[0]?.textContent).toContain("OverWish (2023) · TMDB 1136496· 3 votes");
   expect(row.textContent).toContain("Wish (2023) Remux-1080p.mkv");
   expect(within(row).getByRole("link", { name: "Open Wish (2023)" }).getAttribute("href")).toBe("/works/w9");
+});
+
+test("close calls page in under their heading, counted from the first page", async () => {
+  const other = { ...wish, id: "w10", title: "Heat", year: 1995, parsed: { title: "Heat", year: 1995 } };
+  signedIn({
+    "GET /api/v1/libraries/close-calls": (_, url) =>
+      url.searchParams.get("after") === "c1"
+        ? { status: 200, body: { items: [other], total: 2 } }
+        : { status: 200, body: { items: [wish], next: "c1", total: 2 } },
+  });
+  start("/settings/libraries/match");
+  const list = await screen.findByRole("list", { name: /Matched, worth a look/ });
+  expect(screen.getByRole("heading", { level: 2, name: /^Matched, worth a look\s*2$/ })).toBeTruthy();
+  expect(within(list).queryByRole("listitem", { name: "Heat (1995)" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await within(list).findByRole("listitem", { name: "Heat (1995)" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
 });
 
 test("another candidate can be chosen from a close call", async () => {

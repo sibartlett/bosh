@@ -1,0 +1,59 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH held AS (\n                 SELECT w.id, cw.position, lower(w.sort_title) AS title, COALESCE(w.date, CAST(w.year AS TEXT)) AS released,\n                        (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?5) AS added\n                 FROM collection_works cw JOIN works w ON w.id = cw.work_id\n                 WHERE cw.collection_id = ?1\n                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?5\n                               AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n               ), keyed AS (\n                 -- Each order as two keys, both ascending, never NULL: by title; by release, those\n                 -- without a date last; by when it was added, the latest first.\n                 SELECT id, position, title,\n                        CASE ?4 WHEN 'title' THEN title WHEN 'release' THEN released IS NULL\n                                WHEN 'added' THEN added IS NULL ELSE 0 END AS a,\n                        CASE ?4 WHEN 'release' THEN IFNULL(released, '') WHEN 'added' THEN -IFNULL(added, 0)\n                                ELSE 0 END AS b\n                 FROM held\n               )\n               SELECT id AS \"id!: Uuid\", a AS \"a!: SortKey\", b AS \"b!: SortKey\", position AS \"position!: f64\",\n                      title AS \"title!: String\"\n               FROM keyed ORDER BY a, b, position, title, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "a!: SortKey",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "b!: SortKey",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "position!: f64",
+        "ordinal": 3,
+        "type_info": "Float",
+        "origin": {
+          "Table": {
+            "table": "collection_works",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "title!: String",
+        "ordinal": 4,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "d39e43f198ee0247f067099d6f9b9e24ae438a847669a1a31893c3915e651bfc"
+}

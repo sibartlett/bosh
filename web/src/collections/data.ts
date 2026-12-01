@@ -2,9 +2,10 @@
 // DESIGN.md#collections-and-playlists): what the server keeps of them, how
 // they're asked for and changed, and what shows them is brought up to
 // date after each change.
-import type { QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
 import { api, call, type Me } from "../api";
 import type { components } from "../schema";
+import { allPages } from "../ui";
 
 export type Collection = components["schemas"]["CollectionInfo"];
 export type CollectionList = components["schemas"]["CollectionList"];
@@ -17,6 +18,33 @@ export type CollectionChange = components["schemas"]["CollectionChangeRequest"];
 /** How many of a collection's works a page asks for. */
 export const WORKS_PAGE = 120;
 
+/** The most a page holds (specs/api.md#listings): what reading a whole list asks for each time. */
+export const WHOLE_PAGE = 200;
+
+/** Every item of a list read a page at a time, each page asked for after the one before. */
+function whole<T>(page: (after: string) => Promise<{ items: T[]; next?: string | null }>): Promise<T[]> {
+  return allPages(async (after) => {
+    const read = await page(after);
+    return { items: read.items, next: read.next ?? undefined };
+  });
+}
+
+/**
+ * Where a moved entry or work goes (specs/api.md#listings): right after
+ * another, so what isn't loaded stays where it is, or first.
+ */
+export type Position = { index: 0 } | { after: string };
+
+/**
+ * Where `key` goes when a list shown as `keys` (a prefix of the whole one)
+ * has it moved to `to`, its place in the new order: right after the one now
+ * before it, or first at the top.
+ */
+export function movedTo(keys: readonly string[], key: string, to: number): Position {
+  const before = keys.filter((k) => k !== key)[to - 1];
+  return to <= 0 || before === undefined ? { index: 0 } : { after: before };
+}
+
 /** The sorts a collection's page offers: its own order first. */
 export const COLLECTION_SORTS = ["custom", "release", "title", "added"] as const;
 export type CollectionSort = (typeof COLLECTION_SORTS)[number];
@@ -25,17 +53,41 @@ export type CollectionSort = (typeof COLLECTION_SORTS)[number];
 export const LIBRARY_SORTS = ["title", "added", "updated"] as const;
 export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 
-/** A library's collections, in an order (A to Z unless asked), those whose name holds `find` alone if asked. */
-export function libraryCollectionsQuery(library: string, sort: LibrarySort = "title", find = "") {
+/** A page of a library's collections, in an order (A to Z unless asked), those whose name holds `find` alone if asked. */
+function libraryCollectionsPage(library: string, sort: LibrarySort, find: string, after: string, limit?: number) {
+  return call(
+    api.GET("/api/v1/libraries/{id}/collections", {
+      params: {
+        path: { id: library },
+        query: {
+          ...(sort !== "title" ? { sort } : {}),
+          ...(find ? { q: find } : {}),
+          ...(limit ? { limit } : {}),
+          ...(after ? { after } : {}),
+        },
+      },
+    }),
+  );
+}
+
+/** The Collections tab's grid, a page at a time: a new order or search starts from the first. */
+export function libraryCollectionsPages(library: string, sort: LibrarySort = "title", find = "") {
   const q = find.trim();
+  return infiniteQueryOptions({
+    queryKey: ["collections", "library", library, "pages", sort, q],
+    queryFn: ({ pageParam }) => libraryCollectionsPage(library, sort, q, pageParam),
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next ?? undefined,
+  });
+}
+
+/** Every one of a library's collections, A to Z: for what offers them all (a work's More, the rows, the editor). */
+export function libraryCollectionsQuery(library: string) {
   return {
-    queryKey: ["collections", "library", library, sort, q],
-    queryFn: () =>
-      call(
-        api.GET("/api/v1/libraries/{id}/collections", {
-          params: { path: { id: library }, query: { ...(sort !== "title" ? { sort } : {}), ...(q ? { q } : {}) } },
-        }),
-      ),
+    queryKey: ["collections", "library", library, "all"],
+    queryFn: async () => ({
+      items: await whole((after) => libraryCollectionsPage(library, "title", "", after, WHOLE_PAGE)),
+    }),
   };
 }
 
@@ -46,12 +98,21 @@ export function collectionQuery(id: string) {
   };
 }
 
-export function collectionWorks(id: string, sort: CollectionSort | null, offset: number) {
+/** A page of a collection's works in an order (its own unless asked): `after` is a page's `next` in that order. */
+export function collectionWorks(id: string, sort: CollectionSort | null, after: string, limit = WORKS_PAGE) {
   return call(
     api.GET("/api/v1/collections/{id}/works", {
-      params: { path: { id }, query: { offset, limit: WORKS_PAGE, ...(sort && sort !== "custom" ? { sort } : {}) } },
+      params: {
+        path: { id },
+        query: { limit, ...(sort && sort !== "custom" ? { sort } : {}), ...(after ? { after } : {}) },
+      },
     }),
   );
+}
+
+/** Every one of a collection's works, in its own order: for Shuffle. */
+export function allCollectionWorks(id: string) {
+  return whole((after) => collectionWorks(id, null, after, WHOLE_PAGE));
 }
 
 export function workCollectionsQuery(work: string) {
@@ -73,11 +134,28 @@ export function playlistQuery(id: string) {
   };
 }
 
-export function entriesQuery(id: string) {
-  return {
+/** A page of a playlist's entries, in order: `after` is a page's `next`. */
+function entriesPage(id: string, after: string, limit?: number) {
+  return call(
+    api.GET("/api/v1/playlists/{id}/entries", {
+      params: { path: { id }, query: { ...(limit ? { limit } : {}), ...(after ? { after } : {}) } },
+    }),
+  );
+}
+
+/** A playlist's entries, a page at a time. */
+export function entriesPages(id: string) {
+  return infiniteQueryOptions({
     queryKey: ["playlists", "entries", id],
-    queryFn: () => call(api.GET("/api/v1/playlists/{id}/entries", { params: { path: { id } } })),
-  };
+    queryFn: ({ pageParam }) => entriesPage(id, pageParam),
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next ?? undefined,
+  });
+}
+
+/** Every entry of a playlist, read anew from the server: for Shuffle, and finding a work's entry. */
+export function allEntries(id: string) {
+  return whole((after) => entriesPage(id, after, WHOLE_PAGE));
 }
 
 export function workPlaylistsQuery(work: string) {
@@ -123,10 +201,8 @@ export const change = {
     call(api.POST("/api/v1/collections/{id}/works", { params: { path: { id } }, body: { works } })),
   removeWork: (id: string, work: string) =>
     call(api.DELETE("/api/v1/collections/{id}/works/{work}", { params: { path: { id, work } } })),
-  moveWork: (id: string, work: string, index: number) =>
-    call(
-      api.PUT("/api/v1/collections/{id}/works/{work}/position", { params: { path: { id, work } }, body: { index } }),
-    ),
+  moveWork: (id: string, work: string, to: Position) =>
+    call(api.PUT("/api/v1/collections/{id}/works/{work}/position", { params: { path: { id, work } }, body: to })),
   newPlaylist: (body: components["schemas"]["NewPlaylistRequest"]) => call(api.POST("/api/v1/playlists", { body })),
   playlist: (id: string, body: components["schemas"]["PlaylistChangeRequest"]) =>
     call(api.PATCH("/api/v1/playlists/{id}", { params: { path: { id } }, body })),
@@ -140,10 +216,8 @@ export const change = {
     ),
   removeEntry: (id: string, entry: string) =>
     call(api.DELETE("/api/v1/playlists/{id}/entries/{entry}", { params: { path: { id, entry } } })),
-  moveEntry: (id: string, entry: string, index: number) =>
-    call(
-      api.PUT("/api/v1/playlists/{id}/entries/{entry}/position", { params: { path: { id, entry } }, body: { index } }),
-    ),
+  moveEntry: (id: string, entry: string, to: Position) =>
+    call(api.PUT("/api/v1/playlists/{id}/entries/{entry}/position", { params: { path: { id, entry } }, body: to })),
   saveQueue: (session: string, title?: string) =>
     call(
       api.POST("/api/v1/playback/{session}/queue/playlist", {

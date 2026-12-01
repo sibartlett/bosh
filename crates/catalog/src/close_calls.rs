@@ -34,34 +34,62 @@ pub struct Closed {
     pub call: CloseCall,
 }
 
-/// The close calls, and how many there are in all.
+/// A page of the close calls, how many there are in all, and where the
+/// next page starts (the last one's time matched and work), if there's one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CloseCallList {
     pub items: Vec<Closed>,
     pub total: usize,
+    pub next: Option<(i64, Uuid)>,
 }
 
 impl Catalog {
     /// The works matched by a close call, in `library` or every library,
     /// the latest first.
     pub async fn close_calls(&self, library: Option<Uuid>) -> Result<CloseCallList, CatalogError> {
+        self.close_calls_after(library, None, CLOSE_CALLS_AT_MOST).await
+    }
+
+    /// The close calls a page at a time, by keyset (api.md#listings): at
+    /// most `limit` after `after` (a call's time matched and work).
+    pub async fn close_calls_after(
+        &self,
+        library: Option<Uuid>,
+        after: Option<(i64, Uuid)>,
+        limit: usize,
+    ) -> Result<CloseCallList, CatalogError> {
+        let (after_at, after_id) = (after.map(|a| a.0), after.map(|a| a.1));
+        let fetched = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
         let mut read = self.db.read().begin().await?;
+        // Each work once, in its library first by name.
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.title, w.year, lw.library_id AS "library!: Uuid", l.name AS library_name,
+            r#"SELECT w.id AS "id!: Uuid", w.title, w.year, l.id AS "library!: Uuid", l.name AS library_name,
                       c.decided, c.provider, c.settled, c.chosen, c.runners_up, c.revisit AS "revisit: bool"
                FROM match_close_calls c JOIN works w ON w.id = c.work_id
-               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id
-               WHERE w.origin = 'provider' AND (?1 IS NULL OR lw.library_id = ?1)
-               ORDER BY c.decided DESC, w.id DESC, l.name, l.id"#,
-            library
+               JOIN libraries l ON l.id = (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id
+                                           WHERE lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)
+                                           ORDER BY x.name, x.id LIMIT 1)
+               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, w.id) < (?2, ?3))
+               ORDER BY c.decided DESC, w.id DESC LIMIT ?4"#,
+            library,
+            after_at,
+            after_id,
+            fetched
         )
         .fetch_all(&mut *read)
         .await?;
-        let mut seen = std::collections::HashSet::new();
-        let rows: Vec<_> = rows.into_iter().filter(|row| seen.insert(row.id)).collect();
-        let total = rows.len();
-        let mut items = Vec::with_capacity(total.min(CLOSE_CALLS_AT_MOST));
-        for row in rows.into_iter().take(CLOSE_CALLS_AT_MOST) {
+        let total = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM match_close_calls c JOIN works w ON w.id = c.work_id
+               WHERE w.origin = 'provider'
+                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1))"#,
+            library
+        )
+        .fetch_one(&mut *read)
+        .await?;
+        let next = rows.get(limit).and(rows.get(limit.saturating_sub(1))).map(|r| (r.decided, r.id));
+        let total = usize::try_from(total).unwrap_or(0);
+        let mut items = Vec::with_capacity(limit);
+        for row in rows.into_iter().take(limit) {
             let Some(chosen) =
                 serde_json::from_str::<Value>(&row.chosen).ok().as_ref().and_then(MatchCandidate::from_json)
             else {
@@ -95,7 +123,7 @@ impl Catalog {
                 },
             });
         }
-        Ok(CloseCallList { items, total })
+        Ok(CloseCallList { items, total, next })
     }
 
     /// The owner says `work`'s close call is right: it leaves the list, and

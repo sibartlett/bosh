@@ -18,6 +18,7 @@ use uuid::Uuid;
 
 const PASSWORD: &str = "correct horse battery";
 const NOW_MS: i64 = 1_795_000_000_000;
+const BAD_AFTER: &str = "That page's place can't be read: start from the first page.";
 
 struct Server {
     _dir: tempfile::TempDir,
@@ -189,8 +190,8 @@ async fn history_shows_the_owner_everyone_and_another_administrator_members_and_
     assert_eq!(status, StatusCode::FORBIDDEN);
     let (status, _) = call(&s, Method::GET, "/api/v1/activity/history", None, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
-    let (status, _) = call(&s, Method::GET, "/api/v1/activity/history?before=nonsense", Some(&sam), None).await;
-    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, refused) = call(&s, Method::GET, "/api/v1/activity/history?after=nonsense", Some(&sam), None).await;
+    assert_eq!((status, refused["message"].as_str()), (StatusCode::BAD_REQUEST, Some(BAD_AFTER)), "{refused}");
 }
 
 #[tokio::test]
@@ -363,4 +364,125 @@ async fn plays_brought_from_plex_are_in_history_but_not_on_the_dashboard() {
     let buckets = dashboard["buckets"].as_array().unwrap();
     let sum = |field: &str| buckets.iter().map(|b| b["plays"][field].as_u64().unwrap()).sum::<u64>();
     assert_eq!((sum("direct"), sum("streamed"), sum("video")), (0, 0, 1), "only the play streamed here");
+}
+
+/// A play of Heat by `profile`, numbered `n`, started `minutes` before now.
+async fn play_at(s: &Server, n: u128, profile: Uuid, minutes: i64) -> String {
+    let id = Uuid::from_u128(5000 + n);
+    let started = NOW_MS - minutes * 60_000;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT OR IGNORE INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', 'Heat', 'heat', 'provider', 1)",
+    )
+    .bind(Uuid::from_u128(77))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO history (id, profile_id, work_id, device, device_kind, app, started, played, position, duration,
+                              ended, updated, method)
+         VALUES (?1, ?2, ?3, 'TV', 'jellyfin', 'Swiftfin', ?4, 60000, 60000, 3600000, ?4 + 60000, ?4, 'direct')",
+    )
+    .bind(id)
+    .bind(profile)
+    .bind(Uuid::from_u128(77))
+    .bind(started)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id.to_string()
+}
+
+/// The plays on each page of History, `limit` a page, from `after`: each
+/// page but the last full.
+async fn history(s: &Server, cookie: &str, limit: usize, mut after: Option<String>) -> Vec<String> {
+    let mut seen = Vec::new();
+    loop {
+        let mut uri = format!("/api/v1/activity/history?limit={limit}");
+        if let Some(after) = &after {
+            uri.push_str(&format!("&after={after}"));
+        }
+        let (status, page) = call(s, Method::GET, &uri, Some(cookie), None).await;
+        assert_eq!(status, StatusCode::OK, "{page}");
+        let items = page["items"].as_array().unwrap();
+        seen.extend(items.iter().map(|p| p["id"].as_str().unwrap().to_owned()));
+        match page.get("next").and_then(Value::as_str) {
+            Some(next) => {
+                assert_eq!(items.len(), limit, "{page}");
+                after = Some(next.to_owned());
+            }
+            None => return seen,
+        }
+    }
+}
+
+#[tokio::test]
+async fn history_pages_the_newest_first_as_plays_come_and_go() {
+    let s = server().await;
+    let (sam, sam_id) = owner(&s).await;
+    // Ties on when they started: by id then, the latest first.
+    let mut plays = Vec::new();
+    for (n, minutes) in [(1, 10), (2, 20), (3, 20), (4, 30), (5, 20), (6, 40), (7, 50)] {
+        plays.push((-minutes, play_at(&s, n, sam_id, minutes).await));
+    }
+    plays.sort_by(|a, b| b.cmp(a));
+    let whole: Vec<String> = plays.into_iter().map(|(_, id)| id).collect();
+    assert_eq!(history(&s, &sam, 200, None).await, whole);
+    for limit in [1, 3, 5] {
+        assert_eq!(history(&s, &sam, limit, None).await, whole, "by {limit}");
+    }
+    // 50 unless asked.
+    for n in 0..50 {
+        play_at(&s, 100 + n, sam_id, 600).await;
+    }
+    let (_, page) = call(&s, Method::GET, "/api/v1/activity/history", Some(&sam), None).await;
+    assert_eq!(page["items"].as_array().unwrap().len(), 50);
+    assert!(page["next"].is_string());
+    let all = history(&s, &sam, 200, None).await;
+    assert_eq!(all.len(), 57);
+
+    // The play a page ends on is forgotten, as is one not seen yet; one
+    // starts later than the place and one earlier.
+    let (_, first) = call(&s, Method::GET, "/api/v1/activity/history?limit=3", Some(&sam), None).await;
+    let seen: Vec<String> =
+        first["items"].as_array().unwrap().iter().map(|p| p["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(seen, all[..3]);
+    let mut tx = s.db.write().await.unwrap();
+    for id in [&seen[2], &all[5]] {
+        sqlx::query("DELETE FROM history WHERE id = ?1")
+            .bind(id.parse::<Uuid>().unwrap())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    play_at(&s, 900, sam_id, 1).await;
+    let late = play_at(&s, 901, sam_id, 25).await;
+    let rest = history(&s, &sam, 3, first["next"].as_str().map(str::to_owned)).await;
+    let mut expected: Vec<String> = all[3..].iter().filter(|id| **id != all[5]).cloned().collect();
+    let at = expected.iter().position(|id| *id == whole[4]).unwrap();
+    expected.insert(at, late);
+    assert_eq!(rest, expected);
+
+    // `limit` and `after`.
+    for limit in ["1", "200"] {
+        let uri = format!("/api/v1/activity/history?limit={limit}");
+        assert_eq!(call(&s, Method::GET, &uri, Some(&sam), None).await.0, StatusCode::OK);
+    }
+    for limit in ["0", "201", "-1"] {
+        let uri = format!("/api/v1/activity/history?limit={limit}");
+        let (status, refused) = call(&s, Method::GET, &uri, Some(&sam), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{limit}");
+        assert_eq!(refused["message"], "`limit` must be a number from 1 to 200.");
+    }
+    // Garbage, half a byte, and a box set's place.
+    let shaped = format!("{}227822", "0".repeat(32));
+    for after in ["zz", "abc", "", "1795000000000.0123", &shaped] {
+        let uri = format!("/api/v1/activity/history?after={after}");
+        let (status, refused) = call(&s, Method::GET, &uri, Some(&sam), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{after}");
+        assert_eq!(refused["message"], BAD_AFTER);
+    }
 }

@@ -1323,7 +1323,7 @@
         "tags": [
           "activity"
         ],
-        "summary": "Plays across the server the caller may see, newest first, 50 at a time,\nfiltered by profile, library and device, with the filters' choices. The\nowner sees everyone's; another administrator sees members' accounts'\nand their own account's.",
+        "summary": "Plays across the server the caller may see, newest first, a page at a time,\nfiltered by profile, library and device, with the filters' choices. The\nowner sees everyone's; another administrator sees members' accounts'\nand their own account's.",
         "operationId": "get_activity_history",
         "parameters": [
           {
@@ -1356,7 +1356,17 @@
             }
           },
           {
-            "name": "before",
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
             "in": "query",
             "description": "The page after this one: an earlier answer's `next`.",
             "required": false,
@@ -1372,6 +1382,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/HistoryView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -1397,7 +1417,7 @@
             }
           },
           "422": {
-            "description": "A filter can't be read; `details.fields` names the cursor when it's `before`",
+            "description": "A filter can't be read",
             "content": {
               "application/json": {
                 "schema": {
@@ -3656,25 +3676,22 @@
             }
           },
           {
-            "name": "offset",
+            "name": "limit",
             "in": "query",
-            "description": "How many to skip.",
+            "description": "1 to 200; 50 unless asked.",
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int32",
-              "minimum": 0
+              "format": "int64"
             }
           },
           {
-            "name": "limit",
+            "name": "after",
             "in": "query",
-            "description": "1 to 200; 60 unless asked.",
+            "description": "A page's `next`, in the same order: the page after it.",
             "required": false,
             "schema": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
+              "type": "string"
             }
           }
         ],
@@ -3690,7 +3707,7 @@
             }
           },
           "400": {
-            "description": "The page can't be read",
+            "description": "The page can't be read: `limit` or `after` can't be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -6037,7 +6054,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "The works matched by a close call, in every library or one, the latest\nfirst, at most 100: matched, and listed for the owner to check.",
+        "summary": "The works matched by a close call, in every library or one, the latest\nfirst, a page at a time: matched, and listed for the owner to check.",
         "operationId": "list_close_calls",
         "parameters": [
           {
@@ -6049,11 +6066,30 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The close calls",
+            "description": "A page of the close calls",
             "content": {
               "application/json": {
                 "schema": {
@@ -6063,7 +6099,7 @@
             }
           },
           "400": {
-            "description": "`library` isn't an id",
+            "description": "`library` isn't an id, or `limit` or `after` can't be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -6158,7 +6194,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "The copies waiting for a match, in every library or one, newest first,\nat most 100.",
+        "summary": "The copies waiting for a match, in every library or one, newest first,\na page at a time.",
         "operationId": "list_needs_match",
         "parameters": [
           {
@@ -6170,11 +6206,30 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The works waiting",
+            "description": "A page of the works waiting",
             "content": {
               "application/json": {
                 "schema": {
@@ -6184,7 +6239,7 @@
             }
           },
           "400": {
-            "description": "`library` isn't an id",
+            "description": "`library` isn't an id, or `limit` or `after` can't be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -6401,15 +6456,46 @@
         "tags": [
           "libraries"
         ],
-        "summary": "The files the probe couldn't read, in every library, at most 200.",
+        "summary": "The files the probe couldn't read, in every library, by library and\npath, a page at a time.",
         "operationId": "list_problems",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The files with problems",
+            "description": "A page of the files with problems",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ProblemList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -6804,7 +6890,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "A movie library's box sets, as the signed-in profile sees them: those\nwith two of their films there that it may see. Administrators see\nhidden ones too, marked.",
+        "summary": "A movie library's box sets, as the signed-in profile sees them, a page\nat a time: those with two of their films there that it may see.\nAdministrators see hidden ones too, marked.",
         "operationId": "list_box_sets",
         "parameters": [
           {
@@ -6816,15 +6902,44 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Its box sets",
+            "description": "A page of its box sets",
             "content": {
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BoxSetList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -6858,7 +6973,7 @@
         "tags": [
           "collections"
         ],
-        "summary": "A library's collections, as the signed-in profile sees them, in the\norder asked: one left with nothing for it isn't listed (one whose rule\nis about the person looking is). Administrators see every one, with\nhow it's made.",
+        "summary": "A library's collections, as the signed-in profile sees them, in the\norder asked, a page at a time: one left with nothing for it isn't\nlisted (one whose rule is about the person looking is). Administrators\nsee every one, with how it's made. No total: what each holds for the\nprofile is worked out only for the page.",
         "operationId": "list_collections",
         "parameters": [
           {
@@ -6888,11 +7003,30 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`, in the same order: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The library's collections",
+            "description": "A page of the library's collections",
             "content": {
               "application/json": {
                 "schema": {
@@ -6902,7 +7036,7 @@
             }
           },
           "400": {
-            "description": "The query can't be read",
+            "description": "The query can't be read, or `limit` or `after` can't be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -7757,8 +7891,7 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "format": "int32",
-              "minimum": 0
+              "format": "int64"
             }
           },
           {
@@ -7810,7 +7943,7 @@
             }
           },
           "400": {
-            "description": "`limit` or `after` can't be used",
+            "description": "`limit`, `after` or a filter can't be used",
             "content": {
               "application/json": {
                 "schema": {
@@ -10639,15 +10772,46 @@
         "tags": [
           "live"
         ],
-        "summary": "The recordings the profile sees that have ended (recorded, missed and\nfailed), the latest first.",
+        "summary": "The recordings the profile sees that have ended (recorded, missed and\nfailed), the latest first, a page at a time.",
         "operationId": "list_recordings",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
           "200": {
-            "description": "The recordings",
+            "description": "A page of the recordings",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/RecordingList"
+                  "$ref": "#/components/schemas/RecordingPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -14761,7 +14925,7 @@
         "tags": [
           "playlists"
         ],
-        "summary": "A playlist's entries, in order: those the profile may no longer see\nleft out.",
+        "summary": "A playlist's entries, in order, a page at a time: those the profile\nmay no longer see left out. A page's place holds as entries are added,\ntaken out or moved meanwhile: the next page starts after the entry\nshown last, where it is now.",
         "operationId": "list_playlist_entries",
         "parameters": [
           {
@@ -14773,15 +14937,44 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "A page's `next`: the page after it.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "Its entries",
+            "description": "A page of its entries",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EntryList"
+                  "$ref": "#/components/schemas/EntryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit` or `after` can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -21488,9 +21681,10 @@
       },
       "BoxSetList": {
         "type": "object",
-        "description": "A library's box sets.",
+        "description": "A page of a library's box sets.",
         "required": [
-          "items"
+          "items",
+          "total"
         ],
         "properties": {
           "items": {
@@ -21499,6 +21693,18 @@
               "$ref": "#/components/schemas/BoxSetCard"
             },
             "description": "Those with two of their films in the library that the profile may\nsee, by name without \"The\"."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every one listed."
           }
         }
       },
@@ -22740,7 +22946,7 @@
       },
       "CloseCallList": {
         "type": "object",
-        "description": "The close calls, the latest first.",
+        "description": "A page of the close calls, the latest first.",
         "required": [
           "items",
           "total"
@@ -22752,9 +22958,16 @@
               "$ref": "#/components/schemas/CloseCallInfo"
             }
           },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
           "total": {
             "type": "integer",
-            "description": "Every close call: more than are listed when there are over 100.",
+            "description": "Every close call.",
             "minimum": 0
           }
         }
@@ -22964,7 +23177,7 @@
       },
       "CollectionList": {
         "type": "object",
-        "description": "A library's collections.",
+        "description": "A page of a library's collections.",
         "required": [
           "items"
         ],
@@ -22975,6 +23188,13 @@
               "$ref": "#/components/schemas/CollectionInfo"
             },
             "description": "In the order asked."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
           }
         }
       },
@@ -24298,6 +24518,35 @@
           }
         }
       },
+      "EntryPage": {
+        "type": "object",
+        "description": "A page of a playlist's entries.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EntryInfo"
+            },
+            "description": "In order."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every entry the profile may see."
+          }
+        }
+      },
       "EpisodeCard": {
         "type": "object",
         "description": "An episode, as a card names it (web.md#a-works-page, Continue Watching).",
@@ -25493,7 +25742,7 @@
             "items": {
               "$ref": "#/components/schemas/PlayView"
             },
-            "description": "Newest first, 50 at most."
+            "description": "Newest first."
           },
           "kept": {
             "type": "string",
@@ -25504,7 +25753,7 @@
               "string",
               "null"
             ],
-            "description": "`before` for the next page, if there's one."
+            "description": "Passed as `after`, the next page; none at the end."
           }
         }
       },
@@ -27487,13 +27736,21 @@
       },
       "MoveRequest": {
         "type": "object",
-        "description": "Where to move an entry to.",
-        "required": [
-          "index"
-        ],
+        "description": "Where to move an entry to: `index` or `after`, one of them.",
         "properties": {
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Right after this entry (a playlist's) or work (a collection's): a\nlist shown a page at a time moves as it's seen, what isn't loaded\nstaying where it is."
+          },
           "index": {
-            "type": "integer",
+            "type": [
+              "integer",
+              "null"
+            ],
             "description": "Its new place, from 0; past the end is last.",
             "minimum": 0
           }
@@ -29879,7 +30136,7 @@
       },
       "ProblemList": {
         "type": "object",
-        "description": "The files with problems, by library and path.",
+        "description": "A page of the files with problems, by library and path.",
         "required": [
           "items",
           "total"
@@ -29891,10 +30148,17 @@
               "$ref": "#/components/schemas/ProblemInfo"
             }
           },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
           "total": {
             "type": "integer",
             "format": "int64",
-            "description": "Every file with a problem: more than are listed when there are over\n200."
+            "description": "Every file with a problem."
           }
         }
       },
@@ -31232,6 +31496,35 @@
           }
         }
       },
+      "RecordingPage": {
+        "type": "object",
+        "description": "A page of the recordings that have ended.",
+        "required": [
+          "items",
+          "total"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecordingView"
+            },
+            "description": "The latest first."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Every one the profile sees."
+          }
+        }
+      },
       "RecordingState": {
         "type": "string",
         "description": "Where a recording is.",
@@ -32200,6 +32493,13 @@
             ],
             "format": "uuid",
             "description": "A series only on this channel; null for any channel."
+          },
+          "channel_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That channel's name, or the name it had when it last recorded;\nnull for any channel."
           },
           "created": {
             "type": "integer",
@@ -35423,7 +35723,7 @@
       },
       "WaitingList": {
         "type": "object",
-        "description": "The works waiting for a match, newest first.",
+        "description": "A page of the works waiting for a match, newest first.",
         "required": [
           "items",
           "total"
@@ -35435,9 +35735,16 @@
               "$ref": "#/components/schemas/WaitingInfo"
             }
           },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
+          },
           "total": {
             "type": "integer",
-            "description": "Every work waiting: more than are listed when there are over 100.",
+            "description": "Every work waiting.",
             "minimum": 0
           }
         }
@@ -36019,6 +36326,13 @@
             "items": {
               "$ref": "#/components/schemas/WorkInfo"
             }
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
           },
           "total": {
             "type": "integer",

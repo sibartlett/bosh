@@ -306,9 +306,57 @@ impl Catalog {
         }
         let listed: Vec<Uuid> =
             in_library.into_iter().filter(|(_, n)| *n >= BOX_SET_LISTED_FROM).map(|(set, _)| set).collect();
-        let mut views = self.views(access, &listed, films).await?;
+        let mut views = self.views(access, &listed, &films).await?;
         views.sort_by(|a, b| a.set.sort_name.cmp(&b.set.sort_name).then(a.set.id.cmp(&b.set.id)));
         Ok(views)
+    }
+
+    /// [`Catalog::library_box_sets`] a page at a time, by keyset
+    /// (api.md#listings): at most `limit` after the set named by `after`
+    /// (its sort name and id), only they read whole; and how many are
+    /// listed in all.
+    pub async fn library_box_sets_after(
+        &self,
+        access: &Access,
+        library: Uuid,
+        with_hidden: bool,
+        after: Option<(&str, Uuid)>,
+        limit: usize,
+    ) -> Result<BoxSetsPage, CatalogError> {
+        if !access.sees_library(library) {
+            return Ok(BoxSetsPage::default());
+        }
+        let films = self.films(access, None, Some(library), with_hidden).await?;
+        let mut in_library: HashMap<Uuid, usize> = HashMap::new();
+        for film in films.iter().filter(|f| f.in_library) {
+            *in_library.entry(film.set).or_default() += 1;
+        }
+        let listed: Vec<Uuid> =
+            in_library.into_iter().filter(|(_, n)| *n >= BOX_SET_LISTED_FROM).map(|(set, _)| set).collect();
+        // By name (the entries come so), those after the place.
+        let named: Vec<BoxSetEntry> = entries(self, Some(&listed))
+            .await?
+            .into_iter()
+            .filter(|set| after.is_none_or(|(name, id)| (set.sort_name.as_str(), set.id) > (name, id)))
+            .collect();
+        // Read whole a few at a time, one more than the page, so a set with
+        // none of its films for the profile is passed over.
+        let mut page: Vec<BoxSetView> = Vec::with_capacity(limit + 1);
+        let mut rest = named.iter().map(|set| set.id);
+        while page.len() <= limit {
+            let ids: Vec<Uuid> = rest.by_ref().take(limit + 1 - page.len()).collect();
+            if ids.is_empty() {
+                break;
+            }
+            page.extend(self.views(access, &ids, &films).await?);
+        }
+        let next = if page.len() > limit {
+            page.truncate(limit);
+            page.last().map(|v| (v.set.sort_name.clone(), v.set.id))
+        } else {
+            None
+        };
+        Ok(BoxSetsPage { items: page, total: i64::try_from(listed.len()).unwrap_or(i64::MAX), next })
     }
 
     /// Every box set a profile with `access` sees a film of, hidden ones
@@ -326,7 +374,7 @@ impl Catalog {
             *counts.entry(film.set).or_default() += 1;
         }
         let sets: Vec<Uuid> = counts.into_iter().filter(|(_, n)| *n >= at_least.max(1)).map(|(s, _)| s).collect();
-        let mut views = self.views(access, &sets, films).await?;
+        let mut views = self.views(access, &sets, &films).await?;
         views.sort_by(|a, b| a.set.sort_name.cmp(&b.set.sort_name).then(a.set.id.cmp(&b.set.id)));
         Ok(views)
     }
@@ -366,7 +414,7 @@ impl Catalog {
         // Those it sees a film of, the best `limit`, and only they read whole.
         let seen: std::collections::HashSet<Uuid> = films.iter().map(|f| f.set).collect();
         let ids: Vec<Uuid> = ids.into_iter().filter(|id| seen.contains(id)).take(limit).collect();
-        let mut views = self.views(access, &ids, films).await?;
+        let mut views = self.views(access, &ids, &films).await?;
         views.sort_by_key(|v| ids.iter().position(|id| *id == v.set.id));
         Ok(views)
     }
@@ -384,7 +432,7 @@ impl Catalog {
         if films.is_empty() {
             return Ok(None);
         }
-        Ok(self.views(access, &[id], films).await?.pop())
+        Ok(self.views(access, &[id], &films).await?.pop())
     }
 
     /// The box set `work` is in, as a profile with `access` sees it, with
@@ -412,7 +460,7 @@ impl Catalog {
             return Ok(None);
         }
         let here = self.ordered_with_dates(set, &films).await?;
-        let Some(mut view) = self.views(access, &[set], films).await?.pop() else {
+        let Some(mut view) = self.views(access, &[set], &films).await?.pop() else {
             return Ok(None);
         };
         // The films here only, and the years they span.
@@ -815,14 +863,14 @@ impl Catalog {
     }
 
     /// The views of `sets` a profile with `access` sees, from `films`.
-    async fn views(&self, access: &Access, sets: &[Uuid], films: Vec<Film>) -> Result<Vec<BoxSetView>, CatalogError> {
+    async fn views(&self, access: &Access, sets: &[Uuid], films: &[Film]) -> Result<Vec<BoxSetView>, CatalogError> {
         if sets.is_empty() {
             return Ok(Vec::new());
         }
         let whole = access.is_everything();
         let mut out = Vec::with_capacity(sets.len());
         for set in entries(self, Some(sets)).await? {
-            let ordered = self.ordered_with_dates(set.id, &films).await?;
+            let ordered = self.ordered_with_dates(set.id, films).await?;
             let have = ordered.iter().filter(|(p, _)| matches!(p, BoxSetPart::Here(_))).count();
             if have == 0 {
                 continue;
@@ -851,6 +899,15 @@ impl Catalog {
         }
         Ok(out)
     }
+}
+
+/// A page of a library's box sets, how many it lists in all, and where the
+/// next page starts (the last one's sort name and id), if there's one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BoxSetsPage {
+    pub items: Vec<BoxSetView>,
+    pub total: i64,
+    pub next: Option<(String, Uuid)>,
 }
 
 /// The box sets named, as they're kept; every one where `None`.

@@ -113,6 +113,25 @@ test("a movie library has a Box sets tab, with hidden ones apart for administrat
   expect(screen.getByRole("link", { name: "Box sets" }).getAttribute("aria-current")).toBe("page");
 });
 
+test("a library's box sets page in: Show more asks for the next, and the end has none", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1/box-sets": (_, url) =>
+      url.searchParams.get("after") === "n1"
+        ? { status: 200, body: { total: 2, items: [{ id: "b3", name: "Toy Story Collection", have: 2, of: 4 }] } }
+        : {
+            status: 200,
+            body: { total: 2, next: "n1", items: [{ id: "b1", name: "The Hunger Games Collection", have: 2, of: 6 }] },
+          },
+  });
+  start("/libraries/l1/box-sets");
+  expect(await screen.findByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" })).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByRole("link", { name: "Toy Story Collection, 2 of 4 films" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(sent.filter((s) => s.route === "GET /api/v1/libraries/l1/box-sets").length).toBe(2);
+});
+
 test("a TV library has no Box sets tab, and its address leads nowhere", async () => {
   signedIn({
     "GET /api/v1/libraries/l2": () => ({ status: 200, body: shows }),

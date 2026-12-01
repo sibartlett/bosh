@@ -20,6 +20,7 @@ use uuid::Uuid;
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::events::Event;
+use crate::paging;
 use crate::settings::present;
 use crate::time::rfc3339;
 use crate::{AppState, Viewer};
@@ -1145,16 +1146,11 @@ pub(crate) async fn forget_location(
     }
 }
 
-/// How many works a page has unless `limit` says.
-const WORKS_PAGE: u32 = 50;
-/// The most a page has.
-const WORKS_PAGE_AT_MOST: u32 = 200;
-
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct WorksQuery {
     /// 1 to 200; 50 if not sent.
-    limit: Option<u32>,
+    limit: Option<i64>,
     /// The `next` of the page before.
     after: Option<String>,
     /// Only works one of whose copies, in a library the profile sees,
@@ -1422,7 +1418,7 @@ pub(crate) struct ProviderId {
     params(("id" = Uuid, Path, description = "The library's id"), WorksQuery),
     responses(
         (status = 200, description = "A page of its works", body = WorkList),
-        (status = 400, description = "`limit` or `after` can't be used", body = ApiError),
+        (status = 400, description = "`limit`, `after` or a filter can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such library", body = ApiError),
     ),
@@ -1444,13 +1440,14 @@ pub(crate) async fn works(
     let Ok(Query(query)) = query else {
         return bad();
     };
-    let limit = query.limit.unwrap_or(WORKS_PAGE);
-    if !(1..=WORKS_PAGE_AT_MOST).contains(&limit) {
-        return bad();
-    }
-    let after = match query.after.as_deref().map(cursor::read) {
-        Some(Some(after)) => Some(after),
-        Some(None) => return bad(),
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => limit,
+        Err(response) => return *response,
+    };
+    // Where the page before ended: its last work's sort title and id.
+    let after = match query.after.as_deref().map(paging::read) {
+        Some(Some((id, title))) => Some((title, id)),
+        Some(None) => return paging::bad_after(),
         None => None,
     };
     let effective = match crate::profile_limits::effective(&state, &viewer).await {
@@ -1481,7 +1478,7 @@ pub(crate) async fn works(
         Ok(items) => items,
         Err(err) => return internal(&err),
     };
-    Json(WorkList { items, next: page.next.map(|(title, id)| cursor::write(&title, id)), total: page.total })
+    Json(WorkList { items, next: page.next.map(|(title, id)| paging::write(id, &title)), total: page.total })
         .into_response()
 }
 
@@ -1541,45 +1538,6 @@ pub(crate) async fn genres(
                 .into_response()
         }
         Err(err) => internal(&err),
-    }
-}
-
-/// Where a page of works starts, as an opaque `next` (api.md#listings): the
-/// last work's sort title and id, as hex.
-mod cursor {
-    use uuid::Uuid;
-
-    pub(super) fn write(title: &str, id: Uuid) -> String {
-        let mut bytes = id.as_bytes().to_vec();
-        bytes.extend_from_slice(title.as_bytes());
-        bytes.iter().map(|b| format!("{b:02x}")).collect()
-    }
-
-    pub(super) fn read(text: &str) -> Option<(String, Uuid)> {
-        if !text.len().is_multiple_of(2) || text.len() > 8192 {
-            return None;
-        }
-        let bytes: Vec<u8> = (0..text.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(text.get(i..i + 2)?, 16).ok())
-            .collect::<Option<_>>()?;
-        let (id, title) = bytes.split_at_checked(16)?;
-        Some((String::from_utf8(title.to_vec()).ok()?, Uuid::from_slice(id).ok()?))
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn a_cursor_reads_as_it_was_written() {
-            let id = Uuid::from_u128(7);
-            assert_eq!(read(&write("matrix", id)), Some(("matrix".to_owned(), id)));
-            assert_eq!(read(&write("", id)), Some((String::new(), id)));
-            for bad in ["", "0", "zz", "00", &"0".repeat(31)] {
-                assert_eq!(read(bad), None, "{bad}");
-            }
-        }
     }
 }
 

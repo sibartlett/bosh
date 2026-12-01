@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\", start FROM live_recordings\n               WHERE state IN ('recorded', 'missed', 'failed') AND (?1 OR profile_id = ?2)\n                 AND (?4 IS NULL OR (start, id) < (?3, ?4))\n               ORDER BY start DESC, id DESC LIMIT ?5",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "start",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "start"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "f63284d01fee89932b7ee79cc91f5d4cf7a07600295524a424e285bf18bcb338"
+}

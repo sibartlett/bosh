@@ -38,6 +38,19 @@ test("a work listed waits; one not listed doesn't", async () => {
   await waitFor(() => expect(other.result.current).toBe(false));
 });
 
+test("it reads the newest page of the most a page holds, once", async () => {
+  const asked: string[] = [];
+  serve({
+    "GET /api/v1/libraries/needs-match": (_, url) => {
+      asked.push(url.search);
+      return { status: 200, body: { total: 300, next: "n1", items: [{ id: "w1" }] } };
+    },
+  });
+  const { result } = waitingFor("w1");
+  await waitFor(() => expect(result.current).toBe(true));
+  expect(asked).toEqual(["?limit=200"]);
+});
+
 test("anyone but an administrator never waits, and isn't asked", () => {
   const sent = serve({});
   const client = new QueryClient();

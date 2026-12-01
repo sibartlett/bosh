@@ -4,7 +4,7 @@
 // the administrators' editor (its poster, and hiding it). The server has
 // applied the profile's limits: a limited profile reads only the films it
 // may watch, without the ones that aren't here or how many there are.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
@@ -13,7 +13,7 @@ import { GridSkeleton, Picture, PlayMark } from "../browse";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, useSetCurrentLibrary } from "../shell";
-import { EmptyState, Icon, Problem, Skeleton, Stale, Switch, buttonClass } from "../ui";
+import { EmptyState, Icon, LoadMore, pagesItems, Problem, Skeleton, Stale, Switch, buttonClass } from "../ui";
 import { onTv, usePlayList } from "../collections/playing";
 import { useSay } from "../collections/say";
 import {
@@ -104,12 +104,13 @@ function Grid({ sets }: { sets: Card[] }) {
 /** A movie library's Box sets: those with two of their films here, by name; hidden ones apart, for administrators. */
 export function BoxSetsTab({ library }: { library: Library }) {
   const { t } = useTranslation("collections");
-  const list = useQuery(libraryBoxSetsQuery(library.id));
+  const list = useInfiniteQuery(libraryBoxSetsQuery(library.id));
   if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
   if (!list.data) return <GridSkeleton count={6} />;
-  const shown = list.data.items.filter((set) => !set.hidden);
-  const hidden = list.data.items.filter((set) => set.hidden);
-  if (list.data.items.length === 0)
+  const items = pagesItems(list.data, (set) => set.id);
+  const shown = items.filter((set) => !set.hidden);
+  const hidden = items.filter((set) => set.hidden);
+  if (items.length === 0)
     return (
       <EmptyState
         icon="stack"
@@ -134,6 +135,7 @@ export function BoxSetsTab({ library }: { library: Library }) {
           <Grid sets={hidden} />
         </section>
       )}
+      <LoadMore list={list} />
     </>
   );
 }

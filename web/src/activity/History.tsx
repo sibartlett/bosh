@@ -1,7 +1,7 @@
 // Activity → History (specs/web.md#activity, DESIGN.md#activity): plays
 // across the server the viewer may see, newest first, by day; filtered by
-// profile, library and device (the address keeps them); Show earlier
-// plays; and at the foot how long plays are kept, with a link to change
+// profile, library and device (the address keeps them); earlier plays
+// load as the list is scrolled, or with Show earlier plays; and at the foot how long plays are kept, with a link to change
 // it. A row: the time, a 16:9 still, the title (a link to the work) with
 // its year or episode and library, who, the device with how it played, and how long with
 // Finished or where it stopped.
@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { date, duration } from "../format";
 import { Face } from "../signin/Face";
-import { Button, controlClass, EmptyState, Field, Problem, Skeleton } from "../ui";
+import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton } from "../ui";
 import { historyQuery, type HistoryFilter, type HistoryPage, type Play } from "./data";
 import { isKeep } from "./kept";
 import { percent } from "./Dashboard";
@@ -123,7 +123,9 @@ export function History() {
       <p className="sr-only" role="status">
         {waiting ? "" : t("history.plays", { count: plays.length })}
       </p>
-      {history.error && <Problem error={history.error} retry={() => void history.refetch()} />}
+      {history.error && !history.isFetchNextPageError && (
+        <Problem error={history.error} retry={() => void history.refetch()} />
+      )}
       {plays.length === 0 && !waiting ? (
         <EmptyState
           icon="search"
@@ -139,18 +141,7 @@ export function History() {
       ) : (
         byDay(plays).map(({ day, plays }) => <Day key={day} day={day} plays={plays} />)
       )}
-      {history.hasNextPage && !waiting && (
-        <div>
-          <Button
-            kind="secondary"
-            className="hist-more"
-            busy={history.isFetchingNextPage ? t("history.more") : false}
-            onClick={() => void history.fetchNextPage()}
-          >
-            {t("history.more")}
-          </Button>
-        </div>
-      )}
+      {!waiting && <LoadMore list={history} className="hist-more" label={t("history.more")} />}
       <Kept kept={kept} />
     </div>
   );

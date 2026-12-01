@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { Failure } from "../api";
 import { count } from "../format";
 import { Menu } from "../ui";
-import { change, entriesQuery, playlistsQuery, refreshPlaylists, workPlaylistsQuery, type Playlist } from "./data";
+import { allEntries, change, playlistsQuery, refreshPlaylists, workPlaylistsQuery, type Playlist } from "./data";
 import { PlaylistCover, titlesCount } from "./covers";
 
 export function PlaylistPicker(props: {
@@ -51,8 +51,9 @@ export function PlaylistPicker(props: {
         const answer = await change.addEntries(playlist.id, [props.work]);
         setSaid(t("picker.added", { name: playlist.title, number: count(playlist.count + answer.items.length) }));
       } else {
-        const entries = await client.fetchQuery({ ...entriesQuery(playlist.id), staleTime: 0 });
-        const entry = [...entries.items].reverse().find((e) => e.work.id === props.work);
+        // Its last entry in the whole playlist, read anew: every page, not what a page has loaded.
+        const entries = await allEntries(playlist.id);
+        const entry = [...entries].reverse().find((e) => e.work.id === props.work);
         if (entry) await change.removeEntry(playlist.id, entry.id);
         setSaid(t("picker.removed", { name: playlist.title }));
       }

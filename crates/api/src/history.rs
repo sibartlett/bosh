@@ -24,6 +24,7 @@ use crate::AppState;
 use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
+use crate::paging;
 use crate::time::rfc3339;
 
 #[derive(Deserialize, IntoParams)]
@@ -35,8 +36,10 @@ pub(crate) struct HistoryQuery {
     library: Option<Uuid>,
     /// Only plays on a device of this name, as `choices.devices` lists it.
     device: Option<String>,
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
     /// The page after this one: an earlier answer's `next`.
-    before: Option<String>,
+    after: Option<String>,
 }
 
 /// Something, as History names it.
@@ -129,9 +132,9 @@ pub(crate) struct HistoryChoicesView {
 /// A page of History.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct HistoryView {
-    /// Newest first, 50 at most.
+    /// Newest first.
     items: Vec<PlayView>,
-    /// `before` for the next page, if there's one.
+    /// Passed as `after`, the next page; none at the end.
     #[serde(skip_serializing_if = "Option::is_none")]
     next: Option<String>,
     choices: HistoryChoicesView,
@@ -139,7 +142,7 @@ pub(crate) struct HistoryView {
     kept: &'static str,
 }
 
-/// Plays across the server the caller may see, newest first, 50 at a time,
+/// Plays across the server the caller may see, newest first, a page at a time,
 /// filtered by profile, library and device, with the filters' choices. The
 /// owner sees everyone's; another administrator sees members' accounts'
 /// and their own account's.
@@ -151,9 +154,10 @@ pub(crate) struct HistoryView {
     params(HistoryQuery),
     responses(
         (status = 200, description = "A page of plays", body = HistoryView),
+        (status = 400, description = "`limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
-        (status = 422, description = "A filter can't be read; `details.fields` names the cursor when it's `before`", body = ApiError),
+        (status = 422, description = "A filter can't be read", body = ApiError),
         (status = 503, description = "The server has no playback", body = ApiError),
     ),
     extensions(("x-access" = json!("admin_session"))),
@@ -170,14 +174,18 @@ pub(crate) async fn list(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::Invalid, "activity.notAFilter").into_response();
     };
-    let before = match query.before.as_deref().map(cursor) {
-        None => None,
-        Some(Some(before)) => Some(before),
-        Some(None) => return ApiError::invalid("before", "activity.notAFilter").into_response(),
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => limit,
+        Err(response) => return *response,
+    };
+    // Where the page before ended: its last play's start, and its id.
+    let before = match paging::after::<i64>(query.after.as_deref()) {
+        Ok(after) => after.map(|(id, at)| (at, id)),
+        Err(response) => return *response,
     };
     let Some(playback) = state.playback.get() else { return unavailable() };
     let device = query.device.filter(|d| !d.is_empty());
-    let filter = HistoryFilter { profile: query.profile, library: query.library, device, before };
+    let filter = HistoryFilter { profile: query.profile, library: query.library, device, before, limit: Some(limit) };
     let read = async {
         let page = playback.history(viewer.profile, &filter).await?;
         let choices = playback.history_choices(viewer.profile).await?;
@@ -191,7 +199,7 @@ pub(crate) async fn list(
     let pictures = pictures(&state, &page.plays).await;
     Json(HistoryView {
         items: page.plays.into_iter().map(|play| play_view(play, &pictures)).collect(),
-        next: page.next.map(|(at, id)| format!("{at}.{}", id.simple())),
+        next: page.next.map(|(at, id)| paging::write_keys(id, &at)),
         choices: HistoryChoicesView {
             profiles: choices.profiles.into_iter().map(|(id, name)| NamedRef { id, name }).collect(),
             libraries: choices.libraries.into_iter().map(|(id, name)| NamedRef { id, name }).collect(),
@@ -200,12 +208,6 @@ pub(crate) async fn list(
         kept: keep_code(kept),
     })
     .into_response()
-}
-
-/// `before` as an answer's `next` writes it: the play's start, then its id.
-fn cursor(text: &str) -> Option<(i64, Uuid)> {
-    let (at, id) = text.split_once('.')?;
-    Some((at.parse().ok()?, Uuid::try_parse(id).ok()?))
 }
 
 /// Each play's picture: an episode's still, else the work's backdrop, else
@@ -509,14 +511,6 @@ fn unreadable(err: &db::DbError) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_cursor_reads_back_as_written() {
-        let id = Uuid::from_u128(42);
-        assert_eq!(cursor(&format!("1795000000000.{}", id.simple())), Some((1_795_000_000_000, id)));
-        assert_eq!(cursor("nonsense"), None);
-        assert_eq!(cursor("12.not-an-id"), None);
-    }
 
     #[test]
     fn a_browser_and_its_system_are_read_from_its_user_agent() {

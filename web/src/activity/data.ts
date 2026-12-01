@@ -57,7 +57,7 @@ export function historyQuery(filter: HistoryFilter) {
   return {
     queryKey: ["activity", "history", filter],
     queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
-      call(api.GET("/api/v1/activity/history", { params: { query: { ...filter, before: pageParam } } })),
+      call(api.GET("/api/v1/activity/history", { params: { query: { ...filter, after: pageParam } } })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: HistoryPage) => last.next ?? undefined,
     // The filters stay on screen, with what they showed, while the next

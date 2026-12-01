@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(DISTINCT w.id) AS \"n!: i64\" FROM match_attempts a JOIN works w ON w.id = a.work_id\n               JOIN library_works lw ON lw.work_id = w.id\n               WHERE w.origin = 'unidentified' AND (?1 IS NULL OR lw.library_id = ?1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3669c4a1306bd198c5ef9ca3ec2ece8d4bd19aba64e35e59a4e6a6e53e95454f"
+}

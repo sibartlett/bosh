@@ -76,6 +76,24 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
   });
 }
 
+/** Moves `id` in `order` as the server does: right after `after`, or to `index`. */
+function place<T extends { id: string }>(order: T[], id: string, body: unknown): T[] {
+  const to = body as { after?: string; index?: number };
+  const moved = order.find((e) => e.id === id)!;
+  const rest = order.filter((e) => e.id !== id);
+  const at = to.after !== undefined ? rest.findIndex((e) => e.id === to.after) + 1 : to.index!;
+  rest.splice(at, 0, moved);
+  return rest;
+}
+
+/** A page of `items` as the server gives one: `after` is the offset written as a string, `limit` 50 unless asked. */
+function paged<T>(items: T[], url: URL, size = 50) {
+  const from = Number(url.searchParams.get("after") ?? 0);
+  const limit = Number(url.searchParams.get("limit") ?? size);
+  const end = from + Math.min(limit, size);
+  return { items: items.slice(from, end), ...(end < items.length ? { next: String(end) } : {}) };
+}
+
 function condition(field: string, op: string, values: Condition["values"]): Condition {
   return { ...newCondition(field), op, values };
 }
@@ -459,15 +477,18 @@ test("a playlist's rows move and come out with Undo, and say where they went", a
     "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/playlists/p1/entries": () => ({ status: 200, body: { items: order } }),
     "PUT /api/v1/playlists/p1/entries/e1/position": (body) => {
-      const [moved] = order.splice(0, 1);
-      order.splice((body as { index: number }).index, 0, moved!);
+      order = place(order, "e1", body);
       return { status: 200, body: { items: order } };
     },
     "DELETE /api/v1/playlists/p1/entries/e2": () => {
       order = order.filter((e) => e.id !== "e2");
       return { status: 200, body: { items: order } };
     },
-    "POST /api/v1/playlists/p1/entries": () => ({ status: 200, body: { items: order } }),
+    "POST /api/v1/playlists/p1/entries": () => {
+      const added = { id: "e4", work: card("w2", "Dune") };
+      order = [added, ...order];
+      return { status: 200, body: { items: [added] } };
+    },
   });
   const user = userEvent.setup();
   start("/playlists/p1");
@@ -477,11 +498,15 @@ test("a playlist's rows move and come out with Undo, and say where they went", a
   expect(within(list).getByRole("button", { name: "Move Tenet up" }).getAttribute("aria-disabled")).toBe("true");
   await user.click(within(list).getByRole("button", { name: "Move Tenet down" }));
   await waitFor(() => expect(screen.getByText("Moved to 2 of 3.")).toBeTruthy());
+  expect(sent.find((s) => s.route === "PUT /api/v1/playlists/p1/entries/e1/position")?.body).toEqual({ after: "e2" });
   await user.click(screen.getByRole("button", { name: "Remove Dune" }));
   expect(await screen.findByText("Took Dune out of Family Night.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Undo" }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playlists/p1/entries")).toBe(true));
+  // Dune was first, so it goes back first, whatever isn't loaded.
   expect(sent.find((s) => s.route === "POST /api/v1/playlists/p1/entries")?.body).toEqual({ works: ["w2"], at: 0 });
+  expect(await screen.findByText("Put Dune back.")).toBeTruthy();
+  expect(sent.some((s) => s.route === "PUT /api/v1/playlists/p1/entries/e4/position")).toBe(false);
 });
 
 test("a smart playlist's rows are numbered, without Move or Remove, its rule above them", async () => {
@@ -634,4 +659,264 @@ test("a work's page adds it to a playlist from More, and lists the collections i
   const menu = await screen.findByRole("dialog", { name: "More for Tenet" });
   expect(await within(menu).findByText("In Family Night and 1 more")).toBeTruthy();
   expect(within(menu).getByText("Everyone sees it")).toBeTruthy();
+});
+
+test("the Collections tab loads a page at a time, and a new order or search starts from the first", async () => {
+  const many = Array.from({ length: 30 }, (_, i) => ({
+    ...lateNight,
+    id: `m${i}`,
+    title: `Shelf ${String(i + 1).padStart(2, "0")}`,
+  }));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/libraries/l1/collections": (_, url) => {
+      asked.push(url.search);
+      const q = url.searchParams.get("q") ?? "";
+      return { status: 200, body: paged(q ? many.filter((c) => c.title.includes("2")) : many, url, 20) };
+    },
+  });
+  const user = userEvent.setup();
+  start("/libraries/l1/collections");
+  await screen.findByRole("link", { name: "Shelf 20, 2 movies" });
+  expect(screen.queryByRole("link", { name: "Shelf 21, 2 movies" })).toBeNull();
+  // The server doesn't count them: no count until the whole list is in.
+  expect(screen.queryByText(/collections$/)).toBeNull();
+  await user.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByRole("link", { name: "Shelf 30, 2 movies" })).toBeTruthy();
+  expect(screen.getByText("30 collections")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(asked).toEqual(["", "?after=20"]);
+  await user.selectOptions(screen.getByLabelText("Sort"), "added");
+  await waitFor(() => expect(asked).toContain("?sort=added"));
+  await screen.findByRole("button", { name: "Show more" });
+  await user.type(screen.getByRole("searchbox", { name: "Find a collection in Movies" }), "2");
+  await waitFor(() => expect(asked).toContain("?sort=added&q=2"));
+  expect(asked.filter((a) => a.includes("after"))).toEqual(["?after=20"]);
+});
+
+test("a collection's works load a page at a time, and Shuffle plays from every page", async () => {
+  const all = Array.from({ length: 5 }, (_, i) => card(`w${i + 1}`, `Film ${i + 1}`));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: { ...lateNight, count: 5 } }),
+    "GET /api/v1/collections/c1/works": (_, url) => {
+      asked.push(url.search);
+      return { status: 200, body: { ...paged(all, url, 2), total: 5 } };
+    },
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  await screen.findByRole("link", { name: /Film 2/ });
+  expect(screen.queryByRole("link", { name: /Film 3/ })).toBeNull();
+  expect(screen.getByText("5 movies", { selector: "[role=status]" })).toBeTruthy();
+  await user.click(screen.getByRole("button", { name: "Show more" }));
+  expect(await screen.findByRole("link", { name: /Film 4/ })).toBeTruthy();
+  expect(asked).toEqual(["?limit=120", "?limit=120&after=2"]);
+  asked.length = 0;
+  await user.click(screen.getByRole("button", { name: "Shuffle" }));
+  await waitFor(() => expect(at.current).toMatch(/^\/play\/w\d$/));
+  // Every page, read anew in the collection's own order.
+  expect(asked).toEqual(["?limit=200", "?limit=200&after=2", "?limit=200&after=4"]);
+});
+
+test("a collection's order is changed after the work before it, and Undo puts a removed one back there", async () => {
+  let order = [card("w1", "Tenet"), card("w2", "Dune"), card("w3", "Heat")];
+  const sent = signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: { ...lateNight, count: order.length } }),
+    "GET /api/v1/collections/c1/works": (_, url) => ({ status: 200, body: { ...paged(order, url, 2), total: 3 } }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "PUT /api/v1/collections/c1/works/w3/position": (body) => {
+      order = place(order, "w3", body);
+      return { status: 204 };
+    },
+    "DELETE /api/v1/collections/c1/works/w2": () => {
+      order = order.filter((w) => w.id !== "w2");
+      return { status: 204 };
+    },
+    "POST /api/v1/collections/c1/works": () => {
+      order = [...order, card("w2", "Dune")];
+      return { status: 204 };
+    },
+    "PUT /api/v1/collections/c1/works/w2/position": (body) => {
+      order = place(order, "w2", body);
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /Change the order/ }));
+  // Ordering shows every work.
+  const list = await screen.findByRole("list", { name: /Late Night/ });
+  await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(3));
+  await user.click(within(list).getByRole("button", { name: "Move Heat up" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/collections/c1/works/w3/position")).toBe(true));
+  expect(sent.find((s) => s.route === "PUT /api/v1/collections/c1/works/w3/position")?.body).toEqual({ after: "w1" });
+  await user.click(await within(list).findByRole("button", { name: "Move Heat up" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/collections/c1/works/w3/position")[1]?.body).toEqual({
+      index: 0,
+    }),
+  );
+  await waitFor(() =>
+    expect(
+      within(list)
+        .getAllByRole("listitem")
+        .map((li) => li.querySelector("strong")?.textContent),
+    ).toEqual(["Heat", "Tenet", "Dune"]),
+  );
+  await user.click(within(list).getByRole("button", { name: "Remove Dune" }));
+  await user.click(await screen.findByRole("button", { name: "Undo" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/collections/c1/works/w2/position")).toBe(true));
+  expect(sent.find((s) => s.route === "PUT /api/v1/collections/c1/works/w2/position")?.body).toEqual({ after: "w1" });
+});
+
+/** A playlist of five, its entries three to a page. */
+function fivePlaylist() {
+  const state = {
+    order: ["Tenet", "Dune", "Heat", "Alien", "Arrival"].map((title, i) => ({
+      id: `e${i + 1}`,
+      work: card(`w${i + 1}`, title),
+    })),
+    asked: [] as string[],
+  };
+  const routes: Record<string, Handler> = {
+    "GET /api/v1/playlists/p1": () => ({
+      status: 200,
+      body: { id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 },
+    }),
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/playlists/p1/entries": (_, url) => {
+      state.asked.push(url.search);
+      return { status: 200, body: { ...paged(state.order, url, 3), total: 5 } };
+    },
+  };
+  for (const entry of state.order)
+    routes[`PUT /api/v1/playlists/p1/entries/${entry.id}/position`] = (body) => {
+      state.order = place(state.order, entry.id, body);
+      return { status: 200, body: { items: state.order } };
+    };
+  return { state, routes };
+}
+
+const titlesIn = (list: HTMLElement) =>
+  within(list)
+    .getAllByRole("listitem")
+    .map((li) => li.querySelector("strong")?.textContent);
+
+test("a playlist shown in part moves a row after the one now before it, the rest staying put", async () => {
+  const { state, routes } = fivePlaylist();
+  const sent = signedIn(routes);
+  const user = userEvent.setup();
+  start("/playlists/p1");
+  const list = await screen.findByRole("list", { name: "Titles in Family Night" });
+  expect(titlesIn(list)).toEqual(["Tenet", "Dune", "Heat"]);
+  const moves = () => sent.filter((s) => s.route.startsWith("PUT ")).map((s) => [s.route.split("/")[6], s.body]);
+  // Between two rows: after the one above.
+  await user.click(within(list).getByRole("button", { name: "Move Tenet down" }));
+  await waitFor(() => expect(titlesIn(list)).toEqual(["Dune", "Tenet", "Heat"]));
+  // To the end of what's loaded: right after the last loaded row, not the playlist's end.
+  await user.click(within(list).getByRole("button", { name: "Move Tenet down" }));
+  await waitFor(() => expect(titlesIn(list)).toEqual(["Dune", "Heat", "Tenet"]));
+  // To the top.
+  await user.click(within(list).getByRole("button", { name: "Move Heat up" }));
+  await waitFor(() => expect(titlesIn(list)).toEqual(["Heat", "Dune", "Tenet"]));
+  expect(moves()).toEqual([
+    ["e1", { after: "e2" }],
+    ["e1", { after: "e3" }],
+    ["e3", { index: 0 }],
+  ]);
+  expect(state.order.map((e) => e.work.title)).toEqual(["Heat", "Dune", "Tenet", "Alien", "Arrival"]);
+  // Each move read the list again; nothing past the first page was asked for.
+  expect(state.asked.length).toBe(4);
+  expect(state.asked.every((a) => a === "")).toBe(true);
+  // Dragged to the end of what's loaded: right after the last loaded row.
+  const row = (title: string) => within(list).getByText(title).closest("li")!;
+  fireEvent.dragStart(row("Heat"), { dataTransfer: { setData: () => {}, effectAllowed: "" } });
+  fireEvent.dragOver(row("Tenet"), { clientY: 10 });
+  fireEvent.drop(list);
+  await waitFor(() => expect(titlesIn(list)).toEqual(["Dune", "Tenet", "Heat"]));
+  expect(moves().at(-1)).toEqual(["e3", { after: "e1" }]);
+  expect(state.order.map((e) => e.work.title)).toEqual(["Dune", "Tenet", "Heat", "Alien", "Arrival"]);
+  // The rest load a page at a time, numbered on from the first page.
+  await user.click(screen.getByRole("button", { name: "Show more" }));
+  await waitFor(() => expect(titlesIn(list)).toEqual(["Dune", "Tenet", "Heat", "Alien", "Arrival"]));
+  expect(state.asked.at(-1)).toBe("?after=3");
+  expect(row("Arrival").querySelector(".ord-n")?.textContent).toBe("5");
+});
+
+test("a playlist's Shuffle plays from every page, not only those loaded", async () => {
+  const { state, routes } = fivePlaylist();
+  signedIn(routes);
+  const user = userEvent.setup();
+  start("/playlists/p1");
+  await screen.findByRole("list", { name: "Titles in Family Night" });
+  await user.click(screen.getByRole("button", { name: "Shuffle" }));
+  await waitFor(() => expect(at.current).toMatch(/^\/play\/w\d$/));
+  expect(state.asked).toEqual(["", "?limit=200", "?limit=200&after=3"]);
+});
+
+test("a smart playlist's rows are numbered on across pages", async () => {
+  const items = Array.from({ length: 4 }, (_, i) => ({ id: `w${i + 1}`, work: card(`w${i + 1}`, `Film ${i + 1}`) }));
+  signedIn({
+    "GET /api/v1/playlists/p2": () => ({
+      status: 200,
+      body: { id: "p2", title: "Short ones", count: 4, covers: [], smart: true, created: 1, updated: 1 },
+    }),
+    "GET /api/v1/playlists/p2/entries": (_, url) => ({ status: 200, body: { ...paged(items, url, 2), total: 4 } }),
+  });
+  const user = userEvent.setup();
+  start("/playlists/p2");
+  const list = await screen.findByRole("list", { name: "Titles in Short ones" });
+  await user.click(screen.getByRole("button", { name: "Show more" }));
+  await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(4));
+  expect([...list.querySelectorAll(".ord-n")].map((n) => n.textContent)).toEqual(["1", "2", "3", "4"]);
+});
+
+test("unticking a playlist in the picker finds the title's entry on any page", async () => {
+  let held = ["p1"];
+  const entries = [
+    { id: "e1", work: card("w1", "Tenet") },
+    { id: "e2", work: card("w2", "Dune") },
+    { id: "e3", work: card("w1", "Tenet") },
+  ];
+  const asked: string[] = [];
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...card("w1", "Tenet"), genres: [], library: movies, credits: [], copies: [], rating: null },
+    }),
+    "GET /api/v1/works/w1/collections": () => ({ status: 200, body: [] }),
+    "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: held } }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [{ id: "p1", title: "Family Night", count: 3, covers: [], smart: false, created: 1, updated: 1 }],
+      },
+    }),
+    "GET /api/v1/playlists/p1/entries": (_, url) => {
+      asked.push(url.search);
+      return { status: 200, body: { ...paged(entries, url, 2), total: 3 } };
+    },
+    "DELETE /api/v1/playlists/p1/entries/e3": () => {
+      held = [];
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  const menu = await screen.findByRole("dialog", { name: "More for Tenet" });
+  await user.click(await within(menu).findByRole("button", { name: /Add to a playlist|In Family Night/ }));
+  const picker = await screen.findByRole("dialog", { name: "Add Tenet to a playlist" });
+  const box = await within(picker).findByRole("checkbox", { name: /Family Night/ });
+  await waitFor(() => expect((box as HTMLInputElement).checked).toBe(true));
+  await user.click(box);
+  expect(await within(picker).findByText(/Family Night/, { selector: "[role=status]" })).toBeTruthy();
+  // Its last entry, on the second page.
+  expect(asked).toEqual(["?limit=200", "?limit=200&after=2"]);
+  expect(sent.filter((s) => s.route.startsWith("DELETE")).map((s) => s.route)).toEqual([
+    "DELETE /api/v1/playlists/p1/entries/e3",
+  ]);
 });

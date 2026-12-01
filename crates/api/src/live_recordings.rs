@@ -19,6 +19,7 @@ use uuid::Uuid;
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
 use crate::live_tv::{failed, unavailable};
+use crate::paging;
 use crate::{AppState, profile_limits};
 
 /// The longest window of the schedule asked for at once: 15 days.
@@ -73,6 +74,28 @@ pub(crate) struct RuleList {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct RecordingList {
     items: Vec<RecordingView>,
+}
+
+/// A page of the recordings that have ended.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RecordingPage {
+    /// The latest first.
+    items: Vec<RecordingView>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// Every one the profile sees.
+    total: i64,
+}
+
+/// A page of the recordings that have ended.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct RecordingsQuery {
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// A page's `next`: the page after it.
+    after: Option<String>,
 }
 
 /// The recording rules the profile sees: its own, or everyone's for an
@@ -257,20 +280,34 @@ pub(crate) async fn schedule(
 }
 
 /// The recordings the profile sees that have ended (recorded, missed and
-/// failed), the latest first.
+/// failed), the latest first, a page at a time.
 #[utoipa::path(
     get, path = "/live/recordings", operation_id = "list_recordings", tag = "live",
+    params(RecordingsQuery),
     responses(
-        (status = 200, description = "The recordings", body = RecordingList),
+        (status = 200, description = "A page of the recordings", body = RecordingPage),
+        (status = 400, description = "`limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "The profile doesn't record", body = ApiError),
         (status = 503, description = "The server has no Live TV", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn list_recordings(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn list_recordings(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<RecordingsQuery>, QueryRejection>,
+) -> Response {
     let (recordings, asker, _) = take!(recording(&state, &headers).await);
-    answer(recordings.recordings(&asker).await.map(|items| RecordingList { items }))
+    let Ok(Query(query)) = query else { return paging::bad_query() };
+    let limit = take!(paging::limit(query.limit));
+    // Where the page before ended: its last recording's start, and its id.
+    let after = take!(paging::after::<i64>(query.after.as_deref())).map(|(id, at)| (at, id));
+    answer(recordings.recordings_after(&asker, after, i64::from(limit)).await.map(|page| RecordingPage {
+        items: page.items,
+        next: page.next.map(|(at, id)| paging::write_keys(id, &at)),
+        total: page.total,
+    }))
 }
 
 /// A recording the profile sees.

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", lib.name AS library_name,\n                      l.id AS \"location!: Uuid\", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,\n                      (?2 IS NOT NULL AND l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < ?2)\n                       AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?3 OR f.probe_retry_seq IS NOT f.change_seq\n                            OR f.probe_retry_at > ?3 + 86400000))\n                          AS \"retrying!: bool\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)\n               ORDER BY lib.position, l.position, f.path LIMIT ?1",
+  "query": "SELECT f.id AS \"id!: Uuid\", l.library_id AS \"library!: Uuid\", lib.name AS library_name,\n                      l.id AS \"location!: Uuid\", l.root, f.path, f.probe_error, f.probe_error_code, f.probe_tries, f.probe_retry_at,\n                      (?2 IS NOT NULL AND l.reachable = 1 AND (f.probe_version IS NULL OR f.probe_version < ?2)\n                       AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?3 OR f.probe_retry_seq IS NOT f.change_seq\n                            OR f.probe_retry_at > ?3 + 86400000))\n                          AS \"retrying!: bool\"\n                      , lib.position AS library_position, l.position AS location_position\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)\n                 AND (?7 IS NULL OR (lib.position, l.position, f.path, f.id) > (?4, ?5, ?6, ?7))\n               ORDER BY lib.position, l.position, f.path, f.id LIMIT ?1",
   "describe": {
     "columns": [
       {
@@ -118,10 +118,32 @@
         "ordinal": 10,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "library_position",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "location_position",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "position"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 7
     },
     "nullable": [
       true,
@@ -134,8 +156,10 @@
       true,
       false,
       true,
+      false,
+      false,
       false
     ]
   },
-  "hash": "0914583f4b6187b134deda1bcfcad3a80f74ea71b860d0f6f6246b5dd30a54e1"
+  "hash": "e55c294223a3318a5247e15c7eed23393235ea7379588642fa26505e3d183d0d"
 }

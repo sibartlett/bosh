@@ -5,20 +5,21 @@
 //! again).
 
 use axum::Json;
-use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::RetryProbe;
+use catalog::{ProblemPlace, RetryProbe};
 use jobs::Class;
-use serde::Serialize;
-use utoipa::ToSchema;
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::manager;
 use crate::needs_match::LibraryName;
+use crate::paging;
 use crate::time::rfc3339;
 
 /// A file the probe couldn't read.
@@ -55,32 +56,62 @@ pub(crate) struct ProblemInfo {
     retrying: bool,
 }
 
-/// The files with problems, by library and path.
+/// A page of the files with problems, by library and path.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ProblemList {
     items: Vec<ProblemInfo>,
-    /// Every file with a problem: more than are listed when there are over
-    /// 200.
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// Every file with a problem.
     total: i64,
 }
 
-/// The files the probe couldn't read, in every library, at most 200.
+/// A page of the files with problems.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct ProblemsQuery {
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// A page's `next`: the page after it.
+    after: Option<String>,
+}
+
+/// The files the probe couldn't read, in every library, by library and
+/// path, a page at a time.
 #[utoipa::path(
     get,
     path = "/libraries/problems",
     operation_id = "list_problems",
     tag = "libraries",
+    params(ProblemsQuery),
     responses(
-        (status = 200, description = "The files with problems", body = ProblemList),
+        (status = 200, description = "A page of the files with problems", body = ProblemList),
+        (status = 400, description = "`limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
-pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<ProblemsQuery>, QueryRejection>,
+) -> Response {
     if let Err(response) = manager(&state, &headers).await {
         return *response;
     }
+    let Ok(Query(query)) = query else { return paging::bad_query() };
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
+        Err(response) => return *response,
+    };
+    // Where the page before ended: its last file's library's place, its
+    // location's, its path and its id.
+    let after = match paging::after::<(i64, i64, String)>(query.after.as_deref()) {
+        Ok(after) => after.map(|(id, (library, location, path))| ProblemPlace { library, location, path, id }),
+        Err(response) => return *response,
+    };
     // The prober's version now, as it takes files to probe: none without
     // a transcoder that can probe, when nothing is.
     let version = state
@@ -89,9 +120,10 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         .and_then(playback::Playback::transcoder)
         .filter(playback::Transcoder::can_probe)
         .map(|t| t.probe_version());
-    match state.catalog.problem_files(version).await {
+    match state.catalog.problem_files_after(version, after.as_ref(), limit).await {
         Ok(list) => Json(ProblemList {
             total: list.total,
+            next: list.next.map(|p| paging::write_keys(p.id, &(p.library, p.location, p.path))),
             items: list
                 .items
                 .into_iter()

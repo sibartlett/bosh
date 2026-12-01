@@ -810,8 +810,9 @@ the grid, the bar the Library tab has (`.tools`, ruled above and below):
   stops; accents and case don't count. When nothing has that in its name,
   one line says so in place of the grid, with **Clear the search**.
 - The count beside it, quiet (`sm`, `muted`): "12 collections", or "3
-  found" while searching. It's the bar's status, so a screen reader hears
-  it change; when nothing is found only a screen reader hears it, as the
+  found" while searching, said once the whole list has loaded (the server
+  doesn't count them, and the grid loads a page at a time as it's
+  scrolled). It's the bar's status, so a screen reader hears it change; when nothing is found only a screen reader hears it, as the
   line in the grid's place says so.
 - For administrators, **New collection** at the bar's end.
 
@@ -1793,8 +1794,8 @@ to play.
   (52px), the title in semibold with its year or episode and library,
   the profile's picture and name, the device with how it played under it
   (a play brought from Plex says "Played on Plex" there instead),
-  and how long with Finished or where it stopped. Show earlier plays at
-  the foot. On phones a row is three lines beside the still, the time and
+  and how long with Finished or where it stopped. Earlier plays load
+  as the foot comes near, with Show earlier plays there too. On phones a row is three lines beside the still, the time and
   length at the right.
 - **States**: nothing playing is an empty state (the film icon, "Nothing's
   playing", what shows here, and See what was watched) while The server

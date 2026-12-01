@@ -241,8 +241,8 @@
       "notWorks": "Send the works as a list of ids.",
       "notRows": "Send the rows as a list of collection ids.",
       "notARow": "That isn't one of the place's collections.",
-      "badQuery": "That page can't be read: `offset` and `limit` are numbers.",
-      "badListQuery": "That list can't be read: `sort` and `q` are given once each.",
+      "badQuery": "That page can't be read: `sort` and `after` are given once each, and `limit` is a number.",
+      "badListQuery": "That list can't be read: `sort`, `q` and `after` are given once each, and `limit` is a number.",
       "queryTooLong": "Search for up to 200 characters.",
       "tooManyToKeep": "The rule finds more than 1,000 titles, too many to keep as a list. Narrow it first."
     },
@@ -286,7 +286,7 @@
     "moreThanThereAre": "There are more than there are libraries.",
     "scanNotQueued": "The scan couldn't be queued.",
     "folderBeingChecked": "That folder is being checked now. Once the check is done, try again if it's still offline.",
-    "badPage": "`limit` is 1 to 200, and `after` a page's `next`.",
+    "badPage": "That page of works can't be read: each filter is given once, as a list's filters name it.",
     "badPath": "`path` must be a folder's whole path.",
     "unreadable": "The libraries couldn't be read or written.",
     "noBackgroundWork": "The server makes no background work.",
@@ -324,7 +324,7 @@
     "tooMany": "That's more episodes than one mark may cover. Mark its seasons one at a time."
   },
   "needsMatch": {
-    "badLibrary": "`library` must be a library's id.",
+    "badLibrary": "That list can't be read: `library` is a library's id and `limit` a number, each given once.",
     "notWaiting": "That isn't waiting for a match: it may have been matched meanwhile.",
     "changedMeanwhile": "It changed meanwhile: a scan or a match may have reached it first.",
     "noCloseCall": "That work isn't a close call: its match may have been fixed or checked meanwhile."
@@ -640,7 +640,7 @@
   "activity": {
     "noNumbers": "The server isn't reading its numbers.",
     "notARange": "The dashboard shows 24 hours, 7 days or 30 days.",
-    "notAFilter": "History's filters couldn't be read.",
+    "notAFilter": "History's filters or page couldn't be read.",
     "notAKeep": "Plays are kept for 3 months, 1 year, 2 years or for good.",
     "unreadable": "History and the server's numbers couldn't be read.",
     "notAStop": "The body isn't a stop: send an optional message.",
@@ -718,12 +718,15 @@
       "sunday": "Sunday"
     }
   },
+  "paging": {
+    "badAfter": "That page's place can't be read: start from the first page.",
+    "badLimit": "`limit` must be a number from 1 to 200.",
+    "badQuery": "That page can't be read: `limit` is a number, and `after` is given once."
+  },
   "myList": {
     "notAChange": "The body isn't a change to My List.",
     "notARating": "The body isn't a rating.",
     "notKept": "The change couldn't be kept.",
-    "badAfter": "That page's place can't be read: start from the first page.",
-    "badLimit": "`limit` must be a number from 1 to 200.",
     "badQuery": "That page of My List can't be read: `limit` is a number, and each is given once."
   },
   "boxSets": {

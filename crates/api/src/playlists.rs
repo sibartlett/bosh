@@ -5,20 +5,21 @@
 //! be saved as one.
 
 use axum::Json;
-use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{Path, State};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use catalog::{Access, CatalogError, Playlist, SmartRule};
+use catalog::{Access, CatalogError, Playlist, PlaylistPlace, SmartRule};
 use serde::{Deserialize, Serialize};
-use utoipa::ToSchema;
+use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
 use crate::artwork::PictureInfo;
-use crate::collections::{MoveRequest, failed, in_order, rule_problem};
+use crate::collections::{ListPlace, MoveRequest, failed, in_order, rule_order, rule_problem};
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::WorkInfo;
+use crate::paging;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
@@ -66,6 +67,28 @@ pub(crate) struct EntryInfo {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct EntryList {
     items: Vec<EntryInfo>,
+}
+
+/// A page of a playlist's entries.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct EntryPage {
+    /// In order.
+    items: Vec<EntryInfo>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// Every entry the profile may see.
+    total: i64,
+}
+
+/// A page of a playlist's entries.
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct EntriesQuery {
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// A page's `next`: the page after it.
+    after: Option<String>,
 }
 
 async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
@@ -355,16 +378,19 @@ pub(crate) async fn remove(
     }
 }
 
-/// A playlist's entries, in order: those the profile may no longer see
-/// left out.
+/// A playlist's entries, in order, a page at a time: those the profile
+/// may no longer see left out. A page's place holds as entries are added,
+/// taken out or moved meanwhile: the next page starts after the entry
+/// shown last, where it is now.
 #[utoipa::path(
     get,
     path = "/playlists/{id}/entries",
     operation_id = "list_playlist_entries",
     tag = "playlists",
-    params(("id" = Uuid, Path, description = "The playlist's id")),
+    params(("id" = Uuid, Path, description = "The playlist's id"), EntriesQuery),
     responses(
-        (status = 200, description = "Its entries", body = EntryList),
+        (status = 200, description = "A page of its entries", body = EntryPage),
+        (status = 400, description = "`limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such playlist of the profile's", body = ApiError),
     ),
@@ -374,22 +400,55 @@ pub(crate) async fn entries(
     State(state): State<AppState>,
     headers: HeaderMap,
     id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<EntriesQuery>, QueryRejection>,
 ) -> Response {
     let (viewer, access) = match signed_in(&state, &headers).await {
         Ok(found) => found,
         Err(response) => return *response,
     };
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Query(query)) = query else { return paging::bad_query() };
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => limit,
+        Err(response) => return *response,
+    };
+    let after = match paging::after::<ListPlace>(query.after.as_deref()) {
+        Ok(after) => after,
+        Err(response) => return *response,
+    };
     let playlist = match own(&state, &viewer, id).await {
         Ok(playlist) => playlist,
         Err(response) => return *response,
     };
+    // A place in this kind of playlist: after an entry, or in its rule's order.
+    let after = match after {
+        None => None,
+        Some((id, ListPlace::Entry(position))) if playlist.rule.is_none() => {
+            Some(PlaylistPlace::Entry { position, id })
+        }
+        Some((id, place)) => match playlist.rule.as_ref().and_then(|rule| place.rule(id, &rule_order(rule))) {
+            Some(place) => Some(PlaylistPlace::Rule(place)),
+            None => return paging::bad_after(),
+        },
+    };
     let answer = async {
-        let entries = state.catalog.playlist_entries(&access, &playlist).await?;
-        entry_infos(&state, viewer.profile, &access, entries).await
+        let Some(page) = state.catalog.playlist_entries_after(&access, &playlist, after.as_ref(), limit).await? else {
+            return Ok(None);
+        };
+        let items = entry_infos(&state, viewer.profile, &access, page.items).await?;
+        let next = page.next.map(|place| match place {
+            PlaylistPlace::Entry { position, id } => paging::write_keys(id, &ListPlace::Entry(position)),
+            PlaylistPlace::Rule(place) => {
+                let order = playlist.rule.as_ref().map(rule_order).unwrap_or_default();
+                let (id, place) = ListPlace::of_rule(place, &order);
+                paging::write_keys(id, &place)
+            }
+        });
+        Ok::<_, CatalogError>(Some(EntryPage { items, next, total: page.total }))
     };
     match answer.await {
-        Ok(items) => Json(EntryList { items }).into_response(),
+        Ok(Some(page)) => Json(page).into_response(),
+        Ok(None) => paging::bad_after(),
         Err(err) => internal(&err),
     }
 }
@@ -524,10 +583,10 @@ pub(crate) async fn move_entry(
         return ApiError::unauthorized().into_response();
     };
     let Ok(Path((id, entry))) = ids else { return ApiError::not_found().into_response() };
-    let Ok(Json(request)) = request else {
+    let Some(to) = request.ok().and_then(|Json(request)| request.to()) else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.playlists.notAChange").into_response();
     };
-    match state.catalog.move_in_playlist(viewer.profile, id, entry, request.index).await {
+    match state.catalog.move_in_playlist(viewer.profile, id, entry, to).await {
         Ok(Some(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),

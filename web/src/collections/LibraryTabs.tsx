@@ -7,7 +7,7 @@
 // library, Box sets (DESIGN.md#box-sets). Administrators have New
 // collection beside the order, and arrange the rows in place, from a quiet
 // link at Recommended's foot.
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useSearchParams } from "react-router";
@@ -16,8 +16,8 @@ import { GridSkeleton, PosterCard, Shelf, ShelfSkeleton } from "../browse";
 import { count } from "../format";
 import { isAdmin } from "../shell";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "../shows/cards";
-import { buttonClass, EmptyState, Icon, Problem, Stale } from "../ui";
-import { LIBRARY_SORTS, libraryCollectionsQuery, libraryHomeQuery } from "./data";
+import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Stale } from "../ui";
+import { LIBRARY_SORTS, libraryCollectionsPages, libraryHomeQuery } from "./data";
 import { CollectionCard } from "./covers";
 
 /** The section links under a library's name. */
@@ -119,9 +119,10 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
     field.current?.focus();
     setRefocus(false);
   }, [refocus]);
-  const all = useQuery({ ...libraryCollectionsQuery(library.id, sort), placeholderData: keepPreviousData });
-  const found = useQuery({
-    ...libraryCollectionsQuery(library.id, sort, asked),
+  // A page at a time as the grid scrolls; a new order or search is a new list, from its first page.
+  const all = useInfiniteQuery({ ...libraryCollectionsPages(library.id, sort), placeholderData: keepPreviousData });
+  const found = useInfiniteQuery({
+    ...libraryCollectionsPages(library.id, sort, asked),
     enabled: asked !== "",
     placeholderData: keepPreviousData,
   });
@@ -165,7 +166,7 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
         </p>
       </>
     );
-  const everyOne = all.data.items;
+  const everyOne = pagesItems(all.data, (c) => c.id);
   const newLink = (tone: "primary" | "secondary") => (
     <Link className={buttonClass(tone)} to={`/libraries/${library.id}/collections/new`}>
       <Icon name="plus" />
@@ -185,12 +186,14 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
   // A search that failed (the server down, or a search too long from the address) says so, with Retry.
   // A search that answered once keeps its answer when asking again fails, under Stale.
   const searchFailed = asked !== "" && asked === words && found.isError && !found.data;
-  const items = searchFailed ? [] : (list.data?.items ?? []);
-  const searchable = everyOne.length > FIND_PAST || find !== "" || typing;
+  const items = searchFailed ? [] : pagesItems(list.data, (c) => c.id);
+  const searchable = everyOne.length > FIND_PAST || all.hasNextPage || find !== "" || typing;
   const waiting =
     !searchFailed &&
     (asked !== words || (asked !== "" ? found.isPlaceholderData || !found.data : all.isPlaceholderData));
   const nothing = !!words && !waiting && !searchFailed && items.length === 0;
+  // The server doesn't count them: the count is said once the whole list is in.
+  const counted = !waiting && !searchFailed && !list.hasNextPage;
   return (
     <>
       <Stale
@@ -223,8 +226,7 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
           role="status"
           aria-busy={waiting || undefined}
         >
-          {!waiting &&
-            !searchFailed &&
+          {counted &&
             (words
               ? t("tab.found", { count: items.length, shown: count(items.length) })
               : t("tab.count", { count: items.length, shown: count(items.length) }))}
@@ -270,6 +272,7 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
           ))}
         </ul>
       )}
+      {!searchFailed && !nothing && !waiting && <LoadMore list={list} />}
     </>
   );
 }

@@ -70,6 +70,7 @@ fn guide() -> String {
 
 struct Server {
     _dir: tempfile::TempDir,
+    db: db::Db,
     api: Api,
     channel: Uuid,
     shows: Uuid,
@@ -176,7 +177,7 @@ async fn server() -> Server {
     let seeing = live::Seeing { profile: OWNER.profile, groups: None };
     let page = live.channels_for(&seeing, &live::Filter::default(), None, 10).await.unwrap();
     let channel = page.items.into_iter().find(|c| c.name == "One").unwrap().id;
-    Server { _dir: dir, api, channel, shows: shows.library.id }
+    Server { _dir: dir, db, api, channel, shows: shows.library.id }
 }
 
 impl Server {
@@ -190,6 +191,52 @@ impl Server {
         let status = response.status();
         let bytes = response.into_body().collect().await.unwrap().to_bytes();
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+    }
+
+    /// A recording of `who`'s that has ended, as `state`, started at `start`.
+    async fn ended(&self, n: u128, who: Viewer, start: i64, state: &str) -> String {
+        let id = Uuid::from_u128(n);
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO live_recordings (id, profile_id, library_id, program_key, channel_id, channel_name,
+                                          program_start, program_stop, start, stop, title, state, created)
+             VALUES (?1, ?2, ?3, hex(?1), ?4, 'One', ?5, ?5 + 1800000, ?5, ?5 + 1800000, 'Quiz', ?6, 0)",
+        )
+        .bind(id)
+        .bind(who.profile)
+        .bind(self.shows)
+        .bind(self.channel)
+        .bind(start)
+        .bind(state)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id.to_string()
+    }
+
+    /// The ids on each page of the recordings `who` sees, `limit` a page,
+    /// from `after`: each page counts `total`, each but the last is full.
+    async fn recordings(&self, who: &str, limit: usize, mut after: Option<String>, total: usize) -> Vec<String> {
+        let mut seen = Vec::new();
+        loop {
+            let mut uri = format!("/api/v1/live/recordings?limit={limit}");
+            if let Some(after) = &after {
+                write!(uri, "&after={after}").unwrap();
+            }
+            let (status, page) = self.json(who, Method::GET, &uri, None).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert_eq!(page["total"].as_u64(), Some(total as u64), "{uri}: {page}");
+            let items = page["items"].as_array().unwrap();
+            seen.extend(items.iter().map(|r| r["id"].as_str().unwrap().to_owned()));
+            match page.get("next").and_then(Value::as_str) {
+                Some(next) => {
+                    assert_eq!(items.len(), limit, "{page}");
+                    after = Some(next.to_owned());
+                }
+                None => return seen,
+            }
+        }
     }
 
     fn quiz(&self, kind: &str) -> Value {
@@ -290,4 +337,73 @@ async fn a_profile_that_doesnt_record_is_refused() {
     // A window past 15 days isn't read.
     let uri = format!("/api/v1/live/schedule?from={T0}&to={}", T0 + 16 * 86_400_000);
     assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn ended_recordings_page_the_latest_first_as_they_come_and_go() {
+    let s = server().await;
+    // Sam's six and Kim's two, ties on when each started; one still to come
+    // isn't listed.
+    let hour = 60 * MINUTE;
+    let mut sams = Vec::new();
+    for (n, start, state) in [
+        (11, 1, "recorded"),
+        (12, 2, "missed"),
+        (13, 2, "failed"),
+        (14, 3, "recorded"),
+        (15, 2, "recorded"),
+        (16, 4, "recorded"),
+    ] {
+        sams.push((T0 - start * hour, s.ended(n, SAM, T0 - start * hour, state).await));
+    }
+    s.ended(21, KIM, T0 - 2 * hour, "recorded").await;
+    s.ended(22, KIM, T0 - 5 * hour, "missed").await;
+    s.ended(23, SAM, T0 + hour, "scheduled").await;
+    sams.sort_by(|a, b| b.cmp(a));
+    let sams: Vec<String> = sams.into_iter().map(|(_, id)| id).collect();
+    assert_eq!(s.recordings("sam", 200, None, 6).await, sams, "the latest first, then by id");
+    for limit in [1, 2, 4] {
+        assert_eq!(s.recordings("sam", limit, None, 6).await, sams, "by {limit}");
+    }
+    assert_eq!(s.recordings("owner", 3, None, 8).await.len(), 8, "an administrator sees everyone's");
+    assert_eq!(s.recordings("kim", 1, None, 2).await.len(), 2);
+
+    // The one a page ends on is deleted, as is one not seen yet; one comes
+    // before the place and one after.
+    let (status, first) = s.json("sam", Method::GET, "/api/v1/live/recordings?limit=2", None).await;
+    assert_eq!(status, StatusCode::OK);
+    let seen: Vec<String> =
+        first["items"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect();
+    assert_eq!(seen, sams[..2]);
+    for id in [&seen[1], &sams[4]] {
+        let (status, _) = s.json("sam", Method::DELETE, &format!("/api/v1/live/recordings/{id}"), None).await;
+        assert!(status.is_success(), "{status}");
+    }
+    let early = s.ended(17, SAM, T0 - 10 * hour, "missed").await;
+    s.ended(18, SAM, T0 - 30 * MINUTE, "recorded").await;
+    let rest = s.recordings("sam", 2, first["next"].as_str().map(str::to_owned), 6).await;
+    let mut expected: Vec<String> = sams[2..].iter().filter(|id| **id != sams[4]).cloned().collect();
+    expected.push(early);
+    assert_eq!(rest, expected);
+
+    // `limit` and `after`.
+    for limit in ["1", "200"] {
+        assert_eq!(
+            s.json("sam", Method::GET, &format!("/api/v1/live/recordings?limit={limit}"), None).await.0,
+            StatusCode::OK
+        );
+    }
+    for limit in ["0", "201", "-1"] {
+        let (status, refused) =
+            s.json("sam", Method::GET, &format!("/api/v1/live/recordings?limit={limit}"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{limit}");
+        assert_eq!(refused["message"], "`limit` must be a number from 1 to 200.");
+    }
+    let shaped = format!("{}{}", "0".repeat(32), "227822"); // "x" as JSON: a box set's place.
+    for after in ["zz", "abc", "", &shaped] {
+        let (status, refused) =
+            s.json("sam", Method::GET, &format!("/api/v1/live/recordings?after={after}"), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{after}");
+        assert_eq!(refused["message"], "That page's place can't be read: start from the first page.");
+    }
 }
