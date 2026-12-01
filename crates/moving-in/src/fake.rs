@@ -148,6 +148,8 @@ struct Store {
     subscriptions: Vec<Value>,
     /// Pictures by path.
     pictures: BTreeMap<String, Vec<u8>>,
+    /// Home users' avatars Plex sends elsewhere, by uuid: where to.
+    avatar_redirects: BTreeMap<String, String>,
     plays: Vec<FakePlay>,
     /// Home users' filters for movies and TV, by id, as Plex writes them.
     filters: BTreeMap<String, (String, String)>,
@@ -275,6 +277,12 @@ impl FakePlex {
         self.inner.store.lock().unwrap().pictures.insert(path.to_owned(), bytes);
     }
 
+    /// Sends a Home user's avatar (`/users/<uuid>/avatar`) on to `path`,
+    /// as plex.tv does to its initial-only picture (`/avatars/…`).
+    pub fn redirect_avatar(&self, uuid: &str, path: &str) {
+        self.inner.store.lock().unwrap().avatar_redirects.insert(uuid.to_owned(), path.to_owned());
+    }
+
     /// Sets a Home user's filters for movies and TV, as Plex writes them
     /// (`contentRating=G%2CPG`).
     pub fn set_filters(&self, person: &str, movies: &str, television: &str) {
@@ -351,7 +359,8 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                 let h = HOME.iter().find(|h| h.0 == id).unwrap();
                 let thumb = format!("/users/{}/avatar", h.1);
                 let store = fake.inner.store.lock().unwrap();
-                let thumb = store.pictures.contains_key(&thumb).then(|| format!("{}{}", fake.url(), &thumb[1..]));
+                let thumb = (store.pictures.contains_key(&thumb) || store.avatar_redirects.contains_key(h.1))
+                    .then(|| format!("{}{}", fake.url(), &thumb[1..]));
                 json_answer(
                     json!({ "id": id.parse::<i64>().unwrap(), "uuid": h.1, "username": h.3, "title": h.2, "thumb": thumb }),
                 )
@@ -376,7 +385,8 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                     .iter()
                     .map(|h| {
                         let thumb = format!("/users/{}/avatar", h.1);
-                        let thumb = (h.0 != "1" && store.pictures.contains_key(&thumb)).then_some(thumb);
+                        let has = store.pictures.contains_key(&thumb) || store.avatar_redirects.contains_key(h.1);
+                        let thumb = (h.0 != "1" && has).then_some(thumb);
                         json!({
                             "id": h.0.parse::<i64>().unwrap(), "uuid": h.1, "title": h.2, "username": h.3,
                             "admin": h.0 == "1", "guest": false, "restricted": h.4,
@@ -405,7 +415,17 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             if !matches!(&who, Some((id, false)) if id == "1") {
                 return status(StatusCode::UNAUTHORIZED);
             }
-            let picture = fake.inner.store.lock().unwrap().pictures.get(&format!("/users/{uuid}/avatar")).cloned();
+            let (picture, redirect) = {
+                let store = fake.inner.store.lock().unwrap();
+                (
+                    store.pictures.get(&format!("/users/{uuid}/avatar")).cloned(),
+                    store.avatar_redirects.get(*uuid).cloned(),
+                )
+            };
+            if let Some(to) = redirect {
+                return (StatusCode::FOUND, [(header::LOCATION, format!("{}{}", fake.url(), &to[1..]))])
+                    .into_response();
+            }
             match picture {
                 Some(bytes) => ([(header::CONTENT_TYPE, "image/png")], bytes).into_response(),
                 None => status(StatusCode::NOT_FOUND),

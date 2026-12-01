@@ -620,6 +620,8 @@
     "history_unread": "Plex wouldn't give {{name}}'s history. Move in again to try once more.",
     "plays_unread": "Plex wouldn't give {{name}}'s plays. Move in again to try once more.",
     "playlists_unread": "Plex wouldn't give {{name}}'s playlists. Move in again to try once more.",
+    "picture_unread": "Plex wouldn't give {{name}}'s picture. Move in again to try once more.",
+    "picture_unsupported": "{{name}}'s Plex picture can't be a profile picture here: choose one in Users.",
     "other": "Part of {{name}}'s setup on Plex isn't kept: check them in Users."
   },
   "pinOutcome": {

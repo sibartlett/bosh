@@ -451,6 +451,8 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
   );
 }
 
+/** What the report says of a person's not kept: what Plex wouldn't give. */
+const REPORTED_NOT_KEPT = new Set(["history_unread", "plays_unread", "playlists_unread", "picture_unread", "picture_unsupported"]);
 
 function PersonSum({ person }: { person: PersonProgress }) {
   const { t } = useTranslation("movingIn");
@@ -492,7 +494,7 @@ function PersonSum({ person }: { person: PersonProgress }) {
             </span>
           </p>
         )}
-        {(person.not_kept ?? []).filter((code) => code === "history_unread" || code === "plays_unread" || code === "playlists_unread").map((code) => (
+        {(person.not_kept ?? []).filter((code) => REPORTED_NOT_KEPT.has(code)).map((code) => (
           <p key={code} className="flex items-start gap-1.5 text-sm">
             <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
             <span>{personNotKept(code, person.name)}</span>

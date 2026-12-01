@@ -168,8 +168,10 @@ each Plex title among the server's works:
 ## People and limits
 
 - **Home users** become profiles of the administrator's account, before
-  anything else is brought, each with Plex's name and picture (an
-  initial-only picture gives its color). A new profile opens the
+  anything else is brought, each with Plex's name and picture, once: not
+  over a picture of the profile's own, and an initial-only picture isn't
+  brought (the profile shows its own initial). A picture that can't be
+  read or kept is in the report. A new profile opens the
   libraries they could open on Plex; a library here that holds more than
   Plex shared with them stays closed, and the report says so. One Plex
   shared every library with opens every library brought from Plex, not
@@ -540,7 +542,8 @@ In the API's shape ([api.md](api.md#errors)):
 
 - Plex's answers are bounded and checked like any outside input: pages of
   at most 1,000 items, pictures only as JPEG, PNG, WebP or GIF up to
-  20 MiB, text fields trimmed to the catalog's lengths.
+  20 MiB (a profile's picture as any profile picture: JPEG, PNG or WebP
+  up to 1 MiB), text fields trimmed to the catalog's lengths.
 - Requests to Plex at most 20 a second, two at once, so Plex keeps serving
   its people while the move runs.
 
@@ -558,7 +561,9 @@ In the API's shape ([api.md](api.md#errors)):
   ([above](#people-and-limits)), never over a password or another PIN.
 - Plex's addresses go through `OutsideClient`'s rules
   ([integrations.md](integrations.md#outside-requests)): plex.tv over HTTPS,
-  the chosen server at the address plex.tv or the administrator gave.
+  the chosen server at the address plex.tv or the administrator gave, and
+  a Home user's picture where plex.tv says it is (a Gravatar, Plex's
+  image host) over HTTPS, public addresses only, sent no token.
 
 ## Open questions
 

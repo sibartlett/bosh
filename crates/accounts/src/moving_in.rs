@@ -20,15 +20,16 @@ impl Accounts {
         let content_type = picture_type(bytes)
             .filter(|_| bytes.len() <= PICTURE_AT_MOST)
             .ok_or(AccountsError::Invalid { field: "picture", why: Refused::Picture })?;
+        let now = self.now();
         let mut tx = self.inner.db.write().await?;
-        sqlx::query(
+        sqlx::query!(
             "INSERT INTO profile_pictures (profile_id, bytes, content_type, updated) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (profile_id) DO NOTHING",
+            profile,
+            bytes,
+            content_type,
+            now
         )
-        .bind(profile)
-        .bind(bytes)
-        .bind(content_type)
-        .bind(self.now())
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
