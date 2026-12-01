@@ -974,6 +974,11 @@ impl MovingIn {
     async fn finding(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
         let now = self.now();
         let since = *run.progress.finding_since.get_or_insert(now);
+        let waits = now - since < FILES_AT_MOST_MS;
+        // Asked before looking too: a scan that ends while this looks may
+        // have placed a title after it was looked for, so a look begun while
+        // one ran is followed by another.
+        let settled_before = !waits || !self.settling(run).await?;
         let locations = self.locations().await?;
         let mut after = String::new();
         loop {
@@ -995,13 +1000,26 @@ impl MovingIn {
             }
         }
         self.bring_found(run).await?;
+        #[cfg(feature = "test-util")]
+        if let Some(looked) = &self.inner.looked {
+            looked().await;
+        }
         let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         run.progress.titles.read = read;
         run.progress.titles.found = found;
         self.save(run).await?;
         self.changed(MoveStateName::Running, Some("finding"));
-        if pending > 0 && now - since < FILES_AT_MOST_MS && self.settling(run).await? {
-            return Ok(Step::Wait(LOOK_AGAIN, Some("files")));
+        if pending > 0 && waits {
+            // Still settling: look again in a while; settled since this
+            // began: look once more now, at everything placed.
+            if self.settling(run).await? {
+                return Ok(Step::Wait(LOOK_AGAIN, Some("files")));
+            }
+            if !settled_before {
+                // As waiting as it was: the label doesn't come and go.
+                let waiting = (run.progress.waiting.as_deref() == Some("files")).then_some("files");
+                return Ok(Step::Wait(Duration::ZERO, waiting));
+            }
         }
         self.inner.store.not_found_rest(run.id).await.map_err(failed)?;
         run.progress.titles.not_found = pending;
