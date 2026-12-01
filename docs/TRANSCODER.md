@@ -677,12 +677,12 @@ A segment that exists is served from disk or memory. Otherwise:
   Not by a length given to that reading (`-t`): FFmpeg counts one from the
   keyframe the seek landed on when the seek isn't accurate, and takes none
   under zero, which a video of a frame a second or fewer would need. Two
-  kinds of input take the sound with the video as before, hole included:
-  an address ([Remote inputs](#remote-inputs)), which would be asked twice
-  at once, and an MPEG-TS, MPEG-PS or Ogg file, where FFmpeg sets a jump
+  kinds of input, and copied sound where FFmpeg's `noise` filter has no
+  `drop` (`noise_drop`), take the sound with the video as before, hole
+  included: an address ([Remote inputs](#remote-inputs)), which would be
+  asked twice at once, and an MPEG-TS, MPEG-PS or Ogg file, where FFmpeg sets a jump
   in the timestamps right for each reading by itself and the sound would
-  come apart from the picture. Copied sound is read with the video too
-  where FFmpeg's `noise` filter has no `drop` (`noise_drop`).
+  come apart from the picture.
 - **Remux seeks** use `-noaccurate_seek`, so converted audio starts at the
   keyframe like the copied video. They land 140 ms past the boundary
   keyframe (at most halfway to the next) where FFmpeg moves B-frame seeks

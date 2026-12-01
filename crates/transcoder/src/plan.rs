@@ -759,7 +759,9 @@ pub struct Plan {
     /// whoever relays the media keeps one connection to it. Nor from a file
     /// whose timestamps may jump ([`timestamps_jump`]): FFmpeg sets a jump
     /// right an input at a time, by the stream that meets it, and the
-    /// sound read apart would come loose from the picture.
+    /// sound read apart would come loose from the picture. Nor copied sound
+    /// where FFmpeg's `noise` filter has no `drop` to cut it with
+    /// ([`Capabilities::noise_drop`]).
     pub sound_read_apart: bool,
 }
 

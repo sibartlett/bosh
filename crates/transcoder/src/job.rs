@@ -3158,7 +3158,8 @@ impl Job {
     /// waits for a start ([`Background::start_waited`]), so that start has
     /// the processor: it has more video ready past the segment its own
     /// player asked for last than that start lasts at most
-    /// ([`background::MAX_START`]), on top of what that player fetched.
+    /// ([`background::MAX_START`]), on top of what that player fetched,
+    /// and no request of its own waits for a segment it has yet to make.
     fn yields(&self, next: u32) -> bool {
         self.plan.throttle
             && self.lead_secs(next) >= background::MAX_START.as_secs_f64()
