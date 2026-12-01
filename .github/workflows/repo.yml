@@ -1,8 +1,9 @@
 name: Repository
 
 # What belongs to no single part: the workflows themselves, the spelling
-# of the docs, and Prettier's formatting (specs/practices.md#from-pley).
-# On pull requests and pushes to main that change them, and by hand.
+# of the docs (specs/practices.md#from-pley), and Prettier's formatting
+# (specs/practices.md#the-repository). On pull requests and pushes to main
+# that change them, and by hand.
 on:
   pull_request:
     paths:
@@ -14,6 +15,8 @@ on:
       - .prettierrc.json5
       - .prettierignore
       - mockups/web/**
+      # The Tailwind classes' order follows the client's stylesheets.
+      - web/src/*.css
       - tools/**/*.json
       - "**/*.yml"
       - "**/*.yaml"
@@ -35,6 +38,8 @@ on:
       - .prettierrc.json5
       - .prettierignore
       - mockups/web/**
+      # The Tailwind classes' order follows the client's stylesheets.
+      - web/src/*.css
       - tools/**/*.json
       - "**/*.yml"
       - "**/*.yaml"

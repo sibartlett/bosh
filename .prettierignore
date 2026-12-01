@@ -16,3 +16,7 @@ bun.lock
 # The server's crates: captured provider responses (fixtures) and the
 # server's catalog.
 crates/
+
+# Local tools' files, which git ignores elsewhere than .gitignore.
+.impeccable/
+.claude/
