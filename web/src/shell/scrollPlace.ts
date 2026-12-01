@@ -207,7 +207,15 @@ function refocus(name: string | undefined): boolean {
   if (!name) return true;
   const here = document.activeElement;
   if (here && here !== document.body && !here.matches("main, h1")) return true;
-  const found = [...document.querySelectorAll<HTMLElement>(focusable)].find((el) => nameOf(el) === name);
+  // Of those named alike, the one nearest the middle of the window.
+  const middle = window.innerHeight / 2;
+  const distance = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return Math.abs(r.top + r.height / 2 - middle);
+  };
+  const found = [...document.querySelectorAll<HTMLElement>(focusable)]
+    .filter((el) => nameOf(el) === name)
+    .sort((a, b) => distance(a) - distance(b))[0];
   found?.focus({ preventScroll: true });
   return !!found;
 }

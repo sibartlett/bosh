@@ -308,15 +308,32 @@ test("Back returns to where the page was scrolled, and to the title focus was on
   }
 });
 
-test("Skip to content, a fragment of the same page, leaves the page where it is", async () => {
+test("Skip to content and Back from it, a fragment of the same page, leave the scrolling to the browser", async () => {
   signedIn();
+  let y = 0;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(40_000);
   const scrolled = vi.fn();
   vi.stubGlobal("scrollTo", scrolled);
-  start("/libraries/l1");
-  await screen.findByRole("heading", { level: 1, name: "Movies" });
-  act(() => at.navigate("/libraries/l1#content"));
-  await act(async () => {
-    await new Promise((done) => requestAnimationFrame(done));
-  });
-  expect(scrolled).not.toHaveBeenCalled();
+  const frame = () =>
+    act(async () => {
+      await new Promise((done) => requestAnimationFrame(done));
+    });
+  try {
+    start("/libraries/l1");
+    await screen.findByRole("heading", { level: 1, name: "Movies" });
+    y = 3_000;
+    window.dispatchEvent(new Event("scroll"));
+    await frame();
+    act(() => at.navigate("/libraries/l1#content"));
+    // The browser goes to the fragment.
+    y = 400;
+    await frame();
+    act(() => at.go(-1));
+    await frame();
+    await frame();
+    expect(scrolled).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+  }
 });

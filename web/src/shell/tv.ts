@@ -210,13 +210,16 @@ function focusFirst(tries = 0, waited = 0) {
     waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
     return;
   }
-  // A page scrolled down (come back to its place): the first thing in sight.
-  const inSight = () =>
-    candidates(null).find((el) => {
+  // A page scrolled down (come back to its place): the first thing in
+  // sight, below the top bar.
+  const inSight = () => {
+    const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+    return candidates(null).find((el) => {
       if (!el.closest("main")) return false;
       const r = el.getBoundingClientRect();
-      return r.top >= 0 && r.bottom <= window.innerHeight;
+      return r.top >= top && r.bottom <= window.innerHeight;
     });
+  };
   ((window.scrollY > 0 ? inSight() : undefined) ?? first ?? candidates(null).find((el) => el.closest("main")))?.focus({
     preventScroll: true,
   });
