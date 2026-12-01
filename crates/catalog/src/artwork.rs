@@ -320,8 +320,7 @@ impl Catalog {
         let works: Vec<Uuid> = refetched.iter().filter_map(|r| r.work).collect();
         let mut box_sets: Vec<Uuid> = refetched.iter().filter_map(|r| r.box_set).collect();
         // An owner's choice of a picture with no address to fetch it from
-        // again (a local one, or a box set's film's) goes: the work's
-        // picture is chosen again.
+        // again (a local one) goes: the work's picture is chosen again.
         let dropped = sqlx::query!(
             r#"DELETE FROM artwork WHERE blob = ?1 AND source = 'owner' AND url IS NULL
                RETURNING work_id AS "work?: Uuid", box_set_id AS "box_set?: Uuid""#,

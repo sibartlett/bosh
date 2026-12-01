@@ -411,12 +411,12 @@ impl Catalog {
         if films.len() < 2 && !access.is_everything() {
             return Ok(None);
         }
+        let here = self.ordered_with_dates(set, &films).await?;
         let Some(mut view) = self.views(access, &[set], films).await?.pop() else {
             return Ok(None);
         };
         // The films here only, and the years they span.
         view.parts.retain(|p| matches!(p, BoxSetPart::Here(_)));
-        let here = self.ordered_with_dates(set, &self.films(access, Some(&[set]), None, false).await?).await?;
         view.years = here
             .iter()
             .filter(|(p, _)| matches!(p, BoxSetPart::Here(_)))
@@ -484,7 +484,8 @@ impl Catalog {
     /// of its films' here, then one chosen that's neither any more.
     pub async fn box_set_posters(&self, id: Uuid) -> Result<Vec<BoxSetPoster>, CatalogError> {
         let own = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", source, blob, url, width, height, chosen AS "chosen!: bool"
+            r#"SELECT id AS "id!: Uuid", source, blob, url, width, height, chosen AS "chosen!: bool",
+                      film_id AS "film?: Uuid"
                FROM artwork WHERE box_set_id = ?1 AND kind = 'poster'
                ORDER BY source = 'owner', rank, id"#,
             id
@@ -496,7 +497,7 @@ impl Catalog {
         let works: Vec<Uuid> =
             order.iter().filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None }).collect();
         let posters = self.chosen_pictures(&works, "poster").await?;
-        let chosen_blob = own.iter().find(|o| o.chosen && o.source == "owner").and_then(|o| o.blob.clone());
+        let chosen_film = own.iter().find(|o| o.chosen && o.source == "owner").and_then(|o| o.film);
         let mut out: Vec<BoxSetPoster> = own
             .iter()
             .filter(|o| o.source == "provider")
@@ -514,7 +515,7 @@ impl Catalog {
         let mut chosen_is_a_film = false;
         for work in works {
             let Some(picture) = posters.get(&work) else { continue };
-            let chosen = chosen_blob.as_deref() == Some(blob_of(&picture.hash).as_str());
+            let chosen = chosen_film == Some(work);
             chosen_is_a_film |= chosen;
             out.push(BoxSetPoster {
                 id: work,
@@ -528,7 +529,7 @@ impl Catalog {
             });
         }
         if !chosen_is_a_film {
-            for o in own.iter().filter(|o| o.source == "owner" && o.chosen) {
+            for o in own.iter().filter(|o| o.source == "owner" && o.chosen && o.film.is_none()) {
                 out.push(BoxSetPoster {
                     id: o.id,
                     source: "owner".to_owned(),
@@ -581,7 +582,7 @@ impl Catalog {
                 .await?;
             }
             Some(choice) => {
-                let Some(hash) = choice.hash else {
+                let Some(film) = choice.film else {
                     return Ok(false);
                 };
                 sqlx::query!("DELETE FROM artwork WHERE box_set_id = ?1 AND kind = 'poster' AND source = 'owner'", id)
@@ -591,15 +592,12 @@ impl Catalog {
                     .execute(&mut *tx)
                     .await?;
                 let row = self.context.new_id();
-                let blob = blob_of(&hash);
                 sqlx::query!(
-                    "INSERT INTO artwork (id, box_set_id, kind, source, blob, width, height, chosen)
-                     VALUES (?1, ?2, 'poster', 'owner', ?3, ?4, ?5, 1)",
+                    "INSERT INTO artwork (id, box_set_id, film_id, kind, source, chosen)
+                     VALUES (?1, ?2, ?3, 'poster', 'owner', 1)",
                     row,
                     id,
-                    blob,
-                    choice.width,
-                    choice.height
+                    film
                 )
                 .execute(&mut *tx)
                 .await?;
@@ -673,30 +671,23 @@ impl Catalog {
         }))
     }
 
-    /// Box set `id`'s own posters that are fetched: where each is from,
-    /// whether it's the one chosen, and the picture; the chosen first, then
-    /// the provider's best.
-    async fn own_posters(&self, id: Uuid) -> Result<Vec<(String, bool, Picture)>, CatalogError> {
+    /// Box set `id`'s poster as chosen: the film whose poster an
+    /// administrator chose, if one is; and its own picture, fetched, that's
+    /// chosen, else the provider's best.
+    async fn own_posters(&self, id: Uuid) -> Result<(Option<Uuid>, Option<Picture>), CatalogError> {
         let rows = sqlx::query!(
-            r#"SELECT source, chosen AS "chosen!: bool", blob AS "blob!", width, height FROM artwork
-               WHERE box_set_id = ?1 AND kind = 'poster' AND blob IS NOT NULL
-               ORDER BY chosen DESC, rank, id"#,
+            r#"SELECT source, chosen AS "chosen!: bool", blob, width, height, film_id AS "film?: Uuid" FROM artwork
+               WHERE box_set_id = ?1 AND kind = 'poster' ORDER BY chosen DESC, rank, id"#,
             id
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows
-            .into_iter()
-            .filter_map(|r| {
-                let picture = Picture {
-                    kind: "poster".to_owned(),
-                    hash: hash_of(&r.blob)?.to_owned(),
-                    width: r.width,
-                    height: r.height,
-                };
-                Some((r.source, r.chosen, picture))
-            })
-            .collect())
+        let film = rows.iter().find(|r| r.chosen).and_then(|r| r.film);
+        let picture = rows.iter().filter(|r| r.film.is_none() && (r.chosen || r.source == "provider")).find_map(|r| {
+            let hash = hash_of(r.blob.as_deref()?)?.to_owned();
+            Some(Picture { kind: "poster".to_owned(), hash, width: r.width, height: r.height })
+        });
+        Ok((film, picture))
     }
 
     /// The films of box sets a profile with `access` may see: of `sets`
@@ -840,19 +831,15 @@ impl Catalog {
             let works: Vec<Uuid> =
                 parts.iter().filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None }).collect();
             let posters = self.chosen_pictures(&works, "poster").await?;
-            let own = self.own_posters(set.id).await?;
-            // The one chosen; but a film's poster an administrator chose
-            // only for a profile that may see that film, else the set's
-            // own from the provider.
-            let chosen = own.iter().find(|(_, chosen, _)| *chosen).filter(|(source, _, picture)| {
-                whole || source != "owner" || posters.values().any(|p| p.hash == picture.hash)
-            });
-            let fallback = || own.iter().find(|(source, ..)| source == "provider");
-            let cover = match chosen.or_else(fallback) {
-                Some((_, _, picture)) => Some(BoxSetCover::Own(picture.clone())),
-                // Its first film the profile may see: never one it may not.
-                None => works.iter().find_map(|w| posters.get(w).map(|p| BoxSetCover::Film(*w, p.clone()))),
-            };
+            let (film, own) = self.own_posters(set.id).await?;
+            // A film's poster an administrator chose, as that film's is
+            // now, for a profile that may see it; else the set's own from
+            // the provider; else its first film the profile may see, never
+            // one it may not.
+            let cover = film
+                .and_then(|f| posters.get(&f).map(|p| BoxSetCover::Film(f, p.clone())))
+                .or_else(|| own.map(BoxSetCover::Own))
+                .or_else(|| works.iter().find_map(|w| posters.get(w).map(|p| BoxSetCover::Film(*w, p.clone()))));
             out.push(BoxSetView { set, parts, have, of, years, cover });
         }
         Ok(out)

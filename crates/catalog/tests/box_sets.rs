@@ -240,7 +240,19 @@ async fn a_films_poster_chosen_for_the_set_is_shown_only_to_who_may_see_the_film
     }
     assert!(f.catalog.choose_box_set_poster(SET, Some(third)).await.unwrap());
     let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
-    assert!(matches!(all.cover, Some(catalog::BoxSetCover::Own(ref p)) if p.hash == "h3"), "{:?}", all.cover);
+    assert!(
+        matches!(all.cover, Some(catalog::BoxSetCover::Film(w, ref p)) if w == third && p.hash == "h3"),
+        "{:?}",
+        all.cover
+    );
+    // The film's poster as it is now, when it changes.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE artwork SET blob = 'blob:h9' WHERE work_id = ?1").bind(third).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
+    assert!(matches!(all.cover, Some(catalog::BoxSetCover::Film(_, ref p)) if p.hash == "h9"), "{:?}", all.cover);
+    let posters = f.catalog.box_set_posters(SET).await.unwrap();
+    assert!(posters.iter().any(|p| p.film == Some(third) && p.chosen), "{posters:?}");
     // Rated 18, the third isn't the limited profile's: its own first film is.
     let limited = Access::new(None, vec![adults_only_up_to(12)]);
     let seen = f.catalog.box_set(&limited, SET, false).await.unwrap().unwrap();
@@ -253,4 +265,32 @@ async fn a_films_poster_chosen_for_the_set_is_shown_only_to_who_may_see_the_film
     assert!(f.catalog.choose_box_set_poster(SET, None).await.unwrap());
     let all = f.catalog.box_set(&Access::everything(), SET, false).await.unwrap().unwrap();
     assert!(matches!(all.cover, Some(catalog::BoxSetCover::Film(w, _)) if w == first));
+}
+
+#[tokio::test]
+async fn a_set_marked_again_while_it_was_read_is_read_again() {
+    let (f, _) = fixture().await;
+    // Written for its first mark: nothing waits.
+    assert!(f.catalog.box_sets_to_fetch("tmdb", None, 10).await.unwrap().is_empty());
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE box_sets SET stale = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let waiting = f.catalog.box_sets_to_fetch("tmdb", None, 10).await.unwrap();
+    assert_eq!(waiting.len(), 1);
+    assert_eq!(waiting[0].library, MOVIES);
+    // A film's metadata marks it again before what was read is written.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE box_sets SET stale = stale + 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    f.catalog.box_set_not_found(SET, waiting[0].stale).await.unwrap();
+    let again = f.catalog.box_sets_to_fetch("tmdb", None, 10).await.unwrap();
+    assert_eq!(again.len(), 1, "still waiting");
+    f.catalog.box_set_not_found(SET, again[0].stale).await.unwrap();
+    assert!(f.catalog.box_sets_to_fetch("tmdb", None, 10).await.unwrap().is_empty());
+    // Past it by id, nothing more.
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE box_sets SET stale = 1").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert!(f.catalog.box_sets_to_fetch("tmdb", Some(SET), 10).await.unwrap().is_empty());
+    assert!(f.catalog.box_sets_to_fetch("other", None, 10).await.unwrap().is_empty());
 }

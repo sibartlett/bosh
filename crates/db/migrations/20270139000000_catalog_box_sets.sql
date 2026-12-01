@@ -102,6 +102,10 @@ CREATE TABLE artwork_owned (
     id                BLOB PRIMARY KEY,
     work_id           BLOB REFERENCES works (id) ON DELETE CASCADE,
     box_set_id        BLOB REFERENCES box_sets (id) ON DELETE CASCADE,
+    -- A box set's poster an administrator chose from one of its films:
+    -- that film's poster, whatever it is now, shown to whoever may see the
+    -- film. Nothing of its own is kept.
+    film_id           BLOB REFERENCES works (id) ON DELETE CASCADE,
     kind              TEXT NOT NULL,
     -- owner, local, embedded, provider, generated
     source            TEXT NOT NULL,

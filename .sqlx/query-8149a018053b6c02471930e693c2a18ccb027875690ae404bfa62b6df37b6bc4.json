@@ -1,27 +1,27 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", source, blob, url, width, height, chosen AS \"chosen!: bool\"\n               FROM artwork WHERE box_set_id = ?1 AND kind = 'poster'\n               ORDER BY source = 'owner', rank, id",
+  "query": "SELECT source, chosen AS \"chosen!: bool\", blob, width, height, film_id AS \"film?: Uuid\" FROM artwork\n               WHERE box_set_id = ?1 AND kind = 'poster' ORDER BY chosen DESC, rank, id",
   "describe": {
     "columns": [
       {
-        "name": "id!: Uuid",
-        "ordinal": 0,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "artwork",
-            "name": "id"
-          }
-        }
-      },
-      {
         "name": "source",
-        "ordinal": 1,
+        "ordinal": 0,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "artwork",
             "name": "source"
+          }
+        }
+      },
+      {
+        "name": "chosen!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "chosen"
           }
         }
       },
@@ -37,19 +37,8 @@
         }
       },
       {
-        "name": "url",
-        "ordinal": 3,
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "artwork",
-            "name": "url"
-          }
-        }
-      },
-      {
         "name": "width",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +49,7 @@
       },
       {
         "name": "height",
-        "ordinal": 5,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -70,13 +59,13 @@
         }
       },
       {
-        "name": "chosen!: bool",
-        "ordinal": 6,
-        "type_info": "Integer",
+        "name": "film?: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
         "origin": {
           "Table": {
             "table": "artwork",
-            "name": "chosen"
+            "name": "film_id"
           }
         }
       }
@@ -85,14 +74,13 @@
       "Right": 1
     },
     "nullable": [
-      true,
+      false,
       false,
       true,
       true,
       true,
-      true,
-      false
+      true
     ]
   },
-  "hash": "a03052768cb6a988cd206cfd97ab5775ea2c7a69d7e2ebf8ab4e0b500cacda19"
+  "hash": "8149a018053b6c02471930e693c2a18ccb027875690ae404bfa62b6df37b6bc4"
 }
