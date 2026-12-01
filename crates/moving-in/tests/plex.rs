@@ -9,7 +9,8 @@
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use backups::{Backups, KeyPair};
@@ -18,6 +19,7 @@ use context::{Context, ManualClock, SeededRandom};
 use moving_in::fake::{FakeCollection, FakePlay, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
 use moving_in::{Becomes, LibraryRequest, MoveStateName, MovingIn, PersonRequest, StartRequest};
 use sqlx::Row;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 struct Server {
@@ -106,6 +108,36 @@ fn plex(fake: &FakePlex) {
 }
 
 async fn server(fake: &FakePlex) -> Server {
+    server_with(fake, None).await
+}
+
+/// A scan held until its gate opens, so a test says when the files it
+/// reads are placed.
+struct Held {
+    scanner: Arc<scan::Scanner>,
+    gate: Arc<Semaphore>,
+}
+
+impl jobs::Handler for Held {
+    fn kind(&self) -> &'static str {
+        scan::SCAN_LOCATION
+    }
+
+    fn claims(&self, subject: &str) -> Vec<jobs::Claim> {
+        self.scanner.claims(subject)
+    }
+
+    fn run<'a>(&'a self, job: jobs::JobCx) -> jobs::BoxFuture<'a, Result<jobs::Done, jobs::JobError>> {
+        Box::pin(async move {
+            let _open = self.gate.acquire().await.unwrap();
+            self.scanner.run(job).await
+        })
+    }
+}
+
+/// [`server`], its scans held until `held` opens, and `finding` telling
+/// `looked` each time it has looked.
+async fn server_with(fake: &FakePlex, held: Option<(Arc<Semaphore>, moving_in::OnLooked)>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let media = tempfile::tempdir().unwrap();
     let films = media.path().join("Films/Arrival (2016)");
@@ -185,7 +217,11 @@ async fn server(fake: &FakePlex) -> Server {
         fake.urls(),
     )
     .with_bases(vec![media.path().to_owned()]);
-    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(moving_in.handler()).handler(scanner).build();
+    let (moving_in, scans): (MovingIn, Arc<dyn jobs::Handler>) = match held {
+        Some((gate, looked)) => (moving_in.on_looked(looked), Arc::new(Held { scanner, gate })),
+        None => (moving_in, scanner),
+    };
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(moving_in.handler()).handler(scans).build();
     moving_in.set_jobs(jobs.clone());
     moving_in.set_blobs(metadata::Blobs::new(dir.path().join("blobs")));
     let live = live::Live::new(context.clone(), db.clone(), connections.clone());
@@ -237,6 +273,9 @@ impl Server {
     }
 
     async fn signed_in(&self, fake: &FakePlex) {
+        // Past the budget's window, which a move just finished may have
+        // spent: nothing else moves this clock while these ask Plex.
+        self.clock.advance(Duration::from_secs(1));
         let started = self.moving_in.start_sign_in().await.unwrap();
         assert!(started.url.contains(&started.code), "the page names the code: {}", started.url);
         fake.allow();
@@ -295,6 +334,56 @@ impl Server {
             .unwrap()
             .map(|r| (r.get(0), r.get(1)))
     }
+}
+
+/// A title whose file a scan places while the move looks for titles is
+/// found: the scan still running as it began, it looks once more after.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_title_placed_while_the_move_looks_is_found() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let gate = Arc::new(Semaphore::new(0));
+    let queue: Arc<OnceLock<jobs::Jobs>> = Arc::new(OnceLock::new());
+    let first = Arc::new(AtomicBool::new(true));
+    let looked: moving_in::OnLooked = Arc::new({
+        let (gate, queue, first) = (gate.clone(), queue.clone(), first.clone());
+        move || {
+            let (gate, queue, first) = (gate.clone(), queue.clone(), first.clone());
+            Box::pin(async move {
+                if !first.swap(false, Ordering::SeqCst) {
+                    return;
+                }
+                // The first look is over, the TV library's scan held: it
+                // reads and places the episode now, and ends.
+                gate.add_permits(1);
+                let jobs = queue.get().expect("the queue");
+                for _ in 0..400 {
+                    if !jobs.list(100).await.unwrap().iter().any(|j| j.kind == scan::SCAN_LOCATION) {
+                        return;
+                    }
+                    jobs.wake();
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
+                panic!("the scan never ended");
+            })
+        }
+    });
+    let s = server_with(&fake, Some((gate, looked))).await;
+    queue.set(s.jobs.clone()).unwrap_or_else(|_| unreachable!());
+    s.channel().await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest::default()).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert!(!first.load(Ordering::SeqCst), "the scan was held through the first look");
+
+    let episode_progress: Option<i64> =
+        sqlx::query_scalar("SELECT position FROM progress p JOIN works w ON w.id = p.work_id WHERE p.profile_id = ?1 AND w.kind = 'episode'")
+            .bind(s.profile)
+            .fetch_optional(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(episode_progress, Some(600_000), "the episode, placed as the move looked, is found");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1029,8 +1118,15 @@ async fn a_move_brings_the_librarys_care_once() {
 
     // Playlists: each person's, video only, a smart one that would look
     // in Home videos too as Plex lists it.
-    let episode: Uuid =
-        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'episode'").fetch_one(s.db.read()).await.unwrap();
+    // The episode with a file: the DVR rule's Severance makes a work of
+    // the episode the guide has next, with none.
+    let episodes: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT DISTINCT w.id FROM works w JOIN copies c ON c.work_id = w.id WHERE w.kind = 'episode'",
+    )
+    .fetch_all(s.db.read())
+    .await
+    .unwrap();
+    let [episode] = episodes[..] else { panic!("one episode with a file: {episodes:?}") };
     let (_, evening) = s.playlist(s.profile, "Evening").await;
     assert_eq!(evening, vec![s.arrival, episode]);
     let (not_seen, _) = s.playlist(s.profile, "Not seen yet").await;

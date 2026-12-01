@@ -877,6 +877,10 @@ impl MovingIn {
     async fn finding(&self, run: &mut Run, job: &JobCx) -> Result<Step, JobError> {
         let now = self.now();
         let since = *run.progress.finding_since.get_or_insert(now);
+        // Asked before looking: a scan that ends while this looks may have
+        // placed a title after it was looked for, so only a look begun with
+        // nothing settling is the last.
+        let settling = now - since < FILES_AT_MOST_MS && self.settling(run).await?;
         let locations = self.locations().await?;
         let mut after = String::new();
         loop {
@@ -898,13 +902,20 @@ impl MovingIn {
             }
         }
         self.bring_found(run).await?;
+        #[cfg(feature = "test-util")]
+        if let Some(looked) = &self.inner.looked {
+            looked().await;
+        }
         let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         run.progress.titles.read = read;
         run.progress.titles.found = found;
         self.save(run).await?;
         self.changed(MoveStateName::Running, Some("finding"));
-        if pending > 0 && now - since < FILES_AT_MOST_MS && self.settling(run).await? {
-            return Ok(Step::Wait(LOOK_AGAIN, Some("files")));
+        if pending > 0 && settling {
+            // Still settling: look again in a while; settled since: look
+            // once more now, at everything placed.
+            let wait = if self.settling(run).await? { LOOK_AGAIN } else { Duration::ZERO };
+            return Ok(Step::Wait(wait, Some("files")));
         }
         self.inner.store.not_found_rest(run.id).await.map_err(failed)?;
         run.progress.titles.not_found = pending;

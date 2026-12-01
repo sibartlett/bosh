@@ -221,7 +221,15 @@ struct Inner {
     blobs: OnceLock<metadata::Blobs>,
     /// Live TV's recordings, for Plex's DVR rules: given once they're made.
     recordings: OnceLock<live::recordings::Recordings>,
+    /// Told as `finding` has looked for every title, before it decides
+    /// whether to look again (tests).
+    #[cfg(feature = "test-util")]
+    looked: Option<OnLooked>,
 }
+
+/// What [`MovingIn::on_looked`] is told with: for tests.
+#[cfg(feature = "test-util")]
+pub type OnLooked = Arc<dyn Fn() -> jobs::BoxFuture<'static, ()> + Send + Sync>;
 
 /// Moving in. Cheap to clone.
 #[derive(Clone)]
@@ -262,6 +270,8 @@ impl MovingIn {
                 bases: None,
                 blobs: OnceLock::new(),
                 recordings: OnceLock::new(),
+                #[cfg(feature = "test-util")]
+                looked: None,
             }),
         }
     }
@@ -271,6 +281,15 @@ impl MovingIn {
     pub fn with_bases(self, bases: Vec<PathBuf>) -> Self {
         let mut inner = Arc::try_unwrap(self.inner).unwrap_or_else(|_| unreachable!("not shared yet"));
         inner.bases = Some(bases);
+        Self { inner: Arc::new(inner) }
+    }
+
+    /// Tells `looked` each time `finding` has looked for every title, and
+    /// waits for it: for tests of what changes while it looks.
+    #[cfg(feature = "test-util")]
+    pub fn on_looked(self, looked: OnLooked) -> Self {
+        let mut inner = Arc::try_unwrap(self.inner).unwrap_or_else(|_| unreachable!("not shared yet"));
+        inner.looked = Some(looked);
         Self { inner: Arc::new(inner) }
     }
 
