@@ -46,7 +46,14 @@ export function Logo({ label, className }: { label?: string; className?: string 
  */
 export function BrandIcon({ className }: { className?: string }) {
   return (
-    <svg viewBox="0 0 64 64" width={24} height={24} className={cx("brand-icon", className)} aria-hidden="true" focusable="false">
+    <svg
+      viewBox="0 0 64 64"
+      width={24}
+      height={24}
+      className={cx("brand-icon", className)}
+      aria-hidden="true"
+      focusable="false"
+    >
       <rect width="64" height="64" rx="14" className="fill-[light-dark(var(--color-primary),var(--color-tint))]" />
       <path
         fillRule="evenodd"

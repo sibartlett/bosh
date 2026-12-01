@@ -6,7 +6,11 @@ import { andList, count } from "../format";
 import { i18n, t } from "../i18n";
 
 /** A code's words by `key`, or its group's `other` words for one not known yet. */
-function coded(key: (code: string) => string, code: string | null | undefined, values: Record<string, unknown> = {}): string {
+function coded(
+  key: (code: string) => string,
+  code: string | null | undefined,
+  values: Record<string, unknown> = {},
+): string {
   const known = code && /^[a-z_]+$/.test(code) ? key(code) : null;
   if (known && i18n.exists(known, values)) return t(known as "movingIn:steps.backup", values);
   return t(key("other") as "movingIn:steps.other", values);

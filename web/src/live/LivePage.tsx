@@ -20,7 +20,25 @@ import { Guide } from "./guide/Guide";
 import { Picker } from "./guide/Picker";
 import { ProgramDialog } from "./guide/ProgramDialog";
 import { OPEN_CAST_MENU_EVENT } from "../shell/DeviceMenu";
-import { dayWindow, DAYS, firstView, PINS_AT_MOST, isMany, JUMP_AFTER_MS, layout, pinsOf, placeIn, sameView, sectionsOf, startQuery, type Groups, type Names, type Section, type Start, type View } from "./guide/views";
+import {
+  dayWindow,
+  DAYS,
+  firstView,
+  PINS_AT_MOST,
+  isMany,
+  JUMP_AFTER_MS,
+  layout,
+  pinsOf,
+  placeIn,
+  sameView,
+  sectionsOf,
+  startQuery,
+  type Groups,
+  type Names,
+  type Section,
+  type Start,
+  type View,
+} from "./guide/views";
 import { RegionTag } from "./parts";
 import { NoProvider } from "./Providers";
 import { marksOf, rulesQuery, scheduleQuery, useNames, useRecords } from "./recordings/data";
@@ -117,7 +135,17 @@ export default function LivePage({ me }: { me: Me }) {
   );
 }
 
-function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin: boolean; profile: string; records: boolean }) {
+function GuidePage({
+  groups,
+  admin,
+  profile,
+  records,
+}: {
+  groups: Groups;
+  admin: boolean;
+  profile: string;
+  records: boolean;
+}) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -179,16 +207,23 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
   // ---- A pin ----
   // Each pin is drawn at once and sent in turn, the whole list each time;
   // the list meant is kept until the last is sent, so quick pins all stay.
-  const pinning = useRef<{ chain: Promise<void>; queued: number; wanted: string[] | null }>({ chain: Promise.resolve(), queued: 0, wanted: null });
+  const pinning = useRef<{ chain: Promise<void>; queued: number; wanted: string[] | null }>({
+    chain: Promise.resolve(),
+    queued: 0,
+    wanted: null,
+  });
   const pin = (group: string, on: boolean) => {
     const q = pinning.current;
     const now = q.wanted ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey));
-    const next = on ? [...now.filter((id) => id !== group), group].slice(0, PINS_AT_MOST) : now.filter((id) => id !== group);
+    const next = on
+      ? [...now.filter((id) => id !== group), group].slice(0, PINS_AT_MOST)
+      : now.filter((id) => id !== group);
     q.wanted = next;
     q.queued += 1;
     void client.cancelQueries({ queryKey: startQuery.queryKey });
     // None left: the administrators' Start here comes back, as the server says.
-    if (next.length > 0) client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
+    if (next.length > 0)
+      client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
     const name = byId.get(group)?.name ?? "";
     q.chain = q.chain.then(async () => {
       try {
@@ -200,7 +235,10 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
       q.queued -= 1;
       if (q.queued > 0) return;
       q.wanted = null;
-      await Promise.all([client.invalidateQueries({ queryKey: ["live", "start"] }), client.invalidateQueries({ queryKey: ["live", "groups"] })]);
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["live", "start"] }),
+        client.invalidateQueries({ queryKey: ["live", "groups"] }),
+      ]);
     });
   };
 
@@ -288,7 +326,13 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
     setFind("");
   };
   const pill = (key: string, next: View, label: ReactNode) => (
-    <button key={key} type="button" className="lv-pill" aria-pressed={sameView(view, next) && !find} onClick={() => choose(next)}>
+    <button
+      key={key}
+      type="button"
+      className="lv-pill"
+      aria-pressed={sameView(view, next) && !find}
+      onClick={() => choose(next)}
+    >
       {label}
     </button>
   );
@@ -346,27 +390,57 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
   }
 
   // A first look: nothing starred, watched or pinned.
-  const first = many && view.kind === "start" && !find && !!start.data && groups.favorites === 0 && groups.recent === 0 && !start.data.pinned;
+  const first =
+    many &&
+    view.kind === "start" &&
+    !find &&
+    !!start.data &&
+    groups.favorites === 0 &&
+    groups.recent === 0 &&
+    !start.data.pinned;
   const found = sections[0]?.kind === "found";
   const dayDate = new Date(window.day);
-  const dayName = day === 0 ? t("guide.today") : day === 1 ? t("guide.tomorrow") : dayDate.toLocaleDateString(locale(), { weekday: "long" });
+  const dayName =
+    day === 0
+      ? t("guide.today")
+      : day === 1
+        ? t("guide.tomorrow")
+        : dayDate.toLocaleDateString(locale(), { weekday: "long" });
   const dayLine = dayDate.toLocaleDateString(locale(), { month: "long", day: "numeric" });
   const noneLine = (section: Section) =>
-    section.kind === "favorites" ? t("guide.noneFavorites") : section.kind === "recent" ? t("guide.noneRecent") : section.kind === "found" ? t("guide.noneFound") : t("guide.noneYet");
+    section.kind === "favorites"
+      ? t("guide.noneFavorites")
+      : section.kind === "recent"
+        ? t("guide.noneRecent")
+        : section.kind === "found"
+          ? t("guide.noneFound")
+          : t("guide.noneYet");
 
   return (
     <>
       <div className="lv-controls">
         <div className="lv-bar">
           <div className="lv-day" role="group" aria-label={t("guide.day")}>
-            <button type="button" className="lv-icon-btn" aria-label={t("guide.earlier")} aria-disabled={day === 0 || undefined} onClick={() => day > 0 && setDay(day - 1)}>
+            <button
+              type="button"
+              className="lv-icon-btn"
+              aria-label={t("guide.earlier")}
+              aria-disabled={day === 0 || undefined}
+              onClick={() => day > 0 && setDay(day - 1)}
+            >
               <Icon name="left" className="lv-icon" />
             </button>
             <span className="lv-day-name" aria-live="polite">
               <strong>{dayName}</strong>
               <small>{dayLine}</small>
             </span>
-            <button type="button" className="lv-icon-btn" aria-label={t("guide.later")} aria-disabled={day === DAYS - 1 || undefined} onClick={() => day < DAYS - 1 && setDay(day + 1)}>
+            <button
+              type="button"
+              className="lv-icon-btn"
+              aria-label={t("guide.later")}
+              aria-disabled={day === DAYS - 1 || undefined}
+              onClick={() => day < DAYS - 1 && setDay(day + 1)}
+            >
               <Icon name="right" className="lv-icon" />
             </button>
           </div>
@@ -383,7 +457,13 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
           </button>
           <label className="lv-find">
             <Icon name="search" className="lv-icon" />
-            <input type="search" placeholder={t("guide.find")} aria-label={t("guide.findLabel")} value={findText} onChange={(event) => setFindText(event.target.value)} />
+            <input
+              type="search"
+              placeholder={t("guide.find")}
+              aria-label={t("guide.findLabel")}
+              value={findText}
+              onChange={(event) => setFindText(event.target.value)}
+            />
           </label>
         </div>
         {pills}
@@ -439,7 +519,13 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
           )}
         </div>
       )}
-      <p className="lv-guide-foot">{t("guide.foot", { count: total, shown: count(total), reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }) })}</p>
+      <p className="lv-guide-foot">
+        {t("guide.foot", {
+          count: total,
+          shown: count(total),
+          reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }),
+        })}
+      </p>
       <p className="sr-only" role="status">
         {said}
       </p>
@@ -466,7 +552,9 @@ function GuidePage({ groups, admin, profile, records }: { groups: Groups; admin:
             const c = program.channel;
             setProgram(null);
             const query = !where ? "" : "here" in where ? "?here" : `?on=${where.on}`;
-            navigate(`/live/watch/${c.id}${query}`, { state: { name: c.name, number: c.number, logo: c.logo, group: c.group } });
+            navigate(`/live/watch/${c.id}${query}`, {
+              state: { name: c.name, number: c.number, logo: c.logo, group: c.group },
+            });
           }}
           onChangeWhere={() => {
             setProgram(null);

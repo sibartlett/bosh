@@ -104,7 +104,13 @@ export class FreezeWatch {
 }
 
 /** Plays a raw MPEG-TS stream through mpegts.js. `wanted` says whether the person wants it playing. */
-export function playTs(video: HTMLVideoElement, url: string, events: StreamEvents, wanted: () => boolean, lastReader: number | null): Stream {
+export function playTs(
+  video: HTMLVideoElement,
+  url: string,
+  events: StreamEvents,
+  wanted: () => boolean,
+  lastReader: number | null,
+): Stream {
   let closed = false;
   let destroy = () => {};
   let started = false;
@@ -261,7 +267,8 @@ export function playHls(video: HTMLVideoElement, url: string, events: StreamEven
     void import("hls.js").then(({ default: Hls }) => {
       if (closed) return;
       const hls = new Hls({ enableWorker: false, liveDurationInfinity: true });
-      edge = () => hls.liveSyncPosition ?? (video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : null);
+      edge = () =>
+        hls.liveSyncPosition ?? (video.seekable.length > 0 ? video.seekable.end(video.seekable.length - 1) : null);
       let recovered = false;
       hls.on(Hls.Events.ERROR, (_, data) => {
         if (!data.fatal || closed) return;

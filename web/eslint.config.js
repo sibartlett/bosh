@@ -20,7 +20,10 @@ export default [
       "no-restricted-imports": [
         "error",
         {
-          paths: ["fs", "path", "url", "os", "child_process", "crypto", "stream", "buffer", "process"].map((name) => ({ name, message: "The client runs in a browser; only tests read files." })),
+          paths: ["fs", "path", "url", "os", "child_process", "crypto", "stream", "buffer", "process"].map((name) => ({
+            name,
+            message: "The client runs in a browser; only tests read files.",
+          })),
           patterns: [{ group: ["node:*", "fs/*"], message: "The client runs in a browser; only tests read files." }],
         },
       ],

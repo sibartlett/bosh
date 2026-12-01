@@ -27,12 +27,20 @@ function server(needed: boolean | undefined) {
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Simon's server" } }),
     "POST /api/v1/account/password": (sentBody) => {
       const body = sentBody as { current: string };
-      if (body.current !== "given one") return { status: 422, body: { code: "wrong_password", message: "That isn't your current password." } };
+      if (body.current !== "given one")
+        return { status: 422, body: { code: "wrong_password", message: "That isn't your current password." } };
       changed = true;
       return { status: 204 };
     },
     "GET /api/v1/account/profiles": () =>
-      changed ? { status: 200, body: [{ id: "p", name: "Robin", role: "member", main: true, current: true, pin_needed: false, picture: null }] } : { status: 403, body: { code: "password_change_needed", message: "Choose your own password first." } },
+      changed
+        ? {
+            status: 200,
+            body: [
+              { id: "p", name: "Robin", role: "member", main: true, current: true, pin_needed: false, picture: null },
+            ],
+          }
+        : { status: 403, body: { code: "password_change_needed", message: "Choose your own password first." } },
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
   });
@@ -60,7 +68,11 @@ test("a password an administrator set asks for the person's own before anything 
   await user.click(screen.getByRole("button", { name: "Save and continue" }));
   await waitFor(() => expect(at.current).toBe("/"));
   expect(await screen.findByRole("button", { name: /user menu/i })).toBeTruthy();
-  expect(sent.filter((s) => s.route === "POST /api/v1/account/password").at(-1)?.body).toEqual({ current: "given one", new: "only mine now", sign_out_elsewhere: true });
+  expect(sent.filter((s) => s.route === "POST /api/v1/account/password").at(-1)?.body).toEqual({
+    current: "given one",
+    new: "only mine now",
+    sign_out_elsewhere: true,
+  });
 });
 
 test("a server that doesn't say leaves sign-in as it was", async () => {

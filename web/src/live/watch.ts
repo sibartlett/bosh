@@ -90,8 +90,10 @@ async function asked(channel: string, options: { small?: boolean; takeOver?: str
       },
     });
     if (data) return { kind: "watching", watching: data };
-    const failure = error as { code?: string; message?: string; details?: { connections?: Busy[]; reason?: string } } | undefined;
-    if (failure?.code === "no_connection_free") return { kind: "busy", connections: failure.details?.connections ?? [] };
+    const failure = error as
+      { code?: string; message?: string; details?: { connections?: Busy[]; reason?: string } } | undefined;
+    if (failure?.code === "no_connection_free")
+      return { kind: "busy", connections: failure.details?.connections ?? [] };
     // Off air, as the server marks it: another 503 (no Live TV, the server stopping) is a failure, its message said.
     if (response.status === 503 && failure?.details?.reason === "offline") return { kind: "offline" };
     if (response.status === 404) return { kind: "gone" };
@@ -112,7 +114,8 @@ export async function report(session: string, state: PlayState, behind_ms: numbe
       body: { state, behind_ms: behind_ms === null ? null : Math.max(0, Math.round(behind_ms)) },
     });
     if (data) return { kind: "state", state: data };
-    if (response.status === 410 || response.status === 404) return { kind: "ended", ended: endedOf(error, response.status) };
+    if (response.status === 410 || response.status === 404)
+      return { kind: "ended", ended: endedOf(error, response.status) };
   } catch {
     // Unheard: the next report tries again.
   }
@@ -162,7 +165,9 @@ export async function stopWatching(): Promise<void> {
   closeLive();
   const session = watchingNow;
   watchingNow = null;
-  const stops = [...asking].map((pending) => pending.then((answer) => (answer.kind === "watching" ? stop(answer.watching.session, true) : undefined)));
+  const stops = [...asking].map((pending) =>
+    pending.then((answer) => (answer.kind === "watching" ? stop(answer.watching.session, true) : undefined)),
+  );
   if (session) stops.push(stop(session, true));
   // One still tuning is stopped once it answers, while it's still theirs; not waited for long.
   await Promise.race([Promise.all(stops), new Promise((done) => setTimeout(done, STOP_WAITS_MS))]);

@@ -6,7 +6,18 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, call, Failure, workQuery } from "../../api";
 import { librariesQuery } from "../../shell";
 import type { ChannelView, ProgramView } from "../watch";
-import { airingKey, isMovie, marksOf, recordingsKey, rulesQuery, scheduleQuery, unrecord as unrecordOne, type Recording, type Rule, type RuleKind } from "./data";
+import {
+  airingKey,
+  isMovie,
+  marksOf,
+  recordingsKey,
+  rulesQuery,
+  scheduleQuery,
+  unrecord as unrecordOne,
+  type Recording,
+  type Rule,
+  type RuleKind,
+} from "./data";
 
 /** What the library has of a program, for the note under its actions. */
 export type LibraryNote = "has" | "hasEpisode" | "missingEpisode" | "missingMovie" | "unmatched" | null;
@@ -26,7 +37,13 @@ export function useRecording(channel: ChannelView, program: ProgramView, records
     mutationFn: (kind: RuleKind) =>
       call(
         api.POST("/api/v1/live/rules", {
-          body: { kind, channel: channel.id, start: program.start, library: library?.id ?? "", only_this_channel: kind === "program" },
+          body: {
+            kind,
+            channel: channel.id,
+            start: program.start,
+            library: library?.id ?? "",
+            only_this_channel: kind === "program",
+          },
         }),
       ),
     onSuccess: () => client.invalidateQueries({ queryKey: recordingsKey }),
@@ -36,7 +53,8 @@ export function useRecording(channel: ChannelView, program: ProgramView, records
     // now may have moved on while it was open).
     mutationFn: async (which?: Recording) => {
       const target = which ?? mark;
-      if (target) await unrecordOne(target, target.rule ? rules.data?.items.find((r) => r.id === target.rule) : undefined);
+      if (target)
+        await unrecordOne(target, target.rule ? rules.data?.items.find((r) => r.id === target.rule) : undefined);
     },
     onSuccess: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
@@ -44,7 +62,8 @@ export function useRecording(channel: ChannelView, program: ProgramView, records
   let note: LibraryNote = null;
   if (!program.work) note = "unmatched";
   else if (work.data?.available) note = work.data.kind === "movie" ? "has" : "hasEpisode";
-  else if (work.data || (work.error instanceof Failure && work.error.status === 404)) note = movie ? "missingMovie" : "missingEpisode";
+  else if (work.data || (work.error instanceof Failure && work.error.status === 404))
+    note = movie ? "missingMovie" : "missingEpisode";
 
   return {
     movie,

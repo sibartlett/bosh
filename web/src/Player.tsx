@@ -30,17 +30,54 @@ import { EndedCard, ErrorCard, ResumeCard, StartingCard } from "./player/cards";
 import { Help } from "./player/Help";
 import { PIcon } from "./player/icons";
 import { commandFor, type Command } from "./player/keys";
-import { inIntro, markersFrom, nextFrom, SkipIntro, UpNext, useSkipAlone, useUpNext, type Markers, type Previews } from "./player/markers";
+import {
+  inIntro,
+  markersFrom,
+  nextFrom,
+  SkipIntro,
+  UpNext,
+  useSkipAlone,
+  useUpNext,
+  type Markers,
+  type Previews,
+} from "./player/markers";
 import { QueuePanel } from "./player/QueuePanel";
 import { CUES_ADDED, keepCuesClear } from "./player/cueLift";
 import { useMedia, type Handle } from "./player/media";
-import { loadStyle, loadVolume, pipCueSize, saveStyle, saveVolume, SPEEDS, speedLabel, type SubtitleStyle, type Volume } from "./player/prefs";
+import {
+  loadStyle,
+  loadVolume,
+  pipCueSize,
+  saveStyle,
+  saveVolume,
+  SPEEDS,
+  speedLabel,
+  type SubtitleStyle,
+  type Volume,
+} from "./player/prefs";
 import { askToPlay, problemOf, type Problem } from "./player/problems";
 import { SeekBar } from "./player/SeekBar";
 import { forgetSession, notePlaying, notePosition, noteSession, type Opened } from "./player/store";
-import { browserCodes, obey, reportState, useRemote, wordedName, type PlayerCommand, type TargetState } from "./remote/socket";
+import {
+  browserCodes,
+  obey,
+  reportState,
+  useRemote,
+  wordedName,
+  type PlayerCommand,
+  type TargetState,
+} from "./remote/socket";
 import { useAutoplay } from "./queue/Autoplay";
-import { change as queueChange, entryLabel, entryName, entryPictures, queueQuery, upcoming, type Entry, type NextUp } from "./queue/data";
+import {
+  change as queueChange,
+  entryLabel,
+  entryName,
+  entryPictures,
+  queueQuery,
+  upcoming,
+  type Entry,
+  type NextUp,
+} from "./queue/data";
 import { QIcon } from "./queue/icons";
 import { deviceId, deviceProfile, type DeviceProfile } from "./profile";
 import { PREVIEWS_EVENT, STOPPED_EVENT, type PreviewsNote, type StoppedNote } from "./shell/events";
@@ -139,7 +176,11 @@ interface Refused {
 }
 
 /** hls.js's errors for a codec the browser won't take. */
-const REFUSED_CODEC: string[] = ["bufferAddCodecError", "bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"];
+const REFUSED_CODEC: string[] = [
+  "bufferAddCodecError",
+  "bufferIncompatibleCodecsError",
+  "manifestIncompatibleCodecsError",
+];
 
 /** What the server converts to: never left out, or nothing would be left to play. */
 const LAST_RESORT = { audio: "aac", video: "h264" } as const;
@@ -218,7 +259,10 @@ export function PlayerPage(props: {
   useEffect(() => {
     if (location.pathname !== `/play/${work}`) return;
     if (opened && Object.keys(opened).some((key) => key !== "title")) {
-      navigate(location.pathname + location.search + location.hash, { replace: true, state: opened.title ? { title: opened.title } : null });
+      navigate(location.pathname + location.search + location.hash, {
+        replace: true,
+        state: opened.title ? { title: opened.title } : null,
+      });
     }
     // Once, as the player opens.
   }, []);
@@ -236,7 +280,12 @@ export function PlayerPage(props: {
   const title = opened?.title ?? info.data?.title ?? null;
   // An episode's title line: its show, then "S5 E4 · Missiles" under it.
   const place = info.data?.show;
-  const episodeLine = place && info.data ? (place.season != null ? `${episodeCode(place.season, place.number)} · ${info.data.title}` : info.data.title) : null;
+  const episodeLine =
+    place && info.data
+      ? place.season != null
+        ? `${episodeCode(place.season, place.number)} · ${info.data.title}`
+        : info.data.title
+      : null;
 
   const [decision, setDecision] = useState<Decision | null>(null);
   // A stream being made ready to take over from `decision`.
@@ -254,7 +303,9 @@ export function PlayerPage(props: {
   const thenAdded = useRef(false);
   // The audio the person chose, of the copy it's in: asked for again while that copy plays.
   const audioPicked = useRef<{ track: number; copy: string } | undefined>(
-    opened && typeof opened.audio === "number" && typeof opened.copy === "string" ? { track: opened.audio, copy: opened.copy } : undefined,
+    opened && typeof opened.audio === "number" && typeof opened.copy === "string"
+      ? { track: opened.audio, copy: opened.copy }
+      : undefined,
   );
   // Streams that failed since the person last asked to play.
   const failures = useRef(0);
@@ -289,7 +340,8 @@ export function PlayerPage(props: {
     const resume = info.status === "success" ? info.data.resume : null;
     // Left for the corner meanwhile: nobody to ask; it plays on from the place.
     if (resume && resume.position_ms > 0 && mini) setAsk({ ...firstAsk(opened), start_ms: resume.position_ms });
-    else if (resume && resume.position_ms > 0) setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
+    else if (resume && resume.position_ms > 0)
+      setPrompt({ at: resume.position_ms, length: resume.duration_ms ?? info.data?.duration_ms ?? null });
     else setAsk(firstAsk(opened));
   }, [ask, prompt, mini, info.isFetching, info.isFetchedAfterMount, info.status, info.data]);
 
@@ -301,7 +353,12 @@ export function PlayerPage(props: {
 
   // The store knows what plays, so opening this work again with the same choice plays on.
   useEffect(() => {
-    if (decision) notePlaying(work, { copy: decision.copy, audio: decision.audio ?? null, subtitles: decision.subtitles?.track ?? null });
+    if (decision)
+      notePlaying(work, {
+        copy: decision.copy,
+        audio: decision.audio ?? null,
+        subtitles: decision.subtitles?.track ?? null,
+      });
   }, [work, decision]);
 
   useEffect(() => {
@@ -330,7 +387,15 @@ export function PlayerPage(props: {
           audio: ask.audio ?? null,
           ...(ask.entry ? { entry: ask.entry } : {}),
           ...(ask.autoplayed ? { autoplayed: true } : {}),
-          ...(ask.from ? { from: { kind: ask.from.kind, id: ask.from.id, ...(ask.from.at === undefined ? {} : { at: ask.from.at }) } } : {}),
+          ...(ask.from
+            ? {
+                from: {
+                  kind: ask.from.kind,
+                  id: ask.from.id,
+                  ...(ask.from.at === undefined ? {} : { at: ask.from.at }),
+                },
+              }
+            : {}),
           // Left out, the subtitles chosen before; null, none.
           ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
         },
@@ -340,7 +405,10 @@ export function PlayerPage(props: {
         if (cancelled) return;
         // Kept only as shown: subtitles left out aren't asked for again.
         if (ask.subtitles !== undefined)
-          picked.current = (decided.subtitles?.track ?? null) === ask.subtitles ? { track: ask.subtitles, copy: decided.copy } : undefined;
+          picked.current =
+            (decided.subtitles?.track ?? null) === ask.subtitles
+              ? { track: ask.subtitles, copy: decided.copy }
+              : undefined;
         if (ask.audioPicked && typeof ask.audio === "number" && decided.audio === ask.audio)
           audioPicked.current = { track: ask.audio, copy: decided.copy };
         if (ask.beside) setNext(decided);
@@ -388,7 +456,12 @@ export function PlayerPage(props: {
   /** The copy that played to its end; null when playing ended in a failure. */
   const endedOn = useRef<string | null>(null);
   const failed = (position: number, d: Decision, why?: Failed) => {
-    if (why?.decode) refuse(d, why.track, info.data?.copies.find((c) => c.id === d.copy));
+    if (why?.decode)
+      refuse(
+        d,
+        why.track,
+        info.data?.copies.find((c) => c.id === d.copy),
+      );
     failures.current += 1;
     if (failures.current > RETRIES) {
       setDecision(null);
@@ -412,7 +485,15 @@ export function PlayerPage(props: {
     const audioTrack = copy?.audio_tracks.find((t) => t.id === (d.audio ?? copy.audio));
     const audio = d.method === "direct" ? (audioTrack?.codec ?? null) : out?.audio?.copied ? out.audio.codec : null;
     const video = d.method === "direct" ? (copy?.video_codec ?? null) : out?.video?.copied ? out.video.codec : null;
-    const candidates: ["audio" | "video", string | null][] = track === "video" ? [["video", video]] : track === "audio" ? [["audio", audio]] : [["audio", audio], ["video", video]];
+    const candidates: ["audio" | "video", string | null][] =
+      track === "video"
+        ? [["video", video]]
+        : track === "audio"
+          ? [["audio", audio]]
+          : [
+              ["audio", audio],
+              ["video", video],
+            ];
     for (const [kind, codec] of candidates) {
       if (!codec || LAST_RESORT[kind] === codec || r[kind].includes(codec)) continue;
       r[kind] = [...r[kind], codec];
@@ -433,7 +514,16 @@ export function PlayerPage(props: {
     const kept = picked.current?.copy === decision.copy ? { subtitles: picked.current.track } : {};
     const audio = audioPicked.current?.copy === decision.copy ? { audio: audioPicked.current.track } : {};
     const chosenAudio = to.audio === undefined ? {} : { audioPicked: true };
-    setAsk({ start_ms: position.current(), replaces: decision.session, ...kept, ...audio, ...to, ...chosenAudio, copy: decision.copy, beside: true });
+    setAsk({
+      start_ms: position.current(),
+      replaces: decision.session,
+      ...kept,
+      ...audio,
+      ...to,
+      ...chosenAudio,
+      copy: decision.copy,
+      beside: true,
+    });
     return true;
   };
   const changeTo = (quality: QualityName) => change({ quality });
@@ -580,7 +670,10 @@ export function PlayerPage(props: {
   const previews = decision?.previews ?? (madeSince && madeSince.session === session ? madeSince.previews : null);
   const length = decision?.duration_ms ?? info.data?.duration_ms ?? media.length ?? 0;
   const markers: Markers = useMemo(
-    () => markersFrom(decision?.markers, decision?.chapters, length, previews, (n) => t("player:panels.chapterNumbered", { n })),
+    () =>
+      markersFrom(decision?.markers, decision?.chapters, length, previews, (n) =>
+        t("player:panels.chapterNumbered", { n }),
+      ),
     [decision?.markers, decision?.chapters, length, previews, t],
   );
   const live = !!decision && !ended && !error;
@@ -604,7 +697,12 @@ export function PlayerPage(props: {
   // too soon after the last) leaves it out: Up next stays, counting on and
   // Stay remembered, while it's still near the end and still what's next.
   const keptNext = (was: NextUp | null, at: number): NextUp | null =>
-    was && length > 0 && at >= nextFrom(markers, length) - NEXT_KEPT_MS && (queue.data || (queue.isPending && !queue.isError)) ? was : null;
+    was &&
+    length > 0 &&
+    at >= nextFrom(markers, length) - NEXT_KEPT_MS &&
+    (queue.data || (queue.isPending && !queue.isError))
+      ? was
+      : null;
   /**
    * Up next as the queue read here now has it: changed since the server
    * worked it out (Play next, a remove, another device), what's first now
@@ -634,7 +732,13 @@ export function PlayerPage(props: {
     if (!autoplayed) touched.current = true;
     navigate(`/play/${entry.work}`, {
       replace: true,
-      state: { title: entryLabel(entry), resume: true, replaces: decision.session, entry: entry.id, ...(autoplayed ? { autoplayed: true } : {}) } satisfies Opened,
+      state: {
+        title: entryLabel(entry),
+        resume: true,
+        replaces: decision.session,
+        entry: entry.id,
+        ...(autoplayed ? { autoplayed: true } : {}),
+      } satisfies Opened,
     });
   };
   const upCount = queue.data?.next.length ?? (mine?.session === session ? mine.count : 0);
@@ -705,7 +809,11 @@ export function PlayerPage(props: {
   } else if (error) {
     card = (
       <ErrorCard
-        problem={visible(problemOf(error), !!info.data && !(info.error instanceof Failure && info.error.status === 404), error)}
+        problem={visible(
+          problemOf(error),
+          !!info.data && !(info.error instanceof Failure && info.error.status === 404),
+          error,
+        )}
         title={title}
         admin={admin}
         owner={me?.server?.owner}
@@ -721,7 +829,8 @@ export function PlayerPage(props: {
   }
   // Its first picture not come while playing is asked for: it's said, and
   // only pausing does anything meanwhile.
-  const converting = !card && !!decision && playsAs(decision) === "transcode" && firstStream && !media.loaded && !media.paused;
+  const converting =
+    !card && !!decision && playsAs(decision) === "transcode" && firstStream && !media.loaded && !media.paused;
   // Not focused: Space, pressed to pause meanwhile, mustn't press Back.
   if (converting) card = <StartingCard title={title} converting focus={false} onBack={props.onClose} />;
   const blocked = card !== null || !decision;
@@ -732,7 +841,16 @@ export function PlayerPage(props: {
   const dragging = useRef(false);
   const hideTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const canHide = useRef(false);
-  canHide.current = !mini && !media.paused && !panel && !details && !help && !queueOpen && !blocked && !hovering.current && !dragging.current;
+  canHide.current =
+    !mini &&
+    !media.paused &&
+    !panel &&
+    !details &&
+    !help &&
+    !queueOpen &&
+    !blocked &&
+    !hovering.current &&
+    !dragging.current;
   const poke = () => {
     setIdle(false);
     clearTimeout(hideTimer.current);
@@ -793,7 +911,10 @@ export function PlayerPage(props: {
     if (document.fullscreenElement) void document.exitFullscreen?.()?.catch(() => undefined);
     else if (root.current?.requestFullscreen) void root.current.requestFullscreen().catch(() => undefined);
     // Safari on iPhone: the video alone goes full screen.
-    else (handle?.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined)?.webkitEnterFullscreen?.();
+    else
+      (
+        handle?.video as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | undefined
+      )?.webkitEnterFullscreen?.();
   };
   const [pip, setPip] = useState(false);
   // The picture-in-picture window's height: subtitles are sized from it
@@ -843,7 +964,9 @@ export function PlayerPage(props: {
       return;
     }
     const track =
-      textTracks.find((t) => t.id === lastSubtitles.current) ?? textTracks.find((t) => !t.picture && !t.forced) ?? textTracks[0];
+      textTracks.find((t) => t.id === lastSubtitles.current) ??
+      textTracks.find((t) => !t.picture && !t.forced) ??
+      textTracks[0];
     if (!track) {
       say(t("player:ui.noSubtitles"));
       return;
@@ -911,7 +1034,14 @@ export function PlayerPage(props: {
       inPanel: !!panel,
     });
     if (command === null) return;
-    if (blocked && command !== "fullScreen" && command !== "help" && command !== "queue" && !(converting && command === "toggle")) return;
+    if (
+      blocked &&
+      command !== "fullScreen" &&
+      command !== "help" &&
+      command !== "queue" &&
+      !(converting && command === "toggle")
+    )
+      return;
     if (command === "queue" && !decision) return;
     // Outside an intro (or where it can't be skipped), S is left alone.
     if (command === "skipIntro" && !canSkip) return;
@@ -1011,7 +1141,11 @@ export function PlayerPage(props: {
   // stream of it (another quality or track, or one asked again after a
   // failure) is the same intro: while one is awaited, or hasn't said where
   // it is, the count is kept. Ended, it's over.
-  const skipAlone = useSkipAlone(intro ? `${work}:${intro.start_ms}` : null, !blocked && !mini, ended !== null || (live && handle !== null));
+  const skipAlone = useSkipAlone(
+    intro ? `${work}:${intro.start_ms}` : null,
+    !blocked && !mini,
+    ended !== null || (live && handle !== null),
+  );
   const [skipFocused, setSkipFocused] = useState(false);
   const showSkip = intro !== null && (skipAlone || !idle || skipFocused);
   // A stream that can't seek can't skip it.
@@ -1033,8 +1167,14 @@ export function PlayerPage(props: {
     const active = document.activeElement;
     const idle = active === null || active === document.body || active === playButton.current;
     if (offered && idle) {
-      document.querySelector<HTMLElement>(offered === "intro" ? ".p-skip-intro" : ".p-upnext .p-action")?.focus({ preventScroll: true });
-    } else if (!offered && !mini && (active === null || active === document.body || active?.classList.contains("p-skip-intro"))) {
+      document
+        .querySelector<HTMLElement>(offered === "intro" ? ".p-skip-intro" : ".p-upnext .p-action")
+        ?.focus({ preventScroll: true });
+    } else if (
+      !offered &&
+      !mini &&
+      (active === null || active === document.body || active?.classList.contains("p-skip-intro"))
+    ) {
       playButton.current?.focus({ preventScroll: true });
     }
   }, [offered]);
@@ -1084,22 +1224,23 @@ export function PlayerPage(props: {
   useEffect(() => obey((command) => told.current(command)), []);
   // Ended, failed or asking where to start, nothing plays; the stream
   // that played to its end stays behind its card.
-  const remoteState: TargetState = ended || error || prompt
-    ? { playing: "idle", volume: { level: volume.level, muted: volume.muted } }
-    : decision
-    ? {
-        playing: paused ? "paused" : media.waiting ? "buffering" : "playing",
-        work,
-        title: title ?? null,
-        position_ms: Math.round(media.time),
-        duration_ms: length > 0 ? Math.round(length) : null,
-        volume: { level: volume.level, muted: volume.muted },
-        audio: audioPlaying,
-        subtitles: decision.subtitles?.track ?? null,
-        audio_tracks: audioTracks,
-        subtitle_tracks: subtitleTracks,
-      }
-      : { playing: "starting", work, title: title ?? null, volume: { level: volume.level, muted: volume.muted } };
+  const remoteState: TargetState =
+    ended || error || prompt
+      ? { playing: "idle", volume: { level: volume.level, muted: volume.muted } }
+      : decision
+        ? {
+            playing: paused ? "paused" : media.waiting ? "buffering" : "playing",
+            work,
+            title: title ?? null,
+            position_ms: Math.round(media.time),
+            duration_ms: length > 0 ? Math.round(length) : null,
+            volume: { level: volume.level, muted: volume.muted },
+            audio: audioPlaying,
+            subtitles: decision.subtitles?.track ?? null,
+            audio_tracks: audioTracks,
+            subtitle_tracks: subtitleTracks,
+          }
+        : { playing: "starting", work, title: title ?? null, volume: { level: volume.level, muted: volume.muted } };
   useEffect(() => reportState(remoteState));
   // Closed: nothing plays here.
   useEffect(() => () => reportState({ playing: "idle" }), []);
@@ -1117,7 +1258,9 @@ export function PlayerPage(props: {
       ]
         .filter(Boolean)
         .join(" ")}
-      style={pipHeight === null ? undefined : ({ "--p-cue-size": `${pipCueSize(style.size, pipHeight)}px` } as CSSProperties)}
+      style={
+        pipHeight === null ? undefined : ({ "--p-cue-size": `${pipCueSize(style.size, pipHeight)}px` } as CSSProperties)
+      }
       aria-labelledby="p-title"
       data-sub-size={style.size}
       data-sub-color={style.color}
@@ -1199,18 +1342,24 @@ export function PlayerPage(props: {
               </svg>
             </div>
           )}
-          <div className="p-top" onPointerEnter={() => (hovering.current = true)} onPointerLeave={() => (hovering.current = false)}>
-            <button type="button" className="p-button" aria-label={t("player:ui.leaveKeeps")} title={t("player:ui.leave")} onClick={props.onLeave}>
+          <div
+            className="p-top"
+            onPointerEnter={() => (hovering.current = true)}
+            onPointerLeave={() => (hovering.current = false)}
+          >
+            <button
+              type="button"
+              className="p-button"
+              aria-label={t("player:ui.leaveKeeps")}
+              title={t("player:ui.leave")}
+              onClick={props.onLeave}
+            >
               <PIcon name="minimize" />
             </button>
             <div className="p-titles">
               <h2 id="p-title">{place?.title ?? title ?? t("player:ui.playing")}</h2>
               {episodeLine && <p className="p-episode">{episodeLine}</p>}
-              {part && (
-                <p>
-                  {t("player:ui.part", { n: part.index + 1, of: part.of })}
-                </p>
-              )}
+              {part && <p>{t("player:ui.part", { n: part.index + 1, of: part.of })}</p>}
             </div>
             <button
               type="button"
@@ -1224,18 +1373,36 @@ export function PlayerPage(props: {
             >
               <PIcon name="keyboard" />
             </button>
-            <button type="button" className="p-button" aria-label={t("player:ui.stopClose")} title={t("player:ui.stopCloseShort")} onClick={props.onClose}>
+            <button
+              type="button"
+              className="p-button"
+              aria-label={t("player:ui.stopClose")}
+              title={t("player:ui.stopCloseShort")}
+              onClick={props.onClose}
+            >
               <PIcon name="close" />
             </button>
           </div>
           <div className="p-center">
-            <button type="button" className="p-button p-skip-step" aria-label={t("player:ui.back10")} title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })} onClick={() => seekBy(-10_000)}>
+            <button
+              type="button"
+              className="p-button p-skip-step"
+              aria-label={t("player:ui.back10")}
+              title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })}
+              onClick={() => seekBy(-10_000)}
+            >
               <PIcon name="back10" />
             </button>
             <button type="button" className="p-button p-big" aria-label={playLabel} tabIndex={-1} onClick={toggle}>
               <PIcon name={paused ? "play" : "pause"} />
             </button>
-            <button type="button" className="p-button p-skip-step" aria-label={t("player:ui.forward10")} title={t("player:ui.withKey", { what: t("player:ui.forward10"), key: "L" })} onClick={() => seekBy(10_000)}>
+            <button
+              type="button"
+              className="p-button p-skip-step"
+              aria-label={t("player:ui.forward10")}
+              title={t("player:ui.withKey", { what: t("player:ui.forward10"), key: "L" })}
+              onClick={() => seekBy(10_000)}
+            >
               <PIcon name="fwd10" />
             </button>
           </div>
@@ -1299,7 +1466,11 @@ export function PlayerPage(props: {
               <UpNext
                 title={entryName(nextUp.entry, showing)}
                 picture={entryPictures(nextUp.entry)[0]}
-                from={nextUp.from_source && queue.data?.source ? t("queue:upNextCard.inSource", { name: queue.data.source.title }) : t("queue:upNextCard.inQueue")}
+                from={
+                  nextUp.from_source && queue.data?.source
+                    ? t("queue:upNextCard.inSource", { name: queue.data.source.title })
+                    : t("queue:upNextCard.inQueue")
+                }
                 left={upNext.left}
                 seconds={upNext.seconds}
                 paused={paused}
@@ -1316,7 +1487,12 @@ export function PlayerPage(props: {
               />
             )}
           </div>
-          <div ref={bottom} className="p-bottom" onPointerEnter={() => (hovering.current = true)} onPointerLeave={() => (hovering.current = false)}>
+          <div
+            ref={bottom}
+            className="p-bottom"
+            onPointerEnter={() => (hovering.current = true)}
+            onPointerLeave={() => (hovering.current = false)}
+          >
             <SeekBar
               time={media.time}
               length={length}
@@ -1331,13 +1507,32 @@ export function PlayerPage(props: {
             />
             <div className="p-controls">
               <div className="p-group">
-                <button ref={playButton} type="button" className="p-button p-play" aria-label={playLabel} title={t("player:ui.withKey", { what: playLabel, key: "K" })} onClick={toggle}>
+                <button
+                  ref={playButton}
+                  type="button"
+                  className="p-button p-play"
+                  aria-label={playLabel}
+                  title={t("player:ui.withKey", { what: playLabel, key: "K" })}
+                  onClick={toggle}
+                >
                   <PIcon name={paused ? "play" : "pause"} />
                 </button>
-                <button type="button" className="p-button p-step" aria-label={t("player:ui.back10")} title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })} onClick={() => seekBy(-10_000)}>
+                <button
+                  type="button"
+                  className="p-button p-step"
+                  aria-label={t("player:ui.back10")}
+                  title={t("player:ui.withKey", { what: t("player:ui.back10"), key: "J" })}
+                  onClick={() => seekBy(-10_000)}
+                >
                   <PIcon name="back10" />
                 </button>
-                <button type="button" className="p-button p-step" aria-label={t("player:ui.forward10")} title={t("player:ui.withKey", { what: t("player:ui.forward10"), key: "L" })} onClick={() => seekBy(10_000)}>
+                <button
+                  type="button"
+                  className="p-button p-step"
+                  aria-label={t("player:ui.forward10")}
+                  title={t("player:ui.withKey", { what: t("player:ui.forward10"), key: "L" })}
+                  onClick={() => seekBy(10_000)}
+                >
                   <PIcon name="fwd10" />
                 </button>
                 {coming && (
@@ -1352,8 +1547,16 @@ export function PlayerPage(props: {
                   </button>
                 )}
                 <div className="p-volume">
-                  <button type="button" className="p-button" aria-label={quiet ? t("player:ui.unmute") : t("player:ui.mute")}
-                    title={t("player:ui.withKey", { what: quiet ? t("player:ui.unmute") : t("player:ui.mute"), key: "M" })} onClick={toggleMute}>
+                  <button
+                    type="button"
+                    className="p-button"
+                    aria-label={quiet ? t("player:ui.unmute") : t("player:ui.mute")}
+                    title={t("player:ui.withKey", {
+                      what: quiet ? t("player:ui.unmute") : t("player:ui.mute"),
+                      key: "M",
+                    })}
+                    onClick={toggleMute}
+                  >
                     <PIcon name={quiet ? "muted" : "volume"} />
                   </button>
                   <input
@@ -1439,7 +1642,14 @@ export function PlayerPage(props: {
                   )}
                 </button>
                 {pipOffered && (
-                  <button type="button" className="p-button p-pip" aria-label={t("player:ui.pip")} aria-pressed={pip} title={t("player:ui.pip")} onClick={togglePip}>
+                  <button
+                    type="button"
+                    className="p-button p-pip"
+                    aria-label={t("player:ui.pip")}
+                    aria-pressed={pip}
+                    title={t("player:ui.pip")}
+                    onClick={togglePip}
+                  >
                     <PIcon name="pip" />
                   </button>
                 )}
@@ -1447,7 +1657,10 @@ export function PlayerPage(props: {
                   type="button"
                   className="p-button"
                   aria-label={fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen")}
-                  title={t("player:ui.withKey", { what: fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen"), key: "F" })}
+                  title={t("player:ui.withKey", {
+                    what: fullScreen ? t("player:ui.exitFullScreen") : t("player:ui.fullScreen"),
+                    key: "F",
+                  })}
                   onClick={toggleFullScreen}
                 >
                   <PIcon name={fullScreen ? "unfull" : "full"} />
@@ -1463,7 +1676,10 @@ export function PlayerPage(props: {
               audio={audioTracks}
               audioPlaying={audioPlaying}
               onAudio={(track) => {
-                if (change({ audio: track })) say(t("player:ui.audioSaid", { track: audioTracks.find((each) => each.id === track)?.label ?? track }));
+                if (change({ audio: track }))
+                  say(
+                    t("player:ui.audioSaid", { track: audioTracks.find((each) => each.id === track)?.label ?? track }),
+                  );
               }}
               subtitles={subtitleTracks}
               subtitlesShown={decision.subtitles?.track ?? null}
@@ -1474,7 +1690,9 @@ export function PlayerPage(props: {
                 say(
                   track === null
                     ? t("player:ui.subtitlesOff")
-                    : t("player:ui.subtitlesSaid", { track: subtitleTracks.find((each) => each.id === track)?.label ?? track }),
+                    : t("player:ui.subtitlesSaid", {
+                        track: subtitleTracks.find((each) => each.id === track)?.label ?? track,
+                      }),
                 );
               }}
               changing={busy || next !== null}
@@ -1563,10 +1781,22 @@ export function PlayerPage(props: {
           <button type="button" className="p-button" aria-label={playLabel} onClick={toggle}>
             <PIcon name={paused ? "play" : "pause"} />
           </button>
-          <button type="button" className="p-button p-mini-expand" aria-label={t("player:ui.open")} title={t("player:ui.open")} onClick={() => props.onExpand(title ?? undefined)}>
+          <button
+            type="button"
+            className="p-button p-mini-expand"
+            aria-label={t("player:ui.open")}
+            title={t("player:ui.open")}
+            onClick={() => props.onExpand(title ?? undefined)}
+          >
             <PIcon name="expand" />
           </button>
-          <button type="button" className="p-button" aria-label={t("player:ui.stopClose")} title={t("player:ui.stopCloseShort")} onClick={props.onClose}>
+          <button
+            type="button"
+            className="p-button"
+            aria-label={t("player:ui.stopClose")}
+            title={t("player:ui.stopCloseShort")}
+            onClick={props.onClose}
+          >
             <PIcon name="close" />
           </button>
           <span className="p-mini-progress" aria-hidden="true">
@@ -1588,7 +1818,13 @@ export function PlayerPage(props: {
  * seconds). Not before `ready`: hls.js clears the video's text tracks as
  * it attaches.
  */
-function useBesideSubtitles(video: { current: HTMLVideoElement | null }, url: string | null, ready: boolean, part: Part | null, offset: number) {
+function useBesideSubtitles(
+  video: { current: HTMLVideoElement | null },
+  url: string | null,
+  ready: boolean,
+  part: Part | null,
+  offset: number,
+) {
   // A part of several, played as it is: its own cues, at its own times.
   const partStart = part?.start_ms ?? null;
   const partLength = part?.duration_ms ?? null;
@@ -1803,7 +2039,8 @@ function Playing(props: {
     };
     const report = (state: State, keepalive = false) => {
       if (gone || !on.current.active) return;
-      const measures = (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
+      const measures =
+        (state === "playing" || state === "buffering") && shown() ? measurer.take(performance.now()) : {};
       const at = position();
       void api
         .POST("/api/v1/playback/{id}/report", {
@@ -1909,7 +2146,8 @@ function Playing(props: {
       clearTimeout(readyBy);
       on.current.onReady();
     };
-    if (!on.current.active) readyBy = setTimeout(() => !on.current.active && on.current.onFailed(position()), READY_WITHIN_MS);
+    if (!on.current.active)
+      readyBy = setTimeout(() => !on.current.active && on.current.onFailed(position()), READY_WITHIN_MS);
 
     const playing = () => {
       started = true;
@@ -1978,7 +2216,9 @@ function Playing(props: {
     if (native) video.addEventListener("error", failed);
     globalThis.addEventListener("pagehide", leaving);
     // Where it is, for switching profile, which takes its stop report.
-    const forgetPosition = notePosition(() => (gone || !on.current.active ? null : { id: decision.session, position_ms: Math.round(position()) }));
+    const forgetPosition = notePosition(() =>
+      gone || !on.current.active ? null : { id: decision.session, position_ms: Math.round(position()) },
+    );
     let pausedFor = 0;
     const every = setInterval(() => {
       // Ended: the stop was reported, and the session is over.

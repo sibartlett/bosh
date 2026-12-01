@@ -60,9 +60,16 @@ export function channels(count?: number | null): string | null {
 }
 
 /** An audio track in a few words: "English 5.1", "English · Commentary". */
-export function audioLabel(track: { id: number; language?: string | null; title?: string | null; channels?: number | null }): string {
+export function audioLabel(track: {
+  id: number;
+  language?: string | null;
+  title?: string | null;
+  channels?: number | null;
+}): string {
   const language = track.language ? languageName(track.language) : null;
-  const first = [language ?? track.title ?? t("audio.track", { id: track.id }), channels(track.channels)].filter(Boolean).join(" ");
+  const first = [language ?? track.title ?? t("audio.track", { id: track.id }), channels(track.channels)]
+    .filter(Boolean)
+    .join(" ");
   const titled = track.title && language && track.title.toLowerCase() !== language.toLowerCase();
   return titled ? `${first} · ${track.title}` : first;
 }

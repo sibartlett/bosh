@@ -25,17 +25,31 @@ export function toneOf(id: string): (typeof TONES)[number] {
 function Mark({ viewer }: { viewer: boolean }) {
   return (
     <svg className="cl-cover-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d={viewer ? "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0" : "M4 5h16l-6 7v6l-4 2v-8z"} />
+      <path
+        d={viewer ? "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0" : "M4 5h16l-6 7v6l-4 2v-8z"}
+      />
     </svg>
   );
 }
 
-export function CollectionCover({ collection, className }: { collection: Pick<Collection, "id" | "title" | "poster" | "for_whoever_is_looking" | "made">; className?: string }) {
+export function CollectionCover({
+  collection,
+  className,
+}: {
+  collection: Pick<Collection, "id" | "title" | "poster" | "for_whoever_is_looking" | "made">;
+  className?: string;
+}) {
   const drawn = !collection.poster && (collection.made?.kind === "smart" || collection.for_whoever_is_looking);
-  const look = ["cover collection-cover", drawn ? `drawn tone-${toneOf(collection.id)}` : null, className].filter(Boolean).join(" ");
+  const look = ["cover collection-cover", drawn ? `drawn tone-${toneOf(collection.id)}` : null, className]
+    .filter(Boolean)
+    .join(" ");
   return (
     <span className={look}>
-      {collection.poster ? <Picture src={collection.poster.address} width={collection.poster.width} height={collection.poster.height} /> : drawn ? <Mark viewer={collection.for_whoever_is_looking} /> : null}
+      {collection.poster ? (
+        <Picture src={collection.poster.address} width={collection.poster.width} height={collection.poster.height} />
+      ) : drawn ? (
+        <Mark viewer={collection.for_whoever_is_looking} />
+      ) : null}
       <span className="lettering" aria-hidden="true">
         <bdi>{collection.title}</bdi>
       </span>
@@ -59,7 +73,11 @@ export function CollectionCard({ collection, libraryKind }: { collection: Collec
   const what = worksWord(libraryKind, n);
   const line = made === "smart" ? t("card.smart", { what }) : what;
   return (
-    <Link className="entry" to={`/collections/${collection.id}`} aria-label={t("card.label", { title: collection.title, line })}>
+    <Link
+      className="entry"
+      to={`/collections/${collection.id}`}
+      aria-label={t("card.label", { title: collection.title, line })}
+    >
       <CollectionCover collection={collection} />
       <strong>
         <bdi>{collection.title}</bdi>
@@ -80,7 +98,10 @@ export function PlaylistCover({ playlist, className }: { playlist: Pick<Playlist
     );
   const shown = covers.length >= 4 ? covers.slice(0, 4) : covers.slice(0, 1);
   return (
-    <span className={["pl-cover", shown.length === 4 ? "four" : null, className].filter(Boolean).join(" ")} aria-hidden="true">
+    <span
+      className={["pl-cover", shown.length === 4 ? "four" : null, className].filter(Boolean).join(" ")}
+      aria-hidden="true"
+    >
       {shown.map((picture, i) => (
         <img key={i} src={picture.address} alt="" loading="lazy" decoding="async" />
       ))}
@@ -92,4 +113,3 @@ export function PlaylistCover({ playlist, className }: { playlist: Pick<Playlist
 export function titlesCount(n: number): string {
   return kindWord("title", n);
 }
-

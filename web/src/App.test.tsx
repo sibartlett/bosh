@@ -18,7 +18,8 @@ test("a session that ends goes back to signing in", async () => {
   let signedIn = true;
   serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => (signedIn ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/me": () =>
+      signedIn ? { status: 200, body: me } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "GET /api/v1/libraries": () => {
       signedIn = false;
       return { status: 401, body: { code: "unauthorized", message: "Sign in first." } };
@@ -50,7 +51,10 @@ test("an administrator adds a library from a folder on the server", async () => 
     "POST /api/v1/libraries": (body) => {
       const { name, kind } = body as { name: string; kind: string };
       if (name.trim() === "") {
-        return { status: 422, body: { code: "invalid", message: "Check the name.", details: { fields: { name: "It's empty." } } } };
+        return {
+          status: 422,
+          body: { code: "invalid", message: "Check the name.", details: { fields: { name: "It's empty." } } },
+        };
       }
       libraries.push({ id: "l1", name, kind });
       return { status: 201, body: { id: "l1", name, kind, language: "en", country: "US", locations: [] } };
@@ -100,7 +104,10 @@ test("members don't see Add a library", async () => {
 test("a member is told who runs the server by name, where the server says", async () => {
   serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => ({ status: 200, body: { ...me, profile: { ...me.profile, role: "member" }, server: { owner: "Simon" } } }),
+    "GET /api/v1/me": () => ({
+      status: 200,
+      body: { ...me, profile: { ...me.profile, role: "member" }, server: { owner: "Simon" } },
+    }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
   });

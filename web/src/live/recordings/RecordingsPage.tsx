@@ -60,9 +60,19 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
   // Channels' names by id, from what's listed: rules keep only the id.
   const channels = new Map<string, string>();
-  for (const r of [...(schedule.data?.items ?? []), ...(recorded.data?.items ?? [])]) channels.set(r.channel, r.channel_name);
+  for (const r of [...(schedule.data?.items ?? []), ...(recorded.data?.items ?? [])])
+    channels.set(r.channel, r.channel_name);
   const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
-  const context = { profile: props.profile, admin: props.admin, rulesById, whose, onSaid: setSaid, onDone: setDone, onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: channels.get(r.channel) ?? "" } : null }) };
+  const context = {
+    profile: props.profile,
+    admin: props.admin,
+    rulesById,
+    whose,
+    onSaid: setSaid,
+    onDone: setDone,
+    onRule: (r: Rule) =>
+      setRule({ kind: "edit", rule: r, channel: r.channel ? { name: channels.get(r.channel) ?? "" } : null }),
+  };
 
   const tabs: [RecordingsTab, string, string, number | undefined][] = [
     ["coming", "/live/recordings", t("rec.tabs.coming"), schedule.data?.items.length],
@@ -70,7 +80,8 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     ["rules", "/live/recordings/rules", t("rec.tabs.rules"), rules.data?.items.length],
   ];
   let body: ReactNode;
-  if (props.tab === "rules") body = <Rules query={rules} context={context} channels={channels} schedule={schedule.data?.items ?? []} />;
+  if (props.tab === "rules")
+    body = <Rules query={rules} context={context} channels={channels} schedule={schedule.data?.items ?? []} />;
   else if (props.tab === "recorded") body = <Recorded query={recorded} context={context} />;
   else body = <ComingUp query={schedule} context={context} done={done} />;
   return (
@@ -160,7 +171,10 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
   useEffect(() => {
     if (!shown) return;
     const card = document.getElementById(`lv-clash-card-${shown.id}`);
-    card?.scrollIntoView?.({ block: "start", behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+    card?.scrollIntoView?.({
+      block: "start",
+      behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
     card?.focus({ preventScroll: true });
   }, [shown]);
   if (!query.data) return <Loading query={query} />;
@@ -188,7 +202,14 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
     <>
       {props.done && <Done done={props.done} />}
       {clashes.map((c) => (
-        <ClashCard key={c.id} missed={c} schedule={items} context={context} open={opened === c.id} onOpen={(open) => setOpened(open ? c.id : null)} />
+        <ClashCard
+          key={c.id}
+          missed={c}
+          schedule={items}
+          context={context}
+          open={opened === c.id}
+          onOpen={(open) => setOpened(open ? c.id : null)}
+        />
       ))}
       {byDay(items).map(([day, list]) => (
         <section key={day} className="lv-sday" aria-labelledby={`lv-sd-${day}`}>
@@ -253,7 +274,15 @@ function ruleWords(r: Recording, context: Context, t: TFunction<"live">): string
   return null;
 }
 
-function ScheduledRow({ recording: r, context, onSeeClash }: { recording: Recording; context: Context; onSeeClash: () => void }) {
+function ScheduledRow({
+  recording: r,
+  context,
+  onSeeClash,
+}: {
+  recording: Recording;
+  context: Context;
+  onSeeClash: () => void;
+}) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const [asking, setAsking] = useState(false);
@@ -263,7 +292,8 @@ function ScheduledRow({ recording: r, context, onSeeClash }: { recording: Record
     mutationFn: () => unrecord(r, rule),
     onSuccess: async () => {
       setAsking(false);
-      const words = r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
+      const words =
+        r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
       context.onSaid(words);
       // A one-off of the profile's own, not yet under way, comes back by making its rule again.
       if (oneOff && r.state !== "recording" && rule.profile === context.profile) {
@@ -335,7 +365,12 @@ function ScheduledRow({ recording: r, context, onSeeClash }: { recording: Record
       </span>
       <span className="lv-sstate">{state}</span>
       <span className="lv-srow-acts">
-        <button type="button" className="lv-btn quiet" disabled={drop.isPending} onClick={() => (now ? setAsking(true) : drop.mutate())}>
+        <button
+          type="button"
+          className="lv-btn quiet"
+          disabled={drop.isPending}
+          onClick={() => (now ? setAsking(true) : drop.mutate())}
+        >
           {drop.isPending && !now && <Spinner />}
           {now ? t("rec.stop") : rule && !oneOff ? t("program.skip") : t("program.dontRecord")}
           <span className="sr-only">: {r.title}</span>
@@ -347,7 +382,14 @@ function ScheduledRow({ recording: r, context, onSeeClash }: { recording: Record
         </span>
       )}
       {asking && (
-        <AskFirst title={t("rec.stopTitle", { title: r.title })} confirm={t("rec.stopYes")} busy={drop.isPending && t("rec.stopping")} error={drop.error} onConfirm={() => drop.mutate()} onCancel={() => setAsking(false)}>
+        <AskFirst
+          title={t("rec.stopTitle", { title: r.title })}
+          confirm={t("rec.stopYes")}
+          busy={drop.isPending && t("rec.stopping")}
+          error={drop.error}
+          onConfirm={() => drop.mutate()}
+          onCancel={() => setAsking(false)}
+        >
           <p>{t("rec.stopLine")}</p>
         </AskFirst>
       )}
@@ -356,7 +398,13 @@ function ScheduledRow({ recording: r, context, onSeeClash }: { recording: Record
 }
 
 /** A conflict: which recordings need more connections than there are, which will be missed and why, and its fixes. */
-function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; context: Context; open: boolean; onOpen: (open: boolean) => void }) {
+function ClashCard(props: {
+  missed: Recording;
+  schedule: readonly Recording[];
+  context: Context;
+  open: boolean;
+  onOpen: (open: boolean) => void;
+}) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const { missed, context } = props;
@@ -364,16 +412,23 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
   const rule = missed.rule ? context.rulesById.get(missed.rule) : undefined;
   const higher = rule ? raised(rule.priority) : null;
   const raise = useMutation({
-    mutationFn: () => call(api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } }, body: { priority: higher } })),
+    mutationFn: () =>
+      call(api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: rule!.id } }, body: { priority: higher } })),
     onSuccess: async (changed) => {
-      const words = t("rec.raisedSaid", { title: changed.title, priority: priorityWords(changed.priority).toLowerCase() });
+      const words = t("rec.raisedSaid", {
+        title: changed.title,
+        priority: priorityWords(changed.priority).toLowerCase(),
+      });
       context.onSaid(words);
       const was = rule!.priority;
       context.onDone({
         words,
         undo: {
           said: t("rec.raisedUndone", { title: changed.title, priority: priorityWords(was).toLowerCase() }),
-          run: () => call(api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: changed.id } }, body: { priority: was } })),
+          run: () =>
+            call(
+              api.PATCH("/api/v1/live/rules/{id}", { params: { path: { id: changed.id } }, body: { priority: was } }),
+            ),
         },
       });
       await client.invalidateQueries({ queryKey: recordingsKey });
@@ -381,10 +436,24 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
   });
   // What it lost to: each one's own entry where the profile sees it.
   const rows = [
-    { key: missed.id, out: true, title: missed.title, channel: missed.channel_name, at: missed as Recording | undefined, profile: missed.profile as string | null },
+    {
+      key: missed.id,
+      out: true,
+      title: missed.title,
+      channel: missed.channel_name,
+      at: missed as Recording | undefined,
+      profile: missed.profile as string | null,
+    },
     ...missed.conflicts.map((c, i) => {
       const own = c.recording ? byId.get(c.recording) : undefined;
-      return { key: c.recording ?? `other-${i}`, out: false, title: c.title ?? null, channel: c.channel_name ?? null, at: own, profile: own?.profile ?? (c.yours ? context.profile : null) };
+      return {
+        key: c.recording ?? `other-${i}`,
+        out: false,
+        title: c.title ?? null,
+        channel: c.channel_name ?? null,
+        at: own,
+        profile: own?.profile ?? (c.yours ? context.profile : null),
+      };
     }),
   ];
   const known = rows.flatMap((r) => (r.at ? [r.at] : []));
@@ -405,76 +474,109 @@ function ClashCard(props: { missed: Recording; schedule: readonly Recording[]; c
       aria-labelledby={`lv-clash-${missed.id}`}
     >
       {/* On a phone, one row until it's opened. */}
-      <button type="button" className="lv-clash-sum" aria-expanded={props.open} aria-controls={`lv-clash-body-${missed.id}`} onClick={() => props.onOpen(!props.open)}>
+      <button
+        type="button"
+        className="lv-clash-sum"
+        aria-expanded={props.open}
+        aria-controls={`lv-clash-body-${missed.id}`}
+        onClick={() => props.onOpen(!props.open)}
+      >
         <Icon name="alert" className="lv-icon" />
-        <span className="lv-grow">{t("rec.clashSummary", { title: missed.title, count: (rule && higher ? 1 : 0) + (rule ? 2 : 0) })}</span>
+        <span className="lv-grow">
+          {t("rec.clashSummary", { title: missed.title, count: (rule && higher ? 1 : 0) + (rule ? 2 : 0) })}
+        </span>
         <Icon name={props.open ? "up" : "down"} className="lv-icon" />
       </button>
       <div className="lv-clash-body" id={`lv-clash-body-${missed.id}`}>
-      <div className="lv-clash-head">
-        <Icon name="alert" className="lv-icon" />
-        <div>
-          <h2 id={`lv-clash-${missed.id}`}>{t("rec.clashTitle", { when: upFirst(whenWords(missed.start)), title: missed.title, count: rows.length })}</h2>
-          <p>
-            {reason} {t("rec.clashLine", { title: missed.title })}
-          </p>
-        </div>
-      </div>
-      <ol className="lv-clash-list">
-        {rows.map((row) => (
-          <li key={row.key} className={row.out ? "is-out" : undefined}>
-            {row.at ? (
-              <span className="lv-clash-bar" aria-hidden="true" style={{ "--a": (row.at.start - from) / span, "--b": (row.at.stop - from) / span } as CSSProperties}>
-                <i />
-              </span>
-            ) : (
-              <span className="lv-clash-bar is-unknown" aria-hidden="true" />
-            )}
-            <span>
-              <strong>{row.title ?? t("rec.another")}</strong>
-              <small>
-                {[row.at ? timeSpan(row.at.start, row.at.stop) : null, row.channel, row.at?.rule && context.rulesById.get(row.at.rule) ? t("rec.whoseRulePriority", { whose: who(row.profile), priority: priorityWords(context.rulesById.get(row.at.rule)!.priority).toLowerCase() }) : t("rec.whoseRecording", { whose: who(row.profile) })]
-                  .filter(Boolean)
-                  .join(" · ")}
-              </small>
-            </span>
-            {row.out ? <span className="lv-will-miss">{t("rec.willMiss")}</span> : <span className="lv-sched">{t("rec.willRecord")}</span>}
-          </li>
-        ))}
-      </ol>
-      {rule ? (
-        <div className="lv-clash-fixes">
-          <p className="lv-clash-label">{t("rec.fixes")}</p>
-          {higher && (
-            <button type="button" className="lv-fix" disabled={raise.isPending} onClick={() => raise.mutate()}>
-              <strong>{t("rec.raise", { title: rule.title })}</strong>
-              <small>{t("rec.raiseLine", { priority: priorityWords(higher).toLowerCase() })}</small>
-            </button>
-          )}
-          <button type="button" className="lv-fix" onClick={() => context.onRule(rule)}>
-            <strong>{t("rec.changeRule")}</strong>
-            <small>{rule.kind === "program" || rule.kind === "movie" ? t("rec.changeRuleLineOnce") : rule.channel ? t("rec.changeRuleLineOne") : t("rec.changeRuleLine")}</small>
-          </button>
-          {context.admin ? (
-            <Link className="lv-fix" to="/settings/live-tv">
-              <strong>{t("rec.addConnection")}</strong>
-              <small>{t("rec.addConnectionLine")}</small>
-            </Link>
-          ) : (
-            <p className="lv-fix" role="note">
-              <strong>{t("rec.askConnection")}</strong>
-              <small>{t("rec.askConnectionLine")}</small>
+        <div className="lv-clash-head">
+          <Icon name="alert" className="lv-icon" />
+          <div>
+            <h2 id={`lv-clash-${missed.id}`}>
+              {t("rec.clashTitle", { when: upFirst(whenWords(missed.start)), title: missed.title, count: rows.length })}
+            </h2>
+            <p>
+              {reason} {t("rec.clashLine", { title: missed.title })}
             </p>
-          )}
-          {raise.error != null && (
-            <span className="col-span-full">
-              <Problem error={asError(raise.error)} />
-            </span>
-          )}
+          </div>
         </div>
-      ) : (
-        <p className="lv-clash-label">{t("rec.notYours")}</p>
-      )}
+        <ol className="lv-clash-list">
+          {rows.map((row) => (
+            <li key={row.key} className={row.out ? "is-out" : undefined}>
+              {row.at ? (
+                <span
+                  className="lv-clash-bar"
+                  aria-hidden="true"
+                  style={{ "--a": (row.at.start - from) / span, "--b": (row.at.stop - from) / span } as CSSProperties}
+                >
+                  <i />
+                </span>
+              ) : (
+                <span className="lv-clash-bar is-unknown" aria-hidden="true" />
+              )}
+              <span>
+                <strong>{row.title ?? t("rec.another")}</strong>
+                <small>
+                  {[
+                    row.at ? timeSpan(row.at.start, row.at.stop) : null,
+                    row.channel,
+                    row.at?.rule && context.rulesById.get(row.at.rule)
+                      ? t("rec.whoseRulePriority", {
+                          whose: who(row.profile),
+                          priority: priorityWords(context.rulesById.get(row.at.rule)!.priority).toLowerCase(),
+                        })
+                      : t("rec.whoseRecording", { whose: who(row.profile) }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
+              </span>
+              {row.out ? (
+                <span className="lv-will-miss">{t("rec.willMiss")}</span>
+              ) : (
+                <span className="lv-sched">{t("rec.willRecord")}</span>
+              )}
+            </li>
+          ))}
+        </ol>
+        {rule ? (
+          <div className="lv-clash-fixes">
+            <p className="lv-clash-label">{t("rec.fixes")}</p>
+            {higher && (
+              <button type="button" className="lv-fix" disabled={raise.isPending} onClick={() => raise.mutate()}>
+                <strong>{t("rec.raise", { title: rule.title })}</strong>
+                <small>{t("rec.raiseLine", { priority: priorityWords(higher).toLowerCase() })}</small>
+              </button>
+            )}
+            <button type="button" className="lv-fix" onClick={() => context.onRule(rule)}>
+              <strong>{t("rec.changeRule")}</strong>
+              <small>
+                {rule.kind === "program" || rule.kind === "movie"
+                  ? t("rec.changeRuleLineOnce")
+                  : rule.channel
+                    ? t("rec.changeRuleLineOne")
+                    : t("rec.changeRuleLine")}
+              </small>
+            </button>
+            {context.admin ? (
+              <Link className="lv-fix" to="/settings/live-tv">
+                <strong>{t("rec.addConnection")}</strong>
+                <small>{t("rec.addConnectionLine")}</small>
+              </Link>
+            ) : (
+              <p className="lv-fix" role="note">
+                <strong>{t("rec.askConnection")}</strong>
+                <small>{t("rec.askConnectionLine")}</small>
+              </p>
+            )}
+            {raise.error != null && (
+              <span className="col-span-full">
+                <Problem error={asError(raise.error)} />
+              </span>
+            )}
+          </div>
+        ) : (
+          <p className="lv-clash-label">{t("rec.notYours")}</p>
+        )}
       </div>
     </section>
   );
@@ -557,12 +659,18 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
       </span>
       <span className="lv-swhat">
         {r.state === "recorded" && r.work ? <Link to={`/works/${r.work}`}>{title}</Link> : title}
-        <small>{[line, r.channel_name, owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}</small>
+        <small>
+          {[line, r.channel_name, owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}
+        </small>
       </span>
       <span className="lv-sstate">{state}</span>
       <span className="lv-srow-acts">
         {r.state === "recorded" && r.work && r.copy && (
-          <button type="button" className="lv-btn secondary" onClick={() => play({ title: r.title, copy: r.copy!, start_ms: 0 })}>
+          <button
+            type="button"
+            className="lv-btn secondary"
+            onClick={() => play({ title: r.title, copy: r.copy!, start_ms: 0 })}
+          >
             <Icon name="play" className="lv-icon" />
             {t("rec.play")}
             <span className="sr-only">: {r.title}</span>
@@ -591,7 +699,12 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
 
 // ---- Rules ----
 
-function Rules(props: { query: { data?: { items: Rule[] }; error: Error | null; isPending: boolean; refetch: () => unknown }; context: Context; channels: ReadonlyMap<string, string>; schedule: readonly Recording[] }) {
+function Rules(props: {
+  query: { data?: { items: Rule[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
+  context: Context;
+  channels: ReadonlyMap<string, string>;
+  schedule: readonly Recording[];
+}) {
   const { t } = useTranslation("live");
   const { query, context } = props;
   if (query.error) return <Problem error={query.error} retry={() => void query.refetch()} />;
@@ -618,14 +731,20 @@ function Rules(props: { query: { data?: { items: Rule[] }; error: Error | null; 
       <ul className="lv-rules">
         {items.map((rule) => {
           const owner = context.whose(rule.profile);
-          const channel = rule.channel ? (props.channels.get(rule.channel) ?? t("rule.oneChannel")) : t("rule.anyChannel");
+          const channel = rule.channel
+            ? (props.channels.get(rule.channel) ?? t("rule.oneChannel"))
+            : t("rule.anyChannel");
           return (
             <li key={rule.id}>
               <button type="button" className="lv-rmain" onClick={() => context.onRule(rule)}>
                 <span className="lv-swhat">
                   <strong>{rule.title}</strong>
                   <small>{[kindWords(rule.kind), channel].join(" · ")}</small>
-                  <small>{[paddingWords(rule), keepWords(rule), owner ? t("rec.theirs", { name: owner }) : null].filter(Boolean).join(" · ")}</small>
+                  <small>
+                    {[paddingWords(rule), keepWords(rule), owner ? t("rec.theirs", { name: owner }) : null]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </small>
                 </span>
                 <span className={`lv-rpri pri-${rule.priority}`}>
                   {rule.priority !== "normal" && <Icon name="priority" className="lv-icon" />}
@@ -640,7 +759,9 @@ function Rules(props: { query: { data?: { items: Rule[] }; error: Error | null; 
                   ) : (
                     <>
                       <small>{t("rec.next")}</small>
-                      {rule.next != null ? t("rec.nextAt", { day: dayName(rule.next), time: timeOfDay(rule.next) }) : t("rec.notInGuide")}
+                      {rule.next != null
+                        ? t("rec.nextAt", { day: dayName(rule.next), time: timeOfDay(rule.next) })
+                        : t("rec.notInGuide")}
                     </>
                   )}
                 </span>

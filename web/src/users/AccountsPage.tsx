@@ -30,7 +30,12 @@ export function AccountsPage({ me }: { me: Me }) {
   const [adding, setAdding] = useState<Account | null>(null);
   const [making, setMaking] = useState(false);
   const all = accounts.data ?? [];
-  const counts = Object.fromEntries((["all", "admins", "no-two-step", "away", "disabled"] as Filter[]).map((f) => [f, all.filter((a) => passes(a, f)).length])) as Record<Filter, number>;
+  const counts = Object.fromEntries(
+    (["all", "admins", "no-two-step", "away", "disabled"] as Filter[]).map((f) => [
+      f,
+      all.filter((a) => passes(a, f)).length,
+    ]),
+  ) as Record<Filter, number>;
   const segments = (["all", "admins", "no-two-step"] as Filter[]).filter((f) => f === "all" || counts[f] > 0);
   const more = (["away", "disabled"] as Filter[]).filter((f) => counts[f] > 0);
   // A filter that's emptied goes back to Everyone.
@@ -74,19 +79,40 @@ export function AccountsPage({ me }: { me: Me }) {
                 quietLegend
                 value={more.includes(shown) ? ("" as Filter) : shown}
                 onChange={setFilter}
-                choices={segments.map((f) => ({ value: f, label: t("filter.withCount", { name: names[f], count: counts[f] }) }))}
+                choices={segments.map((f) => ({
+                  value: f,
+                  label: t("filter.withCount", { name: names[f], count: counts[f] }),
+                }))}
               />
-              {more.length > 0 && <More value={more.includes(shown) ? shown : null} choices={more.map((f) => ({ value: f, label: t("filter.withCountBrackets", { name: names[f], count: counts[f] }) }))} onChange={(f) => setFilter(f ?? "all")} />}
+              {more.length > 0 && (
+                <More
+                  value={more.includes(shown) ? shown : null}
+                  choices={more.map((f) => ({
+                    value: f,
+                    label: t("filter.withCountBrackets", { name: names[f], count: counts[f] }),
+                  }))}
+                  onChange={(f) => setFilter(f ?? "all")}
+                />
+              )}
             </div>
             <p role="status" className="text-sm text-muted">
               {list.length === all.length && !q
-                ? t("count.all", { accounts: count(all.length), count: all.length, profiles: t("count.profiles", { count: profiles, n: count(profiles) }) })
+                ? t("count.all", {
+                    accounts: count(all.length),
+                    count: all.length,
+                    profiles: t("count.profiles", { count: profiles, n: count(profiles) }),
+                  })
                 : t("count.some", { shown: count(list.length), count: all.length, all: count(all.length) })}
             </p>
             {list.length ? (
               <ul aria-label={t("listLabel")} className="flex flex-col border-t border-line">
                 {list.map((account) => (
-                  <Row key={account.id} account={account} seen={seesSessions(me, account)} onAdd={mayManage(me, account) ? () => setAdding(account) : undefined} />
+                  <Row
+                    key={account.id}
+                    account={account}
+                    seen={seesSessions(me, account)}
+                    onAdd={mayManage(me, account) ? () => setAdding(account) : undefined}
+                  />
                 ))}
               </ul>
             ) : (
@@ -139,7 +165,7 @@ function Kinds() {
         <Icon name="users" className="mt-px size-5" />
         <span>
           <strong className="text-ink">{t("kinds.profile")}</strong> {t("kinds.profileLine")}{" "}
-          <strong className="whitespace-nowrap font-semibold text-ink">
+          <strong className="font-semibold whitespace-nowrap text-ink">
             <Icon name="plus" className="mr-[0.1em] inline size-[0.95em] align-[-0.12em]" />
             {t("kinds.profileButton")}
           </strong>{" "}
@@ -159,7 +185,10 @@ function Search({ value, onChange }: { value: string; onChange: (value: string) 
         {t("find")}
       </label>
       <span className="relative block">
-        <Icon name="search" className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted" />
+        <Icon
+          name="search"
+          className="pointer-events-none absolute top-1/2 left-3 size-5 -translate-y-1/2 text-muted"
+        />
         <input
           id={id}
           type="search"
@@ -173,7 +202,11 @@ function Search({ value, onChange }: { value: string; onChange: (value: string) 
   );
 }
 
-function More(props: { value: Filter | null; choices: { value: Filter; label: string }[]; onChange: (value: Filter | null) => void }) {
+function More(props: {
+  value: Filter | null;
+  choices: { value: Filter; label: string }[];
+  onChange: (value: Filter | null) => void;
+}) {
   const { t } = useTranslation("users");
   const id = useId();
   return (
@@ -225,22 +258,35 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
         {t("row.watching")}
       </span>
     ) : seen ? (
-      <span key="seen">{account.last_seen ? t("row.seen", { when: when(account.last_seen) }) : t("row.neverSeen")}</span>
+      <span key="seen">
+        {account.last_seen ? t("row.seen", { when: when(account.last_seen) }) : t("row.neverSeen")}
+      </span>
     ) : null,
   ].filter(Boolean);
   return (
     <li className="flex items-center gap-2 border-b border-line">
-      <Link to={`/settings/users/a/${account.id}`} className="group flex min-h-16 min-w-0 flex-1 items-center gap-3.5 py-2.5 pr-2 text-ink no-underline">
+      <Link
+        to={`/settings/users/a/${account.id}`}
+        className="group flex min-h-16 min-w-0 flex-1 items-center gap-3.5 py-2.5 pr-2 text-ink no-underline"
+      >
         <span className={cx("flex shrink-0 items-center wide:w-34", account.disabled && "opacity-60")}>
           {main && <Face id={main.id} name={main.name} picture={main.picture} className="size-11 text-[19px]" />}
           <span className="ml-2 flex items-center max-wide:hidden">
             {others.slice(0, 3).map((p) => (
               <span key={p.id} className="-ml-1.5 first:ml-0">
-                <Face id={p.id} name={p.name} picture={p.picture} className="size-[30px] text-[13px] ring-2 ring-paper" />
+                <Face
+                  id={p.id}
+                  name={p.name}
+                  picture={p.picture}
+                  className="size-[30px] text-[13px] ring-2 ring-paper"
+                />
               </span>
             ))}
             {others.length > 3 && (
-              <span aria-hidden="true" className="-ml-1.5 grid size-[30px] place-items-center rounded-full bg-well text-2xs font-bold text-ink-soft ring-2 ring-paper">
+              <span
+                aria-hidden="true"
+                className="-ml-1.5 grid size-[30px] place-items-center rounded-full bg-well text-2xs font-bold text-ink-soft ring-2 ring-paper"
+              >
                 +{others.length - 3}
               </span>
             )}
@@ -248,7 +294,9 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
         </span>
         <span className="flex min-w-0 flex-col gap-0.5">
           <span className="flex flex-wrap items-center gap-2">
-            <strong className={cx("text-md font-semibold group-hover:underline", account.disabled && "text-muted")}>{name}</strong>
+            <strong className={cx("text-md font-semibold group-hover:underline", account.disabled && "text-muted")}>
+              {name}
+            </strong>
             {account.disabled ? (
               <DisabledPill />
             ) : (
@@ -270,7 +318,13 @@ function Row({ account, seen, onAdd }: { account: Account; seen: boolean; onAdd?
         </span>
       </Link>
       {!account.disabled && onAdd && (
-        <Button kind="quiet" icon="plus" onClick={onAdd} aria-label={t("row.addProfile", { name })} className="shrink-0">
+        <Button
+          kind="quiet"
+          icon="plus"
+          onClick={onAdd}
+          aria-label={t("row.addProfile", { name })}
+          className="shrink-0"
+        >
           <span aria-hidden="true">{t("kinds.profileButton")}</span>
         </Button>
       )}
@@ -289,7 +343,9 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
   const [problem, setProblem] = useState<string | undefined>();
   const make = useMutation({
     mutationFn: () =>
-      call(api.POST("/api/v1/accounts", { body: { name: sign.trim(), password, profile_name: profile.trim() || null } })),
+      call(
+        api.POST("/api/v1/accounts", { body: { name: sign.trim(), password, profile_name: profile.trim() || null } }),
+      ),
     onSuccess: (account) => {
       void client.invalidateQueries({ queryKey: ["accounts"] });
       navigate(`/settings/users/a/${account.id}`, { state: { flash: t("make.made", { name: account.name }) } });

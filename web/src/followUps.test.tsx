@@ -82,7 +82,9 @@ function picker(node: React.ReactNode) {
   serve({
     "GET /api/v1/folders": (_, url) => {
       const path = url.searchParams.get("path") ?? "";
-      return folders[path] ? { status: 200, body: folders[path] } : { status: 403, body: { code: "forbidden", message: "It can't be read." } };
+      return folders[path]
+        ? { status: 200, body: folders[path] }
+        : { status: 403, body: { code: "forbidden", message: "It can't be read." } };
     },
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -124,7 +126,9 @@ test("Cancel and Esc close the folder picker without a choice", async () => {
   picker(<FolderPicker onChoose={chosen} onCancel={cancelled} label="Add a folder" />);
   const open = screen.getByRole("button", { name: "Choose folder…" });
   await user.click(open);
-  await user.click(within(screen.getByRole("region", { name: "Add a folder" })).getByRole("button", { name: "Cancel" }));
+  await user.click(
+    within(screen.getByRole("region", { name: "Add a folder" })).getByRole("button", { name: "Cancel" }),
+  );
   expect(screen.queryByRole("region")).toBeNull();
   expect(document.activeElement).toBe(open);
   await user.click(open);
@@ -140,7 +144,9 @@ test("Cancel and Esc close the folder picker without a choice", async () => {
 });
 
 test("a folder picker holding the choice shows it, Change… for one made, and why it was refused", async () => {
-  const { rerender } = picker(<FolderPicker onChoose={() => {}} chosen={null} error="It isn't a folder this server can read." />);
+  const { rerender } = picker(
+    <FolderPicker onChoose={() => {}} chosen={null} error="It isn't a folder this server can read." />,
+  );
   expect(screen.getByText("No folder chosen")).toBeTruthy();
   const button = screen.getByRole("button", { name: "Choose folder…" });
   expect(screen.getByRole("alert").textContent).toBe("It isn't a folder this server can read.");
@@ -184,7 +190,17 @@ test("the first page put in place keeps what it pushed out, and where it ended, 
   const page = (ids: string[], next: string | null) => ({
     total: 9,
     next,
-    items: ids.map((id) => ({ id, kind: "movie", title: id, year: null, copies: 1, available: true, origin: "provider", ids: [], watched: false })),
+    items: ids.map((id) => ({
+      id,
+      kind: "movie",
+      title: id,
+      year: null,
+      copies: 1,
+      available: true,
+      origin: "provider",
+      ids: [],
+      watched: false,
+    })),
   });
   const old = page(["a1", "a2", "a3"], "a3");
   const after = page(["a4", "a5"], null);

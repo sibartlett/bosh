@@ -16,14 +16,23 @@ afterEach(() => {
 });
 
 const CODE = "ABCD-EFGH-JKLM-NPQR";
-const made = { account: { id: "a2", name: "robin", password_change_needed: false }, profile: { id: "p-robin", name: "robin", role: "member", main: true } };
+const made = {
+  account: { id: "a2", name: "robin", password_change_needed: false },
+  profile: { id: "p-robin", name: "robin", role: "member", main: true },
+};
 
 /** A server signed out, whose invitation `CODE` answers `preview`, and accepting it `accept`. */
-function invitations(preview: () => ReturnType<Handler>, accept: () => ReturnType<Handler> = () => ({ status: 200, body: made })) {
+function invitations(
+  preview: () => ReturnType<Handler>,
+  accept: () => ReturnType<Handler> = () => ({ status: 200, body: made }),
+) {
   let signedIn = false;
   return serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
-    "GET /api/v1/me": () => (signedIn ? { status: 200, body: made } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/me": () =>
+      signedIn
+        ? { status: 200, body: made }
+        : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Simon's server" } }),
     [`GET /api/v1/auth/invitations/${CODE}`]: preview,
     "POST /api/v1/auth/invitations/accept": () => {
@@ -36,14 +45,21 @@ function invitations(preview: () => ReturnType<Handler>, accept: () => ReturnTyp
   });
 }
 
-const waiting = () => ({ status: 200, body: { expires: "2026-12-01T12:00:00Z", made_by: "Simon", server: "Simon's server" } });
+const waiting = () => ({
+  status: 200,
+  body: { expires: "2026-12-01T12:00:00Z", made_by: "Simon", server: "Simon's server" },
+});
 
 test("an invitation's link says who invited them and until when, and makes the account they choose", async () => {
   const sent = invitations(waiting);
   const user = userEvent.setup();
   start(`/invite/${CODE}`);
   expect(await screen.findByRole("heading", { level: 1, name: "You've been invited to Simon's server" })).toBeTruthy();
-  expect(screen.getByText("Simon invited you. Choose a sign-in name and password. This invitation works once, until December 1.")).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Simon invited you. Choose a sign-in name and password. This invitation works once, until December 1.",
+    ),
+  ).toBeTruthy();
 
   // What's missing or too short is said beside its field, and nothing is sent.
   await user.click(screen.getByRole("button", { name: "Create account" }));
@@ -58,27 +74,40 @@ test("an invitation's link says who invited them and until when, and makes the a
   await user.type(screen.getByLabelText("Password"), " and longer");
   await user.click(screen.getByRole("button", { name: "Create account" }));
   await waitFor(() => expect(at.current).toBe("/"));
-  expect(sent.find((s) => s.route === "POST /api/v1/auth/invitations/accept")?.body).toEqual({ code: CODE, name: "robin", password: "short and longer" });
+  expect(sent.find((s) => s.route === "POST /api/v1/auth/invitations/accept")?.body).toEqual({
+    code: CODE,
+    name: "robin",
+    password: "short and longer",
+  });
 });
 
 test("a password the server turns down is said beside its field, and crossed in the rules", async () => {
   invitations(waiting, () => ({
     status: 422,
-    body: { code: "invalid", message: "That's a common password.", details: { fields: { password: "That's a common password, so it's easy to guess. Choose another." } } },
+    body: {
+      code: "invalid",
+      message: "That's a common password.",
+      details: { fields: { password: "That's a common password, so it's easy to guess. Choose another." } },
+    },
   }));
   const user = userEvent.setup();
   start(`/invite/${CODE}`);
   await user.type(await screen.findByLabelText("Sign-in name"), "robin");
   await user.type(screen.getByLabelText("Password"), "password1");
   await user.click(screen.getByRole("button", { name: "Create account" }));
-  expect(await screen.findAllByText("That's a common password, so it's easy to guess. Choose another.")).not.toHaveLength(0);
+  expect(
+    await screen.findAllByText("That's a common password, so it's easy to guess. Choose another."),
+  ).not.toHaveLength(0);
   expect(screen.getByLabelText("Password").getAttribute("aria-invalid")).toBe("true");
   expect(at.current).toBe(`/invite/${CODE}`);
 });
 
 test("a used, expired or withdrawn invitation says so, and offers sign-in", async () => {
   // As an older server answers: it doesn't say which.
-  invitations(() => ({ status: 409, body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } } }));
+  invitations(() => ({
+    status: 409,
+    body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } },
+  }));
   start(`/invite/${CODE}`);
   expect(await screen.findByRole("heading", { level: 1, name: "This invitation can't be used anymore" })).toBeTruthy();
   expect(screen.getByText(/used, withdrawn or it has expired.*Ask whoever sent it for a new one\./)).toBeTruthy();
@@ -87,11 +116,22 @@ test("a used, expired or withdrawn invitation says so, and offers sign-in", asyn
 });
 
 test.each([
-  ["used", "This invitation has been used", "Each invitation makes one account. If that was you, sign in with the name and password you chose. Ask whoever sent it for a new one."],
-  ["expired", "This invitation has expired", "Invitations work for a while, then stop. Ask whoever sent it for a new one."],
+  [
+    "used",
+    "This invitation has been used",
+    "Each invitation makes one account. If that was you, sign in with the name and password you chose. Ask whoever sent it for a new one.",
+  ],
+  [
+    "expired",
+    "This invitation has expired",
+    "Invitations work for a while, then stop. Ask whoever sent it for a new one.",
+  ],
   ["withdrawn", "This invitation was withdrawn", "Ask whoever sent it for a new one."],
 ])("an invitation the server says was %s says which", async (gone, title, body) => {
-  invitations(() => ({ status: 409, body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone", gone } } }));
+  invitations(() => ({
+    status: 409,
+    body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone", gone } },
+  }));
   start(`/invite/${CODE}`);
   expect(await screen.findByRole("heading", { level: 1, name: title })).toBeTruthy();
   expect(screen.getByText(body)).toBeTruthy();
@@ -99,7 +139,10 @@ test.each([
 });
 
 test("an invitation used up while its form was open says so on accepting", async () => {
-  invitations(waiting, () => ({ status: 409, body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } } }));
+  invitations(waiting, () => ({
+    status: 409,
+    body: { code: "conflict", message: "This invitation can't be used.", details: { reason: "invitation_gone" } },
+  }));
   const user = userEvent.setup();
   start(`/invite/${CODE}`);
   await user.type(await screen.findByLabelText("Sign-in name"), "robin");
@@ -118,7 +161,11 @@ test("a wrong code says so, and is asked for once only", async () => {
 });
 
 test("too many wrong codes says how long to wait", async () => {
-  invitations(() => ({ status: 429, headers: { "Retry-After": "600" }, body: { code: "too_many_requests", message: "Too many tries." } }));
+  invitations(() => ({
+    status: 429,
+    headers: { "Retry-After": "600" },
+    body: { code: "too_many_requests", message: "Too many tries." },
+  }));
   start(`/invite/${CODE}`);
   expect(await screen.findByText("Too many wrong codes.")).toBeTruthy();
   expect(screen.getByText("Try again in 10 minutes.")).toBeTruthy();

@@ -61,7 +61,12 @@ function partIn(work: PersonWork): string {
   const acted = work.roles.filter((r) => r.role === "cast");
   const jobs = work.roles.filter((r) => r.role !== "cast").map((r) => roleWord(r.role));
   const characters = acted.map((r) => r.character).filter(Boolean);
-  const playing = acted.length === 0 ? "" : characters.length > 0 ? t("person:as", { characters: characters.join(" / ") }) : t("person:cast");
+  const playing =
+    acted.length === 0
+      ? ""
+      : characters.length > 0
+        ? t("person:as", { characters: characters.join(" / ") })
+        : t("person:cast");
   return [playing, [...new Set(jobs)].join(", ")].filter(Boolean).join(" · ");
 }
 
@@ -96,7 +101,10 @@ function Person({ id, role }: { id: string; role?: string }) {
     queryFn: () => call(api.GET("/api/v1/people/{id}", { params: { path: { id } } })),
   });
   // Back to where they came from; a visit by address goes back to Search.
-  const from = (location.state as { from?: { href: string; label: string } } | null)?.from ?? { href: "/search", label: t("search") };
+  const from = (location.state as { from?: { href: string; label: string } } | null)?.from ?? {
+    href: "/search",
+    label: t("search"),
+  };
   const back = (
     <Link className="back" to={from.href}>
       <Icon name="left" />
@@ -176,13 +184,21 @@ function Loaded({ person, role }: { person: PersonDetail; role?: string }) {
             <Trans
               t={t}
               i18nKey="inYourLibraries"
-              components={{ count: <span className="credit-count">{t("titles", { count: total, shown: count(total) })}</span> }}
+              components={{
+                count: <span className="credit-count">{t("titles", { count: total, shown: count(total) })}</span>,
+              }}
             />
           </h2>
           {narrowing.length > 0 && (
             <nav className="section-links person-roles" aria-label={t("showWorkIn")}>
               {[["all", allLabel, total] as const, ...narrowing].map(([key, label, n]) => (
-                <Link key={key} to={key === "all" ? base : `${base}/${key}`} state={state} replace aria-current={key === chosen ? "page" : undefined}>
+                <Link
+                  key={key}
+                  to={key === "all" ? base : `${base}/${key}`}
+                  state={state}
+                  replace
+                  aria-current={key === chosen ? "page" : undefined}
+                >
                   {label}
                   <small>{count(n)}</small>
                 </Link>
@@ -226,7 +242,13 @@ function Biography({ text }: { text: string }) {
         {text}
       </p>
       {(clamped || open) && (
-        <button type="button" className="link-button" aria-controls="person-bio" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          className="link-button"
+          aria-controls="person-bio"
+          aria-expanded={open}
+          onClick={() => setOpen(!open)}
+        >
           {open ? t("less") : t("more")}
         </button>
       )}
@@ -239,7 +261,9 @@ function WorkCard({ work: credit }: { work: PersonWork }) {
   const { t } = useTranslation(["common", "person"]);
   const { work } = credit;
   const part = partIn(credit);
-  const label = [work.title, work.year, part, work.available ? null : t("person:unavailable")].filter((x) => x != null && x !== "").join(", ");
+  const label = [work.title, work.year, part, work.available ? null : t("person:unavailable")]
+    .filter((x) => x != null && x !== "")
+    .join(", ");
   return (
     <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} aria-label={label}>
       <span className="cover">

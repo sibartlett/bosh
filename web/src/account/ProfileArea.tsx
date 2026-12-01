@@ -93,12 +93,17 @@ function WhoPart({ profile }: { profile: Profile }) {
     onMutate: () => setSaved(false),
     onSuccess: (answer, chosen) => {
       // Removed: only the picture changes, over whatever else changed meanwhile.
-      client.setQueryData<Profile>(profileQuery(profile.id).queryKey, (was) => answer ?? (was && { ...was, picture: null }));
+      client.setQueryData<Profile>(
+        profileQuery(profile.id).queryKey,
+        (was) => answer ?? (was && { ...was, picture: null }),
+      );
       void client.invalidateQueries({ queryKey: profileQuery(profile.id).queryKey });
       void client.invalidateQueries({ queryKey: ["account"] });
       // The user menu draws who's watching from it: the new face at once, then asked afresh.
       client.setQueryData<Me>(["me"], (was) =>
-        was && was.profile.id === profile.id ? { ...was, profile: { ...was.profile, picture: answer?.picture ?? null } } : was,
+        was && was.profile.id === profile.id
+          ? { ...was, profile: { ...was.profile, picture: answer?.picture ?? null } }
+          : was,
       );
       void client.invalidateQueries({ queryKey: ["me"] });
       setSaved(true);
@@ -146,7 +151,11 @@ function WhoPart({ profile }: { profile: Profile }) {
           />
           <div className="flex flex-col items-start gap-1.5">
             <div className="flex flex-wrap gap-3">
-              <Button icon="image" busy={picture.isPending && t("profile.pictureSending")} onClick={() => file.current?.click()}>
+              <Button
+                icon="image"
+                busy={picture.isPending && t("profile.pictureSending")}
+                onClick={() => file.current?.click()}
+              >
                 {profile.picture ? t("profile.changePicture") : t("profile.choosePicture")}
               </Button>
               {profile.picture && !picture.isPending && (
@@ -210,7 +219,9 @@ function LanguagesPart({ profile }: { profile: Profile }) {
   const languages = (current: string | null | undefined) => languageChoices(current ?? "en");
   // The server names a refused language "language", whichever it was: beside the one sent.
   const refused = (field: keyof Change) =>
-    change.variables && field in change.variables.change ? (fieldError(change.error, field) ?? fieldError(change.error, "language")) : undefined;
+    change.variables && field in change.variables.change
+      ? (fieldError(change.error, field) ?? fieldError(change.error, "language"))
+      : undefined;
   return (
     <Section id="account-languages" title={t("profile.languages")} saved={saved && !change.isPending}>
       <div className="grid max-w-[40rem] gap-4 sm:grid-cols-2">
@@ -254,7 +265,9 @@ function LanguagesPart({ profile }: { profile: Profile }) {
       )}
       <p className="text-sm text-muted">{t("profile.filmRemembers")}</p>
       {/* What no field beside it says (a refused subtitles choice among them), said here. */}
-      {change.error && !(["language", "audio_language", "subtitle_language"] as const).some((f) => refused(f)) && <Problem error={asError(change.error)} />}
+      {change.error && !(["language", "audio_language", "subtitle_language"] as const).some((f) => refused(f)) && (
+        <Problem error={asError(change.error)} />
+      )}
     </Section>
   );
 }
@@ -282,7 +295,10 @@ function PlayingPart({ profile }: { profile: Profile }) {
         onChange={(autoplay) => {
           setSaved(false);
           change.mutate(
-            { change: { playing: { autoplay } }, said: autoplay ? t("queue:autoplaySaidOn") : t("queue:autoplaySaidOff") },
+            {
+              change: { playing: { autoplay } },
+              said: autoplay ? t("queue:autoplaySaidOn") : t("queue:autoplaySaidOff"),
+            },
             {
               onSuccess: () => {
                 setSaved(true);
@@ -304,7 +320,9 @@ function OwnPin({ me, profile }: { me: Me; profile: Profile }) {
   const { t } = useTranslation("account");
   const picks = useQuery({ ...picksQuery, enabled: !profile.main });
   const main = picks.data?.find((p) => p.main);
-  const line = profile.has_pin ? t("profile.pinWith", { name: profile.name }) : t("profile.pinWithout", { name: profile.name });
+  const line = profile.has_pin
+    ? t("profile.pinWith", { name: profile.name })
+    : t("profile.pinWithout", { name: profile.name });
   return (
     <PinPart
       profile={profile}
@@ -347,7 +365,8 @@ function LibrariesPart({ profile }: { profile: Profile }) {
     },
     // Asked again once the last queued change is in.
     onSettled: () => {
-      if (client.isMutating({ mutationKey: ["profile-libraries", profile.id] }) <= 1) void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
+      if (client.isMutating({ mutationKey: ["profile-libraries", profile.id] }) <= 1)
+        void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
     },
   });
   const items = libraries.data?.items ?? [];
@@ -356,7 +375,10 @@ function LibrariesPart({ profile }: { profile: Profile }) {
     const [moving] = next.splice(index, 1);
     if (!moving) return;
     next.splice(index + by, 0, moving);
-    save.mutate({ items: next, said: t("profile.movedSaid", { name: moving.name, place: index + by + 1, count: next.length }) });
+    save.mutate({
+      items: next,
+      said: t("profile.movedSaid", { name: moving.name, place: index + by + 1, count: next.length }),
+    });
     requestAnimationFrame(() => {
       const row = list.current?.querySelector<HTMLElement>(`[data-library="${moving.id}"]`);
       const buttons = row?.querySelectorAll<HTMLButtonElement>("button[data-move]");
@@ -366,7 +388,10 @@ function LibrariesPart({ profile }: { profile: Profile }) {
   };
   const toggle = (library: Library, shown: boolean) => {
     const next = items.map((l) => (l.id === library.id ? { ...l, hidden: !shown } : l));
-    save.mutate({ items: next, said: shown ? t("profile.shownSaid", { name: library.name }) : t("profile.hiddenSaid", { name: library.name }) });
+    save.mutate({
+      items: next,
+      said: shown ? t("profile.shownSaid", { name: library.name }) : t("profile.hiddenSaid", { name: library.name }),
+    });
   };
   return (
     <Section id="account-libraries" title={t("profile.libraries")} saved={saved && !save.isPending}>
@@ -377,7 +402,11 @@ function LibrariesPart({ profile }: { profile: Profile }) {
       {items.length > 0 && (
         <ol ref={list} className="flex max-w-[40rem] flex-col border-t border-line">
           {items.map((library, index) => (
-            <li key={library.id} data-library={library.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2">
+            <li
+              key={library.id}
+              data-library={library.id}
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-line py-2"
+            >
               <span className={libraryName(library)}>
                 <Icon name={kindIcon(library.kind)} className="size-5 shrink-0 text-ink-soft" />
                 <span className="truncate">{library.name}</span>

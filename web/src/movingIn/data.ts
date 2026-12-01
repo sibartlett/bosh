@@ -151,7 +151,12 @@ export type Choices = {
   plan?: Plan;
 };
 
-export const bringAll: Bring = { watch_history: true, collections_and_playlists: true, matches_and_edits: true, recording_rules: true };
+export const bringAll: Bring = {
+  watch_history: true,
+  collections_and_playlists: true,
+  matches_and_edits: true,
+  recording_rules: true,
+};
 
 const fresh: Choices = { server: null, libraries: {}, people: {}, bring: bringAll };
 const storageKey = "bosh-moving-in";
@@ -204,7 +209,10 @@ export function choicesFor(server: string) {
 }
 
 export function chooseLibrary(section: string, change: Partial<LibraryChoice>, was: LibraryChoice) {
-  choices = { ...choices, libraries: { ...choices.libraries, [section]: { ...was, ...choices.libraries[section], ...change } } };
+  choices = {
+    ...choices,
+    libraries: { ...choices.libraries, [section]: { ...was, ...choices.libraries[section], ...change } },
+  };
   changed();
 }
 
@@ -269,7 +277,12 @@ export function personChoice(person: PlanPerson, chosen: Choices): PersonChoice 
 
 /** Whether Plex asks for a person's PIN that hasn't been typed and checked. */
 export function needsPin(person: PlanPerson, chosen: Choices, checked: Record<string, string>): boolean {
-  return person.kind !== "you" && person.protected && personChoice(person, chosen).becomes !== "leave_out" && !checked[person.plex_user];
+  return (
+    person.kind !== "you" &&
+    person.protected &&
+    personChoice(person, chosen).becomes !== "leave_out" &&
+    !checked[person.plex_user]
+  );
 }
 
 /** The request that starts the move, from the plan and the choices. */
@@ -280,11 +293,21 @@ export function startRequest(plan: Plan, chosen: Choices, checked: Record<string
       .filter((l) => l.status !== "stays_behind")
       .map((l) => {
         const c = libraryChoice(l, chosen);
-        return { section: l.section, bring: comes(l, chosen), into: c.asNew ? null : (c.into ?? null), new: Boolean(c.asNew) };
+        return {
+          section: l.section,
+          bring: comes(l, chosen),
+          into: c.asNew ? null : (c.into ?? null),
+          new: Boolean(c.asNew),
+        };
       }),
     people: plan.people.map((p) => {
       const c = personChoice(p, chosen);
-      return { plex_user: p.plex_user, becomes: c.becomes, profile: c.becomes === "join" ? (c.profile ?? null) : null, pin: checked[p.plex_user] ?? null };
+      return {
+        plex_user: p.plex_user,
+        becomes: c.becomes,
+        profile: c.becomes === "join" ? (c.profile ?? null) : null,
+        pin: checked[p.plex_user] ?? null,
+      };
     }),
     bring: chosen.bring,
     pin: checked[""] ?? null,

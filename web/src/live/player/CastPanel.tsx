@@ -11,11 +11,25 @@ import { kindName } from "../cast";
 import { behindWords } from "./data";
 
 /** The cast button: Watch on another device; on the remote, the device it plays on. */
-export function CastButton(props: { device: string | null; open: boolean; onClick: () => void; ref?: Ref<HTMLButtonElement> }) {
+export function CastButton(props: {
+  device: string | null;
+  open: boolean;
+  onClick: () => void;
+  ref?: Ref<HTMLButtonElement>;
+}) {
   const { t } = useTranslation("live");
   if (props.device === null)
     return (
-      <button ref={props.ref} type="button" className="p-button lv-castbtn" aria-label={t("cast.button")} title={t("cast.button")} aria-expanded={props.open} aria-controls="lv-cast" onClick={props.onClick}>
+      <button
+        ref={props.ref}
+        type="button"
+        className="p-button lv-castbtn"
+        aria-label={t("cast.button")}
+        title={t("cast.button")}
+        aria-expanded={props.open}
+        aria-controls="lv-cast"
+        onClick={props.onClick}
+      >
         <PIcon name="cast" />
       </button>
     );
@@ -80,7 +94,13 @@ export function CastPanel(props: {
           const chosen = props.on === target.id;
           const line = chosen ? null : playingLine(target);
           return (
-            <button key={target.id} type="button" className="p-row" aria-pressed={chosen} onClick={() => props.onChoose(target)}>
+            <button
+              key={target.id}
+              type="button"
+              className="p-row"
+              aria-pressed={chosen}
+              onClick={() => props.onChoose(target)}
+            >
               <PIcon name="tv" />
               <span>
                 {target.name}

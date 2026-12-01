@@ -112,24 +112,39 @@ async function connected(sockets: FakeSocket[], targets: unknown[] = []): Promis
   await vi.waitFor(() => expect(sockets.length).toBeGreaterThan(0));
   const socket = sockets.at(-1)!;
   socket.accept();
-  socket.say({ type: "targets", targets: [...targets, { ...laptop, id: "t-self", name: "This one", state: { playing: "idle" } }] });
+  socket.say({
+    type: "targets",
+    targets: [...targets, { ...laptop, id: "t-self", name: "This one", state: { playing: "idle" } }],
+  });
   socket.say({ type: "announced", id: "t-self" });
   return socket;
 }
 
 const answers = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "answer");
 const commands = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "command");
-const states = (socket: FakeSocket) => socket.sent.filter((m) => m.type === "state").map((m) => m.state as Record<string, unknown>);
+const states = (socket: FakeSocket) =>
+  socket.sent.filter((m) => m.type === "state").map((m) => m.state as Record<string, unknown>);
 
 test("a browser's name says its browser and system, as codes worded where it's shown", () => {
   const named = (agent: string) => wordedName(browserCodes(agent));
-  const mac = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+  const mac =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
   expect(browserCodes(mac)).toEqual({ browser: "safari", system: "mac" });
   expect(named(mac)).toBe("Safari on Mac");
-  expect(named("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0")).toBe("Edge on Windows");
+  expect(
+    named(
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36 Edg/140.0",
+    ),
+  ).toBe("Edge on Windows");
   expect(named("Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0")).toBe("Firefox on Linux");
-  expect(named("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1")).toBe("Chrome on iPhone");
-  expect(named("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36")).toBe("Chrome on Android");
+  expect(
+    named(
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/140.0 Mobile/15E148 Safari/604.1",
+    ),
+  ).toBe("Chrome on iPhone");
+  expect(
+    named("Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Mobile Safari/537.36"),
+  ).toBe("Chrome on Android");
   expect(browserCodes("")).toEqual({});
   expect(named("")).toBe("A browser");
 });
@@ -140,7 +155,11 @@ test("signed in, the browser announces itself as a player, and connects again wh
   start("/");
   const socket = await connected(sockets);
   expect(socket.url).toBe(`ws://${location.host}/api/v1/remote`);
-  expect(socket.sent[0]).toMatchObject({ type: "hello", tab: expect.any(String), can: ["play", "pause", "seek", "tracks", "stop", "volume"] });
+  expect(socket.sent[0]).toMatchObject({
+    type: "hello",
+    tab: expect.any(String),
+    can: ["play", "pause", "seek", "tracks", "stop", "volume"],
+  });
   expect(socket.sent[0]!.name).toBeUndefined();
   expect(socket.sent[0]!.device).toBe(localStorage.getItem("bosh.device"));
   const tab = socket.sent[0]!.tab;
@@ -209,10 +228,18 @@ test("a remote's Play opens the player here, and it reports and obeys", async ()
   socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", start_ms: 0, audio: 1 } });
   expect(answers(socket).at(-1)).toEqual({ type: "answer", id: 1, ok: true });
   await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
-  await vi.waitFor(() => expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", start_ms: 0, audio: 1 }));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({
+      work: "w1",
+      start_ms: 0,
+      audio: 1,
+    }),
+  );
   await screen.findByLabelText("Video");
   // What plays, as the remote sees it.
-  await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ work: "w1", title: "Heat", duration_ms: 6_000_000, audio: 1 }));
+  await vi.waitFor(() =>
+    expect(states(socket).at(-1)).toMatchObject({ work: "w1", title: "Heat", duration_ms: 6_000_000, audio: 1 }),
+  );
   expect(states(socket).at(-1)!.audio_tracks).toEqual([{ id: 1, label: expect.any(String) }]);
 
   socket.say({ type: "command", id: 2, command: { type: "pause" } });
@@ -272,7 +299,8 @@ test("a burst of changes is reported as its last, not each one", async () => {
   await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ work: "w1" }));
   await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ playing: "paused" }));
   const before = states(socket).length;
-  for (let i = 1; i <= 10; i++) socket.say({ type: "command", id: 1 + i, command: { type: "seek", position_ms: i * 60_000 } });
+  for (let i = 1; i <= 10; i++)
+    socket.say({ type: "command", id: 1 + i, command: { type: "seek", position_ms: i * 60_000 } });
   await vi.waitFor(() => expect(states(socket).at(-1)).toMatchObject({ position_ms: 600_000 }));
   expect(states(socket).length - before).toBeLessThanOrEqual(2);
 
@@ -310,7 +338,9 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
 
   // Choosing a player: the trigger names it, and the panel shows what it plays.
   await user.click(list.getByRole("button", { name: /Firefox on Linux/ }));
-  expect(screen.getByRole("button", { name: "Casting and remote control, Play goes to Firefox on Linux" })).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Casting and remote control, Play goes to Firefox on Linux" }),
+  ).toBeTruthy();
   expect(within(menu).getByText("Now playing")).toBeTruthy();
   expect(menu.querySelector("#remote")?.textContent).toContain("Paused Heat · 1:01 of 1:40:00");
   await user.click(within(menu).getByRole("button", { name: "Resume Heat on Firefox on Linux" }));
@@ -321,13 +351,21 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   await user.click(within(menu).getByRole("button", { name: "Stop Heat on Firefox on Linux" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop", command: { type: "stop" } });
   // A refusal is said.
-  socket.say({ type: "error", id: commands(socket).at(-1)!.id as number, code: "gone", message: "That player went away." });
+  socket.say({
+    type: "error",
+    id: commands(socket).at(-1)!.id as number,
+    code: "gone",
+    message: "That player went away.",
+  });
   expect((await within(menu).findByRole("alert")).textContent).toBe("That player went away.");
   await user.keyboard("{Escape}");
 
   // Play on the work's page goes there, with what the page chose.
   await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
-  expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop", command: { type: "play", work: "w1", title: "Heat", start_ms: 0 } });
+  expect(commands(socket).at(-1)).toMatchObject({
+    target: "t-laptop",
+    command: { type: "play", work: "w1", title: "Heat", start_ms: 0 },
+  });
   expect(at.current).toBe("/works/w1");
   socket.say({ type: "done", id: commands(socket).at(-1)!.id as number });
   expect(await screen.findByText("Playing Heat on Firefox on Linux.")).toBeTruthy();
@@ -343,12 +381,19 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
 
   // Back on the same device, with a new id: it's the one chosen again.
   socket.say({ type: "target", target: { ...laptop, id: "t-laptop-2" } });
-  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Casting and remote control, Play goes to Firefox on Linux" })).toBeTruthy());
+  await vi.waitFor(() =>
+    expect(
+      screen.getByRole("button", { name: "Casting and remote control, Play goes to Firefox on Linux" }),
+    ).toBeTruthy(),
+  );
   await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
   expect(commands(socket).at(-1)).toMatchObject({ target: "t-laptop-2", command: { type: "play", work: "w1" } });
 
   // Another tab on that device, on another profile, doesn't take its place.
-  socket.say({ type: "target", target: { ...laptop, id: "t-a-tab", name: "A tab", reachable: false, state: { playing: "idle" } } });
+  socket.say({
+    type: "target",
+    target: { ...laptop, id: "t-a-tab", name: "A tab", reachable: false, state: { playing: "idle" } },
+  });
   socket.say({ type: "target_gone", id: "t-laptop-2" });
   socket.say({ type: "target", target: { ...laptop, id: "t-laptop-3" } });
   await user.click(await screen.findByRole("button", { name: "Play on Firefox on Linux" }));
@@ -365,7 +410,11 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
 
   // Choosing This browser plays here again.
   await user.click(trigger);
-  await user.click(within(screen.getByRole("dialog", { name: "Casting and remote control" })).getByRole("button", { name: /This browser/ }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Casting and remote control" })).getByRole("button", {
+      name: /This browser/,
+    }),
+  );
   expect(screen.getByRole("button", { name: "Casting and remote control" })).toBeTruthy();
   expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
 });
@@ -377,7 +426,11 @@ test("without the server, the menu has this browser alone", async () => {
   start("/");
   await user.click(await screen.findByRole("button", { name: "Casting and remote control" }));
   const menu = screen.getByRole("dialog", { name: "Casting and remote control" });
-  expect(within(menu).getAllByRole("button", { pressed: true }).map((b) => b.textContent)).toEqual(["This browserPlays here"]);
+  expect(
+    within(menu)
+      .getAllByRole("button", { pressed: true })
+      .map((b) => b.textContent),
+  ).toEqual(["This browserPlays here"]);
   expect(menu.textContent).toContain("Can't reach the server right now");
   act(() => undefined);
 });
@@ -403,7 +456,10 @@ const den = {
 test("cast devices are listed as the menu opens, and Play to one that wants a PIN pairs, then plays", async () => {
   const sockets = remoteSockets();
   const sent = signedIn({
-    "GET /api/v1/cast/devices": () => ({ status: 200, body: { status: { casting: true, reachable: true, docker_bridge: false }, devices: [] } }),
+    "GET /api/v1/cast/devices": () => ({
+      status: 200,
+      body: { status: { casting: true, reachable: true, docker_bridge: false }, devices: [] },
+    }),
     "POST /api/v1/cast/devices/t-den/pin": () => ({ status: 204 }),
     "POST /api/v1/cast/devices/t-den/pairing": (body) =>
       (body as { pin: string }).pin === "4821"

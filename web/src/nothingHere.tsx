@@ -8,11 +8,16 @@ import { buttonClass, EmptyState } from "./ui";
 export function NothingHere() {
   const { t } = useTranslation("browse");
   return (
-    <EmptyState icon="search" title={t("nothingHere.title")} level={1} action={
+    <EmptyState
+      icon="search"
+      title={t("nothingHere.title")}
+      level={1}
+      action={
         <Link to="/" className={buttonClass("secondary", "no-underline")}>
           {t("nothingHere.home")}
         </Link>
-      }>
+      }
+    >
       {t("nothingHere.body")}
     </EmptyState>
   );

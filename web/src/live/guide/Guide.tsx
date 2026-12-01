@@ -8,7 +8,17 @@
 // drawn yet; Home and End go to a row's ends; Enter opens a program (its
 // detail) or a channel (to watch it). A number typed goes to its channel.
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { count } from "../../format";
@@ -82,10 +92,15 @@ export function Guide(props: {
   const latest = useRef(props);
   latest.current = props;
   const onStar = useCallback((channel: ChannelView, on: boolean) => latest.current.onStar(channel, on), []);
-  const onProgram = useCallback((channel: ChannelView, program: ProgramView) => latest.current.onProgram(channel, program), []);
+  const onProgram = useCallback(
+    (channel: ChannelView, program: ProgramView) => latest.current.onProgram(channel, program),
+    [],
+  );
   const watch = useCallback(
     (channel: ChannelView) =>
-      navigate(`/live/watch/${channel.id}`, { state: { name: channel.name, number: channel.number, logo: channel.logo, group: channel.group } }),
+      navigate(`/live/watch/${channel.id}`, {
+        state: { name: channel.name, number: channel.number, logo: channel.logo, group: channel.group },
+      }),
     [navigate],
   );
   // The channels playing on a device for this profile, and where Watch goes.
@@ -177,7 +192,8 @@ export function Guide(props: {
   useEffect(() => setTotals(new Map()), [props.sections]);
   const failed = results.find((r) => r.error)?.error ?? null;
 
-  const rowOf = (section: Section, index: number): GuideRow | null => pages.get(`${section.key}:${Math.floor(index / BLOCK)}`)?.[index % BLOCK] ?? null;
+  const rowOf = (section: Section, index: number): GuideRow | null =>
+    pages.get(`${section.key}:${Math.floor(index / BLOCK)}`)?.[index % BLOCK] ?? null;
   const rowData = (row: number): GuideRow | null => {
     const at = rowAt(l, row);
     return at ? rowOf(sections[at.section]!, at.index) : null;
@@ -205,7 +221,11 @@ export function Guide(props: {
     const scrolled = () => {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
-        setView((v) => (v.top === scroll.scrollTop && v.height === scroll.clientHeight ? v : { top: scroll.scrollTop, height: scroll.clientHeight || v.height }));
+        setView((v) =>
+          v.top === scroll.scrollTop && v.height === scroll.clientHeight
+            ? v
+            : { top: scroll.scrollTop, height: scroll.clientHeight || v.height },
+        );
         clipCells();
       });
     };
@@ -244,7 +264,9 @@ export function Guide(props: {
   /** The program of `row` at `time`: the one on then, else the next, else the last. */
   const programAt = (programs: readonly ProgramView[], time: number): ProgramView | null => {
     const shown = programs.filter((p) => p.stop > props.window.from && p.start < props.window.to);
-    return shown.find((p) => p.start <= time && time < p.stop) ?? shown.find((p) => p.start > time) ?? shown.at(-1) ?? null;
+    return (
+      shown.find((p) => p.start <= time && time < p.stop) ?? shown.find((p) => p.start > time) ?? shown.at(-1) ?? null
+    );
   };
   /** The key of what holds the stop in a row, as drawn. */
   const keyIn = (row: number, time: number | null): string | null => {
@@ -255,7 +277,9 @@ export function Guide(props: {
     return program ? `${row}:${program.start}` : `${row}:c`;
   };
   const drawnRows = items.filter((i): i is Extract<typeof i, { kind: "row" }> => i.kind === "row");
-  const visibleRows = drawnRows.filter((i) => i.top + rowH > view.top - timesH && i.top < view.top - timesH + view.height);
+  const visibleRows = drawnRows.filter(
+    (i) => i.top + rowH > view.top - timesH && i.top < view.top - timesH + view.height,
+  );
   let stop: string | null = active ? keyIn(active.row, active.at) : null;
   if (!stop || !drawnRows.some((i) => i.row === active?.row)) {
     stop = null;
@@ -285,7 +309,8 @@ export function Guide(props: {
         const w = xOf(Math.min(program.stop, props.window.to)) - x;
         const visible = scroll.clientWidth - chw;
         if (x < scroll.scrollLeft) scroll.scrollLeft = x;
-        else if (x + Math.min(w, visible) > scroll.scrollLeft + visible) scroll.scrollLeft = x + Math.min(w, visible) - visible;
+        else if (x + Math.min(w, visible) > scroll.scrollLeft + visible)
+          scroll.scrollLeft = x + Math.min(w, visible) - visible;
       }
     } else scroll.scrollLeft = scroll.scrollLeft;
     setView({ top: scroll.scrollTop, height: scroll.clientHeight || view.height });
@@ -335,7 +360,8 @@ export function Guide(props: {
       case "ArrowUp":
       case "PageDown":
       case "PageUp": {
-        const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : event.key === "PageDown" ? page : -page;
+        const by =
+          event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : event.key === "PageDown" ? page : -page;
         const to = Math.max(0, Math.min(l.rows - 1, row + by));
         if (to !== row) next = { row: to, at: mid };
         break;
@@ -356,7 +382,8 @@ export function Guide(props: {
   // ---- Drawn ----
   const ticks: { x: number; label: string }[] = [];
   const nowX = props.today ? xOf(now) : null;
-  for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE) ticks.push({ x: xOf(ms), label: timeOfDay(ms) });
+  for (let ms = props.window.from; ms < props.window.to; ms += 30 * MINUTE)
+    ticks.push({ x: xOf(ms), label: timeOfDay(ms) });
 
   // A half hour's label gives way to the now flag where they'd touch, as
   // drawn: the label runs right of its mark and the flag is centered on now,
@@ -380,7 +407,11 @@ export function Guide(props: {
         <p role="alert" className="lv-notice trouble">
           <Icon name="alert" className="lv-icon" />
           <span>{failed.message}</span>
-          <button type="button" className="lv-btn secondary small" onClick={() => void client.refetchQueries({ queryKey: ["live", "guide", "rows"] })}>
+          <button
+            type="button"
+            className="lv-btn secondary small"
+            onClick={() => void client.refetchQueries({ queryKey: ["live", "guide", "rows"] })}
+          >
             {t("guide.tryAgain")}
           </button>
         </p>
@@ -402,20 +433,27 @@ export function Guide(props: {
               )}
             </div>
           </div>
-          <div ref={rowsBox} className="lv-rows" role="grid" aria-label={props.label} aria-rowcount={l.rows} style={{ height: l.height }}>
+          <div
+            ref={rowsBox}
+            className="lv-rows"
+            role="grid"
+            aria-label={props.label}
+            aria-rowcount={l.rows}
+            style={{ height: l.height }}
+          >
             {items.map((item) => {
               const section = sections[item.section]!;
               if (item.kind === "head")
                 return (
                   <div key={`h:${section.key}`} className="lv-item" role="none" style={{ top: item.top }}>
-                   <div className="lv-sect-head" role="row">
-                    <h2 role="rowheader">
-                      {section.kind === "favorites" && <Icon name="star" className="lv-icon fill-current" />}
-                      <RegionTag region={section.region} className="lv-region" />
-                      <span className="lv-sect-name">{section.title}</span>
-                      <small>{section.total === null ? "" : count(section.total)}</small>
-                    </h2>
-                   </div>
+                    <div className="lv-sect-head" role="row">
+                      <h2 role="rowheader">
+                        {section.kind === "favorites" && <Icon name="star" className="lv-icon fill-current" />}
+                        <RegionTag region={section.region} className="lv-region" />
+                        <span className="lv-sect-name">{section.title}</span>
+                        <small>{section.total === null ? "" : count(section.total)}</small>
+                      </h2>
+                    </div>
                   </div>
                 );
               if (item.kind === "none")
@@ -449,7 +487,9 @@ export function Guide(props: {
                 />
               );
             })}
-            {nowX !== null && <span className="lv-now-line" style={{ left: `calc(var(--chw) + ${nowX}px)` }} aria-hidden="true" />}
+            {nowX !== null && (
+              <span className="lv-now-line" style={{ left: `calc(var(--chw) + ${nowX}px)` }} aria-hidden="true" />
+            )}
           </div>
         </div>
       </div>
@@ -485,15 +525,15 @@ const Row = memo(function Row(props: {
   if (!data)
     return (
       <div className="lv-item" role="none" style={{ top: props.top }}>
-      <div className="lv-row is-loading" role="row" aria-rowindex={props.row + 1}>
-        <div className="lv-chan" role="rowheader">
-          <span className="lv-chan-link" aria-busy="true">
-            <span className="lv-skel lv-skel-logo" />
-            <span className="lv-skel lv-skel-name" />
-          </span>
+        <div className="lv-row is-loading" role="row" aria-rowindex={props.row + 1}>
+          <div className="lv-chan" role="rowheader">
+            <span className="lv-chan-link" aria-busy="true">
+              <span className="lv-skel lv-skel-logo" />
+              <span className="lv-skel lv-skel-name" />
+            </span>
+          </div>
+          <div className="lv-track" />
         </div>
-        <div className="lv-track" />
-      </div>
       </div>
     );
   const { channel } = data;
@@ -504,128 +544,152 @@ const Row = memo(function Row(props: {
   const label = channel.number ? `${channel.number} ${channel.name}` : channel.name;
   return (
     <div className="lv-item" role="none" style={{ top: props.top }}>
-    <div className={channel.offline ? "lv-row is-offline" : "lv-row"} role="row" aria-rowindex={props.row + 1}>
-      <div className="lv-chan" role="rowheader">
-        <a
-          className="lv-chan-link"
-          href={`/live/watch/${channel.id}`}
-          data-key={key("c")}
-          tabIndex={props.stop === key("c") ? 0 : -1}
-          aria-label={
-            props.castOn
-              ? t("cast.playingOnLabel", { name: label, device: props.castOn })
-              : channel.offline
-                ? t("guide.watchOffline", { name: label })
-                : props.watchTo
-                  ? t("cast.watchLabelOn", { name: label, device: props.watchTo })
-                  : t("guide.watch", { name: label })
-          }
-          onFocus={() => props.onFocusKey(key("c"))}
-          onClick={(event) => {
-            event.preventDefault();
-            props.onWatch(channel);
-          }}
-        >
-          <ChannelLogo id={channel.id} name={channel.name} logo={channel.logo} offline={channel.offline} className="lv-logo" />
-          <span className="lv-chan-text">
-            {channel.number && <b>{channel.number}</b>}
-            <span>{channel.name}</span>
-            {channel.offline ? (
-              <small className="lv-off">{t("guide.offline")}</small>
-            ) : (
-              props.castOn && (
-                <small className="lv-oncast">
-                  <Icon name="cast" className="lv-icon" />
-                  <span>{props.castOn}</span>
-                </small>
-              )
-            )}
-          </span>
-        </a>
-        <button
-          type="button"
-          className="lv-star"
-          tabIndex={-1}
-          aria-pressed={props.star}
-          aria-label={props.star ? t("guide.unstar", { name: channel.name }) : t("guide.star", { name: channel.name })}
-          title={props.star ? t("guide.unstarShort") : t("guide.starShort")}
-          onClick={() => props.onStar(channel, !props.star)}
-        >
-          <Icon name="star" className={props.star ? "lv-icon fill-current" : "lv-icon"} />
-        </button>
-      </div>
-      <div className="lv-track" role="presentation">
-        {programs.map((p) => {
-          const x = xOf(Math.max(p.start, window.from));
-          const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
-          const past = props.now >= p.stop;
-          const on = p.start <= props.now && props.now < p.stop;
-          const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
-          const line = programLine(p);
-          const words = [p.title, line, t("guide.at", { time: timeOfDay(p.start) })];
-          if (on) words.push(t("guide.onNow", { count: left }));
-          if (p.new) words.push(t("guide.new"));
-          if (p.live) words.push(t("guide.live"));
-          const mark = past ? undefined : props.marks.get(airingKey(channel.id, p.start));
-          if (mark) words.push(markWords(mark));
-          const cast = on && props.castOn;
-          if (cast) words.push(t("cast.playingOnNow", { device: props.castOn }));
-          return (
-            <button
-              key={p.start}
-              type="button"
-              role="gridcell"
-              className={["lv-cell", on && "is-now", cast && "is-cast", past && "is-past", mark?.state === "conflict" && "is-clash"].filter(Boolean).join(" ")}
-              style={{ left: x, width: w }}
-              data-x={x}
-              data-w={w}
-              data-key={key(String(p.start))}
-              tabIndex={props.stop === key(String(p.start)) ? 0 : -1}
-              aria-label={words.join(", ")}
-              onFocus={() => props.onFocusKey(key(String(p.start)))}
-              onClick={() => props.onProgram(channel, p)}
-            >
-              <span className="lv-cell-text">
-                <strong>
-                  {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
-                  {cast && <Icon name="cast" className="lv-cell-cast" />}
-                  {p.title}
-                </strong>
-                <small>
-                  {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
-                  {line && w > 120 ? ` · ${line}` : ""}
-                </small>
-              </span>
-              {(p.new || p.live) && w > 100 && (
-                <span className="lv-cell-tags">
-                  {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
-                  {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
-                </span>
+      <div className={channel.offline ? "lv-row is-offline" : "lv-row"} role="row" aria-rowindex={props.row + 1}>
+        <div className="lv-chan" role="rowheader">
+          <a
+            className="lv-chan-link"
+            href={`/live/watch/${channel.id}`}
+            data-key={key("c")}
+            tabIndex={props.stop === key("c") ? 0 : -1}
+            aria-label={
+              props.castOn
+                ? t("cast.playingOnLabel", { name: label, device: props.castOn })
+                : channel.offline
+                  ? t("guide.watchOffline", { name: label })
+                  : props.watchTo
+                    ? t("cast.watchLabelOn", { name: label, device: props.watchTo })
+                    : t("guide.watch", { name: label })
+            }
+            onFocus={() => props.onFocusKey(key("c"))}
+            onClick={(event) => {
+              event.preventDefault();
+              props.onWatch(channel);
+            }}
+          >
+            <ChannelLogo
+              id={channel.id}
+              name={channel.name}
+              logo={channel.logo}
+              offline={channel.offline}
+              className="lv-logo"
+            />
+            <span className="lv-chan-text">
+              {channel.number && <b>{channel.number}</b>}
+              <span>{channel.name}</span>
+              {channel.offline ? (
+                <small className="lv-off">{t("guide.offline")}</small>
+              ) : (
+                props.castOn && (
+                  <small className="lv-oncast">
+                    <Icon name="cast" className="lv-icon" />
+                    <span>{props.castOn}</span>
+                  </small>
+                )
               )}
-              {on && <span className="lv-cell-progress" style={{ width: `${((props.now - p.start) / (p.stop - p.start)) * 100}%` }} />}
-            </button>
-          );
-        })}
-        {programs.length === 0 ? (
-          <span className="lv-noguide" style={{ left: 0, width: props.width - 2 }}>
-            <span className="lv-noguide-text">
-              {t("guide.noGuide")}
-              <small>{props.admin ? t("guide.noGuideAdmin") : t("guide.noGuideLine")}</small>
             </span>
-          </span>
-        ) : (
-          lastEnd < window.to &&
-          lastEnd > props.now && (
-            <span className="lv-noguide is-end" style={{ left: xOf(lastEnd), width: Math.max(0, xOf(window.to) - xOf(lastEnd) - 2) }}>
+          </a>
+          <button
+            type="button"
+            className="lv-star"
+            tabIndex={-1}
+            aria-pressed={props.star}
+            aria-label={
+              props.star ? t("guide.unstar", { name: channel.name }) : t("guide.star", { name: channel.name })
+            }
+            title={props.star ? t("guide.unstarShort") : t("guide.starShort")}
+            onClick={() => props.onStar(channel, !props.star)}
+          >
+            <Icon name="star" className={props.star ? "lv-icon fill-current" : "lv-icon"} />
+          </button>
+        </div>
+        <div className="lv-track" role="presentation">
+          {programs.map((p) => {
+            const x = xOf(Math.max(p.start, window.from));
+            const w = Math.max(2, xOf(Math.min(p.stop, window.to)) - x - 2);
+            const past = props.now >= p.stop;
+            const on = p.start <= props.now && props.now < p.stop;
+            const left = Math.max(1, Math.round((p.stop - props.now) / MINUTE));
+            const line = programLine(p);
+            const words = [p.title, line, t("guide.at", { time: timeOfDay(p.start) })];
+            if (on) words.push(t("guide.onNow", { count: left }));
+            if (p.new) words.push(t("guide.new"));
+            if (p.live) words.push(t("guide.live"));
+            const mark = past ? undefined : props.marks.get(airingKey(channel.id, p.start));
+            if (mark) words.push(markWords(mark));
+            const cast = on && props.castOn;
+            if (cast) words.push(t("cast.playingOnNow", { device: props.castOn }));
+            return (
+              <button
+                key={p.start}
+                type="button"
+                role="gridcell"
+                className={[
+                  "lv-cell",
+                  on && "is-now",
+                  cast && "is-cast",
+                  past && "is-past",
+                  mark?.state === "conflict" && "is-clash",
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+                style={{ left: x, width: w }}
+                data-x={x}
+                data-w={w}
+                data-key={key(String(p.start))}
+                tabIndex={props.stop === key(String(p.start)) ? 0 : -1}
+                aria-label={words.join(", ")}
+                onFocus={() => props.onFocusKey(key(String(p.start)))}
+                onClick={() => props.onProgram(channel, p)}
+              >
+                <span className="lv-cell-text">
+                  <strong>
+                    {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
+                    {cast && <Icon name="cast" className="lv-cell-cast" />}
+                    {p.title}
+                  </strong>
+                  <small>
+                    {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
+                    {line && w > 120 ? ` · ${line}` : ""}
+                  </small>
+                </span>
+                {(p.new || p.live) && w > 100 && (
+                  <span className="lv-cell-tags">
+                    {p.new && <span className="lv-tag">{t("guide.newTag")}</span>}
+                    {p.live && <span className="lv-tag">{t("guide.liveTag")}</span>}
+                  </span>
+                )}
+                {on && (
+                  <span
+                    className="lv-cell-progress"
+                    style={{ width: `${((props.now - p.start) / (p.stop - p.start)) * 100}%` }}
+                  />
+                )}
+              </button>
+            );
+          })}
+          {programs.length === 0 ? (
+            <span className="lv-noguide" style={{ left: 0, width: props.width - 2 }}>
               <span className="lv-noguide-text">
-                {t("guide.ends")}
-                <small>{t("guide.endsLine")}</small>
+                {t("guide.noGuide")}
+                <small>{props.admin ? t("guide.noGuideAdmin") : t("guide.noGuideLine")}</small>
               </span>
             </span>
-          )
-        )}
+          ) : (
+            lastEnd < window.to &&
+            lastEnd > props.now && (
+              <span
+                className="lv-noguide is-end"
+                style={{ left: xOf(lastEnd), width: Math.max(0, xOf(window.to) - xOf(lastEnd) - 2) }}
+              >
+                <span className="lv-noguide-text">
+                  {t("guide.ends")}
+                  <small>{t("guide.endsLine")}</small>
+                </span>
+              </span>
+            )
+          )}
+        </div>
       </div>
-    </div>
     </div>
   );
 });

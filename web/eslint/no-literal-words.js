@@ -21,7 +21,8 @@ const LETTER = /\p{L}/u;
 const SENTENCE = /^\p{Lu}\p{Ll}*['’\s….!?:,]/u;
 
 /** Attributes and props whose value people read. */
-const WORDS_ATTRIBUTE = /^(aria-(label|description|roledescription|valuetext|placeholder)|title|placeholder|alt|label|what|message|hint|description|heading|caption|summary|text|confirm|noun)$|(Label|Title|Text|Message|Hint|Description|Placeholder|Caption|Heading|Summary)$/;
+const WORDS_ATTRIBUTE =
+  /^(aria-(label|description|roledescription|valuetext|placeholder)|title|placeholder|alt|label|what|message|hint|description|heading|caption|summary|text|confirm|noun)$|(Label|Title|Text|Message|Hint|Description|Placeholder|Caption|Heading|Summary)$/;
 
 /** The parts of an expression that become its value, through choices. */
 function values(node) {
@@ -62,8 +63,16 @@ export default {
   meta: {
     type: "problem",
     docs: { description: "Words people read come from the catalogs, never the code" },
-    schema: [{ type: "object", properties: { allow: { type: "array", items: { type: "string" } } }, additionalProperties: false }],
-    messages: { words: "“{{text}}”: words people read go in src/locales, through t or Trans (specs/web.md#languages)." },
+    schema: [
+      {
+        type: "object",
+        properties: { allow: { type: "array", items: { type: "string" } } },
+        additionalProperties: false,
+      },
+    ],
+    messages: {
+      words: "“{{text}}”: words people read go in src/locales, through t or Trans (specs/web.md#languages).",
+    },
   },
   create(context) {
     const allow = new Set(context.options[0]?.allow ?? []);
@@ -73,7 +82,11 @@ export default {
       if (reported.has(node)) return;
       reported.add(node);
       const shown = text.trim().replace(/\s+/g, " ");
-      context.report({ node, messageId: "words", data: { text: shown.length > 40 ? `${shown.slice(0, 39)}…` : shown } });
+      context.report({
+        node,
+        messageId: "words",
+        data: { text: shown.length > 40 ? `${shown.slice(0, 39)}…` : shown },
+      });
     };
     const check = (expression) => {
       for (const node of values(expression)) {
@@ -102,7 +115,13 @@ export default {
         if (text === null || !SENTENCE.test(text) || allow.has(text.trim())) return;
         const parent = node.parent;
         // A type, a module's name, a key: not shown.
-        if (parent.type === "TSLiteralType" || parent.type === "ImportDeclaration" || parent.type === "ExportNamedDeclaration" || parent.type === "ExportAllDeclaration") return;
+        if (
+          parent.type === "TSLiteralType" ||
+          parent.type === "ImportDeclaration" ||
+          parent.type === "ExportNamedDeclaration" ||
+          parent.type === "ExportAllDeclaration"
+        )
+          return;
         if (parent.type === "ImportExpression") return;
         if (parent.type === "Property" && parent.key === node) return;
         if (parent.type === "TemplateLiteral") return;

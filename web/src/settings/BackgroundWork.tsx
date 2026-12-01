@@ -44,7 +44,8 @@ const failedQuery = (kind: Kind["kind"]) => ({
 function useBackground() {
   return useQuery({
     ...backgroundQuery,
-    refetchInterval: (query) => (query.state.data?.kinds.some((k) => k.state === "making" || k.asked_now) ? MAKING_EVERY : RESTING_EVERY),
+    refetchInterval: (query) =>
+      query.state.data?.kinds.some((k) => k.state === "making" || k.asked_now) ? MAKING_EVERY : RESTING_EVERY,
   });
 }
 
@@ -73,7 +74,9 @@ export function BackgroundSummary() {
   let what: string;
   if (!busy) {
     const failed = kinds.reduce((n, k) => n + k.failed, 0);
-    what = failed ? t("background.summary.doneFailed", { count: failed, shown: count(failed) }) : t("background.summary.done");
+    what = failed
+      ? t("background.summary.doneFailed", { count: failed, shown: count(failed) })
+      : t("background.summary.done");
   } else {
     const name = t(`background.kinds.${busy.kind}.many`);
     const left = count(busy.to_go);
@@ -103,7 +106,7 @@ export function BackgroundSummary() {
         {/* Its target reaches past its line, without making the line taller. */}
         <button
           type="button"
-          className="relative cursor-pointer font-semibold text-primary-strong underline underline-offset-3 before:absolute before:-inset-y-3 before:inset-x-0 before:content-[''] hover:text-ink"
+          className="relative cursor-pointer font-semibold text-primary-strong underline underline-offset-3 before:absolute before:inset-x-0 before:-inset-y-3 before:content-[''] hover:text-ink"
           onClick={jump}
         >
           {t("background.summary.see")}
@@ -119,12 +122,20 @@ export function BackgroundSection() {
   const background = useBackground();
   return (
     <section aria-labelledby="background-work" className="flex max-w-[64rem] flex-col gap-4 border-t border-line pt-6">
-      <h2 id="background-work" tabIndex={-1} className="font-display text-subheading focus:outline-none focus-visible:outline-2">
+      <h2
+        id="background-work"
+        tabIndex={-1}
+        className="font-display text-subheading focus:outline-none focus-visible:outline-2"
+      >
         {t("background.title")}
       </h2>
       <p className="max-w-[44rem] text-base text-ink-soft">{t("background.line")}</p>
-      {background.error && !background.data && noneMade(background.error) && <p className="text-base text-muted">{t("background.none")}</p>}
-      {background.error && !(noneMade(background.error) && !background.data) && <Problem error={background.error} retry={() => void background.refetch()} />}
+      {background.error && !background.data && noneMade(background.error) && (
+        <p className="text-base text-muted">{t("background.none")}</p>
+      )}
+      {background.error && !(noneMade(background.error) && !background.data) && (
+        <Problem error={background.error} retry={() => void background.refetch()} />
+      )}
       {background.data && (
         <>
           <QuietHours hours={background.data.quiet_hours} />
@@ -152,21 +163,36 @@ function QuietHours({ hours }: { hours: Hours }) {
   const from = hourOf(hours.from);
   const to = hourOf(hours.to);
   const set = useMutation({
-    mutationFn: (body: components["schemas"]["QuietHoursRequest"]) => call(api.PUT("/api/v1/libraries/background/hours", { body })),
+    mutationFn: (body: components["schemas"]["QuietHoursRequest"]) =>
+      call(api.PUT("/api/v1/libraries/background/hours", { body })),
     onMutate: async (body) => {
       setSaved(false);
       // A read on its way would draw the hours from before over these.
       await client.cancelQueries({ queryKey: backgroundQuery.queryKey, exact: true });
       // Shown as chosen at once, so a second choice builds on the first.
       client.setQueryData<Answer>(backgroundQuery.queryKey, (was) =>
-        was && !body.learned ? { ...was, quiet_hours: { ...was.quiet_hours, learned: false, from: body.from ?? was.quiet_hours.from, to: body.to ?? was.quiet_hours.to } } : was,
+        was && !body.learned
+          ? {
+              ...was,
+              quiet_hours: {
+                ...was.quiet_hours,
+                learned: false,
+                from: body.from ?? was.quiet_hours.from,
+                to: body.to ?? was.quiet_hours.to,
+              },
+            }
+          : was,
       );
     },
     onError: () => void client.invalidateQueries({ queryKey: backgroundQuery.queryKey }),
     onSuccess: (_none, body) => {
       setSaved(true);
       void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
-      say(body.learned ? t("background.hours.saidLearned") : t("background.hours.saidSet", { from: hourOf(body.from ?? 0), to: hourOf(body.to ?? 0) }));
+      say(
+        body.learned
+          ? t("background.hours.saidLearned")
+          : t("background.hours.saidSet", { from: hourOf(body.from ?? 0), to: hourOf(body.to ?? 0) }),
+      );
     },
   });
   const all = Array.from({ length: 24 }, (_, h) => h);
@@ -204,10 +230,18 @@ function QuietHours({ hours }: { hours: Hours }) {
       <fieldset id={formId} hidden={!open} className="flex max-w-[62ch] flex-col gap-1 wide:ml-7.5">
         <legend className="mb-1 text-sm font-semibold text-ink-soft">{t("background.hours.legend")}</legend>
         <label className="choice">
-          <input type="radio" name="quiet-hours" checked={hours.learned} disabled={set.isPending} onChange={() => set.mutate({ learned: true })} />
+          <input
+            type="radio"
+            name="quiet-hours"
+            checked={hours.learned}
+            disabled={set.isPending}
+            onChange={() => set.mutate({ learned: true })}
+          />
           <span>
             {t("background.hours.learn")}
-            <small className="text-muted">{hours.learned ? t("background.hours.learnNow", { from, to }) : t("background.hours.learnLine")}</small>
+            <small className="text-muted">
+              {hours.learned ? t("background.hours.learnNow", { from, to }) : t("background.hours.learnLine")}
+            </small>
           </span>
         </label>
         <label className="choice">
@@ -244,21 +278,25 @@ function QuietHours({ hours }: { hours: Hours }) {
             ))}
           </div>
         )}
-        {set.error && (fieldError(set.error, "hours") ? (
-          <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
-            <Icon name="alert" className="mt-px size-4" />
-            {fieldError(set.error, "hours")}
-          </p>
-        ) : (
-          <Problem error={asError(set.error)} />
-        ))}
+        {set.error &&
+          (fieldError(set.error, "hours") ? (
+            <p role="alert" className="flex items-start gap-1.5 text-sm text-danger">
+              <Icon name="alert" className="mt-px size-4" />
+              {fieldError(set.error, "hours")}
+            </p>
+          ) : (
+            <Problem error={asError(set.error)} />
+          ))}
       </fieldset>
     </div>
   );
 }
 
 /** What a kind is doing, in words, with its icon and the line under it. */
-function useNow(kind: Kind, hours: Hours): { icon: IconName | "spinner"; line: ReactNode; under?: ReactNode; done?: boolean } {
+function useNow(
+  kind: Kind,
+  hours: Hours,
+): { icon: IconName | "spinner"; line: ReactNode; under?: ReactNode; done?: boolean } {
   const { t } = useTranslation("settings");
   const from = hourOf(hours.from);
   const to = hourOf(hours.to);
@@ -269,7 +307,9 @@ function useNow(kind: Kind, hours: Hours): { icon: IconName | "spinner"; line: R
     const since = when(kind.paused?.since);
     return {
       icon: "pause",
-      line: kind.paused?.by ? t("background.state.pausedBy", { name: kind.paused.by, when: since }) : t("background.state.paused", { when: since }),
+      line: kind.paused?.by
+        ? t("background.state.pausedBy", { name: kind.paused.by, when: since })
+        : t("background.state.paused", { when: since }),
       under: (
         <Link to="/activity/tasks" className="font-semibold text-primary-strong underline underline-offset-3">
           {t("background.state.resume")}
@@ -306,7 +346,10 @@ function useNow(kind: Kind, hours: Hours): { icon: IconName | "spinner"; line: R
   }
   switch (kind.waiting) {
     case "playback":
-      return { icon: "pause", line: hours.now ? t("background.state.waitPlaybackQuiet") : t("background.state.waitPlayback", { from }) };
+      return {
+        icon: "pause",
+        line: hours.now ? t("background.state.waitPlaybackQuiet") : t("background.state.waitPlayback", { from }),
+      };
     case "busy":
       return { icon: "pause", line: t("background.state.waitBusy") };
     case "transcoder":
@@ -355,7 +398,8 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
       was ? { ...was, kinds: was.kinds.map((k) => (k.kind === kind.kind ? { ...k, ...changes } : k)) } : was,
     );
   const makeNow = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: kind.kind } } })),
+    mutationFn: () =>
+      call(api.POST("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: kind.kind } } })),
     onSuccess: async () => {
       patch({ asked_now: true, can_make_now: false });
       await client.refetchQueries({ queryKey: backgroundQuery.queryKey, exact: true });
@@ -364,7 +408,8 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
     },
   });
   const backToQuiet = useMutation({
-    mutationFn: () => call(api.DELETE("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: kind.kind } } })),
+    mutationFn: () =>
+      call(api.DELETE("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: kind.kind } } })),
     onSuccess: async () => {
       patch({ asked_now: false });
       await client.refetchQueries({ queryKey: backgroundQuery.queryKey, exact: true });
@@ -376,7 +421,10 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
   const left = kind.to_go > 0 && kind.state !== "done";
   const counts = [
     t("background.counts", { done: count(kind.done), files: unit(kind.files) }),
-    left && (kind.nights_left ? t("background.toGoNights", { left: count(kind.to_go), count: kind.nights_left }) : t("background.toGo", { left: count(kind.to_go) })),
+    left &&
+      (kind.nights_left
+        ? t("background.toGoNights", { left: count(kind.to_go), count: kind.nights_left })
+        : t("background.toGo", { left: count(kind.to_go) })),
   ]
     .filter(Boolean)
     .join(" · ");
@@ -387,7 +435,12 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
       className="grid grid-cols-1 items-start gap-x-8 gap-y-2 border-t border-line py-4 wide:grid-cols-[minmax(180px,240px)_minmax(0,1fr)_minmax(156px,auto)] wide:py-5"
     >
       <div>
-        <h3 id={headingId} ref={heading} tabIndex={-1} className={cx("text-base font-semibold focus:outline-none focus-visible:outline-2", off && "text-muted")}>
+        <h3
+          id={headingId}
+          ref={heading}
+          tabIndex={-1}
+          className={cx("text-base font-semibold focus:outline-none focus-visible:outline-2", off && "text-muted")}
+        >
           {name}
         </h3>
         <p className="mt-0.5 text-sm text-muted wide:max-w-[32ch]">{t(`background.kinds.${kind.kind}.what`)}</p>
@@ -397,7 +450,10 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
           {now.icon === "spinner" ? (
             <Spinner className="mt-0.5 size-5 text-ink-soft" />
           ) : (
-            <Icon name={now.icon} className={cx("mt-0.5 size-5 shrink-0", now.done ? "text-primary" : "text-ink-soft")} />
+            <Icon
+              name={now.icon}
+              className={cx("mt-0.5 size-5 shrink-0", now.done ? "text-primary" : "text-ink-soft")}
+            />
           )}
           <span className="flex flex-col gap-0.5">
             <span>{now.line}</span>
@@ -422,19 +478,33 @@ function KindRow({ kind, hours }: { kind: Kind; hours: Hours }) {
           </>
         )}
         {!off && kind.off_for.length > 0 && (
-          <p className="mt-1.5 text-sm text-ink-soft">{t("background.offFor", { names: andList(kind.off_for.map((l) => l.name)) })}</p>
+          <p className="mt-1.5 text-sm text-ink-soft">
+            {t("background.offFor", { names: andList(kind.off_for.map((l) => l.name)) })}
+          </p>
         )}
-        {(kind.failed > 0 || trying.size > 0) && !off && <FailedFiles kind={kind} trying={trying} setTrying={setTrying} />}
+        {(kind.failed > 0 || trying.size > 0) && !off && (
+          <FailedFiles kind={kind} trying={trying} setTrying={setTrying} />
+        )}
         {makeNow.error && <Problem error={asError(makeNow.error)} />}
         {backToQuiet.error && <Problem error={asError(backToQuiet.error)} />}
       </div>
       <div className="flex wide:justify-end">
         {kind.asked_now && kind.to_go > 0 ? (
-          <Button ref={quietButton} kind="quiet" busy={backToQuiet.isPending && t("background.asking")} onClick={() => backToQuiet.mutate()}>
+          <Button
+            ref={quietButton}
+            kind="quiet"
+            busy={backToQuiet.isPending && t("background.asking")}
+            onClick={() => backToQuiet.mutate()}
+          >
             {t("background.backToQuiet")}
           </Button>
         ) : kind.can_make_now ? (
-          <Button ref={nowButton} kind="secondary" busy={makeNow.isPending && t("background.asking")} onClick={() => makeNow.mutate()}>
+          <Button
+            ref={nowButton}
+            kind="secondary"
+            busy={makeNow.isPending && t("background.asking")}
+            onClick={() => makeNow.mutate()}
+          >
             {t("background.makeNow")}
           </Button>
         ) : null}
@@ -473,7 +543,15 @@ const TRY_LOOKED_FOR_MS = 120_000;
  * the server forgets a failure as it takes the try and says nothing of a
  * file made, so a try's row says it's being tried, never that it's made.
  */
-function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: ReadonlyMap<string, Tried>; setTrying: (change: (was: ReadonlyMap<string, Tried>) => ReadonlyMap<string, Tried>) => void }) {
+function FailedFiles({
+  kind,
+  trying,
+  setTrying,
+}: {
+  kind: Kind;
+  trying: ReadonlyMap<string, Tried>;
+  setTrying: (change: (was: ReadonlyMap<string, Tried>) => ReadonlyMap<string, Tried>) => void;
+}) {
   const { t } = useTranslation("settings");
   const say = useSay();
   const [open, setOpen] = useState(false);
@@ -506,7 +584,9 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
   // A try long past that isn't listed again is let go: likely made, and nothing says otherwise.
   useEffect(() => {
     if (!answer) return;
-    const gone = [...trying].filter(([file, f]) => now - f.at >= TRY_LOOKED_FOR_MS && !answer.items.some((i) => i.file === file));
+    const gone = [...trying].filter(
+      ([file, f]) => now - f.at >= TRY_LOOKED_FOR_MS && !answer.items.some((i) => i.file === file),
+    );
     if (gone.length === 0) return;
     setTrying((was) => {
       const still = new Map(was);
@@ -516,7 +596,11 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
   });
   const retry = useMutation({
     mutationFn: (file: Failed) =>
-      call(api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", { params: { path: { kind: kind.kind, file: file.file } } })),
+      call(
+        api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
+          params: { path: { kind: kind.kind, file: file.file } },
+        }),
+      ),
     onSuccess: (_none, file) => {
       const at = Date.now();
       setNow(at);
@@ -541,7 +625,9 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
     say(t("background.failed.againSaid"));
   }, [answer, trying, setTrying, say, t]);
   const items = answer?.items ?? [];
-  const rows = [...items, ...[...trying.values()].map((f) => f.was)].filter((f, n, all) => all.findIndex((g) => g.file === f.file) === n);
+  const rows = [...items, ...[...trying.values()].map((f) => f.was)].filter(
+    (f, n, all) => all.findIndex((g) => g.file === f.file) === n,
+  );
   const place = (file: string) => {
     const n = order.current.indexOf(file);
     return n === -1 ? Number.MAX_SAFE_INTEGER : n;
@@ -559,8 +645,15 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
     <details className="group mt-3 max-w-[640px]" open={open} onToggle={(event) => setOpen(event.currentTarget.open)}>
       <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2.5 rounded-xs text-base font-medium text-ink-soft [&::-webkit-details-marker]:hidden">
         <Icon name="alert" className="size-5 shrink-0 text-caution" />
-        <span>{left > 0 ? t("background.failed.summary", { count: left, shown: count(left) }) : t("background.failed.summaryTried")}</span>
-        <Icon name="down" className="size-4 text-ink-soft transition-transform group-open:rotate-180 motion-reduce:transition-none" />
+        <span>
+          {left > 0
+            ? t("background.failed.summary", { count: left, shown: count(left) })
+            : t("background.failed.summaryTried")}
+        </span>
+        <Icon
+          name="down"
+          className="size-4 text-ink-soft transition-transform group-open:rotate-180 motion-reduce:transition-none"
+        />
       </summary>
       <p className="mt-0.5 mb-2 text-sm text-muted wide:ml-7.5">{t("background.failed.line")}</p>
       {failed.error && <Problem error={failed.error} retry={() => void failed.refetch()} />}
@@ -571,17 +664,28 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
             const isTrying = trying.has(file.file);
             const sending = retry.isPending && retry.variables?.file === file.file;
             return (
-              <li key={file.file} className="grid grid-cols-1 items-center gap-x-3 gap-y-0.5 border-t border-line py-2.5 wide:grid-cols-[minmax(0,1fr)_auto]">
+              <li
+                key={file.file}
+                className="grid grid-cols-1 items-center gap-x-3 gap-y-0.5 border-t border-line py-2.5 wide:grid-cols-[minmax(0,1fr)_auto]"
+              >
                 <p className="font-mono text-sm [overflow-wrap:anywhere]">{file.path}</p>
                 <div className="text-sm text-muted wide:col-start-1">
                   {isTrying ? (
-                    <p id={`tried-${file.file}`} tabIndex={-1} className="text-ink-soft focus:outline-none focus-visible:outline-2">
+                    <p
+                      id={`tried-${file.file}`}
+                      tabIndex={-1}
+                      className="text-ink-soft focus:outline-none focus-visible:outline-2"
+                    >
                       {t("background.failed.trying")}
                     </p>
                   ) : (
                     <>
                       <p>{t(reasonWords(file.reason))}</p>
-                      {file.said && <p className="mt-0.5 font-mono text-xs [overflow-wrap:anywhere]">{t("background.failed.said", { said: file.said })}</p>}
+                      {file.said && (
+                        <p className="mt-0.5 font-mono text-xs [overflow-wrap:anywhere]">
+                          {t("background.failed.said", { said: file.said })}
+                        </p>
+                      )}
                     </>
                   )}
                 </div>
@@ -604,7 +708,9 @@ function FailedFiles({ kind, trying, setTrying }: { kind: Kind; trying: Readonly
         </ul>
       )}
       {answer && answer.total > answer.items.length && (
-        <p className="mt-2 text-sm text-muted wide:ml-7.5">{t("background.failed.more", { shown: count(answer.items.length), total: count(answer.total) })}</p>
+        <p className="mt-2 text-sm text-muted wide:ml-7.5">
+          {t("background.failed.more", { shown: count(answer.items.length), total: count(answer.total) })}
+        </p>
       )}
       {retry.error && <Problem error={asError(retry.error)} />}
     </details>
@@ -633,21 +739,36 @@ export function LibraryBackground({ library }: { library: Detail }) {
   const toggle = useMutation({
     scope: { id: `library-${library.id}` },
     mutationFn: (previews: boolean) =>
-      call(api.PATCH("/api/v1/libraries/{id}", { params: { path: { id: library.id } }, body: { background: { previews } } })),
+      call(
+        api.PATCH("/api/v1/libraries/{id}", {
+          params: { path: { id: library.id } },
+          body: { background: { previews } },
+        }),
+      ),
     onMutate: () => setSaved(false),
     onSuccess: (answer: Detail, previews) => {
       client.setQueryData(key, answer);
       void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
       setSaved(true);
-      say(previews ? t("background.library.saidOn", { name: library.name }) : t("background.library.saidOff", { name: library.name }));
+      say(
+        previews
+          ? t("background.library.saidOn", { name: library.name })
+          : t("background.library.saidOff", { name: library.name }),
+      );
     },
   });
   const remove = useMutation({
     mutationFn: () =>
-      call(api.DELETE("/api/v1/libraries/{id}/background/{kind}", { params: { path: { id: library.id, kind: "previews" } } })),
+      call(
+        api.DELETE("/api/v1/libraries/{id}/background/{kind}", {
+          params: { path: { id: library.id, kind: "previews" } },
+        }),
+      ),
     onSuccess: (answer) => {
       setRemoving(false);
-      client.setQueryData<Detail>(key, (was) => (was?.background ? { ...was, background: { ...was.background, previews_bytes: 0 } } : was));
+      client.setQueryData<Detail>(key, (was) =>
+        was?.background ? { ...was, background: { ...was.background, previews_bytes: 0 } } : was,
+      );
       void client.invalidateQueries({ queryKey: key });
       void client.invalidateQueries({ queryKey: librariesQuery.queryKey });
       void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
@@ -665,7 +786,10 @@ export function LibraryBackground({ library }: { library: Detail }) {
       ? t("background.library.offKept", { size: size(kept) })
       : t("background.library.offNone", { name: library.name });
   return (
-    <section aria-labelledby="library-background" className="flex max-w-[44rem] flex-col gap-4 border-t border-line pt-6">
+    <section
+      aria-labelledby="library-background"
+      className="flex max-w-[44rem] flex-col gap-4 border-t border-line pt-6"
+    >
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="library-background" className="font-display text-subheading">
           {t("background.title")}
@@ -679,7 +803,13 @@ export function LibraryBackground({ library }: { library: Detail }) {
         </Link>
       </p>
       <div ref={switchRef} className="flex flex-col gap-2">
-        <Switch label={t("background.kinds.previews.name")} checked={on} disabled={toggle.isPending} hint={hint} onChange={(checked) => toggle.mutate(checked)} />
+        <Switch
+          label={t("background.kinds.previews.name")}
+          checked={on}
+          disabled={toggle.isPending}
+          hint={hint}
+          onChange={(checked) => toggle.mutate(checked)}
+        />
         {!on && kept > 0 && (
           <Button kind="danger" className="self-start" onClick={() => setRemoving(true)}>
             {t("background.library.remove", { size: size(kept) })}

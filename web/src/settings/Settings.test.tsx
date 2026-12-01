@@ -16,7 +16,16 @@ const detail = (library: typeof movies, root: string) => ({
   language_follows: true,
   country_follows: true,
   locations: [
-    { id: `${library.id}-f`, connection: "c", root, reachable: true, files: 1342, watched: true, walk_every_hours: 24, last_scanned: "2026-11-24T09:31:00Z" },
+    {
+      id: `${library.id}-f`,
+      connection: "c",
+      root,
+      reachable: true,
+      files: 1342,
+      watched: true,
+      walk_every_hours: 24,
+      last_scanned: "2026-11-24T09:31:00Z",
+    },
   ],
 });
 const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member" } };
@@ -56,7 +65,11 @@ test("a member is told Settings are for administrators", async () => {
 test("a member is told who runs the server by name, where the server says", async () => {
   signedIn({}, { ...member, server: { owner: "Simon" } });
   start("/settings/server");
-  expect(await screen.findByText("Settings are for the server's administrators. Ask Simon, who runs this server, if something needs changing.")).toBeTruthy();
+  expect(
+    await screen.findByText(
+      "Settings are for the server's administrators. Ask Simon, who runs this server, if something needs changing.",
+    ),
+  ).toBeTruthy();
 });
 
 test("every area's entry shows, in four groups, and one not built yet says so", async () => {
@@ -80,10 +93,33 @@ test("every area's entry shows, in four groups, and one not built yet says so", 
 test("the server's name saves when it changes; one never set isn't wrong for passing through", async () => {
   let name: string | null = null;
   const sent = signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name, language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name,
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "PATCH /api/v1/server/settings": (body) => {
       name = (body as { name: string }).name;
-      return { status: 200, body: { settings: { name, language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch: [] } };
+      return {
+        status: 200,
+        body: {
+          settings: {
+            name,
+            language: "en",
+            country: "US",
+            time_zone: "Europe/London",
+            time_zone_set: false,
+            host_time_zone: "Europe/London",
+          },
+          refetch: [],
+        },
+      };
     },
   });
   start("/settings/server");
@@ -111,26 +147,68 @@ test("the server's name saves when it changes; one never set isn't wrong for pas
 test("changing the language says what's looked up again, and only that", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "PATCH /api/v1/server/settings": () => ({
       status: 200,
-      body: { settings: { name: "Home", language: "fr", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch: [{ what: "titles", libraries: ["l1", "l2"] }] },
+      body: {
+        settings: {
+          name: "Home",
+          language: "fr",
+          country: "US",
+          time_zone: "Europe/London",
+          time_zone_set: false,
+          host_time_zone: "Europe/London",
+        },
+        refetch: [{ what: "titles", libraries: ["l1", "l2"] }],
+      },
     }),
   });
   start("/settings/server");
   const language = await screen.findByLabelText("Language for titles and summaries");
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries")).toBe(true));
   await userEvent.selectOptions(language, "fr");
-  expect(await screen.findByText(/^Movies and Shows now follow French: works waiting for a match are looked up again/)).toBeTruthy();
+  expect(
+    await screen.findByText(/^Movies and Shows now follow French: works waiting for a match are looked up again/),
+  ).toBeTruthy();
   expect(sentTo(sent, "PATCH /api/v1/server/settings")[0]?.body).toEqual({ language: "fr" });
 });
 
 test("changing the country asks who's signed in again, which carries where ratings start", async () => {
   const sent = signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "PATCH /api/v1/server/settings": () => ({
       status: 200,
-      body: { settings: { name: "Home", language: "en", country: "GB", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch: [] },
+      body: {
+        settings: {
+          name: "Home",
+          language: "en",
+          country: "GB",
+          time_zone: "Europe/London",
+          time_zone_set: false,
+          host_time_zone: "Europe/London",
+        },
+        refetch: [],
+      },
     }),
   });
   start("/settings/server");
@@ -143,7 +221,10 @@ test("changing the country asks who's signed in again, which carries where ratin
 test("the time zone saves when it's chosen, and can follow the computer's again", async () => {
   let zone = { time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" };
   const sent = signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", ...zone } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: { name: "Home", language: "en", country: "US", ...zone },
+    }),
     "PATCH /api/v1/server/settings": (body) => {
       const sentZone = (body as { time_zone: string | null }).time_zone;
       zone = { ...zone, time_zone: sentZone ?? zone.host_time_zone, time_zone_set: sentZone !== null };
@@ -184,7 +265,10 @@ test("TMDB says whose key it uses, never more than its last four characters", as
   let builtIn: string[] = ["api_key"];
   let connections: unknown[] = [tmdb(false)];
   signedIn({
-    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: builtIn }] } }),
+    "GET /api/v1/integrations": () => ({
+      status: 200,
+      body: { items: [{ id: "tmdb", roles: [], built_in: builtIn }] },
+    }),
     "GET /api/v1/connections": () => ({ status: 200, body: { items: connections } }),
   });
   start("/settings/connections");
@@ -210,12 +294,18 @@ test("TMDB says whose key it uses, never more than its last four characters", as
 
 test("a key TMDB refuses says why, and removing yours asks first", async () => {
   const sent = signedIn({
-    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } }),
+    "GET /api/v1/integrations": () => ({
+      status: 200,
+      body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] },
+    }),
     "GET /api/v1/connections": () => ({ status: 200, body: { items: [tmdb(true)] } }),
     "PATCH /api/v1/connections/t": (body) =>
       (body as { settings: { api_key: string | null } }).settings.api_key === null
         ? { status: 200, body: { connection: tmdb(false), facts: [] } }
-        : { status: 422, body: { code: "invalid", message: "The connection didn't open.", details: { reason: "tmdb.key_refused" } } },
+        : {
+            status: 422,
+            body: { code: "invalid", message: "The connection didn't open.", details: { reason: "tmdb.key_refused" } },
+          },
   });
   start("/settings/connections");
   await userEvent.type(await screen.findByLabelText("Replace your key"), "ffff");
@@ -235,7 +325,14 @@ test("a key TMDB refuses says why, and removing yours asks first", async () => {
 
 test("playback's limits stay within what they can be, and video conversion turns off", async () => {
   let view = {
-    transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_qsv"], cores: 4, burns_pictures: true, rockchip_chip_unknown: false },
+    transcoder: {
+      version: "1.0",
+      ffmpeg: "7.1",
+      hardware: ["h264_qsv"],
+      cores: 4,
+      burns_pictures: true,
+      rockchip_chip_unknown: false,
+    },
     video_conversions: { value: 4, set: null as number | null, default: 4, at_most: 32 },
     streams: { value: 8, set: null as number | null, default: 8, at_most: 64 },
     convert_video: true,
@@ -273,7 +370,14 @@ test("playback's limits stay within what they can be, and video conversion turns
 
 test("playback says when Rockchip's engines can't tell their chip, and how to show it to them", async () => {
   const view = (unknown: boolean) => ({
-    transcoder: { version: "1.0", ffmpeg: "7.1", hardware: ["h264_rkmpp", "hevc_rkmpp"], cores: 8, burns_pictures: true, rockchip_chip_unknown: unknown },
+    transcoder: {
+      version: "1.0",
+      ffmpeg: "7.1",
+      hardware: ["h264_rkmpp", "hevc_rkmpp"],
+      cores: 8,
+      burns_pictures: true,
+      rockchip_chip_unknown: unknown,
+    },
     video_conversions: { value: 4, set: null, default: 4, at_most: 32 },
     streams: { value: 8, set: null, default: 8, at_most: 64 },
     convert_video: true,
@@ -282,7 +386,9 @@ test("playback says when Rockchip's engines can't tell their chip, and how to sh
   let unknown = true;
   signedIn({ "GET /api/v1/playback/settings": () => ({ status: 200, body: view(unknown) }) });
   start("/settings/playback");
-  const notice = (await screen.findByText("Rockchip's video engines can't tell which chip they're on.")).closest("[role=status]") as HTMLElement;
+  const notice = (await screen.findByText("Rockchip's video engines can't tell which chip they're on.")).closest(
+    "[role=status]",
+  ) as HTMLElement;
   expect(within(notice).getByText(/convert H\.264 here, but not HEVC, VP9 or AV1/)).toBeTruthy();
   expect(within(notice).getByText("systempaths=unconfined").tagName).toBe("CODE");
   expect(within(notice).getByText("apparmor=unconfined").tagName).toBe("CODE");
@@ -318,10 +424,16 @@ test("libraries move in order, and removing one asks first and says so once", as
   expect(await screen.findByText("/media/Movies")).toBeTruthy();
   expect((screen.getByRole("button", { name: "Move Movies up" }) as HTMLButtonElement).disabled).toBe(true);
   await userEvent.click(screen.getByRole("button", { name: "Move Movies down" }));
-  await waitFor(() => expect(sentTo(sent, "PUT /api/v1/libraries/order")[0]?.body).toEqual({ libraries: ["l2", "l1"] }));
+  await waitFor(() =>
+    expect(sentTo(sent, "PUT /api/v1/libraries/order")[0]?.body).toEqual({ libraries: ["l2", "l1"] }),
+  );
   const list = screen.getByRole("list", { name: "Shows's folders" }).closest("ol") as HTMLElement;
   await waitFor(() =>
-    expect(within(list).getAllByRole("heading", { level: 2 }).map((t) => t.textContent)).toEqual(["Shows", "Movies"]),
+    expect(
+      within(list)
+        .getAllByRole("heading", { level: 2 })
+        .map((t) => t.textContent),
+    ).toEqual(["Shows", "Movies"]),
   );
 
   await userEvent.click(screen.getByRole("link", { name: "Edit Movies" }));
@@ -354,7 +466,10 @@ test("what a page said when it sent you on is said once, not again on Back and F
     );
   }
   render(
-    <MemoryRouter initialEntries={["/before", { pathname: "/after", state: { flash: "Removed Movies." } }]} initialIndex={1}>
+    <MemoryRouter
+      initialEntries={["/before", { pathname: "/after", state: { flash: "Removed Movies." } }]}
+      initialIndex={1}
+    >
       <Page />
     </MemoryRouter>,
   );
@@ -386,7 +501,10 @@ test("what a page said when it sent you on is said once, not again on Back and F
     );
   }
   render(
-    <MemoryRouter initialEntries={["/before", { pathname: "/after", state: { flash: "Removed Movies." } }]} initialIndex={1}>
+    <MemoryRouter
+      initialEntries={["/before", { pathname: "/after", state: { flash: "Removed Movies." } }]}
+      initialIndex={1}
+    >
       <Routes>
         <Route path="/after" element={<Away />} />
         <Route path="*" element={<Elsewhere />} />
@@ -401,7 +519,17 @@ test("what a page said when it sent you on is said once, not again on Back and F
 
 test("a new library follows the server's language and country unless another is chosen", async () => {
   const sent = signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "fr", country: "GB", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "fr",
+        country: "GB",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
     "POST /api/v1/libraries": (body) => ({ status: 201, body: { ...movies, name: (body as { name: string }).name } }),
   });
@@ -431,7 +559,17 @@ test("a new library follows the server's language and country unless another is 
 test("a library's language is set, and follows the server's again when that's chosen", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "PATCH /api/v1/libraries/l1": (body) => {
       const { language } = body as { language: string | null };
       return {
@@ -452,7 +590,10 @@ test("a library's language is set, and follows the server's again when that's ch
 
 test("without the server's language and country, a new library shows none to choose and isn't sent", async () => {
   const sent = signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 500, body: { code: "internal", message: "The settings can't be read." } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 500,
+      body: { code: "internal", message: "The settings can't be read." },
+    }),
     "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
   });
   start("/settings/libraries/new");
@@ -470,7 +611,10 @@ test("a library's folder is added from the server's folders", async () => {
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
     "GET /api/v1/folders": (_, url) =>
       url.searchParams.get("path") === "/media"
-        ? { status: 200, body: { path: "/media", parent: null, items: [{ name: "More", path: "/media/More" }], more: false } }
+        ? {
+            status: 200,
+            body: { path: "/media", parent: null, items: [{ name: "More", path: "/media/More" }], more: false },
+          }
         : { status: 200, body: { path: null, parent: null, items: [{ name: "media", path: "/media" }], more: false } },
     "POST /api/v1/libraries/l1/locations": (body) => ({
       status: 201,
@@ -487,11 +631,24 @@ test("a library's folder is added from the server's folders", async () => {
 
 test("a folder that can't be read is left the way it came", async () => {
   signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "GET /api/v1/folders": (_, url) =>
       url.searchParams.get("path") === "/locked"
         ? { status: 404, body: { code: "not_found", message: "That folder isn't there, or can't be read." } }
-        : { status: 200, body: { path: null, parent: null, items: [{ name: "locked", path: "/locked" }], more: false } },
+        : {
+            status: 200,
+            body: { path: null, parent: null, items: [{ name: "locked", path: "/locked" }], more: false },
+          },
   });
   start("/settings/libraries/new");
   await userEvent.click(await screen.findByRole("button", { name: "Choose folder…" }));
@@ -529,7 +686,9 @@ test("a playback part that fails says so under itself, isn't 'Saved', and shows 
   signedIn({
     "GET /api/v1/playback/settings": () => ({ status: 200, body: view }),
     "PATCH /api/v1/playback/settings": () =>
-      fail ? { status: 500, body: { code: "internal", message: "It couldn't be saved." } } : { status: 200, body: view },
+      fail
+        ? { status: 500, body: { code: "internal", message: "It couldn't be saved." } }
+        : { status: 200, body: view },
   });
   start("/settings/playback");
   const limits = (await screen.findByRole("heading", { name: "Limits" })).closest("section") as HTMLElement;
@@ -553,10 +712,30 @@ test("a country nothing follows is just said, and library names keep their case"
   let refetch: unknown[] = [];
   signedIn({
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l3", name: "iTunes", kind: "music" }] } }),
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "PATCH /api/v1/server/settings": () => ({
       status: 200,
-      body: { settings: { name: "Home", language: "en", country: "GB", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" }, refetch },
+      body: {
+        settings: {
+          name: "Home",
+          language: "en",
+          country: "GB",
+          time_zone: "Europe/London",
+          time_zone_set: false,
+          host_time_zone: "Europe/London",
+        },
+        refetch,
+      },
     }),
   });
   start("/settings/server");
@@ -586,7 +765,10 @@ test("an order the server refuses goes back, and the list is read again", async 
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, shows] } }),
     "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail(movies, "/media/Movies") }),
     "GET /api/v1/libraries/l2": () => ({ status: 200, body: detail(shows, "/media/Shows") }),
-    "PUT /api/v1/libraries/order": () => ({ status: 422, body: { code: "invalid", message: "Send every library once." } }),
+    "PUT /api/v1/libraries/order": () => ({
+      status: 422,
+      body: { code: "invalid", message: "Send every library once." },
+    }),
   });
   start("/settings/libraries");
   await screen.findByText("/media/Movies");
@@ -703,7 +885,9 @@ test("after your key and its connection are removed, a key saved makes one again
   const sent = signedIn({
     "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: [] }] } }),
     "GET /api/v1/connections": () =>
-      removed ? { status: 500, body: { code: "internal", message: "Not now." } } : { status: 200, body: { items: [tmdb(true)] } },
+      removed
+        ? { status: 500, body: { code: "internal", message: "Not now." } }
+        : { status: 200, body: { items: [tmdb(true)] } },
     "DELETE /api/v1/connections/t": () => {
       removed = true;
       return { status: 204 };
@@ -722,7 +906,17 @@ test("after your key and its connection are removed, a key saved makes one again
 test("going back from a top that can't be read", async () => {
   let sentTops = 0;
   signedIn({
-    "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Home", language: "en", country: "US", time_zone: "Europe/London", time_zone_set: false, host_time_zone: "Europe/London" } }),
+    "GET /api/v1/server/settings": () => ({
+      status: 200,
+      body: {
+        name: "Home",
+        language: "en",
+        country: "US",
+        time_zone: "Europe/London",
+        time_zone_set: false,
+        host_time_zone: "Europe/London",
+      },
+    }),
     "GET /api/v1/folders": (_, url) =>
       url.searchParams.get("path") === "/media"
         ? { status: 200, body: { path: "/media", parent: null, items: [], more: false } }
@@ -747,7 +941,10 @@ test("a name typed back to what's saved follows a change from elsewhere", async 
       return { status: 200, body: { ...detail(movies, "/media/Movies"), name: reads === 1 ? "Movies" : "Films" } };
     },
     "GET /api/v1/folders": () => ({ status: 200, body: { path: "/media", parent: null, items: [], more: false } }),
-    "POST /api/v1/libraries/l1/locations": () => ({ status: 201, body: { id: "f2", connection: "c", root: "/media", reachable: true } }),
+    "POST /api/v1/libraries/l1/locations": () => ({
+      status: 201,
+      body: { id: "f2", connection: "c", root: "/media", reachable: true },
+    }),
   });
   start("/settings/libraries/l1");
   const field = (await screen.findByLabelText("Name")) as HTMLInputElement;
@@ -762,9 +959,14 @@ test("a name typed back to what's saved follows a change from elsewhere", async 
 test("removing your key with Bosh's own to fall back on shows Bosh's own at once", async () => {
   let removed = false;
   signedIn({
-    "GET /api/v1/integrations": () => ({ status: 200, body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] } }),
+    "GET /api/v1/integrations": () => ({
+      status: 200,
+      body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] },
+    }),
     "GET /api/v1/connections": () =>
-      removed ? { status: 500, body: { code: "internal", message: "Not now." } } : { status: 200, body: { items: [tmdb(true)] } },
+      removed
+        ? { status: 500, body: { code: "internal", message: "Not now." } }
+        : { status: 200, body: { items: [tmdb(true)] } },
     "PATCH /api/v1/connections/t": () => {
       removed = true;
       return { status: 200, body: { connection: tmdb(false), facts: [] } };

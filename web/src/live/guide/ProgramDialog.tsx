@@ -59,7 +59,13 @@ export function ProgramDialog(props: {
   const start = new Date(p.start);
   const today = new Date(now);
   const sameDay = start.toDateString() === today.toDateString();
-  const dayWords = on ? t("program.onNow") : sameDay ? (past ? t("program.earlierToday") : t("program.today")) : start.toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
+  const dayWords = on
+    ? t("program.onNow")
+    : sameDay
+      ? past
+        ? t("program.earlierToday")
+        : t("program.today")
+      : start.toLocaleDateString(locale(), { weekday: "long", month: "long", day: "numeric" });
   const line = programLine(p);
   const left = Math.max(1, Math.round((p.stop - now) / 60_000));
   const share = on ? (now - p.start) / (p.stop - p.start) : 0;
@@ -101,7 +107,13 @@ export function ProgramDialog(props: {
     }
   })();
   const work = recording.work;
-  const facts = [line, `${dayWords}, ${timeSpan(p.start, p.stop)}`, duration(p.stop - p.start), p.year ? String(p.year) : null, p.rating].filter(Boolean);
+  const facts = [
+    line,
+    `${dayWords}, ${timeSpan(p.start, p.stop)}`,
+    duration(p.stop - p.start),
+    p.year ? String(p.year) : null,
+    p.rating,
+  ].filter(Boolean);
   return (
     <dialog
       ref={dialog}
@@ -117,7 +129,13 @@ export function ProgramDialog(props: {
     >
       <div className="lv-dlg-hero">
         <span className="lv-dlg-plate">
-          <ChannelLogo id={channel.id} name={channel.name} logo={channel.logo} offline={channel.offline} className="lv-dlg-logo" />
+          <ChannelLogo
+            id={channel.id}
+            name={channel.name}
+            logo={channel.logo}
+            offline={channel.offline}
+            className="lv-dlg-logo"
+          />
         </span>
         <button type="button" className="lv-dlg-x" aria-label={t("program.close")} onClick={props.onClose}>
           <Icon name="close" className="lv-icon" />
@@ -146,10 +164,16 @@ export function ProgramDialog(props: {
         {mark && !past && (
           <p className="lv-dlg-rec">
             <RecordMark now={mark.state === "recording"}>{markWords(mark)}</RecordMark>
-            {rule && (rule.kind === "series" || rule.kind === "new") && <span className="lv-dlg-rule">{t("program.byRule", { title: rule.title })}</span>}
+            {rule && (rule.kind === "series" || rule.kind === "new") && (
+              <span className="lv-dlg-rule">{t("program.byRule", { title: rule.title })}</span>
+            )}
           </p>
         )}
-        {p.description ? <p className="lv-dlg-summary">{p.description}</p> : <p className="lv-dlg-summary muted">{past ? t("program.aired") : t("program.noSummary")}</p>}
+        {p.description ? (
+          <p className="lv-dlg-summary">{p.description}</p>
+        ) : (
+          <p className="lv-dlg-summary muted">{past ? t("program.aired") : t("program.noSummary")}</p>
+        )}
         {p.categories.length > 0 && <p className="lv-dlg-cats">{p.categories.join(" · ")}</p>}
         {channel.offline && (
           <div className="lv-notice trouble">
@@ -169,7 +193,12 @@ export function ProgramDialog(props: {
           )}
           {canRecord && !mark && (
             <>
-              <button type="button" className={on ? "lv-btn secondary" : "lv-btn primary"} disabled={busy} onClick={() => record("program")}>
+              <button
+                type="button"
+                className={on ? "lv-btn secondary" : "lv-btn primary"}
+                disabled={busy}
+                onClick={() => record("program")}
+              >
                 {recording.record.isPending ? <Spinner /> : <Icon name="record" className="lv-icon" />}
                 {recording.movie ? t("program.recordMovie") : t("program.record")}
               </button>
@@ -184,7 +213,12 @@ export function ProgramDialog(props: {
           {props.records && !past && mark && (
             <>
               {rule && (
-                <button type="button" className="lv-btn secondary" disabled={busy} onClick={() => props.onRule(rule, rule.kind === "movie" ? "movie" : "program")}>
+                <button
+                  type="button"
+                  className="lv-btn secondary"
+                  disabled={busy}
+                  onClick={() => props.onRule(rule, rule.kind === "movie" ? "movie" : "program")}
+                >
                   <Icon name="pencil" className="lv-icon" />
                   {recording.series ? t("program.changeRule") : t("program.options")}
                 </button>
@@ -206,7 +240,11 @@ export function ProgramDialog(props: {
                   type="button"
                   className="lv-btn quiet"
                   disabled={busy}
-                  onClick={() => recording.unrecord.mutate(undefined, { onSuccess: () => setSaid(t("rec.unrecorded", { title: p.title })) })}
+                  onClick={() =>
+                    recording.unrecord.mutate(undefined, {
+                      onSuccess: () => setSaid(t("rec.unrecorded", { title: p.title })),
+                    })
+                  }
                 >
                   {recording.unrecord.isPending && <Spinner />}
                   {recording.series ? t("program.skip") : t("program.dontRecord")}
@@ -254,7 +292,10 @@ export function ProgramDialog(props: {
         )}
         {props.records && !past && noteWords && (
           <p className="lv-dlg-note">
-            <Icon name={recording.note === "has" || recording.note === "hasEpisode" ? "check" : "info"} className="lv-icon" />
+            <Icon
+              name={recording.note === "has" || recording.note === "hasEpisode" ? "check" : "info"}
+              className="lv-icon"
+            />
             {noteWords}
           </p>
         )}
@@ -301,7 +342,7 @@ function WatchButton(props: {
   if (!casts()) return main;
   const devices = channelDevices(remote);
   return (
-    <span className="relative lv-split">
+    <span className="lv-split relative">
       {main}
       <button
         ref={more}
@@ -318,10 +359,14 @@ function WatchButton(props: {
           let origin = { top: 0, left: 0 };
           if (wrapper) {
             const placed = wrapper.getBoundingClientRect();
-            origin = { top: placed.top - (parseFloat(wrapper.style.top) || 0), left: placed.left - (parseFloat(wrapper.style.left) || 0) };
+            origin = {
+              top: placed.top - (parseFloat(wrapper.style.top) || 0),
+              left: placed.left - (parseFloat(wrapper.style.left) || 0),
+            };
           }
           // Above the button when the window has no room for it below.
-          const up = !!box && box.bottom + 8 + 380 > globalThis.innerHeight && box.top - 8 > globalThis.innerHeight - box.bottom;
+          const up =
+            !!box && box.bottom + 8 + 380 > globalThis.innerHeight && box.top - 8 > globalThis.innerHeight - box.bottom;
           if (box) setAt({ top: (up ? box.top - 8 : box.bottom + 8) - origin.top, left: box.right - origin.left, up });
           setOpen(!open);
         }}
@@ -330,58 +375,70 @@ function WatchButton(props: {
       </button>
       {/* Placed by the window, under its button: the dialog's scroll would cut it off. */}
       <div ref={anchor} className="lv-where-at" style={at ? { top: at.top, left: at.left } : undefined}>
-      <Menu label={t("cast.where.label")} title={t("cast.where.label")} open={open} onClose={() => setOpen(false)} trigger={more} className={at?.up ? "more-menu lv-where is-up" : "more-menu lv-where"}>
-        <p className="menu-head">{t("cast.where.once")}</p>
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            props.onWatch({ here: true });
-          }}
+        <Menu
+          label={t("cast.where.label")}
+          title={t("cast.where.label")}
+          open={open}
+          onClose={() => setOpen(false)}
+          trigger={more}
+          className={at?.up ? "more-menu lv-where is-up" : "more-menu lv-where"}
         >
-          <Icon name="computer" />
-          <span>
-            {t("cast.where.here")}
-            <small>{t("cast.where.hereLine")}</small>
-          </span>
-        </button>
-        {devices.map((device) => {
-          const line = playingLine(device);
-          return (
-            <button
-              key={device.id}
-              type="button"
-              onClick={() => {
-                setOpen(false);
-                props.onWatch({ on: device.id });
-              }}
-            >
-              <Icon name="tv" />
-              <span>
-                {t("cast.where.on", { device: device.name })}
-                <small>{line ? t("cast.kindAndLine", { kind: kindName(device), line }) : kindName(device)}</small>
-              </span>
-            </button>
-          );
-        })}
-        <div className="where-default">
-          <p>
-            <Trans t={t} i18nKey="cast.where.goesTo" values={{ name: to?.name ?? t("cast.thisBrowser") }} components={{ strong: <strong /> }} />
-          </p>
-          {props.onChangeWhere && (
-            <button
-              type="button"
-              aria-label={t("cast.where.changeLabel")}
-              onClick={() => {
-                setOpen(false);
-                props.onChangeWhere?.();
-              }}
-            >
-              {t("cast.where.change")}
-            </button>
-          )}
-        </div>
-      </Menu>
+          <p className="menu-head">{t("cast.where.once")}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              props.onWatch({ here: true });
+            }}
+          >
+            <Icon name="computer" />
+            <span>
+              {t("cast.where.here")}
+              <small>{t("cast.where.hereLine")}</small>
+            </span>
+          </button>
+          {devices.map((device) => {
+            const line = playingLine(device);
+            return (
+              <button
+                key={device.id}
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  props.onWatch({ on: device.id });
+                }}
+              >
+                <Icon name="tv" />
+                <span>
+                  {t("cast.where.on", { device: device.name })}
+                  <small>{line ? t("cast.kindAndLine", { kind: kindName(device), line }) : kindName(device)}</small>
+                </span>
+              </button>
+            );
+          })}
+          <div className="where-default">
+            <p>
+              <Trans
+                t={t}
+                i18nKey="cast.where.goesTo"
+                values={{ name: to?.name ?? t("cast.thisBrowser") }}
+                components={{ strong: <strong /> }}
+              />
+            </p>
+            {props.onChangeWhere && (
+              <button
+                type="button"
+                aria-label={t("cast.where.changeLabel")}
+                onClick={() => {
+                  setOpen(false);
+                  props.onChangeWhere?.();
+                }}
+              >
+                {t("cast.where.change")}
+              </button>
+            )}
+          </div>
+        </Menu>
       </div>
     </span>
   );

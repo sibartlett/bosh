@@ -8,7 +8,10 @@ test("why it's unavailable goes by the server's id, not its words", () => {
   expect(problemOf(unavailable("offline"))).toEqual({ kind: "unavailable" });
   expect(problemOf(unavailable("transcoder_down"))).toEqual({ kind: "no-transcoder" });
   // Any other is in the server's words, which come in the language shown.
-  expect(problemOf(unavailable("transcoder_busy"))).toEqual({ kind: "other", message: "This can't play now: the transcoder can't make streams now." });
+  expect(problemOf(unavailable("transcoder_busy"))).toEqual({
+    kind: "other",
+    message: "This can't play now: the transcoder can't make streams now.",
+  });
   // Words that once said it no longer decide.
   expect(problemOf(unavailable("every copy's location is offline", "x"))).toEqual({ kind: "other", message: "x" });
 });

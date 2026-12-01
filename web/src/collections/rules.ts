@@ -48,7 +48,22 @@ export function newKey(): string {
 }
 
 /** What a field's values are. */
-export type Values = "text" | "tag" | "person" | "collection" | "number" | "rating" | "stars" | "minutes" | "votes" | "year" | "decade" | "date" | "choice" | "flag" | "language";
+export type Values =
+  | "text"
+  | "tag"
+  | "person"
+  | "collection"
+  | "number"
+  | "rating"
+  | "stars"
+  | "minutes"
+  | "votes"
+  | "year"
+  | "decade"
+  | "date"
+  | "choice"
+  | "flag"
+  | "language";
 
 export interface FieldSpec {
   name: string;
@@ -92,7 +107,13 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: "hdr", ops: ["is"], values: "flag" },
   { name: "audio_language", ops: SET_OPS, values: "language" },
   { name: "subtitle_language", ops: SET_OPS, values: "language" },
-  { name: "watch_state", ops: SET_OPS, values: "choice", choices: ["unwatched", "in_progress", "watched"], viewer: true },
+  {
+    name: "watch_state",
+    ops: SET_OPS,
+    values: "choice",
+    choices: ["unwatched", "in_progress", "watched"],
+    viewer: true,
+  },
   { name: "times_watched", ops: ["is", "at_least", "at_most"], values: "number", viewer: true },
   { name: "last_watched", ops: WHEN_OPS, values: "date", viewer: true },
   { name: "my_rating", ops: ["is", "at_least", "at_most", "between", "set", "not_set"], values: "stars", viewer: true },
@@ -101,7 +122,10 @@ export const FIELDS: readonly FieldSpec[] = [
 
 /** The field select's groups, in order (DESIGN.md: The title, People, Dates, Ratings, The copy, For whoever is looking). */
 export const FIELD_GROUPS: readonly { name: string; fields: readonly string[] }[] = [
-  { name: "title", fields: ["title", "genre", "label", "collection", "studio", "network", "country", "content_rating", "edition"] },
+  {
+    name: "title",
+    fields: ["title", "genre", "label", "collection", "studio", "network", "country", "content_rating", "edition"],
+  },
   { name: "people", fields: ["actor", "director", "writer", "producer"] },
   { name: "dates", fields: ["year", "decade", "released", "added"] },
   { name: "ratings", fields: ["critic_rating", "audience_rating", "audience_votes"] },
@@ -113,13 +137,45 @@ export const FIELD_GROUPS: readonly { name: string; fields: readonly string[] }[
 export const KINDS = ["movie", "show", "episode"] as const;
 
 /** What a rule may be sorted by, as the server has them. */
-export const SORTS = ["title", "year", "released", "added", "audience_rating", "critic_rating", "duration", "times_watched", "last_watched", "random"] as const;
+export const SORTS = [
+  "title",
+  "year",
+  "released",
+  "added",
+  "audience_rating",
+  "critic_rating",
+  "duration",
+  "times_watched",
+  "last_watched",
+  "random",
+] as const;
 
 /** How far "in the last…" counts. */
 export const UNITS = ["days", "weeks", "months", "years"] as const;
 
 /** The languages offered for audio and subtitles, as probes write them. */
-export const LANGUAGES = ["eng", "spa", "fra", "deu", "ita", "por", "jpn", "kor", "zho", "hin", "rus", "ara", "nld", "swe", "nor", "dan", "fin", "pol", "tur", "heb"] as const;
+export const LANGUAGES = [
+  "eng",
+  "spa",
+  "fra",
+  "deu",
+  "ita",
+  "por",
+  "jpn",
+  "kor",
+  "zho",
+  "hin",
+  "rus",
+  "ara",
+  "nld",
+  "swe",
+  "nor",
+  "dan",
+  "fin",
+  "pol",
+  "tur",
+  "heb",
+] as const;
 
 export function fieldSpec(field: string): FieldSpec | undefined {
   return FIELDS.find((spec) => spec.name === field);
@@ -140,7 +196,12 @@ export function valuesWanted(spec: FieldSpec, op: string): number | "many" {
 export function newCondition(field = "genre"): Condition {
   const spec = fieldSpec(field) ?? FIELDS[1]!;
   const op = spec.ops[0] ?? "is";
-  return { key: newKey(), field: spec.name, op, values: spec.values === "flag" ? [true] : spec.values === "choice" && spec.viewer ? [spec.choices?.[0] ?? ""] : [] };
+  return {
+    key: newKey(),
+    field: spec.name,
+    op,
+    values: spec.values === "flag" ? [true] : spec.values === "choice" && spec.viewer ? [spec.choices?.[0] ?? ""] : [],
+  };
 }
 
 /** A condition moved to another comparison: what still fits is kept. */
@@ -172,7 +233,9 @@ export function complete(condition: Condition): boolean {
 
 /** Each condition, with its place (its index in each group, from the outermost). */
 export function conditions(group: Group, at: number[] = []): { at: number[]; condition: Condition }[] {
-  return group.items.flatMap((clause, n) => (isGroup(clause) ? conditions(clause, [...at, n]) : [{ at: [...at, n], condition: clause }]));
+  return group.items.flatMap((clause, n) =>
+    isGroup(clause) ? conditions(clause, [...at, n]) : [{ at: [...at, n], condition: clause }],
+  );
 }
 
 /** Whether part of a rule is about the person looking. */
@@ -198,7 +261,9 @@ function readGroup(value: unknown): Group {
         key: newKey(),
         field: typeof clause.field === "string" ? clause.field : "",
         op: typeof clause.op === "string" ? clause.op : "",
-        values: Array.isArray(clause.values) ? (clause.values as unknown[]).filter((v): v is Value => ["string", "number", "boolean"].includes(typeof v)) : [],
+        values: Array.isArray(clause.values)
+          ? (clause.values as unknown[]).filter((v): v is Value => ["string", "number", "boolean"].includes(typeof v))
+          : [],
       };
       if (typeof clause.unit === "string") condition.unit = clause.unit;
       return condition;
@@ -252,7 +317,12 @@ export function writeRule(rule: Rule, counting = false): { json: Json; places: M
     }
     return { [group.any ? "any" : "all"]: items };
   };
-  const json: Json = { version: 1, kind: rule.kind, match: write(rule.match, []), sort: { by: rule.sort, descending: rule.descending } };
+  const json: Json = {
+    version: 1,
+    kind: rule.kind,
+    match: write(rule.match, []),
+    sort: { by: rule.sort, descending: rule.descending },
+  };
   if (rule.limit !== null) json.limit = rule.limit;
   return { json, places };
 }
@@ -321,8 +391,30 @@ export function choiceName(value: string): string {
 /** A language's name from its three letters ("eng" → "English"). */
 export function languageName(code: string): string {
   const two: Record<string, string> = {
-    eng: "en", spa: "es", fra: "fr", fre: "fr", deu: "de", ger: "de", ita: "it", por: "pt", jpn: "ja", kor: "ko", zho: "zh", chi: "zh", hin: "hi",
-    rus: "ru", ara: "ar", nld: "nl", dut: "nl", swe: "sv", nor: "no", dan: "da", fin: "fi", pol: "pl", tur: "tr", heb: "he",
+    eng: "en",
+    spa: "es",
+    fra: "fr",
+    fre: "fr",
+    deu: "de",
+    ger: "de",
+    ita: "it",
+    por: "pt",
+    jpn: "ja",
+    kor: "ko",
+    zho: "zh",
+    chi: "zh",
+    hin: "hi",
+    rus: "ru",
+    ara: "ar",
+    nld: "nl",
+    dut: "nl",
+    swe: "sv",
+    nor: "no",
+    dan: "da",
+    fin: "fi",
+    pol: "pl",
+    tur: "tr",
+    heb: "he",
   };
   try {
     return new Intl.DisplayNames([locale()], { type: "language" }).of(two[code] ?? code) ?? code;
@@ -380,10 +472,17 @@ function valueWords(spec: FieldSpec | undefined, value: Value, names: (id: strin
 }
 
 /** A condition's values in words: "“Thriller” or “Horror”", "1990 and 1999", "30 days". */
-function valuesWords(condition: Condition, spec: FieldSpec | undefined, names: (id: string) => string | undefined): string {
+function valuesWords(
+  condition: Condition,
+  spec: FieldSpec | undefined,
+  names: (id: string) => string | undefined,
+): string {
   if (condition.op === "in_last" || condition.op === "not_in_last") {
     const n = Number(condition.values[0] ?? 0);
-    return say(`rules.units.${UNITS.includes(condition.unit as (typeof UNITS)[number]) ? condition.unit : "days"}`, { count: n, shown: count(n) });
+    return say(`rules.units.${UNITS.includes(condition.unit as (typeof UNITS)[number]) ? condition.unit : "days"}`, {
+      count: n,
+      shown: count(n),
+    });
   }
   const shown = condition.values.map((value) => valueWords(spec, value, names));
   if (condition.op === "between") return say("rules.between", { from: shown[0] ?? "", to: shown[1] ?? "" });
@@ -391,23 +490,36 @@ function valuesWords(condition: Condition, spec: FieldSpec | undefined, names: (
 }
 
 /** A condition in words: "genre is “Thriller” or “Horror”", "the person looking hasn’t watched it". */
-export function conditionWords(condition: Condition, names: (id: string) => string | undefined = () => undefined): string {
+export function conditionWords(
+  condition: Condition,
+  names: (id: string) => string | undefined = () => undefined,
+): string {
   const spec = fieldSpec(condition.field);
   const value = valuesWords(condition, spec, names);
   // About the person looking: as the viewer, never "watch state".
   // Several states: each said as the viewer, "or" for is and "and" for is not.
   const states = condition.values.map((v) => `rules.viewer.watch_state.${condition.op}_${String(v)}`);
-  if (condition.field === "watch_state" && states.length > 0 && states.every(has)) return states.map((key) => say(key)).join(say(condition.op === "is_not" ? "rules.joinAnd" : "rules.joinOr"));
-  if (condition.field === "in_my_list") return say(condition.values[0] === false ? "rules.viewer.notInMyList" : "rules.viewer.inMyList");
+  if (condition.field === "watch_state" && states.length > 0 && states.every(has))
+    return states.map((key) => say(key)).join(say(condition.op === "is_not" ? "rules.joinAnd" : "rules.joinOr"));
+  if (condition.field === "in_my_list")
+    return say(condition.values[0] === false ? "rules.viewer.notInMyList" : "rules.viewer.inMyList");
   if (condition.field === "hdr") return say(condition.values[0] === false ? "rules.notHdr" : "rules.hdr");
-  if (condition.field === "my_rating" && (condition.op === "set" || condition.op === "not_set")) return say(`rules.viewer.my_rating_${condition.op}`);
-  if (spec?.viewer && has(`rules.viewer.${condition.field}`)) return say(`rules.viewer.${condition.field}`, { op: opName(condition.op), value });
-  return say("rules.condition", { field: say(`rules.fieldWords.${has(`rules.fieldWords.${condition.field}`) ? condition.field : "other"}`), op: opName(condition.op), value });
+  if (condition.field === "my_rating" && (condition.op === "set" || condition.op === "not_set"))
+    return say(`rules.viewer.my_rating_${condition.op}`);
+  if (spec?.viewer && has(`rules.viewer.${condition.field}`))
+    return say(`rules.viewer.${condition.field}`, { op: opName(condition.op), value });
+  return say("rules.condition", {
+    field: say(`rules.fieldWords.${has(`rules.fieldWords.${condition.field}`) ? condition.field : "other"}`),
+    op: opName(condition.op),
+    value,
+  });
 }
 
 /** A group in words, its own all or any joining it: brackets only within a line's group. */
 function groupWords(group: Group, names: (id: string) => string | undefined, nested: boolean): string {
-  const parts = group.items.map((clause) => (isGroup(clause) ? groupWords(clause, names, true) : conditionWords(clause, names)));
+  const parts = group.items.map((clause) =>
+    isGroup(clause) ? groupWords(clause, names, true) : conditionWords(clause, names),
+  );
   const joined = parts.join(say(group.any ? "rules.joinOr" : "rules.joinAnd"));
   return nested && parts.length > 1 ? say("rules.bracketed", { words: joined }) : joined;
 }
@@ -417,13 +529,25 @@ function groupWords(group: Group, names: (id: string) => string | undefined, nes
  * where:"; "where any of these:" for any) and a line for each clause at
  * the top. A rule with no condition is its lead alone ("Every movie, …").
  */
-export function ruleWords(rule: Rule, names: (id: string) => string | undefined = () => undefined, counting = false): { lead: string; lines: string[] } {
+export function ruleWords(
+  rule: Rule,
+  names: (id: string) => string | undefined = () => undefined,
+  counting = false,
+): { lead: string; lines: string[] } {
   const pruned = counting ? prune(rule.match) : rule.match;
-  const lines = pruned.items.map((clause) => (isGroup(clause) ? groupWords(clause, names, false) : conditionWords(clause, names)));
+  const lines = pruned.items.map((clause) =>
+    isGroup(clause) ? groupWords(clause, names, false) : conditionWords(clause, names),
+  );
   const kind = kindWord(rule.kind);
   const sorted = sortWords(rule.sort, rule.descending);
-  const which = rule.limit !== null ? say("rules.lead.first", { counted: kindWord(rule.kind, rule.limit) }) : say("rules.lead.all", { kind });
-  const lead = lines.length === 0 ? say("rules.lead.nothingElse", { which, sorted }) : say(pruned.any && lines.length > 1 ? "rules.lead.whereAny" : "rules.lead.where", { which, sorted });
+  const which =
+    rule.limit !== null
+      ? say("rules.lead.first", { counted: kindWord(rule.kind, rule.limit) })
+      : say("rules.lead.all", { kind });
+  const lead =
+    lines.length === 0
+      ? say("rules.lead.nothingElse", { which, sorted })
+      : say(pruned.any && lines.length > 1 ? "rules.lead.whereAny" : "rules.lead.where", { which, sorted });
   return { lead, lines };
 }
 

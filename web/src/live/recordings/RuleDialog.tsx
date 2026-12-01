@@ -16,7 +16,16 @@ import { Icon, Problem, Spinner } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine } from "../player/data";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
-import { isMovie, kindWords, recordingsKey, whenWords, type Keep, type Priority, type Rule, type RuleKind } from "./data";
+import {
+  isMovie,
+  kindWords,
+  recordingsKey,
+  whenWords,
+  type Keep,
+  type Priority,
+  type Rule,
+  type RuleKind,
+} from "./data";
 // Its look is the guide's dialog: the player opens it without the guide loaded.
 import "../guide/guide.css";
 
@@ -72,7 +81,9 @@ export function RuleDialog(props: {
   const [stopping, setStopping] = useState(false);
   const series = kind === "series" || kind === "new";
   // The libraries it can go into: a movies library for a movie, a shows library for anything else.
-  const choices = (libraries.data?.items ?? []).filter((l) => (movie === undefined ? l.kind === "movies" || l.kind === "shows" : movie ? l.kind === "movies" : l.kind === "shows"));
+  const choices = (libraries.data?.items ?? []).filter((l) =>
+    movie === undefined ? l.kind === "movies" || l.kind === "shows" : movie ? l.kind === "movies" : l.kind === "shows",
+  );
   useEffect(() => {
     if (!library && choices[0]) setLibrary(choices[0].id);
   }, [choices[0]?.id]);
@@ -83,7 +94,9 @@ export function RuleDialog(props: {
     if (typeof element.showModal === "function") element.showModal();
     else element.setAttribute("open", "");
     // Opening, focus goes to the chosen kind (else the first choice).
-    const first = element.querySelector<HTMLElement>("input[name$='-kind']:checked") ?? element.querySelector<HTMLElement>("input, select, button.lv-btn");
+    const first =
+      element.querySelector<HTMLElement>("input[name$='-kind']:checked") ??
+      element.querySelector<HTMLElement>("input, select, button.lv-btn");
     first?.focus({ preventScroll: true });
     return () => {
       if (typeof element.close === "function" && element.open) element.close();
@@ -129,7 +142,14 @@ export function RuleDialog(props: {
     },
     onSuccess: async (made) => {
       await client.invalidateQueries({ queryKey: recordingsKey });
-      props.onDone(isNew ? (series ? t("rule.madeSeries", { title: made.title }) : t("rule.made", { title: made.title })) : t("rule.saved", { title: made.title }), made);
+      props.onDone(
+        isNew
+          ? series
+            ? t("rule.madeSeries", { title: made.title })
+            : t("rule.made", { title: made.title })
+          : t("rule.saved", { title: made.title }),
+        made,
+      );
     },
   });
   const stop = useMutation({
@@ -149,16 +169,40 @@ export function RuleDialog(props: {
   const title = program?.title ?? rule?.title ?? "";
   const channelName = isNew ? channelLabel(opening.channel) : opening.channel ? channelLabel(opening.channel) : null;
   const whatLine = isNew
-    ? [programLine(opening.program), t("rule.onAt", { when: whenWords(opening.program.start), channel: channelName })].filter(Boolean).join(" · ")
-    : [kindWords(rule!.kind), rule!.channel ? (channelName ? t("rule.onlyOn", { channel: channelName }) : t("rule.oneChannel")) : t("rule.anyChannel")].join(" · ");
-  const kinds: [RuleKind, string][] = movie ? [["program", t("rule.kinds.airing")], ["movie", t("rule.kinds.movie")]] : [["program", t("rule.kinds.episode")], ["series", t("rule.kinds.series")]];
+    ? [programLine(opening.program), t("rule.onAt", { when: whenWords(opening.program.start), channel: channelName })]
+        .filter(Boolean)
+        .join(" · ")
+    : [
+        kindWords(rule!.kind),
+        rule!.channel
+          ? channelName
+            ? t("rule.onlyOn", { channel: channelName })
+            : t("rule.oneChannel")
+          : t("rule.anyChannel"),
+      ].join(" · ");
+  const kinds: [RuleKind, string][] = movie
+    ? [
+        ["program", t("rule.kinds.airing")],
+        ["movie", t("rule.kinds.movie")],
+      ]
+    : [
+        ["program", t("rule.kinds.episode")],
+        ["series", t("rule.kinds.series")],
+      ];
   const pad = (n: number) => (n === 0 ? t("rule.onTime") : t("rule.minutes", { count: n }));
   const padChoices = (value: number) => (PADS.includes(value) ? PADS : [...PADS, value].sort((a, b) => a - b));
   const priorities = PRIORITIES.includes(priority) ? PRIORITIES : [...PRIORITIES, priority];
   const order: Priority[] = ["lowest", "low", "normal", "high", "highest"];
   priorities.sort((a, b) => order.indexOf(a) - order.indexOf(b));
 
-  const segment = (name: string, legend: string, values: [string, string][], value: string, onChange: (v: string) => void, hint?: ReactNode) => (
+  const segment = (
+    name: string,
+    legend: string,
+    values: [string, string][],
+    value: string,
+    onChange: (v: string) => void,
+    hint?: ReactNode,
+  ) => (
     <fieldset className="lv-seg">
       <legend>{legend}</legend>
       <div className="lv-seg-track">
@@ -194,7 +238,15 @@ export function RuleDialog(props: {
           </button>
         </div>
         <p className="lv-rule-what">
-          {isNew && <ChannelLogo id={opening.channel.id} name={opening.channel.name} logo={opening.channel.logo} offline={opening.channel.offline} className="lv-logo" />}
+          {isNew && (
+            <ChannelLogo
+              id={opening.channel.id}
+              name={opening.channel.name}
+              logo={opening.channel.logo}
+              offline={opening.channel.offline}
+              className="lv-logo"
+            />
+          )}
           <span>
             <strong>{title}</strong>
             <small>{whatLine}</small>
@@ -206,14 +258,20 @@ export function RuleDialog(props: {
             {t("rule.owner", { name: owner })}
           </p>
         )}
-        {isNew && segment("kind", t("rule.record"), kinds, kind === "new" ? "series" : kind, (v) => setKind(v as RuleKind))}
+        {isNew &&
+          segment("kind", t("rule.record"), kinds, kind === "new" ? "series" : kind, (v) => setKind(v as RuleKind))}
         {series && (
           <div className="lv-rule-series">
             {isNew && (
               <fieldset className="lv-choice">
                 <legend>{t("rule.episodes")}</legend>
                 <label>
-                  <input type="radio" name={`${id}-eps`} checked={kind === "series"} onChange={() => setKind("series")} />
+                  <input
+                    type="radio"
+                    name={`${id}-eps`}
+                    checked={kind === "series"}
+                    onChange={() => setKind("series")}
+                  />
                   <span>
                     {t("rule.every")}
                     <small>{t("rule.everyLine")}</small>
@@ -229,16 +287,16 @@ export function RuleDialog(props: {
               </fieldset>
             )}
             <fieldset className="lv-choice">
-                <legend>{t("rule.channel")}</legend>
-                <label>
-                  <input type="radio" name={`${id}-ch`} checked={!onlyHere} onChange={() => setOnlyHere(false)} />
-                  <span>{t("rule.anyChannelLong")}</span>
-                </label>
-                <label>
-                  <input type="radio" name={`${id}-ch`} checked={onlyHere} onChange={() => setOnlyHere(true)} />
-                  <span>{channelName ? t("rule.onlyOn", { channel: channelName }) : t("rule.onlyFirst")}</span>
-                </label>
-              </fieldset>
+              <legend>{t("rule.channel")}</legend>
+              <label>
+                <input type="radio" name={`${id}-ch`} checked={!onlyHere} onChange={() => setOnlyHere(false)} />
+                <span>{t("rule.anyChannelLong")}</span>
+              </label>
+              <label>
+                <input type="radio" name={`${id}-ch`} checked={onlyHere} onChange={() => setOnlyHere(true)} />
+                <span>{channelName ? t("rule.onlyOn", { channel: channelName }) : t("rule.onlyFirst")}</span>
+              </label>
+            </fieldset>
           </div>
         )}
         <div className="lv-pads">
@@ -327,7 +385,12 @@ export function RuleDialog(props: {
         <div className="lv-rule-foot">
           {!isNew &&
             (stopping ? (
-              <button type="button" className="lv-btn danger lv-rule-stop" disabled={stop.isPending} onClick={() => stop.mutate()}>
+              <button
+                type="button"
+                className="lv-btn danger lv-rule-stop"
+                disabled={stop.isPending}
+                onClick={() => stop.mutate()}
+              >
                 {stop.isPending ? <Spinner /> : null}
                 {t("rule.stopYes")}
               </button>

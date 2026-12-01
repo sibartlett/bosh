@@ -63,7 +63,12 @@ for (const path of files.filter((path) => /^locales\/en\/(early\/)?\w+\.json$/.t
 
 /** The client's code, as text: what might name a key. */
 const code = files
-  .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path) && !["schema.d.ts", "i18next.d.ts", "node.d.ts"].includes(path))
+  .filter(
+    (path) =>
+      /\.tsx?$/.test(path) &&
+      !/\.test\.tsx?$/.test(path) &&
+      !["schema.d.ts", "i18next.d.ts", "node.d.ts"].includes(path),
+  )
   .map((path) => [path, read(path)] as const);
 const source = new Map(code);
 
@@ -72,7 +77,9 @@ type Pattern = { area: string | undefined; pattern: RegExp };
 
 /** What each string and template literal in some code can name (roughly: enough to find keys), quotes within templates too. */
 function patterns(text: string): Pattern[] {
-  const literals = [/"([^"\n]*)"/g, /'([^'\n]*)'/g, /`([^`]*)`/g].flatMap((quoted) => [...text.matchAll(quoted)].map((m) => m[1] ?? ""));
+  const literals = [/"([^"\n]*)"/g, /'([^'\n]*)'/g, /`([^`]*)`/g].flatMap((quoted) =>
+    [...text.matchAll(quoted)].map((m) => m[1] ?? ""),
+  );
   return literals
     .filter((literal) => /[a-z]/i.test(literal) && /^[\w.:${}-]+$/.test(literal))
     .map((literal): Pattern | null => {
@@ -81,7 +88,10 @@ function patterns(text: string): Pattern[] {
       const parts = bare.split(/\$\{[^}]*\}/);
       // A template with no word of its own names nothing in particular.
       if (parts.length > 1 && !parts.some((part) => /[a-z]{2}/i.test(part))) return null;
-      return { area, pattern: new RegExp(`^${parts.map((part) => part.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join(".+")}$`) };
+      return {
+        area,
+        pattern: new RegExp(`^${parts.map((part) => part.replace(/[.*+?^$()|[\]\\]/g, "\\$&")).join(".+")}$`),
+      };
     })
     .filter((pattern): pattern is Pattern => pattern !== null)
     .concat(
@@ -97,7 +107,9 @@ function patterns(text: string): Pattern[] {
 /** The areas some code reads words of: its `useTranslation`'s, `Trans`'s and `t`'s, and those its keys name. */
 function areasOf(text: string): Set<string> {
   const named = [
-    ...[...text.matchAll(/useTranslation\(\s*\[([^\]]*)\]/g)].flatMap((m) => [...(m[1] ?? "").matchAll(/"(\w+)"/g)].map((n) => n[1])),
+    ...[...text.matchAll(/useTranslation\(\s*\[([^\]]*)\]/g)].flatMap((m) =>
+      [...(m[1] ?? "").matchAll(/"(\w+)"/g)].map((n) => n[1]),
+    ),
     ...[...text.matchAll(/useTranslation\(\s*"(\w+)"/g)].map((m) => m[1]),
     ...[...text.matchAll(/\bns(?:=|:\s*)"(\w+)"/g)].map((m) => m[1]),
   ];
@@ -163,17 +175,25 @@ describe("the English catalog", () => {
 
   it("has no command or setting in an entry: those are the code's, the same in every language", () => {
     const leaves = (tree: Tree, prefix: string): [string, string][] =>
-      Object.entries(tree).flatMap(([key, value]) => (typeof value === "string" ? [[`${prefix}${key}`, value] as [string, string]] : leaves(value, `${prefix}${key}.`)));
+      Object.entries(tree).flatMap(([key, value]) =>
+        typeof value === "string"
+          ? [[`${prefix}${key}`, value] as [string, string]]
+          : leaves(value, `${prefix}${key}.`),
+      );
     const commands = [...english].flatMap(([area, { tree }]) =>
       // An option (`--listen`), a device (`/dev/dri`), a setting (`network_mode: host`), or a file or folder in code.
-      leaves(tree, `${area}:`).filter(([, text]) => /(^|[\s(])--?[a-z]|\/dev\/|\b[a-z]+_[a-z]+:\s|<code>[^<]*[/:.][^<]*<\/code>/.test(text)).map(([key]) => key),
+      leaves(tree, `${area}:`)
+        .filter(([, text]) => /(^|[\s(])--?[a-z]|\/dev\/|\b[a-z]+_[a-z]+:\s|<code>[^<]*[/:.][^<]*<\/code>/.test(text))
+        .map(([key]) => key),
     );
     expect(commands).toEqual([]);
   });
 
   it("has a later area's words in a file of its own, and only a later area's early", () => {
     for (const area of LATER) expect(files, area).toContain(`locales/en/${area}.json`);
-    const early = files.filter((path) => path.startsWith("locales/en/early/")).map((path) => path.replace(/^.*\/(\w+)\.json$/, "$1"));
+    const early = files
+      .filter((path) => path.startsWith("locales/en/early/"))
+      .map((path) => path.replace(/^.*\/(\w+)\.json$/, "$1"));
     expect(early.filter((area) => !later.has(area))).toEqual([]);
   });
 });
@@ -187,7 +207,9 @@ describe("the words loaded later", () => {
       return LATER.flatMap((area) =>
         (english.get(area)?.later ?? [])
           .map((key) => key.replace(plural, ""))
-          .filter((key) => found.some(({ area: named, pattern }) => (named ? named === area : areas.has(area)) && pattern.test(key)))
+          .filter((key) =>
+            found.some(({ area: named, pattern }) => (named ? named === area : areas.has(area)) && pattern.test(key)),
+          )
           .map((key) => `${path}: ${area}:${key}`),
       );
     });
@@ -195,23 +217,28 @@ describe("the words loaded later", () => {
   });
 
   it("come with each page loaded on demand that shows them (withWords)", () => {
-    const pages = code.flatMap(([path, text]) =>
-      text
-        .split("\n")
-        // Not a comment's, nor a type's (`type Invitation = import("../schema")…`).
-        .filter((line) => !/^\s*(\/\/|\*|\/\*|(export )?type )/.test(line))
-        .join("\n")
-        .match(/(?:withWords\(\s*)?(?<!typeof )import\(\s*"\.[^"]+"\)[^;]*/g)
-        ?.map((call) => {
-          const page = resolve(path, /import\(\s*"([^"]+)"/.exec(call)?.[1] ?? "");
-          const listed = call.startsWith("withWords") ? [.../\[([^\]]*)\]\s*\)/.exec(call)?.[1]?.matchAll(/"(\w+)"/g) ?? []].map((m) => m[1]) : [];
-          return { path, page, listed: new Set(listed) };
-        }) ?? [],
+    const pages = code.flatMap(
+      ([path, text]) =>
+        text
+          .split("\n")
+          // Not a comment's, nor a type's (`type Invitation = import("../schema")…`).
+          .filter((line) => !/^\s*(\/\/|\*|\/\*|(export )?type )/.test(line))
+          .join("\n")
+          .match(/(?:withWords\(\s*)?(?<!typeof )import\(\s*"\.[^"]+"\)[^;]*/g)
+          ?.map((call) => {
+            const page = resolve(path, /import\(\s*"([^"]+)"/.exec(call)?.[1] ?? "");
+            const listed = call.startsWith("withWords")
+              ? [...(/\[([^\]]*)\]\s*\)/.exec(call)?.[1]?.matchAll(/"(\w+)"/g) ?? [])].map((m) => m[1])
+              : [];
+            return { path, page, listed: new Set(listed) };
+          }) ?? [],
     );
     expect(pages.length).toBeGreaterThan(0);
     const wrong = pages.flatMap(({ path, page, listed }) => {
       if (!page) return [`${path}: a page that isn't the client's`];
-      const shows = [...new Set([...graph(page, first)].flatMap((module) => [...areasOf(source.get(module) ?? "")]))].filter((area) => later.has(area));
+      const shows = [
+        ...new Set([...graph(page, first)].flatMap((module) => [...areasOf(source.get(module) ?? "")])),
+      ].filter((area) => later.has(area));
       const said = [...listed].sort().join(", ");
       const right = shows.sort().join(", ");
       return said === right ? [] : [`${path}: ${page} asks for [${said}], shows [${right}]`];
@@ -250,10 +277,18 @@ describe("Trans", () => {
   it("takes a count for a plural", () => {
     const { container } = render(
       <p>
-        <Trans ns="settings" i18nKey="attention.matchedAlike" count={2} values={{ shown: count(2) }} components={{ name: <strong>Heat</strong> }} />
+        <Trans
+          ns="settings"
+          i18nKey="attention.matchedAlike"
+          count={2}
+          values={{ shown: count(2) }}
+          components={{ name: <strong>Heat</strong> }}
+        />
       </p>,
     );
-    expect(container.textContent).toBe("Matched to Heat, with the 2 other files named alike. Bosh is fetching its details; it keeps playing meanwhile.");
+    expect(container.textContent).toBe(
+      "Matched to Heat, with the 2 other files named alike. Bosh is fetching its details; it keeps playing meanwhile.",
+    );
   });
 });
 

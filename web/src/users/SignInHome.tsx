@@ -24,7 +24,13 @@ export function SignInHome({ me }: { me: Me }) {
         <Section id="users-two-step" title={t("signIn.twoStep")} badge={<PhasePill>{t("signIn.phase")}</PhasePill>}>
           <LaterBox>{t("signIn.twoStepLater")}</LaterBox>
           <fieldset disabled className="flex flex-col gap-3 opacity-80">
-            <Switch label={t("signIn.twoStepAll")} checked={false} disabled hint={t("signIn.twoStepAllLine")} onChange={() => undefined} />
+            <Switch
+              label={t("signIn.twoStepAll")}
+              checked={false}
+              disabled
+              hint={t("signIn.twoStepAllLine")}
+              onChange={() => undefined}
+            />
           </fieldset>
         </Section>
         <Section id="users-sso" title={t("signIn.sso")} badge={<PhasePill>{t("signIn.phase")}</PhasePill>}>
@@ -39,16 +45,34 @@ export function SignInHome({ me }: { me: Me }) {
               <Field label={t("signIn.ssoClient")} className="[&_input]:font-mono" />
               <Field label={t("signIn.ssoSecret")} type="password" placeholder={t("signIn.ssoSecretHint")} />
             </div>
-            <Switch label={t("signIn.ssoSecondStep")} checked={false} disabled hint={t("signIn.ssoSecondStepLine")} onChange={() => undefined} />
+            <Switch
+              label={t("signIn.ssoSecondStep")}
+              checked={false}
+              disabled
+              hint={t("signIn.ssoSecondStepLine")}
+              onChange={() => undefined}
+            />
             <h3 className="mt-2 text-md font-semibold">{t("signIn.ssoLinking")}</h3>
             <p className="text-sm text-muted">{t("signIn.ssoLinkingLine")}</p>
-            <Switch label={t("signIn.ssoMake")} checked={false} disabled hint={t("signIn.ssoMakeLine")} onChange={() => undefined} />
+            <Switch
+              label={t("signIn.ssoMake")}
+              checked={false}
+              disabled
+              hint={t("signIn.ssoMakeLine")}
+              onChange={() => undefined}
+            />
             <div className="grid gap-3 sm:grid-cols-2">
               <Field label={t("signIn.ssoGroup")} className="[&_input]:font-mono" />
               <Field label={t("signIn.ssoAdmins")} required={false} className="[&_input]:font-mono" />
             </div>
             <p className="text-sm text-muted">{t("signIn.ssoGroupLine")}</p>
-            <Switch label={t("signIn.ssoOut")} checked={false} disabled hint={t("signIn.ssoOutLine")} onChange={() => undefined} />
+            <Switch
+              label={t("signIn.ssoOut")}
+              checked={false}
+              disabled
+              hint={t("signIn.ssoOutLine")}
+              onChange={() => undefined}
+            />
           </fieldset>
         </Section>
         <HomeAccounts me={me} />
@@ -61,7 +85,9 @@ function HomeAccounts({ me }: { me: Me }) {
   const { t } = useTranslation("users");
   const accounts = useQuery(accountsQuery);
   const [saved, setSaved] = useState(false);
-  const list = (accounts.data ?? []).filter((a) => !a.disabled).sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
+  const list = (accounts.data ?? [])
+    .filter((a) => !a.disabled)
+    .sort((a, b) => rank(a) - rank(b) || nameOf(a).localeCompare(nameOf(b)));
   return (
     <Section id="users-home" title={t("signIn.home")} saved={saved}>
       <p className="text-base text-ink-soft">{t("signIn.homeLine")}</p>
@@ -70,7 +96,12 @@ function HomeAccounts({ me }: { me: Me }) {
       <ul className="flex flex-col">
         {list.map((account) => (
           <li key={account.id} className="border-b border-line py-2 last:border-b-0">
-            <HomeRow account={account} manage={mayManage(me, account)} onSaved={() => setSaved(true)} onSaving={() => setSaved(false)} />
+            <HomeRow
+              account={account}
+              manage={mayManage(me, account)}
+              onSaved={() => setSaved(true)}
+              onSaving={() => setSaved(false)}
+            />
           </li>
         ))}
       </ul>
@@ -78,7 +109,17 @@ function HomeAccounts({ me }: { me: Me }) {
   );
 }
 
-function HomeRow({ account, manage, onSaved, onSaving }: { account: Account; manage: boolean; onSaved: () => void; onSaving: () => void }) {
+function HomeRow({
+  account,
+  manage,
+  onSaved,
+  onSaving,
+}: {
+  account: Account;
+  manage: boolean;
+  onSaved: () => void;
+  onSaving: () => void;
+}) {
   const { t } = useTranslation("users");
   const client = useQueryClient();
   const say = useSay();
@@ -86,10 +127,13 @@ function HomeRow({ account, manage, onSaved, onSaving }: { account: Account; man
   const name = nameOf(account);
   const owners = main?.role === "owner";
   const change = useMutation({
-    mutationFn: (home: boolean) => call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { home } })),
+    mutationFn: (home: boolean) =>
+      call(api.PATCH("/api/v1/accounts/{id}", { params: { path: { id: account.id } }, body: { home } })),
     onSuccess: (answer) => {
       // The list holds the answer at once, so the switch doesn't flip back while it's fetched.
-      client.setQueryData<Account[]>(accountsQuery.queryKey, (was) => was?.map((a) => (a.id === answer.id ? answer : a)));
+      client.setQueryData<Account[]>(accountsQuery.queryKey, (was) =>
+        was?.map((a) => (a.id === answer.id ? answer : a)),
+      );
       void client.invalidateQueries({ queryKey: ["accounts"] });
       onSaved();
       say(answer.home ? t("home.onSaid", { name }) : t("home.offSaid", { name }));
@@ -97,7 +141,14 @@ function HomeRow({ account, manage, onSaved, onSaving }: { account: Account; man
   });
   return (
     <div className="flex items-center gap-3">
-      {main && <Face id={main.id} name={main.name} picture={main.picture} className="size-[30px] text-[13px] ring-2 ring-paper" />}
+      {main && (
+        <Face
+          id={main.id}
+          name={main.name}
+          picture={main.picture}
+          className="size-[30px] text-[13px] ring-2 ring-paper"
+        />
+      )}
       <Switch
         className="flex-1"
         label={owners ? t("signIn.ownerAlways", { name }) : name}

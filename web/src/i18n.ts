@@ -32,13 +32,27 @@ export const CATALOGS = { en } satisfies Record<Language, typeof en>;
  * (specs/web.md#performance). What of them shows before is built in
  * (`locales/<language>/early/`).
  */
-export const LATER = ["player", "settings", "setup", "backups", "account", "users", "limits", "activity", "live", "movingIn"] as const;
+export const LATER = [
+  "player",
+  "settings",
+  "setup",
+  "backups",
+  "account",
+  "users",
+  "limits",
+  "activity",
+  "live",
+  "movingIn",
+] as const;
 export type LaterArea = (typeof LATER)[number];
 
 type Tree = { [key: string]: string | Tree };
 
 /** Each language's later words, a chunk each, fetched when first wanted. */
-const LATER_WORDS = import.meta.glob<Tree>("./locales/*/{player,settings,setup,backups,account,users,limits,activity,live,movingIn}.json", { import: "default" });
+const LATER_WORDS = import.meta.glob<Tree>(
+  "./locales/*/{player,settings,setup,backups,account,users,limits,activity,live,movingIn}.json",
+  { import: "default" },
+);
 
 /** Each language as `Intl` and `Accept-Language` name it: which English. */
 const TAGS: Record<Language, string> = { en: "en-US" };
@@ -79,7 +93,9 @@ i18next.services.formatter?.add("number", (value: number) => {
 // A word put into a sentence lowercased, where the language's entry says
 // so (`Show {{label, lowercase}}`): whether it changes case is the
 // language's to say, not the code's.
-i18next.services.formatter?.add("lowercase", (value: string, lng: string | undefined) => value.toLocaleLowerCase(TAGS[supportedLanguage(lng) ?? currentLanguage()]));
+i18next.services.formatter?.add("lowercase", (value: string, lng: string | undefined) =>
+  value.toLocaleLowerCase(TAGS[supportedLanguage(lng) ?? currentLanguage()]),
+);
 
 /** The later areas asked for so far: a new language fetches them too, before it shows. */
 const wanted = new Set<LaterArea>();
@@ -125,7 +141,12 @@ export function loadWords(areas: readonly LaterArea[]): Promise<void> {
   const shown = currentLanguage();
   // English's too, standing in for any the language shown lacks: waited
   // for, so they're there as the page draws, but not needed to draw it.
-  return Promise.all(areas.flatMap((area) => [fetchLater(shown, area), shown === "en" ? undefined : fetchLater("en", area).catch(() => {})])).then(() => undefined);
+  return Promise.all(
+    areas.flatMap((area) => [
+      fetchLater(shown, area),
+      shown === "en" ? undefined : fetchLater("en", area).catch(() => {}),
+    ]),
+  ).then(() => undefined);
 }
 
 /**
@@ -153,7 +174,7 @@ export async function setLanguage(language: Language): Promise<void> {
   changingTo = i18next.language !== language ? language : undefined;
   if (changingTo) {
     // Until no area is wanted that it hasn't fetched: a page may ask for one meanwhile.
-    for (let done = 0; done < wanted.size && mine === asked; ) {
+    for (let done = 0; done < wanted.size && mine === asked;) {
       const areas = [...wanted];
       done = areas.length;
       await fetchIn(language, areas);

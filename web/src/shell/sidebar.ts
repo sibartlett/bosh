@@ -105,10 +105,18 @@ const mac = () => {
 export function isSidebarKey(event: KeyboardEvent): boolean {
   if (event.key !== "[" || event.repeat || event.metaKey || event.defaultPrevented) return false;
   const onMac = mac();
-  const altGr = event.getModifierState?.("AltGraph") || (!onMac && event.ctrlKey && event.altKey) || (onMac && event.altKey && !event.ctrlKey);
+  const altGr =
+    event.getModifierState?.("AltGraph") ||
+    (!onMac && event.ctrlKey && event.altKey) ||
+    (onMac && event.altKey && !event.ctrlKey);
   if (!altGr && (event.ctrlKey || event.altKey)) return false;
   const target = event.target instanceof Element ? event.target : null;
-  if (target?.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role=dialog], [aria-modal="true"]')) return false;
+  if (
+    target?.closest(
+      'input, textarea, select, [contenteditable]:not([contenteditable="false"]), dialog, [role=dialog], [aria-modal="true"]',
+    )
+  )
+    return false;
   // An open menu sits beside its button; moving the page would leave it behind.
   if (document.querySelector("dialog[open], [role=dialog], [aria-modal='true']")) return false;
   try {

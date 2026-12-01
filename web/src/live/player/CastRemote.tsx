@@ -15,7 +15,19 @@ import { PIcon } from "../../player/icons";
 import type { WatchOpened } from "../../player/store";
 import { CastPin } from "../../remote/CastPin";
 import { useRemote, type Target } from "../../remote/socket";
-import { CAST_STOPPED_EVENT, kindName, useCastStopsWhileAlone, castChannel, channelDevices, hasVolume, stepChannel, stopOn, volumeOn, type CastChannel, type CastStopped } from "../cast";
+import {
+  CAST_STOPPED_EVENT,
+  kindName,
+  useCastStopsWhileAlone,
+  castChannel,
+  channelDevices,
+  hasVolume,
+  stepChannel,
+  stopOn,
+  volumeOn,
+  type CastChannel,
+  type CastStopped,
+} from "../cast";
 import { ChannelLogo } from "../logo";
 import { PlayerRecord, RecordingPill, useRecorder } from "../recordings/PlayerRecord";
 import { channelLabel, stop as stopSession, type Busy } from "../watch";
@@ -89,9 +101,15 @@ export default function CastRemote(props: {
   ].find((c) => c?.id === channel);
   if (spoken) heard.current = { channel, name: spoken.name, number: spoken.number };
   const told = heard.current?.channel === channel ? heard.current : null;
-  const info = useQuery({ ...channelQuery(channel, props.opened?.number || props.opened?.name || told?.number || told?.name || null), retry: false });
+  const info = useQuery({
+    ...channelQuery(channel, props.opened?.number || props.opened?.name || told?.number || told?.name || null),
+    retry: false,
+  });
   const view = info.data?.channel;
-  const neighbors = useQuery({ ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? null), retry: false });
+  const neighbors = useQuery({
+    ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? null),
+    retry: false,
+  });
   const name = view?.name ?? props.opened?.name ?? told?.name ?? "";
   const number = view?.number ?? props.opened?.number ?? told?.number ?? null;
   const label = channelLabel({ name, number });
@@ -118,14 +136,19 @@ export default function CastRemote(props: {
       // It plays there already: what it was moving from goes, as once it starts.
       setPhase({ kind: "playing" });
       if (props.opened?.replaces) void stopSession(props.opened.replaces, true);
-      if (props.opened?.moveFrom && props.opened.moveFrom !== on) void stopOn(props.opened.moveFrom).catch(() => undefined);
+      if (props.opened?.moveFrom && props.opened.moveFrom !== on)
+        void stopOn(props.opened.moveFrom).catch(() => undefined);
       return;
     }
     let cancelled = false;
     setPhase({ kind: "starting", name: label || null });
     const replaces = attempt.n === 0 ? (props.opened?.replaces ?? null) : null;
     const moving = attempt.n === 0 && !!(props.opened?.replaces || props.opened?.moveFrom);
-    say(moving ? t("cast.said.moving", { name: name || label, device }) : t("cast.said.starting", { name: name || label, device }));
+    say(
+      moving
+        ? t("cast.said.moving", { name: name || label, device })
+        : t("cast.said.starting", { name: name || label, device }),
+    );
     void castChannel(on, channel, { takeOver: attempt.takeOver, replaces }).then((answer) => {
       if (cancelled) return;
       if (answer.kind !== "playing" && replaces) void stopSession(replaces, true);
@@ -215,7 +238,12 @@ export default function CastRemote(props: {
           say(t("cast.said.playing", { name: answer.channel.name, device }));
           // The only channel it sees: it plays on, the same.
           if (answer.channel.id === channel) setPhase({ kind: "playing" });
-          else props.onSwitch(answer.channel.id, { name: answer.channel.name, number: answer.channel.number, started: true });
+          else
+            props.onSwitch(answer.channel.id, {
+              name: answer.channel.name,
+              number: answer.channel.number,
+              started: true,
+            });
           return;
         case "busy":
           setPhase({ kind: "busy", connections: answer.connections, channel: answer.channel, step: direction });
@@ -230,7 +258,9 @@ export default function CastRemote(props: {
       }
     });
   };
-  const playChannel = (to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined) => {
+  const playChannel = (
+    to: { id: string; name: string; number?: string | null; logo?: boolean; group?: string | null } | null | undefined,
+  ) => {
     if (!to) return;
     setPanel(null);
     if (to.id === channel && phase.kind === "playing") return;
@@ -351,7 +381,9 @@ export default function CastRemote(props: {
   // ---- Drawn ----
   const logo = { id: channel, name, logo: view?.logo ?? props.opened?.logo ?? false };
   const programTitle = now.now?.title ?? null;
-  const progress = now.now ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start))) : null;
+  const progress = now.now
+    ? Math.max(0, Math.min(1, (Date.now() - now.now.start) / (now.now.stop - now.now.start)))
+    : null;
   const left = now.now ? Math.max(0, Math.round((now.now.stop - Date.now()) / 60_000)) : 0;
   const starting = phase.kind === "starting" || phase.kind === "listing";
   const startingName = phase.kind === "starting" ? (phase.name ?? label) : label;
@@ -369,7 +401,9 @@ export default function CastRemote(props: {
         connections={phase.connections}
         device={device}
         pill={forPill}
-        onTakeOver={(connection) => (phase.step ? step(phase.step, connection) : setAttempt((a) => ({ n: a.n + 1, takeOver: connection })))}
+        onTakeOver={(connection) =>
+          phase.step ? step(phase.step, connection) : setAttempt((a) => ({ n: a.n + 1, takeOver: connection }))
+        }
         onChoose={() => setPanel("guide")}
         onRetry={() => (phase.step ? step(phase.step) : setAttempt((a) => ({ n: a.n + 1, takeOver: null })))}
       />
@@ -416,7 +450,16 @@ export default function CastRemote(props: {
 
   return (
     <section
-      className={["player", "lv-player", "is-remote", mini && "mini", showing && "is-blocked", starting && "is-starting"].filter(Boolean).join(" ")}
+      className={[
+        "player",
+        "lv-player",
+        "is-remote",
+        mini && "mini",
+        showing && "is-blocked",
+        starting && "is-starting",
+      ]
+        .filter(Boolean)
+        .join(" ")}
       aria-labelledby="lv-p-title"
     >
       <div className="p-frame lv-castframe" onClick={() => mini && props.onExpand()}>
@@ -449,17 +492,42 @@ export default function CastRemote(props: {
                   {programTitle ?? name}
                   <RecordingPill channel={view} program={now.now} />
                 </h2>
-                <p>{[label, now.now ? programLine(now.now) : null, now.now ? timeSpan(now.now.start, now.now.stop) : null].filter(Boolean).join(" · ")}</p>
+                <p>
+                  {[
+                    label,
+                    now.now ? programLine(now.now) : null,
+                    now.now ? timeSpan(now.now.start, now.now.stop) : null,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
               </div>
             </div>
             {!showing && (
-              <CastButton ref={castButton} device={device} open={panel === "cast"} onClick={() => (panel === "cast" ? closePanel() : setPanel("cast"))} />
+              <CastButton
+                ref={castButton}
+                device={device}
+                open={panel === "cast"}
+                onClick={() => (panel === "cast" ? closePanel() : setPanel("cast"))}
+              />
             )}
-            <button type="button" className="p-button p-help-button" aria-label={t("player:help.title")} title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })} onClick={() => setHelp(true)}>
+            <button
+              type="button"
+              className="p-button p-help-button"
+              aria-label={t("player:help.title")}
+              title={t("player:ui.withKey", { what: t("player:help.title"), key: "?" })}
+              onClick={() => setHelp(true)}
+            >
               <PIcon name="keyboard" />
             </button>
             {!showing && (
-              <button type="button" className="p-button" aria-label={stopLabel} title={t("cast.stopTitle", { device })} onClick={stopHere}>
+              <button
+                type="button"
+                className="p-button"
+                aria-label={stopLabel}
+                title={t("cast.stopTitle", { device })}
+                onClick={stopHere}
+              >
                 <PIcon name="stop" />
               </button>
             )}
@@ -473,7 +541,9 @@ export default function CastRemote(props: {
               ) : (
                 <PIcon name="cast" className="lv-onair-icon" />
               )}
-              <p className="lv-onair-kicker">{starting ? t("cast.startingOn", { name: startingName }) : t("cast.playingOn")}</p>
+              <p className="lv-onair-kicker">
+                {starting ? t("cast.startingOn", { name: startingName }) : t("cast.playingOn")}
+              </p>
               <p className="lv-onair-device">{device}</p>
               <p className="lv-onair-kind">{known.current.kind}</p>
             </div>
@@ -502,7 +572,12 @@ export default function CastRemote(props: {
                 </div>
                 <p className="p-sr">
                   {now.next
-                    ? t("cast.endsAtNext", { title: now.now.title, time: timeOfDay(now.now.stop), left, next: now.next.title })
+                    ? t("cast.endsAtNext", {
+                        title: now.now.title,
+                        time: timeOfDay(now.now.stop),
+                        left,
+                        next: now.next.title,
+                      })
                     : t("cast.endsAt", { title: now.now.title, time: timeOfDay(now.now.stop), left })}
                 </p>
               </>
@@ -512,7 +587,11 @@ export default function CastRemote(props: {
                 <button
                   type="button"
                   className="p-button lv-ch"
-                  aria-label={neighbors.data?.up ? t("cast.channelUpOn", { device, name: channelLabel(neighbors.data.up) }) : t("cast.channelUpOnNext", { device })}
+                  aria-label={
+                    neighbors.data?.up
+                      ? t("cast.channelUpOn", { device, name: channelLabel(neighbors.data.up) })
+                      : t("cast.channelUpOnNext", { device })
+                  }
                   title={t("player:ui.withKey", { what: t("watch.channelUp"), key: t("keys.pageUp") })}
                   onClick={() => step("next")}
                 >
@@ -521,7 +600,11 @@ export default function CastRemote(props: {
                 <button
                   type="button"
                   className="p-button lv-ch"
-                  aria-label={neighbors.data?.down ? t("cast.channelDownOn", { device, name: channelLabel(neighbors.data.down) }) : t("cast.channelDownOnNext", { device })}
+                  aria-label={
+                    neighbors.data?.down
+                      ? t("cast.channelDownOn", { device, name: channelLabel(neighbors.data.down) })
+                      : t("cast.channelDownOnNext", { device })
+                  }
                   title={t("player:ui.withKey", { what: t("watch.channelDown"), key: t("keys.pageDown") })}
                   onClick={() => step("previous")}
                 >
@@ -556,7 +639,13 @@ export default function CastRemote(props: {
                 )}
               </div>
               <div className="p-group">
-                <PlayerRecord channel={view} program={now.now} open={recording && !showing} onOpen={setRecording} onAsking={ignore} />
+                <PlayerRecord
+                  channel={view}
+                  program={now.now}
+                  open={recording && !showing}
+                  onOpen={setRecording}
+                  onAsking={ignore}
+                />
                 <button
                   ref={guideButton}
                   type="button"
@@ -576,7 +665,11 @@ export default function CastRemote(props: {
           {phase.kind === "pairing" && target && (
             <div className="p-overlay">
               <div className="p-card">
-                <CastPin target={target} onPaired={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))} onCancel={props.onClose} />
+                <CastPin
+                  target={target}
+                  onPaired={() => setAttempt((a) => ({ n: a.n + 1, takeOver: null }))}
+                  onCancel={props.onClose}
+                />
               </div>
             </div>
           )}
@@ -617,10 +710,22 @@ export default function CastRemote(props: {
               <span>{t("cast.miniOn", { channel: label, device })}</span>
             </small>
           </button>
-          <button type="button" className="p-button p-mini-expand" aria-label={t("cast.openRemote")} title={t("cast.openRemote")} onClick={props.onExpand}>
+          <button
+            type="button"
+            className="p-button p-mini-expand"
+            aria-label={t("cast.openRemote")}
+            title={t("cast.openRemote")}
+            onClick={props.onExpand}
+          >
             <PIcon name="expand" />
           </button>
-          <button type="button" className="p-button" aria-label={stopLabel} title={t("cast.stopTitle", { device })} onClick={stopHere}>
+          <button
+            type="button"
+            className="p-button"
+            aria-label={stopLabel}
+            title={t("cast.stopTitle", { device })}
+            onClick={stopHere}
+          >
             <PIcon name="stop" />
           </button>
           {progress !== null && (
@@ -663,11 +768,18 @@ function StoppedCard(props: {
         ? stopped.taken_on
           ? t("cast.stopped.takenOverYouOn", { on: stopped.taken_on })
           : t("cast.stopped.takenOverYou")
-        : stopped.by ? t("cast.stopped.takenOverBy", { by: stopped.by }) : t("cast.stopped.takenOverSomeone");
+        : stopped.by
+          ? t("cast.stopped.takenOverBy", { by: stopped.by })
+          : t("cast.stopped.takenOverSomeone");
       const line = stopped.taken_channel
         ? stopped.by_you
           ? t("cast.stopped.takenOverLineYou", { name, device, channel: stopped.taken_channel })
-          : t("cast.stopped.takenOverLineBy", { name, device, by: stopped.by ?? t("busy.someone"), channel: stopped.taken_channel })
+          : t("cast.stopped.takenOverLineBy", {
+              name,
+              device,
+              by: stopped.by ?? t("busy.someone"),
+              channel: stopped.taken_channel,
+            })
         : t("cast.stopped.takenOverLine", { name, device });
       return (
         <Card icon="swap" title={title} pill={props.pill}>
@@ -729,7 +841,11 @@ function StoppedCard(props: {
       return (
         <Card
           icon="offline"
-          title={stopped.changed_to ? t("cast.stopped.changeFailed", { to, device }) : t("cast.stopped.changeFailedUnnamed", { device })}
+          title={
+            stopped.changed_to
+              ? t("cast.stopped.changeFailed", { to, device })
+              : t("cast.stopped.changeFailedUnnamed", { device })
+          }
           pill={props.pill}
         >
           <p>{t("cast.stopped.changeFailedLine", { name, device, to })}</p>

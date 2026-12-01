@@ -30,32 +30,77 @@ const channel = (n: number) => ({
   quality: "hd",
 });
 
-const program = (title: string, from: number, minutes: number) => ({ title, start: from, stop: from + minutes * 60_000, categories: [], movie: false, live: false, new: false });
+const program = (title: string, from: number, minutes: number) => ({
+  title,
+  start: from,
+  stop: from + minutes * 60_000,
+  categories: [],
+  movie: false,
+  live: false,
+  new: false,
+});
 
 function rows(url: URL) {
   const from = Number(url.searchParams.get("cursor") ?? "0");
   const limit = Number(url.searchParams.get("limit") ?? "50");
   const q = url.searchParams.get("q");
   const now = Date.now() - 10 * 60_000;
-  const all = [101, 102, 103].map((n) => ({ channel: channel(n), programs: [program(`Show ${n}`, now, 60), program(`Later ${n}`, now + 60 * 60_000, 30)] }));
+  const all = [101, 102, 103].map((n) => ({
+    channel: channel(n),
+    programs: [program(`Show ${n}`, now, 60), program(`Later ${n}`, now + 60 * 60_000, 30)],
+  }));
   const found = q ? all.filter((r) => r.channel.number === q || r.channel.name === q) : all;
   return { rows: found.slice(from, from + limit), total: found.length, next: null };
 }
 
 const seven = { id: "ch101", name: "Seven", number: "101" };
 const nine = { id: "ch102", name: "Nine", number: "102" };
-const kitchen = { id: "t-kitchen", name: "Kitchen TV", kind: "google_cast", can: ["play", "pause", "seek", "stop", "volume"], reachable: true, state: { playing: "idle" } };
-const den = { id: "t-den", name: "Living Room Apple TV", kind: "airplay", can: ["play", "pause", "seek", "stop"], reachable: true, state: { playing: "idle" } };
-const self = { id: "t-self", name: "This one", kind: "player", can: ["play"], reachable: true, state: { playing: "idle" } };
+const kitchen = {
+  id: "t-kitchen",
+  name: "Kitchen TV",
+  kind: "google_cast",
+  can: ["play", "pause", "seek", "stop", "volume"],
+  reachable: true,
+  state: { playing: "idle" },
+};
+const den = {
+  id: "t-den",
+  name: "Living Room Apple TV",
+  kind: "airplay",
+  can: ["play", "pause", "seek", "stop"],
+  reachable: true,
+  state: { playing: "idle" },
+};
+const self = {
+  id: "t-self",
+  name: "This one",
+  kind: "player",
+  can: ["play"],
+  reachable: true,
+  state: { playing: "idle" },
+};
 /** A device playing a channel this profile cast. */
-const playing = (target: typeof kitchen, on = seven) => ({ ...target, state: { playing: "playing", title: `${on.number} ${on.name}`, channel: on, volume: { level: 40, muted: false } } });
+const playing = (target: typeof kitchen, on = seven) => ({
+  ...target,
+  state: { playing: "playing", title: `${on.number} ${on.name}`, channel: on, volume: { level: 40, muted: false } },
+});
 
 const watching = {
   session: "s1",
   delivery: "hls",
   stream: "/api/v1/live/sessions/s1/stream.ts",
   hls: "/api/v1/live/sessions/s1/index.m3u8",
-  state: { session: "s1", channel: seven, delivery: "hls", state: "playing", behind_ms: 0, held_ms: 0, failing_over: false, connected: true, now: null },
+  state: {
+    session: "s1",
+    channel: seven,
+    delivery: "hls",
+    state: "playing",
+    behind_ms: 0,
+    held_ms: 0,
+    failing_over: false,
+    connected: true,
+    now: null,
+  },
 };
 
 function signedIn(routes: Record<string, Handler> = {}) {
@@ -64,12 +109,31 @@ function signedIn(routes: Record<string, Handler> = {}) {
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
-    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: [{ id: "g1", name: "Entertainment", channels: 3, pinned: false, region: null, start_here: false }] } }),
-    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: [], pinned: false } }),
+    "GET /api/v1/live/groups": () => ({
+      status: 200,
+      body: {
+        favorites: 0,
+        recent: 0,
+        items: [{ id: "g1", name: "Entertainment", channels: 3, pinned: false, region: null, start_here: false }],
+      },
+    }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: [], pinned: false },
+    }),
     "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url) }),
-    "GET /api/v1/live/channels": (_, url) => ({ status: 200, body: { items: rows(url).rows.map((r) => r.channel), total: 3 } }),
-    "GET /api/v1/live/channels/place": (_, url) => ({ status: 200, body: { place: Number(url.searchParams.get("number")) - 101 } }),
-    "GET /api/v1/cast/devices": () => ({ status: 200, body: { status: { casting: true, reachable: true, docker_bridge: false }, devices: [] } }),
+    "GET /api/v1/live/channels": (_, url) => ({
+      status: 200,
+      body: { items: rows(url).rows.map((r) => r.channel), total: 3 },
+    }),
+    "GET /api/v1/live/channels/place": (_, url) => ({
+      status: 200,
+      body: { place: Number(url.searchParams.get("number")) - 101 },
+    }),
+    "GET /api/v1/cast/devices": () => ({
+      status: 200,
+      body: { status: { casting: true, reachable: true, docker_bridge: false }, devices: [] },
+    }),
     "POST /api/v1/live/sessions/s1/report": () => ({ status: 200, body: watching.state }),
     "DELETE /api/v1/live/sessions/s1": () => ({ status: 204 }),
     ...routes,
@@ -90,7 +154,10 @@ function playGoesTo(target: unknown) {
   act(() => chooseTarget(target as Target));
 }
 
-const started = (on = seven, device = "t-kitchen") => ({ status: 200, body: { session: "c1", device, channel: { ...on, logo: false, offline: false, group: null } } });
+const started = (on = seven, device = "t-kitchen") => ({
+  status: 200,
+  body: { session: "c1", device, channel: { ...on, logo: false, offline: false, group: null } },
+});
 const busy = (on = seven) => ({
   status: 409,
   body: {
@@ -99,7 +166,16 @@ const busy = (on = seven) => ({
     details: {
       channel: on,
       connections: [
-        { connection: "k1", provider: "Northwind IPTV", channel: nine, recording: false, viewers: [{ name: "Alex", device: "Bedroom TV", small: false }], people: 1, yours: false, can_take_over: true },
+        {
+          connection: "k1",
+          provider: "Northwind IPTV",
+          channel: nine,
+          recording: false,
+          viewers: [{ name: "Alex", device: "Bedroom TV", small: false }],
+          people: 1,
+          yours: false,
+          can_take_over: true,
+        },
       ],
     },
   },
@@ -129,7 +205,10 @@ test("while Play goes to a Google Cast device, Watch casts there and the player 
   playGoesTo(kitchen);
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven on Kitchen TV" }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body).toEqual({ device: "t-kitchen", channel: "ch101" });
+  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body).toEqual({
+    device: "t-kitchen",
+    channel: "ch101",
+  });
   // Nothing plays here.
   expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(false);
   expect(await screen.findByText("Playing on")).toBeTruthy();
@@ -145,14 +224,24 @@ test("while Play goes to a Google Cast device, Watch casts there and the player 
   socket.say({ type: "target", target: playing(kitchen) });
   const volume = await screen.findByRole("slider", { name: "Kitchen TV's volume" });
   fireEvent.change(volume, { target: { value: "60" } });
-  await vi.waitFor(() => expect(socket.sent.some((m) => m.type === "command" && (m.command as { type: string }).type === "volume")).toBe(true));
-  expect(socket.sent.find((m) => m.type === "command" && (m.command as { type: string }).type === "volume")).toMatchObject({ target: "t-kitchen", command: { type: "volume", level: 60 } });
+  await vi.waitFor(() =>
+    expect(socket.sent.some((m) => m.type === "command" && (m.command as { type: string }).type === "volume")).toBe(
+      true,
+    ),
+  );
+  expect(
+    socket.sent.find((m) => m.type === "command" && (m.command as { type: string }).type === "volume"),
+  ).toMatchObject({ target: "t-kitchen", command: { type: "volume", level: 60 } });
   // Space says why it does nothing.
   fireEvent.keyDown(document.body, { key: " " });
-  expect(await screen.findByText("Kitchen TV plays from live, with no pause or rewind. To pause, choose Watch here.")).toBeTruthy();
+  expect(
+    await screen.findByText("Kitchen TV plays from live, with no pause or rewind. To pause, choose Watch here."),
+  ).toBeTruthy();
   // Stop frees the connection and closes the remote.
   await userEvent.click(screen.getByRole("button", { name: "Stop Seven on Kitchen TV" }));
-  expect(socket.sent.find((m) => m.type === "command" && (m.command as { type: string }).type === "stop")).toMatchObject({ target: "t-kitchen" });
+  expect(
+    socket.sent.find((m) => m.type === "command" && (m.command as { type: string }).type === "stop"),
+  ).toMatchObject({ target: "t-kitchen" });
   await waitFor(() => expect(screen.queryByText("Playing on")).toBeNull());
 });
 
@@ -167,7 +256,9 @@ test("an AirPlay device's remote has no volume, and its keys list says what the 
   const help = await screen.findByRole("dialog", { name: "Keyboard shortcuts" });
   expect(help.textContent).toContain("Channel up or down on Living Room Apple TV");
   expect(help.textContent).not.toContain("Mute");
-  expect(help.textContent).toContain("Living Room Apple TV plays from live: Space, K, J, L and E pause and rewind only when you watch here.");
+  expect(help.textContent).toContain(
+    "Living Room Apple TV plays from live: Space, K, J, L and E pause and rewind only when you watch here.",
+  );
 });
 
 test("channel up on the remote is the server's, and the remote follows to the new channel", async () => {
@@ -180,7 +271,10 @@ test("channel up on the remote is the server's, and the remote follows to the ne
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
   await userEvent.click(await screen.findByRole("button", { name: "Channel up on Kitchen TV: 102 Nine" }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel/step")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel/step")!.body).toEqual({ device: "t-kitchen", direction: "next" });
+  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel/step")!.body).toEqual({
+    device: "t-kitchen",
+    direction: "next",
+  });
   await waitFor(() => expect(at.current).toBe("/live/watch/ch102?on=t-kitchen"));
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
 });
@@ -198,7 +292,9 @@ test("no connection free for the device: its card, and one Take over casts at on
   await connected(sockets, [kitchen]);
   expect(await screen.findByRole("heading", { name: "No connection free for Seven" })).toBeTruthy();
   expect(screen.getByText("For Kitchen TV")).toBeTruthy();
-  expect(screen.getByText("Taking over plays Seven on Kitchen TV, stops Alex's picture, and tells them why.")).toBeTruthy();
+  expect(
+    screen.getByText("Taking over plays Seven on Kitchen TV, stops Alex's picture, and tells them why."),
+  ).toBeTruthy();
   // First focus is the way on, never Take over.
   await waitFor(() => expect(document.activeElement?.textContent).toBe("Choose another channel"));
   await userEvent.click(screen.getByRole("button", { name: "Take over the connection playing 102 Nine" }));
@@ -208,12 +304,42 @@ test("no connection free for the device: its card, and one Take over casts at on
 });
 
 test.each([
-  [{ reason: "taken_over", by: "Simon", by_you: false, taken_channel: "Cinema Classics" }, "Simon took over the connection", "Seven stopped on Kitchen TV, because Simon took its connection for Cinema Classics.", "Watch 101 Seven on Kitchen TV"],
-  [{ reason: "taken_over", by: "Sam", by_you: true, taken_channel: "Cinema Classics", taken_on: "Living Room TV" }, "You took over the connection on Living Room TV", "Seven stopped on Kitchen TV, because you took its connection for Cinema Classics.", "Watch 101 Seven on Kitchen TV"],
-  [{ reason: "change_failed", changed_to: "Nine" }, "Nine didn't start on Kitchen TV", "Seven stopped on Kitchen TV: its connection went to Nine, which didn't start, so the device was stopped.", "Watch 101 Seven on Kitchen TV"],
-  [{ reason: "taken_back" }, "The channel's provider needed the connection", "Kitchen TV stopped. Seven came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of Seven is free.", "Choose another channel"],
-  [{ reason: "off_air" }, "Seven went off air", "Kitchen TV stopped, as none of Seven's feeds is playing.", "Next channel on Kitchen TV"],
-  [{ reason: "lost" }, "Kitchen TV stopped playing", "Bosh lost touch with it: it may have been turned off, or another app took over its screen. Seven is still on.", "Play on Kitchen TV again"],
+  [
+    { reason: "taken_over", by: "Simon", by_you: false, taken_channel: "Cinema Classics" },
+    "Simon took over the connection",
+    "Seven stopped on Kitchen TV, because Simon took its connection for Cinema Classics.",
+    "Watch 101 Seven on Kitchen TV",
+  ],
+  [
+    { reason: "taken_over", by: "Sam", by_you: true, taken_channel: "Cinema Classics", taken_on: "Living Room TV" },
+    "You took over the connection on Living Room TV",
+    "Seven stopped on Kitchen TV, because you took its connection for Cinema Classics.",
+    "Watch 101 Seven on Kitchen TV",
+  ],
+  [
+    { reason: "change_failed", changed_to: "Nine" },
+    "Nine didn't start on Kitchen TV",
+    "Seven stopped on Kitchen TV: its connection went to Nine, which didn't start, so the device was stopped.",
+    "Watch 101 Seven on Kitchen TV",
+  ],
+  [
+    { reason: "taken_back" },
+    "The channel's provider needed the connection",
+    "Kitchen TV stopped. Seven came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of Seven is free.",
+    "Choose another channel",
+  ],
+  [
+    { reason: "off_air" },
+    "Seven went off air",
+    "Kitchen TV stopped, as none of Seven's feeds is playing.",
+    "Next channel on Kitchen TV",
+  ],
+  [
+    { reason: "lost" },
+    "Kitchen TV stopped playing",
+    "Bosh lost touch with it: it may have been turned off, or another app took over its screen. Seven is still on.",
+    "Play on Kitchen TV again",
+  ],
 ])("a cast that stops says why: %o", async (why, title, line, first) => {
   const sockets = remoteSockets();
   const stream = events();
@@ -222,7 +348,13 @@ test.each([
   const socket = await connected(sockets, [playing(kitchen)]);
   expect(await screen.findByText("Playing on")).toBeTruthy();
   await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
-  stream.send("cast_stopped", { session: "c1", device: "t-kitchen", device_name: "Kitchen TV", channel: seven, ...why });
+  stream.send("cast_stopped", {
+    session: "c1",
+    device: "t-kitchen",
+    device_name: "Kitchen TV",
+    channel: seven,
+    ...why,
+  });
   socket.say({ type: "target", target: kitchen });
   expect(await screen.findByRole("heading", { name: title })).toBeTruthy();
   expect(screen.getByText("Was on Kitchen TV")).toBeTruthy();
@@ -237,7 +369,9 @@ test("the guide marks the channel playing on a device, and its Watch opens the r
   await connected(sockets, [playing(kitchen)]);
   const link = await screen.findByRole("link", { name: "101 Seven, playing on Kitchen TV: open its remote" });
   expect(within(link).getByText("Kitchen TV")).toBeTruthy();
-  const cell = (await screen.findAllByRole("gridcell")).find((c) => c.getAttribute("aria-label")?.startsWith("Show 101"))!;
+  const cell = (await screen.findAllByRole("gridcell")).find((c) =>
+    c.getAttribute("aria-label")?.startsWith("Show 101"),
+  )!;
   expect(cell.getAttribute("aria-label")).toContain("playing on Kitchen TV");
   await userEvent.click(link);
   expect(await screen.findByText("Playing on")).toBeTruthy();
@@ -257,12 +391,25 @@ test("the cast menu lists the channel with channel up, down and Stop, says why a
   expect(within(menu).getAllByText("101 Seven", { exact: false }).length).toBeGreaterThan(0);
   await userEvent.click(within(menu).getByRole("button", { name: /^Channel up on Kitchen TV/ }));
   expect(await within(menu).findByText(/No connection free for Nine, so Kitchen TV stays on Seven\./)).toBeTruthy();
-  expect(within(menu).getByRole("link", { name: "Who's using them" }).getAttribute("href")).toBe("/live/watch/ch102?on=t-kitchen");
+  expect(within(menu).getByRole("link", { name: "Who's using them" }).getAttribute("href")).toBe(
+    "/live/watch/ch102?on=t-kitchen",
+  );
   await userEvent.click(within(menu).getByRole("button", { name: "Stop Seven on Kitchen TV" }));
-  expect(socket.sent.find((m) => m.type === "command")).toMatchObject({ target: "t-kitchen", command: { type: "stop" } });
+  expect(socket.sent.find((m) => m.type === "command")).toMatchObject({
+    target: "t-kitchen",
+    command: { type: "stop" },
+  });
   // Stopped from elsewhere: the row says why until it's dismissed.
   await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
-  stream.send("cast_stopped", { session: "c1", device: "t-kitchen", device_name: "Kitchen TV", channel: seven, reason: "taken_over", by_you: true, by: "Sam" });
+  stream.send("cast_stopped", {
+    session: "c1",
+    device: "t-kitchen",
+    device_name: "Kitchen TV",
+    channel: seven,
+    reason: "taken_over",
+    by_you: true,
+    by: "Sam",
+  });
   socket.say({ type: "target", target: kitchen });
   expect(await within(menu).findByText("Stopped · You took over its connection")).toBeTruthy();
   await userEvent.click(within(menu).getByRole("button", { name: "Dismiss: Kitchen TV stopped" }));
@@ -289,7 +436,11 @@ test("the player's cast button moves the channel to a device, handing it this br
   expect(within(panel).getByRole("button", { name: /This browser/, pressed: true })).toBeTruthy();
   await userEvent.click(within(panel).getByRole("button", { name: /Kitchen TV/ }));
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body).toEqual({ device: "t-kitchen", channel: "ch101", replaces: "s1" });
+  expect(sent.find((s) => s.route === "POST /api/v1/cast/channel")!.body).toEqual({
+    device: "t-kitchen",
+    channel: "ch101",
+    replaces: "s1",
+  });
   expect(at.current).toBe("/live/watch/ch101?on=t-kitchen");
   expect(await screen.findByText("Playing on")).toBeTruthy();
   // The cast ends this browser's session as the device starts: the player doesn't stop it.
@@ -304,7 +455,9 @@ test("the program dialog's Watch has a ▾ for just this time, and goes where Pl
   start("/live");
   await connected(sockets, [kitchen, den]);
   playGoesTo(kitchen);
-  const cell = (await screen.findAllByRole("gridcell")).find((c) => c.getAttribute("aria-label")?.startsWith("Show 101"))!;
+  const cell = (await screen.findAllByRole("gridcell")).find((c) =>
+    c.getAttribute("aria-label")?.startsWith("Show 101"),
+  )!;
   await userEvent.click(cell);
   expect(await screen.findByRole("button", { name: "Watch on Kitchen TV" })).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "More ways to watch" }));
@@ -402,7 +555,14 @@ test("a change of channel that didn't start, its connection gone, leaves a stopp
   await userEvent.click(await screen.findByRole("button", { name: "Casting and remote control" }));
   const menu = await screen.findByRole("dialog", { name: "Casting and remote control" });
   await vi.waitFor(() => expect(stream.opened.length).toBeGreaterThan(0));
-  stream.send("cast_stopped", { session: "c1", device: "t-kitchen", device_name: "Kitchen TV", channel: seven, reason: "change_failed", changed_to: "Nine" });
+  stream.send("cast_stopped", {
+    session: "c1",
+    device: "t-kitchen",
+    device_name: "Kitchen TV",
+    channel: seven,
+    reason: "change_failed",
+    changed_to: "Nine",
+  });
   socket.say({ type: "target", target: kitchen });
   expect(await within(menu).findByText("Stopped · Nine didn't start, and it couldn't go back")).toBeTruthy();
 });

@@ -33,16 +33,38 @@ export const ratings = {
 export function limitsServer(
   profile: string,
   start: Partial<Limits> = {},
-  options: { role?: string; month?: { year: number; month: number }; within?: { profile: string; name: string; limits: Partial<Limits> }; labels?: string[]; refuse?: (body: Limits) => { field: string; message: string } | null } = {},
+  options: {
+    role?: string;
+    month?: { year: number; month: number };
+    within?: { profile: string; name: string; limits: Partial<Limits> };
+    labels?: string[];
+    refuse?: (body: Limits) => { field: string; message: string } | null;
+  } = {},
 ) {
   let limits: Limits = { ...noLimits(), ...start };
-  const within = options.within ? { ...options.within, limits: { ...noLimits(), ...options.within.limits } } : undefined;
-  const info = () => ({ profile, role: options.role ?? "member", limits, month: options.month ?? { year: 2026, month: 11 }, ...(within ? { within } : {}) });
+  const within = options.within
+    ? { ...options.within, limits: { ...noLimits(), ...options.within.limits } }
+    : undefined;
+  const info = () => ({
+    profile,
+    role: options.role ?? "member",
+    limits,
+    month: options.month ?? { year: 2026, month: 11 },
+    ...(within ? { within } : {}),
+  });
   const routes: Record<string, Handler> = {
     [`GET /api/v1/profiles/${profile}/limits`]: () => ({ status: 200, body: info() }),
     [`PUT /api/v1/profiles/${profile}/limits`]: (body) => {
       const refused = options.refuse?.(body as Limits);
-      if (refused) return { status: 422, body: { code: "invalid", message: "Check the limits.", details: { fields: { [refused.field]: refused.message } } } };
+      if (refused)
+        return {
+          status: 422,
+          body: {
+            code: "invalid",
+            message: "Check the limits.",
+            details: { fields: { [refused.field]: refused.message } },
+          },
+        };
       limits = body as Limits;
       return { status: 200, body: info() };
     },
@@ -54,10 +76,15 @@ export function limitsServer(
         works: limits.age ? 96 : 1570,
         of: 1570,
         lines: [
-          { kind: "libraries", text: limits.libraries ? "Kids Movies only." : "Every library, and new ones as they're added." },
+          {
+            kind: "libraries",
+            text: limits.libraries ? "Kids Movies only." : "Every library, and new ones as they're added.",
+          },
           { kind: "age", text: limits.age ? "Works rated for age 9 and under." : "Every age rating." },
         ],
-        ...(within ? { within: { name: within.name, lines: [{ kind: "age", text: "Works rated for age 12 and under." }] } } : {}),
+        ...(within
+          ? { within: { name: within.name, lines: [{ kind: "age", text: "Works rated for age 12 and under." }] } }
+          : {}),
       },
     }),
     [`GET /api/v1/profiles/${profile}/sees/check`]: (_, url) => ({
@@ -79,7 +106,10 @@ export function limitsServer(
           : [],
       },
     }),
-    "GET /api/v1/labels": () => ({ status: 200, body: { items: options.labels ?? ["Christmas", "Family Night", "Scary"] } }),
+    "GET /api/v1/labels": () => ({
+      status: 200,
+      body: { items: options.labels ?? ["Christmas", "Family Night", "Scary"] },
+    }),
     "GET /api/v1/limits/ratings": () => ({ status: 200, body: ratings }),
   };
   return {

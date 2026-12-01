@@ -58,7 +58,13 @@ export function LivePart(props: {
     if (everyOne) return setGroups(null);
     // Only these starts with the main profile's groups, or this server's Start here groups, or them all.
     const start = all.filter((g) => g.start_here && allowed(g.id)).map((g) => g.id);
-    setGroups(topGroups ? [...topGroups] : all.length > LISTED && start.length ? start : all.filter((g) => allowed(g.id)).map((g) => g.id));
+    setGroups(
+      topGroups
+        ? [...topGroups]
+        : all.length > LISTED && start.length
+          ? start
+          : all.filter((g) => allowed(g.id)).map((g) => g.id),
+    );
   };
   const toggle = (ids: string[], on: boolean) => {
     const next = new Set(chosen);
@@ -78,8 +84,19 @@ export function LivePart(props: {
         label={t("limits.watch")}
         checked={watch}
         disabled={watchLocked}
-        hint={watchLocked ? t("limits.lockedOff", { main: props.main, name: props.name }) : watch ? t("limits.watchOn") : t("limits.watchOff", { name: props.name })}
-        onChange={(on) => props.onChange({ ...limits, live_tv: { ...limits.live_tv, watch: on } }, on ? t("limits.onSaid") : t("limits.offSaid"))}
+        hint={
+          watchLocked
+            ? t("limits.lockedOff", { main: props.main, name: props.name })
+            : watch
+              ? t("limits.watchOn")
+              : t("limits.watchOff", { name: props.name })
+        }
+        onChange={(on) =>
+          props.onChange(
+            { ...limits, live_tv: { ...limits.live_tv, watch: on } },
+            on ? t("limits.onSaid") : t("limits.offSaid"),
+          )
+        }
       />
       {watch && (
         <>
@@ -93,7 +110,13 @@ export function LivePart(props: {
                 checked={every}
                 disabled={Boolean(topGroups)}
                 label={t("limits.every")}
-                line={topGroups ? t("limits.everyMain", { main: props.main }) : all.length > LISTED ? t("limits.everyShown") : t("limits.everyLine")}
+                line={
+                  topGroups
+                    ? t("limits.everyMain", { main: props.main })
+                    : all.length > LISTED
+                      ? t("limits.everyShown")
+                      : t("limits.everyLine")
+                }
                 onChange={() => choose(true)}
               />
               <Radio
@@ -109,7 +132,12 @@ export function LivePart(props: {
                     const ok = allowed(g.id);
                     return (
                       <li key={g.id}>
-                        <label className={cx("flex min-h-11 items-start gap-3 py-1.5", ok && !every ? "cursor-pointer" : "cursor-default")}>
+                        <label
+                          className={cx(
+                            "flex min-h-11 items-start gap-3 py-1.5",
+                            ok && !every ? "cursor-pointer" : "cursor-default",
+                          )}
+                        >
                           <input
                             type="checkbox"
                             checked={ok && (every || chosen.has(g.id))}
@@ -120,7 +148,9 @@ export function LivePart(props: {
                           <span className={cx("flex flex-col", !ok && "opacity-60")}>
                             <span className="text-md text-ink">{g.name}</span>
                             <small className="text-sm text-muted">
-                              {ok ? t("groups.channels", { count: g.channels, shown: count(g.channels) }) : t("limits.notMain", { main: props.main })}
+                              {ok
+                                ? t("groups.channels", { count: g.channels, shown: count(g.channels) })
+                                : t("limits.notMain", { main: props.main })}
                             </small>
                           </span>
                         </label>
@@ -129,7 +159,14 @@ export function LivePart(props: {
                   })}
                 </ul>
               ) : (
-                !every && <Picker groups={all.filter((g) => allowed(g.id))} chosen={chosen} main={topGroups ? props.main : null} onToggle={toggle} />
+                !every && (
+                  <Picker
+                    groups={all.filter((g) => allowed(g.id))}
+                    chosen={chosen}
+                    main={topGroups ? props.main : null}
+                    onToggle={toggle}
+                  />
+                )
               )}
               <p className="mt-1 text-sm text-muted">{t("limits.hiddenLine")}</p>
             </fieldset>
@@ -143,7 +180,13 @@ export function LivePart(props: {
             label={t("limits.record")}
             checked={limits.live_tv.record && !recordLocked}
             disabled={recordLocked}
-            hint={recordLocked ? t("limits.lockedOff", { main: props.main, name: props.name }) : limits.live_tv.record ? t("limits.recordOn") : t("limits.recordOff")}
+            hint={
+              recordLocked
+                ? t("limits.lockedOff", { main: props.main, name: props.name })
+                : limits.live_tv.record
+                  ? t("limits.recordOn")
+                  : t("limits.recordOff")
+            }
             onChange={(on) => props.onChange({ ...limits, live_tv: { ...limits.live_tv, record: on } })}
           />
         </>
@@ -158,10 +201,29 @@ export function LivePart(props: {
   );
 }
 
-function Radio(props: { name: string; checked: boolean; disabled?: boolean; label: string; line?: string; onChange: () => void }) {
+function Radio(props: {
+  name: string;
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  line?: string;
+  onChange: () => void;
+}) {
   return (
-    <label className={cx("flex min-h-11 items-start gap-3 py-1.5", props.disabled ? "cursor-default opacity-60" : "cursor-pointer")}>
-      <input type="radio" name={props.name} checked={props.checked} disabled={props.disabled} onChange={props.onChange} className="mt-1 size-4 accent-primary" />
+    <label
+      className={cx(
+        "flex min-h-11 items-start gap-3 py-1.5",
+        props.disabled ? "cursor-default opacity-60" : "cursor-pointer",
+      )}
+    >
+      <input
+        type="radio"
+        name={props.name}
+        checked={props.checked}
+        disabled={props.disabled}
+        onChange={props.onChange}
+        className="mt-1 size-4 accent-primary"
+      />
       <span className="flex flex-col">
         <span className="text-md text-ink">{props.label}</span>
         {props.line && <small className="text-sm text-muted">{props.line}</small>}
@@ -171,7 +233,12 @@ function Radio(props: { name: string; checked: boolean; disabled?: boolean; labe
 }
 
 /** A large lineup's groups: the chosen as chips, then Find and the regions, each with its tri-state box. */
-function Picker(props: { groups: GroupView[]; chosen: Set<string>; main: string | null; onToggle: (ids: string[], on: boolean) => void }) {
+function Picker(props: {
+  groups: GroupView[];
+  chosen: Set<string>;
+  main: string | null;
+  onToggle: (ids: string[], on: boolean) => void;
+}) {
   const { t } = useTranslation("live");
   const [typed, find, setTyped] = useTyped("", 150);
   const [open, setOpen] = useState<Set<string>>(new Set());
@@ -218,8 +285,16 @@ function Picker(props: { groups: GroupView[]; chosen: Set<string>; main: string 
               <strong className="font-medium">{name}</strong>
               <small className="text-sm text-muted tabular-nums">
                 {on.length
-                  ? t("limits.regionSome", { on: count(on.length), groups: count(groups.length), channels: count(groups.reduce((n, g) => n + g.channels, 0)) })
-                  : t("choose.regionCounts", { groups: count(groups.length), channels: count(groups.reduce((n, g) => n + g.channels, 0)), count: groups.length })}
+                  ? t("limits.regionSome", {
+                      on: count(on.length),
+                      groups: count(groups.length),
+                      channels: count(groups.reduce((n, g) => n + g.channels, 0)),
+                    })
+                  : t("choose.regionCounts", {
+                      groups: count(groups.length),
+                      channels: count(groups.reduce((n, g) => n + g.channels, 0)),
+                      count: groups.length,
+                    })}
               </small>
             </span>
             <Chevron open={isOpen} />
@@ -230,13 +305,24 @@ function Picker(props: { groups: GroupView[]; chosen: Set<string>; main: string 
             hits.slice(0, REGION_AT_MOST).map((g) => (
               <li key={g.id}>
                 <label className="flex min-h-11 cursor-pointer items-center gap-3 py-1">
-                  <input type="checkbox" checked={props.chosen.has(g.id)} onChange={(e) => props.onToggle([g.id], e.target.checked)} className="size-4 accent-primary" />
+                  <input
+                    type="checkbox"
+                    checked={props.chosen.has(g.id)}
+                    onChange={(e) => props.onToggle([g.id], e.target.checked)}
+                    className="size-4 accent-primary"
+                  />
                   <span className="text-md">{g.name}</span>
-                  <small className="text-sm text-muted">{t("groups.channels", { count: g.channels, shown: count(g.channels) })}</small>
+                  <small className="text-sm text-muted">
+                    {t("groups.channels", { count: g.channels, shown: count(g.channels) })}
+                  </small>
                 </label>
               </li>
             ))}
-          {isOpen && hits.length > REGION_AT_MOST && <li className="py-1 text-sm text-muted">{t("choose.more", { count: hits.length - REGION_AT_MOST, shown: count(hits.length - REGION_AT_MOST) })}</li>}
+          {isOpen && hits.length > REGION_AT_MOST && (
+            <li className="py-1 text-sm text-muted">
+              {t("choose.more", { count: hits.length - REGION_AT_MOST, shown: count(hits.length - REGION_AT_MOST) })}
+            </li>
+          )}
         </ul>
       </li>
     );
@@ -249,7 +335,10 @@ function Picker(props: { groups: GroupView[]; chosen: Set<string>; main: string 
       </p>
       <ul aria-labelledby={countId} className="flex flex-wrap gap-2">
         {chips.map((g) => (
-          <li key={g.id} className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-tint py-1 pr-1 pl-3 text-sm font-semibold text-primary-strong">
+          <li
+            key={g.id}
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-tint py-1 pr-1 pl-3 text-sm font-semibold text-primary-strong"
+          >
             <Icon name="tv" className="size-4" />
             <RegionTag region={g.region} />
             <span>{g.name}</span>
@@ -265,7 +354,11 @@ function Picker(props: { groups: GroupView[]; chosen: Set<string>; main: string 
         ))}
         {picked.length > chips.length && (
           <li>
-            <button type="button" onClick={() => setAllChips(true)} className="min-h-9 cursor-pointer text-sm font-semibold text-primary-strong underline-offset-2 hover:underline">
+            <button
+              type="button"
+              onClick={() => setAllChips(true)}
+              className="min-h-9 cursor-pointer text-sm font-semibold text-primary-strong underline-offset-2 hover:underline"
+            >
               {t("limits.showAll", { count: picked.length, shown: count(picked.length) })}
             </button>
           </li>
@@ -315,12 +408,21 @@ export function LiveSeesLine({ limits, top }: { limits: Limits; top?: Limits | n
     const byId = new Map((groups.data?.items ?? []).map((g) => [g.id, g.name]));
     const names = ids.map((id) => byId.get(id)).filter((name): name is string => Boolean(name));
     const list = (items: string[]) => new Intl.ListFormat([locale()], { type: "conjunction" }).format(items);
-    if (names.length === 0) text = t(record ? "limits.line.count" : "limits.line.countNoRecord", { count: ids.length, shown: count(ids.length) });
+    if (names.length === 0)
+      text = t(record ? "limits.line.count" : "limits.line.countNoRecord", {
+        count: ids.length,
+        shown: count(ids.length),
+      });
     // Every one named, or names and a count of the rest (those it can't name too).
-    else if (ids.length <= 3 && names.length === ids.length) text = t(record ? "limits.line.some" : "limits.line.someNoRecord", { names: list(names) });
+    else if (ids.length <= 3 && names.length === ids.length)
+      text = t(record ? "limits.line.some" : "limits.line.someNoRecord", { names: list(names) });
     else {
       const rest = ids.length - Math.min(3, names.length);
-      text = t(record ? "limits.line.many" : "limits.line.manyNoRecord", { names: names.slice(0, 3).join(", "), count: rest, shown: count(rest) });
+      text = t(record ? "limits.line.many" : "limits.line.manyNoRecord", {
+        names: names.slice(0, 3).join(", "),
+        count: rest,
+        shown: count(rest),
+      });
     }
   } else if (!record) text = t("limits.line.withoutRecording");
   if (!text) return null;

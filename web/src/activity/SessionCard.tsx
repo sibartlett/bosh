@@ -38,13 +38,24 @@ const deviceIcons: Record<Session["device"]["kind"], IconName> = {
 function workLine(session: Session, t: (key: "card.episode", values: Record<string, unknown>) => string): string {
   const { work } = session;
   if (work.show) {
-    const episode = work.season != null && work.episode != null ? t("card.episode", { season: work.season, episode: work.episode }) : null;
+    const episode =
+      work.season != null && work.episode != null
+        ? t("card.episode", { season: work.season, episode: work.episode })
+        : null;
     return [episode, work.title !== work.show ? work.title : null].filter(Boolean).join(" · ");
   }
   return [work.year ? String(work.year) : null, work.library].filter(Boolean).join(" · ");
 }
 
-export function SessionCard({ session, onStop, admin = false }: { session: Session; onStop: () => void; admin?: boolean }) {
+export function SessionCard({
+  session,
+  onStop,
+  admin = false,
+}: {
+  session: Session;
+  onStop: () => void;
+  admin?: boolean;
+}) {
   const { t } = useTranslation(["activity", "player", "common", "queue"]);
   const say = useSay();
   const client = useQueryClient();
@@ -60,13 +71,16 @@ export function SessionCard({ session, onStop, admin = false }: { session: Sessi
   const clear = () => {
     setClearing(true);
     setProblem(null);
-    change.clear(session.id).then(
-      (answer) => {
-        client.setQueryData(queueQuery(session.id).queryKey, answer);
-        say(t("queue:activity.cleared", { name: session.profile.name }));
-      },
-      (failed: Error) => setProblem(failed.message),
-    ).finally(() => setClearing(false));
+    change
+      .clear(session.id)
+      .then(
+        (answer) => {
+          client.setQueryData(queueQuery(session.id).queryKey, answer);
+          say(t("queue:activity.cleared", { name: session.profile.name }));
+        },
+        (failed: Error) => setProblem(failed.message),
+      )
+      .finally(() => setClearing(false));
   };
   const [open, setOpen] = useState(false);
   const id = useId();
@@ -77,7 +91,10 @@ export function SessionCard({ session, onStop, admin = false }: { session: Sessi
   const at = session.position_ms;
   const percent = length > 0 ? Math.min(100, (at / length) * 100) : 0;
   const copy = copyWords(session);
-  const rate = session.state === "paused" || session.kbps == null ? null : t("common:quality.mbps", { mbps: mbpsOf(session.kbps) });
+  const rate =
+    session.state === "paused" || session.kbps == null
+      ? null
+      : t("common:quality.mbps", { mbps: mbpsOf(session.kbps) });
   return (
     <li id={`sess-${session.id}`} className="sess" aria-label={t("card.label", { title, name: who, device })}>
       <div className="sess-art">
@@ -157,7 +174,13 @@ export function SessionCard({ session, onStop, admin = false }: { session: Sessi
         )}
       </div>
       <div className="sess-foot">
-        <button type="button" className="sess-button" aria-expanded={open} aria-controls={`${id}-details`} onClick={() => setOpen(!open)}>
+        <button
+          type="button"
+          className="sess-button"
+          aria-expanded={open}
+          aria-controls={`${id}-details`}
+          onClick={() => setOpen(!open)}
+        >
           {t("card.howItPlays")}
           <Icon name="down" className="chev" />
         </button>
@@ -231,7 +254,11 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
         <dd>{qualityName(session.quality.playing)}</dd>
         <dt>{t("details.network")}</dt>
         <dd>
-          {session.home == null ? t("details.unknownNetwork") : session.home ? t("details.homeNetwork") : t("details.awayNetwork")}
+          {session.home == null
+            ? t("details.unknownNetwork")
+            : session.home
+              ? t("details.homeNetwork")
+              : t("details.awayNetwork")}
           {session.address && (
             <>
               , <span className="mono">{session.address}</span>

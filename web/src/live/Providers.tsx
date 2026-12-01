@@ -11,7 +11,21 @@ import { api, call } from "../api";
 import { count, size, when } from "../format";
 import { AreaHead, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
-import { Badge, Button, buttonClass, cx, Dialog, EmptyState, Field, Icon, LaterBox, Notice, NumberStepper, Problem, Skeleton } from "../ui";
+import {
+  Badge,
+  Button,
+  buttonClass,
+  cx,
+  Dialog,
+  EmptyState,
+  Field,
+  Icon,
+  LaterBox,
+  Notice,
+  NumberStepper,
+  Problem,
+  Skeleton,
+} from "../ui";
 import {
   adminGroupsQuery,
   BUFFER,
@@ -107,7 +121,11 @@ export function ProvidersPage() {
               <li
                 key={provider.id}
                 {...reorder.row(provider.id)}
-                className={cx(reorder.dragging === provider.id && "live-dragging", reorder.over === provider.id && reorder.dragging !== provider.id && "live-over", "rounded-lg")}
+                className={cx(
+                  reorder.dragging === provider.id && "live-dragging",
+                  reorder.over === provider.id && reorder.dragging !== provider.id && "live-over",
+                  "rounded-lg",
+                )}
               >
                 <ProviderCard
                   provider={provider}
@@ -177,7 +195,9 @@ function ProviderCard(props: {
   const groups = useQuery({ ...adminGroupsQuery, enabled: p.large });
   const test = useMutation({
     mutationFn: () =>
-      call(api.POST("/api/v1/live/providers/test", { body: { integration: p.integration, provider: p.id, settings: {} } })),
+      call(
+        api.POST("/api/v1/live/providers/test", { body: { integration: p.integration, provider: p.id, settings: {} } }),
+      ),
     onSuccess: (answer) => say(factsLine(answer.facts as Fact[])),
     onError: (error) => say(asError(error).message),
   });
@@ -200,14 +220,27 @@ function ProviderCard(props: {
   const line =
     p.integration === "hdhomerun" || p.groups === 0
       ? t("providers.lineChannels", { kind: kindName(p.integration), count: p.channels, shown: count(p.channels) })
-      : t("providers.line", { kind: kindName(p.integration), channels: count(p.channels), groups: count(p.groups), count: p.groups });
+      : t("providers.line", {
+          kind: kindName(p.integration),
+          channels: count(p.channels),
+          groups: count(p.groups),
+          count: p.groups,
+        });
   const facts = [
     {
       term: t("providers.facts.limit"),
       value: (
         <span>
-          {p.connection_limit ? t("providers.limitSet", { count: p.connection_limit }) : t(`providers.limitOwn.${p.integration === "hdhomerun" ? "tuner" : p.integration === "m3u" ? "playlist" : "account"}`)}{" "}
-          <button type="button" className="relative cursor-pointer px-1 font-semibold text-primary-strong underline after:absolute after:-inset-x-1 after:-inset-y-3 after:content-['']" onClick={() => setEditing(true)}>
+          {p.connection_limit
+            ? t("providers.limitSet", { count: p.connection_limit })
+            : t(
+                `providers.limitOwn.${p.integration === "hdhomerun" ? "tuner" : p.integration === "m3u" ? "playlist" : "account"}`,
+              )}{" "}
+          <button
+            type="button"
+            className="relative cursor-pointer px-1 font-semibold text-primary-strong underline after:absolute after:-inset-x-1 after:-inset-y-3 after:content-['']"
+            onClick={() => setEditing(true)}
+          >
             {t("providers.change")}
             <span className="sr-only">{` ${t("providers.limitOf", { name: p.name })}`}</span>
           </button>
@@ -235,7 +268,10 @@ function ProviderCard(props: {
                   shown: count(shownGroups.length),
                   groups: count(p.groups),
                 })}{" "}
-                <Link to={`/settings/live-tv/providers/${p.id}/choose`} className="font-semibold text-primary-strong underline">
+                <Link
+                  to={`/settings/live-tv/providers/${p.id}/choose`}
+                  className="font-semibold text-primary-strong underline"
+                >
                   {t("providers.chooseGroups")}
                 </Link>
               </span>
@@ -265,7 +301,9 @@ function ProviderCard(props: {
             value: lapsed
               ? t(`providers.subscription.${p.subscription === "disabled" ? "disabled" : "expired"}`)
               : p.expires
-                ? t(`providers.subscription.${p.subscription === "trial" ? "trialUntil" : "activeUntil"}`, { date: day(p.expires) })
+                ? t(`providers.subscription.${p.subscription === "trial" ? "trialUntil" : "activeUntil"}`, {
+                    date: day(p.expires),
+                  })
                 : t(`providers.subscription.${p.subscription === "trial" ? "trial" : "active"}`),
           },
         ]
@@ -281,7 +319,10 @@ function ProviderCard(props: {
     },
   ];
   return (
-    <article aria-labelledby={`live-p-${p.id}`} className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4">
+    <article
+      aria-labelledby={`live-p-${p.id}`}
+      className="flex flex-col gap-4 rounded-lg border border-line bg-raised p-4"
+    >
       <div className="flex flex-wrap items-center gap-3">
         <Grip {...props.grip} title={t("order.drag")} />
         <span className="grid size-10 shrink-0 place-items-center rounded-full bg-tint-soft text-primary-soft">
@@ -296,15 +337,27 @@ function ProviderCard(props: {
         {status}
         <MoveButtons name={p.name} first={props.first} last={props.last} busy={props.moving} onMove={props.onMove} />
         <div className="flex flex-wrap gap-2 max-sm:w-full">
-          <Button kind="secondary" icon="check" busy={test.isPending && t("providers.testing")} onClick={() => test.mutate()}>
+          <Button
+            kind="secondary"
+            icon="check"
+            busy={test.isPending && t("providers.testing")}
+            onClick={() => test.mutate()}
+          >
             {t("providers.test")}
           </Button>
-          <Button kind="quiet" icon="pencil" aria-label={t("providers.editName", { name: p.name })} onClick={() => setEditing(true)}>
+          <Button
+            kind="quiet"
+            icon="pencil"
+            aria-label={t("providers.editName", { name: p.name })}
+            onClick={() => setEditing(true)}
+          >
             {t("providers.edit")}
           </Button>
         </div>
       </div>
-      {test.data && <Notice tone="good" title={factsLine(test.data.facts as Fact[]) || t("providers.testedOk")} live={false} />}
+      {test.data && (
+        <Notice tone="good" title={factsLine(test.data.facts as Fact[]) || t("providers.testedOk")} live={false} />
+      )}
       {test.error != null && <Notice tone="problem" title={asError(test.error).message} live={false} />}
       {p.choosing && (
         <Notice
@@ -322,12 +375,26 @@ function ProviderCard(props: {
         </Notice>
       )}
       {!p.choosing && (trouble || lapsed) && (
-        <Notice tone="trouble" icon="offline" title={lapsed ? t("providers.lapsedTitle") : troubleWords(trouble)} live={false}>
-          {lapsed ? t("providers.lapsedLine") : t("providers.troubleLine", { count: p.channels, shown: count(p.channels) })}
+        <Notice
+          tone="trouble"
+          icon="offline"
+          title={lapsed ? t("providers.lapsedTitle") : troubleWords(trouble)}
+          live={false}
+        >
+          {lapsed
+            ? t("providers.lapsedLine")
+            : t("providers.troubleLine", { count: p.channels, shown: count(p.channels) })}
         </Notice>
       )}
       <Facts items={facts} />
-      {editing && <EditProvider provider={p} connection={props.connection} onClose={() => setEditing(false)} onRemoved={props.onRemoved} />}
+      {editing && (
+        <EditProvider
+          provider={p}
+          connection={props.connection}
+          onClose={() => setEditing(false)}
+          onRemoved={props.onRemoved}
+        />
+      )}
     </article>
   );
 }
@@ -350,7 +417,17 @@ function signInFields(integration: string): { name: string; secret: boolean; mon
   }
 }
 
-function EditProvider({ provider: p, connection, onClose, onRemoved }: { provider: Provider; connection?: Connection; onClose: () => void; onRemoved: (words: string) => void }) {
+function EditProvider({
+  provider: p,
+  connection,
+  onClose,
+  onRemoved,
+}: {
+  provider: Provider;
+  connection?: Connection;
+  onClose: () => void;
+  onRemoved: (words: string) => void;
+}) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const say = useSay();
@@ -374,7 +451,10 @@ function EditProvider({ provider: p, connection, onClose, onRemoved }: { provide
         await call(
           api.PATCH("/api/v1/connections/{id}", {
             params: { path: { id: p.id } },
-            body: { name: name.trim() !== p.name ? name.trim() : undefined, settings: Object.keys(typed).length ? typed : undefined },
+            body: {
+              name: name.trim() !== p.name ? name.trim() : undefined,
+              settings: Object.keys(typed).length ? typed : undefined,
+            },
           }),
         );
       }
@@ -426,11 +506,20 @@ function EditProvider({ provider: p, connection, onClose, onRemoved }: { provide
   return (
     <Dialog open onClose={onClose} title={p.name}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
-        <Field label={t("providers.form.name")} value={name} onChange={(e) => setName(e.target.value)} hint={t("providers.form.nameHint")} error={fieldError(save.error, "name")} autoComplete="off" />
+        <Field
+          label={t("providers.form.name")}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          hint={t("providers.form.nameHint")}
+          error={fieldError(save.error, "name")}
+          autoComplete="off"
+        />
         {signInFields(p.integration).map((field) => (
           <Field
             key={field.name}
-            label={t(`providers.form.${p.integration === "xtream" ? "xtream" : p.integration === "m3u" ? "m3u" : "hdhomerun"}.${field.name}` as "providers.form.xtream.server")}
+            label={t(
+              `providers.form.${p.integration === "xtream" ? "xtream" : p.integration === "m3u" ? "m3u" : "hdhomerun"}.${field.name}` as "providers.form.xtream.server",
+            )}
             type={field.name === "password" ? "password" : "text"}
             required={false}
             value={secrets[field.name] ?? ""}
@@ -444,15 +533,29 @@ function EditProvider({ provider: p, connection, onClose, onRemoved }: { provide
         ))}
         {p.integration !== "m3u" && (
           <label className="flex min-h-11 cursor-pointer items-start gap-3">
-            <input type="checkbox" checked={own} onChange={(e) => setOwn(e.target.checked)} className="mt-1 size-4 accent-primary" />
+            <input
+              type="checkbox"
+              checked={own}
+              onChange={(e) => setOwn(e.target.checked)}
+              className="mt-1 size-4 accent-primary"
+            />
             <span className="flex flex-col">
-              <span className="text-md">{t(`providers.form.ownLimit.${p.integration === "hdhomerun" ? "tuner" : "account"}`)}</span>
+              <span className="text-md">
+                {t(`providers.form.ownLimit.${p.integration === "hdhomerun" ? "tuner" : "account"}`)}
+              </span>
               <small className="text-sm text-muted">{t("providers.form.ownLimitLine")}</small>
             </span>
           </label>
         )}
         {byHand && (
-          <NumberStepper label={t("providers.form.limit")} value={limit} min={1} max={1000} onChange={(n) => setLimit(n)} hint={p.integration === "m3u" ? t("providers.form.limitM3u") : undefined} />
+          <NumberStepper
+            label={t("providers.form.limit")}
+            value={limit}
+            min={1}
+            max={1000}
+            onChange={(n) => setLimit(n)}
+            hint={p.integration === "m3u" ? t("providers.form.limitM3u") : undefined}
+          />
         )}
         <NumberStepper
           label={t("providers.form.reserve")}
@@ -513,7 +616,8 @@ function PauseBuffer() {
   const [revision, setRevision] = useState(0);
   const save = useMutation({
     scope: { id: "live-buffer" },
-    mutationFn: (change: { body: SettingsChange; said: (answer: LiveSettings) => string }) => call(api.PUT("/api/v1/live/settings", { body: change.body })),
+    mutationFn: (change: { body: SettingsChange; said: (answer: LiveSettings) => string }) =>
+      call(api.PUT("/api/v1/live/settings", { body: change.body })),
     onSuccess: (answer, change) => {
       client.setQueryData(liveSettingsQuery.queryKey, answer);
       setSaved(true);
@@ -523,13 +627,19 @@ function PauseBuffer() {
   });
   const minutes = settings.data?.buffer_minutes;
   const apps = settings.data?.jellyfin_channels;
-  const [folder, setFolder] = useEdited(settings.data?.recordings_folder ?? "", save.isPending ? save.variables.body.recordings_folder ?? undefined : undefined);
+  const [folder, setFolder] = useEdited(
+    settings.data?.recordings_folder ?? "",
+    save.isPending ? (save.variables.body.recordings_folder ?? undefined) : undefined,
+  );
   const folderError = fieldError(save.error, "recordings_folder");
   const saveFolder = (event: FormEvent) => {
     event.preventDefault();
     const text = folder.trim();
     setSaved(false);
-    save.mutate({ body: { recordings_folder: text }, said: (answer) => t("providers.folderSaid", { folder: answer.recordings_folder }) });
+    save.mutate({
+      body: { recordings_folder: text },
+      said: (answer) => t("providers.folderSaid", { folder: answer.recordings_folder }),
+    });
   };
   return (
     <Section id="live-buffer" title={t("providers.watching")} saved={saved}>
@@ -544,7 +654,10 @@ function PauseBuffer() {
           hint={t("providers.bufferHint", { size: size(minutes * BUFFER_MB_A_MINUTE * 1_000_000) })}
           onChange={(n) => {
             setSaved(false);
-            save.mutate({ body: { buffer_minutes: n }, said: (answer) => t("providers.bufferSaid", { count: answer.buffer_minutes }) });
+            save.mutate({
+              body: { buffer_minutes: n },
+              said: (answer) => t("providers.bufferSaid", { count: answer.buffer_minutes }),
+            });
           }}
         />
       )}
@@ -566,7 +679,10 @@ function PauseBuffer() {
                 checked={apps === value}
                 onChange={() => {
                   setSaved(false);
-                  save.mutate({ body: { jellyfin_channels: value }, said: () => (value === "all" ? t("providers.apps.allSaid") : t("providers.apps.favoritesSaid")) });
+                  save.mutate({
+                    body: { jellyfin_channels: value },
+                    said: () => (value === "all" ? t("providers.apps.allSaid") : t("providers.apps.favoritesSaid")),
+                  });
                 }}
               />
               <span className="text-md text-ink">{label}</span>
@@ -579,7 +695,12 @@ function PauseBuffer() {
       )}
       {settings.data && (
         <form className="flex flex-wrap items-start gap-3" onSubmit={saveFolder} noValidate>
-          <Field label={t("providers.folderLabel")} error={folderError} hint={t("providers.folderHint")} className="min-w-[16rem] flex-1">
+          <Field
+            label={t("providers.folderLabel")}
+            error={folderError}
+            hint={t("providers.folderHint")}
+            className="min-w-[16rem] flex-1"
+          >
             {(control) => (
               <input
                 {...control}
@@ -593,7 +714,12 @@ function PauseBuffer() {
               />
             )}
           </Field>
-          <Button type="submit" kind="secondary" className="mt-7" busy={save.isPending && save.variables.body.recordings_folder !== undefined && t("providers.folderSaving")}>
+          <Button
+            type="submit"
+            kind="secondary"
+            className="mt-7"
+            busy={save.isPending && save.variables.body.recordings_folder !== undefined && t("providers.folderSaving")}
+          >
             {t("providers.folderSave")}
           </Button>
         </form>

@@ -93,7 +93,9 @@ export function LimitsEditor(props: { profile: string; name: string; admin: bool
     return <Skeleton className="h-96 w-full max-w-[44rem]" />;
   }
   if (info.data.role !== "member") {
-    return <Notice tone="trouble" icon="info" title={t("adminHasNone", { name: props.name })} className="max-w-[44rem]" />;
+    return (
+      <Notice tone="trouble" icon="info" title={t("adminHasNone", { name: props.name })} className="max-w-[44rem]" />
+    );
   }
   return (
     <Editor
@@ -140,7 +142,12 @@ function Editor(props: {
     // a refused change ahead of it in the queue isn't carried along.
     mutationFn: ({ patch }: { patch: Partial<Limits>; part: Part }) => {
       const base = client.getQueryData<LimitsInfo>(limitsQuery(props.profile).queryKey)?.limits ?? info.limits;
-      return call(api.PUT("/api/v1/profiles/{id}/limits", { params: { path: { id: props.profile } }, body: held({ ...base, ...patch }) }));
+      return call(
+        api.PUT("/api/v1/profiles/{id}/limits", {
+          params: { path: { id: props.profile } },
+          body: held({ ...base, ...patch }),
+        }),
+      );
     },
     onSuccess: (answer, { part }) => {
       client.setQueryData(limitsQuery(props.profile).queryKey, answer);
@@ -168,7 +175,9 @@ function Editor(props: {
     setFailedAt(null);
     waiting.current += 1;
     const patch = Object.fromEntries(
-      (Object.keys(next) as (keyof Limits)[]).filter((key) => JSON.stringify(next[key]) !== JSON.stringify(limits[key])).map((key) => [key, next[key]]),
+      (Object.keys(next) as (keyof Limits)[])
+        .filter((key) => JSON.stringify(next[key]) !== JSON.stringify(limits[key]))
+        .map((key) => [key, next[key]]),
     ) as Partial<Limits>;
     save.mutate({ patch, part });
   };
@@ -184,7 +193,17 @@ function Editor(props: {
   const ids = (part: Part) => partId(props.profile, part);
   return (
     <div className="flex flex-col gap-6">
-      {top && main && <Ceiling top={top} main={main} name={name} systems={systems} now={now} libraries={props.libraries} mainEditing={!props.admin} />}
+      {top && main && (
+        <Ceiling
+          top={top}
+          main={main}
+          name={name}
+          systems={systems}
+          now={now}
+          libraries={props.libraries}
+          mainEditing={!props.admin}
+        />
+      )}
       {failedAt && failedAt.part === null && <Problem error={asError(failedAt.error)} />}
       <LibrariesPart
         id={ids("libraries")}
@@ -256,7 +275,15 @@ function Editor(props: {
 }
 
 /** "Priya's own limits are as far as Mila can go." */
-function Ceiling(props: { top: Limits; main: string; name: string; systems: RatingSystem[]; now: Month; libraries: Library[]; mainEditing: boolean }) {
+function Ceiling(props: {
+  top: Limits;
+  main: string;
+  name: string;
+  systems: RatingSystem[];
+  now: Month;
+  libraries: Library[];
+  mainEditing: boolean;
+}) {
   const { t } = useTranslation(["limits", "common"]);
   const age = ageOf(props.top.age, props.systems, props.now);
   const parts = [
@@ -269,11 +296,23 @@ function Ceiling(props: { top: Limits; main: string; name: string; systems: Rati
             .join(t("common:list.separator")),
         }),
   ];
-  if (age !== null) parts.push(props.top.age?.how === "rating" ? t("ceiling.rating", { rating: props.top.age.rating }) : t("ceiling.age", { age }));
+  if (age !== null)
+    parts.push(
+      props.top.age?.how === "rating"
+        ? t("ceiling.rating", { rating: props.top.age.rating })
+        : t("ceiling.age", { age }),
+    );
   return (
-    <Notice tone="trouble" icon="lock" live={false} title={t("ceiling.title", { main: props.main, name: props.name })} className="max-w-[44rem]">
+    <Notice
+      tone="trouble"
+      icon="lock"
+      live={false}
+      title={t("ceiling.title", { main: props.main, name: props.name })}
+      className="max-w-[44rem]"
+    >
       <p>
-        {t("ceiling.theirs", { main: props.main, limits: parts.join(t("common:list.separator")) })} {t("ceiling.grayed")}
+        {t("ceiling.theirs", { main: props.main, limits: parts.join(t("common:list.separator")) })}{" "}
+        {t("ceiling.grayed")}
       </p>
       {/* A main profile's save narrows whatever an administrator set wider, not only what it touched. */}
       {props.mainEditing && <p className="text-sm text-muted">{t("ceiling.saving", { name: props.name })}</p>}
@@ -300,7 +339,10 @@ function LibrariesPart(props: {
   const every = limits.libraries === null;
   const choose = (all: boolean) => {
     if (all === every) return;
-    props.onChange({ ...limits, libraries: all ? null : props.libraries.filter((l) => allowed(l.id)).map((l) => l.id) });
+    props.onChange({
+      ...limits,
+      libraries: all ? null : props.libraries.filter((l) => allowed(l.id)).map((l) => l.id),
+    });
   };
   const toggle = (id: string, on: boolean) => {
     // Only libraries the server still has: a deleted one's id keeps nothing.
@@ -333,7 +375,12 @@ function LibrariesPart(props: {
             const on = every || (limits.libraries?.includes(library.id) ?? false);
             return (
               <li key={library.id}>
-                <label className={cx("flex min-h-11 items-start gap-3 py-1.5", ok && !every ? "cursor-pointer" : "cursor-default")}>
+                <label
+                  className={cx(
+                    "flex min-h-11 items-start gap-3 py-1.5",
+                    ok && !every ? "cursor-pointer" : "cursor-default",
+                  )}
+                >
                   <input
                     type="checkbox"
                     checked={on && ok}
@@ -343,8 +390,12 @@ function LibrariesPart(props: {
                   />
                   <span className={cx("flex flex-col", !ok && "opacity-60")}>
                     <span className="text-md text-ink">{library.name}</span>
-                    {library.works != null && <small className="text-sm text-muted">{worksIn(t, library.kind, library.works)}</small>}
-                    {!ok && <small className="text-sm text-muted">{t("libraries.notMain", { main: props.main })}</small>}
+                    {library.works != null && (
+                      <small className="text-sm text-muted">{worksIn(t, library.kind, library.works)}</small>
+                    )}
+                    {!ok && (
+                      <small className="text-sm text-muted">{t("libraries.notMain", { main: props.main })}</small>
+                    )}
                   </span>
                 </label>
               </li>
@@ -404,7 +455,9 @@ function AgePart(props: {
           { value: "birthday", label: t("age.birthday") },
         ]}
       />
-      {topAge !== null && how === "none" && <p className="text-sm text-muted">{t("age.noneCapped", { main: props.main })}</p>}
+      {topAge !== null && how === "none" && (
+        <p className="text-sm text-muted">{t("age.noneCapped", { main: props.main })}</p>
+      )}
       {how === "none" && topAge === null && <p className="text-sm text-muted">{t("age.noneLine", { name })}</p>}
       {limits.age?.how === "rating" && (
         <RatingPick
@@ -485,14 +538,26 @@ function RatingPick(props: {
           }}
         />
         <div className="flex min-w-[14rem] flex-1 flex-col gap-1.5">
-          <RatingSelect system={system} value={props.value.rating} most={props.most} main={props.main} onChange={(rating) => props.onChange({ ...props.value, rating })} />
+          <RatingSelect
+            system={system}
+            value={props.value.rating}
+            most={props.most}
+            main={props.main}
+            onChange={(rating) => props.onChange({ ...props.value, rating })}
+          />
         </div>
       </div>
     </>
   );
 }
 
-function RatingSelect(props: { system: RatingSystem | undefined; value: string; most: number | null; main: string | null; onChange: (rating: string) => void }) {
+function RatingSelect(props: {
+  system: RatingSystem | undefined;
+  value: string;
+  most: number | null;
+  main: string | null;
+  onChange: (rating: string) => void;
+}) {
   const { t } = useTranslation(["limits", "common"]);
   const id = useId();
   const ratings = props.system?.ratings ?? [];
@@ -515,10 +580,7 @@ function RatingSelect(props: { system: RatingSystem | undefined; value: string; 
           const past = props.most !== null && r.age > props.most;
           return (
             <option key={r.rating} value={r.rating} disabled={past}>
-              {[
-                ratingChoice(r),
-                past && props.main ? t("age.aboveMain", { main: props.main }) : "",
-              ]
+              {[ratingChoice(r), past && props.main ? t("age.aboveMain", { main: props.main }) : ""]
                 .filter(Boolean)
                 .join(" ")}
             </option>
@@ -568,7 +630,11 @@ export function BirthdayPick(props: {
             // Not born yet: a month still to come this year means last year.
             if (m > now.month && y === now.year) y = now.year - 1;
             const words =
-              y === year ? undefined : held && y > year ? t("age.yearMoved", { year: y, main: props.main }) : t("age.yearMovedFuture", { year: y, month: months[m - 1]?.label ?? "" });
+              y === year
+                ? undefined
+                : held && y > year
+                  ? t("age.yearMoved", { year: y, main: props.main })
+                  : t("age.yearMovedFuture", { year: y, month: months[m - 1]?.label ?? "" });
             props.onChange({ how: "birthday", month: m, year: y }, words);
           }}
         />
@@ -584,7 +650,13 @@ export function BirthdayPick(props: {
   );
 }
 
-function YearSelect(props: { years: number[]; value: number; disabledYear: (y: number) => boolean; main: string | null; onChange: (y: number) => void }) {
+function YearSelect(props: {
+  years: number[];
+  value: number;
+  disabledYear: (y: number) => boolean;
+  main: string | null;
+  onChange: (y: number) => void;
+}) {
   const { t } = useTranslation(["limits", "common"]);
   const id = useId();
   return (
@@ -620,7 +692,11 @@ function Held(props: { age: number | null; limit: AgeLimit; name: string; system
   if (limit.how === "birthday") {
     const next = nextBirthday(limit.month, limit.year, props.now);
     const on = next ? date(next.at, { month: "long", day: "numeric", year: "numeric", timeZone: "UTC" }) : "";
-    more = !next ? "" : next.to === null ? t("age.endsOn", { date: on, most: AGE_AT_MOST }) : t("age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST });
+    more = !next
+      ? ""
+      : next.to === null
+        ? t("age.endsOn", { date: on, most: AGE_AT_MOST })
+        : t("age.nextOn", { age: next.to, date: on, most: AGE_AT_MOST });
   } else if (limit.how === "rating") {
     more = t("age.heldRating", { rating: limit.rating });
   } else if (age !== null) {
@@ -640,7 +716,10 @@ function Held(props: { age: number | null; limit: AgeLimit; name: string; system
   }
   return (
     <p className="flex items-center gap-3.5 rounded-md bg-tint-soft px-4 py-3 text-base">
-      <span aria-hidden="true" className="grid size-12 shrink-0 place-items-center rounded-full bg-raised font-display text-[26px] text-primary-strong tabular-nums shadow-xs">
+      <span
+        aria-hidden="true"
+        className="grid size-12 shrink-0 place-items-center rounded-full bg-raised font-display text-[26px] text-primary-strong tabular-nums shadow-xs"
+      >
         {age}
       </span>
       <span>
@@ -667,18 +746,18 @@ function LabelsPart(props: {
   const { limits } = props;
   return (
     <Labels
-        headingId={props.id}
-        scope={`limits:${props.profile}`}
-        value={{ hidden: limits.hidden, shown: limits.shown, show: limits.show }}
-        hasAge={props.hasAge}
-        // An administrator may still take the profile's own copy of one off.
-        locked={(props.top?.hidden ?? []).filter((label) => !props.admin || !hasLabel(limits.hidden, label))}
-        lockedBy={props.main ?? undefined}
-        subject={props.name}
-        admin={props.admin}
-        available={props.available}
-        saved={props.saved}
-        error={props.error}
+      headingId={props.id}
+      scope={`limits:${props.profile}`}
+      value={{ hidden: limits.hidden, shown: limits.shown, show: limits.show }}
+      hasAge={props.hasAge}
+      // An administrator may still take the profile's own copy of one off.
+      locked={(props.top?.hidden ?? []).filter((label) => !props.admin || !hasLabel(limits.hidden, label))}
+      lockedBy={props.main ?? undefined}
+      subject={props.name}
+      admin={props.admin}
+      available={props.available}
+      saved={props.saved}
+      error={props.error}
       onChange={(next) => props.onChange({ ...limits, ...next })}
     />
   );
@@ -714,7 +793,11 @@ function PlayingPart(props: {
         value={limits.streams}
         min={1}
         max={most}
-        hint={top && props.main ? t("playing.streamsMain", { count: top.streams, main: props.main }) : t("playing.streamsHint")}
+        hint={
+          top && props.main
+            ? t("playing.streamsMain", { count: top.streams, main: props.main })
+            : t("playing.streamsHint")
+        }
         onChange={(n) => props.onChange({ ...limits, streams: n })}
       />
       {flag("away", t("playing.away"), t("playing.awayOff"))}
@@ -743,7 +826,13 @@ function LaterParts({ limits, name }: { limits: Limits; name: string }) {
   return (
     <>
       <Later id="limits-downloads" title={t("later.downloads")} pill={t("later.downloadsPhase")}>
-        <Switch label={t("later.downloadsKeep")} checked={limits.downloads} disabled hint={t("later.downloadsLine")} onChange={() => undefined} />
+        <Switch
+          label={t("later.downloadsKeep")}
+          checked={limits.downloads}
+          disabled
+          hint={t("later.downloadsLine")}
+          onChange={() => undefined}
+        />
       </Later>
       <Later id="limits-wanting" title={t("later.wanting")} pill={t("later.wantingPhase")}>
         <LaterBox>{t("later.wantingLine", { name })}</LaterBox>
@@ -762,9 +851,21 @@ function Later(props: { id: string; title: string; pill: string; children: React
   );
 }
 
-function Choice(props: { name: string; checked: boolean; disabled?: boolean; label: string; line?: string; onChange: () => void }) {
+function Choice(props: {
+  name: string;
+  checked: boolean;
+  disabled?: boolean;
+  label: string;
+  line?: string;
+  onChange: () => void;
+}) {
   return (
-    <label className={cx("flex min-h-11 items-start gap-3 py-1.5", props.disabled ? "cursor-default opacity-60" : "cursor-pointer")}>
+    <label
+      className={cx(
+        "flex min-h-11 items-start gap-3 py-1.5",
+        props.disabled ? "cursor-default opacity-60" : "cursor-pointer",
+      )}
+    >
       <input
         type="radio"
         name={props.name}

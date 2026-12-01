@@ -27,7 +27,7 @@ export function LimitsLayout({ main, panel }: { main: ReactNode; panel: ReactNod
   return (
     <div className="grid items-start gap-section wide:grid-cols-[minmax(0,1fr)_minmax(17.5rem,21.25rem)]">
       <div className="flex min-w-0 flex-col gap-6 max-wide:order-2">{main}</div>
-      <div className="wide:sticky wide:top-24 max-wide:order-1">{panel}</div>
+      <div className="max-wide:order-1 wide:sticky wide:top-24">{panel}</div>
     </div>
   );
 }
@@ -54,11 +54,18 @@ export function SeesPanel({ profile, name }: { profile: string; name: string }) 
             <span aria-hidden="true" className="block h-1.5 overflow-hidden rounded-full bg-well">
               <span
                 className="block h-full rounded-full bg-primary transition-[width] duration-400 ease-out motion-reduce:transition-none"
-                style={{ width: `${Math.max(2, sees.data.of ? (sees.data.works / sees.data.of) * 100 : 0).toFixed(1)}%` }}
+                style={{
+                  width: `${Math.max(2, sees.data.of ? (sees.data.works / sees.data.of) * 100 : 0).toFixed(1)}%`,
+                }}
               />
             </span>
           </div>
-          <Lines lines={sees.data.lines} extra={own.data?.role === "member" && <LiveSeesLine limits={own.data.limits} top={own.data.within?.limits} />} />
+          <Lines
+            lines={sees.data.lines}
+            extra={
+              own.data?.role === "member" && <LiveSeesLine limits={own.data.limits} top={own.data.within?.limits} />
+            }
+          />
           {sees.data.within && (
             <div className="flex flex-col gap-2 border-t border-line pt-3">
               <p className="text-sm font-semibold text-ink-soft">{t("sees.within", { main: sees.data.within.name })}</p>
@@ -99,11 +106,18 @@ function Jump({ profile }: { profile: string }) {
     heading.focus({ preventScroll: true });
   };
   return (
-    <nav aria-label={t("sees.jump")} className="flex flex-wrap items-center gap-x-1.5 border-t border-line pt-3 text-sm text-muted wide:hidden">
+    <nav
+      aria-label={t("sees.jump")}
+      className="flex flex-wrap items-center gap-x-1.5 border-t border-line pt-3 text-sm text-muted wide:hidden"
+    >
       {parts.map((part, n) => (
         <span key={part} className="inline-flex items-center gap-1.5">
           {n > 0 && <span aria-hidden="true">·</span>}
-          <button type="button" onClick={() => go(part)} className="min-h-11 cursor-pointer px-1 font-semibold text-primary-strong underline">
+          <button
+            type="button"
+            onClick={() => go(part)}
+            className="min-h-11 cursor-pointer px-1 font-semibold text-primary-strong underline"
+          >
             {t(`sees.parts.${part}`)}
           </button>
         </span>
@@ -126,7 +140,11 @@ function Check({ profile, name }: { profile: string; name: string }) {
     const wait = setTimeout(() => setAsked(typed.trim()), 300);
     return () => clearTimeout(wait);
   }, [typed]);
-  const found = useQuery({ ...checkQuery(profile, asked), enabled: asked.length > 0, placeholderData: keepPreviousData });
+  const found = useQuery({
+    ...checkQuery(profile, asked),
+    enabled: asked.length > 0,
+    placeholderData: keepPreviousData,
+  });
   const items = asked ? (found.data?.items ?? []) : [];
   const chosen = items.find((w) => w.id === picked) ?? null;
   const first = asked && found.data && !found.isPlaceholderData ? (items[0]?.id ?? null) : undefined;
@@ -166,7 +184,10 @@ function Check({ profile, name }: { profile: string; name: string }) {
           }}
           className="block h-12 w-full rounded-sm border border-line-control bg-raised pr-10 pl-3 text-md text-ink"
         />
-        <Icon name="search" className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 text-muted" />
+        <Icon
+          name="search"
+          className="pointer-events-none absolute top-1/2 right-3 size-5 -translate-y-1/2 text-muted"
+        />
       </span>
       <p id={`${id}-hint`} className="text-sm text-muted">
         {t("check.hint", { name })}
@@ -205,7 +226,9 @@ function Verdict({ work, name }: { work: CheckedWork; name: string }) {
     <div className="flex flex-col gap-2 rounded-md bg-raised p-3">
       <p className={cx("flex items-center gap-2 text-md", work.sees ? "text-primary-strong" : "text-danger")}>
         <Icon name={work.sees ? "check" : "close"} className="size-5" />
-        <strong className="font-semibold">{work.sees ? t("check.sees", { name, title: work.title }) : t("check.hidden", { name })}</strong>
+        <strong className="font-semibold">
+          {work.sees ? t("check.sees", { name, title: work.title }) : t("check.hidden", { name })}
+        </strong>
       </p>
       <ul className="flex flex-col gap-1.5">
         {work.reasons.map((reason, n) => (

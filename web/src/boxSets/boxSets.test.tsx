@@ -157,7 +157,9 @@ test("a box set's page lists its films in order, the missing ones as frames, and
       name: "The Hunger Games Collection, in release order",
     }),
   ).getAllByRole("listitem");
-  expect(films.map((f) => f.getAttribute("aria-label") ?? within(f).getByRole("link").getAttribute("aria-label"))).toEqual([
+  expect(
+    films.map((f) => f.getAttribute("aria-label") ?? within(f).getByRole("link").getAttribute("aria-label")),
+  ).toEqual([
     "The Hunger Games, 2012, watched",
     "The Hunger Games: Catching Fire, 2013, not on this server",
     "The Hunger Games: Mockingjay, 2014, not on this server",
@@ -247,7 +249,9 @@ test("a film's page shows the box set it's part of, itself marked", async () => 
   const strip = await screen.findByRole("region", {
     name: "Part of The Hunger Games Collection",
   });
-  expect(within(strip).getByRole("link", { name: "The Hunger Games Collection" }).getAttribute("href")).toBe("/box-sets/b1");
+  expect(within(strip).getByRole("link", { name: "The Hunger Games Collection" }).getAttribute("href")).toBe(
+    "/box-sets/b1",
+  );
   expect(within(strip).getByText("2 of 4 films")).toBeTruthy();
   const current = within(strip)
     .getAllByRole("listitem")
@@ -331,10 +335,16 @@ test("the editor chooses a poster and hides the box set, saying each is saved", 
   const automatic = await screen.findByRole("radio", { name: /Automatic/ });
   await waitFor(() => expect((automatic as HTMLInputElement).checked).toBe(true));
   await userEvent.click(screen.getByRole("radio", { name: "The Hunger Games, Its film’s poster" }));
-  await waitFor(() => expect(sent.find((s) => s.route === "PATCH /api/v1/box-sets/b1")?.body).toEqual({ poster: "w1" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "PATCH /api/v1/box-sets/b1")?.body).toEqual({ poster: "w1" }),
+  );
   await userEvent.click(screen.getByRole("switch", { name: "Show this box set" }));
-  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/box-sets/b1").at(-1)?.body).toEqual({ hidden: true }));
-  await waitFor(() => expect(screen.getByRole("switch", { name: "Show this box set" }).getAttribute("aria-checked")).toBe("false"));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/box-sets/b1").at(-1)?.body).toEqual({ hidden: true }),
+  );
+  await waitFor(() =>
+    expect(screen.getByRole("switch", { name: "Show this box set" }).getAttribute("aria-checked")).toBe("false"),
+  );
 });
 
 test("the editor is for administrators only", async () => {
@@ -356,6 +366,8 @@ test("search finds box sets apart, under their own heading", async () => {
   });
   start("/search?q=hunger");
   const group = await screen.findByRole("region", { name: "Box sets" });
-  expect(within(group).getByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" }).getAttribute("href")).toBe("/box-sets/b1");
+  expect(
+    within(group).getByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" }).getAttribute("href"),
+  ).toBe("/box-sets/b1");
   expect(screen.getByRole("link", { name: /^Box sets/ }).getAttribute("href")).toBe("/search?q=hunger&kind=box-sets");
 });

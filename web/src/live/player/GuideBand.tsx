@@ -23,7 +23,9 @@ function bandQuery(group: string | null) {
       const window = { from: at - 60_000, to: at + 6 * HOUR, limit: 100 };
       const [favorites, own] = await Promise.all([
         call(api.GET("/api/v1/live/guide", { params: { query: { ...window, favorites: true } } })),
-        group ? call(api.GET("/api/v1/live/guide", { params: { query: { ...window, group } } })) : Promise.resolve(null),
+        group
+          ? call(api.GET("/api/v1/live/guide", { params: { query: { ...window, group } } }))
+          : Promise.resolve(null),
       ]);
       const seen = new Set<string>();
       const rows: { channel: ChannelView; programs: ProgramView[] }[] = [];
@@ -54,7 +56,9 @@ export function GuideBand(props: {
   useEffect(() => {
     if (placed.current || !band.data) return;
     placed.current = true;
-    const here = list.current?.querySelector<HTMLElement>("[aria-current=true]") ?? list.current?.querySelector<HTMLElement>("button");
+    const here =
+      list.current?.querySelector<HTMLElement>("[aria-current=true]") ??
+      list.current?.querySelector<HTMLElement>("button");
     here?.focus({ preventScroll: true });
     here?.scrollIntoView?.({ block: "center" });
   }, [band.data]);
@@ -88,7 +92,13 @@ export function GuideBand(props: {
                   aria-current={here || undefined}
                   onClick={() => (here ? props.onClose() : props.onWatch(channel))}
                 >
-                  <ChannelLogo id={channel.id} name={channel.name} logo={channel.logo} offline={channel.offline} className="lv-pg-logo" />
+                  <ChannelLogo
+                    id={channel.id}
+                    name={channel.name}
+                    logo={channel.logo}
+                    offline={channel.offline}
+                    className="lv-pg-logo"
+                  />
                   <span className="lv-pg-ch">
                     {channel.number && <b>{channel.number}</b>}
                     {channel.name}
@@ -108,7 +118,11 @@ export function GuideBand(props: {
                       </>
                     )}
                   </span>
-                  {here && <span className="lv-pg-here">{props.device ? t("cast.onDevice", { device: props.device }) : t("band.watching")}</span>}
+                  {here && (
+                    <span className="lv-pg-here">
+                      {props.device ? t("cast.onDevice", { device: props.device }) : t("band.watching")}
+                    </span>
+                  )}
                 </button>
               </li>
             );

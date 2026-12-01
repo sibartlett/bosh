@@ -14,7 +14,14 @@ export const fillEvery = 5000;
 
 /** The library kind a work's kind belongs to, for its placeholder's icon. */
 function libraryKindOf(kind: string): string {
-  const kinds: Record<string, string> = { movie: "movies", show: "shows", artist: "music", book: "audiobooks", podcast: "podcasts", video_group: "videos" };
+  const kinds: Record<string, string> = {
+    movie: "movies",
+    show: "shows",
+    artist: "music",
+    book: "audiobooks",
+    podcast: "podcasts",
+    video_group: "videos",
+  };
   return kinds[kind] ?? kind;
 }
 
@@ -25,7 +32,14 @@ export function share(resume?: { position_ms: number; duration_ms?: number | nul
 }
 
 /** A picture that fades in over its color once it's loaded. */
-export function Picture(props: { src: string; className?: string; width?: number | null; height?: number | null; eager?: boolean; onError?: () => void }) {
+export function Picture(props: {
+  src: string;
+  className?: string;
+  width?: number | null;
+  height?: number | null;
+  eager?: boolean;
+  onError?: () => void;
+}) {
   const [loaded, setLoaded] = useState(false);
   return (
     <img
@@ -52,7 +66,15 @@ export function Picture(props: { src: string; className?: string; width?: number
  * administrators, who can match it; to others its details are on the way
  * (mockups/web/states.js, the placeholder entry).
  */
-export function PosterCard({ work, arriving = false, menu = true }: { work: WorkSummary; arriving?: boolean; menu?: boolean }) {
+export function PosterCard({
+  work,
+  arriving = false,
+  menu = true,
+}: {
+  work: WorkSummary;
+  arriving?: boolean;
+  menu?: boolean;
+}) {
   const { t } = useTranslation("browse");
   const me = useQueryClient().getQueryData<Me>(["me"]);
   const admin = !!me && me.profile.role !== "member";
@@ -61,7 +83,14 @@ export function PosterCard({ work, arriving = false, menu = true }: { work: Work
   const waiting = unidentified && known === true;
   // Just found says most while the scan runs; then whether it waits for a
   // match, or is titled as its files' names say until it's matched.
-  const noted = arriving && !work.poster ? "justFound" : waiting ? "notMatchedYet" : unidentified && known === false ? "onTheWay" : null;
+  const noted =
+    arriving && !work.poster
+      ? "justFound"
+      : waiting
+        ? "notMatchedYet"
+        : unidentified && known === false
+          ? "onTheWay"
+          : null;
   const note = noted && t(`poster.notes.${noted}`);
   const said = noted ?? (arriving ? "justFound" : null);
   // A show's badge is its episodes': how many aired here are left once
@@ -69,9 +98,12 @@ export function PosterCard({ work, arriving = false, menu = true }: { work: Work
   const left = work.kind === "show" ? (work.left ?? 0) : 0;
   const watched = !!work.watched;
   const begun = left > 0 && (work.watched_episodes ?? 0) > 0;
-  const states = [watched ? t("poster.watched") : null, begun ? t("poster.left", { count: left }) : null, work.available ? null : t("poster.unavailable"), said && t(`poster.states.${said}`)].filter(
-    Boolean,
-  );
+  const states = [
+    watched ? t("poster.watched") : null,
+    begun ? t("poster.left", { count: left }) : null,
+    work.available ? null : t("poster.unavailable"),
+    said && t(`poster.states.${said}`),
+  ].filter(Boolean);
   const seasons = work.kind === "show" && work.seasons ? t("poster.seasons", { count: work.seasons }) : null;
   const label = [work.title, work.year, seasons, ...states].filter((part) => part != null).join(", ");
   const place = share(work.resume);
@@ -120,7 +152,9 @@ export function PosterCard({ work, arriving = false, menu = true }: { work: Work
       <strong>
         <bdi>{work.title}</bdi>
       </strong>
-      {(work.year != null || note || seasons) && <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>}
+      {(work.year != null || note || seasons) && (
+        <small>{[work.year, seasons, note].filter((part) => part != null).join(" · ")}</small>
+      )}
     </Link>
   );
   // The ⋯ beside its caption, but for a card just found, which has no page to act on yet.
@@ -139,7 +173,13 @@ export function PosterCard({ work, arriving = false, menu = true }: { work: Work
  * Undo), and a row that scrolls sideways, with arrows on wide screens when
  * it overflows.
  */
-export function Shelf(props: { title: string; more?: { to: string; label: string }; note?: ReactNode; rowClassName?: string; children: ReactNode }) {
+export function Shelf(props: {
+  title: string;
+  more?: { to: string; label: string };
+  note?: ReactNode;
+  rowClassName?: string;
+  children: ReactNode;
+}) {
   const id = useId();
   const { t } = useTranslation("browse");
   const row = useRef<HTMLDivElement>(null);
@@ -149,7 +189,8 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
   useEffect(() => {
     const element = row.current;
     if (!element) return;
-    const look = () => setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
+    const look = () =>
+      setCan({ back: element.scrollLeft > 1, on: element.scrollLeft + element.clientWidth < element.scrollWidth - 1 });
     look();
     element.addEventListener("scroll", look, { passive: true });
     const resized = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(look);
@@ -167,10 +208,22 @@ export function Shelf(props: { title: string; more?: { to: string; label: string
         {props.more && <Link to={props.more.to}>{props.more.label}</Link>}
         {(can.back || can.on) && (
           <span className="shelf-controls">
-            <button type="button" aria-label={t("shelf.backIn", { title: props.title })} title={t("shelf.back")} disabled={!can.back} onClick={() => move(-1)}>
+            <button
+              type="button"
+              aria-label={t("shelf.backIn", { title: props.title })}
+              title={t("shelf.back")}
+              disabled={!can.back}
+              onClick={() => move(-1)}
+            >
               <Icon name="left" />
             </button>
-            <button type="button" aria-label={t("shelf.onIn", { title: props.title })} title={t("shelf.on")} disabled={!can.on} onClick={() => move(1)}>
+            <button
+              type="button"
+              aria-label={t("shelf.onIn", { title: props.title })}
+              title={t("shelf.on")}
+              disabled={!can.on}
+              onClick={() => move(1)}
+            >
               <Icon name="right" />
             </button>
           </span>

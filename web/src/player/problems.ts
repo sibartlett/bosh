@@ -61,11 +61,15 @@ export function problemOf(error: Error): Problem {
   if (error instanceof Failure && error.status === 404) return { kind: "nothing-here" };
   if (!(error instanceof Refusal)) return { kind: "other", message: error.message };
   if (error.code === "not_playable") {
-    const reasons = Array.isArray(error.details.reasons) ? error.details.reasons.filter((r): r is string => typeof r === "string") : [];
+    const reasons = Array.isArray(error.details.reasons)
+      ? error.details.reasons.filter((r): r is string => typeof r === "string")
+      : [];
     return { kind: "not-playable", reasons };
   }
   if (error.code === "limit_reached") {
-    return error.details.limit === "no_video_conversion" ? { kind: "no-conversion" } : { kind: "limit", message: error.message };
+    return error.details.limit === "no_video_conversion"
+      ? { kind: "no-conversion" }
+      : { kind: "limit", message: error.message };
   }
   // `details.why` is a stable id (specs/api.md#languages): the two the
   // player has cards of its own for. Any other is in the server's words,

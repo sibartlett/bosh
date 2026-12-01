@@ -11,11 +11,31 @@ import { Failure } from "../api";
 import { andList, count, date, duration } from "../format";
 import { AreaHead, useSay } from "../settings/common";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
-import { area, REPORT_KEPT_MS, reportQuery, type CollectionBrought, type NotFound, type PersonProgress, type PlaylistBrought, type Report } from "./data";
+import {
+  area,
+  REPORT_KEPT_MS,
+  reportQuery,
+  type CollectionBrought,
+  type NotFound,
+  type PersonProgress,
+  type PlaylistBrought,
+  type Report,
+} from "./data";
 import { useBack } from "./MovingInArea";
 import { Avatar, SumItem } from "./Plan";
 import { span } from "./Run";
-import { careProblem, filterNotKept, libraryProblem, notFoundWhy, personNotKept, personWhy, pinOutcome, ruleNotKept, ruleWhy, stepName } from "./words";
+import {
+  careProblem,
+  filterNotKept,
+  libraryProblem,
+  notFoundWhy,
+  personNotKept,
+  personWhy,
+  pinOutcome,
+  ruleNotKept,
+  ruleWhy,
+  stepName,
+} from "./words";
 
 const sections = ["people", "libs", "cols", "edits", "rules", "time"] as const;
 
@@ -44,7 +64,15 @@ export function ReportPage() {
       <div className="flex flex-col gap-section">
         <AreaHead area="moving-in" title={t("report.title")} back={back} />
         {gone ? (
-          <EmptyState icon="clock" title={t("report.goneTitle")} action={<Link className={buttonClass("secondary")} to={area}>{t("title")}</Link>}>
+          <EmptyState
+            icon="clock"
+            title={t("report.goneTitle")}
+            action={
+              <Link className={buttonClass("secondary")} to={area}>
+                {t("title")}
+              </Link>
+            }
+          >
             {t("report.goneLine")}
           </EmptyState>
         ) : (
@@ -60,7 +88,11 @@ export function ReportPage() {
         area="moving-in"
         title={t("report.title")}
         back={back}
-        line={t("report.lede", { name: r.server_name, span: span(r.started, r.ended), until: date(r.ended + REPORT_KEPT_MS, { month: "long", day: "numeric" }) })}
+        line={t("report.lede", {
+          name: r.server_name,
+          span: span(r.started, r.ended),
+          until: date(r.ended + REPORT_KEPT_MS, { month: "long", day: "numeric" }),
+        })}
       />
       <nav aria-label={t("report.jump")} className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
         {sections.map((id) => (
@@ -100,7 +132,11 @@ function jumpTo(id: string) {
 
 function Part({ id, title, children }: { id: (typeof sections)[number]; title: string; children: ReactNode }) {
   return (
-    <section id={`mv-r-${id}`} aria-labelledby={`mv-r-${id}-h`} className="flex max-w-[52rem] scroll-mt-6 flex-col gap-4 border-t border-line pt-6">
+    <section
+      id={`mv-r-${id}`}
+      aria-labelledby={`mv-r-${id}-h`}
+      className="flex max-w-[52rem] scroll-mt-6 flex-col gap-4 border-t border-line pt-6"
+    >
       <h2 id={`mv-r-${id}-h`} className="font-display text-subheading">
         {title}
       </h2>
@@ -136,10 +172,23 @@ function PersonCard({ person, history }: { person: PersonProgress; history: bool
   const out = person.state === "left_out";
   const notes: { icon: "alert" | "lock" | "key" | "folder"; text: ReactNode; caution?: boolean }[] = [];
   if (person.why) notes.push({ icon: "alert", text: personWhy(person.why, person.name), caution: true });
-  for (const code of person.not_kept ?? []) notes.push({ icon: code.includes("librar") ? "folder" : "alert", text: personNotKept(code, person.name), caution: code !== "only_libraries_brought" });
-  if (person.pin) notes.push({ icon: "lock", text: pinOutcome(person.pin, person.name), caution: person.pin === "not_typed" });
+  for (const code of person.not_kept ?? [])
+    notes.push({
+      icon: code.includes("librar") ? "folder" : "alert",
+      text: personNotKept(code, person.name),
+      caution: code !== "only_libraries_brought",
+    });
+  if (person.pin)
+    notes.push({ icon: "lock", text: pinOutcome(person.pin, person.name), caution: person.pin === "not_typed" });
   if (person.password_needed) notes.push({ icon: "key", text: t("report.people.password", { name: person.name }) });
-  const becomes = person.becomes === "account" ? t("report.people.account") : person.becomes === "join" ? t("report.people.joined") : out ? t("report.people.leftOut") : t("report.people.profile");
+  const becomes =
+    person.becomes === "account"
+      ? t("report.people.account")
+      : person.becomes === "join"
+        ? t("report.people.joined")
+        : out
+          ? t("report.people.leftOut")
+          : t("report.people.profile");
   return (
     <li className="flex items-start gap-3 rounded-lg border border-line bg-raised p-4">
       <Avatar name={person.name} />
@@ -149,7 +198,13 @@ function PersonCard({ person, history }: { person: PersonProgress; history: bool
         </h3>
         {!out && (
           <p className="text-sm text-ink-soft">
-            {t("done.facts", { watched: count(person.watched), resume: count(person.resume_points), ratings: count(person.ratings), playlists: count(person.playlists), count: person.playlists })}
+            {t("done.facts", {
+              watched: count(person.watched),
+              resume: count(person.resume_points),
+              ratings: count(person.ratings),
+              playlists: count(person.playlists),
+              count: person.playlists,
+            })}
           </p>
         )}
         {!out && history && played != null && person.profile && (
@@ -160,7 +215,10 @@ function PersonCard({ person, history }: { person: PersonProgress; history: bool
         )}
         {notes.map((note, n) => (
           <p key={n} className="flex items-start gap-1.5 text-sm">
-            <Icon name={note.icon} className={note.caution ? "mt-px size-4 shrink-0 text-caution" : "mt-px size-4 shrink-0 text-muted"} />
+            <Icon
+              name={note.icon}
+              className={note.caution ? "mt-px size-4 shrink-0 text-caution" : "mt-px size-4 shrink-0 text-muted"}
+            />
             <span>{note.text}</span>
           </p>
         ))}
@@ -171,7 +229,8 @@ function PersonCard({ person, history }: { person: PersonProgress; history: bool
 
 /** A title not found, as people know it: "The Bear, season 3, episode 2", "Arrival (2016)". */
 function titleOf(n: NotFound): string {
-  if (n.show && n.season != null && n.episode != null) return `${n.show}, ${n.title} (S${String(n.season).padStart(2, "0")}E${String(n.episode).padStart(2, "0")})`;
+  if (n.show && n.season != null && n.episode != null)
+    return `${n.show}, ${n.title} (S${String(n.season).padStart(2, "0")}E${String(n.episode).padStart(2, "0")})`;
   return n.year ? `${n.title} (${n.year})` : n.title;
 }
 
@@ -217,10 +276,22 @@ function Libraries({ report }: { report: Report }) {
                   <th scope="row" className="py-2.5 pr-4 text-left font-medium">
                     {l.title}
                     {l.made && <small className="ml-2 text-sm font-normal text-muted">{t("report.libs.made")}</small>}
-                    {l.problem && <span className="block text-sm font-normal text-ink-soft">{libraryProblem(l.problem, l.title)}</span>}
+                    {l.problem && (
+                      <span className="block text-sm font-normal text-ink-soft">
+                        {libraryProblem(l.problem, l.title)}
+                      </span>
+                    )}
                   </th>
-                  <td className="py-2.5 pr-4 text-right tabular-nums">{t("report.libs.foundOf", { found: count(l.found), all: count(l.titles) })}</td>
-                  <td className="py-2.5 text-right tabular-nums">{l.not_found ? count(l.not_found) : <span className="text-muted">{t("report.libs.noneMissing")}</span>}</td>
+                  <td className="py-2.5 pr-4 text-right tabular-nums">
+                    {t("report.libs.foundOf", { found: count(l.found), all: count(l.titles) })}
+                  </td>
+                  <td className="py-2.5 text-right tabular-nums">
+                    {l.not_found ? (
+                      count(l.not_found)
+                    ) : (
+                      <span className="text-muted">{t("report.libs.noneMissing")}</span>
+                    )}
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -241,7 +312,8 @@ function Libraries({ report }: { report: Report }) {
               return (
                 <li key={i} className="flex flex-col gap-0.5 border-t border-line pt-3 text-sm">
                   <span>
-                    <strong className="font-semibold text-ink">{titleOf(n)}</strong> <small className="text-muted">{n.library}</small>
+                    <strong className="font-semibold text-ink">{titleOf(n)}</strong>{" "}
+                    <small className="text-muted">{n.library}</small>
                   </span>
                   <span className="text-ink-soft">{words.why}</span>
                   <span className="flex items-start gap-1 text-ink">
@@ -252,10 +324,18 @@ function Libraries({ report }: { report: Report }) {
               );
             })}
           </ul>
-          {notFound > missing.length && <p className="mt-3 text-sm text-ink-soft">{t("report.libs.more", { count: notFound - missing.length, n: count(notFound - missing.length) })}</p>}
+          {notFound > missing.length && (
+            <p className="mt-3 text-sm text-ink-soft">
+              {t("report.libs.more", { count: notFound - missing.length, n: count(notFound - missing.length) })}
+            </p>
+          )}
           {missing.length > 0 && (
             <p className="mt-3">
-              <button type="button" className="cursor-pointer text-sm font-semibold text-ink-soft underline hover:text-ink" onClick={() => void copy()}>
+              <button
+                type="button"
+                className="cursor-pointer text-sm font-semibold text-ink-soft underline hover:text-ink"
+                onClick={() => void copy()}
+              >
                 {copied ? t("report.libs.copied") : t("report.libs.copy")}
               </button>
             </p>
@@ -271,14 +351,19 @@ function Collections({ report }: { report: Report }) {
   const care = report.care;
   const cols = care.collections;
   const lists = care.playlists;
-  const of = (items: readonly (CollectionBrought | PlaylistBrought)[], how: string) => items.filter((c) => c.how === how);
+  const of = (items: readonly (CollectionBrought | PlaylistBrought)[], how: string) =>
+    items.filter((c) => c.how === how);
   const manual = of(cols, "manual").length;
   const smart = of(cols, "smart");
   const again = of(cols, "found_again").length;
   const boxSets = of(cols, "box_set");
   const byTool = cols.filter((c) => c.by_a_tool);
-  const differs = smart.filter((c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0));
-  const looks = [...cols, ...lists].filter((c) => c.how === "as_listed" || c.how === "not_made" || c.how === "removed_here");
+  const differs = smart.filter(
+    (c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0),
+  );
+  const looks = [...cols, ...lists].filter(
+    (c) => c.how === "as_listed" || c.how === "not_made" || c.how === "removed_here",
+  );
   const playlistsMade = lists.filter((c) => c.how === "manual" || c.how === "smart" || c.how === "found_again").length;
   if (!report.bring.collections_and_playlists) {
     return (
@@ -291,9 +376,15 @@ function Collections({ report }: { report: Report }) {
     <Part id="cols" title={t("report.sections.cols")}>
       <ul className="flex flex-col gap-2.5">
         <SumItem icon="stack">{t("report.cols.manual", { count: manual, n: count(manual) })}</SumItem>
-        {smart.length > 0 && <SumItem icon="check">{t("report.cols.smart", { count: smart.length, n: count(smart.length) })}</SumItem>}
+        {smart.length > 0 && (
+          <SumItem icon="check">{t("report.cols.smart", { count: smart.length, n: count(smart.length) })}</SumItem>
+        )}
         {again > 0 && <SumItem icon="refresh">{t("report.cols.again", { count: again, n: count(again) })}</SumItem>}
-        {boxSets.length > 0 && <SumItem icon="stack">{t("report.cols.boxSets", { count: boxSets.length, list: andList(boxSets.map((c) => c.title)) })}</SumItem>}
+        {boxSets.length > 0 && (
+          <SumItem icon="stack">
+            {t("report.cols.boxSets", { count: boxSets.length, list: andList(boxSets.map((c) => c.title)) })}
+          </SumItem>
+        )}
         {differs.map((c) => {
           const d = (c as CollectionBrought).differs!;
           return (
@@ -302,13 +393,23 @@ function Collections({ report }: { report: Report }) {
             </SumItem>
           );
         })}
-        {byTool.length > 0 && <SumItem icon="info">{t("report.cols.byTool", { count: byTool.length, list: andList(byTool.map((c) => c.title)) })}</SumItem>}
-        <SumItem icon="playlist">{t("report.cols.playlists", { count: playlistsMade, n: count(playlistsMade) })}</SumItem>
+        {byTool.length > 0 && (
+          <SumItem icon="info">
+            {t("report.cols.byTool", { count: byTool.length, list: andList(byTool.map((c) => c.title)) })}
+          </SumItem>
+        )}
+        <SumItem icon="playlist">
+          {t("report.cols.playlists", { count: playlistsMade, n: count(playlistsMade) })}
+        </SumItem>
         {looks.map((c) => (
           <SumItem key={`${c.plex_key}-${c.how}`} icon="alert" caution>
             <strong className="font-semibold">{c.title}</strong>{" "}
             {c.how === "as_listed"
-              ? t("report.cols.asListed", { count: c.works, n: count(c.works), parts: andList(c.not_kept?.map((k) => filterNotKept(k.why, k.part)) ?? []) })
+              ? t("report.cols.asListed", {
+                  count: c.works,
+                  n: count(c.works),
+                  parts: andList(c.not_kept?.map((k) => filterNotKept(k.why, k.part)) ?? []),
+                })
               : c.how === "removed_here"
                 ? t("report.cols.removedHere")
                 : t("report.cols.notMade")}
@@ -330,16 +431,37 @@ function Edits({ report }: { report: Report }) {
       <ul className="flex flex-col gap-2.5">
         {report.bring.matches_and_edits ? (
           <>
-            <SumItem icon="pencil">{t("report.edits.fields", { count: e.fields, n: count(e.fields), works: count(e.works) })}</SumItem>
-            {e.kept_here > 0 && <SumItem icon="check">{t("report.edits.keptHere", { count: e.kept_here, n: count(e.kept_here) })}</SumItem>}
+            <SumItem icon="pencil">
+              {t("report.edits.fields", { count: e.fields, n: count(e.fields), works: count(e.works) })}
+            </SumItem>
+            {e.kept_here > 0 && (
+              <SumItem icon="check">
+                {t("report.edits.keptHere", { count: e.kept_here, n: count(e.kept_here) })}
+              </SumItem>
+            )}
             {notKept.map(([field, n]) => (
               <SumItem key={field} icon="minus" quiet>
-                {t(field === "studio" ? "report.edits.studio" : field === "year" ? "report.edits.year" : "report.edits.otherField", { count: n, n: count(n), field })}
+                {t(
+                  field === "studio"
+                    ? "report.edits.studio"
+                    : field === "year"
+                      ? "report.edits.year"
+                      : "report.edits.otherField",
+                  { count: n, n: count(n), field },
+                )}
               </SumItem>
             ))}
             <SumItem icon="image">{t("report.edits.pictures", { count: a.pictures, n: count(a.pictures) })}</SumItem>
-            {a.overlays_left > 0 && <SumItem icon="info">{t("report.edits.overlays", { count: a.overlays_left, n: count(a.overlays_left) })}</SumItem>}
-            {a.kept_here > 0 && <SumItem icon="check">{t("report.edits.picturesKept", { count: a.kept_here, n: count(a.kept_here) })}</SumItem>}
+            {a.overlays_left > 0 && (
+              <SumItem icon="info">
+                {t("report.edits.overlays", { count: a.overlays_left, n: count(a.overlays_left) })}
+              </SumItem>
+            )}
+            {a.kept_here > 0 && (
+              <SumItem icon="check">
+                {t("report.edits.picturesKept", { count: a.kept_here, n: count(a.kept_here) })}
+              </SumItem>
+            )}
             {a.unreadable > 0 && (
               <SumItem icon="alert" caution>
                 {t("report.edits.unreadable", { count: a.unreadable, n: count(a.unreadable) })}
@@ -356,7 +478,9 @@ function Edits({ report }: { report: Report }) {
         )}
         <SumItem icon="tag">{t("report.edits.labels", { count: e.labeled, n: count(e.labeled) })}</SumItem>
         <SumItem icon="skip">{t("report.edits.markers", { count: m.copies, n: count(m.copies) })}</SumItem>
-        {m.had_own > 0 && <SumItem icon="check">{t("report.edits.markersOwn", { count: m.had_own, n: count(m.had_own) })}</SumItem>}
+        {m.had_own > 0 && (
+          <SumItem icon="check">{t("report.edits.markersOwn", { count: m.had_own, n: count(m.had_own) })}</SumItem>
+        )}
         {m.parts > 0 && (
           <SumItem icon="minus" quiet>
             {t("report.edits.markersParts", { count: m.parts, n: count(m.parts) })}
@@ -379,7 +503,11 @@ function Rules({ report }: { report: Report }) {
         <p className="text-base text-muted">{t("report.notChosen")}</p>
       ) : (
         <ul className="flex flex-col gap-2.5">
-          {rules.length === 0 && problems.length === 0 && <SumItem icon="minus" quiet>{t("report.rules.none")}</SumItem>}
+          {rules.length === 0 && problems.length === 0 && (
+            <SumItem icon="minus" quiet>
+              {t("report.rules.none")}
+            </SumItem>
+          )}
           {made.length > 0 && (
             <SumItem icon="record">
               {t("report.rules.made", { count: made.length, n: count(made.length) })}{" "}
@@ -388,11 +516,13 @@ function Rules({ report }: { report: Report }) {
               </Link>
             </SumItem>
           )}
-          {made.filter((r) => (r.not_kept ?? []).length > 0).map((r) => (
-            <SumItem key={`${r.plex_key}-k`} icon="minus" quiet>
-              {t("report.rules.notKept", { title: r.title, what: ruleNotKept(r.not_kept ?? []) })}
-            </SumItem>
-          ))}
+          {made
+            .filter((r) => (r.not_kept ?? []).length > 0)
+            .map((r) => (
+              <SumItem key={`${r.plex_key}-k`} icon="minus" quiet>
+                {t("report.rules.notKept", { title: r.title, what: ruleNotKept(r.not_kept ?? []) })}
+              </SumItem>
+            ))}
           {notMade.map((r) => (
             <SumItem key={r.plex_key} icon="alert" caution={r.why !== "removed_here"} quiet={r.why === "removed_here"}>
               <strong className="font-semibold">{r.title}</strong> {ruleWhy(r.why ?? "", r.channel)}

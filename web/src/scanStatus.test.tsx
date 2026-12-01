@@ -10,13 +10,48 @@ vi.mock("hls.js", () => ({ default: class {} }));
 
 const movies = { id: "l1", name: "Movies", kind: "movies" };
 const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member" } };
-const scanning = { scanning: true, first: true, listed: true, found: 400, to_read: 400, read: 130, grouped: 120, files: 120, identified: 60, fetched: 20 };
-const idle = { scanning: false, first: false, listed: true, found: 0, to_read: 0, read: 0, grouped: 0, files: 400, identified: 400, fetched: 400 };
+const scanning = {
+  scanning: true,
+  first: true,
+  listed: true,
+  found: 400,
+  to_read: 400,
+  read: 130,
+  grouped: 120,
+  files: 120,
+  identified: 60,
+  fetched: 20,
+};
+const idle = {
+  scanning: false,
+  first: false,
+  listed: true,
+  found: 0,
+  to_read: 0,
+  read: 0,
+  grouped: 0,
+  files: 400,
+  identified: 400,
+  fetched: 400,
+};
 
 function work(id: string, title: string, year: number, more: Record<string, unknown> = {}) {
-  return { id, kind: "movie", title, year, copies: 1, available: true, origin: "provider", ids: [], watched: false, ...more };
+  return {
+    id,
+    kind: "movie",
+    title,
+    year,
+    copies: 1,
+    available: true,
+    origin: "provider",
+    ids: [],
+    watched: false,
+    ...more,
+  };
 }
-const row = (items: unknown[]) => ({ rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items }] });
+const row = (items: unknown[]) => ({
+  rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items }],
+});
 
 function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
   return serve({
@@ -56,7 +91,9 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
   status = { ...scanning, seconds_left: 300 };
   expect(await within(panel).findByText("About 5 minutes left")).toBeTruthy();
   expect(within(panel).getByText("120 of 400 files ready")).toBeTruthy();
-  expect((within(panel).getByRole("progressbar", { name: "Movies's first scan, files ready" }) as HTMLProgressElement).value).toBe(0.3);
+  expect(
+    (within(panel).getByRole("progressbar", { name: "Movies's first scan, files ready" }) as HTMLProgressElement).value,
+  ).toBe(0.3);
 
   await userEvent.click(within(panel).getByRole("link", { name: "Details of Movies's scan" }));
   expect(at.current).toBe("/settings/libraries");
@@ -92,7 +129,9 @@ test("a member sees the first scan without Details", async () => {
 
 test("a later scan isn't said on Home", async () => {
   const stream = events();
-  const sent = signedIn({ "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: { ...scanning, first: false } }) });
+  const sent = signedIn({
+    "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: { ...scanning, first: false } }),
+  });
   start("/");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
@@ -121,7 +160,10 @@ test("a first scan with nothing found yet shows above Home's empty state", async
   const stream = events();
   signedIn({
     "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
-    "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: { ...scanning, grouped: 0, found: 0, listed: false } }),
+    "GET /api/v1/libraries/l1/scan": () => ({
+      status: 200,
+      body: { ...scanning, grouped: 0, found: 0, listed: false },
+    }),
   });
   start("/");
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();

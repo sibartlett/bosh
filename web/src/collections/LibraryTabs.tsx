@@ -45,7 +45,9 @@ export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
   const home = useQuery(libraryHomeQuery(library.id));
   if (home.error && !home.data) return <Problem error={home.error} retry={() => void home.refetch()} />;
   if (!home.data) return <ShelfSkeleton />;
-  const rows = home.data.rows.filter((row) => ["continue_watching", "collection", "recently_added"].includes(row.kind) && row.items.length > 0);
+  const rows = home.data.rows.filter(
+    (row) => ["continue_watching", "collection", "recently_added"].includes(row.kind) && row.items.length > 0,
+  );
   return (
     <>
       <Stale className="mb-4" error={home.isRefetchError ? home.error : null} retry={() => void home.refetch()} />
@@ -134,7 +136,14 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
       <Stale className="mb-4" error={list.isRefetchError ? list.error : null} retry={() => void list.refetch()} />
       {admin && (
         <div className="cl-tabbar">
-          <p>{t("tab.summary", { count: items.length, shown: count(items.length), name: library.name, categories: t("tab.categories", { count: used, shown: count(used) }) })}</p>
+          <p>
+            {t("tab.summary", {
+              count: items.length,
+              shown: count(items.length),
+              name: library.name,
+              categories: t("tab.categories", { count: used, shown: count(used) }),
+            })}
+          </p>
           <Link className={buttonClass("secondary")} to={`/libraries/${library.id}/collections/new`}>
             <Icon name="plus" />
             {t("newCollection")}

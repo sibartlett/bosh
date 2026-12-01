@@ -62,7 +62,10 @@ function Head() {
   const lostAt = live.open ? null : (live.lostAt ?? Date.now());
   return (
     <>
-      <Link to="/settings" className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-ink-soft hover:text-ink">
+      <Link
+        to="/settings"
+        className="mb-3 inline-flex min-h-11 items-center gap-2 text-sm text-ink-soft hover:text-ink"
+      >
         <Icon name="left" className="size-4" />
         {t("shell:settings")}
       </Link>

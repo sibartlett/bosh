@@ -44,7 +44,8 @@ export async function callWithCode<T>(request: Promise<{ data?: T; error?: unkno
     return await call(Promise.resolve(answer));
   } catch (error) {
     const code = (answer.error as { code?: unknown } | undefined)?.code;
-    if (error instanceof Failure) throw new CodedFailure(error, typeof code === "string" ? (code as ErrorCode) : undefined);
+    if (error instanceof Failure)
+      throw new CodedFailure(error, typeof code === "string" ? (code as ErrorCode) : undefined);
     throw error;
   }
 }
@@ -59,9 +60,20 @@ export async function callWithCode<T>(request: Promise<{ data?: T; error?: unkno
 export async function uploadBackup(file: Blob, setupCode?: string): Promise<Uploaded> {
   const path = setupCode === undefined ? "/api/v1/server/backups/uploads" : "/api/v1/auth/setup/backups";
   const send = () => {
-    const headers = new Headers({ "X-Requested-With": "web", "Accept-Language": locale(), "Content-Type": "application/octet-stream" });
+    const headers = new Headers({
+      "X-Requested-With": "web",
+      "Accept-Language": locale(),
+      "Content-Type": "application/octet-stream",
+    });
     if (setupCode !== undefined) headers.set("X-Setup-Code", setupCode);
-    return globalThis.fetch(new Request(`${globalThis.location?.origin ?? ""}${path}`, { method: "POST", body: file, headers, credentials: "same-origin" }));
+    return globalThis.fetch(
+      new Request(`${globalThis.location?.origin ?? ""}${path}`, {
+        method: "POST",
+        body: file,
+        headers,
+        credentials: "same-origin",
+      }),
+    );
   };
   const answered = async (): Promise<{ data?: Uploaded; error?: unknown; response: Response }> => {
     // A new server's upload has the setup code, and no administration to confirm.
@@ -133,7 +145,8 @@ export function noteRestored(made: string) {
 export function restoredFrom(): string | null {
   try {
     const note = JSON.parse(sessionStorage.getItem(restoredKey) ?? "null") as { made?: unknown; at?: unknown } | null;
-    if (note && typeof note.made === "string" && typeof note.at === "number" && Date.now() - note.at < restoredFor) return note.made;
+    if (note && typeof note.made === "string" && typeof note.at === "number" && Date.now() - note.at < restoredFor)
+      return note.made;
   } catch {
     // Unreadable: as if there were none.
   }
@@ -153,14 +166,24 @@ export function forgetRestored() {
 export function madeAt(time: string): string {
   const then = new Date(time);
   if (Number.isNaN(then.getTime())) return time;
-  return date(then, { month: "long", day: "numeric", hour: "numeric", minute: "2-digit", ...(then.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  return date(then, {
+    month: "long",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    ...(then.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 /** "November 24": the day a backup was made, for its button. */
 export function madeOn(time: string): string {
   const then = new Date(time);
   if (Number.isNaN(then.getTime())) return time;
-  return date(then, { month: "long", day: "numeric", ...(then.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) });
+  return date(then, {
+    month: "long",
+    day: "numeric",
+    ...(then.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }),
+  });
 }
 
 /** When the next backup runs: "today at 3:00 AM", "tomorrow at 3:00 AM", else "Nov 28 at 3:00 AM". */

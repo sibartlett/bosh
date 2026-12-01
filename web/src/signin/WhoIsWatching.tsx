@@ -36,7 +36,8 @@ export function WhoIsWatchingPage() {
   useEffect(() => {
     if (!refusal || !chosen) return;
     // The faces were out of date: asked for again.
-    if (["needed", "gone", "stopped", "resting"].includes(refusal.kind)) void client.invalidateQueries({ queryKey: picksQuery.queryKey });
+    if (["needed", "gone", "stopped", "resting"].includes(refusal.kind))
+      void client.invalidateQueries({ queryKey: picksQuery.queryKey });
     if (refusal.kind === "needed") navigate(`/profiles/${chosen}`, { state: { asks: true } });
   }, [refusal?.kind, chosen]);
   const signOut = useMutation({
@@ -73,7 +74,11 @@ export function WhoIsWatchingPage() {
           {signOut.error && <Problem error={signOut.error} />}
         </div>
         {picks.error && !picks.data ? (
-          <Problem error={picks.error} retry={() => void picks.refetch()} className="mx-auto mt-8 max-w-[28rem] text-left" />
+          <Problem
+            error={picks.error}
+            retry={() => void picks.refetch()}
+            className="mx-auto mt-8 max-w-[28rem] text-left"
+          />
         ) : !picks.data ? (
           <p className="mt-10 flex justify-center" aria-busy="true">
             <Spinner />
@@ -82,8 +87,19 @@ export function WhoIsWatchingPage() {
           <ul className="who-faces" aria-busy={switching.isPending || undefined}>
             {picks.data.map((pick, i) => (
               <li key={pick.id} style={{ "--i": i } as CSSProperties}>
-                <button type="button" className="who-choice" onClick={() => choose(pick)} aria-disabled={switching.isPending || undefined}>
-                  <Face id={pick.id} name={pick.name} picture={pick.picture} lock={pick.pin_needed} className="who-face" />
+                <button
+                  type="button"
+                  className="who-choice"
+                  onClick={() => choose(pick)}
+                  aria-disabled={switching.isPending || undefined}
+                >
+                  <Face
+                    id={pick.id}
+                    name={pick.name}
+                    picture={pick.picture}
+                    lock={pick.pin_needed}
+                    className="who-face"
+                  />
                   <span className="who-name">
                     {pick.name}
                     {pick.pin_needed && <span className="sr-only">{t("who.asksPin")}</span>}
@@ -101,7 +117,12 @@ export function WhoIsWatchingPage() {
           </ul>
         )}
         <div className="mt-10">
-          <button type="button" className="cursor-pointer text-base font-medium text-primary-strong underline underline-offset-4 hover:text-accent" onClick={() => signOut.mutate()} disabled={signOut.isPending}>
+          <button
+            type="button"
+            className="cursor-pointer text-base font-medium text-primary-strong underline underline-offset-4 hover:text-accent"
+            onClick={() => signOut.mutate()}
+            disabled={signOut.isPending}
+          >
             {signOut.isPending ? t("who.signingOut") : t("who.signOut")}
           </button>
         </div>
@@ -147,7 +168,10 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
   const pin = usePinSwitch(pick.id, () => navigate(landing(), { replace: true }));
   const titleId = useId();
   const back = (
-    <Link to="/profiles" className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline">
+    <Link
+      to="/profiles"
+      className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline"
+    >
       <Icon name="left" className="size-5" />
       {t("pin.back")}
     </Link>
@@ -167,11 +191,14 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
         {page}
         <Panel className="pin-screen">
           {head(t("pin.restingTitle", { name: pick.name }))}
-          <p className="mt-4 max-w-[34rem] text-lg text-ink-soft [text-wrap:pretty]">
+          <p className="mt-4 max-w-[34rem] text-lg [text-wrap:pretty] text-ink-soft">
             {t("pin.resting")} {restingFor(pin.resting)} {t("pin.orAnother")}
           </p>
           <div className="mt-8">
-            <Link to="/profiles" className="inline-flex min-h-12 items-center rounded-full border border-line-control bg-raised px-6 text-base font-semibold text-ink no-underline hover:bg-well">
+            <Link
+              to="/profiles"
+              className="inline-flex min-h-12 items-center rounded-full border border-line-control bg-raised px-6 text-base font-semibold text-ink no-underline hover:bg-well"
+            >
               {t("pin.back")}
             </Link>
           </div>
@@ -185,7 +212,7 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
         {page}
         <Panel className="pin-screen">
           {head(t("pin.stoppedTitle", { name: pick.name }))}
-          <p className="mt-4 max-w-[34rem] text-lg text-ink-soft [text-wrap:pretty]">
+          <p className="mt-4 max-w-[34rem] text-lg [text-wrap:pretty] text-ink-soft">
             {t("pin.stopped")} {main && main.id !== pick.id && t("pin.stoppedWho", { main: main.name })}
           </p>
           {back}
@@ -199,9 +226,24 @@ function PinScreen({ pick, main }: { pick: Pick; main?: Pick }) {
       <Panel className="pin-screen">
         {head(t("pin.title", { name: pick.name }))}
         <form onSubmit={pin.submit} noValidate aria-busy={pin.pending || undefined} className="mt-8">
-          <PinPad size="page" label={t("pin.label")} labelledBy={titleId} autoFocus value={pin.pin} onChange={pin.setPin} error={pin.error} inputRef={pin.input} readOnly={pin.pending} />
+          <PinPad
+            size="page"
+            label={t("pin.label")}
+            labelledBy={titleId}
+            autoFocus
+            value={pin.pin}
+            onChange={pin.setPin}
+            error={pin.error}
+            inputRef={pin.input}
+            readOnly={pin.pending}
+          />
           <div className="mt-8">
-            <Button type="submit" kind="primary" busy={pin.pending && t("pin.checking")} className="min-h-12 px-6 text-base max-wide:w-full">
+            <Button
+              type="submit"
+              kind="primary"
+              busy={pin.pending && t("pin.checking")}
+              className="min-h-12 px-6 text-base max-wide:w-full"
+            >
               {t("pin.continue")}
             </Button>
           </div>

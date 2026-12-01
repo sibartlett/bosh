@@ -63,7 +63,9 @@ function decades(): number[] {
 function offered(context: BuilderContext): { name: string; fields: string[] }[] {
   return FIELD_GROUPS.map((group) => ({
     name: group.name,
-    fields: group.fields.filter((field) => (field !== "label" || context.labels) && (field !== "collection" || !!context.library)),
+    fields: group.fields.filter(
+      (field) => (field !== "label" || context.labels) && (field !== "collection" || !!context.library),
+    ),
   })).filter((group) => group.fields.length > 0);
 }
 
@@ -91,14 +93,25 @@ export function GroupBox(props: {
           <legend className="sr-only">{t("builder.allOrAny")}</legend>
           {[false, true].map((any) => (
             <label key={String(any)}>
-              <input type="radio" name={`${matchId}-join`} checked={group.any === any} onChange={() => props.onChange({ ...group, any })} />
+              <input
+                type="radio"
+                name={`${matchId}-join`}
+                checked={group.any === any}
+                onChange={() => props.onChange({ ...group, any })}
+              />
               <span>{any ? t("builder.any") : t("builder.all")}</span>
             </label>
           ))}
         </fieldset>
         <span aria-hidden="true">{t("builder.ofThese")}</span>
         {props.onRemove && (
-          <button type="button" className="cl-x" aria-label={t("builder.removeGroup")} title={t("builder.removeGroup")} onClick={props.onRemove}>
+          <button
+            type="button"
+            className="cl-x"
+            aria-label={t("builder.removeGroup")}
+            title={t("builder.removeGroup")}
+            onClick={props.onRemove}
+          >
             <Icon name="close" />
           </button>
         )}
@@ -113,9 +126,20 @@ export function GroupBox(props: {
                 </span>
               )}
               {isGroup(clause) ? (
-                <GroupBox group={clause} depth={depth + 1} context={context} onChange={(next) => set(clause.key, () => next)} onRemove={() => set(clause.key, () => null)} />
+                <GroupBox
+                  group={clause}
+                  depth={depth + 1}
+                  context={context}
+                  onChange={(next) => set(clause.key, () => next)}
+                  onRemove={() => set(clause.key, () => null)}
+                />
               ) : (
-                <ConditionRow condition={clause} context={context} onChange={(next) => set(clause.key, () => next)} onRemove={() => set(clause.key, () => null)} />
+                <ConditionRow
+                  condition={clause}
+                  context={context}
+                  onChange={(next) => set(clause.key, () => next)}
+                  onRemove={() => set(clause.key, () => null)}
+                />
               )}
             </li>
           ))}
@@ -127,7 +151,15 @@ export function GroupBox(props: {
           {t("builder.addCondition")}
         </button>
         {depth < LEVELS && (
-          <button type="button" onClick={() => props.onChange({ ...group, items: [...group.items, { key: newKey(), any: !group.any, items: [newCondition()] }] })}>
+          <button
+            type="button"
+            onClick={() =>
+              props.onChange({
+                ...group,
+                items: [...group.items, { key: newKey(), any: !group.any, items: [newCondition()] }],
+              })
+            }
+          >
             <Icon name="plus" />
             {t("builder.addGroup")}
           </button>
@@ -137,7 +169,12 @@ export function GroupBox(props: {
   );
 }
 
-function ConditionRow(props: { condition: Condition; context: BuilderContext; onChange: (condition: Condition) => void; onRemove: () => void }) {
+function ConditionRow(props: {
+  condition: Condition;
+  context: BuilderContext;
+  onChange: (condition: Condition) => void;
+  onRemove: () => void;
+}) {
   const { t } = useTranslation("collections");
   const { condition, context } = props;
   const spec = fieldSpec(condition.field);
@@ -148,7 +185,11 @@ function ConditionRow(props: { condition: Condition; context: BuilderContext; on
   const known = groups.some((g) => g.fields.includes(condition.field));
   const removing = conditionWords(condition, (cid) => context.collections.find((c) => c.id === cid)?.title);
   return (
-    <div className={["cl-cond", spec?.viewer ? "viewer" : null, problem ? "bad" : null].filter(Boolean).join(" ")} id={`cond-${condition.key}`} data-condition={condition.key}>
+    <div
+      className={["cl-cond", spec?.viewer ? "viewer" : null, problem ? "bad" : null].filter(Boolean).join(" ")}
+      id={`cond-${condition.key}`}
+      data-condition={condition.key}
+    >
       <div className="cl-cond-fields">
         <span className="cl-f">
           <label className="sr-only" htmlFor={`${id}-field`}>
@@ -178,7 +219,11 @@ function ConditionRow(props: { condition: Condition; context: BuilderContext; on
           <label className="sr-only" htmlFor={`${id}-op`}>
             {t("builder.compares")}
           </label>
-          <select id={`${id}-op`} value={condition.op} onChange={(event) => props.onChange(withOp(condition, event.target.value))}>
+          <select
+            id={`${id}-op`}
+            value={condition.op}
+            onChange={(event) => props.onChange(withOp(condition, event.target.value))}
+          >
             {(spec?.ops ?? [condition.op]).map((op) => (
               <option key={op} value={op}>
                 {opName(op)}
@@ -188,11 +233,24 @@ function ConditionRow(props: { condition: Condition; context: BuilderContext; on
         </span>
         {spec && valuesWanted(spec, condition.op) !== 0 && (
           <span className="cl-v">
-            <ValueEditor id={id} condition={condition} context={context} onChange={props.onChange} invalid={!!problem} describedBy={problem ? `${id}-problem` : undefined} />
+            <ValueEditor
+              id={id}
+              condition={condition}
+              context={context}
+              onChange={props.onChange}
+              invalid={!!problem}
+              describedBy={problem ? `${id}-problem` : undefined}
+            />
           </span>
         )}
       </div>
-      <button type="button" className="cl-x" aria-label={t("builder.remove", { what: removing })} title={t("builder.removeShort")} onClick={props.onRemove}>
+      <button
+        type="button"
+        className="cl-x"
+        aria-label={t("builder.remove", { what: removing })}
+        title={t("builder.removeShort")}
+        onClick={props.onRemove}
+      >
         <Icon name="close" />
       </button>
       {spec?.viewer && (
@@ -212,20 +270,41 @@ function ConditionRow(props: { condition: Condition; context: BuilderContext; on
 }
 
 /** The value's control, by what the field holds and how it compares. */
-function ValueEditor(props: { id: string; condition: Condition; context: BuilderContext; onChange: (condition: Condition) => void; invalid: boolean; describedBy?: string }) {
+function ValueEditor(props: {
+  id: string;
+  condition: Condition;
+  context: BuilderContext;
+  onChange: (condition: Condition) => void;
+  invalid: boolean;
+  describedBy?: string;
+}) {
   const { t } = useTranslation("collections");
   const { condition, context, id } = props;
   const spec = fieldSpec(condition.field)!;
   const values = condition.values;
-  const set = (next: Value[], unit?: string) => props.onChange({ ...condition, values: next, ...(unit ? { unit } : {}) });
+  const set = (next: Value[], unit?: string) =>
+    props.onChange({ ...condition, values: next, ...(unit ? { unit } : {}) });
   const aria = { "aria-invalid": props.invalid || undefined, "aria-describedby": props.describedBy };
   const label = t("builder.value", { field: fieldName(condition.field) });
   // "In the last 30 days": a number and a unit.
   if (condition.op === "in_last" || condition.op === "not_in_last") {
     return (
       <span className="cl-pair">
-        <input type="number" min={1} max={100000} inputMode="numeric" aria-label={label} {...aria} value={values[0] === undefined ? "" : String(values[0])} onChange={(event) => set(event.target.value ? [Number(event.target.value)] : [], condition.unit)} />
-        <select aria-label={t("builder.unit")} value={condition.unit ?? "days"} onChange={(event) => set(values, event.target.value)}>
+        <input
+          type="number"
+          min={1}
+          max={100000}
+          inputMode="numeric"
+          aria-label={label}
+          {...aria}
+          value={values[0] === undefined ? "" : String(values[0])}
+          onChange={(event) => set(event.target.value ? [Number(event.target.value)] : [], condition.unit)}
+        />
+        <select
+          aria-label={t("builder.unit")}
+          value={condition.unit ?? "days"}
+          onChange={(event) => set(values, event.target.value)}
+        >
           {UNITS.map((unit) => (
             <option key={unit} value={unit}>
               {t(`builder.units.${unit}`)}
@@ -245,17 +324,32 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
         set(list);
       } else set(next === undefined ? [] : [next]);
     };
-    const name = wanted === 2 ? (at === 0 ? t("builder.from", { field: fieldName(condition.field) }) : t("builder.to", { field: fieldName(condition.field) })) : label;
+    const name =
+      wanted === 2
+        ? at === 0
+          ? t("builder.from", { field: fieldName(condition.field) })
+          : t("builder.to", { field: fieldName(condition.field) })
+        : label;
     if (input === "flag")
       return (
-        <select aria-label={name} {...aria} value={value === false ? "no" : "yes"} onChange={(event) => change(event.target.value === "yes")}>
+        <select
+          aria-label={name}
+          {...aria}
+          value={value === false ? "no" : "yes"}
+          onChange={(event) => change(event.target.value === "yes")}
+        >
           <option value="yes">{t("builder.yes")}</option>
           <option value="no">{t("builder.no")}</option>
         </select>
       );
     if (input === "stars")
       return (
-        <select aria-label={name} {...aria} value={value === undefined ? "" : String(value)} onChange={(event) => change(event.target.value ? Number(event.target.value) : undefined)}>
+        <select
+          aria-label={name}
+          {...aria}
+          value={value === undefined ? "" : String(value)}
+          onChange={(event) => change(event.target.value ? Number(event.target.value) : undefined)}
+        >
           <option value="">{t("builder.choose")}</option>
           {[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
             <option key={n} value={n}>
@@ -266,9 +360,25 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
       );
     // "Title contains …": words, kept as they're typed.
     if (input === "text")
-      return <input type="text" aria-label={name} {...aria} value={typeof value === "string" ? value : value === undefined ? "" : String(value)} onChange={(event) => change(event.target.value === "" ? undefined : event.target.value)} />;
+      return (
+        <input
+          type="text"
+          aria-label={name}
+          {...aria}
+          value={typeof value === "string" ? value : value === undefined ? "" : String(value)}
+          onChange={(event) => change(event.target.value === "" ? undefined : event.target.value)}
+        />
+      );
     if (input === "date")
-      return <input type="date" aria-label={name} {...aria} value={typeof value === "string" ? value : ""} onChange={(event) => change(event.target.value || undefined)} />;
+      return (
+        <input
+          type="date"
+          aria-label={name}
+          {...aria}
+          value={typeof value === "string" ? value : ""}
+          onChange={(event) => change(event.target.value || undefined)}
+        />
+      );
     return (
       <input
         type="number"
@@ -281,10 +391,19 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
       />
     );
   };
-  const unitWord = spec.values === "minutes" ? t("builder.minutesUnit") : spec.values === "rating" ? t("builder.ratingUnit") : null;
+  const unitWord =
+    spec.values === "minutes" ? t("builder.minutesUnit") : spec.values === "rating" ? t("builder.ratingUnit") : null;
   if (wanted !== "many") {
     const input =
-      spec.values === "date" ? "date" : spec.values === "stars" ? "stars" : spec.values === "flag" ? "flag" : spec.values === "text" || spec.values === "tag" || spec.values === "person" ? "text" : "number";
+      spec.values === "date"
+        ? "date"
+        : spec.values === "stars"
+          ? "stars"
+          : spec.values === "flag"
+            ? "flag"
+            : spec.values === "text" || spec.values === "tag" || spec.values === "person"
+              ? "text"
+              : "number";
     return (
       <span className="cl-pair">
         {single(0, input)}
@@ -305,7 +424,13 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
         {(spec.choices ?? []).map((choice) => {
           const on = values.includes(choice);
           return (
-            <button key={choice} type="button" className="cl-choice" aria-pressed={on} onClick={() => set(on ? values.filter((v) => v !== choice) : [...values, choice])}>
+            <button
+              key={choice}
+              type="button"
+              className="cl-choice"
+              aria-pressed={on}
+              onClick={() => set(on ? values.filter((v) => v !== choice) : [...values, choice])}
+            >
               {choiceName(choice)}
             </button>
           );
@@ -321,14 +446,54 @@ function ValueEditor(props: { id: string; condition: Condition; context: Builder
         aria={aria}
         shown={(v) => context.collections.find((c) => c.id === v)?.title ?? String(v)}
         onChange={set}
-        picker={{ options: context.collections.filter((c) => c.made?.kind !== "smart").map((c) => ({ value: c.id, label: c.title })), choose: t("builder.chooseCollection") }}
+        picker={{
+          options: context.collections
+            .filter((c) => c.made?.kind !== "smart")
+            .map((c) => ({ value: c.id, label: c.title })),
+          choose: t("builder.chooseCollection"),
+        }}
       />
     );
   if (spec.values === "language")
-    return <Chips id={id} label={label} values={values} aria={aria} shown={(v) => languageName(String(v))} onChange={set} picker={{ options: LANGUAGES.map((code) => ({ value: code, label: languageName(code) })), choose: t("builder.chooseLanguage") }} />;
+    return (
+      <Chips
+        id={id}
+        label={label}
+        values={values}
+        aria={aria}
+        shown={(v) => languageName(String(v))}
+        onChange={set}
+        picker={{
+          options: LANGUAGES.map((code) => ({ value: code, label: languageName(code) })),
+          choose: t("builder.chooseLanguage"),
+        }}
+      />
+    );
   if (spec.values === "decade")
-    return <Chips id={id} label={label} values={values} aria={aria} shown={(v) => t("builder.decade", { decade: v })} onChange={set} picker={{ options: decades().map((d) => ({ value: d, label: t("builder.decade", { decade: d }) })), choose: t("builder.chooseDecade") }} />;
-  return <Chips id={id} label={label} values={values} aria={aria} onChange={set} suggest={condition.field === "genre" ? context.library : undefined} />;
+    return (
+      <Chips
+        id={id}
+        label={label}
+        values={values}
+        aria={aria}
+        shown={(v) => t("builder.decade", { decade: v })}
+        onChange={set}
+        picker={{
+          options: decades().map((d) => ({ value: d, label: t("builder.decade", { decade: d }) })),
+          choose: t("builder.chooseDecade"),
+        }}
+      />
+    );
+  return (
+    <Chips
+      id={id}
+      label={label}
+      values={values}
+      aria={aria}
+      onChange={set}
+      suggest={condition.field === "genre" ? context.library : undefined}
+    />
+  );
 }
 
 /** The library's genres, offered as a genre is typed. */
@@ -380,7 +545,11 @@ function Chips(props: {
       {props.values.map((value, i) => (
         <span key={`${String(value)}-${i}`} className="cl-tag">
           <bdi>{show(value)}</bdi>
-          <button type="button" aria-label={t("builder.removeValue", { value: show(value) })} onClick={() => props.onChange(props.values.filter((_, j) => j !== i))}>
+          <button
+            type="button"
+            aria-label={t("builder.removeValue", { value: show(value) })}
+            onClick={() => props.onChange(props.values.filter((_, j) => j !== i))}
+          >
             <Icon name="close" />
           </button>
         </span>
@@ -431,9 +600,11 @@ function Chips(props: {
           />
           {props.suggest && (
             <datalist id={list}>
-              {(genres.data?.items ?? []).filter((g) => !props.values.includes(g.name)).map((g) => (
-                <option key={g.name} value={g.name} />
-              ))}
+              {(genres.data?.items ?? [])
+                .filter((g) => !props.values.includes(g.name))
+                .map((g) => (
+                  <option key={g.name} value={g.name} />
+                ))}
             </datalist>
           )}
         </>

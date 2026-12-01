@@ -114,7 +114,11 @@ export type StepProps = {
   choose: (plex: boolean) => void;
 };
 
-function LaterStepPage(props: { me: Me; progress: Progress | null; change: (update: (was: Progress) => Progress) => void }) {
+function LaterStepPage(props: {
+  me: Me;
+  progress: Progress | null;
+  change: (update: (was: Progress) => Progress) => void;
+}) {
   const { t } = useTranslation(["common", "setup"]);
   const { step } = useParams();
   const { change } = props;
@@ -138,7 +142,8 @@ function LaterStepPage(props: { me: Me; progress: Progress | null; change: (upda
   }, [id, welcome]);
   // Where coming back resumes.
   useEffect(() => {
-    if (opened && id && props.progress && !props.progress.finished && props.progress.at !== id) change((was) => ({ ...was, at: id }));
+    if (opened && id && props.progress && !props.progress.finished && props.progress.at !== id)
+      change((was) => ({ ...was, at: id }));
   }, [opened, id, props.progress, change]);
   if (!id) return <Navigate to="/setup" replace />;
   if (!opened) return <Navigate to="/" replace />;
@@ -287,4 +292,3 @@ function Trouble({ error, retry }: { error: Error; retry: () => void }) {
     </Door>
   );
 }
-

@@ -33,7 +33,9 @@ export function LimitStepper(props: {
         value={shown}
         min={1}
         max={props.limit.at_most}
-        hint={props.hint(props.limit.default != null ? count(props.limit.default) : t("settings:playback.unknownDefault"))}
+        hint={props.hint(
+          props.limit.default != null ? count(props.limit.default) : t("settings:playback.unknownDefault"),
+        )}
         revision={props.revision}
         onChange={props.onChange}
       />

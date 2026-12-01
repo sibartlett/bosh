@@ -201,7 +201,14 @@ export function PlayButton(props: {
           <Icon name="down" />
         </button>
       </span>
-      <Menu label={t("play.moreWays")} title={t("play.moreWays")} open={open} onClose={() => setOpen(false)} trigger={more} className="more-menu">
+      <Menu
+        label={t("play.moreWays")}
+        title={t("play.moreWays")}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={more}
+        className="more-menu"
+      >
         <p className="menu-head">{t("play.justThisTime")}</p>
         <button
           type="button"
@@ -250,12 +257,24 @@ export function PlayButton(props: {
  * browser, where Play has no ▾ (DESIGN.md#hero-and-banner). Drawn only
  * there (shell/tv.css).
  */
-export function FromTheStart(props: { work: string; title: string; label: string; available: boolean; choice?: Omit<PlayChoice, "title" | "start_ms"> }) {
+export function FromTheStart(props: {
+  work: string;
+  title: string;
+  label: string;
+  available: boolean;
+  choice?: Omit<PlayChoice, "title" | "start_ms">;
+}) {
   const { t } = useTranslation("player");
   const { start, status } = usePlayWhere(props);
   return (
     <>
-      <button type="button" className="sheet-secondary tv-start" aria-label={props.label} aria-disabled={!props.available || undefined} onClick={() => start(0)}>
+      <button
+        type="button"
+        className="sheet-secondary tv-start"
+        aria-label={props.label}
+        aria-disabled={!props.available || undefined}
+        onClick={() => start(0)}
+      >
         <Icon name="restart" />
         {t("play.fromStart")}
       </button>
@@ -283,7 +302,12 @@ function OutOfReach({ folder }: { folder: Folder }) {
   const { t } = useTranslation("player");
   const root = <span className="font-mono break-all">{folder.root}</span>;
   return folder.offline_since ? (
-    <Trans t={t} i18nKey="unavailable.unreachableSince" values={{ when: when(folder.offline_since) }} components={{ root }} />
+    <Trans
+      t={t}
+      i18nKey="unavailable.unreachableSince"
+      values={{ when: when(folder.offline_since) }}
+      components={{ root }}
+    />
   ) : (
     <Trans t={t} i18nKey="unavailable.unreachable" components={{ root }} />
   );
@@ -337,7 +361,11 @@ function Unavailable({ work }: { work: string }) {
           <Button kind="secondary" icon="refresh" busy={trying && t("unavailable.trying")} onClick={() => void retry()}>
             {t("unavailable.tryAgain")}
           </Button>
-          {admin && <Link to="/settings/libraries">{offline.length === 1 ? t("unavailable.seeLocation") : t("unavailable.seeLocations")}</Link>}
+          {admin && (
+            <Link to="/settings/libraries">
+              {offline.length === 1 ? t("unavailable.seeLocation") : t("unavailable.seeLocations")}
+            </Link>
+          )}
         </span>
       }
     >
@@ -360,7 +388,8 @@ function Unavailable({ work }: { work: string }) {
           </>
         )}{" "}
         {/* Who can bring it back: an administrator is shown where, above. */}
-        {!admin && `${me?.server?.owner ? t("unavailable.whoBringsNamed", { owner: me.server.owner }) : t("unavailable.whoBrings")} `}
+        {!admin &&
+          `${me?.server?.owner ? t("unavailable.whoBringsNamed", { owner: me.server.owner }) : t("unavailable.whoBrings")} `}
         {offline.length > 1 ? t("unavailable.nothingRemovedFolders") : t("unavailable.nothingRemovedFolder")}
       </p>
       <p role="status" className="text-sm">

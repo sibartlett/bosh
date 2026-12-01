@@ -43,9 +43,23 @@ export default function AccountPage({ me }: { me: Me }) {
         <Route index element={<Index me={me} />} />
         <Route path="profiles/:id" element={<ProfileById me={me} />} />
         {/* A direct link to the Appearance section of Profile. */}
-        <Route path="profile/appearance" element={<Beside me={me} area="appearance">{body(me, "appearance")}</Beside>} />
+        <Route
+          path="profile/appearance"
+          element={
+            <Beside me={me} area="appearance">
+              {body(me, "appearance")}
+            </Beside>
+          }
+        />
         <Route path=":area" element={<AreaById me={me} />} />
-        <Route path="*" element={<Beside me={me} area={null}><NothingHere /></Beside>} />
+        <Route
+          path="*"
+          element={
+            <Beside me={me} area={null}>
+              <NothingHere />
+            </Beside>
+          }
+        />
       </Routes>
     </Announcer>
   );
@@ -128,7 +142,9 @@ function Beside({ me, area, children }: { me: Me; area: AreaId | null; children:
         <Nav me={me} current={area} compact />
       </div>
       {/* The first section under a page's head has no rule above it (the mock's .pb-section). */}
-      <div className="min-w-0 [&>div>section:first-of-type]:border-t-0 [&>div>section:first-of-type]:pt-0">{children}</div>
+      <div className="min-w-0 [&>div>section:first-of-type]:border-t-0 [&>div>section:first-of-type]:pt-0">
+        {children}
+      </div>
     </div>
   );
 }
@@ -166,7 +182,11 @@ function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact
                           </span>
                         )}
                       </span>
-                      {!compact && <span className="text-sm font-normal text-muted">{id === "appearance" ? t("look.line") : t(`areas.${id}.line`)}</span>}
+                      {!compact && (
+                        <span className="text-sm font-normal text-muted">
+                          {id === "appearance" ? t("look.line") : t(`areas.${id}.line`)}
+                        </span>
+                      )}
                     </span>
                     {!compact && <Icon name="right" className="size-5 text-muted" />}
                   </NavLink>
@@ -186,7 +206,9 @@ function OwnedBy() {
   const picks = useQuery(picksQuery);
   const main = picks.data?.find((p) => p.main);
   return (
-    <p className="max-w-[30ch] px-3 text-sm text-muted">{main ? t("ownedBy", { name: main.name }) : t("ownedByMain")}</p>
+    <p className="max-w-[30ch] px-3 text-sm text-muted">
+      {main ? t("ownedBy", { name: main.name }) : t("ownedByMain")}
+    </p>
   );
 }
 
@@ -210,7 +232,11 @@ function NothingHere() {
 }
 
 /** An area that comes in a later phase: its place, and what comes. */
-function Later({ area }: { area: Exclude<AreaId, "appearance" | "profile" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect"> }) {
+function Later({
+  area,
+}: {
+  area: Exclude<AreaId, "appearance" | "profile" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect">;
+}) {
   const { t } = useTranslation("account");
   return (
     <div className="flex flex-col gap-6">

@@ -4,7 +4,19 @@
 // bar with Home, Libraries, My List and Live TV. The same on every page; the page
 // goes in `main`. The shell holds the event stream for the pages in it.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type PointerEvent, type ReactNode, type TransitionEvent } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type PointerEvent,
+  type ReactNode,
+  type TransitionEvent,
+} from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
@@ -67,9 +79,18 @@ export function forgetShellShown() {
 
 // Editors, account and administration pages keep the reading-width cap.
 const browsingPaths = [
-  "/", "/my-list", "/search", "/libraries/:id", "/libraries/:id/recommended",
-  "/libraries/:id/collections", "/collections/:id", "/playlists", "/playlists/:id",
-  "/works/*", "/people/*", "/live/*",
+  "/",
+  "/my-list",
+  "/search",
+  "/libraries/:id",
+  "/libraries/:id/recommended",
+  "/libraries/:id/collections",
+  "/collections/:id",
+  "/playlists",
+  "/playlists/:id",
+  "/works/*",
+  "/people/*",
+  "/live/*",
 ];
 
 export function Shell({ me, children }: { me: Me; children: ReactNode }) {
@@ -191,7 +212,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
               id="content"
               ref={main}
               tabIndex={-1}
-              className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28${browsing ? "" : " max-w-[1480px]"}`}
+              className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28${browsing ? "" : "max-w-[1480px]"}`}
             >
               {children}
             </main>
@@ -226,12 +247,19 @@ function useLiveEntry(): boolean {
 /** What a sidebar label shows: an icon's name, beside it. */
 type Tip = { name: string; key: boolean; top: number; left?: number; right?: number };
 
-function Sidebar(props: { libraries: Library[]; live: boolean; collapsed: boolean; moving: boolean; onToggle: () => void }) {
+function Sidebar(props: {
+  libraries: Library[];
+  live: boolean;
+  collapsed: boolean;
+  moving: boolean;
+  onToggle: () => void;
+}) {
   const { libraries, live, collapsed, moving, onToggle } = props;
   const { t } = useTranslation("shell");
   const tv = onTv();
   // Libraries sharing an icon carry their initials while collapsed.
-  const shared = (library: Library) => libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
+  const shared = (library: Library) =>
+    libraries.filter((other) => kindIcon(other.kind) === kindIcon(library.kind)).length > 1;
   const { rail, toggle, tip, handlers } = useRailTips(collapsed, moving);
   // Opening, the logo is drawn at the size it ends at (sidebar.css), so
   // it's told the room a classic scrollbar takes (Windows), which the
@@ -302,8 +330,12 @@ function Sidebar(props: { libraries: Library[]; live: boolean; collapsed: boolea
       </div>
       {tip &&
         createPortal(
-          <div className="rail-tip" aria-hidden="true" data-side={tip.right !== undefined ? "start" : undefined}
-            style={{ top: tip.top, left: tip.left, right: tip.right }}>
+          <div
+            className="rail-tip"
+            aria-hidden="true"
+            data-side={tip.right !== undefined ? "start" : undefined}
+            style={{ top: tip.top, left: tip.left, right: tip.right }}
+          >
             <span>{tip.name}</span>
             {tip.key && <kbd>[</kbd>}
           </div>,
@@ -349,7 +381,10 @@ function useRailTips(collapsed: boolean, moving: boolean) {
 
   const wants = useCallback(
     (el: Element | null): el is HTMLElement =>
-      !onTv() && el instanceof HTMLElement && !!rail.current?.contains(el) && (el === toggle.current || (collapsed && el.matches("a[href]"))),
+      !onTv() &&
+      el instanceof HTMLElement &&
+      !!rail.current?.contains(el) &&
+      (el === toggle.current || (collapsed && el.matches("a[href]"))),
     [collapsed],
   );
   const stopWaiting = useCallback(() => {
@@ -362,7 +397,8 @@ function useRailTips(collapsed: boolean, moving: boolean) {
     if (!box) return null;
     const r = el.getBoundingClientRect();
     const top = r.top + r.height / 2;
-    if (getComputedStyle(rail.current!).direction === "rtl") return { top, right: document.documentElement.clientWidth - box.left + 8 };
+    if (getComputedStyle(rail.current!).direction === "rtl")
+      return { top, right: document.documentElement.clientWidth - box.left + 8 };
     return { top, left: box.right + 8 };
   }, []);
   const show = useCallback(
@@ -448,7 +484,9 @@ function useRailTips(collapsed: boolean, moving: boolean) {
       const box = rail.current?.getBoundingClientRect();
       const at = placed(el);
       if (!wants(el) || !box || !at || r.bottom <= box.top || r.top >= box.bottom) return hide();
-      setTip((now) => (!now || (now.top === at.top && now.left === at.left && now.right === at.right) ? now : { ...now, ...at }));
+      setTip((now) =>
+        !now || (now.top === at.top && now.left === at.left && now.right === at.right) ? now : { ...now, ...at },
+      );
     };
     document.addEventListener("keydown", escape);
     addEventListener("scroll", follow, true);
@@ -542,7 +580,7 @@ function BottomBar({ libraries, live }: { libraries: Library[]; live: boolean })
   return (
     <nav
       aria-label={t("mainNavigationPhones")}
-      className="fixed inset-x-0 bottom-0 z-30 has-[[role=dialog]]:z-40 grid auto-cols-fr grid-flow-col gap-1 border-t border-line bg-sunken px-gutter pt-1 pb-[calc(4px+env(safe-area-inset-bottom))] wide:hidden"
+      className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col gap-1 border-t border-line bg-sunken px-gutter pt-1 pb-[calc(4px+env(safe-area-inset-bottom))] has-[[role=dialog]]:z-40 wide:hidden"
     >
       <NavLink to="/" end className={tabItem}>
         <Icon name="home" className="size-5" />
@@ -569,15 +607,33 @@ function BottomBar({ libraries, live }: { libraries: Library[]; live: boolean })
           {t("liveTv")}
         </NavLink>
       )}
-      <Menu label={t("libraries")} title={t("libraries")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="library-picker">
+      <Menu
+        label={t("libraries")}
+        title={t("libraries")}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={trigger}
+        className="library-picker"
+      >
         {libraries.length === 0 && <p className="px-3 py-2 text-muted">{t("noLibraries")}</p>}
         {libraries.map((library) => (
-          <Link key={library.id} to={`/libraries/${library.id}`} aria-current={current(library.id)} className={menuItemClass} onClick={() => setOpen(false)}>
+          <Link
+            key={library.id}
+            to={`/libraries/${library.id}`}
+            aria-current={current(library.id)}
+            className={menuItemClass}
+            onClick={() => setOpen(false)}
+          >
             <Icon name={kindIcon(library.kind)} className="size-5" />
             {library.name}
           </Link>
         ))}
-        <Link to="/playlists" aria-current={playlists ? "location" : undefined} className={menuItemClass} onClick={() => setOpen(false)}>
+        <Link
+          to="/playlists"
+          aria-current={playlists ? "location" : undefined}
+          className={menuItemClass}
+          onClick={() => setOpen(false)}
+        >
           <Icon name="playlist" className="size-5" />
           {t("playlists")}
         </Link>

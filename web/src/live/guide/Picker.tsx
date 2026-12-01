@@ -47,19 +47,32 @@ export function Picker(props: {
     const channels = t("picker.channels", { count: g.channels, shown: count(g.channels) });
     return (
       <li key={g.id} className="lv-pick-row">
-        <button type="button" className="lv-pick-go" aria-current={current({ kind: "group", id: g.id }) || undefined} onClick={() => props.onChoose({ kind: "group", id: g.id })}>
+        <button
+          type="button"
+          className="lv-pick-go"
+          aria-current={current({ kind: "group", id: g.id }) || undefined}
+          onClick={() => props.onChoose({ kind: "group", id: g.id })}
+        >
           <span className="lv-pick-name">
             {where !== "region" && <RegionTag region={g.region} className="lv-region" />}
             {name}
           </span>
-          <small>{where === "find" && g.region ? t("picker.inRegion", { region: regionName(g.region), channels }) : channels}</small>
+          <small>
+            {where === "find" && g.region ? t("picker.inRegion", { region: regionName(g.region), channels }) : channels}
+          </small>
         </button>
         <button
           type="button"
           className="lv-pin"
           aria-pressed={pinned}
           aria-label={pinned ? t("picker.unpin", { name }) : t("picker.pin", { name })}
-          title={pinned ? t("picker.unpinShort") : full ? t("picker.fullShort", { count: PINS_AT_MOST }) : t("picker.pinShort")}
+          title={
+            pinned
+              ? t("picker.unpinShort")
+              : full
+                ? t("picker.fullShort", { count: PINS_AT_MOST })
+                : t("picker.pinShort")
+          }
           aria-disabled={(!pinned && full) || undefined}
           onClick={() => {
             if (!pinned && full) return;
@@ -91,36 +104,56 @@ export function Picker(props: {
   } else {
     const regions = byRegion(groups);
     const noRegion = regions.find((r) => r.region === "")?.groups ?? [];
-    const withRegion = regions.filter((r) => r.region !== "").sort((a, b) => regionName(a.region).localeCompare(regionName(b.region)));
+    const withRegion = regions
+      .filter((r) => r.region !== "")
+      .sort((a, b) => regionName(a.region).localeCompare(regionName(b.region)));
     const pinnedGroups = pins.map((id) => groups.find((g) => g.id === id)).filter((g): g is Group => !!g);
     const picks = props.start && !props.start.pinned ? props.start.groups.length : 0;
     body = (
       <>
         <ul className="lv-pick-list">
           <li className="lv-pick-row">
-            <button type="button" className="lv-pick-go" aria-current={current({ kind: "start" }) || undefined} onClick={() => props.onChoose({ kind: "start" })}>
+            <button
+              type="button"
+              className="lv-pick-go"
+              aria-current={current({ kind: "start" }) || undefined}
+              onClick={() => props.onChoose({ kind: "start" })}
+            >
               <span className="lv-pick-name">{t("guide.yours")}</span>
               <small>{t("picker.yoursLine")}</small>
             </button>
           </li>
           <li className="lv-pick-row">
-            <button type="button" className="lv-pick-go" aria-current={current({ kind: "favorites" }) || undefined} onClick={() => props.onChoose({ kind: "favorites" })}>
+            <button
+              type="button"
+              className="lv-pick-go"
+              aria-current={current({ kind: "favorites" }) || undefined}
+              onClick={() => props.onChoose({ kind: "favorites" })}
+            >
               <span className="lv-pick-name">
                 <Icon name="star" className="lv-icon fill-current" />
                 {t("guide.favorites")}
               </span>
-              <small>{t("picker.channels", { count: props.groups.favorites, shown: count(props.groups.favorites) })}</small>
+              <small>
+                {t("picker.channels", { count: props.groups.favorites, shown: count(props.groups.favorites) })}
+              </small>
             </button>
           </li>
           <li className="lv-pick-row">
-            <button type="button" className="lv-pick-go" aria-current={current({ kind: "all" }) || undefined} onClick={() => props.onChoose({ kind: "all" })}>
+            <button
+              type="button"
+              className="lv-pick-go"
+              aria-current={current({ kind: "all" }) || undefined}
+              onClick={() => props.onChoose({ kind: "all" })}
+            >
               <span className="lv-pick-name">{t("guide.every")}</span>
               <small>{t("picker.everyLine", { shown: count(total) })}</small>
             </button>
           </li>
         </ul>
         <h3 className="lv-pick-h">
-          {t("picker.pinnedHead")} <small>{t("picker.pinnedOf", { count: pinnedGroups.length, of: PINS_AT_MOST })}</small>
+          {t("picker.pinnedHead")}{" "}
+          <small>{t("picker.pinnedOf", { count: pinnedGroups.length, of: PINS_AT_MOST })}</small>
         </h3>
         {pinnedGroups.length > 0 ? (
           <ul className="lv-pick-list">{pinnedGroups.map((g) => row(g, "list"))}</ul>
@@ -163,7 +196,13 @@ export function Picker(props: {
                       <summary>
                         <span className="lv-region">{region}</span>
                         <span className="lv-pick-rname">{regionName(region)}</span>
-                        <small>{t("picker.regionCounts", { count: list.length, groups: count(list.length), channels: count(channels) })}</small>
+                        <small>
+                          {t("picker.regionCounts", {
+                            count: list.length,
+                            groups: count(list.length),
+                            channels: count(channels),
+                          })}
+                        </small>
                         <Icon name="down" className="lv-icon lv-pick-chev" />
                       </summary>
                       {/* Drawn when it opens: a region can hold hundreds. */}

@@ -75,16 +75,30 @@ function zoneOrNone(zone: string): string | undefined {
 }
 
 /** Each bucket's label on the axis, and its name in the tip and the table. */
-function labelsOf(buckets: Bucket[], range: Range, now: string, thisHour: string, timeZone: string | undefined): { labels: string[]; heads: string[] } {
+function labelsOf(
+  buckets: Bucket[],
+  range: Range,
+  now: string,
+  thisHour: string,
+  timeZone: string | undefined,
+): { labels: string[]; heads: string[] } {
   const last = buckets.length - 1;
   if (range === "24h") {
     const hours = buckets.map((bucket) => date(new Date(bucket.start), { hour: "numeric", timeZone }));
-    return { labels: hours.map((h, i) => (i === last ? now : h)), heads: hours.map((h, i) => (i === last ? thisHour : h)) };
+    return {
+      labels: hours.map((h, i) => (i === last ? now : h)),
+      heads: hours.map((h, i) => (i === last ? thisHour : h)),
+    };
   }
   const labels = buckets.map((bucket) =>
-    date(new Date(bucket.start), range === "7d" ? { weekday: "short", timeZone } : { month: "short", day: "numeric", timeZone }),
+    date(
+      new Date(bucket.start),
+      range === "7d" ? { weekday: "short", timeZone } : { month: "short", day: "numeric", timeZone },
+    ),
   );
-  const heads = buckets.map((bucket) => date(new Date(bucket.start), { weekday: "long", month: "short", day: "numeric", timeZone }));
+  const heads = buckets.map((bucket) =>
+    date(new Date(bucket.start), { weekday: "long", month: "short", day: "numeric", timeZone }),
+  );
   return { labels, heads };
 }
 
@@ -102,7 +116,11 @@ export function Dashboard() {
           legend={t("dashboard.over")}
           quietLegend
           value={range}
-          choices={RANGES.map((value) => ({ value, label: t(`dashboard.ranges.${value}`), spoken: t(`dashboard.spoken.${value}`) }))}
+          choices={RANGES.map((value) => ({
+            value,
+            label: t(`dashboard.ranges.${value}`),
+            spoken: t(`dashboard.spoken.${value}`),
+          }))}
           onChange={(value) => setParams(value === "24h" ? {} : { range: value }, { replace: true })}
         />
       </div>
@@ -115,13 +133,25 @@ export function Dashboard() {
         </div>
       )}
       <LowDisks disks={server.data?.disks} />
-      {dashboard.data && <Charts data={dashboard.data} range={range} disks={server.data?.disks} disksError={server.error} />}
+      {dashboard.data && (
+        <Charts data={dashboard.data} range={range} disks={server.data?.disks} disksError={server.error} />
+      )}
       <Later />
     </div>
   );
 }
 
-function Charts({ data, range, disks, disksError }: { data: DashboardData; range: Range; disks?: Disk[]; disksError: Error | null }) {
+function Charts({
+  data,
+  range,
+  disks,
+  disksError,
+}: {
+  data: DashboardData;
+  range: Range;
+  disks?: Disk[];
+  disksError: Error | null;
+}) {
   const { t } = useTranslation("activity");
   const buckets = data.buckets;
   const by = range === "24h" ? "hour" : "day";
@@ -139,7 +169,11 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const busiest = totals.reduce((best, v, i) => (v > (totals[best] ?? 0) ? i : best), 0);
   const played = totals.some((v) => v > 0);
   const busiestStart = buckets[busiest]?.start;
-  const busiestWhen = !busiestStart ? "" : range === "24h" ? date(new Date(busiestStart), { hour: "numeric", timeZone }) : heads[busiest];
+  const busiestWhen = !busiestStart
+    ? ""
+    : range === "24h"
+      ? date(new Date(busiestStart), { hour: "numeric", timeZone })
+      : heads[busiest];
   const stacks: Series[] = [
     { name: t("dashboard.streams.direct"), values: direct, key: "k-1" },
     { name: t("dashboard.streams.streamed"), values: streamed, key: "k-2" },
@@ -156,7 +190,12 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
     <>
       {limit != null ? (
         data.minutes_at_limit > 0 ? (
-          <Trans t={t} i18nKey="dashboard.conversions.atLimit" values={{ limit, duration: duration(data.minutes_at_limit * 60_000) }} components={b} />
+          <Trans
+            t={t}
+            i18nKey="dashboard.conversions.atLimit"
+            values={{ limit, duration: duration(data.minutes_at_limit * 60_000) }}
+            components={b}
+          />
         ) : (
           <Trans t={t} i18nKey="dashboard.conversions.underLimit" values={{ limit }} components={b} />
         )
@@ -164,7 +203,12 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
         <Trans t={t} i18nKey="dashboard.conversions.most" values={{ count: most }} components={b} />
       )}{" "}
       {data.hardware_share != null && (
-        <Trans t={t} i18nKey="dashboard.conversions.hardware" values={{ share: percent(data.hardware_share * 100) }} components={b} />
+        <Trans
+          t={t}
+          i18nKey="dashboard.conversions.hardware"
+          values={{ share: percent(data.hardware_share * 100) }}
+          components={b}
+        />
       )}
     </>
   );
@@ -193,7 +237,11 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const sentAll = sentTotals.reduce((sum, v) => sum + v, 0);
   const awayAll = sentAway.reduce<number>((sum, v) => sum + (v ?? 0), 0);
   const sentStart = buckets[sentBusiest]?.start;
-  const sentWhen = !sentStart ? "" : range === "24h" ? date(new Date(sentStart), { hour: "numeric", timeZone }) : heads[sentBusiest];
+  const sentWhen = !sentStart
+    ? ""
+    : range === "24h"
+      ? date(new Date(sentStart), { hour: "numeric", timeZone })
+      : heads[sentBusiest];
   const inUnit = (values: (number | null)[]) => values.map((v) => (v == null ? null : v / unit));
   // Buckets before Bosh counted have no column, as one that sent nothing:
   // said, where the range starts with Bosh running but not counting (not
@@ -201,7 +249,11 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
   const firstCounted = buckets.findIndex((x) => x.sent_home != null || x.sent_away != null);
   const ranUncounted = buckets.slice(0, Math.max(0, firstCounted)).some((x) => x.cpu_computer != null);
   const countedFrom = firstCounted > 0 && ranUncounted ? buckets[firstCounted]?.start : undefined;
-  const countedWhen = !countedFrom ? "" : range === "24h" ? date(new Date(countedFrom), { hour: "numeric", timeZone }) : heads[firstCounted];
+  const countedWhen = !countedFrom
+    ? ""
+    : range === "24h"
+      ? date(new Date(countedFrom), { hour: "numeric", timeZone })
+      : heads[firstCounted];
   const usedAverage = average(memoryUsed);
   const boshMemoryAverage = average(memoryBosh);
   const cpuAverage = average(cpuComputer);
@@ -209,125 +261,147 @@ function Charts({ data, range, disks, disksError }: { data: DashboardData; range
 
   return (
     <div className="dash-grid">
-        <ChartCard
-          id="streams"
-          wide
-          title={t("dashboard.streams.title")}
-          summary={
-            played ? (
+      <ChartCard
+        id="streams"
+        wide
+        title={t("dashboard.streams.title")}
+        summary={
+          played ? (
+            <Trans
+              t={t}
+              i18nKey={range === "24h" ? "dashboard.streams.busiestHour" : "dashboard.streams.busiestDay"}
+              values={{ when: busiestWhen, count: totals[busiest] }}
+              components={b}
+            />
+          ) : (
+            t("dashboard.nothingYet")
+          )
+        }
+        labels={labels}
+        heads={heads}
+        by={by}
+        stacks={stacks}
+        max={Math.max(4, ...totals)}
+        format={counted}
+        spoken={t("dashboard.streams.spoken", { range: spokenRange })}
+      />
+      <ChartCard
+        id="conversions"
+        title={t("dashboard.conversions.title")}
+        summary={conversionLine}
+        labels={labels}
+        heads={heads}
+        by={by}
+        line={{ name: t("dashboard.conversions.series"), values: conversions, key: "line" }}
+        max={Math.max(4, most, (limit ?? 0) + 1)}
+        limit={limit != null ? { value: limit, label: t("dashboard.conversions.limit", { limit }) } : undefined}
+        format={counted}
+        spoken={
+          limit != null
+            ? t("dashboard.conversions.spokenLimit", { range: spokenRange, limit })
+            : t("dashboard.conversions.spoken", { range: spokenRange })
+        }
+      />
+      <ChartCard
+        id="memory"
+        title={t("dashboard.memory.title")}
+        summary={
+          usedAverage != null && boshMemoryAverage != null ? (
+            <Trans
+              t={t}
+              i18nKey="dashboard.memory.averaged"
+              values={{
+                bosh: gigabytes(round(boshMemoryAverage)),
+                computer: gigabytes(round(usedAverage)),
+                total: gigabytes(round(memoryTotal)),
+              }}
+              components={b}
+            />
+          ) : (
+            t("dashboard.noSamples")
+          )
+        }
+        labels={labels}
+        heads={heads}
+        by={by}
+        area={{ name: t("dashboard.memory.computer"), values: memoryUsed, key: "k-host" }}
+        line={{ name: t("dashboard.memory.bosh"), values: memoryBosh, key: "line" }}
+        max={Math.max(1, memoryTotal)}
+        limit={
+          memoryTotal > 0
+            ? { value: memoryTotal, label: t("dashboard.memory.inAll", { total: gigabytes(round(memoryTotal)) }) }
+            : undefined
+        }
+        format={gigabytes}
+        spoken={t("dashboard.memory.spoken", { range: spokenRange })}
+      />
+      <ChartCard
+        id="network"
+        title={t("dashboard.network.title")}
+        summary={
+          sentAll > 0 ? (
+            <>
               <Trans
                 t={t}
-                i18nKey={range === "24h" ? "dashboard.streams.busiestHour" : "dashboard.streams.busiestDay"}
-                values={{ when: busiestWhen, count: totals[busiest] }}
+                i18nKey={range === "24h" ? "dashboard.network.busiestHour" : "dashboard.network.busiestDay"}
+                values={{ when: sentWhen, amount: sent(sentMost), share: percent((awayAll / sentAll) * 100) }}
                 components={b}
               />
-            ) : (
-              t("dashboard.nothingYet")
-            )
-          }
-          labels={labels}
-          heads={heads}
-          by={by}
-          stacks={stacks}
-          max={Math.max(4, ...totals)}
-          format={counted}
-          spoken={t("dashboard.streams.spoken", { range: spokenRange })}
-        />
-        <ChartCard
-          id="conversions"
-          title={t("dashboard.conversions.title")}
-          summary={conversionLine}
-          labels={labels}
-          heads={heads}
-          by={by}
-          line={{ name: t("dashboard.conversions.series"), values: conversions, key: "line" }}
-          max={Math.max(4, most, (limit ?? 0) + 1)}
-          limit={limit != null ? { value: limit, label: t("dashboard.conversions.limit", { limit }) } : undefined}
-          format={counted}
-          spoken={limit != null ? t("dashboard.conversions.spokenLimit", { range: spokenRange, limit }) : t("dashboard.conversions.spoken", { range: spokenRange })}
-        />
-        <ChartCard
-          id="memory"
-          title={t("dashboard.memory.title")}
-          summary={
-            usedAverage != null && boshMemoryAverage != null ? (
-              <Trans
-                t={t}
-                i18nKey="dashboard.memory.averaged"
-                values={{ bosh: gigabytes(round(boshMemoryAverage)), computer: gigabytes(round(usedAverage)), total: gigabytes(round(memoryTotal)) }}
-                components={b}
-              />
-            ) : (
-              t("dashboard.noSamples")
-            )
-          }
-          labels={labels}
-          heads={heads}
-          by={by}
-          area={{ name: t("dashboard.memory.computer"), values: memoryUsed, key: "k-host" }}
-          line={{ name: t("dashboard.memory.bosh"), values: memoryBosh, key: "line" }}
-          max={Math.max(1, memoryTotal)}
-          limit={memoryTotal > 0 ? { value: memoryTotal, label: t("dashboard.memory.inAll", { total: gigabytes(round(memoryTotal)) }) } : undefined}
-          format={gigabytes}
-          spoken={t("dashboard.memory.spoken", { range: spokenRange })}
-        />
-        <ChartCard
-          id="network"
-          title={t("dashboard.network.title")}
-          summary={
-            sentAll > 0 ? (
-              <>
-                <Trans
-                  t={t}
-                  i18nKey={range === "24h" ? "dashboard.network.busiestHour" : "dashboard.network.busiestDay"}
-                  values={{ when: sentWhen, amount: sent(sentMost), share: percent((awayAll / sentAll) * 100) }}
-                  components={b}
-                />
-                {countedFrom && (
-                  <>
-                    {" "}
-                    <Trans t={t} i18nKey={range === "24h" ? "dashboard.network.sinceHour" : "dashboard.network.sinceDay"} values={{ when: countedWhen }} components={b} />
-                  </>
-                )}
-              </>
-            ) : (
-              t("dashboard.network.none")
-            )
-          }
-          labels={labels}
-          heads={heads}
-          by={by}
-          stacks={[
-            { name: t("dashboard.network.home"), values: inUnit(sentHome), key: "k-1" },
-            { name: t("dashboard.network.away"), values: inUnit(sentAway), key: "k-3" },
-          ]}
-          max={Math.max(1, sentMost / unit)}
-          format={sentFormat}
-          tick={sentTick}
-          spoken={t("dashboard.network.spoken", { range: spokenRange })}
-        />
-        <SendingNow />
-        <ChartCard
-          id="processor"
-          wide
-          title={t("dashboard.processor.title")}
-          summary={
-            sampled && cpuAverage != null && boshCpuAverage != null ? (
-              <Trans t={t} i18nKey="dashboard.processor.averaged" values={{ bosh: percent(boshCpuAverage), computer: percent(cpuAverage) }} components={b} />
-            ) : (
-              t("dashboard.noSamples")
-            )
-          }
-          labels={labels}
-          heads={heads}
-          by={by}
-          area={{ name: t("dashboard.processor.computer"), values: cpuComputer, key: "k-host" }}
-          line={{ name: t("dashboard.processor.bosh"), values: cpuBosh, key: "line" }}
-          max={100}
-          format={percent}
-          spoken={t("dashboard.processor.spoken", { range: spokenRange })}
-        />
-        <FreeSpace disks={disks} error={disksError} />
+              {countedFrom && (
+                <>
+                  {" "}
+                  <Trans
+                    t={t}
+                    i18nKey={range === "24h" ? "dashboard.network.sinceHour" : "dashboard.network.sinceDay"}
+                    values={{ when: countedWhen }}
+                    components={b}
+                  />
+                </>
+              )}
+            </>
+          ) : (
+            t("dashboard.network.none")
+          )
+        }
+        labels={labels}
+        heads={heads}
+        by={by}
+        stacks={[
+          { name: t("dashboard.network.home"), values: inUnit(sentHome), key: "k-1" },
+          { name: t("dashboard.network.away"), values: inUnit(sentAway), key: "k-3" },
+        ]}
+        max={Math.max(1, sentMost / unit)}
+        format={sentFormat}
+        tick={sentTick}
+        spoken={t("dashboard.network.spoken", { range: spokenRange })}
+      />
+      <SendingNow />
+      <ChartCard
+        id="processor"
+        wide
+        title={t("dashboard.processor.title")}
+        summary={
+          sampled && cpuAverage != null && boshCpuAverage != null ? (
+            <Trans
+              t={t}
+              i18nKey="dashboard.processor.averaged"
+              values={{ bosh: percent(boshCpuAverage), computer: percent(cpuAverage) }}
+              components={b}
+            />
+          ) : (
+            t("dashboard.noSamples")
+          )
+        }
+        labels={labels}
+        heads={heads}
+        by={by}
+        area={{ name: t("dashboard.processor.computer"), values: cpuComputer, key: "k-host" }}
+        line={{ name: t("dashboard.processor.bosh"), values: cpuBosh, key: "line" }}
+        max={100}
+        format={percent}
+        spoken={t("dashboard.processor.spoken", { range: spokenRange })}
+      />
+      <FreeSpace disks={disks} error={disksError} />
     </div>
   );
 }
@@ -349,7 +423,10 @@ function sendingName(line: Sending): string {
 function sendingAbout(line: Sending): string {
   const device = line.device ? deviceWords(line.device) : null;
   const app = line.device?.kind === "jellyfin" ? line.device.app : null;
-  const where = line.address == null ? word("activity:dashboard.sending.othersLine") : word(`activity:dashboard.sending.${line.home ? "home" : "away"}`);
+  const where =
+    line.address == null
+      ? word("activity:dashboard.sending.othersLine")
+      : word(`activity:dashboard.sending.${line.home ? "home" : "away"}`);
   return [device, app, where, line.profile ? line.address : null].filter(Boolean).join(" · ");
 }
 
@@ -377,15 +454,27 @@ function SendingNow() {
             {sending.error ? (
               // A later ask failed: the rows are the last ones read, said so.
               <span className="send-stale">
-                <Trans t={t} i18nKey="dashboard.sending.stale" values={{ time: timeOf(sending.dataUpdatedAt) }} components={b} />
+                <Trans
+                  t={t}
+                  i18nKey="dashboard.sending.stale"
+                  values={{ time: timeOf(sending.dataUpdatedAt) }}
+                  components={b}
+                />
               </span>
             ) : (
-              <Trans t={t} i18nKey="dashboard.sending.line" values={{ count: clients, rate: mbps(all) }} components={b} />
+              <Trans
+                t={t}
+                i18nKey="dashboard.sending.line"
+                values={{ count: clients, rate: mbps(all) }}
+                components={b}
+              />
             )}
           </p>
           <ul className="meters send-meters" aria-label={t("dashboard.sending.title")}>
             {shown.map((line) => (
-              <li key={`${line.profile?.id ?? ""}|${line.address ?? ""}|${line.device ? deviceWords(line.device) : ""}`}>
+              <li
+                key={`${line.profile?.id ?? ""}|${line.address ?? ""}|${line.device ? deviceWords(line.device) : ""}`}
+              >
                 <span className="m-name" title={sendingName(line)}>
                   {sendingName(line)}
                 </span>
@@ -397,7 +486,9 @@ function SendingNow() {
               </li>
             ))}
           </ul>
-          {clients > shown.length && <p className="chart-line send-more">{t("dashboard.sending.more", { count: clients - shown.length })}</p>}
+          {clients > shown.length && (
+            <p className="chart-line send-more">{t("dashboard.sending.more", { count: clients - shown.length })}</p>
+          )}
         </>
       )}
     </section>
@@ -412,7 +503,11 @@ function round(value: number): number {
 /** What a disk holds, as its row names it: "The data folder, Movies". */
 function holding(disk: Disk): string {
   const names = disk.holds.map((hold) =>
-    hold.what === "library" ? (hold.name ?? hold.path) : word(`activity:dashboard.disks.${hold.what === "data" ? "data" : hold.what === "backups" ? "backups" : "transcoding"}`),
+    hold.what === "library"
+      ? (hold.name ?? hold.path)
+      : word(
+          `activity:dashboard.disks.${hold.what === "data" ? "data" : hold.what === "backups" ? "backups" : "transcoding"}`,
+        ),
   );
   return andList([...new Set(names)]);
 }
@@ -428,7 +523,11 @@ function LowDisks({ disks }: { disks?: Disk[] }) {
   const low = (disks ?? []).filter((disk) => disk.low);
   if (low.length === 0) return null;
   return (
-    <Notice tone="trouble" icon="alert" title={t("dashboard.disks.lowTitle", { count: low.length, names: andList(low.map(holding)) })}>
+    <Notice
+      tone="trouble"
+      icon="alert"
+      title={t("dashboard.disks.lowTitle", { count: low.length, names: andList(low.map(holding)) })}
+    >
       {t("dashboard.disks.lowLine")}
     </Notice>
   );
@@ -446,12 +545,15 @@ function FreeSpace({ disks, error }: { disks?: Disk[]; error: Error | null }) {
       {disks && (
         <ul className="meters disk-meters">
           {disks.map((disk) => {
-            const used = disk.total_bytes > 0 ? Math.min(100, Math.max(0, (1 - disk.free_bytes / disk.total_bytes) * 100)) : 0;
+            const used =
+              disk.total_bytes > 0 ? Math.min(100, Math.max(0, (1 - disk.free_bytes / disk.total_bytes) * 100)) : 0;
             const what = new Set(disk.holds.map((hold) => hold.what));
             return (
               <li key={disk.holds.map((hold) => hold.path).join("|")} className={disk.low ? "is-low" : undefined}>
                 <span className="m-name">{atStart(holding(disk))}</span>
-                <span className="m-fig">{t("dashboard.disks.free", { free: size(disk.free_bytes), total: size(disk.total_bytes) })}</span>
+                <span className="m-fig">
+                  {t("dashboard.disks.free", { free: size(disk.free_bytes), total: size(disk.total_bytes) })}
+                </span>
                 <span
                   className="m-bar"
                   role="meter"
@@ -459,7 +561,10 @@ function FreeSpace({ disks, error }: { disks?: Disk[]; error: Error | null }) {
                   aria-valuemin={0}
                   aria-valuemax={100}
                   aria-valuenow={Math.round(used)}
-                  aria-valuetext={t("dashboard.disks.free", { free: size(disk.free_bytes), total: size(disk.total_bytes) })}
+                  aria-valuetext={t("dashboard.disks.free", {
+                    free: size(disk.free_bytes),
+                    total: size(disk.total_bytes),
+                  })}
                 >
                   <span style={{ width: `${used}%` }} />
                 </span>
@@ -497,7 +602,11 @@ function Later() {
       <div className="later-pair">
         {(["liveTv", "paired"] as const).map((note) => (
           <LaterBox key={note} width="max-w-none">
-            <Trans t={t} i18nKey={`dashboard.later.${note}`} components={{ b: <strong className="font-semibold text-ink-soft" /> }} />
+            <Trans
+              t={t}
+              i18nKey={`dashboard.later.${note}`}
+              components={{ b: <strong className="font-semibold text-ink-soft" /> }}
+            />
           </LaterBox>
         ))}
       </div>

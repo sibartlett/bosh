@@ -156,7 +156,13 @@ function useStart(near: string | undefined) {
   });
 }
 
-function Browser(props: { id: string; label: string; near?: string; onChoose: (path: string) => void; onCancel: () => void }) {
+function Browser(props: {
+  id: string;
+  label: string;
+  near?: string;
+  onChoose: (path: string) => void;
+  onCancel: () => void;
+}) {
   const { t } = useTranslation("ui");
   const start = useStart(props.near);
   const panel = useRef<HTMLElement>(null);
@@ -193,13 +199,23 @@ function Browser(props: { id: string; label: string; near?: string; onChoose: (p
           </Button>
         </div>
       ) : (
-        <Folders start={start.data ?? undefined} onChoose={props.onChoose} onCancel={props.onCancel} onMove={() => panel.current?.focus()} />
+        <Folders
+          start={start.data ?? undefined}
+          onChoose={props.onChoose}
+          onCancel={props.onCancel}
+          onMove={() => panel.current?.focus()}
+        />
       )}
     </section>
   );
 }
 
-function Folders(props: { start?: string; onChoose: (path: string) => void; onCancel: () => void; onMove: () => void }) {
+function Folders(props: {
+  start?: string;
+  onChoose: (path: string) => void;
+  onCancel: () => void;
+  onMove: () => void;
+}) {
   const { t } = useTranslation("ui");
   const [path, setPath] = useState<string | undefined>(props.start);
   // Where it was before: a folder that can't be read is left the way it came.
@@ -222,7 +238,11 @@ function Folders(props: { start?: string; onChoose: (path: string) => void; onCa
     <>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-sm text-ink-soft">
-          <Trans t={t} i18nKey="folders.here" components={{ folder: <span className="font-mono text-ink">{here ?? t("folders.top")}</span> }} />
+          <Trans
+            t={t}
+            i18nKey="folders.here"
+            components={{ folder: <span className="font-mono text-ink">{here ?? t("folders.top")}</span> }}
+          />
         </p>
         <div className="flex flex-wrap gap-2">
           {here && (

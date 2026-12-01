@@ -26,15 +26,21 @@ export function useAutoplay(): { on: boolean; set: (on: boolean) => Promise<void
   const save = useMutation({
     scope: { id: `profile-${profile}` },
     mutationFn: (on: boolean) =>
-      call(api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile! } }, body: { playing: { autoplay: on } } })),
+      call(
+        api.PATCH("/api/v1/profiles/{id}", { params: { path: { id: profile! } }, body: { playing: { autoplay: on } } }),
+      ),
     onMutate: (on) => {
-      client.setQueryData<Me>(["me"], (was) => (was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: on } } } : was));
+      client.setQueryData<Me>(["me"], (was) =>
+        was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: on } } } : was,
+      );
     },
     onSuccess: (answer) => {
       client.setQueryData(["profile", answer.id], answer);
     },
     onError: (_error, on) => {
-      client.setQueryData<Me>(["me"], (was) => (was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: !on } } } : was));
+      client.setQueryData<Me>(["me"], (was) =>
+        was ? { ...was, profile: { ...was.profile, playing: { ...was.profile.playing, autoplay: !on } } } : was,
+      );
     },
     onSettled: () => {
       void client.invalidateQueries({ queryKey: ["me"] });

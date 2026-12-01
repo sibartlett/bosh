@@ -35,9 +35,18 @@ const simonA = {
   created: "2026-10-02T09:12:00Z",
   profiles: [profile(SIMON, ACCOUNT, "Simon", { role: "owner", main: true }), profile(KIDS, ACCOUNT, "Kids")],
 };
-const owner = { account: { id: ACCOUNT, name: "simon", password_change_needed: false }, profile: { id: SIMON, name: "Simon", role: "owner", main: true } };
-const priyaMe = { account: { id: PRIYA_A, name: "priya.n", password_change_needed: false }, profile: { id: PRIYA, name: "Priya", role: "member", main: true } };
-const milaMe = { account: { id: PRIYA_A, name: "priya.n", password_change_needed: false }, profile: { id: MILA, name: "Mila", role: "member", main: false } };
+const owner = {
+  account: { id: ACCOUNT, name: "simon", password_change_needed: false },
+  profile: { id: SIMON, name: "Simon", role: "owner", main: true },
+};
+const priyaMe = {
+  account: { id: PRIYA_A, name: "priya.n", password_change_needed: false },
+  profile: { id: PRIYA, name: "Priya", role: "member", main: true },
+};
+const milaMe = {
+  account: { id: PRIYA_A, name: "priya.n", password_change_needed: false },
+  profile: { id: MILA, name: "Mila", role: "member", main: false },
+};
 const movies = { id: "l1", name: "Movies", kind: "movies", hidden: false };
 const kidsMovies = { id: "l2", name: "Kids Movies", kind: "movies", hidden: false };
 
@@ -53,7 +62,8 @@ function signedIn(routes: Record<string, Handler>, who: unknown = owner, librari
   });
 }
 
-const puts = (sent: { route: string; body: unknown }[], id = KIDS) => sent.filter((s) => s.route === `PUT /api/v1/profiles/${id}/limits`).map((s) => s.body as Record<string, unknown>);
+const puts = (sent: { route: string; body: unknown }[], id = KIDS) =>
+  sent.filter((s) => s.route === `PUT /api/v1/profiles/${id}/limits`).map((s) => s.body as Record<string, unknown>);
 const kidsPage = `/settings/users/a/${ACCOUNT}/${KIDS}`;
 
 beforeEach(() => {
@@ -92,7 +102,9 @@ test("an age limit comes down to an age, however it's set", () => {
 test("a birthday's age goes up as its month begins in the server's time zone, as the server says it (#223)", async () => {
   // Still February in the browser (and in UTC); March already where the server is.
   vi.setSystemTime(new Date("2027-02-28T10:00:00Z"));
-  signedIn(limitsServer(KIDS, { age: { how: "birthday", month: 3, year: 2017 } }, { month: { year: 2027, month: 3 } }).routes);
+  signedIn(
+    limitsServer(KIDS, { age: { how: "birthday", month: 3, year: 2017 } }, { month: { year: 2027, month: 3 } }).routes,
+  );
   start(kidsPage);
   expect(await screen.findByText("Kids is held to age 10.")).toBeTruthy();
   expect(screen.getByText("11 on March 1, 2028, and the limit ends at 21.")).toBeTruthy();
@@ -100,12 +112,18 @@ test("a birthday's age goes up as its month begins in the server's time zone, as
 
 test("the labels' summary leaves idle labels out", () => {
   expect(labelsLine({ hidden: [], shown: [], show: "as_well" }, true)).toBeNull();
-  expect(labelsLine({ hidden: ["Scary"], shown: ["Family Night"], show: "as_well" }, true)).toBe("Hides 1 label · Shows 1 past the age limit");
+  expect(labelsLine({ hidden: ["Scary"], shown: ["Family Night"], show: "as_well" }, true)).toBe(
+    "Hides 1 label · Shows 1 past the age limit",
+  );
   // No age limit: shown "as well" labels do nothing.
   expect(labelsLine({ hidden: ["Scary"], shown: ["Family Night"], show: "as_well" }, false)).toBe("Hides 1 label");
-  expect(labelsLine({ hidden: [], shown: ["Christmas", "Family Night"], show: "instead" }, false)).toBe("Only works labeled “Christmas” or “Family Night”");
+  expect(labelsLine({ hidden: [], shown: ["Christmas", "Family Night"], show: "instead" }, false)).toBe(
+    "Only works labeled “Christmas” or “Family Night”",
+  );
   // The main profile's hidden labels count too.
-  expect(labelsLine({ hidden: ["Scary"], shown: [], show: "as_well" }, false, ["Scary", "Too sad"])).toBe("Hides 2 labels");
+  expect(labelsLine({ hidden: ["Scary"], shown: [], show: "as_well" }, false, ["Scary", "Too sad"])).toBe(
+    "Hides 2 labels",
+  );
 });
 
 test("each age kind saves on its own, and the readout says the age", async () => {
@@ -189,14 +207,29 @@ test("a main profile's own limits are as far as its other profiles go: past them
   const server = limitsServer(
     MILA,
     { libraries: [kidsMovies.id], age: { how: "age", age: 8 }, streams: 1 },
-    { within: { profile: PRIYA, name: "Priya", limits: { libraries: [kidsMovies.id, "l3"], age: { how: "rating", country: "GB", rating: "12A" }, hidden: ["Scary"], streams: 2, conversion: false } } },
+    {
+      within: {
+        profile: PRIYA,
+        name: "Priya",
+        limits: {
+          libraries: [kidsMovies.id, "l3"],
+          age: { how: "rating", country: "GB", rating: "12A" },
+          hidden: ["Scary"],
+          streams: 2,
+          conversion: false,
+        },
+      },
+    },
   );
   const mila = profile(MILA, PRIYA_A, "Mila");
   const sent = signedIn(
     {
       ...server.routes,
       [`GET /api/v1/profiles/${MILA}`]: () => ({ status: 200, body: mila }),
-      "GET /api/v1/account": () => ({ status: 200, body: { ...simonA, id: PRIYA_A, profiles: [profile(PRIYA, PRIYA_A, "Priya", { main: true }), mila] } }),
+      "GET /api/v1/account": () => ({
+        status: 200,
+        body: { ...simonA, id: PRIYA_A, profiles: [profile(PRIYA, PRIYA_A, "Priya", { main: true }), mila] },
+      }),
     },
     priyaMe,
     [movies, kidsMovies],
@@ -206,7 +239,9 @@ test("a main profile's own limits are as far as its other profiles go: past them
   expect(screen.getByText("Saving also brings Mila within your account's limits.")).toBeTruthy();
   // Libraries past hers, and Every library, are grayed out, not hidden.
   expect((screen.getByLabelText(/Every library/) as HTMLInputElement).disabled).toBe(true);
-  expect((screen.getByRole("checkbox", { name: /Not one of Priya's libraries/ }) as HTMLInputElement).disabled).toBe(true);
+  expect((screen.getByRole("checkbox", { name: /Not one of Priya's libraries/ }) as HTMLInputElement).disabled).toBe(
+    true,
+  );
   // No age limit isn't hers to give; ratings above hers are grayed.
   const how = screen.getByRole("group", { name: "Set it by" });
   expect((within(how).getByLabelText("No limit") as HTMLInputElement).disabled).toBe(true);
@@ -232,7 +267,11 @@ test("a main profile's own limits are as far as its other profiles go: past them
 });
 
 test("a refused change says why beside its part, and goes back to what's saved", async () => {
-  const server = limitsServer(KIDS, {}, { refuse: (body) => (body.streams > 5 ? { field: "streams", message: "At most 5 here." } : null) });
+  const server = limitsServer(
+    KIDS,
+    {},
+    { refuse: (body) => (body.streams > 5 ? { field: "streams", message: "At most 5 here." } : null) },
+  );
   const sent = signedIn(server.routes);
   start(kidsPage);
   const streams = await screen.findByLabelText("Streams at once");
@@ -272,13 +311,17 @@ test("a child's profile never asks for labels, limits or what anyone sees", asyn
   start("/settings/users");
   await screen.findAllByText(/Settings/);
   const asked = sent.map((s) => s.route);
-  expect(asked.some((r) => r.includes("/limits") || r.includes("/labels") || r.includes("/sees") || r.includes("/accounts"))).toBe(false);
+  expect(
+    asked.some((r) => r.includes("/limits") || r.includes("/labels") || r.includes("/sees") || r.includes("/accounts")),
+  ).toBe(false);
 });
 
 test("an administrator's profile has no limits to set", async () => {
   signedIn(limitsServer(KIDS, {}, { role: "administrator" }).routes);
   start(kidsPage);
-  expect(await screen.findByText(/Kids is an administrator: administrators see every library and every rating/)).toBeTruthy();
+  expect(
+    await screen.findByText(/Kids is an administrator: administrators see every library and every rating/),
+  ).toBeTruthy();
   expect(screen.queryByRole("heading", { name: "Libraries" })).toBeNull();
 });
 
@@ -320,17 +363,31 @@ test("a rating's choices say what each means, and a new one starts in the server
   const meant = {
     items: ratings.items.map((system) => ({
       ...system,
-      ratings: system.ratings.map((r) => ({ ...r, meaning: r.age === 0 ? "Suitable for all" : `Suitable for ${r.age} and over` })),
+      ratings: system.ratings.map((r) => ({
+        ...r,
+        meaning: r.age === 0 ? "Suitable for all" : `Suitable for ${r.age} and over`,
+      })),
     })),
   };
-  const sent = signedIn({ ...server.routes, "GET /api/v1/limits/ratings": () => ({ status: 200, body: meant }) }, { ...owner, server: { country: "GB" } });
+  const sent = signedIn(
+    { ...server.routes, "GET /api/v1/limits/ratings": () => ({ status: 200, body: meant }) },
+    { ...owner, server: { country: "GB" } },
+  );
   start(kidsPage);
   const how = await screen.findByRole("group", { name: "Set it by" });
   await userEvent.click(within(how).getByLabelText("A rating"));
   // The server's country, not the browser's (the US).
   await waitFor(() => expect(puts(sent).at(-1)?.age).toEqual({ how: "rating", country: "GB", rating: "12A" }));
-  const options = within(screen.getByLabelText("Up to")).getAllByRole("option").map((o) => o.textContent);
-  expect(options).toEqual(["U: Suitable for all", "PG: Suitable for 8 and over", "12A: Suitable for 12 and over", "15: Suitable for 15 and over", "18: Suitable for 18 and over"]);
+  const options = within(screen.getByLabelText("Up to"))
+    .getAllByRole("option")
+    .map((o) => o.textContent);
+  expect(options).toEqual([
+    "U: Suitable for all",
+    "PG: Suitable for 8 and over",
+    "12A: Suitable for 12 and over",
+    "15: Suitable for 15 and over",
+    "18: Suitable for 18 and over",
+  ]);
 });
 
 test("without the server's country, a rating starts in the browser's", async () => {
@@ -347,7 +404,10 @@ test("a library's count follows its works as they change", async () => {
   const stream = events();
   let works = 214;
   const server = limitsServer(KIDS);
-  signedIn({ ...server.routes, "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }, kidsMovies] } }) });
+  signedIn({
+    ...server.routes,
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ ...movies, works }, kidsMovies] } }),
+  });
   start(kidsPage);
   expect(await screen.findByText("214 movies")).toBeTruthy();
   works = 244;

@@ -39,7 +39,11 @@ export function setRating(work: string, rating: number | null): Promise<RatingSt
 }
 
 /** The work's page, with what a change left it as, until it's asked for again. */
-export function patchWork(client: QueryClient, work: string, patch: Partial<Pick<WorkDetail, "in_my_list" | "rating">>) {
+export function patchWork(
+  client: QueryClient,
+  work: string,
+  patch: Partial<Pick<WorkDetail, "in_my_list" | "rating">>,
+) {
   client.setQueryData<WorkDetail>(["work", work], (was) => was && { ...was, ...patch });
 }
 

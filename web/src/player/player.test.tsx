@@ -11,7 +11,18 @@ import { at, events, me, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
-import { inIntro, markersFrom, nextFrom, NO_MARKERS, SKIP_ALONE_MS, spriteFrom, UpNext, useSkipAlone, useUpNext, type Markers } from "./markers";
+import {
+  inIntro,
+  markersFrom,
+  nextFrom,
+  NO_MARKERS,
+  SKIP_ALONE_MS,
+  spriteFrom,
+  UpNext,
+  useSkipAlone,
+  useUpNext,
+  type Markers,
+} from "./markers";
 import { namedChapter, SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
@@ -119,7 +130,8 @@ function signedIn(routes: Record<string, Handler>, who: unknown = me) {
   });
 }
 
-const plays = (sent: { route: string; body: unknown }[]) => sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
+const plays = (sent: { route: string; body: unknown }[]) =>
+  sent.filter((s) => s.route === "POST /api/v1/play").map((s) => s.body);
 const video = () => screen.getByLabelText("Video") as HTMLVideoElement;
 const said = () => document.querySelector(".p-sr[aria-live]")?.textContent;
 const settings = () => screen.getByRole("button", { name: "Settings: quality, speed and details" });
@@ -163,7 +175,13 @@ test("a work plays from its page, and its player reports where it is", async () 
   expect(await screen.findByRole("heading", { name: "Heat" })).toBeTruthy();
   await vi.waitFor(() => expect(video().src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`));
 
-  const play = plays(sent)[0] as { work: string; device: string; profile: { hls: unknown }; start_ms: number | null; copy: string | null };
+  const play = plays(sent)[0] as {
+    work: string;
+    device: string;
+    profile: { hls: unknown };
+    start_ms: number | null;
+    copy: string | null;
+  };
   expect(play.work).toBe("w1");
   expect(play.device).toMatch(/^[0-9a-f-]{36}$/);
   expect(play.profile).toHaveProperty("hls");
@@ -175,7 +193,10 @@ test("a work plays from its page, and its player reports where it is", async () 
   await user.click(screen.getByRole("button", { name: "Stop and close the player" }));
   expect(at.current).toBe("/works/w1");
   await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/playback/s1/report")).toBe(true));
-  expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toEqual({ position_ms: 125_000, state: "stopped" });
+  expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toEqual({
+    position_ms: 125_000,
+    state: "stopped",
+  });
 });
 
 test("leaving the player keeps it playing in a corner, until it's closed", async () => {
@@ -207,7 +228,9 @@ test("leaving the player keeps it playing in a corner, until it's closed", async
   await user.keyboard("{Escape}");
   expect(at.current).toBe("/works/w1");
   await user.click(await screen.findByRole("button", { name: "Stop and close the player" }));
-  await vi.waitFor(() => expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
+  );
   expect(screen.queryByLabelText("Video")).toBeNull();
   expect(document.body.classList.contains("has-mini")).toBe(false);
 });
@@ -219,15 +242,26 @@ test("the player says why a work plays as it does, or doesn't", async () => {
   start("/play/w1");
   await vi.waitFor(() => expect(hlsLoaded).toEqual([`${location.origin}/api/v1/streams/k3y/file.mp4`]));
   await user.click(settings());
-  await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }),
+  );
   const details = screen.getByRole("complementary", { name: "How it plays" });
-  expect(within(details).getByText("Direct Stream: the file's video and audio, repackaged for streaming.")).toBeTruthy();
+  expect(
+    within(details).getByText("Direct Stream: the file's video and audio, repackaged for streaming."),
+  ).toBeTruthy();
   expect(within(details).getByText("This browser doesn't open the file's format.")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Close details" }));
   expect(screen.queryByRole("complementary", { name: "How it plays" })).toBeNull();
   cleanup();
 
-  answer = { status: 422, body: { code: "not_playable", message: "No copy of this plays on this device.", details: { reasons: ["video_codec"] } } };
+  answer = {
+    status: 422,
+    body: {
+      code: "not_playable",
+      message: "No copy of this plays on this device.",
+      details: { reasons: ["video_codec"] },
+    },
+  };
   start("/play/w1");
   const card = await screen.findByRole("alert");
   expect(within(card).getByRole("heading", { name: "This can't play in this browser" })).toBeTruthy();
@@ -293,7 +327,9 @@ function decodeError(element: HTMLVideoElement, message = "") {
 
 /** A browser whose `<video>` claims `types`. */
 function claims(types: string[]) {
-  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation((type: string) => (types.some((t) => type.startsWith(t)) ? "probably" : ""));
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockImplementation((type: string) =>
+    types.some((t) => type.startsWith(t)) ? "probably" : "",
+  );
 }
 
 test("audio, then video, a decoder refused played as it is are left out of the profile, so the next streams convert them", async () => {
@@ -322,7 +358,8 @@ test("audio, then video, a decoder refused played as it is are left out of the p
   expect(profile(plays(sent)[1]).audio_decode).not.toContain("ac3");
   expect(profile(plays(sent)[1]).audio_decode).toContain("aac");
   // Failing again, on the file's HEVC: that goes too.
-  const decoders = (body: unknown) => (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
+  const decoders = (body: unknown) =>
+    (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
   expect(decoders(plays(sent)[1])).toEqual(["h264", "hevc"]);
   const second = await vi.waitFor(() => {
     const now = video();
@@ -338,11 +375,18 @@ test("audio, then video, a decoder refused played as it is are left out of the p
 test("a decoder failing under hls.js counts against the codec it was sent, though hls.js clears the element's error", async () => {
   // Not Safari: hls.js plays the stream.
   claims(['video/mp4; codecs="avc1', 'video/mp4; codecs="hvc1', 'audio/mp4; codecs="mp4a']);
-  const output = { segments: "fmp4", video: { codec: "hevc", copied: true, tone_mapped: false }, audio: { codec: "aac", copied: true, channels: 2 } };
+  const output = {
+    segments: "fmp4",
+    video: { codec: "hevc", copied: true, tone_mapped: false },
+    audio: { codec: "aac", copied: true, channels: 2 },
+  };
   let n = 0;
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
-    "POST /api/v1/play": () => ({ status: 200, body: { ...decision, session: `s${++n}`, url: "/api/v1/streams/k3y/main.m3u8", output } }),
+    "POST /api/v1/play": () => ({
+      status: 200,
+      body: { ...decision, session: `s${++n}`, url: "/api/v1/streams/k3y/main.m3u8", output },
+    }),
   });
   hlsErrors.length = 0;
   start("/play/w1", { state: { title: "Heat", resume: true } });
@@ -350,28 +394,54 @@ test("a decoder failing under hls.js counts against the codec it was sent, thoug
   const element = video();
   Object.defineProperty(element, "error", { configurable: true, value: { code: 3, message: "" } });
   // One buffer for both tracks: whose isn't known, and AAC is never left out.
-  act(() => hlsErrors.at(-1)!("hlsError", { fatal: true, type: "mediaError", details: "bufferAppendError", sourceBufferName: "audiovideo" }));
+  act(() =>
+    hlsErrors.at(-1)!("hlsError", {
+      fatal: true,
+      type: "mediaError",
+      details: "bufferAppendError",
+      sourceBufferName: "audiovideo",
+    }),
+  );
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
-  const decoders = (body: unknown) => (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
+  const decoders = (body: unknown) =>
+    (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
   expect(decoders(plays(sent)[1])).toEqual(["h264"]);
 });
 
 test("only a decoder's refusal counts against a codec, not a file that failed to load", () => {
   const error = (code: number, message: string) => ({ code, message }) as MediaError;
-  expect(decodeFailure(error(3, "PIPELINE_ERROR_DECODE: audio decoder failed"))).toEqual({ decode: true, track: "audio" });
-  expect(decodeFailure(error(4, "DEMUXER_ERROR_NO_SUPPORTED_STREAMS: no supported streams"))).toEqual({ decode: true, track: null });
+  expect(decodeFailure(error(3, "PIPELINE_ERROR_DECODE: audio decoder failed"))).toEqual({
+    decode: true,
+    track: "audio",
+  });
+  expect(decodeFailure(error(4, "DEMUXER_ERROR_NO_SUPPORTED_STREAMS: no supported streams"))).toEqual({
+    decode: true,
+    track: null,
+  });
   // Safari's says nothing either way: not counted.
   expect(decodeFailure(error(4, ""))).toEqual({ decode: false, track: null });
   expect(decodeFailure(error(4, "MEDIA_ELEMENT_ERROR: Format error"))).toEqual({ decode: false, track: null });
-  expect(decodeFailure(error(4, "DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed"))).toEqual({ decode: false, track: null });
+  expect(decodeFailure(error(4, "DEMUXER_ERROR_COULD_NOT_OPEN: FFmpegDemuxer: open context failed"))).toEqual({
+    decode: false,
+    track: null,
+  });
   expect(decodeFailure(error(4, "404: Not Found"))).toEqual({ decode: false, track: null });
   expect(decodeFailure(error(2, "network error"))).toEqual({ decode: false, track: null });
   expect(decodeFailure(null)).toEqual({ decode: false, track: null });
 });
 
 test("video a decoder refused, copied into a stream, is left out of the profile; AAC and H.264 never are", async () => {
-  claims(["application/vnd.apple.mpegurl", 'video/mp4; codecs="avc1', 'video/mp4; codecs="hvc1', 'audio/mp4; codecs="mp4a']);
-  const output = { segments: "fmp4", video: { codec: "hevc", copied: true, tone_mapped: false }, audio: { codec: "aac", copied: true, channels: 2 } };
+  claims([
+    "application/vnd.apple.mpegurl",
+    'video/mp4; codecs="avc1',
+    'video/mp4; codecs="hvc1',
+    'audio/mp4; codecs="mp4a',
+  ]);
+  const output = {
+    segments: "fmp4",
+    video: { codec: "hevc", copied: true, tone_mapped: false },
+    audio: { codec: "aac", copied: true, channels: 2 },
+  };
   let n = 0;
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
@@ -383,7 +453,8 @@ test("video a decoder refused, copied into a stream, is left out of the profile;
     },
   });
   start("/play/w1", { state: { title: "Heat", resume: true } });
-  const decoders = (body: unknown) => (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
+  const decoders = (body: unknown) =>
+    (body as { profile: { video: { codec: string }[] } }).profile.video.map((v) => v.codec);
   const failing = async (count: number, message: string) => {
     await vi.waitFor(() => expect(plays(sent)).toHaveLength(count));
     const now = await vi.waitFor(() => {
@@ -473,14 +544,22 @@ test("the quality menu lists what the copy offers, and a pick takes over once it
 
   await user.click(screen.getByRole("radio", { name: /^4 Mbps 720p/ }));
   await vi.waitFor(() => expect(document.querySelectorAll("video").length).toBe(2));
-  expect(plays(sent)[1]).toMatchObject({ quality: "4m", copy: "c1", replaces: "s1", keep_previous: true, start_ms: 125_000 });
+  expect(plays(sent)[1]).toMatchObject({
+    quality: "4m",
+    copy: "c1",
+    replaces: "s1",
+    keep_previous: true,
+    start_ms: 125_000,
+  });
   // The new stream loads beside the one playing, which plays on; the choices wait for it.
   expect(video().src).toBe(`${location.origin}/api/v1/streams/k3y/file.mp4`);
   expect((screen.getByRole("radio", { name: /^2 Mbps/ }) as HTMLInputElement).disabled).toBe(true);
   await takeOver();
   expect((screen.getByRole("radio", { name: /^4 Mbps 720p/ }) as HTMLInputElement).checked).toBe(true);
   await user.click(screen.getByRole("button", { name: "Back to settings" }));
-  await user.click(within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }));
+  await user.click(
+    within(screen.getByRole("dialog", { name: "Settings" })).getByRole("button", { name: /How it plays/ }),
+  );
   expect(screen.getByText("A lower quality was chosen.")).toBeTruthy();
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
@@ -496,7 +575,15 @@ test("the badge says how it plays, opens How it plays, and follows a new stream"
     quality: { ...decision.quality, chosen: "4m", playing: "4m" },
     reasons: ["quality"],
     output: {
-      video: { copied: false, codec: "h264", width: 1280, height: 720, kbps: 3_808, dynamic_range: "sdr", tone_mapped: true },
+      video: {
+        copied: false,
+        codec: "h264",
+        width: 1280,
+        height: 720,
+        kbps: 3_808,
+        dynamic_range: "sdr",
+        tone_mapped: true,
+      },
       audio: { copied: false, codec: "aac", channels: 6 },
       segments: "fmp4",
     },
@@ -516,7 +603,10 @@ test("the badge says how it plays, opens How it plays, and follows a new stream"
   await user.click(badge());
   const details = screen.getByRole("complementary", { name: "How it plays" });
   expect(badge().getAttribute("aria-expanded")).toBe("true");
-  const out = () => [...within(screen.getByRole("complementary", { name: "How it plays" })).getAllByRole("row")].slice(1).map((r) => r.lastElementChild?.textContent);
+  const out = () =>
+    [...within(screen.getByRole("complementary", { name: "How it plays" })).getAllByRole("row")]
+      .slice(1)
+      .map((r) => r.lastElementChild?.textContent);
   expect(out()).toEqual(["Direct Play", "Direct Play", "—", "Direct Play, by byte ranges"]);
   await user.click(within(details).getByRole("button", { name: "Close details" }));
   expect(document.activeElement).toBe(badge());
@@ -530,14 +620,23 @@ test("the badge says how it plays, opens How it plays, and follows a new stream"
 
 test("each way of playing has its own words on the badge", async () => {
   const { modeWords } = await import("./panels");
-  const copied = { copied: true, codec: "hevc", width: 1920, height: 1080, kbps: null, dynamic_range: null, tone_mapped: false };
+  const copied = {
+    copied: true,
+    codec: "hevc",
+    width: 1920,
+    height: 1080,
+    kbps: null,
+    dynamic_range: null,
+    tone_mapped: false,
+  };
   const audio = (converted: boolean) => ({ copied: !converted, codec: converted ? "aac" : "ac3", channels: 6 });
   const output = (videoCopied: boolean, audioConverted: boolean) => ({
     video: videoCopied ? copied : { ...copied, copied: false, codec: "h264", kbps: 11_808, dynamic_range: "sdr" },
     audio: audio(audioConverted),
     segments: "ts" as const,
   });
-  const as = (method: string, out: ReturnType<typeof output> | null) => modeWords({ ...decision, method, output: out } as never);
+  const as = (method: string, out: ReturnType<typeof output> | null) =>
+    modeWords({ ...decision, method, output: out } as never);
   expect(as("direct", null)).toBe("Direct Play");
   expect(as("remux", output(true, false))).toBe("Direct Stream");
   expect(as("audio", output(true, true))).toBe("Direct Stream · Audio Transcoding");
@@ -556,7 +655,11 @@ test("the Out column names a size by its lines, whichever way it stands", async 
   const video = (width: number, height: number, kbps: number) => ({
     ...decision,
     method: "transcode",
-    output: { video: { copied: false, codec: "h264", width, height, kbps, dynamic_range: "sdr", tone_mapped: false }, audio: null, segments: "ts" },
+    output: {
+      video: { copied: false, codec: "h264", width, height, kbps, dynamic_range: "sdr", tone_mapped: false },
+      audio: null,
+      segments: "ts",
+    },
   });
   expect(outWords(video(1080, 1920, 11_808) as never)?.video).toBe("H.264 · 1080p · 11.8 Mbps");
   expect(outWords(video(854, 480, 1_808) as never)?.video).toBe("H.264 · 480p · 1.8 Mbps");
@@ -569,7 +672,12 @@ test("a start below the Original from the network's memory says so, not that it 
   signedIn({
     "POST /api/v1/play": () => ({
       status: 200,
-      body: { ...decision, method: "transcode", quality: { ...decision.quality, playing: "4m" }, reasons: ["started_network"] },
+      body: {
+        ...decision,
+        method: "transcode",
+        quality: { ...decision.quality, playing: "4m" },
+        reasons: ["started_network"],
+      },
     }),
   });
   const user = userEvent.setup();
@@ -617,7 +725,19 @@ test("a new stream taking over in picture in picture gives subtitles back the pl
   signedIn({
     "POST /api/v1/play": () => {
       n += 1;
-      return { status: 200, body: n === 1 ? direct : { ...decision, session: "s2", url: "/api/v1/streams/n3w/file.mp4", method: "direct", quality: { ...decision.quality, chosen: "4m", playing: "4m" } } };
+      return {
+        status: 200,
+        body:
+          n === 1
+            ? direct
+            : {
+                ...decision,
+                session: "s2",
+                url: "/api/v1/streams/n3w/file.mp4",
+                method: "direct",
+                quality: { ...decision.quality, chosen: "4m", playing: "4m" },
+              },
+      };
     },
   });
   const user = userEvent.setup();
@@ -676,7 +796,11 @@ test("a stream that takes over mid-watch plays on muted where the browser refuse
 /** jsdom has no text tracks: one that keeps what it's given. */
 function textTracks() {
   const cues: { text: string; startTime: number; endTime: number }[] = [];
-  const track = { mode: "disabled", addCue: (cue: (typeof cues)[number]) => cues.push(cue), removeCue: () => undefined };
+  const track = {
+    mode: "disabled",
+    addCue: (cue: (typeof cues)[number]) => cues.push(cue),
+    removeCue: () => undefined,
+  };
   HTMLMediaElement.prototype.addTextTrack = vi.fn(() => track as unknown as TextTrack);
   vi.stubGlobal(
     "VTTCue",
@@ -692,8 +816,28 @@ function textTracks() {
 }
 
 const subtitleTracks = [
-  { id: 2, codec: "subrip", language: "eng", title: null, forced: false, default: false, hearing_impaired: true, picture: false, external: false },
-  { id: 3, codec: "hdmv_pgs_subtitle", language: "fre", title: null, forced: true, default: false, hearing_impaired: false, picture: true, external: false },
+  {
+    id: 2,
+    codec: "subrip",
+    language: "eng",
+    title: null,
+    forced: false,
+    default: false,
+    hearing_impaired: true,
+    picture: false,
+    external: false,
+  },
+  {
+    id: 3,
+    codec: "hdmv_pgs_subtitle",
+    language: "fre",
+    title: null,
+    forced: true,
+    default: false,
+    hearing_impaired: false,
+    picture: true,
+    external: false,
+  },
 ];
 
 test("the subtitles menu lists the copy's tracks, and text chosen comes beside the stream, in the person's timing", async () => {
@@ -726,7 +870,11 @@ test("the subtitles menu lists the copy's tracks, and text chosen comes beside t
   await streaming();
   await user.click(screen.getByRole("button", { name: "Audio and subtitles" }));
   const list = screen.getByRole("group", { name: "Subtitles" });
-  expect(within(list).getAllByRole("radio").map((r) => r.closest("label")?.textContent)).toEqual(["Off", "English · SDH", "French · Forced"]);
+  expect(
+    within(list)
+      .getAllByRole("radio")
+      .map((r) => r.closest("label")?.textContent),
+  ).toEqual(["Off", "English · SDH", "French · Forced"]);
   expect((within(list).getByRole("radio", { name: "Off" }) as HTMLInputElement).checked).toBe(true);
   // Timing moves only text the player draws.
   expect(screen.queryByRole("button", { name: /Subtitle timing/ })).toBeNull();
@@ -855,7 +1003,11 @@ test("the speed and the subtitles' look are set from their menus, and the look i
   await user.click(screen.getByRole("radio", { name: "Box" }));
   const player = document.querySelector("section.player") as HTMLElement;
   expect(player.dataset).toMatchObject({ subSize: "Large", subColor: "Yellow", subBack: "Box" });
-  expect(JSON.parse(localStorage.getItem("bosh.player.subtitles") ?? "{}")).toEqual({ size: "Large", color: "Yellow", back: "Box" });
+  expect(JSON.parse(localStorage.getItem("bosh.player.subtitles") ?? "{}")).toEqual({
+    size: "Large",
+    color: "Yellow",
+    back: "Box",
+  });
   // Escape steps back a view, then closes the panel, focus back on its button.
   await user.keyboard("{Escape}");
   expect(screen.getByRole("button", { name: /^Subtitle style/ }).textContent).toMatch(/Large, yellow/);
@@ -942,7 +1094,17 @@ test("a cancelled drag on the seek bar doesn't seek; one let go seeks there", as
   await streaming();
   const bar = screen.getByRole("slider", { name: "Seek" });
   await vi.waitFor(() => expect(bar.getAttribute("aria-valuenow")).toBe("125"));
-  vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
+  vi.spyOn(bar, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    width: 1000,
+    top: 0,
+    height: 32,
+    right: 1000,
+    bottom: 32,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
   const pointer = (type: string, clientX: number) =>
     act(() => void bar.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, pointerId: 1 })));
   // jsdom has no pointer capture.
@@ -976,7 +1138,10 @@ test("keys are pressed as their fields keep them", () => {
 
 test("the system's media controls get the title and drive the player", async () => {
   const handlers = new Map<string, ((details: { seekTime?: number }) => void) | null>();
-  const session = { metadata: null as unknown, setActionHandler: (name: string, handler: (() => void) | null) => handlers.set(name, handler) };
+  const session = {
+    metadata: null as unknown,
+    setActionHandler: (name: string, handler: (() => void) | null) => handlers.set(name, handler),
+  };
   vi.stubGlobal("navigator", { ...navigator, mediaSession: session });
   vi.stubGlobal(
     "MediaMetadata",
@@ -1004,7 +1169,10 @@ test("the system's media controls get the title and drive the player", async () 
 
 test("opened without being told where to start, the player asks", async () => {
   const sent = signedIn({
-    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heat, resume: { position_ms: 3_734_000, duration_ms: 6_000_000 } } }),
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...heat, resume: { position_ms: 3_734_000, duration_ms: 6_000_000 } },
+    }),
     "POST /api/v1/play": () => ({ status: 200, body: direct }),
   });
   const user = userEvent.setup();
@@ -1030,7 +1198,14 @@ test("a work every copy of which is offline says so, and tries again", async () 
     "POST /api/v1/play": () => {
       n += 1;
       return n === 1
-        ? { status: 503, body: { code: "unavailable", message: "This can't play now: every copy's location is offline.", details: { why: "offline" } } }
+        ? {
+            status: 503,
+            body: {
+              code: "unavailable",
+              message: "This can't play now: every copy's location is offline.",
+              details: { why: "offline" },
+            },
+          }
         : { status: 200, body: direct };
     },
   });
@@ -1047,7 +1222,14 @@ test("a work every copy of which is offline says so, and tries again", async () 
 });
 
 test("the cards say what stops it playing, and who can change it", async () => {
-  let answer: ReturnType<Handler> = { status: 503, body: { code: "unavailable", message: "This can't play now: the transcoder isn't running.", details: { why: "transcoder_down" } } };
+  let answer: ReturnType<Handler> = {
+    status: 503,
+    body: {
+      code: "unavailable",
+      message: "This can't play now: the transcoder isn't running.",
+      details: { why: "transcoder_down" },
+    },
+  };
   const routes = { "POST /api/v1/play": () => answer };
   signedIn(routes);
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
@@ -1055,7 +1237,14 @@ test("the cards say what stops it playing, and who can change it", async () => {
   expect(screen.getByText(/the transcoder isn't answering/)).toBeTruthy();
   cleanup();
 
-  answer = { status: 429, body: { code: "limit_reached", message: "You're playing as many things as you may at once. Stop one to play this.", details: { limit: "streams", sessions: [] } } };
+  answer = {
+    status: 429,
+    body: {
+      code: "limit_reached",
+      message: "You're playing as many things as you may at once. Stop one to play this.",
+      details: { limit: "streams", sessions: [] },
+    },
+  };
   signedIn(routes);
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   expect(await screen.findByRole("heading", { name: "Too many streams" })).toBeTruthy();
@@ -1064,11 +1253,20 @@ test("the cards say what stops it playing, and who can change it", async () => {
   cleanup();
 
   // The server converts no video: an administrator gets the setting, a member who can.
-  answer = { status: 429, body: { code: "limit_reached", message: "This server doesn't convert video.", details: { limit: "no_video_conversion", sessions: [] } } };
+  answer = {
+    status: 429,
+    body: {
+      code: "limit_reached",
+      message: "This server doesn't convert video.",
+      details: { limit: "no_video_conversion", sessions: [] },
+    },
+  };
   signedIn(routes);
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   expect(await screen.findByRole("heading", { name: "This can't play in this browser" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Turn on video conversion in Settings → Playback" }).getAttribute("href")).toBe("/settings/playback");
+  expect(
+    screen.getByRole("link", { name: "Turn on video conversion in Settings → Playback" }).getAttribute("href"),
+  ).toBe("/settings/playback");
   cleanup();
 
   signedIn(routes, { ...me, profile: { ...me.profile, role: "member" } });
@@ -1099,7 +1297,9 @@ test("a work that can't be reached says nothing has been removed, and tries agai
   start("/works/w1");
   expect(await screen.findByText("Can't play right now.")).toBeTruthy();
   expect(screen.getByText(/Nothing has been removed: it plays again when the folder is back/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "See the locations in Settings" }).getAttribute("href")).toBe("/settings/libraries");
+  expect(screen.getByRole("link", { name: "See the locations in Settings" }).getAttribute("href")).toBe(
+    "/settings/libraries",
+  );
   expect(screen.getByRole("button", { name: "Play" }).getAttribute("aria-describedby")).toBe("w1-unavailable");
   const before = gets;
   await user.click(screen.getByRole("button", { name: "Try again" }));
@@ -1107,7 +1307,10 @@ test("a work that can't be reached says nothing has been removed, and tries agai
   expect(gets).toBe(before + 1);
   cleanup();
 
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: offline }) }, { ...me, profile: { ...me.profile, role: "member" } });
+  signedIn(
+    { "GET /api/v1/works/w1": () => ({ status: 200, body: offline }) },
+    { ...me, profile: { ...me.profile, role: "member" } },
+  );
   start("/works/w1");
   expect(await screen.findByText("Can't play right now.")).toBeTruthy();
   expect(screen.queryByRole("link", { name: "See the locations in Settings" })).toBeNull();
@@ -1119,7 +1322,15 @@ const credits: Markers = {
   credits_ms: 100_000,
 };
 
-const nextEntry: Entry = { id: "e2", work: "w2", kind: "episode", title: "The next one", show: "Slow Horses", season: 1, episode: 2 };
+const nextEntry: Entry = {
+  id: "e2",
+  work: "w2",
+  kind: "episode",
+  title: "The next one",
+  show: "Slow Horses",
+  season: 1,
+  episode: 2,
+};
 const nextUp = (more: Partial<NextUp> = {}): NextUp => ({
   entry: nextEntry,
   from_source: true,
@@ -1145,7 +1356,9 @@ test("Up next counts down from what the server says, plays what's next, or stays
   expect(go).toHaveBeenCalledTimes(1);
 
   // Staying leaves a pill; seeking back before the count counts afresh.
-  const stay = renderHook(({ time, n }) => useUpNext(n, time, true, true, go), { initialProps: { time: 101_000, n: next as NextUp | null } });
+  const stay = renderHook(({ time, n }) => useUpNext(n, time, true, true, go), {
+    initialProps: { time: 101_000, n: next as NextUp | null },
+  });
   act(() => stay.result.current.stay());
   expect(stay.result.current).toMatchObject({ card: false, counting: false, pill: true });
   stay.rerender({ time: 50_000, n: null });
@@ -1245,7 +1458,17 @@ test("the play answer's markers: every intro, the last credits in the second hal
   expect(from.credits_ms).toBe(2_500_000);
   expect(from.chapters.map((c) => c.name)).toEqual(["Start", "Middle", "Chapter 3"]);
   // Credits past the end don't hide those before.
-  expect(markersFrom([{ kind: "credits", start_ms: 2_400_000, end_ms: 2_500_000 }, { kind: "credits", start_ms: 2_660_000, end_ms: 2_700_000 }], [], 2_650_000, null).credits_ms).toBe(2_400_000);
+  expect(
+    markersFrom(
+      [
+        { kind: "credits", start_ms: 2_400_000, end_ms: 2_500_000 },
+        { kind: "credits", start_ms: 2_660_000, end_ms: 2_700_000 },
+      ],
+      [],
+      2_650_000,
+      null,
+    ).credits_ms,
+  ).toBe(2_400_000);
   // Credits only early on (a cold open's) aren't the end.
   expect(markersFrom([{ kind: "credits", start_ms: 1_000, end_ms: 2_000 }], [], 2_700_000, null).credits_ms).toBeNull();
   expect(markersFrom(undefined, undefined, 0, null)).toEqual(NO_MARKERS);
@@ -1259,7 +1482,12 @@ test("Skip intro comes from the play answer, skips to the intro's end, and takes
   document.documentElement.classList.add("tv");
   try {
     const intro = { kind: "intro", start_ms: 100_000, end_ms: 190_000 };
-    signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, markers: [intro], chapters: [{ start_ms: 0, name: "Opening" }] } }) });
+    signedIn({
+      "POST /api/v1/play": () => ({
+        status: 200,
+        body: { ...direct, markers: [intro], chapters: [{ start_ms: 0, name: "Opening" }] },
+      }),
+    });
     start("/play/w1", { state: { title: "Heat", start_ms: 125_000 } });
     await streaming();
     video().dispatchEvent(new Event("loadedmetadata"));
@@ -1326,7 +1554,9 @@ describe("Skip intro, as it plays", () => {
   async function playing() {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
     vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
-    return signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 0, markers: [intro] } }) });
+    return signedIn({
+      "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 0, markers: [intro] } }),
+    });
   }
   async function playingFromStart() {
     const sent = await playing();
@@ -1459,7 +1689,11 @@ describe("Skip intro, as it plays", () => {
     // A key pressed, it counts against Still watching?
     wait(30_000);
     await act(async () => {});
-    expect(sent.filter((s) => s.route === "POST /api/v1/playback/s1/report").some((s) => (s.body as { touched?: boolean }).touched)).toBe(true);
+    expect(
+      sent
+        .filter((s) => s.route === "POST /api/v1/playback/s1/report")
+        .some((s) => (s.body as { touched?: boolean }).touched),
+    ).toBe(true);
   });
 
   test("on a TV, after its 8 seconds, Up from Play reaches it by the seek bar, and OK skips", async () => {
@@ -1474,10 +1708,25 @@ describe("Skip intro, as it plays", () => {
     ];
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       const [, left, top, width, height] = places.find(([at]) => this.matches(at)) ?? ["", 0, 0, 0, 0];
-      return { left, top, width, height, right: left + width, bottom: top + height, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+      return {
+        left,
+        top,
+        width,
+        height,
+        right: left + width,
+        bottom: top + height,
+        x: left,
+        y: top,
+        toJSON: () => ({}),
+      } as DOMRect;
     });
     const press = (key: string) =>
-      act(() => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
+      act(
+        () =>
+          void document.activeElement!.dispatchEvent(
+            new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+          ),
+      );
     try {
       await playingFromStart();
       reach(101);
@@ -1542,7 +1791,9 @@ test("signing out stops what plays in the corner", async () => {
   await user.click(screen.getByRole("button", { name: "Sign out" }));
   await vi.waitFor(() => expect(at.current).toBe("/sign-in"));
   expect(screen.queryByLabelText("Video")).toBeNull();
-  await vi.waitFor(() => expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
+  );
 });
 
 test("a converted stream says so until its first picture comes, and not while its play waits for a tap", async () => {
@@ -1589,7 +1840,10 @@ test("a converted stream says so until its first picture comes, and not while it
 
 test("the place offered is the one the server has now, not what a page had before", async () => {
   const sent = signedIn({
-    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...heat, resume: { position_ms: 2_400_000, duration_ms: 6_000_000 } } }),
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...heat, resume: { position_ms: 2_400_000, duration_ms: 6_000_000 } },
+    }),
     "POST /api/v1/play": () => ({ status: 200, body: direct }),
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -1683,7 +1937,10 @@ test("a copy of several parts says which plays, until a stream of one takes over
     "POST /api/v1/play": () => {
       n += 1;
       if (n === 1) return { status: 200, body: { ...direct, start_ms: 3_500_000, parts } };
-      return { status: 200, body: { ...decision, session: "s2", method: "transcode", parts: [{ start_ms: 0, duration_ms: 6_000_000 }] } };
+      return {
+        status: 200,
+        body: { ...decision, session: "s2", method: "transcode", parts: [{ start_ms: 0, duration_ms: 6_000_000 }] },
+      };
     },
   });
   const user = userEvent.setup();
@@ -1726,7 +1983,9 @@ test("audio picked whose stream didn't get ready is asked for again, and kept on
 
 test("the menus wait while a change is asked for, and say only what was done", async () => {
   let release = () => {};
-  const sent = signedIn({ "POST /api/v1/play": () => ({ status: 200, body: { ...direct, subtitle_tracks: subtitleTracks } }) });
+  const sent = signedIn({
+    "POST /api/v1/play": () => ({ status: 200, body: { ...direct, subtitle_tracks: subtitleTracks } }),
+  });
   const served = globalThis.fetch;
   let n = 0;
   vi.stubGlobal("fetch", async (request: Request) => {
@@ -1798,7 +2057,10 @@ test("a hidden work's player link answers Nothing here, without its title, and g
 test("an unavailable work's card is neutral, with the offline icon, and tells a watcher who can bring it back", async () => {
   const routes = {
     "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
-    "POST /api/v1/play": () => ({ status: 503, body: { code: "unavailable", message: "This can't play now.", details: { why: "offline" } } }),
+    "POST /api/v1/play": () => ({
+      status: 503,
+      body: { code: "unavailable", message: "This can't play now.", details: { why: "offline" } },
+    }),
   };
   signedIn(routes, { ...me, profile: { ...me.profile, role: "member" } });
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
@@ -1811,7 +2073,9 @@ test("an unavailable work's card is neutral, with the offline icon, and tells a 
   // Named, where the server says who runs it.
   signedIn(routes, { ...me, profile: { ...me.profile, role: "member" }, server: { owner: "Simon" } });
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
-  expect(within(await screen.findByRole("alert")).getByText(/: Simon, who runs this server, can bring it back\.$/)).toBeTruthy();
+  expect(
+    within(await screen.findByRole("alert")).getByText(/: Simon, who runs this server, can bring it back\.$/),
+  ).toBeTruthy();
   cleanup();
 
   // An administrator is the one who can: not told to ask.
@@ -1827,7 +2091,10 @@ test("a cached work gone since shows Nothing here once it's read again, not the 
   let release = () => {};
   const held = new Promise<void>((done) => (release = done));
   signedIn({
-    "GET /api/v1/works/w1": () => (reads++ === 0 ? { status: 200, body: heat } : { status: 404, body: { code: "not_found", message: "There's nothing here." } }),
+    "GET /api/v1/works/w1": () =>
+      reads++ === 0
+        ? { status: 200, body: heat }
+        : { status: 404, body: { code: "not_found", message: "There's nothing here." } },
     "POST /api/v1/play": () => ({ status: 404, body: { code: "not_found", message: "That copy is gone." } }),
   });
   // The work read again as the player opens comes after the stream's answer.
@@ -1870,7 +2137,9 @@ test("a stop the event stream says ends the play at once", async () => {
   start("/play/w1");
   await streaming();
   act(() => {
-    globalThis.dispatchEvent(new CustomEvent(STOPPED_EVENT, { detail: { session: "s1", by: "Jordan", message: null } }));
+    globalThis.dispatchEvent(
+      new CustomEvent(STOPPED_EVENT, { detail: { session: "s1", by: "Jordan", message: null } }),
+    );
   });
   expect(await screen.findByRole("heading", { name: "Jordan stopped this" })).toBeTruthy();
   expect(screen.getByText("You can play it again from where it stopped.")).toBeTruthy();
@@ -1906,9 +2175,29 @@ test("a chapter only numbered isn't named in the preview", () => {
 
 function bar(markers: Markers = NO_MARKERS) {
   const onSeek = vi.fn();
-  render(<SeekBar time={60_000} length={6_000_000} loadedTo={null} markers={markers} seekable onSeek={onSeek} onDragging={() => {}} />);
+  render(
+    <SeekBar
+      time={60_000}
+      length={6_000_000}
+      loadedTo={null}
+      markers={markers}
+      seekable
+      onSeek={onSeek}
+      onDragging={() => {}}
+    />,
+  );
   const slider = screen.getByRole("slider", { name: "Seek" });
-  vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
+  vi.spyOn(slider, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    width: 1000,
+    top: 0,
+    height: 32,
+    right: 1000,
+    bottom: 32,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
   slider.setPointerCapture = () => undefined;
   const pointer = (type: string, clientX: number, pointerType = "mouse") =>
     act(() => void slider.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX, pointerId: 1, pointerType })));
@@ -1966,8 +2255,24 @@ test("seek previews made while it plays come on the event stream, and the seek b
   start("/play/w1");
   await streaming();
   const seek = screen.getByRole("slider", { name: "Seek" });
-  vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
-  const hover = () => act(() => void seek.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 500, pointerId: 1, pointerType: "mouse" })));
+  vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    width: 1000,
+    top: 0,
+    height: 32,
+    right: 1000,
+    bottom: 32,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  const hover = () =>
+    act(
+      () =>
+        void seek.dispatchEvent(
+          new PointerEvent("pointermove", { bubbles: true, clientX: 500, pointerId: 1, pointerType: "mouse" }),
+        ),
+    );
   hover();
   expect(preview()?.querySelector(".p-preview-art")).toBeNull();
   // Another session's previews aren't this one's.
@@ -1976,7 +2281,9 @@ test("seek previews made while it plays come on the event stream, and the seek b
   expect(preview()?.querySelector(".p-preview-art")).toBeNull();
   stream.send("previews_ready", { session: "s1", previews });
   hover();
-  expect(preview()?.querySelector<HTMLElement>(".p-preview-art")?.style.backgroundImage).toBe(`url("${previews.sheets[1]}")`);
+  expect(preview()?.querySelector<HTMLElement>(".p-preview-art")?.style.backgroundImage).toBe(
+    `url("${previews.sheets[1]}")`,
+  );
   expect(said()).not.toMatch(/preview/i);
 });
 
@@ -1985,16 +2292,45 @@ test("previews in the play answer show from the start", async () => {
   start("/play/w1");
   await streaming();
   const seek = screen.getByRole("slider", { name: "Seek" });
-  vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({ left: 0, width: 1000, top: 0, height: 32, right: 1000, bottom: 32, x: 0, y: 0, toJSON: () => ({}) });
-  act(() => void seek.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" })));
-  expect(preview()?.querySelector<HTMLElement>(".p-preview-art")?.style.backgroundImage).toBe(`url("${previews.sheets[0]}")`);
+  vi.spyOn(seek, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    width: 1000,
+    top: 0,
+    height: 32,
+    right: 1000,
+    bottom: 32,
+    x: 0,
+    y: 0,
+    toJSON: () => ({}),
+  });
+  act(
+    () =>
+      void seek.dispatchEvent(
+        new PointerEvent("pointermove", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" }),
+      ),
+  );
+  expect(preview()?.querySelector<HTMLElement>(".p-preview-art")?.style.backgroundImage).toBe(
+    `url("${previews.sheets[0]}")`,
+  );
 });
 
 test("a click on a bar that can't seek shows no preview over the thumb", () => {
-  render(<SeekBar time={60_000} length={6_000_000} loadedTo={null} markers={NO_MARKERS} seekable={false} onSeek={() => {}} onDragging={() => {}} />);
+  render(
+    <SeekBar
+      time={60_000}
+      length={6_000_000}
+      loadedTo={null}
+      markers={NO_MARKERS}
+      seekable={false}
+      onSeek={() => {}}
+      onDragging={() => {}}
+    />,
+  );
   const slider = screen.getByRole("slider", { name: "Seek" });
   act(() => {
-    slider.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" }));
+    slider.dispatchEvent(
+      new PointerEvent("pointerdown", { bubbles: true, clientX: 10, pointerId: 1, pointerType: "mouse" }),
+    );
     slider.focus();
   });
   expect(screen.queryByTestId("seek-preview")).toBeNull();

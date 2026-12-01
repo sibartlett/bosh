@@ -25,11 +25,7 @@ export const DAYS = 7;
 
 /** What the guide shows. */
 export type View =
-  | { kind: "start" }
-  | { kind: "all" }
-  | { kind: "favorites" }
-  | { kind: "recent" }
-  | { kind: "group"; id: string };
+  { kind: "start" } | { kind: "all" } | { kind: "favorites" } | { kind: "recent" } | { kind: "group"; id: string };
 
 /** What a section's channels are asked by. */
 export interface Filter {
@@ -90,7 +86,13 @@ function groupSection(group: Group, names: Names): Section {
 }
 
 function favorites(groups: Groups, names: Names): Section {
-  return { key: "favorites", kind: "favorites", title: names.favorites, filter: { favorites: true }, total: groups.favorites };
+  return {
+    key: "favorites",
+    kind: "favorites",
+    title: names.favorites,
+    filter: { favorites: true },
+    total: groups.favorites,
+  };
 }
 
 function recent(groups: Groups, names: Names): Section {
@@ -101,7 +103,13 @@ function recent(groups: Groups, names: Names): Section {
  * A view's sections. A search is one section, of what it found. A profile
  * that sees one group has only that group.
  */
-export function sectionsOf(view: View, groups: Groups, start: Start | undefined, find: string, names: Names): Section[] {
+export function sectionsOf(
+  view: View,
+  groups: Groups,
+  start: Start | undefined,
+  find: string,
+  names: Names,
+): Section[] {
   const q = find.trim();
   if (q) return [{ key: `q:${q}`, kind: "found", title: names.found, filter: { q }, total: null }];
   const byId = new Map(groups.items.map((g) => [g.id, g]));
@@ -248,7 +256,8 @@ export function itemsBetween(l: Layout, y0: number, y1: number): Item[] {
     }
     const first = Math.max(0, Math.floor((y0 - top - l.headH) / l.rowH));
     const last = Math.min(n - 1, Math.floor((y1 - top - l.headH) / l.rowH));
-    for (let i = first; i <= last; i++) out.push({ kind: "row", section: s, index: i, row: l.rowStart[s]! + i, top: top + l.headH + i * l.rowH });
+    for (let i = first; i <= last; i++)
+      out.push({ kind: "row", section: s, index: i, row: l.rowStart[s]! + i, top: top + l.headH + i * l.rowH });
   }
   return out;
 }

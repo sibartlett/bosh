@@ -31,9 +31,38 @@ const tonight = (() => {
   return d.getTime();
 })();
 const tonightTime = new Date(tonight).toLocaleTimeString("en", { hour: "numeric", minute: "2-digit" });
-const silo = { title: "Silo", subtitle: "The Book", season: 2, episode: 7, start: tonight, stop: tonight + HOUR, categories: ["Drama"], movie: false, live: false, new: true, work: "w-silo-2-7" };
-const film = { title: "Heart of the Beast", start: tonight, stop: tonight + 2 * HOUR, categories: ["Movie"], movie: true, live: false, new: false, year: 2023 };
-const nowOn = { title: "News", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000, categories: [], movie: false, live: true, new: false };
+const silo = {
+  title: "Silo",
+  subtitle: "The Book",
+  season: 2,
+  episode: 7,
+  start: tonight,
+  stop: tonight + HOUR,
+  categories: ["Drama"],
+  movie: false,
+  live: false,
+  new: true,
+  work: "w-silo-2-7",
+};
+const film = {
+  title: "Heart of the Beast",
+  start: tonight,
+  stop: tonight + 2 * HOUR,
+  categories: ["Movie"],
+  movie: true,
+  live: false,
+  new: false,
+  year: 2023,
+};
+const nowOn = {
+  title: "News",
+  start: Date.now() - 10 * 60_000,
+  stop: Date.now() + 50 * 60_000,
+  categories: [],
+  movie: false,
+  live: true,
+  new: false,
+};
 
 function guideRows() {
   return {
@@ -96,8 +125,18 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
     "GET /api/v1/server/settings": () => ({ status: 200, body: { name: "Bosh", country: "GB", language: "en" } }),
-    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: [{ id: "g1", name: "Entertainment", channels: 2, pinned: false, region: null, start_here: false }] } }),
-    "GET /api/v1/live/start": () => ({ status: 200, body: { favorites: false, recent: false, groups: [], pinned: false } }),
+    "GET /api/v1/live/groups": () => ({
+      status: 200,
+      body: {
+        favorites: 0,
+        recent: 0,
+        items: [{ id: "g1", name: "Entertainment", channels: 2, pinned: false, region: null, start_here: false }],
+      },
+    }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: [], pinned: false },
+    }),
     "GET /api/v1/live/guide": () => ({ status: 200, body: guideRows() }),
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [] } }),
@@ -109,7 +148,10 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
         { id: "b", name: "Priya", profiles: [{ id: "q", name: "Priya" }] },
       ],
     }),
-    "GET /api/v1/works/w-silo-2-7": () => ({ status: 404, body: { code: "not_found", message: "There's nothing here." } }),
+    "GET /api/v1/works/w-silo-2-7": () => ({
+      status: 404,
+      body: { code: "not_found", message: "There's nothing here." },
+    }),
     ...routes,
   });
 }
@@ -148,9 +190,19 @@ test("Record makes a rule of one for the program, then the detail says when it r
   });
   const dialog = await openSilo();
   // What the library has: the episode isn't in it.
-  expect(await within(dialog).findByText("This episode isn’t in your library yet. A recording would be its copy.")).toBeTruthy();
+  expect(
+    await within(dialog).findByText("This episode isn’t in your library yet. A recording would be its copy."),
+  ).toBeTruthy();
   await userEvent.click(within(dialog).getByRole("button", { name: "Record" }));
-  await waitFor(() => expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toEqual({ kind: "program", channel: "ch101", start: tonight, library: "lib-tv", only_this_channel: true }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toEqual({
+      kind: "program",
+      channel: "ch101",
+      start: tonight,
+      library: "lib-tv",
+      only_this_channel: true,
+    }),
+  );
   expect(await within(dialog).findByText(new RegExp(`^Records .* at ${tonightTime}`))).toBeTruthy();
   expect(within(dialog).getByRole("button", { name: "Recording options" })).toBeTruthy();
   expect(within(dialog).queryByRole("button", { name: "Record" })).toBeNull();
@@ -160,7 +212,9 @@ test("Record makes a rule of one for the program, then the detail says when it r
 });
 
 test("Record series opens the rule dialog on the series, and New episodes only makes a new-only rule", async () => {
-  const sent = signedIn({ "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ kind: "new", channel: null }) }) });
+  const sent = signedIn({
+    "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ kind: "new", channel: null }) }),
+  });
   const dialog = await openSilo();
   await userEvent.click(within(dialog).getByRole("button", { name: "Record series" }));
   const editor = await screen.findByRole("dialog", { name: "Record" });
@@ -190,25 +244,50 @@ test("Record series opens the rule dialog on the series, and New episodes only m
 
 test("a film is recorded as a movie, into a movies library, and a matched one in the library says so", async () => {
   const sent = signedIn({
-    "GET /api/v1/live/guide": () => ({ status: 200, body: { rows: [{ channel: channel(102), programs: [{ ...film, work: "w-beast" }] }], total: 1, next: null } }),
-    "GET /api/v1/works/w-beast": () => ({ status: 200, body: { id: "w-beast", kind: "movie", title: "Heart of the Beast", available: true, show: null } }),
+    "GET /api/v1/live/guide": () => ({
+      status: 200,
+      body: { rows: [{ channel: channel(102), programs: [{ ...film, work: "w-beast" }] }], total: 1, next: null },
+    }),
+    "GET /api/v1/works/w-beast": () => ({
+      status: 200,
+      body: { id: "w-beast", kind: "movie", title: "Heart of the Beast", available: true, show: null },
+    }),
     "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ title: "Heart of the Beast" }) }),
   });
   start("/live");
   await userEvent.click(await screen.findByRole("gridcell", { name: /^Heart of the Beast/ }));
   const dialog = await screen.findByRole("dialog", { name: "Heart of the Beast" });
   expect(await within(dialog).findByText("Already in your library.")).toBeTruthy();
-  expect(within(dialog).getByRole("link", { name: "Heart of the Beast in your library" }).getAttribute("href")).toBe("/works/w-beast");
+  expect(within(dialog).getByRole("link", { name: "Heart of the Beast in your library" }).getAttribute("href")).toBe(
+    "/works/w-beast",
+  );
   expect(within(dialog).queryByRole("button", { name: "Record series" })).toBeNull();
   await userEvent.click(within(dialog).getByRole("button", { name: "Record this movie" }));
-  await waitFor(() => expect((sent.find((s) => s.route === "POST /api/v1/live/rules")?.body as { library: string }).library).toBe("lib-movies"));
+  await waitFor(() =>
+    expect((sent.find((s) => s.route === "POST /api/v1/live/rules")?.body as { library: string }).library).toBe(
+      "lib-movies",
+    ),
+  );
 });
 
 test("the guide marks what records: a filled dot while it records, a ring when it's to come, with the words in its name", async () => {
   signedIn({
     "GET /api/v1/live/schedule": () => ({
       status: 200,
-      body: { items: [recording(), recording({ id: "rec0", program_start: nowOn.start, program_stop: nowOn.stop, start: nowOn.start, stop: nowOn.stop, title: "News", state: "recording" })] },
+      body: {
+        items: [
+          recording(),
+          recording({
+            id: "rec0",
+            program_start: nowOn.start,
+            program_stop: nowOn.stop,
+            start: nowOn.start,
+            stop: nowOn.stop,
+            title: "News",
+            state: "recording",
+          }),
+        ],
+      },
     }),
   });
   start("/live");
@@ -251,7 +330,12 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
   let priority = "normal";
   const sent = signedIn(
     {
-      "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule(), rule({ id: "r2", title: "The Night Desk", kind: "series", channel: "ch102", priority })] } }),
+      "GET /api/v1/live/rules": () => ({
+        status: 200,
+        body: {
+          items: [rule(), rule({ id: "r2", title: "The Night Desk", kind: "series", channel: "ch102", priority })],
+        },
+      }),
       "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), missed] } }),
       "PATCH /api/v1/live/rules/r2": (body) => {
         priority = (body as { priority: string }).priority;
@@ -269,33 +353,64 @@ test("Coming up puts a conflict first: what will be missed, what took it (anothe
   expect(within(clash).queryByRole("link", { name: /Add a connection/ })).toBeNull();
   expect(within(clash).getByText("Ask for another connection")).toBeTruthy();
   await userEvent.click(within(clash).getByRole("button", { name: /Raise The Night Desk’s priority/ }));
-  await waitFor(() => expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r2")?.body).toEqual({ priority: "high" }));
+  await waitFor(() =>
+    expect(sent.find((s) => s.route === "PATCH /api/v1/live/rules/r2")?.body).toEqual({ priority: "high" }),
+  );
   expect(await screen.findByText("The Night Desk is high priority now.", { selector: ".lv-notice span" })).toBeTruthy();
   // Undo puts the old priority back.
   await userEvent.click(screen.getByRole("button", { name: "Undo" }));
-  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/live/rules/r2").map((s) => s.body)).toEqual([{ priority: "high" }, { priority: "normal" }]));
-  expect(await screen.findByText("The Night Desk is back to normal priority.", { selector: ".lv-notice span" })).toBeTruthy();
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PATCH /api/v1/live/rules/r2").map((s) => s.body)).toEqual([
+      { priority: "high" },
+      { priority: "normal" },
+    ]),
+  );
+  expect(
+    await screen.findByText("The Night Desk is back to normal priority.", { selector: ".lv-notice span" }),
+  ).toBeTruthy();
   // The schedule, by day, with the one to come marked by a ring.
   const rows = screen.getAllByRole("listitem").filter((li) => li.classList.contains("lv-srow"));
-  expect(rows.map((r) => within(r).getByText(/Silo|The Night Desk/, { selector: "strong" }).textContent)).toEqual(["Silo", "The Night Desk"]);
+  expect(rows.map((r) => within(r).getByText(/Silo|The Night Desk/, { selector: "strong" }).textContent)).toEqual([
+    "Silo",
+    "The Night Desk",
+  ]);
   expect(within(rows[0]!).getByText("Scheduled")).toBeTruthy();
   expect(within(rows[1]!).getByText(/Will be missed/)).toBeTruthy();
   // Its airing points back to the conflict, which it opens and focuses.
   await userEvent.click(within(rows[1]!).getByRole("button", { name: /see above/ }));
   await waitFor(() => expect(document.activeElement).toBe(clash));
-  expect(within(clash).getByRole("button", { name: /The Night Desk will be missed · 3 ways to fix/ }).getAttribute("aria-expanded")).toBe("true");
+  expect(
+    within(clash)
+      .getByRole("button", { name: /The Night Desk will be missed · 3 ways to fix/ })
+      .getAttribute("aria-expanded"),
+  ).toBe("true");
 });
 
 test("an administrator sees everyone's recordings and rules, with whose they are, and may add a connection", async () => {
-  const theirs = recording({ id: "rec3", profile: "q", rule: "r3", title: "Ted Lasso", state: "conflict", reason: "conflict", conflicts: [{ recording: "rec1", title: "Silo", channel_name: "Seven", yours: false }] });
+  const theirs = recording({
+    id: "rec3",
+    profile: "q",
+    rule: "r3",
+    title: "Ted Lasso",
+    state: "conflict",
+    reason: "conflict",
+    conflicts: [{ recording: "rec1", title: "Silo", channel_name: "Seven", yours: false }],
+  });
   signedIn({
-    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule(), rule({ id: "r3", profile: "q", title: "Ted Lasso", kind: "series", priority: "low" })] } }),
+    "GET /api/v1/live/rules": () => ({
+      status: 200,
+      body: { items: [rule(), rule({ id: "r3", profile: "q", title: "Ted Lasso", kind: "series", priority: "low" })] },
+    }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), theirs] } }),
   });
   start("/live/recordings");
   const clash = await screen.findByRole("region", { name: /Ted Lasso will be missed/ });
   expect(await within(clash).findByText(/Priya’s rule, low priority/)).toBeTruthy();
-  expect(within(clash).getByRole("link", { name: /Add a connection/ }).getAttribute("href")).toBe("/settings/live-tv");
+  expect(
+    within(clash)
+      .getByRole("link", { name: /Add a connection/ })
+      .getAttribute("href"),
+  ).toBe("/settings/live-tv");
   expect(await screen.findByText(/· Seven · Priya’s rule$/)).toBeTruthy();
   await userEvent.click(screen.getByRole("link", { name: /Rules/ }));
   await waitFor(() => expect(at.current).toBe("/live/recordings/rules"));
@@ -308,7 +423,10 @@ test("an administrator sees everyone's recordings and rules, with whose they are
 
 test("a rule is changed from the rules list, and stopped after asking in place", async () => {
   const sent = signedIn({
-    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series", channel: null, keep: "latest", keep_latest: 5 })] } }),
+    "GET /api/v1/live/rules": () => ({
+      status: 200,
+      body: { items: [rule({ kind: "series", channel: null, keep: "latest", keep_latest: 5 })] },
+    }),
     "PATCH /api/v1/live/rules/r1": (body) => ({ status: 200, body: rule({ kind: "series", ...(body as object) }) }),
     "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
   });
@@ -344,8 +462,26 @@ test("what was recorded is listed with what it became, and deleting one asks fir
       status: 200,
       body: {
         items: [
-          recording({ id: "rec5", state: "recorded", start: tonight - 2 * 86_400_000, stop: tonight - 2 * 86_400_000 + HOUR, size: 2_400_000_000, work: "w-silo-2-6", copy: "c1" }),
-          recording({ id: "rec6", title: "Football", subtitle: null, season: null, episode: null, state: "missed", reason: "no_connection", start: tonight - 3 * 86_400_000, stop: tonight - 3 * 86_400_000 + HOUR }),
+          recording({
+            id: "rec5",
+            state: "recorded",
+            start: tonight - 2 * 86_400_000,
+            stop: tonight - 2 * 86_400_000 + HOUR,
+            size: 2_400_000_000,
+            work: "w-silo-2-6",
+            copy: "c1",
+          }),
+          recording({
+            id: "rec6",
+            title: "Football",
+            subtitle: null,
+            season: null,
+            episode: null,
+            state: "missed",
+            reason: "no_connection",
+            start: tonight - 3 * 86_400_000,
+            stop: tonight - 3 * 86_400_000 + HOUR,
+          }),
         ],
       },
     }),
@@ -387,7 +523,9 @@ test("stopping a one-off under way asks first, then drops its rule and stops the
     "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
     "GET /api/v1/live/schedule": () => ({
       status: 200,
-      body: { items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })] },
+      body: {
+        items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
+      },
     }),
     "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
     "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
@@ -406,7 +544,10 @@ test("stopping a one-off under way asks first, then drops its rule and stops the
 test("Don't record on a one-off says so at the top of Coming up, and Undo makes its rule again", async () => {
   let gone = false;
   const sent = signedIn({
-    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: gone ? [] : [rule({ padding_after: 120, keep: "latest", keep_latest: 3, priority: "high" })] } }),
+    "GET /api/v1/live/rules": () => ({
+      status: 200,
+      body: { items: gone ? [] : [rule({ padding_after: 120, keep: "latest", keep_latest: 3, priority: "high" })] },
+    }),
     "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: gone ? [] : [recording()] } }),
     "DELETE /api/v1/live/rules/r1": () => {
       gone = true;

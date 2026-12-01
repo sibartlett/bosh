@@ -305,7 +305,12 @@
   content: "";
   z-index: -1;
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--color-night) 92%, transparent), color-mix(in srgb, var(--color-night) 69%, transparent) 32%, transparent 75%),
+    linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--color-night) 92%, transparent),
+      color-mix(in srgb, var(--color-night) 69%, transparent) 32%,
+      transparent 75%
+    ),
     linear-gradient(0deg, color-mix(in srgb, var(--color-night) 33%, transparent), transparent 65%);
 }
 .hero-copy {
@@ -912,7 +917,12 @@ progress::-moz-progress-bar {
     padding: 24px;
   }
   .hero::after {
-    background: linear-gradient(0deg, color-mix(in srgb, var(--color-night) 98%, transparent), color-mix(in srgb, var(--color-night) 74%, transparent) 49%, transparent 98%);
+    background: linear-gradient(
+      0deg,
+      color-mix(in srgb, var(--color-night) 98%, transparent),
+      color-mix(in srgb, var(--color-night) 74%, transparent) 49%,
+      transparent 98%
+    );
   }
   .hero .summary {
     display: -webkit-box;
@@ -1177,8 +1187,12 @@ progress.scan-bar.is-done::-moz-progress-bar {
   font-weight: 600;
 }
 @media (max-width: 680px) {
-  .feature-hero { min-height: 340px; }
-  .feature-top { inset: 10px 10px auto; }
+  .feature-hero {
+    min-height: 340px;
+  }
+  .feature-top {
+    inset: 10px 10px auto;
+  }
 }
 
 /* ---- Continue Watching ---- */

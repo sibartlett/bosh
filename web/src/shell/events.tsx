@@ -183,7 +183,10 @@ export function Events({ profile, children }: { profile: string; children: React
             void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
             void client.invalidateQueries({ queryKey: ["scan", library] });
           } else {
-            void client.invalidateQueries({ predicate: (query) => query.queryKey[0] === "works" && (query.queryKey.length === 2 || query.queryKey[2] === "filtered") });
+            void client.invalidateQueries({
+              predicate: (query) =>
+                query.queryKey[0] === "works" && (query.queryKey.length === 2 || query.queryKey[2] === "filtered"),
+            });
             void client.invalidateQueries({ queryKey: ["scan"] });
           }
           void client.invalidateQueries({ queryKey: ["work"] });
@@ -196,12 +199,18 @@ export function Events({ profile, children }: { profile: string; children: React
           return;
         case "work_changed":
           if (typeof data.work === "string") {
-            const fields = Array.isArray(data.fields) ? data.fields.filter((f): f is string => typeof f === "string") : undefined;
+            const fields = Array.isArray(data.fields)
+              ? data.fields.filter((f): f is string => typeof f === "string")
+              : undefined;
             // My List and the rating show on the work, the list and Home; the rest is its watch state.
             const own: string[] = fields?.filter((f) => f === "my_list" || f === "rating") ?? [];
             if (own.includes("my_list")) void refreshList(client, data.work);
             if (own.includes("rating")) void refreshRating(client, data.work);
-            if (own.length === 0 || own.length < (fields?.length ?? 0)) watched.changed(data.work, fields?.filter((f) => !own.includes(f)));
+            if (own.length === 0 || own.length < (fields?.length ?? 0))
+              watched.changed(
+                data.work,
+                fields?.filter((f) => !own.includes(f)),
+              );
           }
           return;
         case "scan_started":
@@ -256,7 +265,11 @@ export function Events({ profile, children }: { profile: string; children: React
         case "playback_stopped":
           // An administrator stopped one of this profile's: the player, if it's this browser's, says so.
           if (typeof data.session === "string" && typeof data.by === "string") {
-            const detail: StoppedNote = { session: data.session, by: data.by, message: typeof data.message === "string" ? data.message : null };
+            const detail: StoppedNote = {
+              session: data.session,
+              by: data.by,
+              message: typeof data.message === "string" ? data.message : null,
+            };
             globalThis.dispatchEvent(new CustomEvent(STOPPED_EVENT, { detail }));
           }
           return;
@@ -278,7 +291,12 @@ export function Events({ profile, children }: { profile: string; children: React
           return;
         case "cast_stopped":
           // A channel this profile cast stopped other than by its doing: the cast menu keeps a row, and the remote says why.
-          if (typeof data.device === "string" && typeof data.reason === "string" && data.channel && typeof data.channel === "object") {
+          if (
+            typeof data.device === "string" &&
+            typeof data.reason === "string" &&
+            data.channel &&
+            typeof data.channel === "object"
+          ) {
             noteCastStopped(data as unknown as CastStopped);
           }
           return;
@@ -311,7 +329,9 @@ export function Events({ profile, children }: { profile: string; children: React
       due = null;
       // A stream that starts afresh begins with the scans running.
       if (last === null) setScans(new Map());
-      const stream = new EventSource(last === null ? "/api/v1/events" : `/api/v1/events?after=${encodeURIComponent(last)}`);
+      const stream = new EventSource(
+        last === null ? "/api/v1/events" : `/api/v1/events?after=${encodeURIComponent(last)}`,
+      );
       source = stream;
       let opened = false;
       stream.addEventListener("open", () => {

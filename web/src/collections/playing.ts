@@ -54,7 +54,8 @@ export function usePlayList() {
         if (!plays) continue;
         // In its own order the server carries on through the source; in
         // another (a page sorted by title), the rest go in Up next as shown.
-        if (ownOrder) open(plays.id, { title: plays.title, resume: true, from: { kind: source.kind, id: source.id, at: i } });
+        if (ownOrder)
+          open(plays.id, { title: plays.title, resume: true, from: { kind: source.kind, id: source.id, at: i } });
         else open(plays.id, { title: plays.title, resume: true, then: queueable(works.slice(i + 1)) });
         return true;
       }

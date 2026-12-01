@@ -50,7 +50,9 @@ export function PlaybackStep(props: StepProps) {
   const { t } = useTranslation("setup");
   const settings = useQuery(playbackQuery);
   const path = pathOf(props.progress);
-  const skipped = props.progress.skipped.filter((s) => s !== "playback" && s !== "start" && path.includes(s)).map(stepInSentence);
+  const skipped = props.progress.skipped
+    .filter((s) => s !== "playback" && s !== "start" && path.includes(s))
+    .map(stepInSentence);
   const skippedLine = skipped.length > 0 ? t("playback.skipped", { steps: andList(skipped) }) : undefined;
   return (
     <Panel>
@@ -89,9 +91,7 @@ export function PlaybackStep(props: StepProps) {
   );
 }
 
-function PlaybackForm(
-  props: StepProps & { view: View; retrying: boolean; retry: () => void; skippedLine?: string },
-) {
+function PlaybackForm(props: StepProps & { view: View; retrying: boolean; retry: () => void; skippedLine?: string }) {
   const client = useQueryClient();
   const { t } = useTranslation("setup");
   const { view } = props;
@@ -143,7 +143,10 @@ function PlaybackForm(
             <Trans
               t={t}
               i18nKey="playback.passIn"
-              components={{ device: <code className="font-mono">{PASS_DEVICE}</code>, gpus: <code className="font-mono">{PASS_GPUS}</code> }}
+              components={{
+                device: <code className="font-mono">{PASS_DEVICE}</code>,
+                gpus: <code className="font-mono">{PASS_GPUS}</code>,
+              }}
             />
           </p>
         </Notice>
@@ -198,7 +201,12 @@ function Found({ transcoder, hardware }: { transcoder: Transcoder; hardware: str
       hardware.length > 0 ? andList(hardware) : t("playback.found.noEncoder"),
       hardware.length > 0,
     ],
-    [t("playback.found.processor"), "processor", t("playback.found.cores", { count: transcoder.cores, shown: count(transcoder.cores) }), false],
+    [
+      t("playback.found.processor"),
+      "processor",
+      t("playback.found.cores", { count: transcoder.cores, shown: count(transcoder.cores) }),
+      false,
+    ],
   ];
   return (
     <section aria-labelledby="found-title" className="mt-8 rounded-lg bg-sunken p-6 max-wide:px-4 max-wide:py-5">
@@ -209,7 +217,10 @@ function Found({ transcoder, hardware }: { transcoder: Transcoder; hardware: str
         {rows.map(([term, icon, value, yes], i) => (
           <div
             key={term}
-            className={cx("grid gap-x-4 gap-y-1 py-3 wide:grid-cols-[minmax(0,10rem)_1fr]", i > 0 ? "border-t border-line" : "pt-1")}
+            className={cx(
+              "grid gap-x-4 gap-y-1 py-3 wide:grid-cols-[minmax(0,10rem)_1fr]",
+              i > 0 ? "border-t border-line" : "pt-1",
+            )}
           >
             <dt className="text-sm font-medium text-ink-soft">{term}</dt>
             <dd className="flex items-start gap-2 text-base">

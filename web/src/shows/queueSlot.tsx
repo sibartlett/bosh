@@ -13,7 +13,12 @@ export interface Said {
   undo?: () => void;
 }
 
-export function EpisodeQueueMenu(props: { episode: string; label: string; title: string; onSaid: (said: Said) => void }) {
+export function EpisodeQueueMenu(props: {
+  episode: string;
+  label: string;
+  title: string;
+  onSaid: (said: Said) => void;
+}) {
   const { t } = useTranslation("work");
   const target = useQueueTarget();
   const [open, setOpen] = useState(false);
@@ -33,7 +38,14 @@ export function EpisodeQueueMenu(props: { episode: string; label: string; title:
       >
         <Icon name="more" />
       </button>
-      <Menu label={t("more.for", { title: props.label })} title={props.label} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu ep-queue-menu">
+      <Menu
+        label={t("more.for", { title: props.label })}
+        title={props.label}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={trigger}
+        className="more-menu ep-queue-menu"
+      >
         <QueueMenuItems
           target={target}
           work={props.episode}

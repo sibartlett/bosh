@@ -14,10 +14,26 @@ import { AreaHead, AskFirst, useSay } from "../settings/common";
 import { t as i18nT } from "../i18n";
 import { serverQuery } from "../signin/session";
 import { Button, buttonClass, cx, Icon, Notice, Spinner, type IconName } from "../ui";
-import { area, moveQuery, type MoveState, type PersonProgress, type Progress as RunProgress, type RunInfo } from "./data";
+import {
+  area,
+  moveQuery,
+  type MoveState,
+  type PersonProgress,
+  type Progress as RunProgress,
+  type RunInfo,
+} from "./data";
 import { SignInButton } from "./MovingInArea";
 import { Avatar, SumItem } from "./Plan";
-import { careProblem, libraryProblem as libraryProblemLine, personNotKept, personWhy, pinOutcome, stepInSentence, stepName, stoppedWhy } from "./words";
+import {
+  careProblem,
+  libraryProblem as libraryProblemLine,
+  personNotKept,
+  personWhy,
+  pinOutcome,
+  stepInSentence,
+  stepName,
+  stoppedWhy,
+} from "./words";
 
 /** A time as Moving in says it: "today at 3:12 PM", "Nov 23". */
 function at(ms: number): string {
@@ -90,7 +106,17 @@ export function Progress({ move, flash }: { move: MoveState; flash: ReactNode })
       />
       {flash}
       {move.state === "needs_sign_in" && (
-        <Notice tone="trouble" icon="key" title={t("run.signInTitle")} className="max-w-[52rem]" action={<div className="flex flex-wrap gap-3"><SignInButton after="resume" /></div>}>
+        <Notice
+          tone="trouble"
+          icon="key"
+          title={t("run.signInTitle")}
+          className="max-w-[52rem]"
+          action={
+            <div className="flex flex-wrap gap-3">
+              <SignInButton after="resume" />
+            </div>
+          }
+        >
           {t("run.signInLine")}
         </Notice>
       )}
@@ -121,18 +147,29 @@ export function Progress({ move, flash }: { move: MoveState; flash: ReactNode })
       )}
       <div className="flex max-w-[52rem] flex-col gap-2">
         <p className="text-base">
-          <strong className="font-semibold">{t("run.fromTo", { from: run.server_name, to: server.data?.name ?? t("run.thisServer") })}</strong>{" "}
+          <strong className="font-semibold">
+            {t("run.fromTo", { from: run.server_name, to: server.data?.name ?? t("run.thisServer") })}
+          </strong>{" "}
           <span className="text-ink-soft">
-            {t(run.kind === "catch_up" ? "run.startedCatchUp" : "run.started", { when: at(run.started) })} {!stopped && t("run.keepsPlaying")}
+            {t(run.kind === "catch_up" ? "run.startedCatchUp" : "run.started", { when: at(run.started) })}{" "}
+            {!stopped && t("run.keepsPlaying")}
           </span>
         </p>
-        <progress className="scan-bar" max={total} value={stopped ? done : done + 0.5} aria-label={t("run.barLabel", { done, all: total })} />
+        <progress
+          className="scan-bar"
+          max={total}
+          value={stopped ? done : done + 0.5}
+          aria-label={t("run.barLabel", { done, all: total })}
+        />
         <p className="text-sm text-ink-soft tabular-nums">{t("run.count", { done, all: total })}</p>
       </div>
       <ol className="flex max-w-[52rem] flex-col" aria-label={t("run.stepsLabel")}>
         {run.steps.map((step, n) => {
-          const state = n < done ? "done" : n === done ? (stopped ? "stopped" : move.state === "running" ? "now" : "held") : "next";
-          return <StepRow key={step} step={step} state={state} run={run} move={move} last={n === run.steps.length - 1} />;
+          const state =
+            n < done ? "done" : n === done ? (stopped ? "stopped" : move.state === "running" ? "now" : "held") : "next";
+          return (
+            <StepRow key={step} step={step} state={state} run={run} move={move} last={n === run.steps.length - 1} />
+          );
         })}
       </ol>
       {stopped && <UndoSection move={move} />}
@@ -161,7 +198,19 @@ function cameSoFar(run: RunInfo, done: number): string {
 
 type StepState = "done" | "now" | "held" | "stopped" | "next";
 
-function StepRow({ step, state, run, move, last }: { step: string; state: StepState; run: RunInfo; move: MoveState; last: boolean }) {
+function StepRow({
+  step,
+  state,
+  run,
+  move,
+  last,
+}: {
+  step: string;
+  state: StepState;
+  run: RunInfo;
+  move: MoveState;
+  last: boolean;
+}) {
   const { t } = useTranslation("movingIn");
   const icons: Record<StepState, ReactNode> = {
     done: <Icon name="check" className="size-4 stroke-[2.4]" />,
@@ -193,7 +242,11 @@ function StepRow({ step, state, run, move, last }: { step: string; state: StepSt
         </h3>
         {state === "done" && <p className="text-sm text-ink-soft">{broughtLine(step, run.progress, run.kind)}</p>}
         {state === "now" && <NowDetail step={step} run={run} />}
-        {state === "held" && <p className="text-sm text-ink-soft">{move.state === "waiting_for_plex" ? t("run.heldPlex") : t("run.heldSignIn")}</p>}
+        {state === "held" && (
+          <p className="text-sm text-ink-soft">
+            {move.state === "waiting_for_plex" ? t("run.heldPlex") : t("run.heldSignIn")}
+          </p>
+        )}
         {state === "stopped" && <p className="text-sm text-ink-soft">{t("run.stoppedHere")}</p>}
       </div>
     </li>
@@ -213,7 +266,8 @@ function sumPeople(progress: RunProgress) {
 /** What a finished step brought, in a line. */
 function broughtLine(step: string, progress: RunProgress, kind: string): string {
   const care = progress.care;
-  const L = (key: string, values: Record<string, unknown> = {}) => i18nT(`movingIn:brought.${key}` as "movingIn:brought.other", values);
+  const L = (key: string, values: Record<string, unknown> = {}) =>
+    i18nT(`movingIn:brought.${key}` as "movingIn:brought.other", values);
   switch (step) {
     case "backup":
       return L(kind === "catch_up" ? "backupCatchUp" : "backup");
@@ -222,7 +276,9 @@ function broughtLine(step: string, progress: RunProgress, kind: string): string 
       return made.length ? L("librariesMade", { list: andList(made) }) : L("librariesHere");
     }
     case "people": {
-      const names = progress.people.filter((p) => p.state !== "left_out" && (p.profile || p.account)).map((p) => p.name);
+      const names = progress.people
+        .filter((p) => p.state !== "left_out" && (p.profile || p.account))
+        .map((p) => p.name);
       return names.length ? L("people", { list: andList(names) }) : L("nobody");
     }
     case "reading": {
@@ -244,14 +300,23 @@ function broughtLine(step: string, progress: RunProgress, kind: string): string 
       return L("playlists", { count: n, n: count(n) });
     }
     case "edits":
-      return L("edits", { count: care.edits.fields, fields: count(care.edits.fields), works: count(care.edits.works), labeled: count(care.edits.labeled) });
+      return L("edits", {
+        count: care.edits.fields,
+        fields: count(care.edits.fields),
+        works: count(care.edits.works),
+        labeled: count(care.edits.labeled),
+      });
     case "artwork":
       return L("artwork", { count: care.artwork.pictures, n: count(care.artwork.pictures) });
     case "markers":
       return L("markers", { count: care.markers.copies, n: count(care.markers.copies) });
     case "recordings": {
       const made = care.recording_rules.filter((r) => r.made).length;
-      return L("recordings", { made: count(made), all: count(care.recording_rules.length), count: care.recording_rules.length });
+      return L("recordings", {
+        made: count(made),
+        all: count(care.recording_rules.length),
+        count: care.recording_rules.length,
+      });
     }
     case "report":
       return L("report");
@@ -260,12 +325,13 @@ function broughtLine(step: string, progress: RunProgress, kind: string): string 
   }
 }
 
-
 /** What the step it's on is doing now. */
 function NowDetail({ step, run }: { step: string; run: RunInfo }) {
   const { t } = useTranslation("movingIn");
   const p = run.progress;
-  const box = (children: ReactNode) => <div className="flex flex-col gap-2 rounded-md bg-sunken px-4 py-3 text-sm text-ink-soft">{children}</div>;
+  const box = (children: ReactNode) => (
+    <div className="flex flex-col gap-2 rounded-md bg-sunken px-4 py-3 text-sm text-ink-soft">{children}</div>
+  );
   if (step === "reading") {
     return box(
       <ul className="flex flex-col gap-2.5">
@@ -290,7 +356,12 @@ function NowDetail({ step, run }: { step: string; run: RunInfo }) {
     return box(
       <>
         <p>{t("now.finding", { found: count(p.titles.found), read: count(p.titles.read) })}</p>
-        <progress className="scan-bar" max={Math.max(1, p.titles.read)} value={p.titles.found} aria-label={t("now.findingLabel")} />
+        <progress
+          className="scan-bar"
+          max={Math.max(1, p.titles.read)}
+          value={p.titles.found}
+          aria-label={t("now.findingLabel")}
+        />
         {p.waiting === "files" && <p>{t("now.waitingFiles")}</p>}
       </>,
     );
@@ -307,7 +378,11 @@ function NowDetail({ step, run }: { step: string; run: RunInfo }) {
 function personNow(person: PersonProgress): string {
   switch (person.state) {
     case "read":
-      return i18nT("movingIn:now.personRead", { watched: count(person.watched), resume: count(person.resume_points), ratings: count(person.ratings) });
+      return i18nT("movingIn:now.personRead", {
+        watched: count(person.watched),
+        resume: count(person.resume_points),
+        ratings: count(person.ratings),
+      });
     case "reading":
       return i18nT("movingIn:now.personReading", { name: person.name });
     case "incomplete":
@@ -322,7 +397,9 @@ function personNow(person: PersonProgress): string {
 /** Whether anything didn't come over, as the move's progress says. */
 function problemsOf(progress: RunProgress) {
   const care = progress.care;
-  const people = progress.people.filter((p) => p.state === "incomplete" || p.why || (p.not_kept ?? []).length > 0 || p.pin === "not_typed");
+  const people = progress.people.filter(
+    (p) => p.state === "incomplete" || p.why || (p.not_kept ?? []).length > 0 || p.pin === "not_typed",
+  );
   const libraries = progress.libraries.filter((l) => l.problem);
   const asListed = care.collections.filter((c) => c.how === "as_listed" || c.how === "not_made");
   const playlistsAsListed = care.playlists.filter((c) => c.how === "as_listed" || c.how === "not_made");
@@ -337,7 +414,14 @@ function problemsOf(progress: RunProgress) {
     rules,
     waitingLive,
     care: care.problems ?? [],
-    any: people.length + libraries.length + asListed.length + playlistsAsListed.length + rules.length + (care.problems ?? []).length > 0 || progress.titles.not_found > 0,
+    any:
+      people.length +
+        libraries.length +
+        asListed.length +
+        playlistsAsListed.length +
+        rules.length +
+        (care.problems ?? []).length >
+        0 || progress.titles.not_found > 0,
   };
 }
 
@@ -360,9 +444,17 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
       {flash}
       <section
         aria-labelledby="mv-done"
-        className={cx("flex max-w-[52rem] items-start gap-4 rounded-lg p-5", problems.any ? "bg-sunken" : "bg-tint-soft")}
+        className={cx(
+          "flex max-w-[52rem] items-start gap-4 rounded-lg p-5",
+          problems.any ? "bg-sunken" : "bg-tint-soft",
+        )}
       >
-        <span className={cx("grid size-10 shrink-0 place-items-center rounded-full", problems.any ? "bg-caution-soft text-caution" : "bg-primary text-on-night")}>
+        <span
+          className={cx(
+            "grid size-10 shrink-0 place-items-center rounded-full",
+            problems.any ? "bg-caution-soft text-caution" : "bg-primary text-on-night",
+          )}
+        >
           <Icon name={problems.any ? "alert" : "check"} className="size-5" />
         </span>
         <div className="flex min-w-0 flex-1 flex-col items-start gap-2">
@@ -370,7 +462,8 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
             {catchUp ? t("done.caughtUp") : problems.any ? t("done.butFew") : t("done.title")}
           </h2>
           <p className="text-base text-ink-soft">
-            {t("done.when", { name: run.server_name, span: span(run.started, run.ended) })} {problems.any ? t("done.mostCame") : t("done.allCame")}
+            {t("done.when", { name: run.server_name, span: span(run.started, run.ended) })}{" "}
+            {problems.any ? t("done.mostCame") : t("done.allCame")}
           </p>
           {move.report && (
             <Link className={buttonClass("secondary")} to={`${area}/report`}>
@@ -380,7 +473,16 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
         </div>
       </section>
       {liveReady && (
-        <Notice tone="good" icon="record" title={t("done.liveReadyTitle", { count: problems.waitingLive.length, n: count(problems.waitingLive.length) })} className="max-w-[52rem]" action={<MoveAgainButton move={move} kind="secondary" />}>
+        <Notice
+          tone="good"
+          icon="record"
+          title={t("done.liveReadyTitle", {
+            count: problems.waitingLive.length,
+            n: count(problems.waitingLive.length),
+          })}
+          className="max-w-[52rem]"
+          action={<MoveAgainButton move={move} kind="secondary" />}
+        >
           {t("done.liveReadyLine")}
         </Notice>
       )}
@@ -404,7 +506,13 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
           <ul className="flex flex-col gap-3">
             {problems.notFound > 0 && (
               <SumItem icon="movie" caution>
-                <Trans t={t} i18nKey="done.notFound" count={problems.notFound} values={{ n: count(problems.notFound) }} components={{ strong: <strong className="font-semibold" /> }} />{" "}
+                <Trans
+                  t={t}
+                  i18nKey="done.notFound"
+                  count={problems.notFound}
+                  values={{ n: count(problems.notFound) }}
+                  components={{ strong: <strong className="font-semibold" /> }}
+                />{" "}
                 <Link to={`${area}/report#mv-r-libs`} className="font-semibold">
                   {t("done.seeWhich")}
                 </Link>
@@ -417,7 +525,10 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
             ))}
             {problems.asListed.length + problems.playlistsAsListed.length > 0 && (
               <SumItem icon="stack" caution>
-                {t("done.asListed", { count: problems.asListed.length + problems.playlistsAsListed.length, n: count(problems.asListed.length + problems.playlistsAsListed.length) })}{" "}
+                {t("done.asListed", {
+                  count: problems.asListed.length + problems.playlistsAsListed.length,
+                  n: count(problems.asListed.length + problems.playlistsAsListed.length),
+                })}{" "}
                 <Link to={`${area}/report#mv-r-cols`} className="font-semibold">
                   {t("done.seeThem")}
                 </Link>
@@ -425,7 +536,9 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
             )}
             {problems.rules.length > 0 && (
               <SumItem icon="record" caution>
-                {problems.waitingLive.length === problems.rules.length ? t("done.rulesWaitLive", { count: problems.rules.length, n: count(problems.rules.length) }) : t("done.rulesWait", { count: problems.rules.length, n: count(problems.rules.length) })}{" "}
+                {problems.waitingLive.length === problems.rules.length
+                  ? t("done.rulesWaitLive", { count: problems.rules.length, n: count(problems.rules.length) })
+                  : t("done.rulesWait", { count: problems.rules.length, n: count(problems.rules.length) })}{" "}
                 <Link to={`${area}/report#mv-r-rules`} className="font-semibold">
                   {t("done.seeThem")}
                 </Link>
@@ -439,7 +552,10 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
           </ul>
         </section>
       )}
-      <section aria-labelledby="mv-again" className="flex max-w-[52rem] flex-col items-start gap-3 border-t border-line pt-6">
+      <section
+        aria-labelledby="mv-again"
+        className="flex max-w-[52rem] flex-col items-start gap-3 border-t border-line pt-6"
+      >
         <h2 id="mv-again" className="font-display text-subheading">
           {t("done.stillUsing")}
         </h2>
@@ -452,18 +568,31 @@ export function Done({ move, flash }: { move: MoveState; flash: ReactNode }) {
 }
 
 /** What the report says of a person's not kept: what Plex wouldn't give. */
-const REPORTED_NOT_KEPT = new Set(["history_unread", "plays_unread", "playlists_unread", "picture_unread", "picture_unsupported"]);
+const REPORTED_NOT_KEPT = new Set([
+  "history_unread",
+  "plays_unread",
+  "playlists_unread",
+  "picture_unread",
+  "picture_unsupported",
+]);
 
 function PersonSum({ person }: { person: PersonProgress }) {
   const { t } = useTranslation("movingIn");
   const look = person.state === "incomplete" || Boolean(person.why) || person.pin === "not_typed";
   return (
-    <li className={cx("flex items-start gap-3 rounded-lg border bg-raised p-4", look ? "border-[color-mix(in_srgb,var(--color-caution)_45%,var(--color-line))]" : "border-line")}>
+    <li
+      className={cx(
+        "flex items-start gap-3 rounded-lg border bg-raised p-4",
+        look ? "border-[color-mix(in_srgb,var(--color-caution)_45%,var(--color-line))]" : "border-line",
+      )}
+    >
       <Avatar name={person.name} />
       <div className="flex min-w-0 flex-1 flex-col gap-1">
         <h3 className="font-sans text-md font-semibold">
           {person.name}
-          {person.becomes === "account" && <small className="ml-2 text-sm font-normal text-muted">{t("done.anAccount")}</small>}
+          {person.becomes === "account" && (
+            <small className="ml-2 text-sm font-normal text-muted">{t("done.anAccount")}</small>
+          )}
         </h3>
         <p className="text-sm text-ink-soft">
           {t("done.facts", {
@@ -490,16 +619,23 @@ function PersonSum({ person }: { person: PersonProgress }) {
           <p className="flex items-start gap-1.5 text-sm">
             <Icon name="key" className="mt-px size-4 shrink-0 text-muted" />
             <span>
-              <Trans t={t} i18nKey="done.passwordNeeded" values={{ name: person.name }} components={{ users: <Link to="/settings/users" className="font-semibold" /> }} />
+              <Trans
+                t={t}
+                i18nKey="done.passwordNeeded"
+                values={{ name: person.name }}
+                components={{ users: <Link to="/settings/users" className="font-semibold" /> }}
+              />
             </span>
           </p>
         )}
-        {(person.not_kept ?? []).filter((code) => REPORTED_NOT_KEPT.has(code)).map((code) => (
-          <p key={code} className="flex items-start gap-1.5 text-sm">
-            <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
-            <span>{personNotKept(code, person.name)}</span>
-          </p>
-        ))}
+        {(person.not_kept ?? [])
+          .filter((code) => REPORTED_NOT_KEPT.has(code))
+          .map((code) => (
+            <p key={code} className="flex items-start gap-1.5 text-sm">
+              <Icon name="alert" className="mt-px size-4 shrink-0 text-caution" />
+              <span>{personNotKept(code, person.name)}</span>
+            </p>
+          ))}
       </div>
     </li>
   );
@@ -514,15 +650,23 @@ function UndoSection({ move }: { move: MoveState }) {
   const catchUp = undo.run_kind === "catch_up";
   const icon: IconName = "undo";
   return (
-    <section aria-labelledby="mv-undo" className="flex max-w-[52rem] flex-col items-start gap-3 border-t border-line pt-6">
+    <section
+      aria-labelledby="mv-undo"
+      className="flex max-w-[52rem] flex-col items-start gap-3 border-t border-line pt-6"
+    >
       <h2 id="mv-undo" className="font-display text-subheading">
         {catchUp ? t("undo.catchUpTitle") : t("undo.title")}
       </h2>
-      <p className="text-base text-ink-soft">{catchUp ? t("undo.catchUpLine", { when: at(undo.started) }) : t("undo.line", { when: at(undo.started) })}</p>
-      <Button kind="danger" icon={icon} onClick={() => navigate("/settings/backups", { state: { restore: undo.backup } })}>
+      <p className="text-base text-ink-soft">
+        {catchUp ? t("undo.catchUpLine", { when: at(undo.started) }) : t("undo.line", { when: at(undo.started) })}
+      </p>
+      <Button
+        kind="danger"
+        icon={icon}
+        onClick={() => navigate("/settings/backups", { state: { restore: undo.backup } })}
+      >
         {catchUp ? t("undo.catchUpButton") : t("undo.button")}
       </Button>
     </section>
   );
 }
-

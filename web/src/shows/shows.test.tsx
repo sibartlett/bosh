@@ -18,7 +18,12 @@ afterEach(() => {
 
 const tv = { id: "l2", name: "TV Shows", kind: "shows" };
 const member = { ...me, profile: { ...me.profile, role: "member" } };
-const still = (id: string) => ({ address: `/api/v1/works/${id}/artwork/still?v=1`, hash: "1", width: 1280, height: 720 });
+const still = (id: string) => ({
+  address: `/api/v1/works/${id}/artwork/still?v=1`,
+  hash: "1",
+  width: 1280,
+  height: 720,
+});
 
 /** Slow Horses as `GET /works/{id}` has it: what More's tools work on. */
 const showWork = {
@@ -36,7 +41,10 @@ const showWork = {
   copies: [],
 };
 
-const season = (number: number, counts: Partial<Record<"episodes" | "aired" | "copied" | "available" | "missing" | "watched" | "left", number>>) => ({
+const season = (
+  number: number,
+  counts: Partial<Record<"episodes" | "aired" | "copied" | "available" | "missing" | "watched" | "left", number>>,
+) => ({
   id: `season-${number}`,
   number,
   title: number === 0 ? "Specials" : `Season ${number}`,
@@ -70,10 +78,22 @@ const show = {
     { person: "p1", name: "Gary Oldman", role: "cast", character: "Jackson Lamb" },
     { person: "p2", name: "Will Smith", role: "creator" },
   ],
-  seasons: [season(1, { copied: 2, missing: 1, watched: 1 }), season(2, { episodes: 2, aired: 1, copied: 1 }), season(0, { episodes: 1, aired: 1, copied: 1 })],
+  seasons: [
+    season(1, { copied: 2, missing: 1, watched: 1 }),
+    season(2, { episodes: 2, aired: 1, copied: 1 }),
+    season(0, { episodes: 1, aired: 1, copied: 1 }),
+  ],
   episodes: 3,
   watched_episodes: 1,
-  next: { id: "e2", season: 1, number: 2, title: "Work Drinks", why: "resume", duration_ms: 3_540_000, resume: { position_ms: 600_000, duration_ms: 3_540_000 } },
+  next: {
+    id: "e2",
+    season: 1,
+    number: 2,
+    title: "Work Drinks",
+    why: "resume",
+    duration_ms: 3_540_000,
+    resume: { position_ms: 600_000, duration_ms: 3_540_000 },
+  },
 };
 
 const episode = (id: string, number: number, title: string, more: Record<string, unknown> = {}) => ({
@@ -99,7 +119,13 @@ const seasonOne = {
   episodes: [
     episode("e1", 1, "Failure's Contagious", { watched: true }),
     episode("e2", 2, "Work Drinks", { resume: { position_ms: 600_000, duration_ms: 3_540_000 } }),
-    episode("e3", 3, "Visiting Hours", { state: "missing", copies: 0, available: false, still: null, date: "2022-04-08" }),
+    episode("e3", 3, "Visiting Hours", {
+      state: "missing",
+      copies: 0,
+      available: false,
+      still: null,
+      date: "2022-04-08",
+    }),
   ],
 };
 
@@ -109,12 +135,22 @@ const seasonTwo = {
   number: 2,
   title: "Season 2",
   episodes: [
-    episode("e4", 1, "Last Stop", { also: [{ id: "e5", number: 2, title: "From Upshott with Love", watched: false }], duration_ms: 5_940_000, runtime_ms: 5_940_000 }),
+    episode("e4", 1, "Last Stop", {
+      also: [{ id: "e5", number: 2, title: "From Upshott with Love", watched: false }],
+      duration_ms: 5_940_000,
+      runtime_ms: 5_940_000,
+    }),
     episode("e6", 3, "Cleaning Up", { state: "to_air", copies: 0, available: false, date: "2099-01-01", still: null }),
   ],
 };
 
-const specials = { id: "season-0", show: "s1", number: 0, title: "Specials", episodes: [episode("x1", 1, "Inside Slough House")] };
+const specials = {
+  id: "season-0",
+  show: "s1",
+  number: 0,
+  title: "Specials",
+  episodes: [episode("x1", 1, "Inside Slough House")],
+};
 
 /** A signed-in server with Slow Horses, as `who`, and `routes`. */
 function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
@@ -127,13 +163,29 @@ function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
     "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: seasonOne }),
     "GET /api/v1/shows/s1/seasons/2": () => ({ status: 200, body: seasonTwo }),
     "GET /api/v1/shows/s1/seasons/0": () => ({ status: 200, body: specials }),
-    "GET /api/v1/works/e2": () => ({ status: 200, body: { ...showWork, id: "e2", kind: "episode", title: "Work Drinks", show: { id: "s1", title: "Slow Horses", season: 1, number: 2 } } }),
+    "GET /api/v1/works/e2": () => ({
+      status: 200,
+      body: {
+        ...showWork,
+        id: "e2",
+        kind: "episode",
+        title: "Work Drinks",
+        show: { id: "s1", title: "Slow Horses", season: 1, number: 2 },
+      },
+    }),
     ...routes,
   });
 }
 
 /** An answer to a mark: what it was, and the Undo that puts it back. */
-const marked = (body: unknown) => ({ status: 200, body: { watched: (body as { watched: boolean }).watched, was_watched: !(body as { watched: boolean }).watched, undo: "u1" } });
+const marked = (body: unknown) => ({
+  status: 200,
+  body: {
+    watched: (body as { watched: boolean }).watched,
+    was_watched: !(body as { watched: boolean }).watched,
+    undo: "u1",
+  },
+});
 
 test("a show's page plays its next episode, counts its episodes, and opens on that season", async () => {
   signedIn();
@@ -165,7 +217,9 @@ test("an episode's row has its still, number, title, runtime, date and summary, 
   await screen.findByRole("button", { name: /3 Visiting Hours/ });
   const [watched, going, missing] = [...document.querySelectorAll<HTMLElement>("li.episode")];
   expect(within(watched!).getByText("45 min · Apr 1, 2022 · Watched")).toBeTruthy();
-  expect(within(watched!).getByRole("button", { name: "Watched: S1 E1, Failure's Contagious" }).getAttribute("aria-pressed")).toBe("true");
+  expect(
+    within(watched!).getByRole("button", { name: "Watched: S1 E1, Failure's Contagious" }).getAttribute("aria-pressed"),
+  ).toBe("true");
   expect(within(going!).getByRole("button", { name: "Resume S1 E2, Work Drinks, 49 min left" })).toBeTruthy();
   expect(within(going!).getByText("45 min · Apr 1, 2022 · 49 min left")).toBeTruthy();
   // Not in the library: a frame, not a button; its own toggle marks it.
@@ -218,7 +272,15 @@ test("an episode's address opens its row, in view and focused, with its file for
         kind: "episode",
         title: "Work Drinks",
         show: { id: "s1", title: "Slow Horses", season: 1, number: 2 },
-        copies: [{ id: "c2", available: true, audio_tracks: [], subtitle_tracks: [], files: [{ path: "/volume1/TV/Slow Horses/Season 01/Slow Horses - S01E02.mkv", size: 1, available: true }] }],
+        copies: [
+          {
+            id: "c2",
+            available: true,
+            audio_tracks: [],
+            subtitle_tracks: [],
+            files: [{ path: "/volume1/TV/Slow Horses/Season 01/Slow Horses - S01E02.mkv", size: 1, available: true }],
+          },
+        ],
       },
     }),
   });
@@ -283,7 +345,10 @@ test("Mark season marks the season at once, and Undo puts its marks back", async
 
 test("Mark all as watched marks the whole show at once, with one Undo", async () => {
   const sent = signedIn({
-    "PUT /api/v1/shows/s1/watched": () => ({ status: 200, body: { episodes: [{ id: "e1", watched: true }], undo: "u2" } }),
+    "PUT /api/v1/shows/s1/watched": () => ({
+      status: 200,
+      body: { episodes: [{ id: "e1", watched: true }], undo: "u2" },
+    }),
   });
   const user = userEvent.setup();
   start("/works/s1");
@@ -302,9 +367,15 @@ test("Mark all as watched marks the whole show at once, with one Undo", async ()
 test("a limited profile sees only the episodes it may, with their own numbers", async () => {
   signedIn(
     {
-      "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: [seasonOne.episodes[0], seasonOne.episodes[2]] } }),
+      "GET /api/v1/shows/s1/seasons/1": () => ({
+        status: 200,
+        body: { ...seasonOne, episodes: [seasonOne.episodes[0], seasonOne.episodes[2]] },
+      }),
       // The server's Next up passes over what the profile can't see.
-      "GET /api/v1/shows/s1": () => ({ status: 200, body: { ...show, next: { id: "e4", season: 2, number: 1, title: "Last Stop", why: "next" } } }),
+      "GET /api/v1/shows/s1": () => ({
+        status: 200,
+        body: { ...show, next: { id: "e4", season: 2, number: 1, title: "Last Stop", why: "next" } },
+      }),
     },
     member,
   );
@@ -325,10 +396,23 @@ test("caught up, Play plays from the start and the line says what's coming", asy
         seasons: [season(1, { watched: 3 }), season(2, { episodes: 2, aired: 1, copied: 1, watched: 1 })],
         episodes: 4,
         watched_episodes: 4,
-        next: { id: "e1", season: 1, number: 1, title: "Failure's Contagious", why: "caught_up", duration_ms: 2_700_000 },
+        next: {
+          id: "e1",
+          season: 1,
+          number: 1,
+          title: "Failure's Contagious",
+          why: "caught_up",
+          duration_ms: 2_700_000,
+        },
       },
     }),
-    "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: seasonOne.episodes.map((e) => ({ ...e, watched: true, state: "here", copies: 1, available: true })) } }),
+    "GET /api/v1/shows/s1/seasons/1": () => ({
+      status: 200,
+      body: {
+        ...seasonOne,
+        episodes: seasonOne.episodes.map((e) => ({ ...e, watched: true, state: "here", copies: 1, available: true })),
+      },
+    }),
   });
   start("/works/s1");
 
@@ -445,7 +529,14 @@ test("search lists episodes apart, each opening its row on its show's page", asy
       body: {
         titles: [
           { id: "s1", kind: "show", title: "Slow Horses", year: 2022, available: true, watched: false },
-          { id: "e2", kind: "episode", title: "Work Drinks", available: true, watched: false, show: { id: "s1", title: "Slow Horses", season: 1, number: 2 } },
+          {
+            id: "e2",
+            kind: "episode",
+            title: "Work Drinks",
+            available: true,
+            watched: false,
+            show: { id: "s1", title: "Slow Horses", season: 1, number: 2 },
+          },
         ],
         people: [],
       },
@@ -460,7 +551,13 @@ test("search lists episodes apart, each opening its row on its show's page", asy
 });
 
 test("Continue Watching's episode card names the show, the episode and the time left, or Next episode", async () => {
-  const work = (id: string, title: string, number: number, resume?: { position_ms: number; duration_ms: number }, next = false) => ({
+  const work = (
+    id: string,
+    title: string,
+    number: number,
+    resume?: { position_ms: number; duration_ms: number },
+    next = false,
+  ) => ({
     id,
     kind: "episode",
     title,
@@ -492,7 +589,9 @@ test("Continue Watching's episode card names the show, the episode and the time 
   });
   start("/");
 
-  expect(await screen.findByRole("button", { name: "Resume Slow Horses, S5 E3 · Hello Goodbye, 27 min left" })).toBeTruthy();
+  expect(
+    await screen.findByRole("button", { name: "Resume Slow Horses, S5 E3 · Hello Goodbye, 27 min left" }),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: "Resume Slow Horses, S5 E4 · Missiles, 27 min left" })).toBeTruthy();
   const next = screen.getByRole("button", { name: "Play Slow Horses, S5 E5 · Circus, Next episode" });
   expect(within(next).getByText("Next episode")).toBeTruthy();
@@ -520,7 +619,11 @@ test("following a link to the episode already in the address brings its row into
   await waitFor(() => expect(document.activeElement).toBe(open));
   await waitFor(() => expect(scrolled).toHaveBeenCalledTimes(1));
   // The viewer scrolls away and focuses something else.
-  screen.getByRole("heading", { level: 1, name: "Slow Horses" }).closest("article")?.querySelector<HTMLElement>("a,button")?.focus();
+  screen
+    .getByRole("heading", { level: 1, name: "Slow Horses" })
+    .closest("article")
+    ?.querySelector<HTMLElement>("a,button")
+    ?.focus();
   expect(document.activeElement).not.toBe(open);
 
   act(() => at.navigate("/works/s1/season-1/episode-2"));
@@ -547,7 +650,17 @@ const tvLibrary = (roots: string[]) => ({
     country: "US",
     language_follows: true,
     country_follows: true,
-    locations: roots.map((root, i) => ({ id: `o${i}`, root, connection: "c", reachable: true, files: 1, watched: true, walk_every_hours: 24, last_scanned: null, offline_since: null })),
+    locations: roots.map((root, i) => ({
+      id: `o${i}`,
+      root,
+      connection: "c",
+      reachable: true,
+      files: 1,
+      watched: true,
+      walk_every_hours: 24,
+      last_scanned: null,
+      offline_since: null,
+    })),
   },
 });
 
@@ -565,7 +678,9 @@ test("to an administrator, a show waiting for its match names its folder and end
   expect(said.textContent).toBe(
     "Bosh couldn't tell which show this is, so it shows the name from its folder. It plays like any other. Choose the match from More, or with the others in Needs a match.",
   );
-  expect(within(said).getByRole("link", { name: "Needs a match" }).getAttribute("href")).toBe("/settings/libraries/match");
+  expect(within(said).getByRole("link", { name: "Needs a match" }).getAttribute("href")).toBe(
+    "/settings/libraries/match",
+  );
   expect(screen.queryByRole("link", { name: "See it in Needs a match" })).toBeNull();
   expect(screen.getByText("Named from its folder")).toBeTruthy();
   const folder = screen.getByText("Folder", { selector: "dt" }).nextElementSibling;
@@ -589,7 +704,10 @@ test("a show's folder is the scanner's: the first in its location, never a seaso
 test("a show that can't be had says why, with Try again", async () => {
   let fail = true;
   signedIn({
-    "GET /api/v1/shows/s1": () => (fail ? { status: 500, body: { code: "internal", message: "The show couldn't be read." } } : { status: 200, body: show }),
+    "GET /api/v1/shows/s1": () =>
+      fail
+        ? { status: 500, body: { code: "internal", message: "The show couldn't be read." } }
+        : { status: 200, body: show },
   });
   const user = userEvent.setup();
   start("/works/s1");
@@ -603,7 +721,10 @@ test("a show that can't be had says why, with Try again", async () => {
 test("a season that can't be had says why in its place, with Try again, and not that nothing's here", async () => {
   let fail = true;
   signedIn({
-    "GET /api/v1/shows/s1/seasons/1": () => (fail ? { status: 500, body: { code: "internal", message: "The season couldn't be read." } } : { status: 200, body: seasonOne }),
+    "GET /api/v1/shows/s1/seasons/1": () =>
+      fail
+        ? { status: 500, body: { code: "internal", message: "The season couldn't be read." } }
+        : { status: 200, body: seasonOne },
   });
   const user = userEvent.setup();
   start("/works/s1/season-1");
@@ -619,9 +740,28 @@ test("with none of its episodes here, the page says so once, and nothing contrad
   signedIn({
     "GET /api/v1/shows/s1": () => ({
       status: 200,
-      body: { ...show, seasons: [season(1, { copied: 0, available: 0, missing: 3 })], episodes: 0, watched_episodes: 0, next: null },
+      body: {
+        ...show,
+        seasons: [season(1, { copied: 0, available: 0, missing: 3 })],
+        episodes: 0,
+        watched_episodes: 0,
+        next: null,
+      },
     }),
-    "GET /api/v1/shows/s1/seasons/1": () => ({ status: 200, body: { ...seasonOne, episodes: seasonOne.episodes.map((e) => ({ ...e, state: "missing", copies: 0, available: false, watched: false, resume: null })) } }),
+    "GET /api/v1/shows/s1/seasons/1": () => ({
+      status: 200,
+      body: {
+        ...seasonOne,
+        episodes: seasonOne.episodes.map((e) => ({
+          ...e,
+          state: "missing",
+          copies: 0,
+          available: false,
+          watched: false,
+          resume: null,
+        })),
+      },
+    }),
   });
   start("/works/s1");
 
@@ -631,7 +771,12 @@ test("with none of its episodes here, the page says so once, and nothing contrad
 });
 
 test("an episode's toggle that fails says why, and can be pressed again", async () => {
-  const sent = signedIn({ "PUT /api/v1/works/e2/watched": () => ({ status: 500, body: { code: "internal", message: "The mark wasn't kept." } }) });
+  const sent = signedIn({
+    "PUT /api/v1/works/e2/watched": () => ({
+      status: 500,
+      body: { code: "internal", message: "The mark wasn't kept." },
+    }),
+  });
   const user = userEvent.setup();
   start("/works/s1/season-1");
 
@@ -644,7 +789,12 @@ test("an episode's toggle that fails says why, and can be pressed again", async 
 });
 
 test("Mark season that fails says why, and the season can be marked again", async () => {
-  const sent = signedIn({ "PUT /api/v1/shows/s1/seasons/1/watched": () => ({ status: 500, body: { code: "internal", message: "The marks weren't kept." } }) });
+  const sent = signedIn({
+    "PUT /api/v1/shows/s1/seasons/1/watched": () => ({
+      status: 500,
+      body: { code: "internal", message: "The marks weren't kept." },
+    }),
+  });
   const user = userEvent.setup();
   start("/works/s1/season-1");
 
@@ -658,7 +808,12 @@ test("Mark season that fails says why, and the season can be marked again", asyn
 });
 
 test("Mark all as watched that fails says why, with no Undo", async () => {
-  signedIn({ "PUT /api/v1/shows/s1/watched": () => ({ status: 500, body: { code: "internal", message: "The marks weren't kept." } }) });
+  signedIn({
+    "PUT /api/v1/shows/s1/watched": () => ({
+      status: 500,
+      body: { code: "internal", message: "The marks weren't kept." },
+    }),
+  });
   const user = userEvent.setup();
   start("/works/s1");
 
@@ -692,6 +847,8 @@ test("two episodes in one file are marked with one mark, and both are asked for 
   await user.click(await screen.findByRole("button", { name: "Watched: S2 E1–2, Last Stop / From Upshott with Love" }));
   await waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/works/e4/watched")).toBe(true));
   // The server marks the second with the first: the client sends one.
-  expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => [s.route, s.body])).toEqual([["PUT /api/v1/works/e4/watched", { watched: true }]]);
+  expect(sent.filter((s) => s.route.startsWith("PUT")).map((s) => [s.route, s.body])).toEqual([
+    ["PUT /api/v1/works/e4/watched", { watched: true }],
+  ]);
   expect(await screen.findByText("S2 E1–2, Last Stop / From Upshott with Love: watched.")).toBeTruthy();
 });

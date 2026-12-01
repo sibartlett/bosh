@@ -18,8 +18,33 @@ import { i18n, t as translate } from "../i18n";
 import { useScanStatus, waitingEvery } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
-import { Badge, Button, buttonClass, cx, EmptyState, Field, FolderPicker, Icon, IconButton, kindIcon, Notice, Problem, Skeleton } from "../ui";
-import { aboutFields, AreaHead, AskFirst, asError, Choose, fieldError, Section, useEdited, useFlash, useSay } from "./common";
+import {
+  Badge,
+  Button,
+  buttonClass,
+  cx,
+  EmptyState,
+  Field,
+  FolderPicker,
+  Icon,
+  IconButton,
+  kindIcon,
+  Notice,
+  Problem,
+  Skeleton,
+} from "../ui";
+import {
+  aboutFields,
+  AreaHead,
+  AskFirst,
+  asError,
+  Choose,
+  fieldError,
+  Section,
+  useEdited,
+  useFlash,
+  useSay,
+} from "./common";
 import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
 import { LibraryTabs } from "./attention";
 import { BackgroundSection, BackgroundSummary, LibraryBackground } from "./BackgroundWork";
@@ -217,10 +242,18 @@ function LibraryCard(props: {
               disabled={scanning}
               onClick={() => scan.mutate()}
             >
-              {scanning ? t("libraries.scanning") : scan.isSuccess ? t("libraries.scanStarted") : t("libraries.scanNow")}
+              {scanning
+                ? t("libraries.scanning")
+                : scan.isSuccess
+                  ? t("libraries.scanStarted")
+                  : t("libraries.scanNow")}
             </Button>
           )}
-          <Link className={buttonClass("quiet")} to={`/settings/libraries/${library.id}`} aria-label={t("libraries.editNamed", { name: library.name })}>
+          <Link
+            className={buttonClass("quiet")}
+            to={`/settings/libraries/${library.id}`}
+            aria-label={t("libraries.editNamed", { name: library.name })}
+          >
             {t("libraries.edit")}
           </Link>
         </div>
@@ -251,7 +284,11 @@ function LibraryScan({ library, folders }: { library: Library; folders: Folder[]
   const status = useScanStatus(library.id);
   const data = status.data;
   if (!data?.scanning) {
-    const last = folders.map((f) => f.last_scanned).filter((time): time is string => Boolean(time)).sort().at(-1);
+    const last = folders
+      .map((f) => f.last_scanned)
+      .filter((time): time is string => Boolean(time))
+      .sort()
+      .at(-1);
     return (
       <p className="flex items-center gap-2 text-sm text-muted">
         <Icon name="clock" className="size-4" />
@@ -319,7 +356,9 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
   const client = useQueryClient();
   const say = useSay();
   const [forgetting, setForgetting] = useState(false);
-  const finds = folder.watched ? t("libraries.watching") : t("libraries.checksEvery", { count: folder.walk_every_hours });
+  const finds = folder.watched
+    ? t("libraries.watching")
+    : t("libraries.checksEvery", { count: folder.walk_every_hours });
   const files = t("libraries.files", { count: folder.files, shown: count(folder.files) });
   const path = { id: library.id, location: folder.id };
   const refresh = () => void client.invalidateQueries({ queryKey: libraryQuery(library.id).queryKey });
@@ -344,7 +383,12 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
       setForgetting(false);
       refresh();
       void client.invalidateQueries({ queryKey: ["home"] });
-      say(t("libraries.forgotSaid", { files: t("libraries.files", { count: answer.files, shown: count(answer.files) }), name: library.name }));
+      say(
+        t("libraries.forgotSaid", {
+          files: t("libraries.files", { count: answer.files, shown: count(answer.files) }),
+          name: library.name,
+        }),
+      );
     },
   });
   return (
@@ -357,16 +401,27 @@ function LocationRow({ library, folder }: { library: Library; folder: Folder }) 
             {t("libraries.folderLine", { finds, when: when(folder.last_scanned), files })}
           </span>
         </div>
-        <Badge tone={folder.reachable ? "ok" : "away"}>{folder.reachable ? t("libraries.online") : t("libraries.offline")}</Badge>
+        <Badge tone={folder.reachable ? "ok" : "away"}>
+          {folder.reachable ? t("libraries.online") : t("libraries.offline")}
+        </Badge>
       </div>
       {!folder.reachable && (
         <Notice
           tone="trouble"
           live={false}
-          title={folder.offline_since ? t("libraries.offlineSince", { when: when(folder.offline_since) }) : t("libraries.offlineTitle")}
+          title={
+            folder.offline_since
+              ? t("libraries.offlineSince", { when: when(folder.offline_since) })
+              : t("libraries.offlineTitle")
+          }
           action={
             <div className="flex flex-wrap gap-2">
-              <Button kind="secondary" icon="refresh" busy={check.isPending && t("libraries.asking")} onClick={() => check.mutate()}>
+              <Button
+                kind="secondary"
+                icon="refresh"
+                busy={check.isPending && t("libraries.asking")}
+                onClick={() => check.mutate()}
+              >
                 {checking ? t("libraries.checking") : t("libraries.checkAgain")}
               </Button>
               {folder.files > 0 && (
@@ -419,7 +474,9 @@ function FolderRow({ root, reachable, children }: { root: string; reachable?: bo
     <li className="flex min-h-11 flex-wrap items-center gap-3 rounded-sm bg-sunken px-3 py-1">
       <Icon name={folderIcon(root)} className="size-5 text-muted" />
       <span className="min-w-0 flex-1 font-mono text-sm break-all">{root}</span>
-      {reachable !== undefined && <Badge tone={reachable ? "ok" : "away"}>{reachable ? t("libraries.online") : t("libraries.offline")}</Badge>}
+      {reachable !== undefined && (
+        <Badge tone={reachable ? "ok" : "away"}>{reachable ? t("libraries.online") : t("libraries.offline")}</Badge>
+      )}
       {children}
     </li>
   );
@@ -433,12 +490,7 @@ export function LibraryPage({ id }: { id: string | null }) {
   if (id === null) {
     return (
       <div className="flex flex-col gap-section">
-        <AreaHead
-          area="libraries"
-          title={t("libraries.add")}
-          back={back}
-          line={t("libraries.addLine")}
-        />
+        <AreaHead area="libraries" title={t("libraries.add")} back={back} line={t("libraries.addLine")} />
         <NewLibrary />
       </div>
     );
@@ -456,11 +508,7 @@ export function LibraryPage({ id }: { id: string | null }) {
         area="libraries"
         title={detail.data?.name ?? t("libraries.library")}
         back={back}
-        line={
-          detail.data && !scanned(detail.data.kind)
-            ? t("libraries.lineLater")
-            : t("libraries.line")
-        }
+        line={detail.data && !scanned(detail.data.kind) ? t("libraries.lineLater") : t("libraries.line")}
       />
       {detail.error && <Problem error={detail.error} retry={() => void detail.refetch()} />}
       {detail.isPending && <Skeleton className="h-64 w-full max-w-[44rem]" />}
@@ -520,7 +568,14 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
   const foldersError = tried && folders.length === 0 ? t("libraries.foldersEmpty") : fieldError(add.error, "locations");
   return (
     <form onSubmit={submit} noValidate aria-label={t("libraries.add")} className="flex max-w-[44rem] flex-col gap-5">
-      <Field label={t("libraries.name")} value={name} maxLength={100} autoComplete="off" error={nameError} onChange={(e) => setName(e.target.value)} />
+      <Field
+        label={t("libraries.name")}
+        value={name}
+        maxLength={100}
+        autoComplete="off"
+        error={nameError}
+        onChange={(e) => setName(e.target.value)}
+      />
       <Choose
         label={t("libraries.kind")}
         value={kind}
@@ -555,7 +610,11 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
           <ul className="flex flex-col gap-1">
             {folders.map((root) => (
               <FolderRow key={root} root={root}>
-                <Button kind="quiet" onClick={() => setFolders(folders.filter((f) => f !== root))} aria-label={t("libraries.leaveOutNamed", { root })}>
+                <Button
+                  kind="quiet"
+                  onClick={() => setFolders(folders.filter((f) => f !== root))}
+                  aria-label={t("libraries.leaveOutNamed", { root })}
+                >
                   {t("libraries.leaveOut")}
                 </Button>
               </FolderRow>
@@ -568,7 +627,10 @@ export function NewLibrary(props: { onAdded?: (added: Detail, said: string) => v
             {foldersError}
           </p>
         )}
-        <FolderPicker label={t("libraries.addFolder")} onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))} />
+        <FolderPicker
+          label={t("libraries.addFolder")}
+          onChoose={(root) => setFolders((was) => (was.includes(root) ? was : [...was, root]))}
+        />
       </fieldset>
       {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
       <div className="flex flex-wrap gap-3">
@@ -645,13 +707,19 @@ function EditLibrary({ library }: { library: Detail }) {
     onSuccess: (added) => {
       setSaved((s) => ({ ...s, folders: true }));
       refresh();
-      say(scanned(library.kind) ? t("libraries.folderAddedScanning", { root: added.root }) : t("libraries.folderAdded", { root: added.root }));
+      say(
+        scanned(library.kind)
+          ? t("libraries.folderAddedScanning", { root: added.root })
+          : t("libraries.folderAdded", { root: added.root }),
+      );
     },
   });
   const takeAway = useMutation({
     onMutate: () => setSaved((s) => ({ ...s, folders: false })),
     mutationFn: (location: string) =>
-      call(api.DELETE("/api/v1/libraries/{id}/locations/{location}", { params: { path: { id: library.id, location } } })),
+      call(
+        api.DELETE("/api/v1/libraries/{id}/locations/{location}", { params: { path: { id: library.id, location } } }),
+      ),
     onSuccess: () => {
       setTakingAway(null);
       setSaved((s) => ({ ...s, folders: true }));
@@ -755,7 +823,10 @@ function EditLibrary({ library }: { library: Detail }) {
         {addFolder.error && <Problem error={asError(addFolder.error)} />}
       </Section>
       <LibraryBackground library={library} />
-      <section aria-labelledby="library-remove" className="flex max-w-[44rem] flex-col gap-3 rounded-lg border border-danger p-4">
+      <section
+        aria-labelledby="library-remove"
+        className="flex max-w-[44rem] flex-col gap-3 rounded-lg border border-danger p-4"
+      >
         <h2 id="library-remove" className="font-display text-subheading">
           {t("libraries.remove.heading")}
         </h2>
@@ -781,7 +852,10 @@ function EditLibrary({ library }: { library: Detail }) {
             <Trans
               t={t}
               i18nKey="libraries.takeAwayAsk.more"
-              components={{ root: <span className="font-mono">{takingAway.root}</span>, name: <bdi>{library.name}</bdi> }}
+              components={{
+                root: <span className="font-mono">{takingAway.root}</span>,
+                name: <bdi>{library.name}</bdi>,
+              }}
             />
           </p>
         </AskFirst>

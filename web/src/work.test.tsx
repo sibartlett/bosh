@@ -107,11 +107,19 @@ test("a film's page has its facts, who directed it, and its cast and crew, each 
   const credits = screen.getByRole("region", { name: "Cast & crew" });
   expect(within(credits).getByText("5 credits")).toBeTruthy();
   const cast = within(credits).getByRole("region", { name: "Cast" });
-  expect(within(cast).getAllByRole("link").map((a) => a.textContent)).toEqual(["John David Washington", "Robert Pattinson"]);
+  expect(
+    within(cast)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["John David Washington", "Robert Pattinson"]);
   expect(within(cast).getByText("Neil")).toBeTruthy();
   // A person with several jobs is one credit, directors first; without a photo, their initials.
   const crew = within(credits).getByRole("region", { name: "Crew" });
-  expect(within(crew).getAllByRole("link").map((a) => a.textContent)).toEqual(["Christopher Nolan", "Emma Thomas", "Ludwig Göransson"]);
+  expect(
+    within(crew)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["Christopher Nolan", "Emma Thomas", "Ludwig Göransson"]);
   expect(within(crew).getByText("Director, Writer, Producer")).toBeTruthy();
   expect(within(crew).getByText("Music")).toBeTruthy();
   expect(within(crew).getByText("ET")).toBeTruthy();
@@ -125,8 +133,15 @@ test("a film's page has its facts, who directed it, and its cast and crew, each 
 });
 
 test("a long list of credits can be searched by name or role", async () => {
-  const many = Array.from({ length: 30 }, (_, i) => ({ person: `x${i}`, name: `Actor ${i}`, role: "cast", character: `Part ${i}` }));
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, credits: [...tenet.credits, ...many] } }) });
+  const many = Array.from({ length: 30 }, (_, i) => ({
+    person: `x${i}`,
+    name: `Actor ${i}`,
+    role: "cast",
+    character: `Part ${i}`,
+  }));
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, credits: [...tenet.credits, ...many] } }),
+  });
   const user = userEvent.setup();
   start("/works/w1");
 
@@ -134,7 +149,11 @@ test("a long list of credits can be searched by name or role", async () => {
   await user.type(find, "music");
   const credits = screen.getByRole("region", { name: "Cast & crew" });
   expect(within(credits).getByText("1 of 35 credits")).toBeTruthy();
-  expect(within(credits).getAllByRole("link").map((a) => a.textContent)).toEqual(["Ludwig Göransson"]);
+  expect(
+    within(credits)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["Ludwig Göransson"]);
   await user.clear(find);
   await user.type(find, "nobody");
   expect(within(credits).getByText("No matching credits.")).toBeTruthy();
@@ -143,7 +162,12 @@ test("a long list of credits can be searched by name or role", async () => {
 });
 
 test("members have no administrators' tools in More, nor the copies' files", async () => {
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [{ ...tenet.copies[0], files: [] }] } }) }, member);
+  signedIn(
+    {
+      "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [{ ...tenet.copies[0], files: [] }] } }),
+    },
+    member,
+  );
   const user = userEvent.setup();
   start("/works/w1");
   expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
@@ -181,7 +205,16 @@ test("Fix the match lists the candidates with why they scored, and choosing one 
         items:
           url.searchParams.get("title") === "Tenet"
             ? [
-                { provider: "tmdb", id: "577922", kind: "movie", title: "Tenet", year: 2020, score: 96, same_title: true, years_off: 0 },
+                {
+                  provider: "tmdb",
+                  id: "577922",
+                  kind: "movie",
+                  title: "Tenet",
+                  year: 2020,
+                  score: 96,
+                  same_title: true,
+                  years_off: 0,
+                },
                 {
                   provider: "tmdb",
                   id: "999",
@@ -194,7 +227,18 @@ test("Fix the match lists the candidates with why they scored, and choosing one 
                   poster: "/api/v1/metadata/posters/tmdb/tenet.jpg",
                 },
               ]
-            : [{ provider: "tmdb", id: "5", kind: "movie", title: "Ten Nights", year: 1999, score: 30, same_title: false, years_off: null }],
+            : [
+                {
+                  provider: "tmdb",
+                  id: "5",
+                  kind: "movie",
+                  title: "Ten Nights",
+                  year: 1999,
+                  score: 30,
+                  same_title: false,
+                  years_off: null,
+                },
+              ],
       },
     }),
     "POST /api/v1/works/w1/match": () => ({ status: 200, body: { work: "w1", merged: false } }),
@@ -210,7 +254,9 @@ test("Fix the match lists the candidates with why they scored, and choosing one 
   const dialog = screen.getByRole("dialog", { name: "Fix the match" });
   expect(within(dialog).getByText(/Now matched to/).textContent).toContain("Tenet (2020), TMDB 577922");
   const list = await within(dialog).findByRole("list", { name: "Candidates, best first" });
-  const [current, other] = within(list).getAllByRole("listitem").filter((li) => li.classList.contains("cand"));
+  const [current, other] = within(list)
+    .getAllByRole("listitem")
+    .filter((li) => li.classList.contains("cand"));
   // The current match can't be chosen again.
   expect(within(current!).getByText("Current match")).toBeTruthy();
   expect(within(current!).queryByRole("button")).toBeNull();
@@ -243,7 +289,14 @@ test("an id entered that the provider doesn't have says so by the field, and a m
     "POST /api/v1/works/w1/match": () => {
       tries += 1;
       return tries === 1
-        ? { status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { id: "The provider has nothing with that id." } } } }
+        ? {
+            status: 422,
+            body: {
+              code: "invalid",
+              message: "Check the fields.",
+              details: { fields: { id: "The provider has nothing with that id." } },
+            },
+          }
         : { status: 200, body: { work: "w2", merged: true } };
     },
     "GET /api/v1/works/w2": () => ({ status: 200, body: { ...tenet, id: "w2" } }),
@@ -259,7 +312,10 @@ test("an id entered that the provider doesn't have says so by the field, and a m
   await user.type(within(dialog).getByRole("textbox", { name: "Id" }), "tt0000001");
   await user.click(within(dialog).getByRole("button", { name: "Look up" }));
   expect(await within(dialog).findByText("The provider has nothing with that id.")).toBeTruthy();
-  expect(sent.find((s) => s.route === "POST /api/v1/works/w1/match")?.body).toEqual({ provider: "imdb", id: "tt0000001" });
+  expect(sent.find((s) => s.route === "POST /api/v1/works/w1/match")?.body).toEqual({
+    provider: "imdb",
+    id: "tt0000001",
+  });
 
   await user.click(within(dialog).getByRole("button", { name: "Look up" }));
   await vi.waitFor(() => expect(at.current).toBe("/works/w2"));
@@ -278,11 +334,17 @@ const fields = (title: { value: string; source: string; replaced?: unknown }) =>
 });
 
 test("Edit details saves a field as it's left, and goes back to the provider's value", async () => {
-  const edited = fields({ value: "Tenet (IMAX)", source: "owner", replaced: { value: "Tenet", source: "provider", on: Date.UTC(2026, 10, 24, 12) } });
+  const edited = fields({
+    value: "Tenet (IMAX)",
+    source: "owner",
+    replaced: { value: "Tenet", source: "provider", on: Date.UTC(2026, 10, 24, 12) },
+  });
   const sent = signedIn({
     "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
     "PATCH /api/v1/works/w1/fields": (body) =>
-      (body as { revert?: string[] }).revert ? { status: 200, body: fields({ value: "Tenet", source: "provider" }) } : { status: 200, body: edited },
+      (body as { revert?: string[] }).revert
+        ? { status: 200, body: fields({ value: "Tenet", source: "provider" }) }
+        : { status: 200, body: edited },
   });
   const user = userEvent.setup();
   start("/works/w1");
@@ -303,7 +365,9 @@ test("Edit details saves a field as it's left, and goes back to the provider's v
   await user.type(title, "Tenet (IMAX)");
   await user.tab();
   await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
-  expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/fields")?.body).toEqual({ set: { title: "Tenet (IMAX)" } });
+  expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/fields")?.body).toEqual({
+    set: { title: "Tenet (IMAX)" },
+  });
   expect(await within(dialog).findByText("Saved title.")).toBeTruthy();
   expect(within(dialog).getByText(/Your edit, Nov 24, 2026\. It replaced the value from TMDB: “Tenet”/)).toBeTruthy();
 
@@ -319,7 +383,9 @@ test("Edit details saves a field as it's left, and goes back to the provider's v
   await user.type(genres, "Action, Science Fiction,");
   await user.tab();
   await vi.waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields").length).toBe(3));
-  expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields")[2]?.body).toEqual({ set: { genres: ["Action", "Science Fiction"] } });
+  expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields")[2]?.body).toEqual({
+    set: { genres: ["Action", "Science Fiction"] },
+  });
 
   await user.click(within(dialog).getByRole("button", { name: "Done" }));
   expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull();
@@ -328,7 +394,14 @@ test("Edit details saves a field as it's left, and goes back to the provider's v
 test("Edit details says why a value was refused, by its field", async () => {
   signedIn({
     "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
-    "PATCH /api/v1/works/w1/fields": () => ({ status: 422, body: { code: "invalid", message: "Check the fields.", details: { fields: { value: "A title can't be that long." } } } }),
+    "PATCH /api/v1/works/w1/fields": () => ({
+      status: 422,
+      body: {
+        code: "invalid",
+        message: "Check the fields.",
+        details: { fields: { value: "A title can't be that long." } },
+      },
+    }),
   });
   const user = userEvent.setup();
   start("/works/w1");
@@ -353,14 +426,40 @@ test("Choose artwork offers each kind's pictures by language, and a choice saves
             kind: "poster",
             by_owner: byOwner,
             options: [
-              { id: "a1", source: "provider", language: "en", width: 2000, height: 3000, chosen: !byOwner, address: "/api/v1/works/w1/artwork/options/a1" },
-              { id: "a2", source: "provider", language: "fr", width: 1000, height: 1500, chosen: byOwner, address: "/api/v1/works/w1/artwork/options/a2" },
+              {
+                id: "a1",
+                source: "provider",
+                language: "en",
+                width: 2000,
+                height: 3000,
+                chosen: !byOwner,
+                address: "/api/v1/works/w1/artwork/options/a1",
+              },
+              {
+                id: "a2",
+                source: "provider",
+                language: "fr",
+                width: 1000,
+                height: 1500,
+                chosen: byOwner,
+                address: "/api/v1/works/w1/artwork/options/a2",
+              },
             ],
           },
           {
             kind: "backdrop",
             by_owner: false,
-            options: [{ id: "b1", source: "provider", language: null, width: 3840, height: 2160, chosen: true, address: "/api/v1/works/w1/artwork/options/b1" }],
+            options: [
+              {
+                id: "b1",
+                source: "provider",
+                language: null,
+                width: 3840,
+                height: 2160,
+                chosen: true,
+                address: "/api/v1/works/w1/artwork/options/b1",
+              },
+            ],
           },
         ],
       },
@@ -386,11 +485,17 @@ test("Choose artwork offers each kind's pictures by language, and a choice saves
   await vi.waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")).toBe(true));
   expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: "a2" });
   expect(await within(dialog).findByText("Poster chosen.")).toBeTruthy();
-  await vi.waitFor(() => expect((within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }) as HTMLInputElement).checked).toBe(true));
+  await vi.waitFor(() =>
+    expect(
+      (within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }) as HTMLInputElement).checked,
+    ).toBe(true),
+  );
 
   // Back to Bosh's own choice.
   await user.click(within(poster).getByRole("radio", { name: /Automatic choice/ }));
-  await vi.waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")[1]?.body).toEqual({ option: null }));
+  await vi.waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")[1]?.body).toEqual({ option: null }),
+  );
   expect(await within(dialog).findByText("Poster left to Bosh.")).toBeTruthy();
 
   // The arrow keys move between the kinds.
@@ -420,11 +525,31 @@ const nolan = {
   photo: photo("p3"),
   works: [
     {
-      work: { id: "w1", kind: "movie", title: "Tenet", year: 2020, available: true, watched: false, copies: 1, origin: "provider", ids: [] },
+      work: {
+        id: "w1",
+        kind: "movie",
+        title: "Tenet",
+        year: 2020,
+        available: true,
+        watched: false,
+        copies: 1,
+        origin: "provider",
+        ids: [],
+      },
       roles: [{ role: "director" }, { role: "writer" }, { role: "producer" }],
     },
     {
-      work: { id: "w3", kind: "movie", title: "Following", year: 1998, available: true, watched: false, copies: 1, origin: "provider", ids: [] },
+      work: {
+        id: "w3",
+        kind: "movie",
+        title: "Following",
+        year: 1998,
+        available: true,
+        watched: false,
+        copies: 1,
+        origin: "provider",
+        ids: [],
+      },
       roles: [{ role: "director" }, { role: "cast", character: "Burglar" }],
     },
   ],
@@ -444,16 +569,26 @@ test("a person's page has who they are, and their works here with their part, na
 
   const works = screen.getByRole("region", { name: /In your libraries/ });
   expect(within(works).getByText("2 titles")).toBeTruthy();
-  expect(within(works).getByRole("link", { name: "Tenet, 2020, Director, Writer, Producer" }).getAttribute("href")).toBe("/works/w1");
+  expect(
+    within(works).getByRole("link", { name: "Tenet, 2020, Director, Writer, Producer" }).getAttribute("href"),
+  ).toBe("/works/w1");
   expect(within(works).getByRole("link", { name: "Following, 1998, as Burglar · Director" })).toBeTruthy();
 
   // Directing is in every title: it names the first choice; the rest narrow it.
   const choice = within(works).getByRole("navigation", { name: "Show their work in" });
-  expect(within(choice).getAllByRole("link").map((a) => a.textContent)).toEqual(["Directing2", "Acting1", "Writing1", "Producing1"]);
+  expect(
+    within(choice)
+      .getAllByRole("link")
+      .map((a) => a.textContent),
+  ).toEqual(["Directing2", "Acting1", "Writing1", "Producing1"]);
   expect(within(choice).getByRole("link", { name: "Directing2" }).getAttribute("aria-current")).toBe("page");
   await user.click(within(choice).getByRole("link", { name: "Acting1" }));
   expect(at.current).toBe("/people/p3/acting");
-  expect(within(works).getAllByRole("link", { name: /, 19|, 20/ }).map((a) => a.getAttribute("href"))).toEqual(["/works/w3"]);
+  expect(
+    within(works)
+      .getAllByRole("link", { name: /, 19|, 20/ })
+      .map((a) => a.getAttribute("href")),
+  ).toEqual(["/works/w3"]);
   expect(within(choice).getByRole("link", { name: "Acting1" }).getAttribute("aria-current")).toBe("page");
 });
 
@@ -500,7 +635,12 @@ test("search lists the people it finds after the titles, each opening their page
 
 test("a copy whose two parts are one file counts the file once", async () => {
   const file = tenet.copies[0]!.files[0]!;
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, copies: [{ ...tenet.copies[0], files: [file, file] }] } }) });
+  signedIn({
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...tenet, copies: [{ ...tenet.copies[0], files: [file, file] }] },
+    }),
+  });
   const errors = vi.spyOn(console, "error").mockImplementation(() => {});
   start("/works/w1");
   const files = await screen.findByRole("region", { name: "Copies and files Administrators" });
@@ -519,8 +659,24 @@ test("a chosen picture the work no longer lists is shown as the choice, and can 
             kind: "poster",
             by_owner: true,
             options: [
-              { id: "o1", source: "owner", language: "fr", width: 1000, height: 1500, chosen: true, address: "/api/v1/works/w1/artwork/options/o1" },
-              { id: "a1", source: "provider", language: "en", width: 2000, height: 3000, chosen: false, address: "/api/v1/works/w1/artwork/options/a1" },
+              {
+                id: "o1",
+                source: "owner",
+                language: "fr",
+                width: 1000,
+                height: 1500,
+                chosen: true,
+                address: "/api/v1/works/w1/artwork/options/o1",
+              },
+              {
+                id: "a1",
+                source: "provider",
+                language: "en",
+                width: 2000,
+                height: 3000,
+                chosen: false,
+                address: "/api/v1/works/w1/artwork/options/a1",
+              },
             ],
           },
         ],
@@ -533,12 +689,27 @@ test("a chosen picture the work no longer lists is shown as the choice, and can 
   await user.click(await screen.findByRole("button", { name: "More" }));
   await user.click(screen.getByRole("button", { name: /Choose artwork/ }));
   const poster = await screen.findByRole("tabpanel", { name: "Poster" });
-  expect((within(poster).getByRole("radio", { name: "Your choice, 1000 × 1500" }) as HTMLInputElement).checked).toBe(true);
+  expect((within(poster).getByRole("radio", { name: "Your choice, 1000 × 1500" }) as HTMLInputElement).checked).toBe(
+    true,
+  );
   await user.click(within(poster).getByRole("radio", { name: /Automatic choice/ }));
-  await vi.waitFor(() => expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: null }));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: null }),
+  );
 });
 
-const waitingTenet = { id: "w1", library: { id: "l1", name: "Movies" }, title: "Tenet", year: 2026, path: "/media/Movies/Tenet (2020)/Tenet.mkv", parsed: { title: "Tenet" }, files: 1, alike: 0, tried: "2026-11-24T09:31:00Z", candidates: [] };
+const waitingTenet = {
+  id: "w1",
+  library: { id: "l1", name: "Movies" },
+  title: "Tenet",
+  year: 2026,
+  path: "/media/Movies/Tenet (2020)/Tenet.mkv",
+  parsed: { title: "Tenet" },
+  files: 1,
+  alike: 0,
+  tried: "2026-11-24T09:31:00Z",
+  candidates: [],
+};
 
 test("a work waiting for a match says so to administrators, named from its file, with the way to Needs a match", async () => {
   signedIn({
@@ -549,14 +720,23 @@ test("a work waiting for a match says so to administrators, named from its file,
   expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
   expect(await screen.findByText("Named from its file")).toBeTruthy();
   expect(screen.getByText("Not matched yet.")).toBeTruthy();
-  expect(screen.getByText(/Bosh couldn't tell which movie this is, so it shows the name from its file\. It plays like any other\./)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "See it in Needs a match" }).getAttribute("href")).toBe("/settings/libraries/match");
+  expect(
+    screen.getByText(
+      /Bosh couldn't tell which movie this is, so it shows the name from its file\. It plays like any other\./,
+    ),
+  ).toBeTruthy();
+  expect(screen.getByRole("link", { name: "See it in Needs a match" }).getAttribute("href")).toBe(
+    "/settings/libraries/match",
+  );
   expect(screen.queryByText("Waiting for its details.")).toBeNull();
 });
 
 test("a work not yet tried with the provider is on its way, even to an administrator; one that can't play doesn't say it plays", async () => {
   signedIn({
-    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [], available: false } }),
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...tenet, origin: "unidentified", ids: [], available: false },
+    }),
     "GET /api/v1/libraries/needs-match": () => ({ status: 200, body: { total: 0, items: [] } }),
   });
   start("/works/w1");
@@ -577,7 +757,10 @@ test("when Needs a match can't be had, an administrator is told the work's detai
 });
 
 test("to a watcher, a work waiting for a match is one whose details are on the way", async () => {
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }) }, member);
+  signedIn(
+    { "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, origin: "unidentified", ids: [] } }) },
+    member,
+  );
   start("/works/w1");
   expect(await screen.findByRole("heading", { level: 1, name: "Tenet" })).toBeTruthy();
   expect(screen.getByText("Waiting for its details.")).toBeTruthy();
@@ -592,7 +775,13 @@ const [tenetCopy] = tenet.copies;
 const offlineTenet = {
   ...tenet,
   available: false,
-  copies: [{ ...tenetCopy, available: false, files: tenetCopy!.files.map((f) => ({ ...f, path: "/media/Movies 4K/Tenet (2020)/Tenet.mkv", available: false })) }],
+  copies: [
+    {
+      ...tenetCopy,
+      available: false,
+      files: tenetCopy!.files.map((f) => ({ ...f, path: "/media/Movies 4K/Tenet (2020)/Tenet.mkv", available: false })),
+    },
+  ],
 };
 const location = (id: string, root: string, more: Record<string, unknown> = {}) => ({
   id,
@@ -606,13 +795,19 @@ const location = (id: string, root: string, more: Record<string, unknown> = {}) 
   offline_since: null,
   ...more,
 });
-const libraryWith = (locations: unknown[]) => ({ status: 200, body: { ...movies, language: "en", country: "US", language_follows: true, country_follows: true, locations } });
+const libraryWith = (locations: unknown[]) => ({
+  status: 200,
+  body: { ...movies, language: "en", country: "US", language_follows: true, country_follows: true, locations },
+});
 
 test("an unavailable work tells an administrator which folder can't be reached, and since when", async () => {
   signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: offlineTenet }),
     "GET /api/v1/libraries/l1": () =>
-      libraryWith([location("o1", "/media/Movies"), location("o2", "/media/Movies 4K", { reachable: false, offline_since: "2025-11-20T08:00:00Z" })]),
+      libraryWith([
+        location("o1", "/media/Movies"),
+        location("o2", "/media/Movies 4K", { reachable: false, offline_since: "2025-11-20T08:00:00Z" }),
+      ]),
   });
   start("/works/w1");
   expect(await screen.findByText("Can't play right now.")).toBeTruthy();
@@ -621,27 +816,44 @@ test("an unavailable work tells an administrator which folder can't be reached, 
   expect(why.textContent).toBe(
     "Its files are in /media/Movies 4K, which the server hasn't been able to reach since Nov 20, 2025. Nothing has been removed: it plays again when the folder is back.",
   );
-  expect(screen.getByRole("link", { name: "See the location in Settings" }).getAttribute("href")).toBe("/settings/libraries");
+  expect(screen.getByRole("link", { name: "See the location in Settings" }).getAttribute("href")).toBe(
+    "/settings/libraries",
+  );
 });
 
 test("a folder gone offline since the folders were last asked for is named, not a minute late", async () => {
   let gone = false;
   const sent = signedIn({
     "GET /api/v1/works/w1": () => ({ status: 200, body: gone ? offlineTenet : tenet }),
-    "GET /api/v1/libraries/l1": () => libraryWith([location("o2", "/media/Movies 4K", gone ? { reachable: false, offline_since: "2025-11-20T08:00:00Z" } : {})]),
+    "GET /api/v1/libraries/l1": () =>
+      libraryWith([
+        location("o2", "/media/Movies 4K", gone ? { reachable: false, offline_since: "2025-11-20T08:00:00Z" } : {}),
+      ]),
   });
   const { client } = start("/works/w1");
   await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l1")).toBe(true));
   gone = true;
   await act(() => client.invalidateQueries({ queryKey: ["work", "w1"] }));
   const why = await screen.findByText(/Nothing has been removed/);
-  await waitFor(() => expect(why.textContent).toMatch(/^Its files are in \/media\/Movies 4K, which the server hasn't been able to reach since Nov 20, 2025\./));
+  await waitFor(() =>
+    expect(why.textContent).toMatch(
+      /^Its files are in \/media\/Movies 4K, which the server hasn't been able to reach since Nov 20, 2025\./,
+    ),
+  );
 });
 
 test("copies in several offline folders name each, and since when", async () => {
-  const second = { ...tenetCopy!, id: "c2", available: false, files: tenetCopy!.files.map((f) => ({ ...f, path: "/media/Old/Tenet.mkv", available: false })) };
+  const second = {
+    ...tenetCopy!,
+    id: "c2",
+    available: false,
+    files: tenetCopy!.files.map((f) => ({ ...f, path: "/media/Old/Tenet.mkv", available: false })),
+  };
   signedIn({
-    "GET /api/v1/works/w1": () => ({ status: 200, body: { ...offlineTenet, copies: [...offlineTenet.copies, second] } }),
+    "GET /api/v1/works/w1": () => ({
+      status: 200,
+      body: { ...offlineTenet, copies: [...offlineTenet.copies, second] },
+    }),
     "GET /api/v1/libraries/l1": () =>
       libraryWith([
         location("o2", "/media/Movies 4K", { reachable: false, offline_since: "2025-11-20T08:00:00Z" }),
@@ -660,7 +872,15 @@ test("copies in several offline folders name each, and since when", async () => 
 });
 
 test("a watcher isn't told which folder, nor offered Settings, but who can bring it back", async () => {
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...offlineTenet, copies: [{ ...offlineTenet.copies[0], files: [] }] } }) }, member);
+  signedIn(
+    {
+      "GET /api/v1/works/w1": () => ({
+        status: 200,
+        body: { ...offlineTenet, copies: [{ ...offlineTenet.copies[0], files: [] }] },
+      }),
+    },
+    member,
+  );
   start("/works/w1");
   const said = await screen.findByText(
     "Its files are in a folder the server can't reach right now. The person who runs this server can bring it back. Nothing has been removed: it plays again when the folder is back.",
@@ -674,7 +894,12 @@ test("a watcher isn't told which folder, nor offered Settings, but who can bring
 
 test("a watcher is told who runs the server by name, where the server says", async () => {
   signedIn(
-    { "GET /api/v1/works/w1": () => ({ status: 200, body: { ...offlineTenet, copies: [{ ...offlineTenet.copies[0], files: [] }] } }) },
+    {
+      "GET /api/v1/works/w1": () => ({
+        status: 200,
+        body: { ...offlineTenet, copies: [{ ...offlineTenet.copies[0], files: [] }] },
+      }),
+    },
     { ...member, server: { owner: "Simon" } },
   );
   start("/works/w1");

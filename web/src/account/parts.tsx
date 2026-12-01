@@ -42,15 +42,19 @@ export function Segmented<T extends string>(props: {
   const name = useId();
   return (
     <fieldset className="flex flex-col gap-1.5">
-      <legend className={props.quietLegend ? "sr-only" : "mb-1.5 text-sm font-semibold text-ink-soft"}>{props.legend}</legend>
+      <legend className={props.quietLegend ? "sr-only" : "mb-1.5 text-sm font-semibold text-ink-soft"}>
+        {props.legend}
+      </legend>
       <div className="grid max-w-full auto-cols-fr grid-flow-col self-start rounded-md bg-well p-0.5 max-sm:w-full">
         {props.choices.map((choice) => (
           <label
             key={choice.value}
             className={cx(
-              "relative flex min-h-10 cursor-pointer items-center justify-center rounded-sm border px-4 py-1 text-center text-sm font-semibold pointer-coarse:min-h-11 max-sm:px-2",
+              "relative flex min-h-10 cursor-pointer items-center justify-center rounded-sm border px-4 py-1 text-center text-sm font-semibold max-sm:px-2 pointer-coarse:min-h-11",
               "has-[:focus-visible]:outline-3 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-focus",
-              props.value === choice.value ? "border-line-control bg-raised text-ink shadow-xs" : "border-transparent text-ink-soft hover:text-ink",
+              props.value === choice.value
+                ? "border-line-control bg-raised text-ink shadow-xs"
+                : "border-transparent text-ink-soft hover:text-ink",
               choice.disabled && "cursor-default opacity-50 hover:text-ink-soft",
             )}
           >
@@ -85,9 +89,10 @@ export function useHeldOpen(busy: boolean, close: () => void): { key: number; on
     onClose: () => {
       if (!busy) close();
       // Escape alone leaves it open; only a dialog the browser really shut comes back.
-      else requestAnimationFrame(() => {
-        if (!document.querySelector("dialog[open]")) setShown((n) => n + 1);
-      });
+      else
+        requestAnimationFrame(() => {
+          if (!document.querySelector("dialog[open]")) setShown((n) => n + 1);
+        });
     },
   };
 }

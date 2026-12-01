@@ -37,7 +37,12 @@ const person = (more: object = {}) => ({
   ...more,
 });
 
-const you = person({ plex_user: "u-sam", name: "Sam", kind: "you", counts: { watched: 400, in_progress: 12, ratings: 30 } });
+const you = person({
+  plex_user: "u-sam",
+  name: "Sam",
+  kind: "you",
+  counts: { watched: 400, in_progress: 12, ratings: 30 },
+});
 
 function plan(more: object = {}) {
   return {
@@ -49,10 +54,39 @@ function plan(more: object = {}) {
       friends: 2,
       libraries: [
         library(),
-        library({ section: "2", title: "Anime", kind: "shows", items: 40, status: "where_is_it", into: null, into_name: null, folders: [{ plex_path: "/data/anime", path: null, how: "not_found", checked: 0, sampled: 0 }] }),
-        library({ section: "3", title: "Photos", kind: "photos", items: 900, status: "stays_behind", into: null, into_name: null, folders: [] }),
+        library({
+          section: "2",
+          title: "Anime",
+          kind: "shows",
+          items: 40,
+          status: "where_is_it",
+          into: null,
+          into_name: null,
+          folders: [{ plex_path: "/data/anime", path: null, how: "not_found", checked: 0, sampled: 0 }],
+        }),
+        library({
+          section: "3",
+          title: "Photos",
+          kind: "photos",
+          items: 900,
+          status: "stays_behind",
+          into: null,
+          into_name: null,
+          folders: [],
+        }),
       ],
-      people: [you, person(), person({ plex_user: "u-kid", name: "Kids", kind: "managed", protected: true, restriction: "little_kid", limits: { age: 5, hidden: [], shown: [], not_kept: [], libraries: null } })],
+      people: [
+        you,
+        person(),
+        person({
+          plex_user: "u-kid",
+          name: "Kids",
+          kind: "managed",
+          protected: true,
+          restriction: "little_kid",
+          limits: { age: 5, hidden: [], shown: [], not_kept: [], libraries: null },
+        }),
+      ],
       ...more,
     },
   };
@@ -61,19 +95,77 @@ function plan(more: object = {}) {
 const progress = (more: object = {}) => ({
   libraries: [{ section: "1", title: "Movies", library: "lib-movies", made: false }],
   people: [
-    { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2, plays: 950, plays_not_found: 4 },
-    { plex_user: "u-robin", name: "Robin", state: "read", becomes: "account", account: "a2", profile: "p2", watched: 120, resume_points: 4, ratings: 9, playlists: 0, plays: 1, plays_not_found: 0 },
+    {
+      plex_user: "u-sam",
+      name: "Sam",
+      state: "read",
+      becomes: "profile",
+      profile: "p",
+      watched: 400,
+      resume_points: 12,
+      ratings: 30,
+      playlists: 2,
+      plays: 950,
+      plays_not_found: 4,
+    },
+    {
+      plex_user: "u-robin",
+      name: "Robin",
+      state: "read",
+      becomes: "account",
+      account: "a2",
+      profile: "p2",
+      watched: 120,
+      resume_points: 4,
+      ratings: 9,
+      playlists: 0,
+      plays: 1,
+      plays_not_found: 0,
+    },
   ],
   titles: { read: 900, found: 890, not_found: 10 },
-  care: { collections: [], playlists: [], recording_rules: [], edits: { fields: 0, labeled: 0, works: 0, kept_here: 0, not_kept: {} }, artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 }, markers: { copies: 0, had_own: 0, parts: 0 }, done: [], problems: [] },
+  care: {
+    collections: [],
+    playlists: [],
+    recording_rules: [],
+    edits: { fields: 0, labeled: 0, works: 0, kept_here: 0, not_kept: {} },
+    artwork: { pictures: 0, kept_here: 0, overlays_left: 0, unreadable: 0 },
+    markers: { copies: 0, had_own: 0, parts: 0 },
+    done: [],
+    problems: [],
+  },
   steps: [],
   ...more,
 });
 
-const STEPS = ["backup", "libraries", "people", "reading", "finding", "plays", "collections", "playlists", "edits", "artwork", "markers", "recordings", "report"];
+const STEPS = [
+  "backup",
+  "libraries",
+  "people",
+  "reading",
+  "finding",
+  "plays",
+  "collections",
+  "playlists",
+  "edits",
+  "artwork",
+  "markers",
+  "recordings",
+  "report",
+];
 
 function run(more: object = {}) {
-  return { id: "r1", kind: "first", server_id: "m1", server_name: "DS920", started: minutes(0), step: "reading", steps: STEPS, progress: progress(), ...more };
+  return {
+    id: "r1",
+    kind: "first",
+    server_id: "m1",
+    server_name: "DS920",
+    started: minutes(0),
+    step: "reading",
+    steps: STEPS,
+    progress: progress(),
+    ...more,
+  };
 }
 
 function move(more: object = {}) {
@@ -85,7 +177,10 @@ function signedIn(routes: Record<string, Handler> = {}, who: object = me) {
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false, keys_needed: false } }),
     "GET /api/v1/me": () => ({ status: 200, body: who }),
     "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: "Sam's server" } }),
-    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "lib-movies", name: "Movies", kind: "movies" }] } }),
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [{ id: "lib-movies", name: "Movies", kind: "movies" }] },
+    }),
     "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move() }),
     "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: false } }),
     ...routes,
@@ -122,13 +217,20 @@ test("with no move, the area says what comes over and what stays, and how to beg
 test("signing in with an address and a token, then choosing the server, opens the plan", async () => {
   let signed = false;
   const sent = signedIn({
-    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: signed ? { signed_in: true, account: "simon@plex" } : { signed_in: false } }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({
+      status: 200,
+      body: signed ? { signed_in: true, account: "simon@plex" } : { signed_in: false },
+    }),
     "POST /api/v1/moving-in/plex/sign-in": (body) => {
-      if ((body as { token: string }).token !== "right") return { status: 400, body: { code: "plex_refused", message: "Plex refused the token." } };
+      if ((body as { token: string }).token !== "right")
+        return { status: 400, body: { code: "plex_refused", message: "Plex refused the token." } };
       signed = true;
       return { status: 200, body: { signed_in: true, account: "simon@plex" } };
     },
-    "GET /api/v1/moving-in/plex/servers": () => ({ status: 200, body: [server, { id: "m2", name: "Nana's Plex", owned: false, reachable: true }] }),
+    "GET /api/v1/moving-in/plex/servers": () => ({
+      status: 200,
+      body: [server, { id: "m2", name: "Nana's Plex", owned: false, reachable: true }],
+    }),
     "POST /api/v1/moving-in/plex/server": () => ({ status: 200, body: server }),
     "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan() }),
   });
@@ -149,14 +251,28 @@ test("signing in with an address and a token, then choosing the server, opens th
   expect(screen.getByText("Nana's Plex")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Look through DS920" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Libraries on DS920" })).toBeTruthy();
-  expect(sentTo(sent, "POST /api/v1/moving-in/plex/sign-in").at(-1)?.body).toEqual({ token: "right", address: "192.168.1.20:32400" });
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/sign-in").at(-1)?.body).toEqual({
+    token: "right",
+    address: "192.168.1.20:32400",
+  });
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
 });
 
 function choosing(routes: Record<string, Handler> = {}) {
-  sessionStorage.setItem("bosh-moving-in", JSON.stringify({ server: "m1", libraries: {}, people: {}, bring: { watch_history: true, collections_and_playlists: true, matches_and_edits: true, recording_rules: true } }));
+  sessionStorage.setItem(
+    "bosh-moving-in",
+    JSON.stringify({
+      server: "m1",
+      libraries: {},
+      people: {},
+      bring: { watch_history: true, collections_and_playlists: true, matches_and_edits: true, recording_rules: true },
+    }),
+  );
   return signedIn({
-    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "simon@plex", server } }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({
+      status: 200,
+      body: { signed_in: true, account: "simon@plex", server },
+    }),
     "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan() }),
     ...routes,
   });
@@ -164,7 +280,12 @@ function choosing(routes: Record<string, Handler> = {}) {
 
 const folderList = (path: string | null, names: string[]) => ({
   status: 200,
-  body: { path, parent: path === null ? null : (path.split("/").slice(0, -1).join("/") || null), more: false, items: names.map((name) => ({ name, path: `${path ?? ""}/${name}` })) },
+  body: {
+    path,
+    parent: path === null ? null : path.split("/").slice(0, -1).join("/") || null,
+    more: false,
+    items: names.map((name) => ({ name, path: `${path ?? ""}/${name}` })),
+  },
 });
 
 test("libraries: each says where it goes, a missing folder is chosen on the server and checked", async () => {
@@ -207,7 +328,10 @@ test("libraries: each says where it goes, a missing folder is chosen on the serv
   await user.click(await within(again).findByRole("button", { name: "anime" }));
   await user.click(await within(again).findByRole("button", { name: "Use this folder" }));
   await waitFor(() => expect(sentTo(sent, "POST /api/v1/moving-in/plex/folder")).toHaveLength(2));
-  expect(sentTo(sent, "POST /api/v1/moving-in/plex/folder")[1]?.body).toEqual({ plex_path: "/data/anime", path: "/media/anime" });
+  expect(sentTo(sent, "POST /api/v1/moving-in/plex/folder")[1]?.body).toEqual({
+    plex_path: "/data/anime",
+    path: "/media/anime",
+  });
 });
 
 test("a missing folder's picker starts at the deepest parent that's here, and closing it unchosen asks again", async () => {
@@ -266,7 +390,16 @@ test("Continue goes on once the missing folder is found", async () => {
     "GET /api/v1/moving-in/plex/plan": () => {
       const body = plan();
       if (found) {
-        body.plan.libraries[1] = library({ section: "2", title: "Anime", kind: "shows", items: 40, status: "new", into: null, into_name: null, folders: [{ plex_path: "/data/anime", path: "/media/anime", how: "known", checked: 40, sampled: 40 }] });
+        body.plan.libraries[1] = library({
+          section: "2",
+          title: "Anime",
+          kind: "shows",
+          items: 40,
+          status: "new",
+          into: null,
+          into_name: null,
+          folders: [{ plex_path: "/data/anime", path: "/media/anime", how: "known", checked: 40, sampled: 40 }],
+        });
       }
       return { status: 200, body };
     },
@@ -327,7 +460,14 @@ test("people: a protected one's PIN is checked with Plex before it counts", asyn
     "POST /api/v1/moving-in/plex/pin": (body) =>
       (body as { pin: string }).pin === "1234"
         ? { status: 204 }
-        : { status: 400, body: { code: "invalid", message: "That isn't Kids' PIN.", details: { fields: { pin: "Plex says that isn't Kids' PIN." } } } },
+        : {
+            status: 400,
+            body: {
+              code: "invalid",
+              message: "That isn't Kids' PIN.",
+              details: { fields: { pin: "Plex says that isn't Kids' PIN." } },
+            },
+          },
   });
   const user = userEvent.setup();
   start("/settings/moving-in/plan/people");
@@ -351,7 +491,12 @@ test("people: a protected one's PIN is checked with Plex before it counts", asyn
 test("check and move in: the request carries the choices, then the move's progress shows", async () => {
   let started = false;
   const sent = choosing({
-    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: started ? move({ state: "running", signed_in: true, run: run({ step: "backup" }) }) : move({ signed_in: true }) }),
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: started
+        ? move({ state: "running", signed_in: true, run: run({ step: "backup" }) })
+        : move({ signed_in: true }),
+    }),
     "POST /api/v1/moving-in/plex/start": () => {
       started = true;
       return { status: 200, body: run({ step: "backup" }) };
@@ -373,7 +518,11 @@ test("check and move in: the request carries the choices, then the move's progre
   expect(within(stays).getByText("Kids's history: their PIN isn't typed")).toBeTruthy();
   await user.click(screen.getByRole("button", { name: "Move in now" }));
   expect(await screen.findByRole("heading", { name: "Moving in" })).toBeTruthy();
-  const body = sentTo(sent, "POST /api/v1/moving-in/plex/start")[0]?.body as { again: boolean; libraries: { section: string; bring: boolean }[]; people: { plex_user: string; becomes: string }[] };
+  const body = sentTo(sent, "POST /api/v1/moving-in/plex/start")[0]?.body as {
+    again: boolean;
+    libraries: { section: string; bring: boolean }[];
+    people: { plex_user: string; becomes: string }[];
+  };
   expect(body.again).toBe(false);
   expect(body.libraries.map((l) => [l.section, l.bring])).toEqual([
     ["1", true],
@@ -387,7 +536,14 @@ test("a move under way shows its steps; Stop asks first, and what came stays", a
   const sent = signedIn({
     "GET /api/v1/moving-in/plex": () => ({
       status: 200,
-      body: stopped ? move({ state: "stopped", signed_in: true, run: run({ why: "stopped", ended: minutes(20) }), undo: { backup: "b1", kind: "before_moving_in", run_kind: "first", started: minutes(0) } }) : move({ state: "running", signed_in: true, run: run() }),
+      body: stopped
+        ? move({
+            state: "stopped",
+            signed_in: true,
+            run: run({ why: "stopped", ended: minutes(20) }),
+            undo: { backup: "b1", kind: "before_moving_in", run_kind: "first", started: minutes(0) },
+          })
+        : move({ state: "running", signed_in: true, run: run() }),
     }),
     "DELETE /api/v1/moving-in/plex": () => {
       stopped = true;
@@ -406,7 +562,9 @@ test("a move under way shows its steps; Stop asks first, and what came stays", a
 });
 
 test("after a restart, a move waits for Plex's sign-in, and says so", async () => {
-  signedIn({ "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "needs_sign_in", run: run() }) }) });
+  signedIn({
+    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "needs_sign_in", run: run() }) }),
+  });
   start("/settings/moving-in");
   expect(await screen.findByText("Sign in with Plex to carry on")).toBeTruthy();
   expect(screen.getByText(/it never keeps your Plex token/)).toBeTruthy();
@@ -416,16 +574,61 @@ test("done with problems: each person, what didn't come with where to look, and 
   const done = progress({
     titles: { read: 900, found: 890, not_found: 10 },
     people: [
-      { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2 },
-      { plex_user: "u-kid", name: "Kids", state: "incomplete", becomes: "profile", profile: "p3", watched: 0, resume_points: 0, ratings: 0, playlists: 0, pin: "not_typed", why: "needs_pin" },
+      {
+        plex_user: "u-sam",
+        name: "Sam",
+        state: "read",
+        becomes: "profile",
+        profile: "p",
+        watched: 400,
+        resume_points: 12,
+        ratings: 30,
+        playlists: 2,
+      },
+      {
+        plex_user: "u-kid",
+        name: "Kids",
+        state: "incomplete",
+        becomes: "profile",
+        profile: "p3",
+        watched: 0,
+        resume_points: 0,
+        ratings: 0,
+        playlists: 0,
+        pin: "not_typed",
+        why: "needs_pin",
+      },
     ],
   });
   signedIn({
     "GET /api/v1/moving-in/plex": () => ({
       status: 200,
-      body: move({ state: "finished", signed_in: false, report: true, run: run({ step: "report", ended: minutes(40), progress: done }), undo: { backup: "b1", kind: "before_moving_in", run_kind: "first", started: minutes(0) } }),
+      body: move({
+        state: "finished",
+        signed_in: false,
+        report: true,
+        run: run({ step: "report", ended: minutes(40), progress: done }),
+        undo: { backup: "b1", kind: "before_moving_in", run_kind: "first", started: minutes(0) },
+      }),
     }),
-    "GET /api/v1/server/backups": () => ({ status: 200, body: { folder: "/data/backups", folder_is_default: true, daily_at: "03:00", time_zone: "UTC", keep_daily: 7, keep_weekly: 4, next: null, last_good: null, passphrase: null, running: null, watching: 0, backups: [], failures: [] } }),
+    "GET /api/v1/server/backups": () => ({
+      status: 200,
+      body: {
+        folder: "/data/backups",
+        folder_is_default: true,
+        daily_at: "03:00",
+        time_zone: "UTC",
+        keep_daily: 7,
+        keep_weekly: 4,
+        next: null,
+        last_good: null,
+        passphrase: null,
+        running: null,
+        watching: 0,
+        backups: [],
+        failures: [],
+      },
+    }),
   });
   const user = userEvent.setup();
   start("/settings/moving-in");
@@ -441,7 +644,10 @@ test("done with problems: each person, what didn't come with where to look, and 
 
 test("the report: its sections, and the titles not found with why and what to do", async () => {
   signedIn({
-    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40) }) }) }),
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({ state: "finished", report: true, run: run({ step: "report", ended: minutes(40) }) }),
+    }),
     "GET /api/v1/moving-in/plex/report": () => ({
       status: 200,
       body: {
@@ -451,7 +657,22 @@ test("the report: its sections, and the titles not found with why and what to do
         started: minutes(0),
         ended: minutes(40),
         backup: "b1",
-        libraries: [{ section: "1", title: "Movies", library: "lib-movies", made: false, titles: 900, found: 899, not_found: 1, titles_not_found: [{ kind: "movie", title: "Akira", year: 1988, why: "file_not_here" }], collections: 0, edited: 0, pictures: 0, markers: 0 }],
+        libraries: [
+          {
+            section: "1",
+            title: "Movies",
+            library: "lib-movies",
+            made: false,
+            titles: 900,
+            found: 899,
+            not_found: 1,
+            titles_not_found: [{ kind: "movie", title: "Akira", year: 1988, why: "file_not_here" }],
+            collections: 0,
+            edited: 0,
+            pictures: 0,
+            markers: 0,
+          },
+        ],
         people: progress().people,
         titles: { read: 900, found: 899, not_found: 1 },
         steps: [{ step: "backup", started: minutes(0), ended: minutes(1) }],
@@ -470,7 +691,14 @@ test("the report: its sections, and the titles not found with why and what to do
   });
   start("/settings/moving-in/report");
   expect(await screen.findByRole("heading", { level: 2, name: "People" })).toBeTruthy();
-  for (const section of ["People", "Libraries", "Collections and playlists", "Edits and artwork", "Recording rules", "How long it took"]) {
+  for (const section of [
+    "People",
+    "Libraries",
+    "Collections and playlists",
+    "Edits and artwork",
+    "Recording rules",
+    "How long it took",
+  ]) {
     expect(screen.getByRole("heading", { level: 2, name: section })).toBeTruthy();
   }
   // Each person's plays, in a line of their own.
@@ -482,7 +710,9 @@ test("the report: its sections, and the titles not found with why and what to do
 });
 
 test("a report gone after its week says so", async () => {
-  signedIn({ "GET /api/v1/moving-in/plex/report": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }) });
+  signedIn({
+    "GET /api/v1/moving-in/plex/report": () => ({ status: 404, body: { code: "not_found", message: "Not found." } }),
+  });
   start("/settings/moving-in/report");
   expect(await screen.findByRole("heading", { name: "The report is gone" })).toBeTruthy();
 });
@@ -490,14 +720,63 @@ test("a report gone after its week says so", async () => {
 test("moving in again offers Plex's new libraries, and asks again for PINs not typed before", async () => {
   const caughtUp = progress({
     people: [
-      { plex_user: "u-sam", name: "Sam", state: "read", becomes: "profile", profile: "p", watched: 400, resume_points: 12, ratings: 30, playlists: 2 },
-      { plex_user: "u-kid", name: "Kids", state: "incomplete", becomes: "profile", profile: "p3", watched: 0, resume_points: 0, ratings: 0, playlists: 0, pin: "not_typed", why: "needs_pin" },
+      {
+        plex_user: "u-sam",
+        name: "Sam",
+        state: "read",
+        becomes: "profile",
+        profile: "p",
+        watched: 400,
+        resume_points: 12,
+        ratings: 30,
+        playlists: 2,
+      },
+      {
+        plex_user: "u-kid",
+        name: "Kids",
+        state: "incomplete",
+        becomes: "profile",
+        profile: "p3",
+        watched: 0,
+        resume_points: 0,
+        ratings: 0,
+        playlists: 0,
+        pin: "not_typed",
+        why: "needs_pin",
+      },
     ],
   });
   const sent = signedIn({
-    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "finished", signed_in: true, report: true, run: run({ step: "report", ended: minutes(40), progress: caughtUp }) }) }),
-    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "simon@plex", server } }),
-    "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan({ libraries: [library(), library({ section: "4", title: "Concerts", kind: "music", items: 30, status: "new", into: null, into_name: null })] }) }),
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({
+        state: "finished",
+        signed_in: true,
+        report: true,
+        run: run({ step: "report", ended: minutes(40), progress: caughtUp }),
+      }),
+    }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({
+      status: 200,
+      body: { signed_in: true, account: "simon@plex", server },
+    }),
+    "GET /api/v1/moving-in/plex/plan": () => ({
+      status: 200,
+      body: plan({
+        libraries: [
+          library(),
+          library({
+            section: "4",
+            title: "Concerts",
+            kind: "music",
+            items: 30,
+            status: "new",
+            into: null,
+            into_name: null,
+          }),
+        ],
+      }),
+    }),
     "POST /api/v1/moving-in/plex/start": () => ({ status: 200, body: run({ kind: "catch_up", step: "backup" }) }),
   });
   const user = userEvent.setup();
@@ -545,14 +824,28 @@ test("codes the client doesn't know yet are said generally, never dropped", () =
 test("a catch-up whose server the server no longer has chosen asks to look through it again, and only then does", async () => {
   let chosen = 0;
   const sent = signedIn({
-    "GET /api/v1/moving-in/plex": () => ({ status: 200, body: move({ state: "finished", signed_in: true, report: true, run: run({ step: "report", ended: minutes(40) }) }) }),
-    "GET /api/v1/moving-in/plex/sign-in": () => ({ status: 200, body: { signed_in: true, account: "simon@plex", server } }),
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: move({
+        state: "finished",
+        signed_in: true,
+        report: true,
+        run: run({ step: "report", ended: minutes(40) }),
+      }),
+    }),
+    "GET /api/v1/moving-in/plex/sign-in": () => ({
+      status: 200,
+      body: { signed_in: true, account: "simon@plex", server },
+    }),
     "GET /api/v1/moving-in/plex/plan": () => ({ status: 200, body: plan() }),
     "POST /api/v1/moving-in/plex/server": () => {
       chosen += 1;
       return { status: 200, body: server };
     },
-    "POST /api/v1/moving-in/plex/start": () => ({ status: 409, body: { code: "conflict", message: "Choose the Plex server to move in from first." } }),
+    "POST /api/v1/moving-in/plex/start": () => ({
+      status: 409,
+      body: { code: "conflict", message: "Choose the Plex server to move in from first." },
+    }),
   });
   const user = userEvent.setup();
   start("/settings/moving-in/again");

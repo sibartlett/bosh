@@ -12,7 +12,19 @@ import { api, call, Failure } from "../api";
 import { andList } from "../format";
 import { AreaHead, useSay } from "../settings/common";
 import { Button, buttonClass, cx, Field, Icon, kindIcon, Notice, Problem, Skeleton, Spinner, Switch } from "../ui";
-import { aboutOf, area, codeOf, lookingEvery, moveQuery, planQuery, signInQuery, underWay, type PersonProgress, type PlanLibrary, type RunInfo } from "./data";
+import {
+  aboutOf,
+  area,
+  codeOf,
+  lookingEvery,
+  moveQuery,
+  planQuery,
+  signInQuery,
+  underWay,
+  type PersonProgress,
+  type PlanLibrary,
+  type RunInfo,
+} from "./data";
 import { SignInButton, useBack } from "./MovingInArea";
 import { FolderAsk, FolderPair, SumItem, SumList } from "./Plan";
 import { span } from "./Run";
@@ -50,16 +62,46 @@ export function Again() {
     return (
       <div className="flex flex-col gap-section">
         <AreaHead area="moving-in" title={title} back={back} />
-        <Notice tone="trouble" icon="key" title={t("again.signInTitle")} className="max-w-[52rem]" action={<div className="flex flex-wrap gap-3"><SignInButton after="again" /></div>}>
+        <Notice
+          tone="trouble"
+          icon="key"
+          title={t("again.signInTitle")}
+          className="max-w-[52rem]"
+          action={
+            <div className="flex flex-wrap gap-3">
+              <SignInButton after="again" />
+            </div>
+          }
+        >
           {t("again.signInLine")}
         </Notice>
       </div>
     );
   }
-  return <AgainSignedIn run={run} pickUp={pickUp} title={title} undoStarted={state.undo?.started ?? null} serverChosen={sign.data.server?.id ?? null} />;
+  return (
+    <AgainSignedIn
+      run={run}
+      pickUp={pickUp}
+      title={title}
+      undoStarted={state.undo?.started ?? null}
+      serverChosen={sign.data.server?.id ?? null}
+    />
+  );
 }
 
-function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run: RunInfo; pickUp: boolean; title: string; undoStarted: number | null; serverChosen: string | null }) {
+function AgainSignedIn({
+  run,
+  pickUp,
+  title,
+  undoStarted,
+  serverChosen,
+}: {
+  run: RunInfo;
+  pickUp: boolean;
+  title: string;
+  undoStarted: number | null;
+  serverChosen: string | null;
+}) {
   const { t } = useTranslation("movingIn");
   const back = useBack();
   const navigate = useNavigate();
@@ -83,7 +125,8 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
     refetchInterval: (query) => (query.state.data && !query.state.data.ready ? lookingEvery : false),
   });
   const brought = new Set(run.progress.libraries.map((l) => l.section));
-  const fresh: PlanLibrary[] = plan.data?.plan?.libraries.filter((l) => !brought.has(l.section) && l.status !== "stays_behind") ?? [];
+  const fresh: PlanLibrary[] =
+    plan.data?.plan?.libraries.filter((l) => !brought.has(l.section) && l.status !== "stays_behind") ?? [];
   const asked = askedForPins(run, pickUp);
   const start = useMutation({
     mutationFn: () =>
@@ -93,7 +136,9 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
             again: true,
             bring: null,
             pin: null,
-            libraries: fresh.filter((l) => chosen[l.section] && l.status !== "where_is_it").map((l) => ({ section: l.section, bring: true, new: false })),
+            libraries: fresh
+              .filter((l) => chosen[l.section] && l.status !== "where_is_it")
+              .map((l) => ({ section: l.section, bring: true, new: false })),
             people: asked
               .filter((p) => pins[p.plex_user])
               .map((p) => ({ plex_user: p.plex_user, becomes: p.becomes ?? "profile", pin: pins[p.plex_user] })),
@@ -107,7 +152,10 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
     },
   });
   const about = aboutOf(start.error);
-  const fieldOf = (plexUser: string) => (about === plexUser && start.error instanceof Failure ? (start.error.fields.people ?? start.error.message) : undefined);
+  const fieldOf = (plexUser: string) =>
+    about === plexUser && start.error instanceof Failure
+      ? (start.error.fields.people ?? start.error.message)
+      : undefined;
   const stepAt = run.steps.indexOf(run.step);
   const still = run.steps.slice(Math.max(0, stepAt)).filter((s) => s !== "report");
   const comesList = pickUp
@@ -133,7 +181,9 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
     <div className="flex flex-col gap-section">
       <AreaHead area="moving-in" title={title} back={back} />
       <p className="max-w-[52rem] text-base text-ink-soft">
-        {pickUp ? t("again.pickUpLede", { step: stepInSentence(run.step), when: run.ended ? span(run.ended, null) : "" }) : t("again.lede", { name: run.server_name, span: span(run.started, null) })}
+        {pickUp
+          ? t("again.pickUpLede", { step: stepInSentence(run.step), when: run.ended ? span(run.ended, null) : "" })
+          : t("again.lede", { name: run.server_name, span: span(run.started, null) })}
       </p>
       <SumList id="mv-new" title={pickUp ? t("again.stillTitle") : t("again.newTitle")} items={comesList} />
       {!pickUp && (
@@ -142,7 +192,10 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
             {t("again.librariesTitle")}
           </h2>
           {choose.error != null ? (
-            <Problem error={choose.error instanceof Error ? choose.error : new Error(String(choose.error))} retry={() => choose.mutate()} />
+            <Problem
+              error={choose.error instanceof Error ? choose.error : new Error(String(choose.error))}
+              retry={() => choose.mutate()}
+            />
           ) : plan.error ? (
             <Problem error={plan.error} retry={() => void plan.refetch()} />
           ) : !plan.data?.ready ? (
@@ -157,7 +210,13 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
               <p className="text-base text-ink-soft">{t("again.newLibrariesLine")}</p>
               <ul className="flex flex-col gap-3">
                 {fresh.map((library) => (
-                  <li key={library.section} className={cx("flex flex-col gap-3 rounded-lg border p-4", chosen[library.section] ? "border-line bg-raised" : "border-line")}>
+                  <li
+                    key={library.section}
+                    className={cx(
+                      "flex flex-col gap-3 rounded-lg border p-4",
+                      chosen[library.section] ? "border-line bg-raised" : "border-line",
+                    )}
+                  >
                     <div className="flex flex-wrap items-center gap-3">
                       <span className="grid size-10 place-items-center rounded-md bg-tint-soft text-primary-soft">
                         <Icon name={kindIcon(library.kind)} className="size-5" />
@@ -176,10 +235,18 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
                       />
                     </div>
                     {library.status === "where_is_it"
-                      ? library.folders.map((folder) => (folder.path ? <FolderPair key={folder.plex_path} folder={folder} /> : <FolderAsk key={folder.plex_path} folder={folder} example={library.example} />))
+                      ? library.folders.map((folder) =>
+                          folder.path ? (
+                            <FolderPair key={folder.plex_path} folder={folder} />
+                          ) : (
+                            <FolderAsk key={folder.plex_path} folder={folder} example={library.example} />
+                          ),
+                        )
                       : chosen[library.section] && (
                           <p className="text-sm text-ink-soft">
-                            {library.status === "new" ? t("again.libraryNew", { name: library.title }) : t("again.libraryInto", { into: library.into_name ?? "" })}
+                            {library.status === "new"
+                              ? t("again.libraryNew", { name: library.title })
+                              : t("again.libraryInto", { into: library.into_name ?? "" })}
                           </p>
                         )}
                   </li>
@@ -202,7 +269,9 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
                 label={t("pin.label", { name: person.name })}
                 required={false}
                 value={pins[person.plex_user] ?? ""}
-                onChange={(event) => setPins((was) => ({ ...was, [person.plex_user]: event.target.value.replace(/\D/g, "").slice(0, 4) }))}
+                onChange={(event) =>
+                  setPins((was) => ({ ...was, [person.plex_user]: event.target.value.replace(/\D/g, "").slice(0, 4) }))
+                }
                 inputMode="numeric"
                 autoComplete="off"
                 className="max-w-[12rem] [&_input]:font-mono [&_input]:tracking-[.3em]"
@@ -220,7 +289,11 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
         <ul className="flex flex-col gap-3">
           <SumItem icon="archive">
             {pickUp ? (
-              undoStarted ? t("again.noBackup", { when: span(undoStarted, null) }) : t("again.noBackupYet")
+              undoStarted ? (
+                t("again.noBackup", { when: span(undoStarted, null) })
+              ) : (
+                t("again.noBackupYet")
+              )
             ) : (
               <Trans t={t} i18nKey="again.backup" components={{ strong: <strong className="font-semibold" /> }} />
             )}
@@ -253,9 +326,26 @@ function AgainSignedIn({ run, pickUp, title, undoStarted, serverChosen }: { run:
           {t("again.chooseAgainLine")}
         </Notice>
       )}
-      {start.error != null && !asked.some((p) => p.plex_user === about) && !["plex_signed_out", "conflict"].includes(codeOf(start.error) ?? "") && <Problem error={start.error instanceof Error ? start.error : new Error(String(start.error))} className="max-w-[52rem]" />}
+      {start.error != null &&
+        !asked.some((p) => p.plex_user === about) &&
+        !["plex_signed_out", "conflict"].includes(codeOf(start.error) ?? "") && (
+          <Problem
+            error={start.error instanceof Error ? start.error : new Error(String(start.error))}
+            className="max-w-[52rem]"
+          />
+        )}
       {codeOf(start.error) === "plex_signed_out" && (
-        <Notice tone="trouble" icon="key" title={t("again.signInTitle")} className="max-w-[52rem]" action={<div className="flex flex-wrap gap-3"><SignInButton after="again" /></div>}>
+        <Notice
+          tone="trouble"
+          icon="key"
+          title={t("again.signInTitle")}
+          className="max-w-[52rem]"
+          action={
+            <div className="flex flex-wrap gap-3">
+              <SignInButton after="again" />
+            </div>
+          }
+        >
           {t("again.signInLine")}
         </Notice>
       )}

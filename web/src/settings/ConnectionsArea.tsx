@@ -74,11 +74,16 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
       // so does the connection.
       if (builtIn) {
         const answer = await call(
-          api.PATCH("/api/v1/connections/{id}", { params: { path: { id: connection.id } }, body: { settings: { [KEY]: null } } }),
+          api.PATCH("/api/v1/connections/{id}", {
+            params: { path: { id: connection.id } },
+            body: { settings: { [KEY]: null } },
+          }),
         );
         // Bosh's own key at once, whatever reading the list again finds.
         client.setQueryData(connectionsQuery.queryKey, (list: { items: Connection[] } | undefined) =>
-          list ? { ...list, items: list.items.map((c) => (c.id === answer.connection.id ? answer.connection : c)) } : list,
+          list
+            ? { ...list, items: list.items.map((c) => (c.id === answer.connection.id ? answer.connection : c)) }
+            : list,
         );
       } else {
         await call(api.DELETE("/api/v1/connections/{id}", { params: { path: { id: connection.id } } }));
@@ -134,7 +139,11 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
           {which === "yours" ? (
             ending ? (
               <span>
-                <Trans t={t} i18nKey="connections.yoursEnding" components={{ ending: <span className="font-mono">{ending}</span> }} />
+                <Trans
+                  t={t}
+                  i18nKey="connections.yoursEnding"
+                  components={{ ending: <span className="font-mono">{ending}</span> }}
+                />
               </span>
             ) : (
               t("connections.yours")
@@ -146,12 +155,16 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
           )}
         </dd>
       </dl>
-      {which === "built-in" && (
-        <p className="text-base text-ink-soft">{t("connections.builtInLine")}</p>
-      )}
+      {which === "built-in" && <p className="text-base text-ink-soft">{t("connections.builtInLine")}</p>}
       <form onSubmit={submit} noValidate className="flex flex-col gap-4">
         <Field
-          label={which === "none" ? t("connections.label.none") : which === "yours" ? t("connections.label.yours") : t("connections.label.builtIn")}
+          label={
+            which === "none"
+              ? t("connections.label.none")
+              : which === "yours"
+                ? t("connections.label.yours")
+                : t("connections.label.builtIn")
+          }
           type="password"
           value={typed}
           autoComplete="off"
@@ -167,7 +180,12 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
           <Button type="submit" kind="secondary" busy={save.isPending && t("connections.checking")}>
             {t("connections.save")}
           </Button>
-          <a className={buttonClass("quiet")} href="https://www.themoviedb.org/settings/api" target="_blank" rel="noopener noreferrer">
+          <a
+            className={buttonClass("quiet")}
+            href="https://www.themoviedb.org/settings/api"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {t("connections.getKey")}
             <span className="sr-only">{` ${t("connections.newTab")}`}</span>
           </a>
@@ -191,9 +209,7 @@ function Tmdb({ builtIn, connection }: { builtIn: boolean; connection: Connectio
             remove.reset();
           }}
         >
-          <p>
-            {builtIn ? t("connections.ask.builtIn") : t("connections.ask.none")}
-          </p>
+          <p>{builtIn ? t("connections.ask.builtIn") : t("connections.ask.none")}</p>
         </AskFirst>
       )}
     </Section>

@@ -32,7 +32,16 @@ import { BirthdayPick } from "../limits/LimitsEditor";
 import { AreaHead, AskFirst, aboutFields, asError, Choose, fieldError, useFlash, useSay } from "../settings/common";
 import { librariesQuery } from "../shell/Shell";
 import { Badge, Button, buttonClass, cx, Field, Icon, Notice, NumberStepper, Problem, Skeleton, Switch } from "../ui";
-import { accountsQuery, invitationsQuery, isOwner, mayManage, nameOf, ownerName, type Invitation, type InvitationLimits } from "./data";
+import {
+  accountsQuery,
+  invitationsQuery,
+  isOwner,
+  mayManage,
+  nameOf,
+  ownerName,
+  type Invitation,
+  type InvitationLimits,
+} from "./data";
 import { AddProfileDialog, UsersTabs } from "./parts";
 
 /** The month an invitation's birthday is read against: UTC, as the server checks invitations (#343). */
@@ -46,9 +55,10 @@ const back = (label: string) => ({ to: "/settings/users/invitations", label });
 function librariesText(ids: readonly string[] | null | undefined, libraries: readonly Library[]): string {
   if (!ids) return tText("users:invitations.everyLibrary");
   const names = libraries.filter((l) => ids.includes(l.id)).map((l) => l.name);
-  return names.length ? names.join(tText("common:list.separator")) : tText("users:invitations.librariesGone", { count: ids.length });
+  return names.length
+    ? names.join(tText("common:list.separator"))
+    : tText("users:invitations.librariesGone", { count: ids.length });
 }
-
 
 /** "No age limit", "Up to age 12", "Up to 15 (United Kingdom)", "Born March 2017: up to age 9 now". */
 function ageText(limits: InvitationLimits): string {
@@ -58,7 +68,9 @@ function ageText(limits: InvitationLimits): string {
   if (age.kind === "birthday") {
     const born = date(Date.UTC(age.year, age.month - 1, 1), { month: "long", year: "numeric", timeZone: "UTC" });
     const now = birthdayAge(age.month, age.year, invitationMonth());
-    return now === null ? tText("users:invitations.bornNoLimit", { born, most: AGE_AT_MOST }) : tText("users:invitations.bornUpTo", { born, age: now });
+    return now === null
+      ? tText("users:invitations.bornNoLimit", { born, most: AGE_AT_MOST })
+      : tText("users:invitations.bornUpTo", { born, age: now });
   }
   return tText("users:invitations.upToRating", { rating: age.rating, country: countryName(age.country) });
 }
@@ -71,7 +83,11 @@ function labelsText(limits: InvitationLimits): string {
   const parts: string[] = [];
   if (hidden.length) parts.push(tText("users:invitations.hidesNamed", { labels: andList(quoted(hidden)) }));
   if (shownApply(shown, show, Boolean(limits.age_limit))) {
-    parts.push(show === "instead" ? tText("limits:labels.onlyLabeled", { labels: orList(quoted(shown)) }) : tText("users:invitations.showsNamed", { labels: andList(quoted(shown)) }));
+    parts.push(
+      show === "instead"
+        ? tText("limits:labels.onlyLabeled", { labels: orList(quoted(shown)) })
+        : tText("users:invitations.showsNamed", { labels: andList(quoted(shown)) }),
+    );
   }
   return parts.join(" · ");
 }
@@ -88,7 +104,12 @@ export function InvitationsPage({ me }: { me: Me }) {
   // An administrator's invitation is the owner's alone to withdraw (the server says `owner_only` to anyone else).
   const mayWithdraw = (i: Invitation) => i.role !== "administrator" || isOwner(me);
   const row = (i: Invitation) => (
-    <Row key={i.id} invitation={i} libraries={libraries.data?.items ?? []} onWithdraw={mayWithdraw(i) ? () => setWithdrawing(i) : undefined} />
+    <Row
+      key={i.id}
+      invitation={i}
+      libraries={libraries.data?.items ?? []}
+      onWithdraw={mayWithdraw(i) ? () => setWithdrawing(i) : undefined}
+    />
   );
   return (
     <div className="flex flex-col gap-section" aria-busy={invitations.isPending || undefined}>
@@ -105,7 +126,9 @@ export function InvitationsPage({ me }: { me: Me }) {
       <div className="flex flex-col gap-5">
         <UsersTabs />
         <p className="max-w-[44rem] text-base text-ink-soft">{t("invitations.lede")}</p>
-        {invitations.error && !invitations.data && <Problem error={invitations.error} retry={() => void invitations.refetch()} />}
+        {invitations.error && !invitations.data && (
+          <Problem error={invitations.error} retry={() => void invitations.refetch()} />
+        )}
         {invitations.isPending && <Skeleton className="h-40 w-full" />}
         {invitations.data && (
           <>
@@ -113,7 +136,11 @@ export function InvitationsPage({ me }: { me: Me }) {
               <h2 id="inv-waiting" className="flex items-center gap-2 font-display text-subheading">
                 {t("invitations.waiting")} <span className="font-sans text-md text-muted">{waiting.length}</span>
               </h2>
-              {waiting.length ? <ul className="flex flex-col border-t border-line">{waiting.map(row)}</ul> : <p className="text-base text-muted">{t("invitations.noneWaiting")}</p>}
+              {waiting.length ? (
+                <ul className="flex flex-col border-t border-line">{waiting.map(row)}</ul>
+              ) : (
+                <p className="text-base text-muted">{t("invitations.noneWaiting")}</p>
+              )}
             </section>
             {done.length > 0 && (
               <details className="group flex flex-col gap-2">
@@ -134,7 +161,15 @@ export function InvitationsPage({ me }: { me: Me }) {
   );
 }
 
-function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation; libraries: Library[]; onWithdraw?: () => void }) {
+function Row({
+  invitation: i,
+  libraries,
+  onWithdraw,
+}: {
+  invitation: Invitation;
+  libraries: Library[];
+  onWithdraw?: () => void;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const facts = [t(`common:roles.${i.role}`)];
   if (i.role === "member") {
@@ -164,16 +199,29 @@ function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation;
       </>
     );
   return (
-    <li className={cx("grid gap-x-4 gap-y-1 border-b border-line py-3 wide:grid-cols-[minmax(0,1fr)_auto_auto] wide:items-center", i.state !== "waiting" && "text-ink-soft")}>
+    <li
+      className={cx(
+        "grid gap-x-4 gap-y-1 border-b border-line py-3 wide:grid-cols-[minmax(0,1fr)_auto_auto] wide:items-center",
+        i.state !== "waiting" && "text-ink-soft",
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-0.5">
         <strong className="font-semibold">{i.note || t("invitations.noNote")}</strong>
         <small className="text-sm text-muted">{facts.join(" · ")}</small>
-        <small className="text-xs text-muted">{i.made_by ? t("invitations.madeBy", { name: i.made_by, when: when(i.created) }) : t("invitations.made", { when: when(i.created) })}</small>
+        <small className="text-xs text-muted">
+          {i.made_by
+            ? t("invitations.madeBy", { name: i.made_by, when: when(i.created) })
+            : t("invitations.made", { when: when(i.created) })}
+        </small>
       </div>
       <div className="flex items-center gap-2">{state}</div>
       <div>
         {i.state === "waiting" && onWithdraw && (
-          <Button kind="quiet" onClick={onWithdraw} aria-label={i.note ? t("invitations.withdrawNamed", { note: i.note }) : undefined}>
+          <Button
+            kind="quiet"
+            onClick={onWithdraw}
+            aria-label={i.note ? t("invitations.withdrawNamed", { note: i.note }) : undefined}
+          >
             {t("invitations.withdraw")}
           </Button>
         )}
@@ -184,7 +232,10 @@ function Row({ invitation: i, libraries, onWithdraw }: { invitation: Invitation;
 
 /** An answer that trying again can't change: used meanwhile, gone, or the owner's to withdraw. */
 function cantWithdraw(error: unknown): boolean {
-  return error instanceof Failure && (error.reason === "invitation_gone" || error.reason === "owner_only" || error.status === 404);
+  return (
+    error instanceof Failure &&
+    (error.reason === "invitation_gone" || error.reason === "owner_only" || error.status === 404)
+  );
 }
 
 function Withdraw({ invitation, onClose }: { invitation: Invitation; onClose: () => void }) {
@@ -268,12 +319,26 @@ export function NewInvitation({ me }: { me: Me }) {
       <AreaHead area="users" title={t("new.title")} back={back(t("tabs.invitations"))} line={t("new.lede")} />
       {failed && !ready && <Problem error={failed} />}
       {!ready && !failed && <Skeleton className="h-96 w-full max-w-[44rem]" />}
-      {ready && <Form me={me} systems={ratings.data.items} labels={labels.data.items} libraries={libraries.data.items} onMade={setMade} />}
+      {ready && (
+        <Form
+          me={me}
+          systems={ratings.data.items}
+          labels={labels.data.items}
+          libraries={libraries.data.items}
+          onMade={setMade}
+        />
+      )}
     </div>
   );
 }
 
-function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; libraries: Library[]; onMade: (made: { link: string; invitation: Invitation }) => void }) {
+function Form(props: {
+  me: Me;
+  systems: RatingSystem[];
+  labels: string[];
+  libraries: Library[];
+  onMade: (made: { link: string; invitation: Invitation }) => void;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const client = useQueryClient();
   const owner = isOwner(props.me);
@@ -286,10 +351,11 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
     libraries: props.libraries.map((l) => l.id),
     how: "none",
     country,
-    rating: ratingFor(
-      props.systems.find((s) => s.country === country),
-      12,
-    ) ?? "",
+    rating:
+      ratingFor(
+        props.systems.find((s) => s.country === country),
+        12,
+      ) ?? "",
     age: 12,
     // Twelve years ago this month, as a profile's birthday starts.
     month: invitationMonth().month,
@@ -317,7 +383,11 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
             show_mode: draft.show,
           }
         : undefined;
-      return call(api.POST("/api/v1/invitations", { body: { note: draft.note.trim(), role: draft.role, home: draft.home, days: draft.days, limits } }));
+      return call(
+        api.POST("/api/v1/invitations", {
+          body: { note: draft.note.trim(), role: draft.role, home: draft.home, days: draft.days, limits },
+        }),
+      );
     },
     onSuccess: (answer) => {
       void client.invalidateQueries({ queryKey: invitationsQuery.queryKey });
@@ -357,12 +427,26 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
             { value: "administrator", label: t("common:roles.administrator"), disabled: !owner },
           ]}
         />
-        {!owner && <p className="text-sm text-muted">{t("new.ownerInvitesAdmins", { owner: ownerName(accounts.data) ?? t("theOwner") })}</p>}
+        {!owner && (
+          <p className="text-sm text-muted">
+            {t("new.ownerInvitesAdmins", { owner: ownerName(accounts.data) ?? t("theOwner") })}
+          </p>
+        )}
       </div>
       {member ? (
         <>
-          <InviteLibraries draft={draft} libraries={props.libraries} error={problem ?? fieldError(make.error, "libraries")} onChange={set} />
-          <InviteAge draft={draft} systems={props.systems} error={fieldError(make.error, "age_limit") ?? fieldError(make.error, "age")} onChange={set} />
+          <InviteLibraries
+            draft={draft}
+            libraries={props.libraries}
+            error={problem ?? fieldError(make.error, "libraries")}
+            onChange={set}
+          />
+          <InviteAge
+            draft={draft}
+            systems={props.systems}
+            error={fieldError(make.error, "age_limit") ?? fieldError(make.error, "age")}
+            onChange={set}
+          />
           <Labels
             scope="invitation"
             value={{ hidden: draft.hidden, shown: draft.shown, show: draft.show }}
@@ -377,7 +461,12 @@ function Form(props: { me: Me; systems: RatingSystem[]; labels: string[]; librar
       ) : (
         <p className="text-sm text-muted">{t("new.adminsSeeAll")}</p>
       )}
-      <Switch label={t("home.lives")} checked={draft.home} hint={t("new.homeHint")} onChange={(home) => set({ home })} />
+      <Switch
+        label={t("home.lives")}
+        checked={draft.home}
+        hint={t("new.homeHint")}
+        onChange={(home) => set({ home })}
+      />
       <Choose
         label={t("new.expires")}
         value={String(draft.days)}
@@ -438,7 +527,12 @@ function OrAddProfile({ accounts }: { accounts: Account[] }) {
   );
 }
 
-function InviteLibraries(props: { draft: Draft; libraries: Library[]; error?: string; onChange: (change: Partial<Draft>) => void }) {
+function InviteLibraries(props: {
+  draft: Draft;
+  libraries: Library[];
+  error?: string;
+  onChange: (change: Partial<Draft>) => void;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const name = useId();
   const { draft } = props;
@@ -466,13 +560,22 @@ function InviteLibraries(props: { draft: Draft; libraries: Library[]; error?: st
       <ul className="ml-7 flex flex-col">
         {props.libraries.map((library) => (
           <li key={library.id}>
-            <label className={cx("flex min-h-11 items-center gap-3", draft.every ? "cursor-default opacity-60" : "cursor-pointer")}>
+            <label
+              className={cx(
+                "flex min-h-11 items-center gap-3",
+                draft.every ? "cursor-default opacity-60" : "cursor-pointer",
+              )}
+            >
               <input
                 type="checkbox"
                 disabled={draft.every}
                 checked={draft.every || draft.libraries.includes(library.id)}
                 onChange={(event) =>
-                  props.onChange({ libraries: event.target.checked ? [...draft.libraries, library.id] : draft.libraries.filter((l) => l !== library.id) })
+                  props.onChange({
+                    libraries: event.target.checked
+                      ? [...draft.libraries, library.id]
+                      : draft.libraries.filter((l) => l !== library.id),
+                  })
                 }
                 className="size-4 accent-primary"
               />
@@ -491,7 +594,12 @@ function InviteLibraries(props: { draft: Draft; libraries: Library[]; error?: st
   );
 }
 
-function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: string; onChange: (change: Partial<Draft>) => void }) {
+function InviteAge(props: {
+  draft: Draft;
+  systems: RatingSystem[];
+  error?: string;
+  onChange: (change: Partial<Draft>) => void;
+}) {
   const { t } = useTranslation(["users", "common", "limits"]);
   const say = useSay();
   const { draft, systems } = props;
@@ -517,7 +625,16 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
             choices={[...systems]
               .sort((a, b) => countryName(a.country).localeCompare(countryName(b.country)))
               .map((s) => ({ value: s.country, label: countryName(s.country) }))}
-            onChange={(next) => props.onChange({ country: next, rating: ratingFor(systems.find((s) => s.country === next), draft.age) ?? "" })}
+            onChange={(next) =>
+              props.onChange({
+                country: next,
+                rating:
+                  ratingFor(
+                    systems.find((s) => s.country === next),
+                    draft.age,
+                  ) ?? "",
+              })
+            }
           />
           <Choose
             label={t("limits:age.upTo")}
@@ -528,7 +645,13 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
         </div>
       )}
       {draft.how === "age" && (
-        <NumberStepper label={t("limits:age.ageLabel")} value={draft.age} min={0} max={AGE_AT_MOST} onChange={(age) => props.onChange({ age })} />
+        <NumberStepper
+          label={t("limits:age.ageLabel")}
+          value={draft.age}
+          min={0}
+          max={AGE_AT_MOST}
+          onChange={(age) => props.onChange({ age })}
+        />
       )}
       {draft.how === "birthday" && (
         <BirthdayPick
@@ -543,7 +666,13 @@ function InviteAge(props: { draft: Draft; systems: RatingSystem[]; error?: strin
             props.onChange({ month: value.month, year: value.year });
             // BirthdayPick moves the year only for a month still to come
             // here (nothing above it): said in words for a form not yet saved.
-            if (words && value.year !== draft.year) say(t("new.yearMoved", { year: value.year, month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }) }));
+            if (words && value.year !== draft.year)
+              say(
+                t("new.yearMoved", {
+                  year: value.year,
+                  month: date(Date.UTC(2000, value.month - 1, 1), { month: "long", timeZone: "UTC" }),
+                }),
+              );
           }}
         />
       )}
@@ -579,7 +708,11 @@ function Made({ made, libraries }: { made: { link: string; invitation: Invitatio
     <div className="flex flex-col gap-section">
       <AreaHead area="users" title={t("made.title")} back={back(t("tabs.invitations"))} />
       <div className="flex max-w-[44rem] flex-col gap-5">
-        <p className="text-md">{i.note ? t("made.lineFor", { note: i.note, when: date(new Date(i.expires), { month: "long", day: "numeric" }) }) : t("made.line", { when: date(new Date(i.expires), { month: "long", day: "numeric" }) })}</p>
+        <p className="text-md">
+          {i.note
+            ? t("made.lineFor", { note: i.note, when: date(new Date(i.expires), { month: "long", day: "numeric" }) })
+            : t("made.line", { when: date(new Date(i.expires), { month: "long", day: "numeric" }) })}
+        </p>
         <div className="flex flex-col gap-1.5">
           <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
             {t("made.link")}
@@ -620,7 +753,10 @@ function Made({ made, libraries }: { made: { link: string; invitation: Invitatio
           <dd>{i.home ? t("made.yes") : t("made.no")}</dd>
         </dl>
         <div>
-          <Button kind="primary" onClick={() => navigate("/settings/users/invitations", { state: { flash: t("made.waiting") } })}>
+          <Button
+            kind="primary"
+            onClick={() => navigate("/settings/users/invitations", { state: { flash: t("made.waiting") } })}
+          >
             {t("made.done")}
           </Button>
         </div>

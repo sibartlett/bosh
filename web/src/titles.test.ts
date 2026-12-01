@@ -9,7 +9,8 @@ const code = Object.entries(
 );
 
 /** The theme's sizes (styles.css, @theme), or a length: on every screen, so with no variant. */
-const size = /^text-(?:2xs|xs|sm|base|md|lg|subheading|heading|title|display|\[(?:length:[^\]]+|[\d.]+(?:px|rem|em))\])(?:\/[\w.[\]-]+)?!?$/;
+const size =
+  /^text-(?:2xs|xs|sm|base|md|lg|subheading|heading|title|display|\[(?:length:[^\]]+|[\d.]+(?:px|rem|em))\])(?:\/[\w.[\]-]+)?!?$/;
 
 /** The end of the string starting at `at` (a quote): where its closing quote is. */
 function skipString(text: string, at: number) {
@@ -63,6 +64,9 @@ test("an h1 drawn with utilities names its own size", () => {
     const always = classes(tag);
     expect(always, `${file}: ${tag}`).not.toBeNull();
     if (always?.includes("sr-only")) continue;
-    expect(always?.some((c) => size.test(c)), `${file}: ${tag}`).toBe(true);
+    expect(
+      always?.some((c) => size.test(c)),
+      `${file}: ${tag}`,
+    ).toBe(true);
   }
 });

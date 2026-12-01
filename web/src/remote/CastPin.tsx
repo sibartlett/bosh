@@ -46,7 +46,12 @@ export function CastPin(props: { target: { id: string; name: string }; onPaired:
     }
   };
   return (
-    <form onSubmit={pair} noValidate aria-label={t("pin.pairWith", { name: props.target.name })} className="mt-3 flex max-w-[26rem] flex-col gap-2">
+    <form
+      onSubmit={pair}
+      noValidate
+      aria-label={t("pin.pairWith", { name: props.target.name })}
+      className="mt-3 flex max-w-[26rem] flex-col gap-2"
+    >
       <p className="text-sm">
         {shown ? t("pin.typeShown", { name: props.target.name }) : t("pin.wants", { name: props.target.name })}
       </p>
@@ -71,7 +76,12 @@ export function CastPin(props: { target: { id: string; name: string }; onPaired:
         </div>
       ) : (
         <div className="flex flex-wrap gap-2">
-          <Button type="button" kind="secondary" onClick={() => void show()} busy={busy === "showing" && t("pin.asking")}>
+          <Button
+            type="button"
+            kind="secondary"
+            onClick={() => void show()}
+            busy={busy === "showing" && t("pin.asking")}
+          >
             {t("pin.show")}
           </Button>
           <Button type="button" kind="quiet" onClick={props.onCancel}>

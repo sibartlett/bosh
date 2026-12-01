@@ -8,7 +8,16 @@ import { forgetProgress } from "./progress";
 
 const code = "K7QM-3XRP-9TWD";
 const made = new Date(2026, 10, 24, 3, 0).toISOString();
-const facts = { made, opens: "current", keys: true, accounts: 5, libraries: 3, uploads_left_out: 0, version: "0.1.0", server_name: "Sam's server" };
+const facts = {
+  made,
+  opens: "current",
+  keys: true,
+  accounts: 5,
+  libraries: 3,
+  uploads_left_out: 0,
+  version: "0.1.0",
+  server_name: "Sam's server",
+};
 const wrongCode = { status: 403, body: { code: "forbidden", message: "The setup code is wrong." } };
 
 beforeEach(() => {
@@ -30,15 +39,23 @@ function newServer(upload: () => ReturnType<Handler>, restarts = true) {
   let restarted = false;
   let reachable = true;
   const sent = serve({
-    "GET /api/v1/auth/setup": () => (!reachable ? { status: 502, raw: "" } : { status: 200, body: { needed: !restarted, keys_needed: false } }),
-    "GET /api/v1/server": () => ({ status: 200, body: { version: "1", api_versions: ["v1"], name: restarted ? "Sam's server" : null } }),
+    "GET /api/v1/auth/setup": () =>
+      !reachable ? { status: 502, raw: "" } : { status: 200, body: { needed: !restarted, keys_needed: false } },
+    "GET /api/v1/server": () => ({
+      status: 200,
+      body: { version: "1", api_versions: ["v1"], name: restarted ? "Sam's server" : null },
+    }),
     "GET /api/v1/me": () => ({ status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
-    "POST /api/v1/auth/setup/backups": (_body, url) => upload() ?? { status: 500, body: { code: "internal", message: url.pathname } },
+    "POST /api/v1/auth/setup/backups": (_body, url) =>
+      upload() ?? { status: 500, body: { code: "internal", message: url.pathname } },
     "POST /api/v1/auth/setup/restore": (body) => {
       const b = body as { code: string; passphrase?: string; without_keys?: boolean };
       if (b.code !== code) return wrongCode;
       if (!b.without_keys && b.passphrase !== "right one here")
-        return { status: 422, body: { code: "wrong_passphrase", message: "That passphrase doesn't open this backup's keys." } };
+        return {
+          status: 422,
+          body: { code: "wrong_passphrase", message: "That passphrase doesn't open this backup's keys." },
+        };
       reachable = false;
       return { status: 202, body: { restarts } };
     },
@@ -99,7 +116,11 @@ test("a checked backup asks for its passphrase, says when it's wrong, and restor
   await userEvent.click(screen.getByRole("button", { name: "Restore Sam's server" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Restoring Sam's server" })).toBeTruthy();
   expect(await screen.findByText(/This page waits for it/)).toBeTruthy();
-  expect(server.sent.filter((s) => s.route === "POST /api/v1/auth/setup/restore").at(-1)?.body).toEqual({ code, upload: "u1", passphrase: "right one here" });
+  expect(server.sent.filter((s) => s.route === "POST /api/v1/auth/setup/restore").at(-1)?.body).toEqual({
+    code,
+    upload: "u1",
+    passphrase: "right one here",
+  });
   // Out of reach while it restarts, then up on the backup.
   await act(() => vi.advanceTimersByTimeAsync(askEvery * 2));
   server.restart();
@@ -117,7 +138,13 @@ test("without the passphrase, it says what's lost and restores without the keys"
   expect(await screen.findByRole("heading", { level: 1, name: "Restore without the keys?" })).toBeTruthy();
   expect(screen.getByText(/must be paired again/)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Restore without them" }));
-  await waitFor(() => expect(server.sent.filter((s) => s.route === "POST /api/v1/auth/setup/restore").at(-1)?.body).toEqual({ code, upload: "u1", without_keys: true }));
+  await waitFor(() =>
+    expect(server.sent.filter((s) => s.route === "POST /api/v1/auth/setup/restore").at(-1)?.body).toEqual({
+      code,
+      upload: "u1",
+      without_keys: true,
+    }),
+  );
   expect(await screen.findByText("Making new keys")).toBeTruthy();
 });
 
@@ -143,7 +170,8 @@ test("a backup copied in by hand waits for its keys: the code and passphrase unl
     "POST /api/v1/auth/setup/keys": (body) => {
       const b = body as { code: string; passphrase?: string };
       if (b.code !== code) return wrongCode;
-      if (b.passphrase !== "right one here") return { status: 422, body: { code: "wrong_passphrase", message: "Wrong." } };
+      if (b.passphrase !== "right one here")
+        return { status: 422, body: { code: "wrong_passphrase", message: "Wrong." } };
       return { status: 202 };
     },
   });
@@ -164,7 +192,10 @@ test("a backup copied in by hand waits for its keys: the code and passphrase unl
   await userEvent.type(screen.getByLabelText("Backup passphrase"), "right one here");
   await userEvent.click(screen.getByRole("button", { name: "Unlock and start" }));
   expect(await screen.findByText("Starting the restored server")).toBeTruthy();
-  expect(sent.filter((s) => s.route === "POST /api/v1/auth/setup/keys").at(-1)?.body).toEqual({ code, passphrase: "right one here" });
+  expect(sent.filter((s) => s.route === "POST /api/v1/auth/setup/keys").at(-1)?.body).toEqual({
+    code,
+    passphrase: "right one here",
+  });
   waiting = false;
   await act(() => vi.advanceTimersByTimeAsync(askEvery * 2));
   await waitFor(() => expect(at.current).toBe("/sign-in"));

@@ -21,7 +21,8 @@ configure({ asyncUtilTimeout: WAIT_MS });
 // given in the call still wins, so a probe that expects nothing can
 // give itself a short one.
 type Options = number | { timeout?: number; interval?: number } | undefined;
-const withLimit = (options: Options) => (typeof options === "number" ? { timeout: options } : { ...options, timeout: options?.timeout ?? WAIT_MS });
+const withLimit = (options: Options) =>
+  typeof options === "number" ? { timeout: options } : { ...options, timeout: options?.timeout ?? WAIT_MS };
 const waitFor = vi.waitFor;
 const waitUntil = vi.waitUntil;
 vi.waitFor = ((callback, options?: Options) => waitFor(callback, withLimit(options))) as typeof vi.waitFor;

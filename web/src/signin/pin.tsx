@@ -42,7 +42,10 @@ export function refusedWords(refusal: PinRefusal, name: string): { title: string
     case "stopped":
       return { title: t("profiles:pin.stoppedTitle", { name }), more: t("profiles:pin.stopped") };
     case "resting":
-      return { title: t("profiles:pin.restingTitle", { name }), more: `${t("profiles:pin.resting")} ${restingFor(refusal.until)}` };
+      return {
+        title: t("profiles:pin.restingTitle", { name }),
+        more: `${t("profiles:pin.resting")} ${restingFor(refusal.until)}`,
+      };
     case "gone":
       return { title: t("profiles:pin.gone") };
     case "other":
@@ -58,7 +61,8 @@ export function refusedWords(refusal: PinRefusal, name: string): { title: string
  * it went there.
  */
 export function typeFocus(field: HTMLInputElement | null): boolean {
-  const typing = document.documentElement.classList.contains("tv") || (globalThis.matchMedia?.("(pointer: fine)").matches ?? true);
+  const typing =
+    document.documentElement.classList.contains("tv") || (globalThis.matchMedia?.("(pointer: fine)").matches ?? true);
   if (typing && field) field.focus();
   return typing && !!field;
 }
@@ -93,10 +97,13 @@ export function usePinSwitch(profile: string, done: (me: Me) => void) {
   useEffect(() => {
     if (restingUntil === null) return;
     // Rested: the field is back.
-    const wait = setTimeout(() => {
-      setRestingUntil(null);
-      switching.reset();
-    }, Math.max(0, restingUntil - Date.now()));
+    const wait = setTimeout(
+      () => {
+        setRestingUntil(null);
+        switching.reset();
+      },
+      Math.max(0, restingUntil - Date.now()),
+    );
     return () => clearTimeout(wait);
     // The mutation's reset is stable.
   }, [restingUntil]);

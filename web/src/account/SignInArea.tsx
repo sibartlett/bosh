@@ -54,7 +54,8 @@ function PasswordPart({ name }: { name: string }) {
   const [turnedDown, setTurnedDown] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const change = useMutation({
-    mutationFn: (body: { current: string; new: string; sign_out_elsewhere: boolean }) => call(api.POST("/api/v1/account/password", { body })),
+    mutationFn: (body: { current: string; new: string; sign_out_elsewhere: boolean }) =>
+      call(api.POST("/api/v1/account/password", { body })),
     onMutate: () => setDone(null),
     onSuccess: (_answer, body) => {
       setCurrent("");
@@ -144,7 +145,9 @@ function PasswordPart({ name }: { name: string }) {
             </small>
           </span>
         </label>
-        <div role="status" className="empty:absolute">{done && <Notice tone="good" live={false} title={done} />}</div>
+        <div role="status" className="empty:absolute">
+          {done && <Notice tone="good" live={false} title={done} />}
+        </div>
         {other && <Problem error={asError(other)} />}
         <div>
           <Button type="submit" kind="primary" busy={change.isPending && t("signIn.changing")}>
@@ -163,7 +166,11 @@ function Rules(props: { id: string; password: string; name: string; turnedDown: 
   const { t } = useTranslation("account");
   const chars = [...props.password].length;
   const length: Mark = !chars ? "" : chars > 256 ? "failed" : chars >= 8 ? "met" : "";
-  const notName: Mark = !chars ? "" : props.name.trim() && props.password.trim().toLowerCase() === props.name.trim().toLowerCase() ? "failed" : "met";
+  const notName: Mark = !chars
+    ? ""
+    : props.name.trim() && props.password.trim().toLowerCase() === props.name.trim().toLowerCase()
+      ? "failed"
+      : "met";
   const common: Mark = props.password && props.password === props.turnedDown ? "failed" : "";
   return (
     <ul id={props.id} aria-label={t("signIn.rules.label")} className="mt-2 grid gap-1 text-sm text-muted">
@@ -177,7 +184,13 @@ function Rules(props: { id: string; password: string; name: string; turnedDown: 
 function Rule({ mark, children }: { mark: Mark; children: ReactNode }) {
   const { t } = useTranslation("account");
   return (
-    <li className={cx("flex items-center gap-2", mark === "met" && "text-ink-soft", mark === "failed" && "font-medium text-danger")}>
+    <li
+      className={cx(
+        "flex items-center gap-2",
+        mark === "met" && "text-ink-soft",
+        mark === "failed" && "font-medium text-danger",
+      )}
+    >
       {mark === "met" ? (
         <Icon name="check" className="size-4 stroke-[2.2] text-accent" />
       ) : mark === "failed" ? (
@@ -186,7 +199,9 @@ function Rule({ mark, children }: { mark: Mark; children: ReactNode }) {
         <Icon name="minus" className="size-4" />
       )}
       <span>
-        <span className="sr-only">{mark === "met" ? `${t("signIn.rules.done")} ` : mark === "failed" ? `${t("signIn.rules.notYet")} ` : ""}</span>
+        <span className="sr-only">
+          {mark === "met" ? `${t("signIn.rules.done")} ` : mark === "failed" ? `${t("signIn.rules.notYet")} ` : ""}
+        </span>
         {children}
       </span>
     </li>

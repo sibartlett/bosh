@@ -16,7 +16,8 @@ const kinds: Record<ButtonKind, string> = {
   quiet: "rounded-md px-2 text-ink-soft hover:text-ink",
   danger: "rounded-md border border-danger px-4 text-danger hover:bg-danger-soft",
   // The one final confirmation inside a dialog that replaces or removes for good.
-  "danger-fill": "rounded-md bg-danger px-4 text-paper hover:bg-[color-mix(in_srgb,var(--color-danger)_86%,var(--color-ink))]",
+  "danger-fill":
+    "rounded-md bg-danger px-4 text-paper hover:bg-[color-mix(in_srgb,var(--color-danger)_86%,var(--color-ink))]",
 };
 
 /** A button's look, for a link that acts as one. */
@@ -39,7 +40,16 @@ type ButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children"> & {
 };
 
 /** A button; `type="button"` unless it says it submits. */
-export function Button({ kind = "secondary", icon, busy, className, children, disabled, type = "button", ...rest }: ButtonProps) {
+export function Button({
+  kind = "secondary",
+  icon,
+  busy,
+  className,
+  children,
+  disabled,
+  type = "button",
+  ...rest
+}: ButtonProps) {
   return (
     <button
       {...rest}
@@ -67,7 +77,15 @@ type IconButtonProps = Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" 
 const sizes = { sm: "size-8", md: "size-10", lg: "size-11" };
 
 /** A round button holding only a drawn icon (32–44px), named and titled. */
-export function IconButton({ icon, label, size = "md", onNight, className, type = "button", ...rest }: IconButtonProps) {
+export function IconButton({
+  icon,
+  label,
+  size = "md",
+  onNight,
+  className,
+  type = "button",
+  ...rest
+}: IconButtonProps) {
   return (
     <button
       {...rest}

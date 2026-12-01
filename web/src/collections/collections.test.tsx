@@ -19,7 +19,18 @@ afterEach(() => {
 const movies = { id: "l1", name: "Movies", kind: "movies" };
 const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member", main: false } };
 
-const card = (id: string, title: string, year = 2020) => ({ id, kind: "movie", title, year, copies: 1, available: true, origin: "provider", ids: [], watched: false, in_my_list: false });
+const card = (id: string, title: string, year = 2020) => ({
+  id,
+  kind: "movie",
+  title,
+  year,
+  copies: 1,
+  available: true,
+  origin: "provider",
+  ids: [],
+  watched: false,
+  in_my_list: false,
+});
 
 const lateNight = {
   id: "c1",
@@ -47,7 +58,13 @@ const topUnwatched = {
     library_row: null,
     kept_by: "Library sync",
     renamed: false,
-    rule: { version: 1, kind: "movie", match: { all: [{ field: "watch_state", op: "is", values: ["unwatched"] }] }, sort: { by: "audience_rating", descending: true }, limit: 20 },
+    rule: {
+      version: 1,
+      kind: "movie",
+      match: { all: [{ field: "watch_state", op: "is", values: ["unwatched"] }] },
+      sort: { by: "audience_rating", descending: true },
+      limit: 20,
+    },
   },
 };
 
@@ -68,11 +85,18 @@ function condition(field: string, op: string, values: Condition["values"]): Cond
 test("a rule reads as a lead and a line for each condition, the viewer's as the viewer", () => {
   const rule = newRule("movie");
   rule.limit = 20;
-  const any: Group = { key: "g", any: true, items: [condition("genre", "is", ["Thriller", "Horror"]), condition("content_rating", "is", ["R"])] };
+  const any: Group = {
+    key: "g",
+    any: true,
+    items: [condition("genre", "is", ["Thriller", "Horror"]), condition("content_rating", "is", ["R"])],
+  };
   rule.match.items = [any, condition("watch_state", "is", ["unwatched"])];
   const words = ruleWords(rule);
   expect(words.lead).toBe("The first 20 movies, newest added first, where:");
-  expect(words.lines).toEqual(["genre is “Thriller” or “Horror” or content rating is “R”", "the person looking hasn’t watched it"]);
+  expect(words.lines).toEqual([
+    "genre is “Thriller” or “Horror” or content rating is “R”",
+    "the person looking hasn’t watched it",
+  ]);
   expect(ruleWords(newRule("show")).lead).toBe("All shows, newest added first.");
 });
 
@@ -80,7 +104,12 @@ test("a rule goes to the server and back as it was, and a refusal finds its row"
   const json = {
     version: 1,
     kind: "movie",
-    match: { all: [{ field: "director", op: "is", values: ["Chris Nolan"] }, { any: [{ field: "added", op: "in_last", values: [30], unit: "days" }] }] },
+    match: {
+      all: [
+        { field: "director", op: "is", values: ["Chris Nolan"] },
+        { any: [{ field: "added", op: "in_last", values: [30], unit: "days" }] },
+      ],
+    },
     sort: { by: "title", descending: false },
     limit: 5,
   };
@@ -98,7 +127,10 @@ test("a rule goes to the server and back as it was, and a refusal finds its row"
 
 test("a library's Collections tab has a shelf per category, and its line and New collection for administrators", async () => {
   signedIn({
-    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight, topUnwatched] } }),
+    "GET /api/v1/libraries/l1/collections": () => ({
+      status: 200,
+      body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight, topUnwatched] },
+    }),
   });
   start("/libraries/l1/collections");
   expect(await screen.findByRole("heading", { name: "Highlights" })).toBeTruthy();
@@ -106,7 +138,9 @@ test("a library's Collections tab has a shelf per category, and its line and New
   expect(screen.getByText("2 collections in Movies, in 1 category")).toBeTruthy();
   expect(screen.getByRole("link", { name: "Late Night, 2 movies" }).getAttribute("href")).toBe("/collections/c1");
   expect(screen.getByRole("link", { name: "Top Unwatched, Smart · 0 movies" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "New collection" }).getAttribute("href")).toBe("/libraries/l1/collections/new");
+  expect(screen.getByRole("link", { name: "New collection" }).getAttribute("href")).toBe(
+    "/libraries/l1/collections/new",
+  );
   const sections = screen.getByRole("navigation", { name: "Sections of Movies" });
   expect(within(sections).getByRole("link", { name: "Collections" }).getAttribute("aria-current")).toBe("page");
 });
@@ -143,7 +177,10 @@ test("a collection made for whoever is looking tells a watcher so, and when they
 test("an administrator reads how a smart collection is kept, and pins it to the library's home with Undo", async () => {
   let libraryRow: number | null = null;
   const sent = signedIn({
-    "GET /api/v1/collections/c2": () => ({ status: 200, body: { ...topUnwatched, made: { ...topUnwatched.made, library_row: libraryRow } } }),
+    "GET /api/v1/collections/c2": () => ({
+      status: 200,
+      body: { ...topUnwatched, made: { ...topUnwatched.made, library_row: libraryRow } },
+    }),
     "GET /api/v1/collections/c2/works": () => ({ status: 200, body: { items: [card("w1", "Tenet")], total: 1 } }),
     "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [lateNight, topUnwatched] } }),
     "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
@@ -169,14 +206,23 @@ test("an administrator reads how a smart collection is kept, and pins it to the 
   expect(screen.getByRole("link", { name: "Arrange the rows" }).getAttribute("href")).toBe("/libraries/l1/rows");
   await user.click(screen.getByRole("button", { name: "Undo" }));
   expect(await screen.findByText("Put back as it was.")).toBeTruthy();
-  expect(sent.filter((s) => s.route === "PATCH /api/v1/collections/c2").map((s) => s.body)).toEqual([{ on_library_home: true }, { on_library_home: false }]);
+  expect(sent.filter((s) => s.route === "PATCH /api/v1/collections/c2").map((s) => s.body)).toEqual([
+    { on_library_home: true },
+    { on_library_home: false },
+  ]);
 });
 
 test("the editor checks a condition left empty on its row, and marks the row the server refuses", async () => {
   const sent = signedIn({
-    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight] } }),
+    "GET /api/v1/libraries/l1/collections": () => ({
+      status: 200,
+      body: { categories: [{ id: "k1", title: "Highlights" }], items: [lateNight] },
+    }),
     "GET /api/v1/libraries/l1/genres": () => ({ status: 200, body: { items: ["Thriller"] } }),
-    "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 7, items: [card("w1", "Tenet")], for_whoever_is_looking: false } }),
+    "POST /api/v1/rules/count": () => ({
+      status: 200,
+      body: { total: 7, items: [card("w1", "Tenet")], for_whoever_is_looking: false },
+    }),
     "POST /api/v1/libraries/l1/collections": () => ({
       status: 422,
       body: {
@@ -245,7 +291,13 @@ test("a new category is named in a field under the select, made before the colle
 });
 
 test("a member's smart playlist has no Label field", async () => {
-  signedIn({ "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }), "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }) }, member);
+  signedIn(
+    {
+      "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+      "POST /api/v1/rules/count": () => ({ status: 200, body: { total: 0, items: [], for_whoever_is_looking: false } }),
+    },
+    member,
+  );
   const user = userEvent.setup();
   start("/playlists/new");
   await user.click(await screen.findByRole("radio", { name: "Whatever a rule finds" }));
@@ -284,7 +336,10 @@ test("a playlist's rows move and come out with Undo, and say where they went", a
     { id: "e3", work: { ...card("w3", "Slow Horses"), kind: "show", seasons: 5 } },
   ];
   const sent = signedIn({
-    "GET /api/v1/playlists/p1": () => ({ status: 200, body: { id: "p1", title: "Family Night", count: order.length, covers: [], smart: false, created: 1, updated: 1 } }),
+    "GET /api/v1/playlists/p1": () => ({
+      status: 200,
+      body: { id: "p1", title: "Family Night", count: order.length, covers: [], smart: false, created: 1, updated: 1 },
+    }),
     "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/playlists/p1/entries": () => ({ status: 200, body: { items: order } }),
     "PUT /api/v1/playlists/p1/entries/e1/position": (body) => {
@@ -317,9 +372,26 @@ test("a smart playlist's rows are numbered, without Move or Remove, its rule abo
   signedIn({
     "GET /api/v1/playlists/p2": () => ({
       status: 200,
-      body: { id: "p2", title: "Short ones", count: 1, covers: [], smart: true, created: 1, updated: 1, rule: { version: 1, kind: "movie", match: { all: [{ field: "duration", op: "at_most", values: [90] }] }, sort: { by: "title", descending: false } } },
+      body: {
+        id: "p2",
+        title: "Short ones",
+        count: 1,
+        covers: [],
+        smart: true,
+        created: 1,
+        updated: 1,
+        rule: {
+          version: 1,
+          kind: "movie",
+          match: { all: [{ field: "duration", op: "at_most", values: [90] }] },
+          sort: { by: "title", descending: false },
+        },
+      },
     }),
-    "GET /api/v1/playlists/p2/entries": () => ({ status: 200, body: { items: [{ id: "w1", work: card("w1", "Tenet") }] } }),
+    "GET /api/v1/playlists/p2/entries": () => ({
+      status: 200,
+      body: { items: [{ id: "w1", work: card("w1", "Tenet") }] },
+    }),
   });
   start("/playlists/p2");
   expect(await screen.findByText("run time is at most 90 minutes")).toBeTruthy();
@@ -331,8 +403,18 @@ test("a smart playlist's rows are numbered, without Move or Remove, its rule abo
 test("a poster's ⋯ opens its menu by keyboard, and adds to a playlist from there", async () => {
   let held: string[] = [];
   const sent = signedIn({
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [card("w1", "Tenet")] }] } }),
-    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [{ id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 }] } }),
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [card("w1", "Tenet")] }],
+      },
+    }),
+    "GET /api/v1/playlists": () => ({
+      status: 200,
+      body: {
+        items: [{ id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 }],
+      },
+    }),
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: held } }),
     "POST /api/v1/playlists/p1/entries": () => {
       held = ["p1"];
@@ -357,7 +439,12 @@ test("a poster's ⋯ opens its menu by keyboard, and adds to a playlist from the
 test("a limited profile's card menu has no Mark as watched", async () => {
   signedIn(
     {
-      "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [card("w1", "Tenet")] }] } }),
+      "GET /api/v1/home": () => ({
+        status: 200,
+        body: {
+          rows: [{ kind: "recently_added", title: "Recently Added", library: "l1", items: [card("w1", "Tenet")] }],
+        },
+      }),
     },
     member,
   );
@@ -378,7 +465,10 @@ test("Home's rows are arranged in place: moved, taken off and added, each saved"
       rows = ids.map((id) => all.find((c) => c.id === id)!);
       return { status: 200, body: { items: rows } };
     },
-    "GET /api/v1/libraries/l1/collections": () => ({ status: 200, body: { categories: [], items: [lateNight, topUnwatched, { ...lateNight, id: "c4", title: "Comfort" }] } }),
+    "GET /api/v1/libraries/l1/collections": () => ({
+      status: 200,
+      body: { categories: [], items: [lateNight, topUnwatched, { ...lateNight, id: "c4", title: "Comfort" }] },
+    }),
   });
   const user = userEvent.setup();
   start("/rows/home");
@@ -412,7 +502,12 @@ test("a work's page adds it to a playlist from More, and lists the collections i
     "GET /api/v1/works/w1/playlists": () => ({ status: 200, body: { playlists: ["p1", "p2"] } }),
     "GET /api/v1/playlists": () => ({
       status: 200,
-      body: { items: [{ id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 }, { id: "p2", title: "Sundays", count: 2, covers: [], smart: false, created: 1, updated: 1 }] },
+      body: {
+        items: [
+          { id: "p1", title: "Family Night", count: 5, covers: [], smart: false, created: 1, updated: 1 },
+          { id: "p2", title: "Sundays", count: 2, covers: [], smart: false, created: 1, updated: 1 },
+        ],
+      },
     }),
   });
   const user = userEvent.setup();

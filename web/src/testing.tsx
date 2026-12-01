@@ -8,7 +8,10 @@ import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { App } from "./App";
 import { forgetRemote } from "./remote/socket";
 
-export type Handler = (body: unknown, url: URL) => { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
+export type Handler = (
+  body: unknown,
+  url: URL,
+) => { status: number; body?: unknown; raw?: string; headers?: Record<string, string> };
 
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
 export function serve(routes: Record<string, Handler>) {
@@ -20,7 +23,10 @@ export function serve(routes: Record<string, Handler>) {
     const json = (request.headers.get("Content-Type") ?? "").includes("json") || !request.headers.get("Content-Type");
     const body = text ? (json ? JSON.parse(text) : text) : undefined;
     sent.push({ route, body, headers: request.headers });
-    const answer = routes[route]?.(body, new URL(request.url)) ?? { status: 404, body: { code: "not_found", message: "There's nothing here." } };
+    const answer = routes[route]?.(body, new URL(request.url)) ?? {
+      status: 404,
+      body: { code: "not_found", message: "There's nothing here." },
+    };
     return new Response(answer.raw ?? (answer.body === undefined ? null : JSON.stringify(answer.body)), {
       status: answer.status,
       headers: { "Content-Type": "application/json", ...answer.headers },
@@ -30,7 +36,12 @@ export function serve(routes: Record<string, Handler>) {
 }
 
 /** Where the client is, as its address bar would show it, and the addresses it has shown since it started. */
-export const at: { current: string; state: unknown; visited: string[]; navigate: (to: string) => void } = { current: "", state: null, visited: [], navigate: () => {} };
+export const at: { current: string; state: unknown; visited: string[]; navigate: (to: string) => void } = {
+  current: "",
+  state: null,
+  visited: [],
+  navigate: () => {},
+};
 
 function Where() {
   const location = useLocation();
@@ -62,7 +73,11 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   render(
     <Wrap>
       <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={[{ pathname: new URL(path, "http://x").pathname, search: new URL(path, "http://x").search, state }]}>
+        <MemoryRouter
+          initialEntries={[
+            { pathname: new URL(path, "http://x").pathname, search: new URL(path, "http://x").search, state },
+          ]}
+        >
           <App />
           <Where />
         </MemoryRouter>
@@ -73,7 +88,6 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
 }
 
 export const me = { account: { id: "a", name: "Sam" }, profile: { id: "p", name: "Sam", role: "owner" } };
-
 
 /**
  * The event stream, stood in for: the streams the client opened (their

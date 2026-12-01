@@ -27,7 +27,8 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
   const form = useRef<HTMLFormElement>(null);
   const name = me.account.name;
   const change = useMutation({
-    mutationFn: (body: { current: string; new: string }) => call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } })),
+    mutationFn: (body: { current: string; new: string }) =>
+      call(api.POST("/api/v1/account/password", { body: { ...body, sign_out_elsewhere: true } })),
     onSuccess: async () => {
       // In, as anyone signing in is: "Who's watching?" when there's a choice.
       const picks = await client.fetchQuery({ ...picksQuery, staleTime: 0 }).catch(() => []);
@@ -85,7 +86,13 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
         <div role="alert" className={said ? "mt-6" : undefined}>
           {said && <Notice tone="problem" title={said} live={false} />}
         </div>
-        <form ref={form} onSubmit={submit} noValidate aria-busy={change.isPending || undefined} className="mt-8 flex flex-col gap-5">
+        <form
+          ref={form}
+          onSubmit={submit}
+          noValidate
+          aria-busy={change.isPending || undefined}
+          className="mt-8 flex flex-col gap-5"
+        >
           {/* For password managers: whose password this is. */}
           <input type="text" name="username" autoComplete="username" value={name} readOnly hidden />
           <Field
@@ -119,7 +126,12 @@ export function ChoosePasswordPage({ me }: { me: Me }) {
             <Rules id={rulesId} password={next} name={name} turnedDown={turnedDown} />
           </div>
           <div className="mt-3">
-            <Button type="submit" kind="primary" busy={change.isPending && t("choose.saving")} className="min-h-12 px-6 text-base max-wide:w-full">
+            <Button
+              type="submit"
+              kind="primary"
+              busy={change.isPending && t("choose.saving")}
+              className="min-h-12 px-6 text-base max-wide:w-full"
+            >
               {t("choose.save")}
             </Button>
           </div>

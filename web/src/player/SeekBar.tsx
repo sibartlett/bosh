@@ -16,7 +16,11 @@ export function spoken(ms: number): string {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const x = s % 60;
-  return [h && t("player:spoken.hours", { count: h }), m && t("player:spoken.minutes", { count: m }), (x || (!h && !m)) && t("player:spoken.seconds", { count: x })]
+  return [
+    h && t("player:spoken.hours", { count: h }),
+    m && t("player:spoken.minutes", { count: m }),
+    (x || (!h && !m)) && t("player:spoken.seconds", { count: x }),
+  ]
     .filter(Boolean)
     .join(" ");
 }

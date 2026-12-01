@@ -36,7 +36,11 @@ function picksFrom(current: Who, more: Who[] = []) {
 }
 
 /** A signed-in server whose session is on `who`, switching as `switchTo` answers. */
-function household(who: Who, switchTo: (body: { profile: string; pin?: string | null }) => ReturnType<Handler>, more: Record<string, Handler> = {}) {
+function household(
+  who: Who,
+  switchTo: (body: { profile: string; pin?: string | null }) => ReturnType<Handler>,
+  more: Record<string, Handler> = {},
+) {
   let now = who;
   const sent = serve({
     "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
@@ -57,7 +61,8 @@ function household(who: Who, switchTo: (body: { profile: string; pin?: string | 
 }
 
 const switched = (): ReturnType<Handler> => ({ status: 200 });
-const switches = (sent: { route: string; body: unknown }[]) => sent.filter((s) => s.route === "POST /api/v1/auth/switch").map((s) => s.body);
+const switches = (sent: { route: string; body: unknown }[]) =>
+  sent.filter((s) => s.route === "POST /api/v1/auth/switch").map((s) => s.body);
 
 test("signing in to an account with several profiles asks who's watching, and a choice without a PIN goes Home as it", async () => {
   let signedIn = false;
@@ -69,7 +74,10 @@ test("signing in to an account with several profiles asks who's watching, and a 
       return switched();
     },
     {
-      "GET /api/v1/me": () => (signedIn ? { status: 200, body: { account, profile: now } } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+      "GET /api/v1/me": () =>
+        signedIn
+          ? { status: 200, body: { account, profile: now } }
+          : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
       "POST /api/v1/auth/sign-in": () => {
         signedIn = true;
         return { status: 200, body: { account, profile: simon } };
@@ -147,12 +155,18 @@ test("the user menu shows the profile's picture, on its button and in the menu",
 test("signing in to an account with one profile goes straight Home", async () => {
   let signedIn = false;
   household(simon, switched, {
-    "GET /api/v1/me": () => (signedIn ? { status: 200, body: { account, profile: simon } } : { status: 401, body: { code: "unauthorized", message: "Sign in first." } }),
+    "GET /api/v1/me": () =>
+      signedIn
+        ? { status: 200, body: { account, profile: simon } }
+        : { status: 401, body: { code: "unauthorized", message: "Sign in first." } },
     "POST /api/v1/auth/sign-in": () => {
       signedIn = true;
       return { status: 200, body: { account, profile: simon } };
     },
-    "GET /api/v1/account/profiles": () => ({ status: 200, body: [{ ...simon, picture: null, current: true, pin_needed: false }] }),
+    "GET /api/v1/account/profiles": () => ({
+      status: 200,
+      body: [{ ...simon, picture: null, current: true, pin_needed: false }],
+    }),
   });
   const user = userEvent.setup();
   start("/sign-in");
@@ -209,7 +223,11 @@ test("a profile with a PIN asks for it: too short, wrong, then right", async () 
 });
 
 test("after too many wrong PINs, the PIN rests and says for how long, then asks again", async () => {
-  household(kids, () => ({ status: 429, headers: { "Retry-After": "840" }, body: { code: "too_many_requests", message: "Too many tries." } }));
+  household(kids, () => ({
+    status: 429,
+    headers: { "Retry-After": "840" },
+    body: { code: "too_many_requests", message: "Too many tries." },
+  }));
   const user = userEvent.setup();
   start("/profiles/p-alex");
   await user.type(await screen.findByLabelText("Enter Alex's PIN"), "1111");
@@ -260,7 +278,9 @@ test("the user menu lists the other profiles, and switches to one without a PIN 
 });
 
 test("switching in the menu asks for a PIN in place of the profiles, with Back, and the menu drops it as it closes", async () => {
-  const sent = household(kids, ({ pin }) => (pin === "2468" ? switched() : { status: 422, body: { code: "wrong_pin", message: "Wrong." } }));
+  const sent = household(kids, ({ pin }) =>
+    pin === "2468" ? switched() : { status: 422, body: { code: "wrong_pin", message: "Wrong." } },
+  );
   const user = userEvent.setup();
   start("/");
   const menuButton = await screen.findByRole("button", { name: /User menu/ });
@@ -331,7 +351,10 @@ test("a switch forgets what the old profile saw: a work it can't see answers Not
     },
     {
       // Kids doesn't see it: the server answers as for one that doesn't exist.
-      "GET /api/v1/works/w9": () => (profile === simon ? { status: 200, body: tenet } : { status: 404, body: { code: "not_found", message: "There's nothing here." } }),
+      "GET /api/v1/works/w9": () =>
+        profile === simon
+          ? { status: 200, body: tenet }
+          : { status: 404, body: { code: "not_found", message: "There's nothing here." } },
     },
   );
   const user = userEvent.setup();
@@ -354,13 +377,26 @@ test("on a TV, Who's watching? starts on the first face, and the remote's arrows
     const i = all.indexOf(this);
     const left = i < 0 ? 0 : 100 + i * 160;
     const top = i < 0 ? 600 : 300;
-    return { left, right: left + 128, top, bottom: top + 150, width: 128, height: 150, x: left, y: top, toJSON: () => ({}) } as DOMRect;
+    return {
+      left,
+      right: left + 128,
+      top,
+      bottom: top + 150,
+      width: 128,
+      height: 150,
+      x: left,
+      y: top,
+      toJSON: () => ({}),
+    } as DOMRect;
   });
   try {
     household(simon, switched);
     start("/profiles");
     await screen.findByRole("button", { name: "Kids" });
-    const focused = () => (document.activeElement?.matches(".who-choice") ? document.activeElement.querySelector(".who-name")?.textContent : undefined);
+    const focused = () =>
+      document.activeElement?.matches(".who-choice")
+        ? document.activeElement.querySelector(".who-name")?.textContent
+        : undefined;
     await waitFor(() => expect(focused()).toBe("Simon"));
     fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
     expect(focused()).toBe("Alex");
@@ -377,16 +413,23 @@ test("on a TV, Who's watching? starts on the first face, and the remote's arrows
 
 test("a profile that asks for its PIN after all, since the faces were shown, asks for it", async () => {
   let pinSet = false;
-  household(kids, ({ pin }) => {
-    if (!pin) {
-      pinSet = true;
-      return { status: 403, body: { code: "pin_needed", message: "Enter the profile's PIN." } };
-    }
-    return switched();
-  }, {
-    // The faces were shown before Robin's PIN was set.
-    "GET /api/v1/account/profiles": () => ({ status: 200, body: picksFrom(kids).map((p) => ({ ...p, pin_needed: p.name === "Robin" ? pinSet : p.pin_needed })) }),
-  });
+  household(
+    kids,
+    ({ pin }) => {
+      if (!pin) {
+        pinSet = true;
+        return { status: 403, body: { code: "pin_needed", message: "Enter the profile's PIN." } };
+      }
+      return switched();
+    },
+    {
+      // The faces were shown before Robin's PIN was set.
+      "GET /api/v1/account/profiles": () => ({
+        status: 200,
+        body: picksFrom(kids).map((p) => ({ ...p, pin_needed: p.name === "Robin" ? pinSet : p.pin_needed })),
+      }),
+    },
+  );
   const user = userEvent.setup();
   start("/profiles");
   await user.click(await screen.findByRole("button", { name: "Robin" }));

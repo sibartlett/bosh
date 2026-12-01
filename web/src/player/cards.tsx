@@ -14,7 +14,9 @@ function Card(props: { className?: string; role?: "status" | "alert"; focus?: bo
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (props.focus === false) return;
-    ref.current?.querySelector<HTMLElement>(".p-card-actions button, .p-card-actions a")?.focus({ preventScroll: true });
+    ref.current
+      ?.querySelector<HTMLElement>(".p-card-actions button, .p-card-actions a")
+      ?.focus({ preventScroll: true });
   }, []);
   return (
     <div className="p-overlay" role="group" aria-labelledby="p-overlay-title">
@@ -44,12 +46,22 @@ function Back(props: { title: string | null; onBack: () => void; cancel?: boolea
 }
 
 /** Asked when the player opens without being told where to start: a bookmark, a reload. */
-export function ResumeCard(props: { title: string | null; at: number; length: number | null; onResume: () => void; onStartOver: () => void }) {
+export function ResumeCard(props: {
+  title: string | null;
+  at: number;
+  length: number | null;
+  onResume: () => void;
+  onStartOver: () => void;
+}) {
   const { t } = useTranslation("player");
   return (
     <Card>
       <h3 id="p-overlay-title">
-        {props.title ? <Trans t={t} i18nKey="cards.resumeTitle" components={{ title: <bdi>{props.title}</bdi> }} /> : t("cards.resume")}
+        {props.title ? (
+          <Trans t={t} i18nKey="cards.resumeTitle" components={{ title: <bdi>{props.title}</bdi> }} />
+        ) : (
+          t("cards.resume")
+        )}
       </h3>
       <p>
         {props.length
@@ -70,7 +82,12 @@ export function ResumeCard(props: { title: string | null; at: number; length: nu
   );
 }
 
-export function StartingCard(props: { title: string | null; converting: boolean; focus?: boolean; onBack: () => void }) {
+export function StartingCard(props: {
+  title: string | null;
+  converting: boolean;
+  focus?: boolean;
+  onBack: () => void;
+}) {
   const { t } = useTranslation("player");
   return (
     <Card className="p-starting" role="status" focus={props.focus}>
@@ -78,7 +95,11 @@ export function StartingCard(props: { title: string | null; converting: boolean;
         <circle cx="24" cy="24" r="20" />
       </svg>
       <h3 id="p-overlay-title">
-        {props.title ? <Trans t={t} i18nKey="cards.startingTitle" components={{ title: <bdi>{props.title}</bdi> }} /> : t("cards.starting")}
+        {props.title ? (
+          <Trans t={t} i18nKey="cards.startingTitle" components={{ title: <bdi>{props.title}</bdi> }} />
+        ) : (
+          t("cards.starting")
+        )}
       </h3>
       <p>{props.converting ? t("cards.converting") : t("cards.asking")}</p>
       <div className="p-card-actions">
@@ -89,7 +110,12 @@ export function StartingCard(props: { title: string | null; converting: boolean;
 }
 
 /** What the card says for each problem: its title, its words, who can change it, and its main action. */
-function words(problem: Problem, name: string, admin: boolean, owner?: string | null): { title: string; message: ReactNode; who?: ReactNode; retry?: string; home?: boolean } {
+function words(
+  problem: Problem,
+  name: string,
+  admin: boolean,
+  owner?: string | null,
+): { title: string; message: ReactNode; who?: ReactNode; retry?: string; home?: boolean } {
   switch (problem.kind) {
     case "not-playable":
       return {
@@ -104,8 +130,10 @@ function words(problem: Problem, name: string, admin: boolean, owner?: string | 
           <Link className="p-link" to="/settings/playback">
             {t("player:cards.turnOnConversion")}
           </Link>
+        ) : owner ? (
+          t("player:cards.askOwnerNamed", { owner })
         ) : (
-          owner ? t("player:cards.askOwnerNamed", { owner }) : t("player:cards.askOwner")
+          t("player:cards.askOwner")
         ),
       };
     case "unavailable":
@@ -151,7 +179,15 @@ export function ErrorCard(props: {
   return (
     <Card className="p-error" role="alert">
       <span className={trouble ? "p-error-mark is-trouble" : "p-error-mark"}>
-        <PIcon name={props.problem.kind === "unavailable" ? "offline" : props.problem.kind === "nothing-here" ? "search" : "alert"} />
+        <PIcon
+          name={
+            props.problem.kind === "unavailable"
+              ? "offline"
+              : props.problem.kind === "nothing-here"
+                ? "search"
+                : "alert"
+          }
+        />
       </span>
       <h3 id="p-overlay-title">{said.title}</h3>
       <p>{said.message}</p>
@@ -200,7 +236,11 @@ export function EndedCard(props: {
     return (
       <Card>
         <h3 id="p-overlay-title">
-          {props.title ? <Trans t={t} i18nKey="cards.finishedTitle" components={{ title: <bdi>{props.title}</bdi> }} /> : t("cards.finished")}
+          {props.title ? (
+            <Trans t={t} i18nKey="cards.finishedTitle" components={{ title: <bdi>{props.title}</bdi> }} />
+          ) : (
+            t("cards.finished")
+          )}
         </h3>
         <div className="p-card-actions">
           {props.next && (
@@ -223,12 +263,23 @@ export function EndedCard(props: {
       <span className="p-error-mark">
         <PIcon name="alert" />
       </span>
-      <h3 id="p-overlay-title">{props.stop ? <Trans t={t} i18nKey="cards.stoppedBy" components={{ name: <bdi /> }} values={{ name: props.stop.by }} /> : t("cards.stopped")}</h3>
+      <h3 id="p-overlay-title">
+        {props.stop ? (
+          <Trans t={t} i18nKey="cards.stoppedBy" components={{ name: <bdi /> }} values={{ name: props.stop.by }} />
+        ) : (
+          t("cards.stopped")
+        )}
+      </h3>
       {props.stop ? (
         // Their words, as text: never read as markup.
         props.stop.message ? (
           <p className="p-card-message">
-            <Trans t={t} i18nKey="cards.stopMessage" components={{ message: <bdi /> }} values={{ message: props.stop.message }} />
+            <Trans
+              t={t}
+              i18nKey="cards.stopMessage"
+              components={{ message: <bdi /> }}
+              values={{ message: props.stop.message }}
+            />
           </p>
         ) : (
           <p>{t("cards.stoppedNoMessage")}</p>

@@ -39,7 +39,9 @@ function byDay(plays: Play[]): { day: string; plays: Play[] }[] {
 export function History() {
   const { t } = useTranslation("activity");
   const [params, setParams] = useSearchParams();
-  const filter: HistoryFilter = Object.fromEntries(FILTERS.flatMap((name) => (params.get(name) ? [[name, params.get(name) ?? ""]] : [])));
+  const filter: HistoryFilter = Object.fromEntries(
+    FILTERS.flatMap((name) => (params.get(name) ? [[name, params.get(name) ?? ""]] : [])),
+  );
   const filtering = Object.keys(filter).length > 0;
   const history = useInfiniteQuery(historyQuery(filter));
   const first = useRef<HTMLSelectElement>(null);
@@ -82,7 +84,12 @@ export function History() {
 
   return (
     <div className="flex flex-col" aria-busy={history.isPlaceholderData || undefined}>
-      <form className="hist-filters" role="search" aria-label={t("history.filters")} onSubmit={(event) => event.preventDefault()}>
+      <form
+        className="hist-filters"
+        role="search"
+        aria-label={t("history.filters")}
+        onSubmit={(event) => event.preventDefault()}
+      >
         {FILTERS.map((name) => (
           <Field key={name} label={t(`history.${name}`)} required={false} className="hist-filter">
             {(control) => (
@@ -95,7 +102,9 @@ export function History() {
               >
                 <option value="">{t("history.all")}</option>
                 {/* A filter from an old address that's no longer a choice still shows as chosen. */}
-                {filter[name] && !options[name].some((o) => o.value === filter[name]) && <option value={filter[name]}>{filter[name]}</option>}
+                {filter[name] && !options[name].some((o) => o.value === filter[name]) && (
+                  <option value={filter[name]}>{filter[name]}</option>
+                )}
                 {options[name].map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
@@ -116,7 +125,15 @@ export function History() {
       </p>
       {history.error && <Problem error={history.error} retry={() => void history.refetch()} />}
       {plays.length === 0 && !waiting ? (
-        <EmptyState icon="search" title={t("history.noMatchTitle")} action={<Button kind="secondary" onClick={clear}>{t("history.clear")}</Button>}>
+        <EmptyState
+          icon="search"
+          title={t("history.noMatchTitle")}
+          action={
+            <Button kind="secondary" onClick={clear}>
+              {t("history.clear")}
+            </Button>
+          }
+        >
           {t("history.noMatch")}
         </EmptyState>
       ) : (
@@ -124,7 +141,12 @@ export function History() {
       )}
       {history.hasNextPage && !waiting && (
         <div>
-          <Button kind="secondary" className="hist-more" busy={history.isFetchingNextPage ? t("history.more") : false} onClick={() => void history.fetchNextPage()}>
+          <Button
+            kind="secondary"
+            className="hist-more"
+            busy={history.isFetchingNextPage ? t("history.more") : false}
+            onClick={() => void history.fetchNextPage()}
+          >
             {t("history.more")}
           </Button>
         </div>
@@ -146,7 +168,12 @@ function Day({ day, plays }: { day: string; plays: Play[] }) {
       ? t("history.today")
       : day === yesterday
         ? t("history.yesterday")
-        : date(noon, noon.getFullYear() === now.getFullYear() ? { weekday: "long", month: "long", day: "numeric" } : { weekday: "long", month: "long", day: "numeric", year: "numeric" });
+        : date(
+            noon,
+            noon.getFullYear() === now.getFullYear()
+              ? { weekday: "long", month: "long", day: "numeric" }
+              : { weekday: "long", month: "long", day: "numeric", year: "numeric" },
+          );
   return (
     <section className="hist-day" aria-labelledby={`hd-${day}`}>
       <h2 id={`hd-${day}`}>{name}</h2>
@@ -165,19 +192,37 @@ function Row({ play }: { play: Play }) {
   const episode = work.show != null && work.season != null && work.episode != null;
   const title = episode ? (work.show?.name ?? work.title) : work.title;
   const about = [
-    episode ? t("history.episode", { season: work.season, episode: work.episode, title: work.title }) : work.year != null ? String(work.year) : null,
+    episode
+      ? t("history.episode", { season: work.season, episode: work.episode, title: work.title })
+      : work.year != null
+        ? String(work.year)
+        : null,
     play.library?.name ?? null,
   ]
     .filter(Boolean)
     .join(" · ");
   // Short of the end, unless it finished: "Stopped at 100%" would say both.
-  const share = play.position_ms != null && play.duration_ms ? Math.min(99, Math.max(0, (play.position_ms / play.duration_ms) * 100)) : null;
-  const end = play.ended == null ? t("history.watchingNow") : play.finished ? t("history.finished") : share != null ? t("history.stoppedAt", { share: percent(share) }) : null;
+  const share =
+    play.position_ms != null && play.duration_ms
+      ? Math.min(99, Math.max(0, (play.position_ms / play.duration_ms) * 100))
+      : null;
+  const end =
+    play.ended == null
+      ? t("history.watchingNow")
+      : play.finished
+        ? t("history.finished")
+        : share != null
+          ? t("history.stoppedAt", { share: percent(share) })
+          : null;
   const method = (["direct", "remux", "audio", "transcode"] as const).find((m) => m === play.method) ?? "direct";
   return (
     <li className="hist">
       <time dateTime={play.started}>{date(new Date(play.started), { hour: "numeric", minute: "2-digit" })}</time>
-      {work.picture ? <img className="hist-thumb" src={work.picture.address} alt="" loading="lazy" /> : <span className="hist-thumb" aria-hidden="true" />}
+      {work.picture ? (
+        <img className="hist-thumb" src={work.picture.address} alt="" loading="lazy" />
+      ) : (
+        <span className="hist-thumb" aria-hidden="true" />
+      )}
       <span className="hist-what">
         {/* The work's page; an episode's opens its row on its show's page, in the show's order. */}
         <strong>
@@ -211,7 +256,10 @@ function Kept({ kept }: { kept?: string }) {
   if (!kept || !isKeep(kept)) return null;
   return (
     <p className="hist-kept">
-      {t(`history.kept.${kept}`)} <Link to="/settings/server#server-history" className="underline underline-offset-2 hover:text-ink">{t("history.change")}</Link>
+      {t(`history.kept.${kept}`)}{" "}
+      <Link to="/settings/server#server-history" className="underline underline-offset-2 hover:text-ink">
+        {t("history.change")}
+      </Link>
     </p>
   );
 }

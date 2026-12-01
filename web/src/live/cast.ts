@@ -53,7 +53,11 @@ function playsAChannel(target: Target): boolean {
 /** The device playing `channel` for this profile, if any. */
 export function castOf(remote: Remote, channel: string): Target | null {
   if (!casts()) return null;
-  return remote.targets.find((t) => t.reachable && castsChannels(t) && playsAChannel(t) && t.state.channel?.id === channel) ?? null;
+  return (
+    remote.targets.find(
+      (t) => t.reachable && castsChannels(t) && playsAChannel(t) && t.state.channel?.id === channel,
+    ) ?? null
+  );
 }
 
 /** Each channel playing on a device for this profile, by the channel's id. */
@@ -63,7 +67,8 @@ export function useChannelCasts(): ReadonlyMap<string, Target> {
   if (!casts()) return found;
   for (const target of remote.targets) {
     const channel = target.state.channel;
-    if (channel && target.reachable && castsChannels(target) && playsAChannel(target) && !found.has(channel.id)) found.set(channel.id, target);
+    if (channel && target.reachable && castsChannels(target) && playsAChannel(target) && !found.has(channel.id))
+      found.set(channel.id, target);
   }
   return found;
 }
@@ -83,12 +88,19 @@ export type Cast =
   | { kind: "pairing" }
   | { kind: "failed"; message: string; status: number };
 
-type Failure = { code?: string; message?: string; details?: { connections?: Busy[]; channel?: CastChannel; reason?: string } } | undefined;
+type Failure =
+  | { code?: string; message?: string; details?: { connections?: Busy[]; channel?: CastChannel; reason?: string } }
+  | undefined;
 
-function answered(data: { session: string; channel: CastChannel } | undefined, error: unknown, response: Response): Cast {
+function answered(
+  data: { session: string; channel: CastChannel } | undefined,
+  error: unknown,
+  response: Response,
+): Cast {
   if (data) return { kind: "playing", session: data.session, channel: data.channel };
   const failure = error as Failure;
-  if (failure?.code === "no_connection_free") return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
+  if (failure?.code === "no_connection_free")
+    return { kind: "busy", connections: failure.details?.connections ?? [], channel: failure.details?.channel ?? null };
   if (failure?.code === "pairing_needed") return { kind: "pairing" };
   if (response.status === 503 && failure?.details?.reason === "offline") return { kind: "offline" };
   return { kind: "failed", message: failure?.message ?? response.statusText, status: response.status };
@@ -103,7 +115,11 @@ function thrown(failed: unknown): Cast {
  * or in place of this browser's own live session (`replaces`), whose tuner
  * the device then joins. Answers once it plays.
  */
-export async function castChannel(device: string, channel: string, options: { takeOver?: string | null; replaces?: string | null } = {}): Promise<Cast> {
+export async function castChannel(
+  device: string,
+  channel: string,
+  options: { takeOver?: string | null; replaces?: string | null } = {},
+): Promise<Cast> {
   try {
     const { data, error, response } = await api.POST("/api/v1/cast/channel", {
       body: {
@@ -120,7 +136,11 @@ export async function castChannel(device: string, channel: string, options: { ta
 }
 
 /** Channel up (`next`) or down (`previous`) on `device`: the server's, round at the ends. */
-export async function stepChannel(device: string, direction: "next" | "previous", takeOver?: string | null): Promise<Cast> {
+export async function stepChannel(
+  device: string,
+  direction: "next" | "previous",
+  takeOver?: string | null,
+): Promise<Cast> {
   try {
     const { data, error, response } = await api.POST("/api/v1/cast/channel/step", {
       body: { device, direction, ...(takeOver ? { take_over: takeOver } : {}) },
@@ -150,7 +170,16 @@ export interface CastStopped {
   device: string;
   device_name: string;
   channel: CastChannel;
-  reason: "taken_over" | "taken_back" | "off_air" | "lost" | "stopped" | "recording" | "not_allowed" | "change_failed" | string;
+  reason:
+    | "taken_over"
+    | "taken_back"
+    | "off_air"
+    | "lost"
+    | "stopped"
+    | "recording"
+    | "not_allowed"
+    | "change_failed"
+    | string;
   by?: string | null;
   by_you?: boolean;
   taken_channel?: string | null;
@@ -192,7 +221,13 @@ export function useCastStopsWhileAlone(listening: boolean) {
     stream.addEventListener("cast_stopped", (event) => {
       try {
         const data = JSON.parse((event as MessageEvent<string>).data) as CastStopped;
-        if (typeof data?.device === "string" && typeof data.reason === "string" && data.channel && typeof data.channel === "object") noteCastStopped(data);
+        if (
+          typeof data?.device === "string" &&
+          typeof data.reason === "string" &&
+          data.channel &&
+          typeof data.channel === "object"
+        )
+          noteCastStopped(data);
       } catch {
         // Not an event this client reads.
       }

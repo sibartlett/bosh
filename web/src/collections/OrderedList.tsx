@@ -30,10 +30,19 @@ function onTv(): boolean {
 }
 
 /** A row's line: an episode's show and number, a film's year and genre, a show's seasons. */
-function lineOf(work: WorkInfo, t: (key: "ordered.seasons", options: { count: number; shown: string }) => string): string {
+function lineOf(
+  work: WorkInfo,
+  t: (key: "ordered.seasons", options: { count: number; shown: string }) => string,
+): string {
   const episode = episodeOf(work);
-  if (episode) return [episode.show_title, episode.season != null ? episodeCode(episode.season, episode.number) : null].filter(Boolean).join(" · ");
-  if (work.kind === "show") return [work.year, work.seasons ? t("ordered.seasons", { count: work.seasons, shown: count(work.seasons) }) : null].filter((p) => p != null).join(" · ");
+  if (episode)
+    return [episode.show_title, episode.season != null ? episodeCode(episode.season, episode.number) : null]
+      .filter(Boolean)
+      .join(" · ");
+  if (work.kind === "show")
+    return [work.year, work.seasons ? t("ordered.seasons", { count: work.seasons, shown: count(work.seasons) }) : null]
+      .filter((p) => p != null)
+      .join(" · ");
   return work.year != null ? String(work.year) : "";
 }
 
@@ -146,7 +155,13 @@ export function OrderedList(props: {
   const ordered = drag ? drag.order.map((key) => rows.find((r) => r.key === key)).filter((r): r is Row => !!r) : rows;
 
   return (
-    <ol ref={root} className={props.fixed ? "ord numbered" : "ord"} aria-label={props.label} onDragOver={(event) => drag && event.preventDefault()} onDrop={drop}>
+    <ol
+      ref={root}
+      className={props.fixed ? "ord numbered" : "ord"}
+      aria-label={props.label}
+      onDragOver={(event) => drag && event.preventDefault()}
+      onDrop={drop}
+    >
       {ordered.map((row, index) => {
         // An episode is named with its show and number, as its line shows them.
         const name = episodeOf(row.work) ? `${row.work.title}, ${lineOf(row.work, t)}` : row.work.title;
@@ -165,7 +180,9 @@ export function OrderedList(props: {
         return (
           <li
             key={row.key}
-            className={["ord-row", drag?.key === row.key ? "dragging" : null, shown === row.key ? "show-ctl" : null].filter(Boolean).join(" ")}
+            className={["ord-row", drag?.key === row.key ? "dragging" : null, shown === row.key ? "show-ctl" : null]
+              .filter(Boolean)
+              .join(" ")}
             data-row={row.key}
             draggable={draggable}
             onDragStart={draggable ? (event) => dragStart(event, row) : undefined}
@@ -181,7 +198,12 @@ export function OrderedList(props: {
               {count(index + 1)}
             </span>
             {props.onPlay ? (
-              <button type="button" className="ord-main" aria-label={t("ordered.play", { title: name })} onClick={() => props.onPlay?.(at)}>
+              <button
+                type="button"
+                className="ord-main"
+                aria-label={t("ordered.play", { title: name })}
+                onClick={() => props.onPlay?.(at)}
+              >
                 {main}
               </button>
             ) : (
@@ -224,7 +246,14 @@ export function OrderedList(props: {
                     <Icon name="down" />
                   </button>
                   {props.onRemove && (
-                    <button type="button" className="ord-btn" data-o="remove" aria-label={t("ordered.remove", { title: name })} title={t("ordered.removeShort")} onClick={() => void remove(row, at)}>
+                    <button
+                      type="button"
+                      className="ord-btn"
+                      data-o="remove"
+                      aria-label={t("ordered.remove", { title: name })}
+                      title={t("ordered.removeShort")}
+                      onClick={() => void remove(row, at)}
+                    >
                       <Icon name="close" />
                     </button>
                   )}

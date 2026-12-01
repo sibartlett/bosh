@@ -33,14 +33,20 @@ export function TopBar({ me }: { me: Me }) {
   // Sent with Enter: the search page keeps it among the recent ones.
   const go = (q: string, replace: boolean, send = false) => {
     sent.current = q.trim() ? q : "";
-    navigate(q.trim() ? `/search?q=${encodeURIComponent(q)}` : "/search", { replace, state: send ? { sent: true } : null });
+    navigate(q.trim() ? `/search?q=${encodeURIComponent(q)}` : "/search", {
+      replace,
+      state: send ? { sent: true } : null,
+    });
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
     go(typed, !!onSearch, true);
   };
   return (
-    <header data-tv="bar" className="sticky top-0 z-30 has-[[role=dialog]]:z-40 flex h-[52px] items-center gap-3 bg-paper px-gutter wide:h-[60px]">
+    <header
+      data-tv="bar"
+      className="sticky top-0 z-30 flex h-[52px] items-center gap-3 bg-paper px-gutter has-[[role=dialog]]:z-40 wide:h-[60px]"
+    >
       {/* The field takes the bar's room up to its widest; the gap after it only what's left. */}
       <form role="search" onSubmit={submit} className="relative flex max-w-[34rem] flex-[999_1_0%] items-center">
         <Icon name="search" className="pointer-events-none absolute left-3 size-5 text-muted" />
@@ -57,7 +63,7 @@ export function TopBar({ me }: { me: Me }) {
             setTyped(e.target.value);
             go(e.target.value, !!onSearch);
           }}
-          className="peer h-10 w-full rounded-full border border-line bg-sunken pr-4 pl-10 wide:pointer-fine:pr-10 text-base text-ink placeholder:text-muted"
+          className="peer h-10 w-full rounded-full border border-line bg-sunken pr-4 pl-10 text-base text-ink placeholder:text-muted wide:pointer-fine:pr-10"
         />
         {/* On desktop, while empty: the key that brings focus here. */}
         <kbd

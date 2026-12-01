@@ -14,7 +14,18 @@ import { count } from "../format";
 import { locale } from "../i18n";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
 import { Button, cx, Dialog, EmptyState, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
-import { adminGroupsQuery, byRegion, finds, LISTED_AT_MOST, liveKey, providersQuery, regionName, START_AT_MOST, type GroupEdit, type Provider } from "./data";
+import {
+  adminGroupsQuery,
+  byRegion,
+  finds,
+  LISTED_AT_MOST,
+  liveKey,
+  providersQuery,
+  regionName,
+  START_AT_MOST,
+  type GroupEdit,
+  type Provider,
+} from "./data";
 import { Chevron, Grip, LiveTabs, MoveButtons, Pill, RegionTag, Sent, useReorder, useTyped } from "./parts";
 import { NoProvider } from "./Providers";
 
@@ -24,7 +35,8 @@ type Change = { hidden?: boolean; name?: string; seen?: boolean; start_here?: bo
 function useGroupChange() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, change }: { id: string; change: Change }) => call(api.PATCH("/api/v1/live/admin/groups/{id}", { params: { path: { id } }, body: change })),
+    mutationFn: ({ id, change }: { id: string; change: Change }) =>
+      call(api.PATCH("/api/v1/live/admin/groups/{id}", { params: { path: { id } }, body: change })),
     onMutate: async ({ id, change }) => {
       await client.cancelQueries({ queryKey: adminGroupsQuery.queryKey });
       const before = client.getQueryData<{ items: GroupEdit[] }>(adminGroupsQuery.queryKey);
@@ -32,7 +44,13 @@ function useGroupChange() {
         client.setQueryData(adminGroupsQuery.queryKey, {
           items: before.items.map((g) =>
             g.id === id
-              ? { ...g, ...(change.hidden !== undefined && { hidden: change.hidden }), ...(change.name && { name: change.name, renamed: true }), ...(change.start_here !== undefined && { start_here: change.start_here }), ...(change.seen && { is_new: false }) }
+              ? {
+                  ...g,
+                  ...(change.hidden !== undefined && { hidden: change.hidden }),
+                  ...(change.name && { name: change.name, renamed: true }),
+                  ...(change.start_here !== undefined && { start_here: change.start_here }),
+                  ...(change.seen && { is_new: false }),
+                }
               : g,
           ),
         });
@@ -52,7 +70,9 @@ function useGroupsChange() {
   return useMutation({
     // The server takes every group there can be at once.
     mutationFn: async ({ ids, ...change }: { ids: string[]; hidden?: boolean; seen?: boolean; said?: string }) => {
-      await call(api.POST("/api/v1/live/admin/groups/bulk", { body: { ids, hidden: change.hidden, seen: change.seen } }));
+      await call(
+        api.POST("/api/v1/live/admin/groups/bulk", { body: { ids, hidden: change.hidden, seen: change.seen } }),
+      );
     },
     onMutate: async ({ ids, hidden, seen }) => {
       await client.cancelQueries({ queryKey: adminGroupsQuery.queryKey });
@@ -62,7 +82,12 @@ function useGroupsChange() {
         client.setQueryData(adminGroupsQuery.queryKey, {
           items: before.items.map((g) =>
             changing.has(g.id)
-              ? { ...g, ...(hidden !== undefined && { hidden, is_new: false }), ...(hidden && { start_here: false }), ...(seen && { is_new: false }) }
+              ? {
+                  ...g,
+                  ...(hidden !== undefined && { hidden, is_new: false }),
+                  ...(hidden && { start_here: false }),
+                  ...(seen && { is_new: false }),
+                }
               : g,
           ),
         });
@@ -100,7 +125,11 @@ export function GroupsPage() {
         <>
           {small.length > 0 && <Ordered groups={small} all={items} providers={list} heading={large.length > 0} />}
           {large.map((p) => (
-            <LargeGroups key={p.id} provider={p} groups={items.filter((g) => g.providers.includes(p.id) && isLargeOnly(g))} />
+            <LargeGroups
+              key={p.id}
+              provider={p}
+              groups={items.filter((g) => g.providers.includes(p.id) && isLargeOnly(g))}
+            />
           ))}
           <ProvidersOrder providers={list} />
         </>
@@ -117,29 +146,50 @@ function NewGroups({ groups }: { groups: GroupEdit[] }) {
   if (fresh.length === 0) return null;
   return (
     <>
-    <Notice
-      className="max-w-[56rem]"
-      tone="trouble"
-      icon="plus"
-      title={t("groups.newTitle", { count: fresh.length, shown: count(fresh.length) })}
-      live={false}
-      action={
-        <Button kind="secondary" busy={change.isPending && t("saving")} onClick={() => change.mutate({ ids: fresh.map((g) => g.id), seen: true })}>
-          {t("groups.seen")}
-        </Button>
-      }
-    >
-      {fresh.length > 3
-        ? t("groups.newLineMore", { names: fresh.slice(0, 3).map((g) => g.name).join(", "), count: fresh.length - 3, shown: count(fresh.length - 3) })
-        : t("groups.newLine", { names: fresh.map((g) => g.name).join(", ") })}
-    </Notice>
+      <Notice
+        className="max-w-[56rem]"
+        tone="trouble"
+        icon="plus"
+        title={t("groups.newTitle", { count: fresh.length, shown: count(fresh.length) })}
+        live={false}
+        action={
+          <Button
+            kind="secondary"
+            busy={change.isPending && t("saving")}
+            onClick={() => change.mutate({ ids: fresh.map((g) => g.id), seen: true })}
+          >
+            {t("groups.seen")}
+          </Button>
+        }
+      >
+        {fresh.length > 3
+          ? t("groups.newLineMore", {
+              names: fresh
+                .slice(0, 3)
+                .map((g) => g.name)
+                .join(", "),
+              count: fresh.length - 3,
+              shown: count(fresh.length - 3),
+            })
+          : t("groups.newLine", { names: fresh.map((g) => g.name).join(", ") })}
+      </Notice>
       {change.error != null && <Problem error={asError(change.error)} />}
     </>
   );
 }
 
 /** The groups everyone sees, in order: drag, or the arrows. */
-function Ordered({ groups, all, providers, heading }: { groups: GroupEdit[]; all: GroupEdit[]; providers: Provider[]; heading: boolean }) {
+function Ordered({
+  groups,
+  all,
+  providers,
+  heading,
+}: {
+  groups: GroupEdit[];
+  all: GroupEdit[];
+  providers: Provider[];
+  heading: boolean;
+}) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
   const say = useSay();
@@ -185,7 +235,11 @@ function Ordered({ groups, all, providers, heading }: { groups: GroupEdit[]; all
       <p id="live-g-help" className="text-base text-ink-soft">
         {t("groups.orderLine")}{" "}
         {byHand ? (
-          <button type="button" className="min-h-11 cursor-pointer font-semibold text-primary-strong underline-offset-2 hover:underline" onClick={() => order.mutate([])}>
+          <button
+            type="button"
+            className="min-h-11 cursor-pointer font-semibold text-primary-strong underline-offset-2 hover:underline"
+            onClick={() => order.mutate([])}
+          >
             {t("groups.providersOrder")}
           </button>
         ) : (
@@ -193,7 +247,11 @@ function Ordered({ groups, all, providers, heading }: { groups: GroupEdit[]; all
         )}
       </p>
       {picked.size > 0 && (
-        <div role="region" aria-label={t("groups.chosenLabel")} className="live-bulk flex flex-wrap items-center gap-2 rounded-lg border border-line bg-raised p-3 shadow-sm">
+        <div
+          role="region"
+          aria-label={t("groups.chosenLabel")}
+          className="live-bulk flex flex-wrap items-center gap-2 rounded-lg border border-line bg-raised p-3 shadow-sm"
+        >
           <strong className="mr-2 font-semibold" role="status">
             {t("groups.chosen", { count: picked.size })}
           </strong>
@@ -251,7 +309,12 @@ function Ordered({ groups, all, providers, heading }: { groups: GroupEdit[]; all
                 )}
               </small>
             </span>
-            <Button kind="quiet" icon="pencil" aria-label={t("groups.renameName", { name: g.name })} onClick={() => setRenaming(g)}>
+            <Button
+              kind="quiet"
+              icon="pencil"
+              aria-label={t("groups.renameName", { name: g.name })}
+              onClick={() => setRenaming(g)}
+            >
               {t("groups.rename")}
             </Button>
             <Switch
@@ -264,7 +327,13 @@ function Ordered({ groups, all, providers, heading }: { groups: GroupEdit[]; all
                 say(on ? t("groups.shownSaid", { name: g.name }) : t("groups.hiddenSaid", { name: g.name }));
               }}
             />
-            <MoveButtons name={g.name} first={n === 0} last={n === groups.length - 1} busy={order.isPending} onMove={(by) => reorder.by(g.id, by)} />
+            <MoveButtons
+              name={g.name}
+              first={n === 0}
+              last={n === groups.length - 1}
+              busy={order.isPending}
+              onMove={(by) => reorder.by(g.id, by)}
+            />
           </li>
         ))}
       </ol>
@@ -305,7 +374,15 @@ function RenameGroup({ group, onClose }: { group: GroupEdit; onClose: () => void
   return (
     <Dialog open onClose={onClose} title={t("groups.renameTitle", { name: group.name })}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
-        <Field label={t("groups.name")} value={name} onChange={(e) => setName(e.target.value)} maxLength={100} autoComplete="off" hint={t("groups.renameHint")} autoFocus />
+        <Field
+          label={t("groups.name")}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          maxLength={100}
+          autoComplete="off"
+          hint={t("groups.renameHint")}
+          autoFocus
+        />
         {change.error != null && <Problem error={asError(change.error)} />}
         <div className="flex justify-end gap-3">
           <Button kind="secondary" onClick={onClose}>
@@ -327,7 +404,12 @@ function MergeGroups({ groups, onClose, onDone }: { groups: GroupEdit[]; onClose
   const [keep, setKeep] = useState(groups[0]?.id ?? "");
   const kept = groups.find((g) => g.id === keep);
   const merge = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/live/admin/groups/merge", { body: { groups: [keep, ...groups.filter((g) => g.id !== keep).map((g) => g.id)] } })),
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/live/admin/groups/merge", {
+          body: { groups: [keep, ...groups.filter((g) => g.id !== keep).map((g) => g.id)] },
+        }),
+      ),
     onSuccess: () => {
       void client.invalidateQueries({ queryKey: liveKey });
       say(t("groups.mergedSaid", { count: groups.length, name: kept?.name ?? "" }));
@@ -335,14 +417,27 @@ function MergeGroups({ groups, onClose, onDone }: { groups: GroupEdit[]; onClose
     },
   });
   return (
-    <Dialog open onClose={onClose} title={t("groups.mergeTitle", { count: groups.length })} description={t("groups.mergeLine")}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("groups.mergeTitle", { count: groups.length })}
+      description={t("groups.mergeLine")}
+    >
       <fieldset className="flex flex-col gap-1">
         <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("groups.keepName")}</legend>
         {groups.map((g) => (
           <label key={g.id} className="flex min-h-11 cursor-pointer items-center gap-3 rounded-md px-2 hover:bg-well">
-            <input type="radio" name="live-gkeep" checked={keep === g.id} onChange={() => setKeep(g.id)} className="size-5 accent-primary" />
+            <input
+              type="radio"
+              name="live-gkeep"
+              checked={keep === g.id}
+              onChange={() => setKeep(g.id)}
+              className="size-5 accent-primary"
+            />
             <span>{g.name}</span>
-            <small className="text-sm text-muted">{t("groups.channels", { count: g.channels, shown: count(g.channels) })}</small>
+            <small className="text-sm text-muted">
+              {t("groups.channels", { count: g.channels, shown: count(g.channels) })}
+            </small>
           </label>
         ))}
       </fieldset>
@@ -415,13 +510,25 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
             }}
             className="flex min-h-[52px] min-w-0 flex-[1_1_16rem] cursor-pointer items-center gap-3 rounded-md px-2 py-1.5 text-left hover:bg-well"
           >
-            <span aria-hidden="true" className={cx("grid h-7 w-10 shrink-0 place-items-center rounded-sm font-mono text-xs font-semibold", on.length ? "bg-tint text-primary-strong" : "bg-well text-ink-soft")}>
+            <span
+              aria-hidden="true"
+              className={cx(
+                "grid h-7 w-10 shrink-0 place-items-center rounded-sm font-mono text-xs font-semibold",
+                on.length ? "bg-tint text-primary-strong" : "bg-well text-ink-soft",
+              )}
+            >
               {region || "—"}
             </span>
             <span className="grid min-w-0 flex-1 leading-snug">
               <strong className="font-medium">{name}</strong>
               <small className="text-sm text-muted tabular-nums">
-                {t("groups.regionCounts", { on: count(on.length), groups: count(list.length), onChannels: count(sum(on)), channels: count(sum(list)), count: list.length })}
+                {t("groups.regionCounts", {
+                  on: count(on.length),
+                  groups: count(list.length),
+                  onChannels: count(sum(on)),
+                  channels: count(sum(list)),
+                  count: list.length,
+                })}
               </small>
             </span>
             <Chevron open={isOpen} />
@@ -453,17 +560,24 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
           {show.map((g) => {
             const full = !g.start_here && everyStart >= START_AT_MOST;
             return (
-              <li key={g.id} className={cx("flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1", g.hidden && "text-muted")}>
+              <li
+                key={g.id}
+                className={cx("flex min-h-11 flex-wrap items-center gap-x-3 gap-y-1 py-1", g.hidden && "text-muted")}
+              >
                 <span className="grid min-w-0 flex-[1_1_12rem] leading-snug">
                   <Sent>{g.name}</Sent>
-                  <small className="text-xs text-muted">{t("groups.channels", { count: g.channels, shown: count(g.channels) })}</small>
+                  <small className="text-xs text-muted">
+                    {t("groups.channels", { count: g.channels, shown: count(g.channels) })}
+                  </small>
                 </span>
                 <Button
                   kind="quiet"
                   icon="home"
                   aria-pressed={g.start_here}
                   disabled={!g.start_here && (g.hidden || full)}
-                  title={g.hidden ? t("groups.showFirst") : full ? t("groups.upTo", { count: START_AT_MOST }) : undefined}
+                  title={
+                    g.hidden ? t("groups.showFirst") : full ? t("groups.upTo", { count: START_AT_MOST }) : undefined
+                  }
                   className={cx(g.start_here && "bg-tint text-primary-strong")}
                   onClick={() => change.mutate({ id: g.id, change: { start_here: !g.start_here } })}
                 >
@@ -474,12 +588,18 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
                   name={t("groups.showName", { name: g.name })}
                   checked={!g.hidden}
                   labelClass="text-sm"
-                  onChange={(on) => change.mutate({ id: g.id, change: on ? { hidden: false } : { hidden: true, start_here: false } })}
+                  onChange={(on) =>
+                    change.mutate({ id: g.id, change: on ? { hidden: false } : { hidden: true, start_here: false } })
+                  }
                 />
               </li>
             );
           })}
-          {isOpen && show.length < hits.length && <li className="py-2 text-sm text-muted">{t("choose.more", { count: hits.length - show.length, shown: count(hits.length - show.length) })}</li>}
+          {isOpen && show.length < hits.length && (
+            <li className="py-2 text-sm text-muted">
+              {t("choose.more", { count: hits.length - show.length, shown: count(hits.length - show.length) })}
+            </li>
+          )}
         </ul>
       </li>
     );
@@ -493,7 +613,10 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
     >
       <p className="max-w-[65ch] text-base text-pretty text-ink-soft">
         {t("groups.largeLine", { shown: count(sum(shownGroups)), all: count(sum(groups)) })}{" "}
-        <Link to={`/settings/live-tv/providers/${provider.id}/choose`} className="font-semibold text-primary-strong underline">
+        <Link
+          to={`/settings/live-tv/providers/${provider.id}/choose`}
+          className="font-semibold text-primary-strong underline"
+        >
           {t("groups.chooseByRegion")}
         </Link>
       </p>
@@ -506,7 +629,10 @@ function LargeGroups({ provider, groups }: { provider: Provider; groups: GroupEd
         <ul aria-labelledby={startsId} className="flex flex-wrap gap-2">
           {starts.length ? (
             starts.map((g) => (
-              <li key={g.id} className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-tint py-1 pr-1 pl-3 text-sm font-semibold text-primary-strong">
+              <li
+                key={g.id}
+                className="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-tint py-1 pr-1 pl-3 text-sm font-semibold text-primary-strong"
+              >
                 <Icon name="home" className="size-4" />
                 <span>{g.name}</span>
                 <button
@@ -568,7 +694,8 @@ function ProvidersOrder({ providers }: { providers: Provider[] }) {
   const client = useQueryClient();
   const say = useSay();
   const sort = useMutation({
-    mutationFn: ({ id, on }: { id: string; on: boolean }) => call(api.PATCH("/api/v1/live/providers/{id}", { params: { path: { id } }, body: { sort_groups: on } })),
+    mutationFn: ({ id, on }: { id: string; on: boolean }) =>
+      call(api.PATCH("/api/v1/live/providers/{id}", { params: { path: { id } }, body: { sort_groups: on } })),
     onSuccess: (_answer, { on }) => {
       void client.invalidateQueries({ queryKey: liveKey });
       say(on ? t("groups.sortedSaid") : t("groups.unsortedSaid"));

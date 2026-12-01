@@ -64,7 +64,12 @@ function drawn(element: HTMLElement): boolean {
 }
 
 /** Where focus starts in a menu: the chosen choice, else the first thing to press. */
-const starts = ["input:checked", "[aria-checked=true]", "[aria-current]:not([aria-current=false])", "a[href], button:not(:disabled), input:not(:disabled), select, textarea"];
+const starts = [
+  "input:checked",
+  "[aria-checked=true]",
+  "[aria-current]:not([aria-current=false])",
+  "a[href], button:not(:disabled), input:not(:disabled), select, textarea",
+];
 
 export function Menu(props: {
   label: string;

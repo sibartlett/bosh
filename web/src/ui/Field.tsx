@@ -35,11 +35,24 @@ export const controlClass =
   "block h-12 w-full rounded-sm border border-line-control bg-raised px-3 text-md text-ink aria-invalid:border-danger";
 
 /** A labelled field, with its hint and its error. Required unless it says otherwise. */
-export function Field({ label, hint, error, invalid, describedBy, children, className, required = true, type = "text", ...input }: FieldProps) {
+export function Field({
+  label,
+  hint,
+  error,
+  invalid,
+  describedBy,
+  children,
+  className,
+  required = true,
+  type = "text",
+  ...input
+}: FieldProps) {
   const id = useId();
   const { t } = useTranslation("ui");
   const [shown, setShown] = useState(false);
-  const described = [hint ? `${id}-hint` : null, describedBy ?? null, error ? `${id}-error` : null].filter(Boolean).join(" ") || undefined;
+  const described =
+    [hint ? `${id}-hint` : null, describedBy ?? null, error ? `${id}-error` : null].filter(Boolean).join(" ") ||
+    undefined;
   const control: ControlProps = {
     id,
     "aria-describedby": described,
@@ -56,7 +69,13 @@ export function Field({ label, hint, error, invalid, describedBy, children, clas
         children(control)
       ) : (
         <span className="relative block">
-          <input {...input} {...control} className={cx(controlClass, password && "pr-16")} type={password && shown ? "text" : type} required={required} />
+          <input
+            {...input}
+            {...control}
+            className={cx(controlClass, password && "pr-16")}
+            type={password && shown ? "text" : type}
+            required={required}
+          />
           {password && (
             <button
               type="button"

@@ -10,7 +10,14 @@ import { api, call } from "../api";
 import { Choose, fieldError, aboutFields, asError } from "../settings/common";
 import { countryChoices, browserPlace, browserTimeZone, languageChoices, timeZoneChoices } from "../settings/places";
 import { serverSettingsQuery } from "../settings/ServerArea";
-import { connectionsQuery, integrationsQuery, refusedBecause, TmdbCredit, tmdbOf, useSaveTmdbKey } from "../settings/tmdb";
+import {
+  connectionsQuery,
+  integrationsQuery,
+  refusedBecause,
+  TmdbCredit,
+  tmdbOf,
+  useSaveTmdbKey,
+} from "../settings/tmdb";
 import { Lede, Panel, Title } from "../signin/Door";
 import { serverQuery } from "../signin/session";
 import { Field, Icon, Problem, Skeleton } from "../ui";
@@ -18,7 +25,9 @@ import { focusFirst } from "./FirstAccount";
 import { SkipOnly, StepActions, type StepProps } from "./SetupPage";
 
 export function ServerStep(props: StepProps) {
-  const [settings, integrations, connections] = useQueries({ queries: [serverSettingsQuery, integrationsQuery, connectionsQuery] });
+  const [settings, integrations, connections] = useQueries({
+    queries: [serverSettingsQuery, integrationsQuery, connectionsQuery],
+  });
   const { t } = useTranslation("setup");
   const error = settings.error ?? integrations.error ?? connections.error;
   return (
@@ -38,11 +47,7 @@ export function ServerStep(props: StepProps) {
         />
       )}
       {settings.data && integrations.data && connections.data ? (
-        <ServerForm
-          {...props}
-          saved={settings.data}
-          tmdb={tmdbOf(integrations.data, connections.data)}
-        />
+        <ServerForm {...props} saved={settings.data} tmdb={tmdbOf(integrations.data, connections.data)} />
       ) : error ? (
         // Nothing to confirm without the settings, but setup goes on.
         <SkipOnly skip={props.skip} />
@@ -51,7 +56,7 @@ export function ServerStep(props: StepProps) {
       )}
       <TmdbCredit
         also={t("server.fanart")}
-        className="mt-8 flex items-center gap-3 border-t border-line pt-4 text-xs text-muted [text-wrap:pretty]"
+        className="mt-8 flex items-center gap-3 border-t border-line pt-4 text-xs [text-wrap:pretty] text-muted"
       />
     </Panel>
   );
@@ -80,12 +85,22 @@ function ServerForm(
   // and country are.
   const [browserZone] = useState(() => {
     const own = browserTimeZone();
-    return !props.saved.time_zone_set && props.saved.time_zone === "UTC" && own && own !== "UTC" && !own.startsWith("Etc/") ? own : null;
+    return !props.saved.time_zone_set &&
+      props.saved.time_zone === "UTC" &&
+      own &&
+      own !== "UTC" &&
+      !own.startsWith("Etc/")
+      ? own
+      : null;
   });
   const [zone, setZone] = useState(browserZone ?? props.saved.time_zone);
   const zoneFromHost = !props.saved.time_zone_set && zone === props.saved.time_zone;
   const zoneHint =
-    browserZone != null && zone === browserZone ? t("server.zoneFromBrowser", { host: props.saved.time_zone }) : zoneFromHost ? t("server.zoneFromHost") : t("server.zoneHint");
+    browserZone != null && zone === browserZone
+      ? t("server.zoneFromBrowser", { host: props.saved.time_zone })
+      : zoneFromHost
+        ? t("server.zoneFromHost")
+        : t("server.zoneHint");
   const [fromBrowser, setFromBrowser] = useState(!confirmed);
   const [key, setKey] = useState("");
   const [nameMissing, setNameMissing] = useState(false);
@@ -107,7 +122,11 @@ function ServerForm(
     setFailure(null);
     saveKey.reset();
     try {
-      const answer = await call(api.PATCH("/api/v1/server/settings", { body: { name: trimmed, language, country, time_zone: zoneFromHost ? null : zone } }));
+      const answer = await call(
+        api.PATCH("/api/v1/server/settings", {
+          body: { name: trimmed, language, country, time_zone: zoneFromHost ? null : zone },
+        }),
+      );
       client.setQueryData(serverSettingsQuery.queryKey, answer.settings);
       void client.invalidateQueries({ queryKey: serverQuery.queryKey });
       // Who's signed in carries the server's country, where ratings start.
@@ -182,13 +201,15 @@ function ServerForm(
           onChange={setZone}
         />
       </div>
-      {settingsFailed != null && !aboutFields(settingsFailed) && <Problem className="mt-5" error={asError(settingsFailed)} />}
+      {settingsFailed != null && !aboutFields(settingsFailed) && (
+        <Problem className="mt-5" error={asError(settingsFailed)} />
+      )}
       {asksKey && (
         <section aria-labelledby="key-title" className="mt-8 rounded-lg bg-sunken p-6 max-wide:px-4 max-wide:py-5">
           <h2 id="key-title" className="font-sans text-md font-semibold tracking-normal">
             {t("server.key.title")}
           </h2>
-          <p className="mt-2 text-base text-ink-soft [text-wrap:pretty]">{t("server.key.why")}</p>
+          <p className="mt-2 text-base [text-wrap:pretty] text-ink-soft">{t("server.key.why")}</p>
           <p className="mt-2 text-base">
             <a
               className="inline-flex items-center gap-1 font-medium text-ink"

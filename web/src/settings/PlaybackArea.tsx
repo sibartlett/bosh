@@ -51,7 +51,8 @@ function usePart(words = t("settings:playback.saidSaved")) {
   const [failures, setFailures] = useState<Record<string, number>>({});
   const save = useMutation({
     scope: { id: "playback-settings" },
-    mutationFn: ({ change }: { change: Change; said?: string }) => call(api.PATCH("/api/v1/playback/settings", { body: change })),
+    mutationFn: ({ change }: { change: Change; said?: string }) =>
+      call(api.PATCH("/api/v1/playback/settings", { body: change })),
     onMutate: () => setSaved(false),
     onError: (_error, { change }) =>
       setFailures((was) => {
@@ -86,7 +87,13 @@ function PlaybackForm({ view }: { view: View }) {
       <Section
         id="transcoder"
         title={t("playback.transcoder")}
-        badge={transcoder ? <Badge tone="count">{t("playback.running")}</Badge> : <Badge tone="danger">{t("playback.notRunning")}</Badge>}
+        badge={
+          transcoder ? (
+            <Badge tone="count">{t("playback.running")}</Badge>
+          ) : (
+            <Badge tone="danger">{t("playback.notRunning")}</Badge>
+          )
+        }
       >
         <p className="text-base text-ink-soft">{t("playback.transcoderLine")}</p>
         {transcoder ? (
@@ -104,7 +111,9 @@ function PlaybackForm({ view }: { view: View }) {
             <dt className="text-ink-soft">{t("playback.version")}</dt>
             <dd>
               {transcoder.version}
-              {transcoder.ffmpeg && <span className="text-muted">{` · ${t("playback.ffmpeg", { version: transcoder.ffmpeg })}`}</span>}
+              {transcoder.ffmpeg && (
+                <span className="text-muted">{` · ${t("playback.ffmpeg", { version: transcoder.ffmpeg })}`}</span>
+              )}
             </dd>
           </dl>
         ) : (
@@ -151,19 +160,20 @@ function PlaybackForm({ view }: { view: View }) {
         <Switch
           label={t("playback.convertLabel")}
           checked={view.convert_video}
-          hint={
-            view.convert_video ? t("playback.convertOn") : t("playback.convertOff")
+          hint={view.convert_video ? t("playback.convertOn") : t("playback.convertOff")}
+          onChange={(on) =>
+            conversion.change(
+              { convert_video: on },
+              on ? t("playback.conversionOnSaid") : t("playback.conversionOffSaid"),
+            )
           }
-          onChange={(on) => conversion.change({ convert_video: on }, on ? t("playback.conversionOnSaid") : t("playback.conversionOffSaid"))}
         />
         <Failed error={conversion.error} />
       </Section>
 
       <Section id="subtitles" title={t("playback.subtitles")} saved={subtitles.saved}>
         <fieldset className="flex flex-col gap-3">
-          <legend className="mb-2 text-sm font-semibold text-ink-soft">
-            {t("playback.pictureSubtitles")}
-          </legend>
+          <legend className="mb-2 text-sm font-semibold text-ink-soft">{t("playback.pictureSubtitles")}</legend>
           {(
             [
               ["burn", t("playback.burn"), t("playback.burnLine")],
@@ -186,9 +196,7 @@ function PlaybackForm({ view }: { view: View }) {
             </label>
           ))}
         </fieldset>
-        {transcoder && !transcoder.burns_pictures && (
-          <p className="text-sm text-muted">{t("playback.cantBurn")}</p>
-        )}
+        {transcoder && !transcoder.burns_pictures && <p className="text-sm text-muted">{t("playback.cantBurn")}</p>}
         <Failed error={subtitles.error} />
       </Section>
     </>

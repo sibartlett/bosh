@@ -20,7 +20,10 @@ import { plexPath, setupProgressQuery } from "./progress";
 function reading(found: number, others: number): string {
   const shown = { count: found, shown: count(found) };
   return others > 0
-    ? t("setup:ready.readingLater", { reading: t("setup:ready.readingMovies", shown), later: t("setup:ready.later", { count: others }) })
+    ? t("setup:ready.readingLater", {
+        reading: t("setup:ready.readingMovies", shown),
+        later: t("setup:ready.later", { count: others }),
+      })
     : t("setup:ready.reading", { reading: t("setup:ready.readingAll", shown) });
 }
 
@@ -42,7 +45,13 @@ export function Ready() {
       <Door appearance arrival>
         <title>{t("ready.pageTitle", { name })}</title>
         <Panel className="mx-auto max-w-[36rem] text-center">
-          <img className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md" src={iconUrl} width={88} height={88} alt="" />
+          <img
+            className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md"
+            src={iconUrl}
+            width={88}
+            height={88}
+            alt=""
+          />
           <Title className="text-title">{t("ready.title", { name })}</Title>
           <Lede className="mx-auto max-w-[34rem]">{t("ready.plex", { name: plexServer.name })}</Lede>
           <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
@@ -61,15 +70,19 @@ export function Ready() {
     <Door appearance arrival>
       <title>{t("ready.pageTitle", { name })}</title>
       <Panel className="mx-auto max-w-[36rem] text-center">
-        <img className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md" src={iconUrl} width={88} height={88} alt="" />
+        <img
+          className="door-stamp mx-auto mb-7 block size-22 rounded-[20px] shadow-md"
+          src={iconUrl}
+          width={88}
+          height={88}
+          alt=""
+        />
         <Title className="text-title">{t("ready.title", { name })}</Title>
         {libraries.isPending ? (
           <Skeleton className="mx-auto mt-3 h-14 w-full max-w-[34rem]" />
         ) : found > 0 ? (
           <>
-            <Lede className="mx-auto max-w-[34rem]">
-              {reading(found, items.length - found)}
-            </Lede>
+            <Lede className="mx-auto max-w-[34rem]">{reading(found, items.length - found)}</Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/" className={buttonClass("primary", button)}>
                 {t("ready.goHome")}
@@ -78,9 +91,7 @@ export function Ready() {
           </>
         ) : items.length > 0 ? (
           <>
-            <Lede className="mx-auto max-w-[34rem]">
-              {t("ready.notYet", { count: items.length })}
-            </Lede>
+            <Lede className="mx-auto max-w-[34rem]">{t("ready.notYet", { count: items.length })}</Lede>
             <div className="mt-8 flex flex-wrap justify-center gap-4 max-wide:gap-2">
               <Link to="/settings/libraries/new" className={buttonClass("primary", button)}>
                 {t("ready.add")}

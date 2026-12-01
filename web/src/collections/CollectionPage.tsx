@@ -41,7 +41,12 @@ export function CollectionPage({ me }: { me: Me }) {
 }
 
 /** The facts line: how many, and the years they span. */
-function facts(collection: Collection, works: WorkInfo[] | undefined, libraryKind: string | undefined, all: boolean): string[] {
+function facts(
+  collection: Collection,
+  works: WorkInfo[] | undefined,
+  libraryKind: string | undefined,
+  all: boolean,
+): string[] {
   const out = [worksWord(libraryKind, collection.count)];
   const years = (works ?? []).map((w) => w.year).filter((y): y is number => typeof y === "number");
   if (all && years.length > 1) {
@@ -80,7 +85,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   // Ordering shows every work, so each can be moved.
   useEffect(() => {
     // A page that fails stops it: the notice above the list asks once more.
-    if (ordering && works.hasNextPage && !works.isFetchingNextPage && !works.isFetchNextPageError) void works.fetchNextPage();
+    if (ordering && works.hasNextPage && !works.isFetchingNextPage && !works.isFetchNextPageError)
+      void works.fetchNextPage();
   }, [ordering, works.hasNextPage, works.isFetchingNextPage, works.isFetchNextPageError]);
   // On a TV, Play has focus first (DESIGN.md#states).
   const playRef = useRef<HTMLButtonElement>(null);
@@ -92,7 +98,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const total = works.data?.pages[0]?.total;
   const loadedAll = total !== undefined && items.length >= total;
 
-  if ((info.error instanceof Failure && info.error.status === 404) || (works.error instanceof Failure && works.error.status === 404)) return <NothingHere />;
+  if (
+    (info.error instanceof Failure && info.error.status === 404) ||
+    (works.error instanceof Failure && works.error.status === 404)
+  )
+    return <NothingHere />;
   if (info.error && !collection) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!collection)
     return (
@@ -114,7 +124,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const rule = made === "smart" && collection.made?.rule ? readRule(collection.made.rule) : null;
   const sorts = COLLECTION_SORTS;
   const playAt = async (at: number, list = items) => {
-    if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort))) setNote({ text: t("page.nothingToPlay") });
+    if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort)))
+      setNote({ text: t("page.nothingToPlay") });
   };
   const shuffle = async () => {
     if (!(await player.shuffle(items))) setNote({ text: t("page.nothingToPlay") });
@@ -147,7 +158,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           {t("page.back", { name: library.name })}
         </Link>
       )}
-      <Stale className="cl-stale" error={info.isRefetchError ? info.error : works.isRefetchError ? works.error : null} retry={() => void (info.isRefetchError ? info.refetch() : works.refetch())} />
+      <Stale
+        className="cl-stale"
+        error={info.isRefetchError ? info.error : works.isRefetchError ? works.error : null}
+        retry={() => void (info.isRefetchError ? info.refetch() : works.refetch())}
+      />
       <div className="cl-head">
         <div className="cl-head-art">
           <CollectionCover collection={collection} />
@@ -173,7 +188,13 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             )
           )}
           <div className="cl-actions">
-            <button ref={playRef} type="button" className="cl-play" aria-disabled={items.length === 0 || undefined} onClick={() => items.length > 0 && void playAt(0)}>
+            <button
+              ref={playRef}
+              type="button"
+              className="cl-play"
+              aria-disabled={items.length === 0 || undefined}
+              onClick={() => items.length > 0 && void playAt(0)}
+            >
               <PlayMark />
               {t("page.play")}
             </button>
@@ -187,7 +208,12 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                 ordering={ordering}
                 onOrder={() => void startOrdering()}
                 onNote={setNote}
-                onDeleted={() => void navigate(library ? `/libraries/${library.id}/collections` : "/", { replace: true, state: { flash: t("page.deleted", { name }) } })}
+                onDeleted={() =>
+                  void navigate(library ? `/libraries/${library.id}/collections` : "/", {
+                    replace: true,
+                    state: { flash: t("page.deleted", { name }) },
+                  })
+                }
               />
             )}
           </div>
@@ -210,12 +236,26 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       {!works.data && !works.error && <GridSkeleton />}
       {empty &&
         (admin && made === "smart" ? (
-          <EmptyState icon="sliders" title={t("page.noMatch")} action={<Link className={buttonClass("secondary")} to={`/collections/${id}/edit`}>{t("page.editRule")}</Link>} />
+          <EmptyState
+            icon="sliders"
+            title={t("page.noMatch")}
+            action={
+              <Link className={buttonClass("secondary")} to={`/collections/${id}/edit`}>
+                {t("page.editRule")}
+              </Link>
+            }
+          />
         ) : collection.for_whoever_is_looking ? (
           <EmptyState
             icon="check"
             title={t("page.allWatched", { name })}
-            action={library && <Link className={buttonClass("secondary")} to={`/libraries/${library.id}`}>{t("page.browse", { name: library.name })}</Link>}
+            action={
+              library && (
+                <Link className={buttonClass("secondary")} to={`/libraries/${library.id}`}>
+                  {t("page.browse", { name: library.name })}
+                </Link>
+              )
+            }
           >
             {t("page.fillsAgain")}
           </EmptyState>
@@ -226,7 +266,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
         ))}
       {works.data && items.length > 0 && ordering && (
         <>
-          <Stale className="mb-4" error={works.isFetchNextPageError ? works.error : null} retry={() => void works.fetchNextPage()} />
+          <Stale
+            className="mb-4"
+            error={works.isFetchNextPageError ? works.error : null}
+            retry={() => void works.fetchNextPage()}
+          />
           <div className="cl-order-head">
             <p>{library?.kind === "shows" ? t("order.howShows") : t("order.howMovies")}</p>
             <Button kind="primary" onClick={() => setOrdering(false)}>
@@ -281,7 +325,11 @@ function Collection_({ id, me }: { id: string; me: Me }) {
               <select value={sort} onChange={(event) => setSort(event.target.value as CollectionSort)}>
                 {sorts.map((s) => (
                   <option key={s} value={s}>
-                    {s === "custom" ? (made === "smart" ? t("page.sorts.rule") : t("page.sorts.custom")) : t(`page.sorts.${s}`)}
+                    {s === "custom"
+                      ? made === "smart"
+                        ? t("page.sorts.rule")
+                        : t("page.sorts.custom")
+                      : t(`page.sorts.${s}`)}
                   </option>
                 ))}
               </select>
@@ -343,7 +391,9 @@ function SourceBox({ collection, rule }: { collection: Collection; rule: ReturnT
         <div className="cl-source">
           <Icon name="refresh" />
           <p>
-            <span className="cl-source-name">{tool ? t("source.keptBy", { name: tool }) : t("source.keptByAnother")}</span>
+            <span className="cl-source-name">
+              {tool ? t("source.keptBy", { name: tool }) : t("source.keptByAnother")}
+            </span>
             {t("source.keptHow")}
           </p>
         </div>
@@ -399,7 +449,9 @@ function CollectionMore(props: {
       const row = place === "home" ? answer.made?.home_row : answer.made?.library_row;
       const placeName = place === "home" ? t("more.home") : t("more.libraryHome", { name: props.libraryName });
       onNote({
-        text: on ? t("more.pinned", { place: placeName, row: count(row ?? 0) }) : t("more.unpinned", { place: placeName }),
+        text: on
+          ? t("more.pinned", { place: placeName, row: count(row ?? 0) })
+          : t("more.unpinned", { place: placeName }),
         arrange: place === "home" ? "/rows/home" : `/libraries/${collection.library}/rows`,
         undo: () =>
           void change.collection(collection.id, place === "home" ? { on_home: !on } : { on_library_home: !on }).then(
@@ -430,14 +482,31 @@ function CollectionMore(props: {
       setDeleting(false);
     }
   };
-  const leaves = [homeRow ? t("delete.leavesHome") : null, libraryRow ? t("delete.leavesLibrary", { name: props.libraryName }) : null].filter((x): x is string => !!x);
+  const leaves = [
+    homeRow ? t("delete.leavesHome") : null,
+    libraryRow ? t("delete.leavesLibrary", { name: props.libraryName }) : null,
+  ].filter((x): x is string => !!x);
   return (
     <div className="more-group">
-      <button ref={trigger} type="button" className="sheet-secondary" aria-expanded={open} aria-haspopup="dialog" onClick={() => setOpen(!open)}>
+      <button
+        ref={trigger}
+        type="button"
+        className="sheet-secondary"
+        aria-expanded={open}
+        aria-haspopup="dialog"
+        onClick={() => setOpen(!open)}
+      >
         <Icon name="more" />
         {t("more.title")}
       </button>
-      <Menu label={t("more.for", { name: collection.title })} title={t("more.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
+      <Menu
+        label={t("more.for", { name: collection.title })}
+        title={t("more.title")}
+        open={open}
+        onClose={() => setOpen(false)}
+        trigger={trigger}
+        className="more-menu"
+      >
         <Link to={`/collections/${collection.id}/edit`} className="cl-menu-link" onClick={() => setOpen(false)}>
           <Icon name="pencil" />
           <span>
@@ -461,14 +530,24 @@ function CollectionMore(props: {
           </button>
         )}
         <p className="menu-head">{t("more.showAsRow")}</p>
-        <button type="button" role="menuitemcheckbox" aria-checked={!!homeRow} onClick={() => void pin("home", !homeRow)}>
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={!!homeRow}
+          onClick={() => void pin("home", !homeRow)}
+        >
           <Icon name={homeRow ? "check" : "home"} />
           <span>
             {t("more.home")}
             <small>{where(homeRow, homeRows.data?.items.length)}</small>
           </span>
         </button>
-        <button type="button" role="menuitemcheckbox" aria-checked={!!libraryRow} onClick={() => void pin("library", !libraryRow)}>
+        <button
+          type="button"
+          role="menuitemcheckbox"
+          aria-checked={!!libraryRow}
+          onClick={() => void pin("library", !libraryRow)}
+        >
           <Icon name={libraryRow ? "check" : "libraries"} />
           <span>
             {t("more.libraryHome", { name: props.libraryName })}

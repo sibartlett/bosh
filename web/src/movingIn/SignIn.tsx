@@ -37,7 +37,12 @@ export async function startPlexSignIn(): Promise<void> {
 }
 
 /** Plex's window, waited on: it goes on by itself once Plex says yes. */
-export function PlexWaiting(props: { onSignedIn: (state: SignInState) => void; onCancel: () => void; tokenLink: ReactNode; className?: string }) {
+export function PlexWaiting(props: {
+  onSignedIn: (state: SignInState) => void;
+  onCancel: () => void;
+  tokenLink: ReactNode;
+  className?: string;
+}) {
   const { t } = useTranslation("movingIn");
   const sign = useQuery({ ...signInQuery, refetchInterval: signInEvery });
   const [asking, setAsking] = useState<unknown>(null);
@@ -69,7 +74,10 @@ export function PlexWaiting(props: { onSignedIn: (state: SignInState) => void; o
   };
   const unreachable = codeOf(sign.error) === "plex_unreachable" || codeOf(asking) === "plex_unreachable";
   return (
-    <div className={cx("flex max-w-[44rem] flex-col items-start gap-3 rounded-lg bg-sunken p-6", props.className)} role="status">
+    <div
+      className={cx("flex max-w-[44rem] flex-col items-start gap-3 rounded-lg bg-sunken p-6", props.className)}
+      role="status"
+    >
       <span className="grid size-10 place-items-center rounded-full bg-tint-soft text-primary-soft">
         <Spinner />
       </span>
@@ -80,7 +88,9 @@ export function PlexWaiting(props: { onSignedIn: (state: SignInState) => void; o
           {t("signIn.plexAwayLine")}
         </Notice>
       )}
-      {asking != null && !unreachable && <Problem error={asking instanceof Error ? asking : new Error(String(asking))} />}
+      {asking != null && !unreachable && (
+        <Problem error={asking instanceof Error ? asking : new Error(String(asking))} />
+      )}
       <div className="flex flex-wrap gap-3">
         <Button kind="secondary" icon="external" onClick={() => void reopen()}>
           {t("signIn.reopen")}
@@ -103,7 +113,8 @@ export function TokenForm(props: { onSignedIn: (state: SignInState) => void; can
   const [missing, setMissing] = useState<"address" | "token" | null>(null);
   const client = useQueryClient();
   const send = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/moving-in/plex/sign-in", { body: { token: token.trim(), address: address.trim() } })),
+    mutationFn: () =>
+      call(api.POST("/api/v1/moving-in/plex/sign-in", { body: { token: token.trim(), address: address.trim() } })),
     onSuccess: (state) => {
       if (!("signed_in" in state)) return;
       client.setQueryData(signInQuery.queryKey, state);
@@ -120,7 +131,8 @@ export function TokenForm(props: { onSignedIn: (state: SignInState) => void; can
   const error = send.error;
   const code = codeOf(error);
   const fields = error instanceof Failure ? error.fields : {};
-  const tokenError = missing === "token" ? t("token.tokenMissing") : code === "plex_refused" ? t("token.refused") : fields.token;
+  const tokenError =
+    missing === "token" ? t("token.tokenMissing") : code === "plex_refused" ? t("token.refused") : fields.token;
   const addressError = missing === "address" ? t("token.addressMissing") : fields.address;
   return (
     <form className="flex max-w-[34rem] flex-col gap-5" noValidate onSubmit={submit}>
@@ -169,7 +181,12 @@ export function TokenForm(props: { onSignedIn: (state: SignInState) => void; can
 }
 
 /** The account's Plex servers: its own choosable, shared ones not. */
-export function ServerChoice(props: { account?: string | null; onChosen: (server: ServerInfo) => void; cancel: ReactNode; anotherAccount: () => void }) {
+export function ServerChoice(props: {
+  account?: string | null;
+  onChosen: (server: ServerInfo) => void;
+  cancel: ReactNode;
+  anotherAccount: () => void;
+}) {
   const { t } = useTranslation("movingIn");
   const servers = useQuery(serversQuery);
   const owned = servers.data?.filter((s) => s.owned) ?? [];
@@ -225,7 +242,12 @@ export function ServerChoice(props: { account?: string | null; onChosen: (server
     <form className="flex max-w-[44rem] flex-col gap-5" noValidate onSubmit={submit}>
       {props.account && (
         <p className="text-base text-ink-soft">
-          <Trans t={t} i18nKey="server.signedInAs" values={{ account: props.account }} components={{ strong: <strong className="font-semibold text-ink" /> }} />
+          <Trans
+            t={t}
+            i18nKey="server.signedInAs"
+            values={{ account: props.account }}
+            components={{ strong: <strong className="font-semibold text-ink" /> }}
+          />
         </p>
       )}
       {code === "plex_unreachable" && (
@@ -261,7 +283,9 @@ export function ServerChoice(props: { account?: string | null; onChosen: (server
                 </small>
               )}
             </span>
-            <span className="inline-flex items-center rounded-full bg-tint-soft px-2 py-0.5 text-2xs font-bold text-primary-strong">{t("server.yours")}</span>
+            <span className="inline-flex items-center rounded-full bg-tint-soft px-2 py-0.5 text-2xs font-bold text-primary-strong">
+              {t("server.yours")}
+            </span>
           </label>
         ))}
         {shared.map((s) => (
@@ -303,7 +327,9 @@ function SharedServer({ server }: { server: ServerInfo }) {
         <strong className="font-semibold">{server.name}</strong>
         <small className="text-sm text-muted">{t("server.sharedLine")}</small>
       </span>
-      <span className="inline-flex items-center rounded-full bg-well px-2 py-0.5 text-2xs font-bold text-ink-soft">{t("server.shared")}</span>
+      <span className="inline-flex items-center rounded-full bg-well px-2 py-0.5 text-2xs font-bold text-ink-soft">
+        {t("server.shared")}
+      </span>
     </div>
   );
 }

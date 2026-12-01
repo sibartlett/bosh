@@ -16,7 +16,18 @@ const detail = (background: Record<string, unknown> | undefined, library = movie
   country: "US",
   language_follows: true,
   country_follows: true,
-  locations: [{ id: "f", connection: "c", root: "/media/Movies", reachable: true, files: 10, watched: true, walk_every_hours: 24, last_scanned: null }],
+  locations: [
+    {
+      id: "f",
+      connection: "c",
+      root: "/media/Movies",
+      reachable: true,
+      files: 10,
+      watched: true,
+      walk_every_hours: 24,
+      last_scanned: null,
+    },
+  ],
   ...(background ? { background } : {}),
 });
 const hours = { learned: true, from: 2, to: 6, zone: "America/New_York", now: false };
@@ -44,7 +55,10 @@ function signedIn(more: Record<string, Handler> = {}) {
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies] } }),
     "GET /api/v1/libraries/order": () => ({ status: 200, body: { items: [movies] } }),
-    "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ previews: true, subtitles: true, strm: false, previews_bytes: 7_200_000_000 }) }),
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail({ previews: true, subtitles: true, strm: false, previews_bytes: 7_200_000_000 }),
+    }),
     ...more,
   });
 }
@@ -60,7 +74,12 @@ afterEach(() => {
 });
 
 test("Background work's row says why it waits, its counts, nights and space, and the line at the top finds it", async () => {
-  signedIn({ "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [kind({ off_for: [kids] })] } }) });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [kind({ off_for: [kids] })] },
+    }),
+  });
   start("/settings/libraries");
   const section = await screen.findByRole("region", { name: "Background work" });
   const from = hourOf(2);
@@ -69,7 +88,11 @@ test("Background work's row says why it waits, its counts, nights and space, and
   expect(within(section).getByText("18.4 GB")).toBeTruthy();
   expect(within(section).getByText("Off for Kids Movies.")).toBeTruthy();
   expect(within(section).getByRole("progressbar", { name: "Seek previews: 5,174 of 6,378 videos done" })).toBeTruthy();
-  expect(within(section).getByText(/Intro and credits markers, chapter pictures and subtitle extraction come in later updates/)).toBeTruthy();
+  expect(
+    within(section).getByText(
+      /Intro and credits markers, chapter pictures and subtitle extraction come in later updates/,
+    ),
+  ).toBeTruthy();
   // The line under the tabs, and its button, which moves focus to the section's heading.
   expect(screen.getByText(`Background work: 1,204 seek previews to go, from ${from}.`)).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "See Background work" }));
@@ -81,7 +104,10 @@ test("Make them now asks, and Back to quiet hours takes its place with focus", a
   const sent = signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [kind(asked ? { asked_now: true, can_make_now: false, waiting: "queued" } : {})] },
+      body: {
+        quiet_hours: hours,
+        kinds: [kind(asked ? { asked_now: true, can_make_now: false, waiting: "queued" } : {})],
+      },
     }),
     "POST /api/v1/libraries/background/previews/now": () => {
       asked = true;
@@ -115,7 +141,11 @@ test("waiting on playback offers no Make them now; making says for what and why"
     }),
   });
   start("/settings/libraries");
-  expect(await screen.findByText(`Waiting while something plays, and for a minute after. Quiet hours start at ${hourOf(2)}.`)).toBeTruthy();
+  expect(
+    await screen.findByText(
+      `Waiting while something plays, and for a minute after. Quiet hours start at ${hourOf(2)}.`,
+    ),
+  ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Make them now" })).toBeNull();
   cleanup();
   signedIn({
@@ -123,7 +153,14 @@ test("waiting on playback offers no Make them now; making says for what and why"
       status: 200,
       body: {
         quiet_hours: hours,
-        kinds: [kind({ state: "making", waiting: undefined, can_make_now: false, making: [{ file: "x", title: "Tenet (2020)", why: "opened", since: "2026-11-28T10:00:00Z" }] })],
+        kinds: [
+          kind({
+            state: "making",
+            waiting: undefined,
+            can_make_now: false,
+            making: [{ file: "x", title: "Tenet (2020)", why: "opened", since: "2026-11-28T10:00:00Z" }],
+          }),
+        ],
       },
     }),
   });
@@ -137,17 +174,32 @@ test("paused in Activity says who and links to Tasks; off in every library says 
   signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [kind({ state: "paused", waiting: undefined, can_make_now: false, paused: { since: new Date().toISOString(), by: "Simon" } })] },
+      body: {
+        quiet_hours: hours,
+        kinds: [
+          kind({
+            state: "paused",
+            waiting: undefined,
+            can_make_now: false,
+            paused: { since: new Date().toISOString(), by: "Simon" },
+          }),
+        ],
+      },
     }),
   });
   start("/settings/libraries");
   expect(await screen.findByText(/^Paused in Activity by Simon today at/)).toBeTruthy();
-  expect(screen.getByRole("link", { name: "Resume it in Activity → Tasks" }).getAttribute("href")).toBe("/activity/tasks");
+  expect(screen.getByRole("link", { name: "Resume it in Activity → Tasks" }).getAttribute("href")).toBe(
+    "/activity/tasks",
+  );
   cleanup();
   signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [kind({ state: "off", waiting: undefined, can_make_now: false, off_for: [movies] })] },
+      body: {
+        quiet_hours: hours,
+        kinds: [kind({ state: "off", waiting: undefined, can_make_now: false, off_for: [movies] })],
+      },
     }),
   });
   start("/settings/libraries");
@@ -171,9 +223,24 @@ test("failed files fold inside the row, with the reason, the transcoder's words 
   const sent = signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [kind({ state: "done", to_go: 0, done: failing ? 6377 : 6378, failed: failing ? 1 : 0, waiting: undefined, can_make_now: false })] },
+      body: {
+        quiet_hours: hours,
+        kinds: [
+          kind({
+            state: "done",
+            to_go: 0,
+            done: failing ? 6377 : 6378,
+            failed: failing ? 1 : 0,
+            waiting: undefined,
+            can_make_now: false,
+          }),
+        ],
+      },
     }),
-    "GET /api/v1/libraries/background/previews/failed": () => ({ status: 200, body: { items: failing ? [file] : [], total: failing ? 1 : 0 } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { items: failing ? [file] : [], total: failing ? 1 : 0 },
+    }),
     "POST /api/v1/libraries/background/previews/failed/f1/retry": () => {
       failing = false;
       return { status: 202 };
@@ -197,12 +264,29 @@ test("failed files fold inside the row, with the reason, the transcoder's words 
 
 test("a try that fails again shows its new reason in the row", async () => {
   let tries = 0;
-  const file = { file: "f1", library: movies, root: "/m", path: "/m/Shrek.avi", reason: "refused", said: "No stream", failed: "2026-11-27T03:00:00Z" };
+  const file = {
+    file: "f1",
+    library: movies,
+    root: "/m",
+    path: "/m/Shrek.avi",
+    reason: "refused",
+    said: "No stream",
+    failed: "2026-11-27T03:00:00Z",
+  };
   signedIn({
-    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [kind({ state: "done", to_go: 0, done: 6377, failed: 1, waiting: undefined, can_make_now: false })] } }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: hours,
+        kinds: [kind({ state: "done", to_go: 0, done: 6377, failed: 1, waiting: undefined, can_make_now: false })],
+      },
+    }),
     "GET /api/v1/libraries/background/previews/failed": () => ({
       status: 200,
-      body: { items: [tries ? { ...file, reason: "unreadable", said: "Invalid data", failed: "2026-11-28T03:00:00Z" } : file], total: 1 },
+      body: {
+        items: [tries ? { ...file, reason: "unreadable", said: "Invalid data", failed: "2026-11-28T03:00:00Z" } : file],
+        total: 1,
+      },
     }),
     "POST /api/v1/libraries/background/previews/failed/f1/retry": () => {
       tries += 1;
@@ -236,15 +320,20 @@ test("quiet hours: Change opens the choice, and These hours saves from and to on
   await userEvent.click(screen.getByRole("radio", { name: /These hours/ }));
   const fromBox = await screen.findByRole("combobox", { name: "From" });
   await userEvent.selectOptions(fromBox, String(1));
-  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/libraries/background/hours").map((s) => s.body)).toEqual([
-    { learned: false, from: 2, to: 6 },
-    { learned: false, from: 1, to: 6 },
-  ]));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/libraries/background/hours").map((s) => s.body)).toEqual([
+      { learned: false, from: 2, to: 6 },
+      { learned: false, from: 1, to: 6 },
+    ]),
+  );
 });
 
 test("the server without background work says so", async () => {
   signedIn({
-    "GET /api/v1/libraries/background": () => ({ status: 503, body: { code: "unavailable", message: "The server makes no background work." } }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 503,
+      body: { code: "unavailable", message: "The server makes no background work." },
+    }),
   });
   start("/settings/libraries");
   expect(await screen.findByText(/This server makes no background work/)).toBeTruthy();
@@ -269,13 +358,19 @@ test("a library's Edit page turns seek previews off, keeps what was made, and re
   const toggle = within(section).getByRole("switch", { name: "Seek previews" });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
   expect(within(section).getByText("On. The seek bar shows a picture of where it would go.")).toBeTruthy();
-  expect(within(section).getByRole("link", { name: "See how it's going" }).getAttribute("href")).toBe("/settings/libraries");
+  expect(within(section).getByRole("link", { name: "See how it's going" }).getAttribute("href")).toBe(
+    "/settings/libraries",
+  );
   await userEvent.click(toggle);
-  expect(await within(section).findByText("Off. The 7.2 GB already made is kept, so it's back at once if you turn it on.")).toBeTruthy();
+  expect(
+    await within(section).findByText("Off. The 7.2 GB already made is kept, so it's back at once if you turn it on."),
+  ).toBeTruthy();
   expect(sent.find((s) => s.route === "PATCH /api/v1/libraries/l1")?.body).toEqual({ background: { previews: false } });
   await userEvent.click(within(section).getByRole("button", { name: /^Remove 7.2.GB of seek previews…$/ }));
   const dialog = await screen.findByRole("dialog", { name: "Remove the seek previews made for Movies?" });
-  expect(within(dialog).getByText("Frees 7.2 GB in Bosh's data folder. Nothing in your media folders is touched.")).toBeTruthy();
+  expect(
+    within(dialog).getByText("Frees 7.2 GB in Bosh's data folder. Nothing in your media folders is touched."),
+  ).toBeTruthy();
   // Cancel has focus, and nothing's removed until confirmed.
   expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Cancel" }));
   expect(sent.some((s) => s.route.startsWith("DELETE"))).toBe(false);
@@ -286,7 +381,12 @@ test("a library's Edit page turns seek previews off, keeps what was made, and re
 
 test("a library that can't have seek previews has no Background work on its Edit page", async () => {
   const music = { id: "l1", name: "Music", kind: "music" };
-  signedIn({ "GET /api/v1/libraries/l1": () => ({ status: 200, body: detail({ previews: false, subtitles: true, strm: false, previews_bytes: 0 }, music) }) });
+  signedIn({
+    "GET /api/v1/libraries/l1": () => ({
+      status: 200,
+      body: detail({ previews: false, subtitles: true, strm: false, previews_bytes: 0 }, music),
+    }),
+  });
   start("/settings/libraries/l1");
   expect(await screen.findByRole("heading", { name: "Music" })).toBeTruthy();
   expect(screen.queryByRole("region", { name: "Background work" })).toBeNull();
@@ -294,14 +394,37 @@ test("a library that can't have seek previews has no Background work on its Edit
 
 test("a file tried again isn't said to be made: gone from the list, it's still tried, and listed", async () => {
   let failing = true;
-  const file = { file: "f1", library: movies, root: "/m", path: "/m/Shrek.avi", reason: "refused", said: "No stream", failed: "2026-11-27T03:00:00Z" };
+  const file = {
+    file: "f1",
+    library: movies,
+    root: "/m",
+    path: "/m/Shrek.avi",
+    reason: "refused",
+    said: "No stream",
+    failed: "2026-11-27T03:00:00Z",
+  };
   signedIn({
     // The server forgets the failure as it takes the try; the file waits while something plays.
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [kind({ state: "waiting", waiting: "playback", to_go: 1, done: 6377, failed: failing ? 1 : 0, can_make_now: false })] },
+      body: {
+        quiet_hours: hours,
+        kinds: [
+          kind({
+            state: "waiting",
+            waiting: "playback",
+            to_go: 1,
+            done: 6377,
+            failed: failing ? 1 : 0,
+            can_make_now: false,
+          }),
+        ],
+      },
     }),
-    "GET /api/v1/libraries/background/previews/failed": () => ({ status: 200, body: { items: failing ? [file] : [], total: failing ? 1 : 0 } }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: { items: failing ? [file] : [], total: failing ? 1 : 0 },
+    }),
     "POST /api/v1/libraries/background/previews/failed/f1/retry": () => {
       failing = false;
       return { status: 202 };
@@ -321,7 +444,10 @@ test("Back to quiet hours while something plays leaves focus on the row's headin
   signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
-      body: { quiet_hours: hours, kinds: [kind(asked ? { asked_now: true, can_make_now: false } : { waiting: "playback", can_make_now: false })] },
+      body: {
+        quiet_hours: hours,
+        kinds: [kind(asked ? { asked_now: true, can_make_now: false } : { waiting: "playback", can_make_now: false })],
+      },
     }),
     "DELETE /api/v1/libraries/background/previews/now": () => {
       asked = false;
@@ -340,7 +466,10 @@ test("with no libraries, Background work isn't offered from the top", async () =
     "GET /api/v1/me": () => ({ status: 200, body: me }),
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/libraries/order": () => ({ status: 200, body: { items: [] } }),
-    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [kind({ state: "done", files: 0, done: 0, to_go: 0 })] } }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [kind({ state: "done", files: 0, done: 0, to_go: 0 })] },
+    }),
   });
   start("/settings/libraries");
   expect(await screen.findByText(/No libraries yet|libraries/i, { selector: "h2, h3, p" })).toBeTruthy();

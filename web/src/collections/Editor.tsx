@@ -69,7 +69,9 @@ export function EditCollectionPage({ me }: { me: Me }) {
   if (!isAdmin(me) || (info.error instanceof Failure && info.error.status === 404)) return <NothingHere />;
   if (info.error) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!info.data) return <Spinner />;
-  return <Editor key={id} me={me} target={{ kind: "collection", library: info.data.library, id }} collection={info.data} />;
+  return (
+    <Editor key={id} me={me} target={{ kind: "collection", library: info.data.library, id }} collection={info.data} />
+  );
 }
 
 export function NewPlaylistPage({ me }: { me: Me }) {
@@ -83,7 +85,15 @@ export function EditPlaylistPage({ me }: { me: Me }) {
   if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
   if (info.error) return <Problem error={info.error} retry={() => void info.refetch()} />;
   if (!info.data) return <Spinner />;
-  return <Editor key={id} me={me} target={{ kind: "playlist", id }} playlist={info.data} startSmart={search.get("rule") === "1"} />;
+  return (
+    <Editor
+      key={id}
+      me={me}
+      target={{ kind: "playlist", id }}
+      playlist={info.data}
+      startSmart={search.get("rule") === "1"}
+    />
+  );
 }
 
 /** The kinds a rule may list here: a library's own, any for a playlist. */
@@ -97,7 +107,13 @@ function capital(words: string): string {
   return words ? words.charAt(0).toLocaleUpperCase() + words.slice(1) : words;
 }
 
-function Editor(props: { me: Me; target: Target; collection?: Collection; playlist?: Playlist; /** Opens on Whatever a rule finds (Make it update itself). */ startSmart?: boolean }) {
+function Editor(props: {
+  me: Me;
+  target: Target;
+  collection?: Collection;
+  playlist?: Playlist;
+  /** Opens on Whatever a rule finds (Make it update itself). */ startSmart?: boolean;
+}) {
   const { t } = useTranslation("collections");
   const { me, target } = props;
   const client = useQueryClient();
@@ -105,19 +121,27 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
   const libraries = useQuery(librariesQuery);
   const library = target.kind === "collection" ? libraries.data?.items.find((l) => l.id === target.library) : undefined;
   useSetCurrentLibrary(target.kind === "collection" ? target.library : null);
-  const list = useQuery({ ...libraryCollectionsQuery(target.kind === "collection" ? target.library : ""), enabled: target.kind === "collection" });
+  const list = useQuery({
+    ...libraryCollectionsQuery(target.kind === "collection" ? target.library : ""),
+    enabled: target.kind === "collection",
+  });
   const existing = props.collection ?? props.playlist;
   // How many rows each place has, for "Row 2 of 6".
   const pinnable = target.kind === "collection" && !!target.id;
   const homeRows = useQuery({ ...rowsQuery("home"), enabled: pinnable });
-  const libraryRows = useQuery({ ...rowsQuery("library", target.kind === "collection" ? target.library : ""), enabled: pinnable });
+  const libraryRows = useQuery({
+    ...rowsQuery("library", target.kind === "collection" ? target.library : ""),
+    enabled: pinnable,
+  });
   const existingRule = props.collection?.made?.rule ?? props.playlist?.rule;
   const kinds = kindsFor(target, library?.kind);
   const [name, setName] = useState(existing?.title ?? "");
   const [summary, setSummary] = useState(props.collection?.summary ?? "");
   const [category, setCategory] = useState<string>(props.collection?.category ?? "");
   const [newCategory, setNewCategory] = useState("");
-  const [smart, setSmart] = useState<boolean>(props.startSmart || (existing ? !!existingRule : target.kind === "collection"));
+  const [smart, setSmart] = useState<boolean>(
+    props.startSmart || (existing ? !!existingRule : target.kind === "collection"),
+  );
   const [rule, setRule] = useState<Rule>(() => (existingRule ? readRule(existingRule) : newRule(kinds[0] ?? "movie")));
   const [onHome, setOnHome] = useState(!!props.collection?.made?.home_row);
   const [onLibrary, setOnLibrary] = useState(!!props.collection?.made?.library_row);
@@ -138,7 +162,12 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
   }, [library?.kind]);
 
   const collections = list.data?.items.filter((c) => c.id !== props.collection?.id) ?? [];
-  const context: BuilderContext = { library: target.kind === "collection" ? target.library : undefined, labels: seesLabels(me), collections, problems };
+  const context: BuilderContext = {
+    library: target.kind === "collection" ? target.library : undefined,
+    labels: seesLabels(me),
+    collections,
+    problems,
+  };
   const names = (id: string) => list.data?.items.find((c) => c.id === id)?.title;
   const tool = props.collection?.made?.kept_by;
   const toolName = tool === undefined || tool === null ? null : tool || t("source.anotherTool");
@@ -169,11 +198,16 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
   const shownProblems = { ...(countProblem && countKeyAt ? { [countKeyAt]: countProblem.message } : {}), ...problems };
   context.problems = shownProblems;
   const profiles = useQuery({ ...accountsQuery, enabled: isAdmin(me) && profilesWanted });
-  const profileName = seeAs ? (profiles.data?.flatMap((a) => a.profiles).find((p) => p.id === seeAs)?.name ?? "") : me.profile.name;
-  const left = conditions(rule.match).filter(({ condition }) => !complete(condition)).map(({ condition }) => fieldName(condition.field));
+  const profileName = seeAs
+    ? (profiles.data?.flatMap((a) => a.profiles).find((p) => p.id === seeAs)?.name ?? "")
+    : me.profile.name;
+  const left = conditions(rule.match)
+    .filter(({ condition }) => !complete(condition))
+    .map(({ condition }) => fieldName(condition.field));
   const words = ruleWords(rule, names, true);
   const total = preview.data?.total;
-  const countWords = total !== undefined ? t("preview.count", { counted: kindWord(rule.kind, total), name: profileName }) : null;
+  const countWords =
+    total !== undefined ? t("preview.count", { counted: kindWord(rule.kind, total), name: profileName }) : null;
 
   const firstProblem = () => {
     setTimeout(() => {
@@ -196,7 +230,10 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
     const rowProblems: Record<string, string> = {};
     if (incomplete) {
       for (const { condition } of conditions(rule.match))
-        if (!complete(condition)) rowProblems[condition.key] = t("editor.chooseValue", { field: fieldName(condition.field).toLocaleLowerCase() });
+        if (!complete(condition))
+          rowProblems[condition.key] = t("editor.chooseValue", {
+            field: fieldName(condition.field).toLocaleLowerCase(),
+          });
     }
     setProblems(rowProblems);
     if (next.name) return nameRef.current?.focus();
@@ -240,11 +277,17 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
           void navigate(`/collections/${target.id}`, { replace: true });
         }
       } else if (!target.id) {
-        const made = await change.newPlaylist({ title, ...(usingRule ? { rule: written.json as never } : { works: [] }) });
+        const made = await change.newPlaylist({
+          title,
+          ...(usingRule ? { rule: written.json as never } : { works: [] }),
+        });
         await refreshPlaylists(client);
         void navigate(`/playlists/${made.id}`, { replace: true });
       } else {
-        await change.playlist(target.id, { title, ...(usingRule ? { rule: written.json as never } : props.playlist?.smart ? { rule: null } : {}) });
+        await change.playlist(target.id, {
+          title,
+          ...(usingRule ? { rule: written.json as never } : props.playlist?.smart ? { rule: null } : {}),
+        });
         await refreshPlaylists(client);
         void navigate(`/playlists/${target.id}`, { replace: true });
       }
@@ -287,7 +330,14 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
   };
 
   if (target.kind === "collection" && libraries.data && !library) return <NothingHere />;
-  const back = target.kind === "collection" ? (target.id ? `/collections/${target.id}` : `/libraries/${target.library}/collections`) : target.id ? `/playlists/${target.id}` : "/playlists";
+  const back =
+    target.kind === "collection"
+      ? target.id
+        ? `/collections/${target.id}`
+        : `/libraries/${target.library}/collections`
+      : target.id
+        ? `/playlists/${target.id}`
+        : "/playlists";
   const heading =
     target.kind === "collection"
       ? target.id
@@ -297,8 +347,19 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
         ? t("editor.edit", { name: existing?.title ?? "" })
         : t("editor.newPlaylist");
   const showPreview = smart;
-  const sortOptions: { by: string; descending: boolean }[] = SORTS.flatMap((by): { by: string; descending: boolean }[] =>
-    by === "random" ? [{ by, descending: false }] : by === "title" ? [{ by, descending: false }, { by, descending: true }] : [{ by, descending: true }, { by, descending: false }],
+  const sortOptions: { by: string; descending: boolean }[] = SORTS.flatMap(
+    (by): { by: string; descending: boolean }[] =>
+      by === "random"
+        ? [{ by, descending: false }]
+        : by === "title"
+          ? [
+              { by, descending: false },
+              { by, descending: true },
+            ]
+          : [
+              { by, descending: true },
+              { by, descending: false },
+            ],
   );
   const previewBody = (
     <>
@@ -306,7 +367,11 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
         {total !== undefined ? <b>{count(total)}</b> : <b aria-hidden="true">–</b>}
         <span>{countWords && countWords.replace(/^\S+\s/, "")}</span>
       </p>
-      {left.length > 0 && <p className="cl-prev-wait">{t("preview.leftOut", { fields: [...new Set(left)].join(t("preview.separator")) })}</p>}
+      {left.length > 0 && (
+        <p className="cl-prev-wait">
+          {t("preview.leftOut", { fields: [...new Set(left)].join(t("preview.separator")) })}
+        </p>
+      )}
       {(preview.data?.for_whoever_is_looking ?? forTheViewer(rule.match)) && (
         <p className="cl-viewer-note">
           <Icon name="person" />
@@ -316,13 +381,22 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
       {isAdmin(me) && (preview.data?.for_whoever_is_looking ?? forTheViewer(rule.match)) && (
         <div className="cl-as">
           <label htmlFor={`${formId}-as`}>{t("preview.seeAs")}</label>
-          <select id={`${formId}-as`} value={seeAs} onFocus={() => setProfilesWanted(true)} onPointerDown={() => setProfilesWanted(true)} onChange={(event) => setSeeAs(event.target.value)}>
+          <select
+            id={`${formId}-as`}
+            value={seeAs}
+            onFocus={() => setProfilesWanted(true)}
+            onPointerDown={() => setProfilesWanted(true)}
+            onChange={(event) => setSeeAs(event.target.value)}
+          >
             <option value="">{t("preview.yourself", { name: me.profile.name })}</option>
-            {(profiles.data ?? []).flatMap((account) => account.profiles).filter((p) => p.id !== me.profile.id).map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-              </option>
-            ))}
+            {(profiles.data ?? [])
+              .flatMap((account) => account.profiles)
+              .filter((p) => p.id !== me.profile.id)
+              .map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
           </select>
         </div>
       )}
@@ -409,7 +483,12 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
         {target.kind === "collection" && (
           <div className="cl-field">
             <label htmlFor={`${formId}-summary`}>{t("editor.summary")}</label>
-            <textarea id={`${formId}-summary`} value={summary} maxLength={4000} onChange={(event) => setSummary(event.target.value)} />
+            <textarea
+              id={`${formId}-summary`}
+              value={summary}
+              maxLength={4000}
+              onChange={(event) => setSummary(event.target.value)}
+            />
           </div>
         )}
         <fieldset className="cl-seg">
@@ -422,7 +501,11 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
           ))}
         </fieldset>
         <p className="cl-what-hint">
-          {smart ? t("editor.byRuleHint") : target.kind === "collection" ? t("editor.byHandHintCollection") : t("editor.byHandHintPlaylist")}
+          {smart
+            ? t("editor.byRuleHint")
+            : target.kind === "collection"
+              ? t("editor.byHandHintCollection")
+              : t("editor.byHandHintPlaylist")}
           {existingRule && !smart && ` ${t("editor.becomesList")}`}
         </p>
         {smart && (
@@ -431,9 +514,7 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
               {t("editor.theRule")}
             </h2>
             <details className="cl-rule-sum">
-              <summary>
-                {total !== undefined ? <b>{countWords}</b> : t("preview.counting")}
-              </summary>
+              <summary>{total !== undefined ? <b>{countWords}</b> : t("preview.counting")}</summary>
               <div className="cl-words">
                 <span className="cl-rule-lead">{words.lead}</span>
                 {words.lines.length > 0 && (
@@ -476,7 +557,11 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
             <div className="cl-rule-top">
               <div className="cl-field">
                 <label htmlFor={`${formId}-kind`}>{t("editor.itLists")}</label>
-                <select id={`${formId}-kind`} value={rule.kind} onChange={(event) => setRule({ ...rule, kind: event.target.value })}>
+                <select
+                  id={`${formId}-kind`}
+                  value={rule.kind}
+                  onChange={(event) => setRule({ ...rule, kind: event.target.value })}
+                >
                   {[...new Set([...kinds, rule.kind])].map((kind) => (
                     <option key={kind} value={kind}>
                       {capital(kindWord(kind))}
@@ -485,7 +570,12 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
                 </select>
               </div>
             </div>
-            <GroupBox group={rule.match} depth={1} context={context} onChange={(match) => setRule({ ...rule, match })} />
+            <GroupBox
+              group={rule.match}
+              depth={1}
+              context={context}
+              onChange={(match) => setRule({ ...rule, match })}
+            />
             <div className="cl-rule-foot">
               <div className="cl-field">
                 <label htmlFor={`${formId}-sort`}>{t("editor.inOrderOf")}</label>
@@ -498,14 +588,21 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
                   }}
                 >
                   {sortOptions.map((o) => (
-                    <option key={`${o.by}:${o.descending ? "desc" : "asc"}`} value={`${o.by}:${o.descending ? "desc" : "asc"}`}>
+                    <option
+                      key={`${o.by}:${o.descending ? "desc" : "asc"}`}
+                      value={`${o.by}:${o.descending ? "desc" : "asc"}`}
+                    >
                       {capital(sortWords(o.by, o.descending))}
                     </option>
                   ))}
                 </select>
               </div>
               <div className="cl-limit">
-                <Switch label={t("editor.onlyFirst")} checked={rule.limit !== null} onChange={(on) => setRule({ ...rule, limit: on ? (rule.limit ?? 20) : null })} />
+                <Switch
+                  label={t("editor.onlyFirst")}
+                  checked={rule.limit !== null}
+                  onChange={(on) => setRule({ ...rule, limit: on ? (rule.limit ?? 20) : null })}
+                />
                 {rule.limit !== null && (
                   <span className="cl-limit-n">
                     <input
@@ -514,7 +611,9 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
                       max={1000}
                       aria-label={t("editor.howMany")}
                       value={rule.limit}
-                      onChange={(event) => setRule({ ...rule, limit: Math.max(1, Math.min(1000, Number(event.target.value) || 1)) })}
+                      onChange={(event) =>
+                        setRule({ ...rule, limit: Math.max(1, Math.min(1000, Number(event.target.value) || 1)) })
+                      }
                     />
                     <span>{kindWord(rule.kind)}</span>
                   </span>
@@ -530,26 +629,48 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
               <input type="checkbox" checked={onHome} onChange={(event) => setOnHome(event.target.checked)} />
               <span>
                 {t("more.home")}
-                <small>{props.collection?.made?.home_row ? t("more.rowOf", { row: count(props.collection.made.home_row), of: count(homeRows.data?.items.length ?? props.collection.made.home_row) }) : t("editor.goesLast")}</small>
+                <small>
+                  {props.collection?.made?.home_row
+                    ? t("more.rowOf", {
+                        row: count(props.collection.made.home_row),
+                        of: count(homeRows.data?.items.length ?? props.collection.made.home_row),
+                      })
+                    : t("editor.goesLast")}
+                </small>
               </span>
             </label>
             <label>
               <input type="checkbox" checked={onLibrary} onChange={(event) => setOnLibrary(event.target.checked)} />
               <span>
                 {t("more.libraryHome", { name: library?.name ?? "" })}
-                <small>{props.collection?.made?.library_row ? t("more.rowOf", { row: count(props.collection.made.library_row), of: count(libraryRows.data?.items.length ?? props.collection.made.library_row) }) : t("editor.goesLast")}</small>
+                <small>
+                  {props.collection?.made?.library_row
+                    ? t("more.rowOf", {
+                        row: count(props.collection.made.library_row),
+                        of: count(libraryRows.data?.items.length ?? props.collection.made.library_row),
+                      })
+                    : t("editor.goesLast")}
+                </small>
               </span>
             </label>
           </fieldset>
         )}
         <div className="cl-ed-foot">
           <Button kind="primary" type="submit" busy={saving && t("editor.saving")}>
-            {target.id ? t("editor.save") : target.kind === "collection" ? t("editor.makeCollection") : t("editor.makePlaylist")}
+            {target.id
+              ? t("editor.save")
+              : target.kind === "collection"
+                ? t("editor.makeCollection")
+                : t("editor.makePlaylist")}
           </Button>
           <Link className={buttonClass("quiet")} to={back}>
             {t("editor.cancel")}
           </Link>
-          {showPreview && <span className="cl-ed-count" aria-hidden="true">{countWords && <b>{countWords}</b>}</span>}
+          {showPreview && (
+            <span className="cl-ed-count" aria-hidden="true">
+              {countWords && <b>{countWords}</b>}
+            </span>
+          )}
         </div>
       </form>
       {showPreview && (
@@ -561,14 +682,26 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
               <div className="cl-prev-art" aria-hidden="true">
                 {preview.data.items.slice(0, 8).map((work) => (
                   <span key={work.id} className="cover">
-                    {work.poster ? <Picture src={work.poster.address} /> : <span className="placeholder"><span className="placeholder-title">{work.title}</span></span>}
+                    {work.poster ? (
+                      <Picture src={work.poster.address} />
+                    ) : (
+                      <span className="placeholder">
+                        <span className="placeholder-title">{work.title}</span>
+                      </span>
+                    )}
                   </span>
                 ))}
               </div>
-              {preview.data.total > 8 && <p className="cl-prev-more">{t("preview.more", { count: preview.data.total - 8, shown: count(preview.data.total - 8) })}</p>}
+              {preview.data.total > 8 && (
+                <p className="cl-prev-more">
+                  {t("preview.more", { count: preview.data.total - 8, shown: count(preview.data.total - 8) })}
+                </p>
+              )}
             </>
           )}
-          {preview.data && preview.data.total === 0 && <EmptyState icon="sliders" title={t("preview.nothing")} level={2} />}
+          {preview.data && preview.data.total === 0 && (
+            <EmptyState icon="sliders" title={t("preview.nothing")} level={2} />
+          )}
         </aside>
       )}
     </div>
@@ -576,9 +709,15 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
 }
 
 /** A rule's group with one condition's values changed. */
-function changeCondition(group: Rule["match"], key: string, values: Rule["match"]["items"][number] extends infer _ ? (string | number | boolean)[] : never): Rule["match"] {
+function changeCondition(
+  group: Rule["match"],
+  key: string,
+  values: Rule["match"]["items"][number] extends infer _ ? (string | number | boolean)[] : never,
+): Rule["match"] {
   return {
     ...group,
-    items: group.items.map((clause) => ("items" in clause ? changeCondition(clause, key, values) : clause.key === key ? { ...clause, values } : clause)),
+    items: group.items.map((clause) =>
+      "items" in clause ? changeCondition(clause, key, values) : clause.key === key ? { ...clause, values } : clause,
+    ),
   };
 }

@@ -67,7 +67,9 @@ function choosesOther(opened: Opened | null, was: Opened | Choice | null): boole
   if (typeof opened.start_ms === "number" || typeof opened.entry === "string") return true;
   // Played from a collection or a playlist: the queue follows it, or a shuffled list's rest.
   if (opened.from || opened.then?.length) return true;
-  return (["copy", "audio", "subtitles"] as const).some((key) => opened[key] !== undefined && opened[key] !== was?.[key]);
+  return (["copy", "audio", "subtitles"] as const).some(
+    (key) => opened[key] !== undefined && opened[key] !== was?.[key],
+  );
 }
 
 /** The player says what plays now of `work`: its copy and tracks. */

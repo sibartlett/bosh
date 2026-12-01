@@ -17,11 +17,36 @@ import { Picture, PlayMark, share } from "../browse";
 import { timeLeft } from "../format";
 import { usePlayWhere } from "../play";
 import { Icon, Problem, Spinner } from "../ui";
-import { airDate, arrives, episodeCode, episodePath, lastOf, rowLength, rowNumber, rowTitle, runtimeOf, seasonName, SPECIALS, type EpisodeInfo, type SeasonDetail, type ShowDetail } from "./episodes";
+import {
+  airDate,
+  arrives,
+  episodeCode,
+  episodePath,
+  lastOf,
+  rowLength,
+  rowNumber,
+  rowTitle,
+  runtimeOf,
+  seasonName,
+  SPECIALS,
+  type EpisodeInfo,
+  type SeasonDetail,
+  type ShowDetail,
+} from "./episodes";
 import { markable, markEpisode, markEpisodes, playable, seasonQuery } from "./progress";
 import { EpisodeQueueMenu, type Said } from "./queueSlot";
 
-export function Episodes({ show, season, episode, admin }: { show: ShowDetail; season: number; episode: number | null; admin: boolean }) {
+export function Episodes({
+  show,
+  season,
+  episode,
+  admin,
+}: {
+  show: ShowDetail;
+  season: number;
+  episode: number | null;
+  admin: boolean;
+}) {
   const { t } = useTranslation("shows");
   const navigate = useNavigate();
   const heading = useId();
@@ -81,7 +106,10 @@ export function Episodes({ show, season, episode, admin }: { show: ShowDetail; s
       ) : (
         <p className="season-single">{seasonName(season)}</p>
       )}
-      <div id={`${ids}-panel`} {...(seasons.length > 1 ? { role: "tabpanel", "aria-labelledby": `${ids}-tab-${season}` } : {})}>
+      <div
+        id={`${ids}-panel`}
+        {...(seasons.length > 1 ? { role: "tabpanel", "aria-labelledby": `${ids}-tab-${season}` } : {})}
+      >
         <Season key={season} show={show} number={season} episode={episode} admin={admin} />
       </div>
     </section>
@@ -95,7 +123,17 @@ function seasonYears(season: SeasonDetail): string | null {
   return all.length > 1 ? `${all[0]}–${all.at(-1)}` : (all[0] ?? null);
 }
 
-function Season({ show, number, episode, admin }: { show: ShowDetail; number: number; episode: number | null; admin: boolean }) {
+function Season({
+  show,
+  number,
+  episode,
+  admin,
+}: {
+  show: ShowDetail;
+  number: number;
+  episode: number | null;
+  admin: boolean;
+}) {
   const { t } = useTranslation("shows");
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -183,9 +221,21 @@ function Season({ show, number, episode, admin }: { show: ShowDetail; number: nu
       <div className="season-bar">
         <p className="season-summary">{summary.join(" · ")}</p>
         {marks.length > 0 && (
-          <button ref={markButton} type="button" className="sheet-secondary" disabled={busy} onClick={() => void markSeason()}>
+          <button
+            ref={markButton}
+            type="button"
+            className="sheet-secondary"
+            disabled={busy}
+            onClick={() => void markSeason()}
+          >
             <Icon name={all ? "minus" : "check"} />
-            {all ? (specials ? t("season.markSpecialsUnwatched") : t("season.markUnwatched", { number })) : specials ? t("season.markSpecialsWatched") : t("season.markWatched", { number })}
+            {all
+              ? specials
+                ? t("season.markSpecialsUnwatched")
+                : t("season.markUnwatched", { number })
+              : specials
+                ? t("season.markSpecialsWatched")
+                : t("season.markWatched", { number })}
           </button>
         )}
         <p className="work-note" role="status">
@@ -203,7 +253,16 @@ function Season({ show, number, episode, admin }: { show: ShowDetail; number: nu
       </div>
       <ol className="episode-list">
         {rows.map((row) => (
-          <EpisodeRow key={row.id} show={show} season={number} episode={row} open={episode !== null && covers(row, episode)} onToggle={() => toggle(row)} onSaid={setSaid} admin={admin} />
+          <EpisodeRow
+            key={row.id}
+            show={show}
+            season={number}
+            episode={row}
+            open={episode !== null && covers(row, episode)}
+            onToggle={() => toggle(row)}
+            onSaid={setSaid}
+            admin={admin}
+          />
         ))}
       </ol>
     </>
@@ -229,7 +288,15 @@ function stateOf(episode: EpisodeInfo): "watched" | "playing" | "upcoming" | "mi
   return "unwatched";
 }
 
-function EpisodeRow(props: { show: ShowDetail; season: number; episode: EpisodeInfo; open: boolean; onToggle: () => void; onSaid: (said: Said) => void; admin: boolean }) {
+function EpisodeRow(props: {
+  show: ShowDetail;
+  season: number;
+  episode: EpisodeInfo;
+  open: boolean;
+  onToggle: () => void;
+  onSaid: (said: Said) => void;
+  admin: boolean;
+}) {
   const { show, season, episode, open, admin } = props;
   const { t } = useTranslation("shows");
   const client = useQueryClient();
@@ -250,7 +317,13 @@ function EpisodeRow(props: { show: ShowDetail; season: number; episode: EpisodeI
     episode.date ? airDate(episode.date) : null,
     last != null ? t("row.twoInOne") : null,
     missing ? t("row.notInLibrary") : null,
-    kind === "watched" ? t("row.watched") : kind === "playing" ? left : kind === "upcoming" && episode.date ? arrives(episode.date) : null,
+    kind === "watched"
+      ? t("row.watched")
+      : kind === "playing"
+        ? left
+        : kind === "upcoming" && episode.date
+          ? arrives(episode.date)
+          : null,
   ].filter(Boolean);
   // The file's path, for administrators, once the row is open.
   const detail = useQuery({
@@ -310,13 +383,22 @@ function EpisodeRow(props: { show: ShowDetail; season: number; episode: EpisodeI
         <PlayMark />
       </button>
     );
-  const looks = ["episode", `is-${kind}`, missing && kind !== "missing" ? "is-missing" : null, open ? "is-open" : null].filter(Boolean).join(" ");
+  const looks = ["episode", `is-${kind}`, missing && kind !== "missing" ? "is-missing" : null, open ? "is-open" : null]
+    .filter(Boolean)
+    .join(" ");
   return (
     <li className={looks} id={episode.number != null ? rowId(show.id, season, episode.number) : undefined}>
       <div className="ep-media">
         {media}
         {kind !== "upcoming" && (
-          <button type="button" className="ep-seen" aria-pressed={episode.watched} aria-label={t("row.watchedToggle", { code, title })} disabled={marking} onClick={() => void mark()}>
+          <button
+            type="button"
+            className="ep-seen"
+            aria-pressed={episode.watched}
+            aria-label={t("row.watchedToggle", { code, title })}
+            disabled={marking}
+            onClick={() => void mark()}
+          >
             <Icon name="check" />
           </button>
         )}
@@ -326,9 +408,22 @@ function EpisodeRow(props: { show: ShowDetail; season: number; episode: EpisodeI
       </div>
       <div className="episode-text">
         <div className="episode-heading">
-          {kind !== "upcoming" && !missing && episode.available && <EpisodeQueueMenu episode={episode.id} label={t("row.label", { code, title })} title={title} onSaid={props.onSaid} />}
+          {kind !== "upcoming" && !missing && episode.available && (
+            <EpisodeQueueMenu
+              episode={episode.id}
+              label={t("row.label", { code, title })}
+              title={title}
+              onSaid={props.onSaid}
+            />
+          )}
           <h3>
-            <button type="button" className="ep-open" aria-expanded={open} aria-controls={more} onClick={props.onToggle}>
+            <button
+              type="button"
+              className="ep-open"
+              aria-expanded={open}
+              aria-controls={more}
+              onClick={props.onToggle}
+            >
               <span className="episode-number">{rowNumber(episode)}</span>{" "}
               <bdi>
                 {episode.also?.length ? episode.title : head(episode.title)}

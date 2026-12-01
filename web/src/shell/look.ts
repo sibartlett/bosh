@@ -26,7 +26,8 @@ const key = "bosh-look";
 
 /** A look as this client can draw it: a name it doesn't know (from a newer server) as Bosh's, or Standard. */
 export function known(look: { theme?: unknown; fonts?: unknown; size?: unknown } | null | undefined): Appearance {
-  const pick = <T extends string>(list: readonly T[], value: unknown): T => (list.includes(value as T) ? (value as T) : list[0]!);
+  const pick = <T extends string>(list: readonly T[], value: unknown): T =>
+    list.includes(value as T) ? (value as T) : list[0]!;
   return { theme: pick(palettes, look?.theme), fonts: pick(fontSets, look?.fonts), size: pick(textSizes, look?.size) };
 }
 

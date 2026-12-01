@@ -100,7 +100,10 @@ function EnterCode() {
 function BackToSignIn() {
   const { t } = useTranslation("signin");
   return (
-    <Link to="/sign-in" className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline">
+    <Link
+      to="/sign-in"
+      className="mt-8 inline-flex items-center gap-1.5 text-base font-medium text-primary-strong no-underline hover:underline"
+    >
       <Icon name="left" className="size-5" />
       {t("invite.backToSignIn")}
     </Link>
@@ -214,7 +217,8 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
   const rulesId = useId();
   const form = useRef<HTMLFormElement>(null);
   const accept = useSignIn(
-    (fields: { name: string; password: string }) => call(api.POST("/api/v1/auth/invitations/accept", { body: { code, ...fields } })),
+    (fields: { name: string; password: string }) =>
+      call(api.POST("/api/v1/auth/invitations/accept", { body: { code, ...fields } })),
     // In to the new account's main profile, its only one; whoever was
     // signed in on this browser before leaves nothing behind.
     (me) => {
@@ -228,21 +232,26 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
   const [waitUntil, setWaitUntil] = useState<number | null>(null);
   useEffect(() => {
     if (waitUntil === null) return;
-    const wait = setTimeout(() => {
-      setWaitUntil(null);
-      accept.reset();
-    }, Math.max(0, waitUntil - Date.now()));
+    const wait = setTimeout(
+      () => {
+        setWaitUntil(null);
+        accept.reset();
+      },
+      Math.max(0, waitUntil - Date.now()),
+    );
     return () => clearTimeout(wait);
     // The mutation's reset is stable.
   }, [waitUntil]);
   useEffect(() => {
     if (!failure) return;
-    if (failure.status === 429 && failure.retryAfter !== undefined) return setWaitUntil(Date.now() + failure.retryAfter * 1000);
+    if (failure.status === 429 && failure.retryAfter !== undefined)
+      return setWaitUntil(Date.now() + failure.retryAfter * 1000);
     const fields = failure.fields;
     if (Object.keys(fields).length === 0) return;
     setProblems({ name: fields.name, password: fields.password });
     // The rules the page checks passed: what the server refused is a common password.
-    if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase()) setTurnedDown(password);
+    if (fields.password && [...password].length >= 8 && password.trim().toLowerCase() !== name.trim().toLowerCase())
+      setTurnedDown(password);
     requestAnimationFrame(() => focusFirst(form.current));
     // Once for each answer.
   }, [failure]);
@@ -273,19 +282,38 @@ function Accept({ code, preview }: { code: string; preview: Preview }) {
     accept.mutate({ name: n, password });
   };
   const until = date(new Date(preview.expires), { month: "long", day: "numeric" });
-  const other = accept.error && !(failure && (Object.keys(failure.fields).length > 0 || (failure.status === 429 && failure.retryAfter !== undefined)));
+  const other =
+    accept.error &&
+    !(
+      failure &&
+      (Object.keys(failure.fields).length > 0 || (failure.status === 429 && failure.retryAfter !== undefined))
+    );
   const said: ReactNode =
-    waitUntil !== null && failure?.retryAfter ? t("setup:account.tooMany", { wait: tryAgainIn(failure.retryAfter) }) : other ? accept.error?.message : undefined;
+    waitUntil !== null && failure?.retryAfter
+      ? t("setup:account.tooMany", { wait: tryAgainIn(failure.retryAfter) })
+      : other
+        ? accept.error?.message
+        : undefined;
   return (
     <Door screen="invite">
       <PageTitle />
       <Panel>
         <Title>{preview.server ? t("invite.titleTo", { server: preview.server }) : t("invite.title")}</Title>
-        <Lede>{preview.made_by ? t("invite.ledeBy", { name: preview.made_by, date: until }) : t("invite.lede", { date: until })}</Lede>
+        <Lede>
+          {preview.made_by
+            ? t("invite.ledeBy", { name: preview.made_by, date: until })
+            : t("invite.lede", { date: until })}
+        </Lede>
         <div role="alert" className={said ? "mt-6" : undefined}>
           {said && <Notice tone="problem" title={said} live={false} />}
         </div>
-        <form ref={form} onSubmit={submit} noValidate aria-busy={accept.isPending || undefined} className="mt-8 flex flex-col gap-5">
+        <form
+          ref={form}
+          onSubmit={submit}
+          noValidate
+          aria-busy={accept.isPending || undefined}
+          className="mt-8 flex flex-col gap-5"
+        >
           <Field
             label={t("setup:account.name")}
             name="name"

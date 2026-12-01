@@ -24,7 +24,8 @@ const paths = {
   close: "M6.5 6.5l11 11M17.5 6.5l-11 11",
   minus: "M5 12h14",
   plus: "M12 5v14M5 12h14",
-  offline: "M3 3l18 18 M8.5 16.5a5 5 0 0 1 7 0 M5 12.9a10 10 0 0 1 5.2-2.7 M13.8 10.2A10 10 0 0 1 19 12.9 M2 9.3a15 15 0 0 1 4.2-2.6 M10.6 5.6A15 15 0 0 1 22 9.3 M12 20h.01",
+  offline:
+    "M3 3l18 18 M8.5 16.5a5 5 0 0 1 7 0 M5 12.9a10 10 0 0 1 5.2-2.7 M13.8 10.2A10 10 0 0 1 19 12.9 M2 9.3a15 15 0 0 1 4.2-2.6 M10.6 5.6A15 15 0 0 1 22 9.3 M12 20h.01",
   refresh: "M20 11a8 8 0 0 0-14.3-4.3L4 8 M4 4v4h4 M4 13a8 8 0 0 0 14.3 4.3L20 16 M20 20v-4h-4",
   check: "M5 12.5l4.5 4.5L19 7.5",
   down: "M7 10l5 5 5-5",
@@ -37,7 +38,8 @@ const paths = {
   moon: "M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10z",
   system: "M3.5 5h17v11h-17zM8.5 20h7M12 16v4",
   libraries: "M4 7V4h13 M7 10V7h13 M10 10h12v11H10z",
-  folder: "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z",
+  folder:
+    "M3 6.5A1.5 1.5 0 0 1 4.5 5H9l2 2.5h8.5A1.5 1.5 0 0 1 21 9v9.5a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 18.5z",
   disk: "M4 5h16v14H4z M4 14h16 M8 16.5h.01",
   alert: "M12 3 2.5 20h19z M12 10v4 M12 17h.01",
   info: "M12 3a9 9 0 1 0 0 18a9 9 0 0 0 0-18zM12 11v5.5M12 7.6v.1",
@@ -62,7 +64,8 @@ const paths = {
   image: "M3.5 5h17v14h-17z M3.5 16l5-5 4 4 3-3 5 5 M15.5 9.5h.01",
   scan: "M19.5 12a7.5 7.5 0 1 1-2.2-5.3 M19.5 4.5v4.6h-4.6",
   // Accounts and profiles: people for those watching, an eye shut for hidden.
-  users: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.8c1.9.7 3.1 2.4 3.5 5.2",
+  users:
+    "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z M2.5 20c.6-3.6 3.2-5.5 6.5-5.5s5.9 1.9 6.5 5.5 M16 4.3a3.5 3.5 0 0 1 0 6.4 M18 14.8c1.9.7 3.1 2.4 3.5 5.2",
   hidden:
     "M3.5 3.5l17 17 M10.4 6.1A9 9 0 0 1 12 6c5 0 8.5 4 9.5 6-.5 1-1.4 2.3-2.7 3.4 M6.7 7.7C4.7 9 3.2 10.8 2.5 12c1 2 4.5 6 9.5 6 1.5 0 2.9-.4 4.1-.9 M9.9 9.9a3 3 0 0 0 4.2 4.2",
   // A play gone by: a clock turned back, for Activity's History.
@@ -93,10 +96,13 @@ const paths = {
   apart: "M7 7l10 10 M17 7 7 17 M4 12h3 M17 12h3",
   eye: "M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z M12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z",
   // The sidebar's control: a panel with a chevron the way it will go.
-  sidebarCollapse: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M15.5 9.5 13 12l2.5 2.5",
-  sidebarExpand: "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M13 9.5l2.5 2.5-2.5 2.5",
+  sidebarCollapse:
+    "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M15.5 9.5 13 12l2.5 2.5",
+  sidebarExpand:
+    "M5.5 4h13A2.5 2.5 0 0 1 21 6.5v11a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 17.5v-11A2.5 2.5 0 0 1 5.5 4z M9 4v16 M13 9.5l2.5 2.5-2.5 2.5",
   // Shuffle: two crossing paths.
-  shuffle: "M4 7h3c4 0 6 10 10 10h3 M4 17h3c1.6 0 2.8-1.6 4-3.6 M13 9.6C14.2 8.1 15.4 7 17 7h3 M17.5 4.5 20 7l-2.5 2.5 M17.5 14.5 20 17l-2.5 2.5",
+  shuffle:
+    "M4 7h3c4 0 6 10 10 10h3 M4 17h3c1.6 0 2.8-1.6 4-3.6 M13 9.6C14.2 8.1 15.4 7 17 7h3 M17.5 4.5 20 7l-2.5 2.5 M17.5 14.5 20 17l-2.5 2.5",
   // One person: made for whoever is looking.
   person: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M4.5 20.5a7.5 7.5 0 0 1 15 0",
   // A rule: a funnel.
@@ -134,7 +140,10 @@ export function kindIcon(kind: string): IconName {
 export function Icon({ name, className }: { name: IconName; className?: string }) {
   return (
     <svg
-      className={cx("icon shrink-0 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]", className)}
+      className={cx(
+        "icon shrink-0 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round]",
+        className,
+      )}
       viewBox="0 0 24 24"
       aria-hidden="true"
       focusable="false"
