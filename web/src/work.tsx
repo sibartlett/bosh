@@ -8,6 +8,7 @@
 // administrators find their tools there too (fix the match, edit details,
 // choose artwork, scan its folder) and each copy's files folded at the
 // foot. My List and the profile's rating sit between Play and More.
+import { PartOf } from "./boxSets/BoxSets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -206,6 +207,7 @@ function Loaded({ work }: { work: WorkDetail }) {
           </dl>
         )}
       </div>
+      {work.kind === "movie" && <PartOf work={work.id} />}
       <Credits work={work} />
       <InCollections work={work.id} libraryKind={work.library?.kind} />
       {admin && work.copies.some((c) => (c.files ?? []).length > 0) && <CopiesAndFiles copies={work.copies} />}

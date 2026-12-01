@@ -328,7 +328,7 @@ impl Fetcher {
                 fetched.stale += 1;
             }
             Outcome::Failed(failure) => {
-                tracing::debug!(work = %picture.work, kind = picture.kind, "a picture can't be fetched: {}", failure.why);
+                tracing::debug!(owner = %picture.owner, kind = picture.kind, "a picture can't be fetched: {}", failure.why);
                 if self.catalog.fetch_later(picture, &failure.why, failure.for_good).await? > 0 {
                     fetched.failed += 1;
                     return Ok(!failure.for_good);

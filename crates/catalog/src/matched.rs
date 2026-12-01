@@ -891,6 +891,8 @@ pub(crate) async fn merge(
     )
     .execute(&mut **tx)
     .await?;
+    // A box set's poster chosen from it is the film it's merged into.
+    sqlx::query!("UPDATE artwork SET film_id = ?2 WHERE film_id = ?1", from, into).execute(&mut **tx).await?;
     sqlx::query!("DELETE FROM works WHERE id = ?1", from).execute(&mut **tx).await?;
     sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", into, seq)
         .execute(&mut **tx)

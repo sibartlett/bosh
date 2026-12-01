@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE box_sets SET seq = ?2 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "0fcfdbeb7c826da57893938bca4f6cea96a799fb8bf812a6ebb51e7b8d16815f"
+}

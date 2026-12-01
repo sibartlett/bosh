@@ -1,0 +1,361 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { at, me, serve, start, type Handler } from "../testing";
+
+vi.mock("hls.js", () => ({ default: class {} }));
+
+beforeEach(() => {
+  localStorage.clear();
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const movies = { id: "l1", name: "Movies", kind: "movies" };
+const shows = { id: "l2", name: "TV Shows", kind: "shows" };
+const member = {
+  account: { id: "b", name: "Alex" },
+  profile: { id: "q", name: "Alex", role: "member", main: false },
+};
+const poster = (name: string) => ({
+  address: `/api/v1/${name}.jpg`,
+  width: 500,
+  height: 750,
+});
+
+const film = (id: string, title: string, year: number, watched = false) => ({
+  id,
+  kind: "movie",
+  title,
+  year,
+  copies: 1,
+  available: true,
+  origin: "provider",
+  ids: [],
+  watched,
+  in_my_list: false,
+  poster: poster(id),
+});
+
+const hungerGames = {
+  id: "b1",
+  name: "The Hunger Games Collection",
+  have: 2,
+  of: 4,
+  poster: poster("b1"),
+  summary: "Panem’s yearly games.",
+  backdrop: { address: "/api/v1/b1-backdrop.jpg", width: 1280, height: 720 },
+  years: { from: 2012, to: 2023 },
+  runtime_minutes: 300,
+  library: movies,
+  parts: [
+    { work: film("w1", "The Hunger Games", 2012, true) },
+    { missing: { title: "The Hunger Games: Catching Fire", year: 2013 } },
+    { missing: { title: "The Hunger Games: Mockingjay", year: 2014 } },
+    {
+      work: film("w2", "The Hunger Games: The Ballad of Songbirds & Snakes", 2023),
+    },
+  ],
+};
+
+function signedIn(routes: Record<string, Handler> = {}, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({
+      status: 200,
+      body: { items: [movies, shows] },
+    }),
+    "GET /api/v1/libraries/l1": () => ({ status: 200, body: movies }),
+    ...routes,
+  });
+}
+
+test("a movie library has a Box sets tab, with hidden ones apart for administrators", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/box-sets": () => ({
+      status: 200,
+      body: {
+        items: [
+          {
+            id: "b1",
+            name: "The Hunger Games Collection",
+            have: 2,
+            of: 6,
+            poster: poster("b1"),
+          },
+          {
+            id: "b2",
+            name: "Home Alone Collection",
+            have: 2,
+            of: 5,
+            hidden: true,
+          },
+        ],
+      },
+    }),
+  });
+  start("/libraries/l1/box-sets");
+  const card = await screen.findByRole("link", {
+    name: "The Hunger Games Collection, 2 of 6 films",
+  });
+  expect(card.getAttribute("href")).toBe("/box-sets/b1");
+  const hidden = screen.getByRole("region", { name: "Hidden" });
+  expect(
+    within(hidden).getByRole("link", {
+      name: "Home Alone Collection, 2 of 5 films, hidden",
+    }),
+  ).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Box sets" }).getAttribute("aria-current")).toBe("page");
+});
+
+test("a TV library has no Box sets tab, and its address leads nowhere", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l2": () => ({ status: 200, body: shows }),
+  });
+  start("/libraries/l2/collections");
+  await screen.findByRole("link", { name: "Collections" });
+  expect(screen.queryByRole("link", { name: "Box sets" })).toBeNull();
+  cleanup();
+  signedIn();
+  start("/libraries/l2/box-sets");
+  expect(await screen.findByRole("heading", { name: "Nothing here" })).toBeTruthy();
+});
+
+test("a library with no box sets says when they come", async () => {
+  signedIn({
+    "GET /api/v1/libraries/l1/box-sets": () => ({
+      status: 200,
+      body: { items: [] },
+    }),
+  });
+  start("/libraries/l1/box-sets");
+  expect(await screen.findByText("No box sets in Movies yet")).toBeTruthy();
+  expect(screen.getByText("When Movies has two films of a series, they’re gathered here.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Browse Movies" }).getAttribute("href")).toBe("/libraries/l1");
+});
+
+test("a box set's page lists its films in order, the missing ones as frames, and plays on from the next", async () => {
+  signedIn({
+    "GET /api/v1/box-sets/b1": () => ({ status: 200, body: hungerGames }),
+  });
+  start("/box-sets/b1");
+  expect(
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "The Hunger Games Collection",
+    }),
+  ).toBeTruthy();
+  expect(screen.getByText("2 of 4 films · 2012–2023 · 5 hr")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Box sets in Movies" }).getAttribute("href")).toBe("/libraries/l1/box-sets");
+  const films = within(
+    screen.getByRole("list", {
+      name: "The Hunger Games Collection, in release order",
+    }),
+  ).getAllByRole("listitem");
+  expect(films.map((f) => f.getAttribute("aria-label") ?? within(f).getByRole("link").getAttribute("aria-label"))).toEqual([
+    "The Hunger Games, 2012, watched",
+    "The Hunger Games: Catching Fire, 2013, not on this server",
+    "The Hunger Games: Mockingjay, 2014, not on this server",
+    "The Hunger Games: The Ballad of Songbirds & Snakes, 2023",
+  ]);
+  expect(within(films[1]!).queryByRole("link")).toBeNull();
+  // A film before the next one is watched: Play names it, by its own title.
+  await userEvent.click(
+    screen.getByRole("button", {
+      name: "Play The Ballad of Songbirds & Snakes",
+    }),
+  );
+  await waitFor(() => expect(at.current).toBe("/play/w2"));
+  expect(at.state).toMatchObject({
+    from: { kind: "box_set", id: "b1", at: 1 },
+  });
+  expect(screen.queryByRole("link", { name: "Edit" })).toBeNull();
+});
+
+test("a limited profile's box set says how many it has, and nothing of the rest", async () => {
+  const limited = {
+    ...hungerGames,
+    have: 1,
+    of: undefined,
+    years: { from: 2012, to: 2012 },
+    parts: [{ work: film("w1", "The Hunger Games", 2012) }],
+  };
+  signedIn({ "GET /api/v1/box-sets/b1": () => ({ status: 200, body: limited }) }, member);
+  start("/box-sets/b1");
+  expect(await screen.findByText("1 film · 2012 · 5 hr")).toBeTruthy();
+  expect(screen.queryByText(/not on this server|Not here/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Play" })).toBeTruthy();
+});
+
+test("a box set the profile can't see is nothing here", async () => {
+  signedIn({});
+  start("/box-sets/b9");
+  expect(await screen.findByRole("heading", { name: "Nothing here" })).toBeTruthy();
+});
+
+test("a hidden box set tells its administrator, who can show it again", async () => {
+  signedIn({
+    "GET /api/v1/box-sets/b1": () => ({
+      status: 200,
+      body: { ...hungerGames, hidden: true },
+    }),
+  });
+  start("/box-sets/b1");
+  expect(await screen.findByText("Nobody else sees it.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Show it again" }).getAttribute("href")).toBe("/box-sets/b1/edit");
+  expect(screen.getByRole("link", { name: "Edit" }).getAttribute("href")).toBe("/box-sets/b1/edit");
+});
+
+const tenet = {
+  id: "w2",
+  kind: "movie",
+  title: "The Hunger Games: The Ballad of Songbirds & Snakes",
+  year: 2023,
+  genres: [],
+  origin: "provider",
+  available: true,
+  watched: false,
+  library: movies,
+  ids: [],
+  credits: [],
+  copies: [],
+};
+
+test("a film's page shows the box set it's part of, itself marked", async () => {
+  signedIn({
+    "GET /api/v1/works/w2": () => ({ status: 200, body: tenet }),
+    "GET /api/v1/works/w2/box-set": () => ({
+      status: 200,
+      body: {
+        ...hungerGames,
+        parts: [
+          { work: film("w1", "The Hunger Games", 2012) },
+          {
+            work: film("w2", "The Hunger Games: The Ballad of Songbirds & Snakes", 2023),
+            current: true,
+          },
+        ],
+      },
+    }),
+  });
+  start("/works/w2");
+  const strip = await screen.findByRole("region", {
+    name: "Part of The Hunger Games Collection",
+  });
+  expect(within(strip).getByRole("link", { name: "The Hunger Games Collection" }).getAttribute("href")).toBe("/box-sets/b1");
+  expect(within(strip).getByText("2 of 4 films")).toBeTruthy();
+  const current = within(strip)
+    .getAllByRole("listitem")
+    .find((li) => li.getAttribute("aria-current") === "page");
+  expect(current && within(current).getByText("2023 · This film")).toBeTruthy();
+  expect(within(strip).getByRole("link", { name: "The Hunger Games, 2012" }).getAttribute("href")).toBe("/works/w1");
+});
+
+test("a film alone of its box set here has the heading only, and none without a set", async () => {
+  signedIn({
+    "GET /api/v1/works/w2": () => ({ status: 200, body: tenet }),
+    "GET /api/v1/works/w2/box-set": () => ({
+      status: 200,
+      body: {
+        ...hungerGames,
+        have: 1,
+        parts: [{ work: film("w2", tenet.title, 2023), current: true }],
+      },
+    }),
+  });
+  start("/works/w2");
+  const strip = await screen.findByRole("region", {
+    name: "Part of The Hunger Games Collection",
+  });
+  expect(within(strip).queryByRole("list")).toBeNull();
+  cleanup();
+  signedIn({
+    "GET /api/v1/works/w2": () => ({ status: 200, body: tenet }),
+    "GET /api/v1/works/w2/box-set": () => ({ status: 204 }),
+  });
+  start("/works/w2");
+  await screen.findByRole("heading", { level: 1, name: tenet.title });
+  await new Promise((r) => setTimeout(r, 50));
+  expect(screen.queryByRole("region", { name: /Part of/ })).toBeNull();
+});
+
+test("the editor chooses a poster and hides the box set, saying each is saved", async () => {
+  let current = { ...hungerGames };
+  const sent = signedIn({
+    "GET /api/v1/box-sets/b1": () => ({ status: 200, body: current }),
+    "PATCH /api/v1/box-sets/b1": (body) => {
+      current = { ...current, ...(body as { hidden?: boolean }) };
+      return { status: 200, body: current };
+    },
+    "GET /api/v1/box-sets/b1/posters": () => ({
+      status: 200,
+      body: {
+        options: [
+          {
+            id: "o1",
+            source: "provider",
+            address: "/api/v1/box-sets/b1/posters/o1",
+            chosen: true,
+          },
+          {
+            id: "w1",
+            source: "film",
+            film: "w1",
+            address: "/api/v1/w1.jpg",
+            chosen: false,
+          },
+          {
+            id: "w2",
+            source: "film",
+            film: "w2",
+            address: "/api/v1/w2.jpg",
+            chosen: false,
+          },
+        ],
+      },
+    }),
+  });
+  start("/box-sets/b1/edit");
+  expect(
+    await screen.findByRole("heading", {
+      level: 1,
+      name: "Edit The Hunger Games Collection",
+    }),
+  ).toBeTruthy();
+  expect(screen.getByText("Its films and their order follow TMDB.")).toBeTruthy();
+  const automatic = await screen.findByRole("radio", { name: /Automatic/ });
+  await waitFor(() => expect((automatic as HTMLInputElement).checked).toBe(true));
+  await userEvent.click(screen.getByRole("radio", { name: "The Hunger Games, Its film’s poster" }));
+  await waitFor(() => expect(sent.find((s) => s.route === "PATCH /api/v1/box-sets/b1")?.body).toEqual({ poster: "w1" }));
+  await userEvent.click(screen.getByRole("switch", { name: "Show this box set" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/box-sets/b1").at(-1)?.body).toEqual({ hidden: true }));
+  await waitFor(() => expect(screen.getByRole("switch", { name: "Show this box set" }).getAttribute("aria-checked")).toBe("false"));
+});
+
+test("the editor is for administrators only", async () => {
+  signedIn({ "GET /api/v1/box-sets/b1": () => ({ status: 200, body: hungerGames }) }, member);
+  start("/box-sets/b1/edit");
+  expect(await screen.findByRole("heading", { name: "Nothing here" })).toBeTruthy();
+});
+
+test("search finds box sets apart, under their own heading", async () => {
+  signedIn({
+    "GET /api/v1/search": () => ({
+      status: 200,
+      body: {
+        titles: [film("w1", "The Hunger Games", 2012)],
+        people: [],
+        box_sets: [{ id: "b1", name: "The Hunger Games Collection", have: 2, of: 6 }],
+      },
+    }),
+  });
+  start("/search?q=hunger");
+  const group = await screen.findByRole("region", { name: "Box sets" });
+  expect(within(group).getByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" }).getAttribute("href")).toBe("/box-sets/b1");
+  expect(screen.getByRole("link", { name: /^Box sets/ }).getAttribute("href")).toBe("/search?q=hunger&kind=box-sets");
+});

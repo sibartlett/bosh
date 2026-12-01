@@ -112,7 +112,6 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
   const homeRows = useQuery({ ...rowsQuery("home"), enabled: pinnable });
   const libraryRows = useQuery({ ...rowsQuery("library", target.kind === "collection" ? target.library : ""), enabled: pinnable });
   const existingRule = props.collection?.made?.rule ?? props.playlist?.rule;
-  const boxSet = props.collection?.made?.kind === "box_set";
   const kinds = kindsFor(target, library?.kind);
   const [name, setName] = useState(existing?.title ?? "");
   const [summary, setSummary] = useState(props.collection?.summary ?? "");
@@ -160,7 +159,7 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
         ...(target.kind === "collection" ? { library: target.library } : {}),
         ...(seeAs ? { profile: seeAs } : {}),
       }),
-    enabled: smart && !boxSet,
+    enabled: smart,
     placeholderData: keepPreviousData,
     retry: false,
   });
@@ -192,7 +191,7 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
     if (!title) next.name = t("editor.nameNeeded");
     if (category === "new" && !newCategory.trim()) next.category = t("editor.categoryNeeded");
     setErrors(next);
-    const usingRule = smart && !boxSet;
+    const usingRule = smart;
     const incomplete = usingRule ? firstIncomplete(rule.match) : undefined;
     const rowProblems: Record<string, string> = {};
     if (incomplete) {
@@ -233,7 +232,7 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
             title,
             category: categoryId,
             summary: summary.trim() || null,
-            ...(boxSet ? {} : usingRule ? { rule: written.json as never } : wasSmart ? { rule: null } : {}),
+            ...(usingRule ? { rule: written.json as never } : wasSmart ? { rule: null } : {}),
             ...(onHome !== !!props.collection?.made?.home_row ? { on_home: onHome } : {}),
             ...(onLibrary !== !!props.collection?.made?.library_row ? { on_library_home: onLibrary } : {}),
           });
@@ -297,7 +296,7 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
       : target.id
         ? t("editor.edit", { name: existing?.title ?? "" })
         : t("editor.newPlaylist");
-  const showPreview = smart && !boxSet;
+  const showPreview = smart;
   const sortOptions: { by: string; descending: boolean }[] = SORTS.flatMap((by): { by: string; descending: boolean }[] =>
     by === "random" ? [{ by, descending: false }] : by === "title" ? [{ by, descending: false }, { by, descending: true }] : [{ by, descending: true }, { by, descending: false }],
   );
@@ -413,26 +412,20 @@ function Editor(props: { me: Me; target: Target; collection?: Collection; playli
             <textarea id={`${formId}-summary`} value={summary} maxLength={4000} onChange={(event) => setSummary(event.target.value)} />
           </div>
         )}
-        {boxSet ? (
-          <p className="cl-what-hint">{t("editor.boxSet")}</p>
-        ) : (
-          <>
-            <fieldset className="cl-seg">
-              <legend className="sr-only">{t("editor.whatsInIt")}</legend>
-              {[false, true].map((rule) => (
-                <label key={String(rule)}>
-                  <input type="radio" name={`${formId}-what`} checked={smart === rule} onChange={() => setSmart(rule)} />
-                  <span>{rule ? t("editor.byRule") : t("editor.byHand")}</span>
-                </label>
-              ))}
-            </fieldset>
-            <p className="cl-what-hint">
-              {smart ? t("editor.byRuleHint") : target.kind === "collection" ? t("editor.byHandHintCollection") : t("editor.byHandHintPlaylist")}
-              {existingRule && !smart && ` ${t("editor.becomesList")}`}
-            </p>
-          </>
-        )}
-        {smart && !boxSet && (
+        <fieldset className="cl-seg">
+          <legend className="sr-only">{t("editor.whatsInIt")}</legend>
+          {[false, true].map((rule) => (
+            <label key={String(rule)}>
+              <input type="radio" name={`${formId}-what`} checked={smart === rule} onChange={() => setSmart(rule)} />
+              <span>{rule ? t("editor.byRule") : t("editor.byHand")}</span>
+            </label>
+          ))}
+        </fieldset>
+        <p className="cl-what-hint">
+          {smart ? t("editor.byRuleHint") : target.kind === "collection" ? t("editor.byHandHintCollection") : t("editor.byHandHintPlaylist")}
+          {existingRule && !smart && ` ${t("editor.becomesList")}`}
+        </p>
+        {smart && (
           <section className="cl-rule" aria-labelledby={`${formId}-rule`}>
             <h2 id={`${formId}-rule`} ref={ruleHead} tabIndex={-1}>
               {t("editor.theRule")}

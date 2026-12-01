@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"id!: Uuid\" FROM work_box_sets b\n               JOIN box_sets s ON s.provider = b.provider AND s.provider_id = b.value\n               WHERE b.work_id = ?1 AND s.hidden = 0 LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "efb14eb1ccaae9d57e59cc7764973f784202e5c606ab5816cfafcaabb952e3cc"
+}

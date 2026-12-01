@@ -1,4 +1,4 @@
-//! Collections, smart rules, box sets and playlists
+//! Collections, smart rules and playlists
 //! (catalog.md#collections-and-playlists): each evaluated within what a
 //! profile sees.
 
@@ -333,54 +333,6 @@ async fn rows_are_set_in_order() {
     assert!(!f.catalog.set_rows(RowPlace::Library(MOVIES), &ids).await.unwrap());
     assert!(f.catalog.set_rows(RowPlace::Library(MOVIES), &[]).await.unwrap());
     assert!(f.catalog.row_collections(RowPlace::Library(MOVIES)).await.unwrap().is_empty());
-}
-
-#[tokio::test]
-async fn box_sets_follow_their_movies() {
-    let (f, [inception, heat, _, paddington]) = movies().await;
-    for work in [inception, heat, paddington] {
-        f.sql(
-            "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Collection')",
-            work,
-            work,
-        )
-        .await;
-    }
-    f.catalog.sync_box_sets(MOVIES).await.unwrap();
-    let sets: Vec<_> = f
-        .catalog
-        .library_collections(MOVIES)
-        .await
-        .unwrap()
-        .into_iter()
-        .filter(|c| c.kind == CollectionKind::Provider)
-        .collect();
-    assert_eq!(sets.len(), 1);
-    assert_eq!(sets[0].provider_id, Some(("tmdb".into(), "10".into())));
-    let all = Access::everything();
-    let (works, _) = f.catalog.collection_works(&all, PROFILE, &sets[0], None, 0, 10).await.unwrap();
-    assert_eq!(works, vec![heat, inception], "by release");
-    // Deleted, it's made again; turned off, it goes.
-    f.catalog.remove_collection(sets[0].id).await.unwrap();
-    f.catalog.sync_box_sets(MOVIES).await.unwrap();
-    let count = |f: &Fixture| {
-        let catalog = f.catalog.clone();
-        async move {
-            catalog
-                .library_collections(MOVIES)
-                .await
-                .unwrap()
-                .into_iter()
-                .filter(|c| c.kind == CollectionKind::Provider)
-                .count()
-        }
-    };
-    assert_eq!(count(&f).await, 1);
-    assert!(f.catalog.set_box_sets(MOVIES, false).await.unwrap());
-    assert_eq!(count(&f).await, 0);
-    assert_eq!(f.catalog.makes_box_sets(MOVIES).await.unwrap(), Some(false));
-    assert!(f.catalog.set_box_sets(MOVIES, true).await.unwrap());
-    assert_eq!(count(&f).await, 1);
 }
 
 #[tokio::test]

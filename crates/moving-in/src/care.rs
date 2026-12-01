@@ -423,6 +423,7 @@ impl MovingIn {
             ("found_again", count(BroughtAs::FoundAgain)),
             ("not_made", count(BroughtAs::NotMade)),
             ("removed_here", count(BroughtAs::RemovedHere)),
+            ("box_sets", count(BroughtAs::BoxSet)),
         ];
         for (name, n) in counts {
             brought(run, name, n);
@@ -492,6 +493,7 @@ impl MovingIn {
             title: title.clone(),
             collection: None,
             how: BroughtAs::Manual,
+            box_set: None,
             works: 0,
             not_found: 0,
             not_kept: Vec::new(),
@@ -516,6 +518,19 @@ impl MovingIn {
             let what = if seasons == 1 { "1 season stays".to_owned() } else { format!("{seasons} seasons stay") };
             let words = format!("{what} behind: collections here hold movies, shows and episodes");
             outcome.not_kept.push(not_kept("season", "kind", &words));
+        }
+        // One of TMDB's film series: its box set stands for it, and nothing
+        // of it comes (plex.md#plex-collections-that-are-box-sets). Never a
+        // smart one or a tool's, nor one holding anything else.
+        if !item.smart
+            && !outcome.by_a_tool
+            && not_found == 0
+            && seasons == 0
+            && let Some(set) = catalog.box_set_holding(&works).await?
+        {
+            outcome.how = BroughtAs::BoxSet;
+            outcome.box_set = Some(set);
+            return Ok(outcome);
         }
         // Made by this move before it halted: as it was, finished if it
         // wasn't.

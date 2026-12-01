@@ -110,6 +110,7 @@ pub(crate) enum SourceKindName {
     Show,
     Playlist,
     Collection,
+    BoxSet,
 }
 
 impl SourceKindName {
@@ -118,6 +119,7 @@ impl SourceKindName {
             Self::Show => SourceKind::Show,
             Self::Playlist => SourceKind::Playlist,
             Self::Collection => SourceKind::Collection,
+            Self::BoxSet => SourceKind::BoxSet,
         }
     }
 }
@@ -157,6 +159,7 @@ impl From<QueueView> for QueueAnswer {
                     SourceKind::Show => SourceKindName::Show,
                     SourceKind::Playlist => SourceKindName::Playlist,
                     SourceKind::Collection => SourceKindName::Collection,
+                    SourceKind::BoxSet => SourceKindName::BoxSet,
                 },
                 id: s.id,
                 title: s.title,

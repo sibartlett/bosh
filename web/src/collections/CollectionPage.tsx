@@ -7,7 +7,7 @@
 // order turns the grid into the ordered list.
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
 import { Link, useNavigate, useParams } from "react-router";
 import { Failure, type Me, type WorkInfo } from "../api";
 import { GridSkeleton, PlayMark, PosterGrid } from "../browse";
@@ -304,7 +304,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
 
 /**
  * What only administrators read (DESIGN.md): how it's kept, in a quiet
- * box: a rule in words, a box set from TMDB, or a tool that keeps it.
+ * box: a rule in words, or a tool that keeps it.
  */
 function SourceBox({ collection, rule }: { collection: Collection; rule: ReturnType<typeof readRule> | null }) {
   const { t } = useTranslation("collections");
@@ -337,16 +337,6 @@ function SourceBox({ collection, rule }: { collection: Collection; rule: ReturnT
               </ul>
             )}
           </div>
-        </div>
-      )}
-      {made.kind === "box_set" && (
-        <div className="cl-source">
-          <Icon name="libraries" />
-          <p>
-            <span className="cl-source-name">{t("source.boxSet")}</span>
-            {t("source.boxSetAdds")}{" "}
-            <Trans t={t} i18nKey="source.boxSetStop" components={{ setting: <Link to={`/settings/libraries/${collection.library}#library-collections`} /> }} />
-          </p>
         </div>
       )}
       {kept && (
@@ -448,15 +438,13 @@ function CollectionMore(props: {
         {t("more.title")}
       </button>
       <Menu label={t("more.for", { name: collection.title })} title={t("more.title")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="more-menu">
-        {made?.kind !== "box_set" && (
-          <Link to={`/collections/${collection.id}/edit`} className="cl-menu-link" onClick={() => setOpen(false)}>
-            <Icon name="pencil" />
-            <span>
-              {smart ? t("more.editRule") : t("more.edit")}
-              {tool && <small>{t("more.toolPutsBack", { name: tool })}</small>}
-            </span>
-          </Link>
-        )}
+        <Link to={`/collections/${collection.id}/edit`} className="cl-menu-link" onClick={() => setOpen(false)}>
+          <Icon name="pencil" />
+          <span>
+            {smart ? t("more.editRule") : t("more.edit")}
+            {tool && <small>{t("more.toolPutsBack", { name: tool })}</small>}
+          </span>
+        </Link>
         {orderable(collection) && !props.ordering && (
           <button
             type="button"
@@ -513,7 +501,7 @@ function CollectionMore(props: {
         description={[
           t("delete.worksStay"),
           leaves.length ? t("delete.leaves", { rows: leaves.join(t("delete.and")) }) : null,
-          made?.builtin ? t("delete.builtin") : made?.kind === "box_set" ? t("delete.boxSet") : null,
+          made?.builtin ? t("delete.builtin") : null,
         ]
           .filter(Boolean)
           .join(" ")}

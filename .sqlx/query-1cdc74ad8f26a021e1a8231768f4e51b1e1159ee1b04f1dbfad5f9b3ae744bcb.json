@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO search_names (kind, id, name) VALUES ('box_set', ?1, ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "1cdc74ad8f26a021e1a8231768f4e51b1e1159ee1b04f1dbfad5f9b3ae744bcb"
+}

@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET blob = NULL, width = NULL, height = NULL, fetch_tries = 0, fetch_retry_at = NULL,\n                   fetch_error = NULL\n               WHERE blob = ?1 AND url IS NOT NULL\n               RETURNING work_id AS \"work?: Uuid\", box_set_id AS \"box_set?: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "work?: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "box_set?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "box_set_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "a5911efe805250e5be425fcc27026c101c82342ccf87cb4aafe25d9464c09e15"
+}

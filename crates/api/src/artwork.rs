@@ -47,6 +47,11 @@ pub(crate) struct PictureInfo {
 }
 
 impl PictureInfo {
+    /// `picture`, served at `address`.
+    pub(crate) fn at(address: String, picture: Picture) -> Self {
+        Self { address, width: picture.width, height: picture.height, hash: picture.hash }
+    }
+
     pub(crate) fn new(work: Uuid, picture: Picture) -> Self {
         Self {
             address: format!("/api/v1/works/{work}/artwork/{}?v={}", picture.kind, picture.hash),

@@ -26,6 +26,7 @@ mod artwork;
 mod auth;
 mod background;
 pub mod backups;
+mod box_sets;
 mod casting;
 mod collections;
 mod connections;
@@ -793,6 +794,12 @@ fn collections_and_playlists() -> OpenApiRouter<AppState> {
         .routes(routes!(collections::home_rows, collections::set_home_rows))
         .routes(routes!(collections::library_rows, collections::set_library_rows))
         .routes(routes!(works::library_home))
+        .routes(routes!(box_sets::list))
+        .routes(routes!(box_sets::get, box_sets::change))
+        .routes(routes!(box_sets::of_work))
+        .routes(routes!(box_sets::posters))
+        .routes(routes!(box_sets::poster))
+        .routes(routes!(box_sets::artwork))
         .routes(routes!(playlists::list, playlists::add))
         .routes(routes!(playlists::get, playlists::change, playlists::remove))
         .routes(routes!(playlists::entries, playlists::add_entries))

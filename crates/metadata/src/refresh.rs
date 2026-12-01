@@ -68,6 +68,8 @@ pub struct Refreshed {
     /// The language and country asked in: a run that stopped goes on only
     /// in the same, and starts again in another.
     pub asked_in: String,
+    /// Box sets whose parts, name and pictures were read again.
+    pub box_sets: usize,
     /// There's no open TMDB connection: nothing was asked.
     pub no_provider: bool,
     /// It stopped early, as asked.
@@ -113,9 +115,9 @@ impl Refresher {
         stop: impl Fn() -> bool,
         refreshed: &mut Refreshed,
     ) -> Result<(), RefreshError> {
-        let before = refreshed.refreshed + refreshed.merged;
+        let before = refreshed.refreshed + refreshed.merged + refreshed.box_sets;
         let result = self.refresh_in(library, checkpoint, stop, refreshed).await;
-        if refreshed.refreshed + refreshed.merged > before {
+        if refreshed.refreshed + refreshed.merged + refreshed.box_sets > before {
             self.announcer.send(WorksChange::Library(library));
         }
         result
@@ -152,6 +154,11 @@ impl Refresher {
             }
             let works = self.catalog.matched_works(library, "movie", refreshed.last, BATCH).await?;
             let Some(last) = works.last().map(|w| w.id) else {
+                // The box sets its films named follow them.
+                match crate::box_sets::fetch_box_sets(&self.catalog, provider, &stop).await {
+                    Ok(written) => refreshed.box_sets += written,
+                    Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
+                }
                 return Ok(());
             };
             let mut answers = ask(provider, &works, &language).await;
@@ -321,7 +328,7 @@ impl Handler for Refresher {
             let mut refreshed = Refreshed::default();
             let result =
                 self.refresh_library(library, job.checkpoint.as_deref(), || job.should_stop(), &mut refreshed).await;
-            if refreshed.refreshed + refreshed.merged > 0 {
+            if refreshed.refreshed + refreshed.merged + refreshed.box_sets > 0 {
                 tracing::info!(
                     %library,
                     refreshed = refreshed.refreshed,

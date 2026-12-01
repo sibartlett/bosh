@@ -178,6 +178,9 @@ struct State {
     paths: Mutex<Vec<String>>,
     /// Ids whose `movie/{id}` answers can't be read.
     garbled: Mutex<Vec<String>>,
+    /// Films a collection lists that no fake movie is: (collection, id,
+    /// title, date).
+    unmade: Mutex<Vec<(u64, u64, &'static str, &'static str)>>,
 }
 
 /// The running fake. It stops when the test's runtime does.
@@ -201,6 +204,7 @@ impl FakeTmdb {
             down: AtomicBool::new(false),
             paths: Mutex::new(Vec::new()),
             garbled: Mutex::new(Vec::new()),
+            unmade: Mutex::new(Vec::new()),
         });
         let serving = state.clone();
         tokio::spawn(async move {
@@ -237,6 +241,12 @@ impl FakeTmdb {
             }
         });
         Self { addr, state }
+    }
+
+    /// Lists a film in `collection` that it knows no other way: one the
+    /// server won't have.
+    pub fn add_collection_part(&self, collection: u64, id: u64, title: &'static str, date: &'static str) {
+        self.state.unmade.lock().unwrap().push((collection, id, title, date));
     }
 
     /// The API's address, as [`crate::Tmdb::at`] takes it.
@@ -304,6 +314,30 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             Some(movie) => (200, details(movie, query("language").as_deref())),
             None => not_found(),
         },
+        ["3", "collection", id] => {
+            let id: u64 = id.parse().unwrap_or(0);
+            let mut parts: Vec<Value> = state
+                .movies
+                .iter()
+                .filter(|m| m.collection.is_some_and(|(c, _)| c == id))
+                .map(|m| json!({"id": m.id, "title": m.title, "release_date": m.date, "poster_path": format!("/poster{}.jpg", m.id)}))
+                .collect();
+            let Some(name) = state.movies.iter().find_map(|m| m.collection.filter(|(c, _)| *c == id).map(|(_, n)| n))
+            else {
+                return not_found();
+            };
+            for (_, part, title, date) in state.unmade.lock().unwrap().iter().filter(|(c, ..)| *c == id) {
+                parts.push(json!({"id": part, "title": title, "release_date": date, "poster_path": null}));
+            }
+            (
+                200,
+                json!({
+                    "id": id, "name": name, "overview": format!("All of {name}."),
+                    "poster_path": format!("/collection{id}.jpg"), "backdrop_path": format!("/collection-backdrop{id}.jpg"),
+                    "parts": parts,
+                }),
+            )
+        }
         ["3", "person", id] => {
             let people = state.people.lock().unwrap();
             match people.iter().find(|p| p.id.to_string() == *id) {

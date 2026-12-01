@@ -347,29 +347,3 @@ test("with no libraries, Background work isn't offered from the top", async () =
   await new Promise((r) => setTimeout(r, 300));
   expect(screen.queryByRole("button", { name: "See Background work" })).toBeNull();
 });
-
-test("turning off Make collections from TMDB asks first, says the box sets go, and turning it on says they're back", async () => {
-  let tmdb = true;
-  const sent = signedIn({
-    "GET /api/v1/libraries/l1": () => ({ status: 200, body: { ...detail(undefined), make_collections_from_tmdb: tmdb } }),
-    "PATCH /api/v1/libraries/l1": (body) => {
-      tmdb = (body as { make_collections_from_tmdb: boolean }).make_collections_from_tmdb;
-      return { status: 200, body: { ...detail(undefined), make_collections_from_tmdb: tmdb } };
-    },
-    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [kind()] } }),
-  });
-  start("/settings/libraries/l1");
-  const section = await screen.findByRole("region", { name: "Collections" });
-  await userEvent.click(within(section).getByRole("switch", { name: "Make collections from TMDB" }));
-  const dialog = await screen.findByRole("dialog", { name: "Stop making box sets in Movies?" });
-  expect(within(dialog).getByText("The box sets already made are removed. They come back if you turn it on again.")).toBeTruthy();
-  expect(sent.some((s) => s.route === "PATCH /api/v1/libraries/l1")).toBe(false);
-  await userEvent.click(within(dialog).getByRole("button", { name: "Stop making box sets" }));
-  expect(await screen.findByText("Box sets removed.")).toBeTruthy();
-  expect(sent.find((s) => s.route === "PATCH /api/v1/libraries/l1")?.body).toEqual({ make_collections_from_tmdb: false });
-  const toggle = within(section).getByRole("switch", { name: "Make collections from TMDB" });
-  await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
-  await userEvent.click(toggle);
-  expect(await screen.findByText("Box sets made.")).toBeTruthy();
-  expect(sent.filter((s) => s.route === "PATCH /api/v1/libraries/l1").at(-1)?.body).toEqual({ make_collections_from_tmdb: true });
-});

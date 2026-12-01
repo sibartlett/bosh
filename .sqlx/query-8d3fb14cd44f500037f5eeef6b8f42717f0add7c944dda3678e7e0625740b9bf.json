@@ -1,0 +1,81 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.id AS \"set!: Uuid\", w.id AS \"work!: Uuid\", w.date, w.year,\n                      (SELECT i.value FROM work_ids i WHERE i.work_id = w.id AND i.provider = s.provider\n                       AND i.kind = 'movie' LIMIT 1) AS \"provider_id?: String\",\n                      (?5 IS NOT NULL AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                                                  AND v.library_id = ?5)) AS \"in_library!: bool\"\n               FROM box_sets s\n               JOIN work_box_sets b ON b.provider = s.provider AND b.value = s.provider_id\n               JOIN works w ON w.id = b.work_id\n               WHERE (?1 IS NULL OR s.id IN (SELECT unhex(value) FROM json_each(?1)))\n                 AND (?4 OR s.hidden = 0)\n                 AND (?5 IS NULL OR s.id IN (SELECT s2.id FROM box_sets s2\n                     JOIN work_box_sets b2 ON b2.provider = s2.provider AND b2.value = s2.provider_id\n                     JOIN library_works v2 ON v2.work_id = b2.work_id WHERE v2.library_id = ?5))\n                 AND w.parent_id IS NULL\n                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id\n                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))\n                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n               ORDER BY s.id, w.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "set!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "box_sets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "date",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "date"
+          }
+        }
+      },
+      {
+        "name": "year",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "year"
+          }
+        }
+      },
+      {
+        "name": "provider_id?: String",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_ids",
+            "name": "value"
+          }
+        }
+      },
+      {
+        "name": "in_library!: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "8d3fb14cd44f500037f5eeef6b8f42717f0add7c944dda3678e7e0625740b9bf"
+}

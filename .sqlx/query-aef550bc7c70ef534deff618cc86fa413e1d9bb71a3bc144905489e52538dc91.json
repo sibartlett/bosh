@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE search_names SET name = ?2 WHERE kind = 'box_set' AND id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "aef550bc7c70ef534deff618cc86fa413e1d9bb71a3bc144905489e52538dc91"
+}

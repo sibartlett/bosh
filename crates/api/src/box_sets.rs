@@ -1,0 +1,610 @@
+//! Box sets ([api.md](../../../specs/api.md#box-sets),
+//! [catalog.md](../../../specs/catalog.md#box-sets)): TMDB's film series,
+//! listed in a movie library, on their own page, and on a film's page.
+//! Every answer is the profile's view: films it may not see are left out,
+//! and a box set with none answers `404`, as a work it can't see does. The
+//! films the server doesn't have are given only to a profile that sees the
+//! whole server, and a hidden box set only to administrators.
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
+use catalog::{Access, BoxSetCover, BoxSetPart, BoxSetView, CatalogError};
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use crate::artwork::{PictureInfo, PictureQuery, serve_blob};
+use crate::error::{ApiError, ErrorCode};
+use crate::libraries::{WorkInfo, cards};
+use crate::{AppState, Viewer};
+
+/// A box set, as a listing gives it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BoxSetCard {
+    id: Uuid,
+    /// TMDB's, as given ("The Hunger Games Collection").
+    name: String,
+    /// Its cover: the poster chosen, else the set's own from TMDB, else
+    /// its first film's the profile may see.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<PictureInfo>,
+    /// How many of its films the profile may see, in any library it sees.
+    have: i64,
+    /// How many films it has in all, TMDB's count: only for a profile that
+    /// sees the whole server.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    of: Option<i64>,
+    /// Whether it's hidden: for administrators only, who alone see one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hidden: Option<bool>,
+}
+
+/// A library's box sets.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BoxSetList {
+    /// Those with two of their films in the library that the profile may
+    /// see, by name without "The".
+    items: Vec<BoxSetCard>,
+}
+
+/// The years a box set's films span.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct YearSpan {
+    from: i32,
+    to: i32,
+}
+
+/// A film TMDB lists in a box set that the server doesn't have.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct MissingPart {
+    title: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    year: Option<i32>,
+}
+
+/// One of a box set's films: one here (`work`), or one the server doesn't
+/// have (`missing`), given only to a profile that sees the whole server.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BoxSetPartInfo {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    work: Option<WorkInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    missing: Option<MissingPart>,
+    /// The film whose page asked: on `/works/{id}/box-set` only.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    current: bool,
+}
+
+/// A box set, whole.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BoxSetPage {
+    #[serde(flatten)]
+    card: BoxSetCard,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    summary: Option<String>,
+    /// The set's own backdrop from TMDB, if it has one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    backdrop: Option<PictureInfo>,
+    /// The years its films given here span.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    years: Option<YearSpan>,
+    /// The running time of its films here the profile may see, in minutes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    runtime_minutes: Option<i64>,
+    /// Its films in release order.
+    parts: Vec<BoxSetPartInfo>,
+    /// Where its page leads back to: the library of its first film here
+    /// that the profile sees.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    library: Option<crate::works::WorkLibrary>,
+}
+
+/// A change to a box set.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct BoxSetChange {
+    /// One of its poster choices, by its id; null gives it back to the
+    /// set's own from TMDB (or, without one, its first film's).
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<Uuid>)]
+    poster: Option<Option<Uuid>>,
+    /// Whether it's hidden from everyone but administrators.
+    hidden: Option<bool>,
+    /// Anything else, refused: its name, summary, films and order are
+    /// TMDB's.
+    #[serde(flatten)]
+    #[schema(ignore)]
+    other: serde_json::Map<String, serde_json::Value>,
+}
+
+fn present<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<Option<Uuid>>, D::Error> {
+    Option::<Uuid>::deserialize(deserializer).map(Some)
+}
+
+/// A box set's poster choices.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BoxSetPosters {
+    /// The set's own from TMDB first, then each of its films' here, then
+    /// one chosen that's neither any more.
+    options: Vec<BoxSetPosterInfo>,
+}
+
+/// A poster to choose.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BoxSetPosterInfo {
+    /// What a choice names.
+    id: Uuid,
+    /// `provider` (the set's own), `film` or `owner`.
+    source: String,
+    /// The film, for a film's poster.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    film: Option<Uuid>,
+    /// Where to see it.
+    address: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<i64>,
+    chosen: bool,
+}
+
+async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Access), Box<Response>> {
+    let Some(viewer) = state.auth.viewer(headers).await else {
+        return Err(Box::new(ApiError::unauthorized().into_response()));
+    };
+    let effective = crate::profile_limits::effective(state, &viewer).await?;
+    Ok((viewer, effective.access))
+}
+
+fn internal(err: &CatalogError) -> Response {
+    tracing::error!("box sets can't be read or written: {err}");
+    ApiError::new(ErrorCode::Internal, "boxSets.unreadable").into_response()
+}
+
+/// A box set's own picture's address.
+fn own_picture(id: Uuid, picture: catalog::Picture) -> PictureInfo {
+    PictureInfo::at(format!("/api/v1/box-sets/{id}/artwork/{}?v={}", picture.kind, picture.hash), picture)
+}
+
+pub(crate) fn card(view: &BoxSetView, admin: bool) -> BoxSetCard {
+    BoxSetCard {
+        id: view.set.id,
+        name: view.set.name.clone(),
+        poster: view.cover.clone().map(|cover| match cover {
+            BoxSetCover::Own(picture) => own_picture(view.set.id, picture),
+            BoxSetCover::Film(work, picture) => PictureInfo::new(work, picture),
+        }),
+        have: i64::try_from(view.have).unwrap_or(i64::MAX),
+        of: view.of.map(|n| i64::try_from(n).unwrap_or(i64::MAX)),
+        hidden: admin.then_some(view.set.hidden),
+    }
+}
+
+/// `view` whole, for `profile`, with `current` marked.
+async fn page(
+    state: &AppState,
+    viewer: &Viewer,
+    access: &Access,
+    view: BoxSetView,
+    current: Option<Uuid>,
+) -> Result<BoxSetPage, CatalogError> {
+    let works: Vec<Uuid> =
+        view.parts.iter().filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None }).collect();
+    let mut summaries = state.catalog.work_summaries(access, &works).await?;
+    let ordered: Vec<catalog::WorkSummary> = works.iter().filter_map(|w| summaries.remove(w)).collect();
+    let mut cards = cards(state, viewer.profile, access, ordered, false).await?;
+    let runtimes = state.catalog.runtimes(&works).await?;
+    let durations = state.catalog.durations(&works).await?;
+    let minutes: i64 =
+        works.iter().filter_map(|w| durations.get(w).or_else(|| runtimes.get(w)).copied()).sum::<i64>() / 60_000;
+    let backdrop = state.catalog.box_set_picture(view.set.id, "backdrop").await?.map(|p| own_picture(view.set.id, p));
+    let library = match works.first() {
+        Some(first) => state.catalog.libraries_of(access, *first).await?.into_iter().next().map(Into::into),
+        None => None,
+    };
+    let mut parts = Vec::with_capacity(view.parts.len());
+    for part in &view.parts {
+        match part {
+            BoxSetPart::Here(work) => {
+                // A film merged away meanwhile is left out.
+                let Some(at) = cards.iter().position(|c| c.id == *work) else { continue };
+                let card = cards.remove(at);
+                parts.push(BoxSetPartInfo { current: current == Some(card.id), work: Some(card), missing: None });
+            }
+            BoxSetPart::Missing { title, year } => parts.push(BoxSetPartInfo {
+                work: None,
+                missing: Some(MissingPart { title: title.clone(), year: *year }),
+                current: false,
+            }),
+        }
+    }
+    Ok(BoxSetPage {
+        card: card(&view, viewer.admin),
+        summary: view.set.summary.clone(),
+        backdrop,
+        years: view.years.map(|(from, to)| YearSpan { from, to }),
+        runtime_minutes: (minutes > 0).then_some(minutes),
+        parts,
+        library,
+    })
+}
+
+/// A movie library's box sets, as the signed-in profile sees them: those
+/// with two of their films there that it may see. Administrators see
+/// hidden ones too, marked.
+#[utoipa::path(
+    get,
+    path = "/libraries/{id}/box-sets",
+    operation_id = "list_box_sets",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The library's id")),
+    responses(
+        (status = 200, description = "Its box sets", body = BoxSetList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such library, or the profile doesn't see it", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(signed_in) => signed_in,
+        Err(response) => return *response,
+    };
+    let Ok(Path(library)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.library(library).await {
+        Ok(Some(_)) if access.sees_library(library) => {}
+        Ok(_) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    match state.catalog.library_box_sets(&access, library, viewer.admin).await {
+        Ok(views) => Json(BoxSetList { items: views.iter().map(|v| card(v, viewer.admin)).collect() }).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// One box set, as the signed-in profile sees it: its films it may see in
+/// release order and, for a profile that sees the whole server, those the
+/// server doesn't have. `404` when it sees none of its films, or it's
+/// hidden and the profile isn't an administrator.
+#[utoipa::path(
+    get,
+    path = "/box-sets/{id}",
+    operation_id = "get_box_set",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The box set's id")),
+    responses(
+        (status = 200, description = "The box set", body = BoxSetPage),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such box set for the profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn get(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(signed_in) => signed_in,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let view = match state.catalog.box_set(&access, id, viewer.admin).await {
+        Ok(Some(view)) => view,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match page(&state, &viewer, &access, view, None).await {
+        Ok(page) => Json(page).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// The box set a movie is in, its films trimmed to those here the profile
+/// may see, this one marked `current`. `204` when it's in none, the box set
+/// is hidden, or the profile sees no other of its films and doesn't see
+/// the whole server.
+#[utoipa::path(
+    get,
+    path = "/works/{id}/box-set",
+    operation_id = "get_work_box_set",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 200, description = "Its box set", body = BoxSetPage),
+        (status = 204, description = "None to show"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such work for the profile", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn of_work(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(signed_in) => signed_in,
+        Err(response) => return *response,
+    };
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    if let Err(response) = crate::profile_limits::seen(&state, &viewer, work).await {
+        return *response;
+    }
+    let view = match state.catalog.work_box_set(&access, work).await {
+        Ok(Some(view)) => view,
+        Ok(None) => return StatusCode::NO_CONTENT.into_response(),
+        Err(err) => return internal(&err),
+    };
+    match page(&state, &viewer, &access, view, Some(work)).await {
+        Ok(page) => Json(page).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// Changes a box set: its poster, and whether it's hidden. Nothing else is
+/// a field: its name, summary, films and order are TMDB's.
+#[utoipa::path(
+    patch,
+    path = "/box-sets/{id}",
+    operation_id = "change_box_set",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The box set's id")),
+    request_body = BoxSetChange,
+    responses(
+        (status = 200, description = "Changed", body = BoxSetPage),
+        (status = 400, description = "The body isn't a change, or names a field that can't be changed", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such box set, or no such poster", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn change(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<BoxSetChange>, JsonRejection>,
+) -> Response {
+    let viewer = match crate::libraries::manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "boxSets.notAChange").into_response();
+    };
+    if let Some(field) = request.other.keys().next() {
+        let field = match field.as_str() {
+            "name" => "name",
+            "summary" => "summary",
+            "parts" => "parts",
+            "films" => "films",
+            "works" => "works",
+            "order" => "order",
+            "sort" => "sort",
+            _ => "body",
+        };
+        return ApiError::bad_field(field, "boxSets.tmdbKeepsIt").into_response();
+    }
+    match state.catalog.box_set_entry(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    if let Some(poster) = request.poster {
+        match state.catalog.choose_box_set_poster(id, poster).await {
+            Ok(true) => {
+                if let Err(err) = metadata::artwork::queue(&state.jobs, jobs::Class::Waiting).await {
+                    tracing::warn!("fetching pictures can't be queued: {err}");
+                }
+            }
+            Ok(false) => return ApiError::not_found().into_response(),
+            Err(err) => return internal(&err),
+        }
+    }
+    if let Some(hidden) = request.hidden
+        && let Err(err) = state.catalog.hide_box_set(id, hidden).await
+    {
+        return internal(&err);
+    }
+    let access = Access::everything();
+    let view = match state.catalog.box_set(&access, id, true).await {
+        Ok(Some(view)) => view,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    match page(&state, &viewer, &access, view, None).await {
+        Ok(page) => Json(page).into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
+/// A box set's poster choices: the set's own from TMDB, then each of its
+/// films' here.
+#[utoipa::path(
+    get,
+    path = "/box-sets/{id}/posters",
+    operation_id = "list_box_set_posters",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The box set's id")),
+    responses(
+        (status = 200, description = "Its posters", body = BoxSetPosters),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such box set", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn posters(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = crate::libraries::manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    match state.catalog.box_set_entry(id).await {
+        Ok(Some(_)) => {}
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    }
+    let options = match state.catalog.box_set_posters(id).await {
+        Ok(options) => options,
+        Err(err) => return internal(&err),
+    };
+    let options = options
+        .into_iter()
+        .map(|o| BoxSetPosterInfo {
+            address: match (&o.film, &o.hash) {
+                (Some(film), Some(hash)) => format!("/api/v1/works/{film}/artwork/poster?v={hash}"),
+                (_, Some(hash)) => format!("/api/v1/box-sets/{id}/posters/{}?v={hash}", o.id),
+                (_, None) => format!("/api/v1/box-sets/{id}/posters/{}", o.id),
+            },
+            id: o.id,
+            source: o.source,
+            film: o.film,
+            width: o.width,
+            height: o.height,
+            chosen: o.chosen,
+        })
+        .collect();
+    Json(BoxSetPosters { options }).into_response()
+}
+
+/// One of a box set's own poster choices, fetched from TMDB the first time
+/// it's asked for.
+#[utoipa::path(
+    get,
+    path = "/box-sets/{id}/posters/{option}",
+    operation_id = "get_box_set_poster",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The box set's id"),
+        ("option" = Uuid, Path, description = "The poster's id, as its choices list it"),
+        PictureQuery,
+    ),
+    responses(
+        (status = 200, description = "The picture", content_type = "image/*", body = crate::artwork::PictureBytes),
+        (status = 304, description = "The picture is the one the client has"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such poster, or it can't be fetched now", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn poster(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, Uuid)>, PathRejection>,
+    query: Result<Query<PictureQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = crate::libraries::manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path((id, option))) = path else {
+        return ApiError::not_found().into_response();
+    };
+    let asked = PictureQuery::of(query);
+    let options = match state.catalog.box_set_posters(id).await {
+        Ok(options) => options,
+        Err(err) => return internal(&err),
+    };
+    let Some(option) = options.into_iter().find(|o| o.id == option && o.film.is_none()) else {
+        return ApiError::not_found().into_response();
+    };
+    if let Some(hash) = &option.hash {
+        return serve_blob(&state, &headers, hash, &asked).await;
+    }
+    let (Some(url), Some(fetcher)) = (&option.url, state.fetcher.get()) else {
+        return ApiError::not_found().into_response();
+    };
+    match fetcher.fetch_now(url).await {
+        Ok((hash, width, height)) => {
+            if let Err(err) = state.catalog.box_set_option_fetched(id, url, &hash, width, height).await {
+                tracing::warn!(box_set = %id, "a poster fetched to choose from can't be kept: {err}");
+            }
+            let asked = PictureQuery { v: None, ..asked };
+            serve_blob(&state, &headers, &hash, &asked).await
+        }
+        Err(why) => {
+            tracing::info!(box_set = %id, "a poster to choose from can't be fetched: {why}");
+            ApiError::not_found().into_response()
+        }
+    }
+}
+
+/// A box set's own chosen picture: `poster` or `backdrop`. `404` where the
+/// profile doesn't see the box set, as its page does.
+#[utoipa::path(
+    get,
+    path = "/box-sets/{id}/artwork/{kind}",
+    operation_id = "get_box_set_artwork",
+    tag = "libraries",
+    params(
+        ("id" = Uuid, Path, description = "The box set's id"),
+        ("kind" = String, Path, description = "`poster` or `backdrop`"),
+        PictureQuery,
+    ),
+    responses(
+        (status = 200, description = "The picture", content_type = "image/*", body = crate::artwork::PictureBytes),
+        (status = 304, description = "The picture is the one the client has"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "There's no such box set for the profile, or no picture of that kind yet", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn artwork(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    path: Result<Path<(Uuid, String)>, PathRejection>,
+    query: Result<Query<PictureQuery>, QueryRejection>,
+) -> Response {
+    let (viewer, access) = match signed_in(&state, &headers).await {
+        Ok(signed_in) => signed_in,
+        Err(response) => return *response,
+    };
+    let Ok(Path((id, kind))) = path else {
+        return ApiError::not_found().into_response();
+    };
+    if !matches!(kind.as_str(), "poster" | "backdrop") {
+        return ApiError::not_found().into_response();
+    }
+    let view = match state.catalog.box_set(&access, id, viewer.admin).await {
+        Ok(Some(view)) => view,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    // Its poster as this profile sees it: a film's an administrator chose
+    // isn't served to a profile that may not see that film.
+    let picture = if kind == "poster" {
+        match view.cover {
+            Some(BoxSetCover::Own(picture)) => picture,
+            _ => return ApiError::not_found().into_response(),
+        }
+    } else {
+        match state.catalog.box_set_picture(id, &kind).await {
+            Ok(Some(picture)) => picture,
+            Ok(None) => return ApiError::not_found().into_response(),
+            Err(err) => return internal(&err),
+        }
+    };
+    serve_blob(&state, &headers, &picture.hash, &PictureQuery::of(query)).await
+}

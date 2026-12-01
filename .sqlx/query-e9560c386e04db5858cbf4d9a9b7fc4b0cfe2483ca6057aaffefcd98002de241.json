@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM box_set_parts WHERE box_set_id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e9560c386e04db5858cbf4d9a9b7fc4b0cfe2483ca6057aaffefcd98002de241"
+}

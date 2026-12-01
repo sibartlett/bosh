@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE artwork SET chosen = 1\n             WHERE box_set_id IS NOT NULL AND source = 'provider'\n               AND id = (SELECT x.id FROM artwork x WHERE x.box_set_id = artwork.box_set_id AND x.kind = artwork.kind\n                         AND x.source = 'provider' ORDER BY x.rank, x.id LIMIT 1)\n               AND NOT EXISTS (SELECT 1 FROM artwork y WHERE y.box_set_id = artwork.box_set_id\n                               AND y.kind = artwork.kind AND y.chosen = 1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "fa7dd8a0d99a1b74a3fa9c282badea0a06c807817c83a3c7e8aa112b27b256b6"
+}

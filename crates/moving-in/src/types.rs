@@ -575,6 +575,10 @@ pub enum BroughtAs {
     /// An earlier move made it, and it was removed here since: it stays
     /// removed.
     RemovedHere,
+    /// One of TMDB's film series: every title it holds is a film of one box
+    /// set here, so the box set stands for it and nothing of it is brought
+    /// (plex.md#plex-collections-that-are-box-sets).
+    BoxSet,
 }
 
 /// How a translated filter's titles compare with Plex's, by the works
@@ -596,6 +600,9 @@ pub struct CollectionBrought {
     pub title: String,
     pub collection: Option<Uuid>,
     pub how: BroughtAs,
+    /// The box set that stands for it, when it came as one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box_set: Option<Uuid>,
     /// Titles it holds that were found here, and those that weren't.
     pub works: u64,
     pub not_found: u64,

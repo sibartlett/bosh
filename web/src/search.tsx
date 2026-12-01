@@ -1,8 +1,8 @@
 // Search (specs/web.md#search, DESIGN.md#the-shell): what the words in the
 // top bar find as they're typed, best first, the posters leading; with
 // nothing typed, the recent searches and the libraries to browse. Titles,
-// then people credited in them; channels and collections join them, each
-// under its own heading.
+// then people credited in them, then box sets; channels and collections
+// join them, each under its own heading.
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -11,6 +11,7 @@ import { api, call, type Me } from "./api";
 import { count } from "./format";
 import { librariesQuery, searchFieldId } from "./shell";
 import { GridSkeleton, Picture, PosterCard } from "./browse";
+import { BoxSetCard } from "./boxSets/BoxSets";
 import { episodeCode, episodePath } from "./shows/episodes";
 import { knownAs, Portrait } from "./person";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
@@ -95,7 +96,8 @@ export function SearchPage({ me }: { me: Me }) {
   const titles = found.data.titles.filter((work) => work.kind !== "episode");
   const episodes = found.data.titles.filter((work) => work.kind === "episode" && work.show);
   const { people } = found.data;
-  const total = titles.length + episodes.length + people.length;
+  const boxSets = found.data.box_sets ?? [];
+  const total = titles.length + episodes.length + people.length + boxSets.length;
   // A failure after they're shown leaves them shown, and says so above.
   const stale = <Stale className="mb-4" error={found.isRefetchError ? found.error : null} retry={() => void found.refetch()} />;
   if (total === 0) {
@@ -132,6 +134,7 @@ export function SearchPage({ me }: { me: Me }) {
       ["titles", titlesLabel, titles.length],
       ["episodes", t("kinds.episodes"), episodes.length],
       ["people", t("kinds.people"), people.length],
+      ["box-sets", t("kinds.boxSets"), boxSets.length],
     ] as const
   ).filter(([, , n]) => n > 0);
   const kind = kinds.length > 1 && kinds.some(([key]) => key === asked) ? asked : "all";
@@ -223,6 +226,18 @@ export function SearchPage({ me }: { me: Me }) {
                 </li>
               );
             })}
+          </ul>
+        </section>
+      )}
+      {shows("box-sets") && boxSets.length > 0 && (
+        <section className="search-kind" aria-label={t("kinds.boxSets")}>
+          <h2>{t("kinds.boxSets")}</h2>
+          <ul className="poster-grid" role="list">
+            {boxSets.map((set) => (
+              <li key={set.id} onClickCapture={() => recent.keep(query)}>
+                <BoxSetCard set={set} />
+              </li>
+            ))}
           </ul>
         </section>
       )}

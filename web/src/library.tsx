@@ -11,6 +11,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
+import { BoxSetsTab } from "./boxSets/BoxSets";
 import { CollectionsTab, LibrarySections, RecommendedTab } from "./collections/LibraryTabs";
 import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
@@ -53,7 +54,7 @@ function worksPage(id: string, after: string, filters: Filters = {}) {
   );
 }
 
-export function LibraryPage({ me, section = "library" }: { me: Me; section?: "library" | "recommended" | "collections" }) {
+export function LibraryPage({ me, section = "library" }: { me: Me; section?: "library" | "recommended" | "collections" | "box-sets" }) {
   const { id = "" } = useParams();
   // Another library starts at its top.
   if (section !== "library") return <LibrarySection key={id} id={id} me={me} section={section} />;
@@ -74,15 +75,22 @@ function LibraryHead({ library, children }: { library: { id: string; name: strin
   );
 }
 
-/** Recommended or Collections. */
-function LibrarySection({ id, me, section }: { id: string; me: Me; section: "recommended" | "collections" }) {
+/** Recommended, Collections, or a movie library's Box sets. */
+function LibrarySection({ id, me, section }: { id: string; me: Me; section: "recommended" | "collections" | "box-sets" }) {
   const libraries = useQuery(librariesQuery);
   const library = libraries.data?.items.find((l) => l.id === id);
-  if (libraries.data && !library) return <NothingHere />;
+  if (libraries.data && (!library || (section === "box-sets" && library.kind !== "movies"))) return <NothingHere />;
   return (
     <div className="library">
       <LibraryHead library={library} />
-      {library && (section === "recommended" ? <RecommendedTab library={library} me={me} /> : <CollectionsTab library={library} me={me} />)}
+      {library &&
+        (section === "recommended" ? (
+          <RecommendedTab library={library} me={me} />
+        ) : section === "box-sets" ? (
+          <BoxSetsTab library={library} />
+        ) : (
+          <CollectionsTab library={library} me={me} />
+        ))}
     </div>
   );
 }

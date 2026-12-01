@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE box_sets SET name = ?2, sort_name = ?3, summary = ?4, parts_fetched = ?5, seq = ?6,\n                                 stale = CASE WHEN stale = ?7 THEN 0 ELSE stale END\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "4056e8f7fe2e6618c980203cc599896291d0f32131a2db6e680b415f85ea77ae"
+}

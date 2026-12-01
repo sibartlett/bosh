@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO box_set_parts (box_set_id, position, provider_id, title, date) VALUES (?1, ?2, ?3, ?4, ?5)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "a347edaac4e877099112d916cb636dc800ac6e0dc5b82e433335f51bc78208e5"
+}

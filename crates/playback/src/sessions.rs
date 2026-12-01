@@ -1177,6 +1177,12 @@ impl Playback {
                 .ok()
                 .flatten()
                 .map(|l| l.title),
+            SourceKind::BoxSet => catalog
+                .list_items(access, profile, catalog::ListKind::BoxSet, from.id)
+                .await
+                .ok()
+                .flatten()
+                .map(|l| l.title),
             SourceKind::Collection => catalog
                 .list_items(access, profile, catalog::ListKind::Collection, from.id)
                 .await

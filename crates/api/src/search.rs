@@ -38,6 +38,8 @@ pub(crate) struct SearchResults {
     /// a word starting with each word searched for; those in the most
     /// works first.
     people: Vec<PersonFound>,
+    /// Box sets the profile sees a film of, by name (catalog.md#box-sets).
+    box_sets: Vec<crate::box_sets::BoxSetCard>,
 }
 
 /// A person a search found.
@@ -184,7 +186,15 @@ pub(crate) async fn search(
             .collect(),
         Err(err) => return internal(&err),
     };
-    Json(SearchResults { titles, people }).into_response()
+    let box_sets = match state
+        .catalog
+        .find_box_sets(&effective.access, &query.q, usize::try_from(limit).unwrap_or(usize::MAX))
+        .await
+    {
+        Ok(found) => found.iter().map(|v| crate::box_sets::card(v, false)).collect(),
+        Err(err) => return internal(&err),
+    };
+    Json(SearchResults { titles, people, box_sets }).into_response()
 }
 
 fn internal(err: &catalog::CatalogError) -> Response {

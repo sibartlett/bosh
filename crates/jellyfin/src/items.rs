@@ -268,7 +268,7 @@ pub(crate) struct Item {
     #[serde(skip_serializing_if = "Option::is_none")]
     user_data: Option<UserData>,
     image_tags: BTreeMap<&'static str, String>,
-    backdrop_image_tags: Vec<String>,
+    pub(crate) backdrop_image_tags: Vec<String>,
     /// A season's or an episode's show's pictures, by its id.
     #[serde(skip_serializing_if = "Option::is_none")]
     series_primary_image_tag: Option<String>,
@@ -2195,6 +2195,11 @@ async fn picture(
     let (Some(work), Some(kind)) = (parse(id), picture_kind(kind)) else { return Err(JfError::NotFound) };
     // A program matched to a work has the work's pictures.
     let work = crate::live_tv::program_work(jellyfin, work).unwrap_or(work);
+    // A box set's own pictures, or its first film's poster it may see.
+    if let Some(picture) = crate::lists::box_set_picture(jellyfin, caller.0.as_ref(), work, kind).await? {
+        let Some(blobs) = &jellyfin.inner.blobs else { return Err(JfError::NotFound) };
+        return served(blobs, work, &picture, q, headers).await;
+    }
     // A box set's or a playlist's is its first work's poster.
     let work = match crate::lists::cover(jellyfin, caller.0.as_ref(), work).await? {
         Some(cover) if kind == "poster" => cover,

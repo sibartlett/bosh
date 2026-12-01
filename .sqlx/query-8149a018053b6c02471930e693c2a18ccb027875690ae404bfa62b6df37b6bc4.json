@@ -1,0 +1,86 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT source, chosen AS \"chosen!: bool\", blob, width, height, film_id AS \"film?: Uuid\" FROM artwork\n               WHERE box_set_id = ?1 AND kind = 'poster' ORDER BY chosen DESC, rank, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "source",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "chosen!: bool",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "chosen"
+          }
+        }
+      },
+      {
+        "name": "blob",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "blob"
+          }
+        }
+      },
+      {
+        "name": "width",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "width"
+          }
+        }
+      },
+      {
+        "name": "height",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "height"
+          }
+        }
+      },
+      {
+        "name": "film?: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "film_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "8149a018053b6c02471930e693c2a18ccb027875690ae404bfa62b6df37b6bc4"
+}

@@ -1,0 +1,480 @@
+// Box sets (DESIGN.md#box-sets; mockups/web/box-sets.js): a movie
+// library's Box sets tab, a box set's page with the films the server
+// doesn't have as empty frames, the "Part of" strip on a film's page, and
+// the administrators' editor (its poster, and hiding it). The server has
+// applied the profile's limits: a limited profile reads only the films it
+// may watch, without the ones that aren't here or how many there are.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useId, useRef, useState } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { Link, useParams } from "react-router";
+import { Failure, type Library, type Me, type WorkInfo } from "../api";
+import { GridSkeleton, Picture, PlayMark } from "../browse";
+import { count, duration } from "../format";
+import { NothingHere } from "../nothingHere";
+import { isAdmin, useSetCurrentLibrary } from "../shell";
+import { EmptyState, Icon, Problem, Skeleton, Stale, Switch, buttonClass } from "../ui";
+import { onTv, usePlayList } from "../collections/playing";
+import { useSay } from "../collections/say";
+import {
+  boxSetPostersQuery,
+  boxSetQuery,
+  changeBoxSet,
+  filmsOf,
+  libraryBoxSetsQuery,
+  nextUp,
+  ownTitle,
+  refreshBoxSets,
+  workBoxSetQuery,
+  type BoxSetCard as Card,
+  type BoxSetPart,
+  type BoxSetPoster,
+} from "./data";
+import "../collections/collections.css";
+import "../work.css";
+import "./box-sets.css";
+
+/** How many films: "2 of 6 films" for a profile that sees the whole server, else "2 films". */
+function useFilmsLine() {
+  const { t } = useTranslation("collections");
+  return (set: Pick<Card, "have" | "of">) =>
+    set.of != null
+      ? t("boxSets.filmsOf", {
+          count: set.of,
+          have: count(set.have),
+          shown: count(set.of),
+        })
+      : t("boxSets.films", { count: set.have, shown: count(set.have) });
+}
+
+/** Its cover: its poster, on the edges of the films behind it. */
+export function BoxSetCover({ set, className }: { set: Pick<Card, "name" | "poster">; className?: string }) {
+  return (
+    <span className={["bs-stack", className].filter(Boolean).join(" ")}>
+      <span className="cover">
+        {set.poster ? (
+          <Picture src={set.poster.address} width={set.poster.width} height={set.poster.height} />
+        ) : (
+          <span className="placeholder">
+            <Icon name="stack" />
+            <span className="placeholder-title">
+              <bdi>{set.name}</bdi>
+            </span>
+          </span>
+        )}
+      </span>
+    </span>
+  );
+}
+
+/** A box set as a poster: its cover, its name and how many films. */
+export function BoxSetCard({ set }: { set: Card }) {
+  const { t } = useTranslation("collections");
+  const line = useFilmsLine()(set);
+  return (
+    <Link
+      className={set.hidden ? "entry bs-is-hidden" : "entry"}
+      to={`/box-sets/${set.id}`}
+      aria-label={t(set.hidden ? "boxSets.cardHidden" : "boxSets.card", {
+        name: set.name,
+        line,
+      })}
+    >
+      <BoxSetCover set={set} />
+      <strong>
+        <bdi>{set.name}</bdi>
+      </strong>
+      <small>{line}</small>
+    </Link>
+  );
+}
+
+function Grid({ sets }: { sets: Card[] }) {
+  return (
+    <ul className="poster-grid bs-tab" role="list">
+      {sets.map((set) => (
+        <li key={set.id}>
+          <BoxSetCard set={set} />
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A movie library's Box sets: those with two of their films here, by name; hidden ones apart, for administrators. */
+export function BoxSetsTab({ library }: { library: Library }) {
+  const { t } = useTranslation("collections");
+  const list = useQuery(libraryBoxSetsQuery(library.id));
+  if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
+  if (!list.data) return <GridSkeleton count={6} />;
+  const shown = list.data.items.filter((set) => !set.hidden);
+  const hidden = list.data.items.filter((set) => set.hidden);
+  if (list.data.items.length === 0)
+    return (
+      <EmptyState
+        icon="stack"
+        title={t("boxSets.empty", { name: library.name })}
+        action={
+          <Link className={buttonClass("secondary")} to={`/libraries/${library.id}`}>
+            {t("boxSets.browse", { name: library.name })}
+          </Link>
+        }
+      >
+        {t("boxSets.emptyBody", { name: library.name })}
+      </EmptyState>
+    );
+  return (
+    <>
+      <Stale className="mb-4" error={list.isRefetchError ? list.error : null} retry={() => void list.refetch()} />
+      <h2 className="sr-only">{t("boxSets.heading")}</h2>
+      {shown.length > 0 && <Grid sets={shown} />}
+      {hidden.length > 0 && (
+        <section className="bs-hidden-shelf" aria-labelledby="bs-hidden-h">
+          <h2 id="bs-hidden-h">{t("boxSets.hidden")}</h2>
+          <Grid sets={hidden} />
+        </section>
+      )}
+    </>
+  );
+}
+
+/** One of a box set's films: a link to it, the film whose page this is, or an empty frame for one that isn't here. */
+function Part({ part, current }: { part: BoxSetPart; current?: boolean }) {
+  const { t } = useTranslation("collections");
+  if (part.missing) {
+    const { title, year } = part.missing;
+    return (
+      <li className="entry bs-missing" aria-label={year != null ? t("boxSets.notHereLabel", { title, year }) : t("boxSets.notHereLabelNoYear", { title })}>
+        <span className="cover bs-absent" aria-hidden="true">
+          <Icon name="movie" />
+        </span>
+        <strong aria-hidden="true">
+          <bdi>{title}</bdi>
+        </strong>
+        <small aria-hidden="true">{[year, t("boxSets.notHere")].filter((x) => x != null).join(" · ")}</small>
+      </li>
+    );
+  }
+  const work = part.work as WorkInfo;
+  const poster = (
+    <span className="cover">
+      {work.poster ? (
+        <Picture src={work.poster.address} width={work.poster.width} height={work.poster.height} />
+      ) : (
+        <span className="placeholder">
+          <Icon name="movie" />
+          <span className="placeholder-title">
+            <bdi>{work.title}</bdi>
+          </span>
+        </span>
+      )}
+    </span>
+  );
+  if (current)
+    return (
+      <li className="entry bs-current" aria-current="page">
+        {poster}
+        <strong>
+          <bdi>{work.title}</bdi>
+        </strong>
+        <small>{[work.year, t("boxSets.thisFilm")].filter((x) => x != null).join(" · ")}</small>
+      </li>
+    );
+  const watched = !!work.watched;
+  const { title, year } = work;
+  const label =
+    year != null
+      ? t(watched ? "boxSets.filmLabelWatched" : "boxSets.filmLabel", {
+          title,
+          year,
+        })
+      : watched
+        ? t("boxSets.filmLabelWatchedNoYear", { title })
+        : title;
+  return (
+    <li>
+      <Link className={work.available ? "entry" : "entry unavailable"} to={`/works/${work.id}`} aria-label={label}>
+        {poster}
+        <strong>
+          <bdi>{work.title}</bdi>
+        </strong>
+        <small>{[work.year, watched ? t("boxSets.watched") : null].filter((x) => x != null).join(" · ")}</small>
+      </Link>
+    </li>
+  );
+}
+
+export function BoxSetPage({ me }: { me: Me }) {
+  const { id = "" } = useParams();
+  return <BoxSetPage_ key={id} id={id} me={me} />;
+}
+
+function BoxSetPage_({ id, me }: { id: string; me: Me }) {
+  const { t } = useTranslation("collections");
+  const admin = isAdmin(me);
+  const info = useQuery(boxSetQuery(id));
+  const set = info.data;
+  const library = set?.library ?? undefined;
+  useSetCurrentLibrary(library?.id ?? null);
+  const filmsLine = useFilmsLine();
+  const player = usePlayList();
+  const [note, setNote] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string>();
+  const playRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (set && onTv()) playRef.current?.focus();
+  }, [!!set]);
+  if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
+  if (info.error && !set) return <Problem error={info.error} retry={() => void info.refetch()} />;
+  if (!set)
+    return (
+      <div className="cl-page bs-page" aria-busy="true">
+        <div className="cl-head">
+          <Skeleton className="cover cl-head-art" />
+          <div>
+            <Skeleton className="title-bone" />
+            <Skeleton className="line-bone" />
+            <Skeleton className="line-bone" />
+          </div>
+        </div>
+        <GridSkeleton count={6} />
+      </div>
+    );
+  const films = filmsOf(set.parts);
+  const next = nextUp(films);
+  const nextFilm = next ? films[next.at] : undefined;
+  const years = set.years ? (set.years.from === set.years.to ? `${set.years.from}` : `${set.years.from}–${set.years.to}`) : null;
+  const facts = [filmsLine(set), years, set.runtime_minutes ? duration(set.runtime_minutes * 60_000) : null].filter(Boolean);
+  const backdrop = set.backdrop && set.backdrop.address !== failed ? set.backdrop : null;
+  const play = async () => {
+    if (!next) return setNote(t("boxSets.nothingToPlay"));
+    // A hidden one isn't a source the queue follows (only administrators
+    // see it): its films go in Up next as shown.
+    if (!(await player.play({ kind: "box_set", id }, films, next.at, !set.hidden))) setNote(t("boxSets.nothingToPlay"));
+  };
+  const back = library && (
+    <Link className={backdrop ? "back on-art" : "back"} to={`/libraries/${library.id}/box-sets`}>
+      <Icon name="left" />
+      {t("boxSets.back", { name: library.name })}
+    </Link>
+  );
+  return (
+    <div className="cl-page bs-page">
+      <div className={backdrop ? "film-banner bs-banner" : "film-banner bs-banner poster-only"}>
+        {backdrop && <Picture key={backdrop.address} src={backdrop.address} width={backdrop.width} height={backdrop.height} eager onError={() => setFailed(backdrop.address)} />}
+        {back}
+      </div>
+      <Stale className="cl-stale" error={info.isRefetchError ? info.error : null} retry={() => void info.refetch()} />
+      <div className="cl-head">
+        <BoxSetCover set={set} className="cl-head-art" />
+        <div className="cl-head-text">
+          <h1>
+            <bdi>{set.name}</bdi>
+          </h1>
+          <p className="cl-facts">{facts.join(" · ")}</p>
+          {set.summary && (
+            <p className="cl-summary" dir="auto">
+              {set.summary}
+            </p>
+          )}
+          {admin && set.hidden && (
+            <div className="cl-source">
+              <Icon name="eye" />
+              <p>
+                <span className="cl-source-name">{t("boxSets.hiddenName")}</span>
+                {t("boxSets.hiddenBody")} {!onTv() && <Link to={`/box-sets/${id}/edit`}>{t("boxSets.showAgain")}</Link>}
+              </p>
+            </div>
+          )}
+          <div className="cl-actions">
+            <button ref={playRef} type="button" className="cl-play" aria-disabled={!next || undefined} onClick={() => void play()}>
+              <PlayMark />
+              {next?.started && nextFilm
+                ? t("boxSets.playNext", {
+                    title: ownTitle(set.name, nextFilm.title),
+                  })
+                : t("boxSets.play")}
+            </button>
+            {admin && !onTv() && (
+              <Link className="sheet-secondary" to={`/box-sets/${id}/edit`}>
+                <Icon name="pencil" />
+                {t("boxSets.edit")}
+              </Link>
+            )}
+          </div>
+          <p className="cl-note" role="status">
+            {note}
+          </p>
+        </div>
+      </div>
+      <ol className="poster-grid bs-grid" aria-label={t("boxSets.inOrder", { name: set.name })}>
+        {set.parts.map((part, i) => (
+          <Part key={part.work?.id ?? `missing-${i}`} part={part} />
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/**
+ * Part of, on a film's page: the box set's films here, in release order,
+ * this one marked; with no other film here, the heading alone, which opens
+ * the box set.
+ */
+export function PartOf({ work }: { work: string }) {
+  const { t } = useTranslation("collections");
+  const set = useQuery(workBoxSetQuery(work));
+  const filmsLine = useFilmsLine();
+  const heading = useId();
+  if (!set.data) return null;
+  const parts = set.data.parts;
+  const row = parts.length >= 2;
+  return (
+    <section className={row ? "movie-shelf bs-strip" : "movie-shelf bs-strip alone"} aria-labelledby={heading}>
+      <div className="heading">
+        <h2 id={heading}>
+          <Trans t={t} i18nKey="boxSets.partOf" values={{ name: set.data.name }} components={{ set: <Link to={`/box-sets/${set.data.id}`} /> }} />
+        </h2>
+        <p className="bs-strip-count">{filmsLine(set.data)}</p>
+      </div>
+      {row && (
+        <ol className="poster-row bs-row">
+          {parts.map((part, i) => (
+            <Part key={part.work?.id ?? `missing-${i}`} part={part} current={part.current} />
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+export function EditBoxSetPage({ me }: { me: Me }) {
+  const { id = "" } = useParams();
+  if (!isAdmin(me) || onTv()) return <NothingHere />;
+  return <Editor key={id} id={id} />;
+}
+
+/** What a poster choice is, in words. */
+function posterWords(option: BoxSetPoster, t: (key: `boxSets.editor.${"fromTmdb" | "filmPoster" | "chosenBefore"}`) => string): string {
+  return option.source === "provider" ? t("boxSets.editor.fromTmdb") : option.source === "film" ? t("boxSets.editor.filmPoster") : t("boxSets.editor.chosenBefore");
+}
+
+/** The administrators' editor: its poster, and whether anyone else sees it. Its films and their order are TMDB's. */
+function Editor({ id }: { id: string }) {
+  const { t } = useTranslation("collections");
+  const client = useQueryClient();
+  const info = useQuery(boxSetQuery(id));
+  const posters = useQuery(boxSetPostersQuery(id));
+  const name = useId();
+  const { say, live } = useSay();
+  const [saved, setSaved] = useState<{ poster?: boolean; show?: boolean }>({});
+  const change = useMutation({
+    mutationFn: (body: { poster?: string | null; hidden?: boolean }) => changeBoxSet(id, body),
+    onSuccess: (answer, body) => {
+      client.setQueryData(boxSetQuery(id).queryKey, answer);
+      void refreshBoxSets(client);
+      if (body.hidden !== undefined) {
+        setSaved((s) => ({ ...s, show: true }));
+        say(body.hidden ? t("boxSets.editor.hiddenSaid") : t("boxSets.editor.shownSaid"));
+      } else {
+        setSaved((s) => ({ ...s, poster: true }));
+        say(t("boxSets.editor.posterSaid"));
+      }
+    },
+  });
+  if (info.error instanceof Failure && info.error.status === 404) return <NothingHere />;
+  if (info.error && !info.data) return <Problem error={info.error} retry={() => void info.refetch()} />;
+  const set = info.data;
+  if (!set) return <GridSkeleton count={4} />;
+  const options = posters.data?.options ?? [];
+  const own = options.find((o) => o.source === "provider");
+  // Automatic is the set's own poster from TMDB; without one, its first film's.
+  const films = options.filter((o) => o.source === "film");
+  const automaticArt = own ?? films[0];
+  // The first film's is Automatic without a TMDB poster, unless it was chosen when there was one.
+  const choices = [...films.filter((f, i) => own || i > 0 || f.chosen), ...options.filter((o) => o.source === "owner")];
+  const byOwner = options.some((o) => o.chosen && o.source !== "provider");
+  const filmTitle = (option: BoxSetPoster) => set.parts.find((p) => p.work?.id === option.film)?.work?.title;
+  const savedNote = (on?: boolean) =>
+    on && (
+      <span className="inline-flex items-center gap-1 text-sm text-primary-strong" aria-hidden="true">
+        <Icon name="check" className="size-4" />
+        {t("boxSets.editor.saved")}
+      </span>
+    );
+  return (
+    <div className="cl-page bs-page">
+      {live}
+      <Link className="cl-back" to={`/box-sets/${id}`}>
+        <Icon name="left" />
+        {set.name}
+      </Link>
+      <div className="bs-editor">
+        <h1>{t("boxSets.editor.title", { name: set.name })}</h1>
+        <p className="bs-ed-lede">{t("boxSets.editor.lede")}</p>
+        <section className="bs-ed-part" aria-labelledby={`${name}-poster`}>
+          <div className="bs-ed-head">
+            <h2 id={`${name}-poster`}>{t("boxSets.editor.poster")}</h2>
+            {savedNote(saved.poster && !change.isPending)}
+          </div>
+          {posters.error && !posters.data ? (
+            <Problem error={posters.error} retry={() => void posters.refetch()} />
+          ) : (
+            <fieldset className="art-grid" disabled={change.isPending || !posters.data}>
+              <legend className="sr-only">{t("boxSets.editor.poster")}</legend>
+              <label className="art-opt">
+                <input type="radio" name={name} checked={!byOwner} onChange={() => change.mutate({ poster: null })} />
+                {automaticArt ? (
+                  <img src={automaticArt.address} alt="" loading="lazy" />
+                ) : (
+                  <span className="art-auto">
+                    <Icon name="stack" />
+                  </span>
+                )}
+                <span>
+                  <strong>{t("boxSets.editor.automatic")}</strong>
+                  <small>{own ? t("boxSets.editor.fromTmdb") : t("boxSets.editor.firstFilm")}</small>
+                </span>
+              </label>
+              {choices.map((option) => {
+                const title = filmTitle(option);
+                const words = posterWords(option, t);
+                return (
+                  <label key={option.id} className="art-opt">
+                    <input
+                      type="radio"
+                      name={name}
+                      checked={byOwner && option.chosen}
+                      onChange={() => change.mutate({ poster: option.id })}
+                      aria-label={[title, words].filter(Boolean).join(", ")}
+                    />
+                    <img src={option.address} alt="" loading="lazy" />
+                    <span>
+                      <strong>{title ? <bdi>{title}</bdi> : words}</strong>
+                      {title && <small>{words}</small>}
+                    </span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
+        </section>
+        <section className="bs-ed-part" aria-labelledby={`${name}-show`}>
+          <div className="bs-ed-head">
+            <h2 id={`${name}-show`}>{t("boxSets.editor.whoSees")}</h2>
+            {savedNote(saved.show && !change.isPending)}
+          </div>
+          <Switch
+            className="switch-row"
+            label={t("boxSets.editor.show")}
+            hint={t("boxSets.editor.showHint")}
+            checked={!set.hidden}
+            disabled={change.isPending}
+            onChange={(on) => change.mutate({ hidden: !on })}
+          />
+        </section>
+        {change.error && <Problem error={change.error as Error} />}
+      </div>
+    </div>
+  );
+}

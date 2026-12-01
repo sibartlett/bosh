@@ -136,6 +136,7 @@ pub enum SourceKind {
     Show,
     Playlist,
     Collection,
+    BoxSet,
 }
 
 /// What a session was started from: a show, a playlist or a collection.
@@ -927,6 +928,7 @@ impl Playback {
         let items = match kind {
             SourceKind::Show => return self.show_next(profile, access, id, last.map(|(work, _)| work), queued).await,
             SourceKind::Playlist => self.inner_catalog().list_items(access, profile, ListKind::Playlist, id).await?,
+            SourceKind::BoxSet => self.inner_catalog().list_items(access, profile, ListKind::BoxSet, id).await?,
             SourceKind::Collection => {
                 self.inner_catalog().list_items(access, profile, ListKind::Collection, id).await?
             }
@@ -1060,9 +1062,13 @@ impl Playback {
             }
             let list = match catalog.list_items(access, profile, ListKind::Collection, *work).await? {
                 Some(list) => list,
-                None => {
-                    catalog.list_items(access, profile, ListKind::Playlist, *work).await?.ok_or(QueueError::NotFound)?
-                }
+                None => match catalog.list_items(access, profile, ListKind::Playlist, *work).await? {
+                    Some(list) => list,
+                    None => catalog
+                        .list_items(access, profile, ListKind::BoxSet, *work)
+                        .await?
+                        .ok_or(QueueError::NotFound)?,
+                },
             };
             // In its order, a title in it twice added twice.
             let room = ADD_AT_MOST - titles.len();

@@ -279,6 +279,7 @@ mod tests {
     fn every_query_checks_the_rules_alike() {
         let sources = [
             include_str!("attention.rs"),
+            include_str!(concat!("box_sets", ".rs")),
             include_str!("browse.rs"),
             include_str!("labels.rs"),
             include_str!("listing.rs"),

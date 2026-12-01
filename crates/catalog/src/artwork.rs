@@ -31,11 +31,28 @@ pub(crate) const UNLISTED: i64 = i64::MAX;
 /// The most of a failed fetch's reason kept, in bytes.
 pub const FETCH_ERROR_AT_MOST: usize = 1024;
 
+/// What a picture is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ArtworkOwner {
+    Work(Uuid),
+    /// A box set's own picture (catalog.md#box-sets).
+    BoxSet(Uuid),
+}
+
+impl std::fmt::Display for ArtworkOwner {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Work(id) => write!(f, "work {id}"),
+            Self::BoxSet(id) => write!(f, "box set {id}"),
+        }
+    }
+}
+
 /// A chosen picture to fetch, as it was when it was read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToFetch {
     pub id: Uuid,
-    pub work: Uuid,
+    pub owner: ArtworkOwner,
     /// `poster`, `backdrop`…
     pub kind: String,
     pub url: String,
@@ -100,18 +117,20 @@ impl Catalog {
         // (`artwork_to_take_over`), not every one shown. Each keeps its
         // first page, and the two are put in order.
         let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", work_id AS "work!: Uuid", kind AS "kind!", url AS "url!" FROM (
+            r#"SELECT id AS "id!: Uuid", work_id AS "work?: Uuid", box_set_id AS "box_set?: Uuid", kind AS "kind!",
+                      url AS "url!" FROM (
                    SELECT * FROM (
-                       SELECT id, work_id, kind, url, fetch_tier FROM artwork
+                       SELECT id, work_id, box_set_id, kind, url, fetch_tier FROM artwork
                        WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
                          AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
                          AND id NOT IN (SELECT unhex(value) FROM json_each(?2))
                        ORDER BY fetch_tier, id LIMIT ?3)
                    UNION ALL
                    SELECT * FROM (
-                       SELECT b.id, b.work_id, b.kind, b.url, b.fetch_tier FROM artwork c
+                       SELECT b.id, b.work_id, b.box_set_id, b.kind, b.url, b.fetch_tier FROM artwork c
                        JOIN artwork b ON b.id = (SELECT x.id FROM artwork x
-                                                 WHERE x.work_id = c.work_id AND x.kind = c.kind
+                                                 WHERE x.work_id IS c.work_id AND x.box_set_id IS c.box_set_id
+                                                   AND x.kind = c.kind
                                                    AND x.source = 'provider'
                                                  ORDER BY x.rank, x.id LIMIT 1)
                        WHERE c.chosen = 1 AND c.source = 'provider' AND c.rank != 0
@@ -129,7 +148,17 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        Ok(rows.into_iter().map(|r| ToFetch { id: r.id, work: r.work, kind: r.kind, url: r.url }).collect())
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let owner = match (r.work, r.box_set) {
+                    (Some(work), _) => ArtworkOwner::Work(work),
+                    (None, Some(set)) => ArtworkOwner::BoxSet(set),
+                    (None, None) => return None,
+                };
+                Some(ToFetch { id: r.id, owner, kind: r.kind, url: r.url })
+            })
+            .collect())
     }
 
     /// `picture` was fetched into the blob store as `hash`. `false`,
@@ -163,6 +192,15 @@ impl Catalog {
         // The provider's best takes over from another of its pictures,
         // now that it's here to show (catalog.md#artwork); an owner's,
         // local or the file's own choice stays.
+        let ArtworkOwner::Work(work) = picture.owner else {
+            // A box set's own picture: what's listed is what's shown.
+            if let ArtworkOwner::BoxSet(set) = picture.owner {
+                let seq = next_seq(&mut tx).await?;
+                sqlx::query!("UPDATE box_sets SET seq = ?2 WHERE id = ?1", set, seq).execute(&mut *tx).await?;
+            }
+            tx.commit().await?;
+            return Ok(true);
+        };
         sqlx::query!(
             "UPDATE artwork SET chosen = (id = ?1)
              WHERE work_id = ?2 AND kind = ?3 AND source = 'provider'
@@ -171,15 +209,15 @@ impl Catalog {
                AND NOT EXISTS (SELECT 1 FROM artwork WHERE work_id = ?2 AND kind = ?3 AND chosen = 1
                                AND source != 'provider')",
             picture.id,
-            picture.work,
+            work,
             picture.kind
         )
         .execute(&mut *tx)
         .await?;
-        drop_unlisted(&mut tx, picture.work).await?;
+        drop_unlisted(&mut tx, work).await?;
         // Its listings show the picture now: the work is read again.
         let seq = next_seq(&mut tx).await?;
-        sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", picture.work, seq).execute(&mut *tx).await?;
+        sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(true)
     }
@@ -269,22 +307,41 @@ impl Catalog {
     pub async fn blob_missing(&self, hash: &str) -> Result<BlobMissing, CatalogError> {
         let blob = blob_of(hash);
         let mut tx = self.db.write().await?;
-        let works = sqlx::query_scalar!(
+        let refetched = sqlx::query!(
             r#"UPDATE artwork SET blob = NULL, width = NULL, height = NULL, fetch_tries = 0, fetch_retry_at = NULL,
                    fetch_error = NULL
-               WHERE blob = ?1 AND url IS NOT NULL RETURNING work_id AS "work!: Uuid""#,
+               WHERE blob = ?1 AND url IS NOT NULL
+               RETURNING work_id AS "work?: Uuid", box_set_id AS "box_set?: Uuid""#,
             blob
         )
         .fetch_all(&mut *tx)
         .await?;
+        // A box set's own are fetched again too; its listings follow.
+        let works: Vec<Uuid> = refetched.iter().filter_map(|r| r.work).collect();
+        let mut box_sets: Vec<Uuid> = refetched.iter().filter_map(|r| r.box_set).collect();
         // An owner's choice of a picture with no address to fetch it from
         // again (a local one) goes: the work's picture is chosen again.
-        let owned = sqlx::query_scalar!(
+        let dropped = sqlx::query!(
             r#"DELETE FROM artwork WHERE blob = ?1 AND source = 'owner' AND url IS NULL
-               RETURNING work_id AS "work!: Uuid""#,
+               RETURNING work_id AS "work?: Uuid", box_set_id AS "box_set?: Uuid""#,
             blob
         )
         .fetch_all(&mut *tx)
+        .await?;
+        let owned: Vec<Uuid> = dropped.iter().filter_map(|r| r.work).collect();
+        box_sets.extend(dropped.iter().filter_map(|r| r.box_set));
+        box_sets.sort_unstable();
+        box_sets.dedup();
+        // A box set whose chosen poster went has its own back.
+        sqlx::query!(
+            "UPDATE artwork SET chosen = 1
+             WHERE box_set_id IS NOT NULL AND source = 'provider'
+               AND id = (SELECT x.id FROM artwork x WHERE x.box_set_id = artwork.box_set_id AND x.kind = artwork.kind
+                         AND x.source = 'provider' ORDER BY x.rank, x.id LIMIT 1)
+               AND NOT EXISTS (SELECT 1 FROM artwork y WHERE y.box_set_id = artwork.box_set_id
+                               AND y.kind = artwork.kind AND y.chosen = 1)"
+        )
+        .execute(&mut *tx)
         .await?;
         for work in &owned {
             crate::local::local_artwork(&mut tx, &self.context, *work).await?;
@@ -305,8 +362,8 @@ impl Catalog {
         works.extend(local.works);
         works.sort_unstable();
         works.dedup();
-        let missing = BlobMissing { works: works.len() + people, to_scan: local.locations };
-        if works.is_empty() {
+        let missing = BlobMissing { works: works.len() + box_sets.len() + people, to_scan: local.locations };
+        if works.is_empty() && box_sets.is_empty() {
             tx.commit().await?;
             return Ok(missing);
         }
@@ -314,6 +371,9 @@ impl Catalog {
         let seq = next_seq(&mut tx).await?;
         for work in &works {
             sqlx::query!("UPDATE works SET seq = ?2 WHERE id = ?1", work, seq).execute(&mut *tx).await?;
+        }
+        for set in &box_sets {
+            sqlx::query!("UPDATE box_sets SET seq = ?2 WHERE id = ?1", set, seq).execute(&mut *tx).await?;
         }
         tx.commit().await?;
         Ok(missing)
@@ -325,7 +385,8 @@ impl Catalog {
 pub struct BlobMissing {
     /// Works whose pictures changed (an address to fetch again, or a
     /// provider's chosen in a local one's place, which may need fetching),
-    /// and people whose photos are to be fetched again.
+    /// box sets whose own did, and people whose photos are to be fetched
+    /// again.
     pub works: usize,
     /// Locations with a picture beside a file stored as the blob, to scan.
     pub to_scan: Vec<Uuid>,

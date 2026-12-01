@@ -640,3 +640,115 @@ async fn the_api_ends_what_a_match_or_refresh_rated_out_of_reach() {
     s.api.end_what_isnt_seen().await;
     assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
 }
+
+impl Server {
+    /// Toy Story and Heat as a box set, with Ronin, a film nobody has.
+    async fn box_set(&self) -> Uuid {
+        let set = Uuid::from_u128(77);
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query(
+            "INSERT INTO box_sets (id, provider, provider_id, name, sort_name, created, seq)
+             VALUES (?1, 'tmdb', '10', 'The Collection', 'collection', 0, 0)",
+        )
+        .bind(set)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        for work in [self.toy_story, self.heat] {
+            sqlx::query(
+                "INSERT INTO work_box_sets (work_id, provider, value, title) VALUES (?1, 'tmdb', '10', 'The Collection')",
+            )
+            .bind(work)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        tx.commit().await.unwrap();
+        let catalog = Catalog::new(self.context.clone(), self.db.clone());
+        let part = |id: &str, title: &str, date: &str| catalog::BoxSetPartInfo {
+            id: id.into(),
+            title: title.into(),
+            date: Some(date.into()),
+        };
+        let info = catalog::BoxSetInfo {
+            name: "The Collection".into(),
+            summary: None,
+            poster: None,
+            backdrop: None,
+            parts: vec![
+                part("862", "Toy Story", "1995-11-22"),
+                part("949", "Heat", "1995-12-15"),
+                part("8195", "Ronin", "1998-09-25"),
+            ],
+        };
+        assert!(catalog.write_box_set_info(set, 1, &info).await.unwrap());
+        set
+    }
+}
+
+#[tokio::test]
+async fn a_box_set_shows_a_limited_profile_only_what_it_may_watch() {
+    let s = server().await;
+    let set = s.box_set().await;
+    let page = format!("/api/v1/box-sets/{set}");
+    let (status, sams) = s.get("sam", &page).await;
+    assert_eq!(status, StatusCode::OK, "{sams}");
+    assert_eq!((sams["have"].clone(), sams["of"].clone()), (json!(2), json!(3)));
+    assert!(sams.to_string().contains("Ronin"), "the film it's missing: {sams}");
+    let strip = format!("/api/v1/works/{}/box-set", s.toy_story);
+    let (status, sams_strip) = s.get("sam", &strip).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(sams_strip.to_string().contains("Heat") && !sams_strip.to_string().contains("Ronin"), "{sams_strip}");
+    let (_, listed) = s.get("sam", &format!("/api/v1/libraries/{}/box-sets", s.movies)).await;
+    assert_eq!(listed["items"].as_array().unwrap().len(), 1, "{listed}");
+
+    // Rated 12 at most, the kid sees Toy Story only.
+    s.limit_kid(json!({ "age": { "how": "age", "age": 12 } })).await;
+    let (status, kids) = s.get("kid", &page).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(kids["have"], json!(1));
+    assert!(kids.get("of").is_none_or(Value::is_null), "nothing says how many it doesn't see: {kids}");
+    assert!(!kids.to_string().contains("Heat") && !kids.to_string().contains("Ronin"), "{kids}");
+    assert_eq!(s.get("kid", &strip).await.0, StatusCode::NO_CONTENT, "one film has no strip");
+    let (_, listed) = s.get("kid", &format!("/api/v1/libraries/{}/box-sets", s.movies)).await;
+    assert!(listed["items"].as_array().unwrap().is_empty(), "{listed}");
+    let (_, found) = s.get("kid", "/api/v1/search?q=collection").await;
+    assert_eq!(found["box_sets"][0]["have"], json!(1), "{found}");
+    assert!(!found.to_string().contains("Heat"), "{found}");
+    let (_, found) = s.get("kid", "/api/v1/search?q=heat").await;
+    assert!(found["box_sets"].as_array().unwrap().is_empty(), "found by its own name only: {found}");
+
+    // Seeing none of its films, it isn't there.
+    s.send(
+        "owner",
+        Method::PUT,
+        &format!("/api/v1/works/{}/labels", s.toy_story),
+        Some(json!({ "labels": ["Family"] })),
+    )
+    .await;
+    s.limit_kid(json!({ "age": { "how": "age", "age": 12 }, "hidden": ["Family"] })).await;
+    assert_eq!(s.get("kid", &page).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(s.get("kid", &format!("{page}/artwork/poster")).await.0, StatusCode::NOT_FOUND);
+    assert_eq!(s.get("kid", &format!("{page}/posters")).await.0, StatusCode::FORBIDDEN, "administrators only");
+    let (_, found) = s.get("kid", "/api/v1/search?q=collection").await;
+    assert!(found["box_sets"].as_array().unwrap().is_empty(), "{found}");
+}
+
+#[tokio::test]
+async fn only_administrators_change_a_box_set_and_see_it_hidden() {
+    let s = server().await;
+    let set = s.box_set().await;
+    let page = format!("/api/v1/box-sets/{set}");
+    let hide = Some(json!({ "hidden": true }));
+    assert_eq!(s.send("sam", Method::PATCH, &page, hide.clone()).await.status(), StatusCode::FORBIDDEN);
+    let named = s.send("owner", Method::PATCH, &page, Some(json!({ "name": "Mine" }))).await;
+    assert_eq!(named.status(), StatusCode::BAD_REQUEST, "its name is TMDB's");
+    assert_eq!(s.send("owner", Method::PATCH, &page, hide).await.status(), StatusCode::OK);
+    assert_eq!(s.get("sam", &page).await.0, StatusCode::NOT_FOUND);
+    let (status, owners) = s.get("owner", &page).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(owners["hidden"], json!(true));
+    assert_eq!(s.get("owner", &format!("/api/v1/works/{}/box-set", s.heat)).await.0, StatusCode::NO_CONTENT);
+    let (_, found) = s.get("owner", "/api/v1/search?q=collection").await;
+    assert!(found["box_sets"].as_array().unwrap().is_empty(), "{found}");
+}

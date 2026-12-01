@@ -41,6 +41,8 @@ pub struct QueueTitle {
 pub enum ListKind {
     Collection,
     Playlist,
+    /// A box set: its films the profile may see, in release order.
+    BoxSet,
 }
 
 /// A collection's or a playlist's title and its works, in its order, as a
@@ -139,6 +141,17 @@ impl Catalog {
                 let (works, _) = self.collection_works(access, profile, &collection, None, 0, at_most).await?;
                 let works = self.playable_steps(access, profile, &works).await?;
                 Ok(Some(ListItems { title: collection.title, works }))
+            }
+            ListKind::BoxSet => {
+                let Some(view) = self.box_set(access, id, false).await? else { return Ok(None) };
+                let ids: Vec<Uuid> = view
+                    .parts
+                    .iter()
+                    .filter_map(|p| if let crate::BoxSetPart::Here(w) = p { Some(*w) } else { None })
+                    .take(QUEUED_AT_MOST)
+                    .collect();
+                let works = self.playable_steps(access, profile, &ids).await?;
+                Ok(Some(ListItems { title: view.set.name, works }))
             }
             ListKind::Playlist => {
                 let Some(playlist) = self.playlist(profile, id).await? else { return Ok(None) };

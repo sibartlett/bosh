@@ -10,7 +10,7 @@ import type { Opened } from "../player/store";
 import { showQuery } from "../shows/progress";
 
 export interface Source {
-  kind: "collection" | "playlist";
+  kind: "collection" | "playlist" | "box_set";
   id: string;
 }
 

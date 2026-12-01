@@ -8,7 +8,8 @@
     "label": "Sections of {{name}}",
     "recommended": "Recommended",
     "library": "Library",
-    "collections": "Collections"
+    "collections": "Collections",
+    "boxSets": "Box sets"
   },
   "recommended": {
     "empty": "Nothing to recommend here yet",
@@ -29,7 +30,6 @@
   },
   "card": {
     "smart": "Smart · {{what}}",
-    "boxSet": "Box set · {{what}}",
     "label": "{{title}}, {{line}}",
     "more": "More for {{title}}",
     "moreShort": "More",
@@ -65,9 +65,6 @@
   "source": {
     "updatesItself": "Updates itself",
     "forEach": "Different for each person",
-    "boxSet": "A box set from TMDB",
-    "boxSetAdds": "Bosh adds each film of the set as it arrives.",
-    "boxSetStop": "To stop making box sets, turn off <setting>Make collections from TMDB</setting>.",
     "keptBy": "Kept by {{name}}",
     "keptByAnother": "Kept by another tool",
     "keptHow": "A tool makes this collection on its own schedule: what you change here lasts until its next run.",
@@ -100,7 +97,6 @@
     "leavesHome": "Home",
     "leavesLibrary": "{{name}} home",
     "builtin": "New collection can make it again.",
-    "boxSet": "TMDB makes it again at the next scan, unless Make collections from TMDB is off.",
     "confirm": "Delete the collection",
     "cancel": "Keep it",
     "deleting": "Deleting…"
@@ -228,7 +224,6 @@
     "categoryNeeded": "Name the new category, or choose another.",
     "toolNames": "{{name}}’s label names it, unless you choose",
     "summary": "Summary (optional)",
-    "boxSet": "TMDB keeps which films are in a box set, and their order, so it has no rule.",
     "whatsInIt": "What’s in it",
     "byHand": "Titles you choose",
     "byRule": "Whatever a rule finds",
@@ -482,6 +477,54 @@
       "nothingElse": "{{which}}, {{sorted}}.",
       "where": "{{which}}, {{sorted}}, where:",
       "whereAny": "{{which}}, {{sorted}}, where any of these:"
+    }
+  },
+  "boxSets": {
+    "heading": "Box sets",
+    "films_one": "{{shown}} film",
+    "films_other": "{{shown}} films",
+    "filmsOf_one": "{{have}} of {{shown}} film",
+    "filmsOf_other": "{{have}} of {{shown}} films",
+    "card": "{{name}}, {{line}}",
+    "cardHidden": "{{name}}, {{line}}, hidden",
+    "empty": "No box sets in {{name}} yet",
+    "emptyBody": "When {{name}} has two films of a series, they’re gathered here.",
+    "browse": "Browse {{name}}",
+    "hidden": "Hidden",
+    "back": "Box sets in {{name}}",
+    "play": "Play",
+    "playNext": "Play {{title}}",
+    "edit": "Edit",
+    "nothingToPlay": "None of its films can be played right now.",
+    "hiddenName": "Hidden",
+    "hiddenBody": "Nobody else sees it.",
+    "showAgain": "Show it again",
+    "inOrder": "{{name}}, in release order",
+    "notHere": "Not here",
+    "notHereLabel": "{{title}}, {{year}}, not on this server",
+    "notHereLabelNoYear": "{{title}}, not on this server",
+    "watched": "Watched",
+    "filmLabel": "{{title}}, {{year}}",
+    "filmLabelWatched": "{{title}}, {{year}}, watched",
+    "filmLabelWatchedNoYear": "{{title}}, watched",
+    "thisFilm": "This film",
+    "partOf": "Part of <set>{{name}}</set>",
+    "editor": {
+      "title": "Edit {{name}}",
+      "lede": "Its films and their order follow TMDB.",
+      "poster": "Poster",
+      "automatic": "Automatic",
+      "fromTmdb": "From TMDB",
+      "firstFilm": "Its first film’s poster",
+      "filmPoster": "Its film’s poster",
+      "chosenBefore": "Chosen before",
+      "whoSees": "Who sees it",
+      "show": "Show this box set",
+      "showHint": "When it’s off, nobody sees it. Its films stay.",
+      "saved": "Saved",
+      "posterSaid": "Poster saved.",
+      "hiddenSaid": "Hidden. Saved.",
+      "shownSaid": "Shown. Saved."
     }
   }
 }
