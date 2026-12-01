@@ -10,9 +10,12 @@ const WAIT_MS = 2500;
 
 interface Place {
   y: number;
-  /** The link focus was on, so a remote comes back to it. */
+  /** What focus was on in the page, so a remote comes back to it. */
   focus?: string;
 }
+
+/** How many places are kept: the most recent, enough for any Back. */
+const KEPT = 100;
 
 const places = new Map<string, Place>();
 let read = false;
@@ -30,8 +33,7 @@ function load() {
 
 function save() {
   try {
-    // The most recent hundred: enough for any Back.
-    sessionStorage.setItem(STORE, JSON.stringify(Object.fromEntries([...places].slice(-100))));
+    sessionStorage.setItem(STORE, JSON.stringify(Object.fromEntries(places)));
   } catch {
     // Storage refused: kept for this page's life alone.
   }
@@ -40,10 +42,15 @@ function save() {
 function remember(key: string, place: Place) {
   places.delete(key);
   places.set(key, place);
+  for (const old of places.keys()) {
+    if (places.size <= KEPT) break;
+    places.delete(old);
+  }
 }
 
 /** Forgets every place kept: for tests. */
 export function forgetScrollPlaces() {
+  stopRestoring();
   places.clear();
   read = false;
   try {
@@ -53,13 +60,35 @@ export function forgetScrollPlaces() {
   }
 }
 
-/** The link focus is on in the page, as its address. */
-function focusedLink(): string | undefined {
+/** What's focusable in the page, to find what focus was on again. */
+const focusable = "main a[href], main button, main [tabindex]:not([tabindex='-1'])";
+
+/** A control, as it's found again once it's drawn anew: a link by its address, else by its name. */
+function nameOf(el: Element): string {
+  if (el instanceof HTMLAnchorElement) return `a ${el.getAttribute("href") ?? ""}`;
+  const name = el.getAttribute("aria-label") ?? el.textContent?.trim().slice(0, 100) ?? "";
+  return `${el.localName} ${name}`;
+}
+
+/** What focus is on in the page, if it's on something there. */
+function focusedName(): string | undefined {
   const el = document.activeElement;
-  return el instanceof HTMLAnchorElement && el.closest("main") ? (el.getAttribute("href") ?? undefined) : undefined;
+  return el?.matches(focusable) ? nameOf(el) : undefined;
+}
+
+/** A history entry's place: by its key and address, as every entry the router didn't make has the same key. */
+function placeKey(key: string, path: string): string {
+  return `${key} ${path}`;
+}
+
+/** Whether the browser loaded this page anew, rather than reloading it or coming back to it. */
+function loadedAnew(): boolean {
+  const entry = globalThis.performance?.getEntriesByType?.("navigation")[0] as PerformanceNavigationTiming | undefined;
+  return !entry || (entry.type !== "reload" && entry.type !== "back_forward");
 }
 
 let current = "";
+let mounted = 0;
 let stopRestoring: () => void = () => undefined;
 let restoring = false;
 
@@ -75,8 +104,9 @@ export function isRestoring(): boolean {
  * enough, and says whether it does: anything the person does first (a
  * wheel, a touch, a key) wins.
  */
-export function useScrollPlace(): () => boolean {
-  const { key } = useLocation();
+export function useScrollPlace(): (loaded?: boolean) => boolean {
+  const location = useLocation();
+  const key = placeKey(location.key, location.pathname + location.search);
   const how = useNavigationType();
   const entry = useRef({ key, how });
   entry.current = { key, how };
@@ -96,7 +126,7 @@ export function useScrollPlace(): () => boolean {
     let frame = 0;
     const note = () => {
       if (current === key)
-        remember(key, { y: Math.round(window.scrollY), focus: focusedLink() ?? places.get(key)?.focus });
+        remember(key, { y: Math.round(window.scrollY), focus: focusedName() ?? places.get(key)?.focus });
     };
     const keep = () => {
       cancelAnimationFrame(frame);
@@ -117,13 +147,23 @@ export function useScrollPlace(): () => boolean {
       save();
     };
   }, [key]);
-  useEffect(() => () => stopRestoring(), []);
+  // Gone from the page, it's not scrolled any more: after StrictMode's
+  // second mount, which keeps it going.
+  useEffect(() => {
+    mounted++;
+    return () => {
+      mounted--;
+      queueMicrotask(() => {
+        if (mounted === 0) stopRestoring();
+      });
+    };
+  }, []);
 
-  return useCallback(() => {
+  return useCallback((loaded = false) => {
     load();
     stopRestoring();
     const { key, how } = entry.current;
-    const place = how === "POP" ? places.get(key) : undefined;
+    const place = how === "POP" && !(loaded && loadedAnew()) ? places.get(key) : undefined;
     if (!place) return false;
     restoring = true;
     let frame = 0;
@@ -145,12 +185,16 @@ export function useScrollPlace(): () => boolean {
         // Rows measured as they're drawn there can move the page a little:
         // a few frames more settle it.
         if (Math.abs(window.scrollY - place.y) < 2 || late || ++tries > 10) {
-          stop();
-          refocus(place.focus);
+          frame = requestAnimationFrame(() => focusAgain(0));
           return;
         }
       }
       frame = requestAnimationFrame(go);
+    };
+    // What focus was on is drawn a frame or so after the page gets there.
+    const focusAgain = (waited: number) => {
+      if (refocus(place.focus) || waited >= 10) stop();
+      else frame = requestAnimationFrame(() => focusAgain(waited + 1));
     };
     // After the page's drawn, and the shell's put focus on it.
     frame = requestAnimationFrame(go);
@@ -158,13 +202,12 @@ export function useScrollPlace(): () => boolean {
   }, []);
 }
 
-/** Focus back on the link it was on, where it's drawn and nothing else took it. */
-function refocus(href: string | undefined) {
-  if (!href) return;
+/** Focus back on what it was on, where it's drawn and nothing else took it; says whether that's settled. */
+function refocus(name: string | undefined): boolean {
+  if (!name) return true;
   const here = document.activeElement;
-  if (here && here !== document.body && !here.matches("main, h1")) return;
-  const link = [...document.querySelectorAll<HTMLAnchorElement>("main a[href]")].find(
-    (a) => a.getAttribute("href") === href,
-  );
-  link?.focus({ preventScroll: true });
+  if (here && here !== document.body && !here.matches("main, h1")) return true;
+  const found = [...document.querySelectorAll<HTMLElement>(focusable)].find((el) => nameOf(el) === name);
+  found?.focus({ preventScroll: true });
+  return !!found;
 }

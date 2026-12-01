@@ -28,7 +28,6 @@ import {
   pagesItems,
   Problem,
   Skeleton,
-  VirtualList,
 } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, useSay } from "./common";
 
@@ -74,8 +73,6 @@ const back = () => ({ to: "/settings/libraries", label: translate("settings:libr
 
 /** How often Files with problems is asked for again while one is tried again, and how many times at most. */
 const retryEvery = 3000;
-/** A row's height before it's measured. */
-const ROW_HEIGHT = 120;
 const retriesAtMost = 60;
 
 /** Settings → Libraries' three parts, with what waits in each. */
@@ -295,23 +292,16 @@ export function NeedsMatchPage() {
         </EmptyState>
       )}
       {items.length > 0 && (
-        <VirtualList
-          as="ol"
-          aria-label={t("attention.waitingList")}
-          className="flex max-w-[52rem] flex-col gap-stack"
-          items={items}
-          itemKey={(item) => item.id}
-          estimate={ROW_HEIGHT}
-          place="needs-match"
-        >
-          {(item, n) => (
+        <ol aria-label={t("attention.waitingList")} className="flex max-w-[52rem] flex-col gap-stack">
+          {items.map((item, n) => (
             <WaitingItem
+              key={item.id}
               item={item}
               done={done[item.id]}
               onDone={(text, words) => setDone((was) => ({ ...was, [item.id]: { item, at: n, text, words } }))}
             />
-          )}
-        </VirtualList>
+          ))}
+        </ol>
       )}
       <LoadMore list={list} className="max-w-[52rem] text-center" />
       <CloseCalls />
@@ -404,22 +394,16 @@ function CloseCalls() {
         </h2>
         <p className="max-w-[40rem] text-base text-pretty text-ink-soft">{t("attention.close.line")}</p>
       </div>
-      <VirtualList
-        aria-labelledby={heading}
-        className="flex flex-col divide-y divide-line rounded-lg border border-line"
-        items={items}
-        itemKey={(item) => item.id}
-        estimate={ROW_HEIGHT}
-        place="close-calls"
-      >
-        {(item, n) => (
+      <ul aria-labelledby={heading} className="flex flex-col divide-y divide-line rounded-lg border border-line">
+        {items.map((item, n) => (
           <CloseCallRow
+            key={item.id}
             item={item}
             settled={settled[item.id]?.settled}
             onSettled={(how) => setSettled((was) => ({ ...was, [item.id]: { item, at: n, settled: how } }))}
           />
-        )}
-      </VirtualList>
+        ))}
+      </ul>
       <LoadMore list={list} className="text-center" />
     </section>
   );
@@ -863,24 +847,18 @@ export function ProblemsPage() {
         </EmptyState>
       )}
       {items.length > 0 && (
-        <VirtualList
-          aria-label={t("attention.problems")}
-          className="flex max-w-[52rem] flex-col gap-2"
-          items={items}
-          itemKey={(file) => file.id}
-          estimate={ROW_HEIGHT}
-          place="problems"
-        >
-          {(file) => (
+        <ul aria-label={t("attention.problems")} className="flex max-w-[52rem] flex-col gap-2">
+          {items.map((file) => (
             <ProblemRow
+              key={file.id}
               file={file}
               updatedAt={list.dataUpdatedAt}
               onTried={() => {
                 triedAt.current = client.getQueryState(problemsQuery.queryKey)?.dataUpdateCount ?? 0;
               }}
             />
-          )}
-        </VirtualList>
+          ))}
+        </ul>
       )}
       <LoadMore list={list} className="max-w-[52rem] text-center" />
     </div>

@@ -154,10 +154,10 @@ function Loading({ query }: { query: Pick<ListQuery, "error" | "refetch"> }) {
   );
 }
 
-/** By day of start, in order. */
 /** A day's recordings' height before it's measured. */
 const DAY_HEIGHT = 240;
 
+/** By day of start, in order. */
 function byDay(items: readonly Recording[]): [number, Recording[]][] {
   const days = new Map<number, Recording[]>();
   for (const r of items) {

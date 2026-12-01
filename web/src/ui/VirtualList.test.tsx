@@ -84,6 +84,10 @@ test("only the rows near the window are drawn, and others as the page scrolls to
   expect(later).not.toContain(0);
   // In order, each row whole.
   expect(later).toEqual(many(later.length).map((n) => n + (later[0] ?? 0)));
+  // Each says where it is among all that's loaded.
+  const cell = document.querySelector('[data-i="300"]');
+  expect(cell?.getAttribute("aria-posinset")).toBe("301");
+  expect(cell?.getAttribute("aria-setsize")).toBe("600");
 });
 
 test("the list is as tall as what's loaded, and grows as more comes", () => {

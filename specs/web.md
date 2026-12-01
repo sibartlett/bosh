@@ -380,8 +380,9 @@ time left on the end's status.
   List, recordings, History, Needs a match and Files with problems each
   load a page and the next as the end comes into view, with Show more for
   a keyboard or when it can't tell ([api.md](api.md#listings)). A new
-  search or sort starts again from the top. Only the rows near the window
-  are drawn; the list is as tall as what's loaded, so the scrollbar grows
+  search or sort starts again from the top. Except in Needs a match and
+  Files with problems, whose rows hold what's being typed, only the rows
+  near the window are drawn; the list is as tall as what's loaded, so the scrollbar grows
   as pages come (the alphabet bar is for jumping ahead). On a TV, the
   remote's arrows reach a row before it's drawn. Back or Forward to a
   page returns to where it was scrolled, and the title focus was on,

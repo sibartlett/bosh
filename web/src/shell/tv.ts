@@ -197,20 +197,29 @@ let waiting: ReturnType<typeof setTimeout> | undefined;
  * somewhere to start: once what it's waiting for has come (for a couple
  * of seconds at most), so it isn't a page's foot.
  */
-function focusFirst(tries = 0) {
+function focusFirst(tries = 0, waited = 0) {
   clearTimeout(waiting);
   if (!nowhere(document.activeElement)) return;
   // Back to a page's place: focus goes back to where it was, once it's there.
-  if (isRestoring() && tries < 40) {
-    waiting = setTimeout(() => focusFirst(tries + 1), 100);
+  if (isRestoring() && waited < 40) {
+    waiting = setTimeout(() => focusFirst(tries, waited + 1), 100);
     return;
   }
   const first = document.querySelector<HTMLElement>("main .who-choice, main input.pin-input, main .p-action");
   if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
-    waiting = setTimeout(() => focusFirst(tries + 1), 100);
+    waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
     return;
   }
-  (first ?? candidates(null).find((el) => el.closest("main")))?.focus({ preventScroll: true });
+  // A page scrolled down (come back to its place): the first thing in sight.
+  const inSight = () =>
+    candidates(null).find((el) => {
+      if (!el.closest("main")) return false;
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= window.innerHeight;
+    });
+  ((window.scrollY > 0 ? inSight() : undefined) ?? first ?? candidates(null).find((el) => el.closest("main")))?.focus({
+    preventScroll: true,
+  });
 }
 
 const backKeys = new Set(["GoBack", "BrowserBack"]);

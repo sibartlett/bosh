@@ -24,10 +24,10 @@ function dayOf(time: string): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** The plays in days, in the order they came. */
 /** A day's plays' height before it's measured. */
 const DAY_HEIGHT = 300;
 
+/** The plays in days, in the order they came. */
 function byDay(plays: Play[]): { day: string; plays: Play[] }[] {
   const days: { day: string; plays: Play[] }[] = [];
   for (const play of plays) {

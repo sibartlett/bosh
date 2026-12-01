@@ -237,8 +237,7 @@ export function Shelf(props: {
   );
 }
 
-/** A grid of posters, as a library browses (DESIGN.md#shelf-and-grid). */
-/** A grid of posters: a library's, a list's; drawn only near the window. */
+/** A grid of posters, as a library browses (DESIGN.md#shelf-and-grid): drawn only near the window. */
 export function PosterGrid({ works, place }: { works: WorkSummary[]; place: string }) {
   return (
     <VirtualList

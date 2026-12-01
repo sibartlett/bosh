@@ -22,8 +22,10 @@ const OVERSCAN = 3;
 /** How many rows away the entry with focus stays drawn, so focus isn't lost while it's near. */
 const KEEP_NEAR = 40;
 
-/** What each list's rows last measured, by its place and width: a list come back to starts at its height. */
+/** What each list's rows last measured, by its place and columns: a list come back to starts at its height. */
 const sizes = new Map<string, VirtualItem[]>();
+/** How many lists' heights are kept: the most recent. */
+const SIZES_KEPT = 50;
 
 /** Forgets what lists measured: for tests. */
 export function forgetListSizes() {
@@ -37,14 +39,29 @@ function columnsOf(style: CSSStyleDeclaration): number {
   return Math.max(tracks.length, 1);
 }
 
-/** A cell's height with its margins: how much of the list it takes. */
-function heightOf(el: Element): number {
+/** A cell's height with its margins (`zoom` times its stylesheet's): how much of the list it takes. */
+function heightOf(el: Element, zoom: number): number {
   const style = getComputedStyle(el);
-  return el.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+  const margins = (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+  return el.getBoundingClientRect().height + margins * zoom;
 }
 
+/** A row's first cell: cells carry their row. */
+function rowStart(el: Element): Element {
+  const row = el.getAttribute("data-index");
+  let first = el;
+  while (first.previousElementSibling?.getAttribute("data-index") === row) first = first.previousElementSibling;
+  return first;
+}
+
+/**
+ * Lengths are the page's, as it scrolls and as boxes measure: a stylesheet's
+ * gaps and paddings, and those written back, are times the zoom a TV's
+ * layout sets (shell/tv.css).
+ */
 interface Layout {
   columns: number;
+  zoom: number;
   gap: number;
   /** Where the list starts on the page. */
   top: number;
@@ -90,7 +107,8 @@ export function VirtualList<T>({
   const on = layout !== null && layout.width > 0;
   const columns = layout?.columns ?? 1;
   const rows = Math.ceil(items.length / columns);
-  const sizeKey = layout && place ? `${place}|${columns}|${Math.round(layout.width)}` : null;
+  const zoom = layout?.zoom ?? 1;
+  const sizeKey = layout && place ? `${place}|${columns}|${zoom}` : null;
 
   // Reads where the list is and how its stylesheet lays it out; again
   // when it or the page around it changes size.
@@ -99,17 +117,21 @@ export function VirtualList<T>({
     const el = list.current;
     if (!box || !el) return;
     const style = getComputedStyle(el);
+    const rect = box.getBoundingClientRect();
+    const zoom = box.offsetWidth > 0 && rect.width > 0 ? rect.width / box.offsetWidth : 1;
     const next: Layout = {
       columns: columnsOf(style),
-      gap: parseFloat(style.rowGap) || 0,
-      top: box.getBoundingClientRect().top + window.scrollY,
-      paddingStart: (parseFloat(style.paddingTop) || 0) + (parseFloat(style.borderTopWidth) || 0),
-      paddingEnd: (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0),
+      zoom,
+      gap: (parseFloat(style.rowGap) || 0) * zoom,
+      top: rect.top + window.scrollY,
+      paddingStart: ((parseFloat(style.paddingTop) || 0) + (parseFloat(style.borderTopWidth) || 0)) * zoom,
+      paddingEnd: ((parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0)) * zoom,
       width: el.clientWidth,
     };
     setLayout((was) =>
       was &&
       was.columns === next.columns &&
+      Math.abs(was.zoom - next.zoom) < 0.001 &&
       was.gap === next.gap &&
       Math.abs(was.top - next.top) < 1 &&
       was.paddingStart === next.paddingStart &&
@@ -130,17 +152,23 @@ export function VirtualList<T>({
   }, [read]);
 
   const indexOf = (key: string | null | undefined) => (key ? items.findIndex((item) => itemKey(item) === key) : -1);
-  const held = [indexOf(focused), indexOf(keep)].filter((i) => i >= 0).map((i) => Math.floor(i / columns));
+  const focusRow = indexOf(focused);
+  const keepRow = indexOf(keep);
   const rangeExtractor = (range: Range) => {
     const drawn = defaultRangeExtractor(range);
     if (drawn.length === 0) return drawn;
     let from = drawn[0] ?? 0;
     let to = drawn[drawn.length - 1] ?? 0;
     // The row with focus, and the ones either side of it, so the arrows
-    // and Tab reach the next row before it's scrolled to. The rows
-    // between are drawn too, as the list is laid out in order.
+    // and Tab reach the next row before it's scrolled to; and the row
+    // being dragged, however far. The rows between are drawn too, as the
+    // list is laid out in order.
+    const near = (row: number) => row >= from - KEEP_NEAR && row <= to + KEEP_NEAR;
+    const held = [
+      ...(focusRow >= 0 && near(Math.floor(focusRow / columns)) ? [Math.floor(focusRow / columns)] : []),
+      ...(keepRow >= 0 ? [Math.floor(keepRow / columns)] : []),
+    ];
     for (const row of held) {
-      if (row < from - KEEP_NEAR || row > to + KEEP_NEAR) continue;
       from = Math.min(from, row - 1);
       to = Math.max(to, row + 1);
     }
@@ -152,7 +180,7 @@ export function VirtualList<T>({
   const getItemKey = useCallback((row: number) => `${columns}:${row}`, [columns]);
   const kept = sizeKey ? sizes.get(sizeKey) : undefined;
   // Rows not yet measured are taken to be as tall as those that were.
-  const typical = kept?.length ? kept.reduce((sum, row) => sum + row.size, 0) / kept.length : estimate;
+  const typical = kept?.length ? kept.reduce((sum, row) => sum + row.size, 0) / kept.length : estimate * zoom;
   const virtualizer = useWindowVirtualizer({
     count: rows,
     enabled: on,
@@ -168,32 +196,41 @@ export function VirtualList<T>({
     // A row is as tall as its tallest cell.
     measureElement: (el) => {
       let height = 0;
-      let cell: Element | null = el;
+      let cell: Element | null = rowStart(el);
       for (let i = 0; i < columns && cell; i++, cell = cell.nextElementSibling)
-        height = Math.max(height, heightOf(cell));
+        height = Math.max(height, heightOf(cell, zoom));
       return Math.round(height);
     },
   });
 
-  // Each row's first cell carries the row, and is measured for it and
-  // watched for its changes.
+  // Each cell carries its row; a row's first cell is measured for it and
+  // watched for its changes. In a list, each says where it is in the whole
+  // of what's loaded, as only some are there.
   const offset = on ? (virtualizer.getVirtualItems()[0]?.index ?? 0) * columns : 0;
   useLayoutEffect(() => {
     const el = list.current;
     if (!el || !on) return;
+    const listed = List !== "div";
     [...el.children].forEach((cell, i) => {
       const index = offset + i;
-      if (index % columns) cell.removeAttribute("data-index");
-      else {
-        cell.setAttribute("data-index", String(index / columns));
-        virtualizer.measureElement(cell as HTMLElement);
+      cell.setAttribute("data-index", String(Math.floor(index / columns)));
+      if (listed) {
+        cell.setAttribute("aria-posinset", String(index + 1));
+        cell.setAttribute("aria-setsize", String(items.length));
       }
+      if (index % columns === 0) virtualizer.measureElement(cell as HTMLElement);
     });
   });
   // What the rows measured, for the next time the list is shown.
   const keepSizes = useRef<() => void>(() => undefined);
   keepSizes.current = () => {
-    if (sizeKey) sizes.set(sizeKey, virtualizer.takeSnapshot());
+    if (!sizeKey) return;
+    sizes.delete(sizeKey);
+    sizes.set(sizeKey, virtualizer.takeSnapshot());
+    for (const old of sizes.keys()) {
+      if (sizes.size <= SIZES_KEPT) break;
+      sizes.delete(old);
+    }
   };
   useLayoutEffect(() => () => keepSizes.current(), []);
 
@@ -220,7 +257,7 @@ export function VirtualList<T>({
   };
 
   return (
-    <div ref={outer} style={before || after ? { paddingTop: before, paddingBottom: after } : undefined}>
+    <div ref={outer} style={before || after ? { paddingTop: before / zoom, paddingBottom: after / zoom } : undefined}>
       <List
         {...attributes}
         ref={(el: HTMLElement | null) => {
