@@ -6,7 +6,6 @@
 // Home's rows carry each episode's show, season and number (`episode`),
 // with the show's poster and backdrop; a work without them is drawn as any
 // other.
-import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import type { WorkInfo } from "../api";
 import { Picture, share } from "../browse";
@@ -60,20 +59,31 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
   );
 }
 
-/** A film in Continue Watching keeps its details link and uses its backdrop. */
+/** A film in Continue Watching, on its backdrop. Pressing it plays the film from where it was left. */
 export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; arriving?: boolean }) {
   const { t } = useTranslation("browse");
   const place = share(work.resume);
   const unavailable = work.available ? null : t("poster.unavailable");
-  const label = [work.title, work.year, unavailable].filter((part) => part != null).join(", ");
+  const left = work.resume?.duration_ms && place !== null ? timeLeft(work.resume.position_ms, work.resume.duration_ms) : null;
+  const { start, status } = usePlayWhere({ work: work.id, title: work.title, available: work.available, sayWhy: true });
+  const label = left ? t("resumeCard.resume", { title: work.title, detail: left }) : t("resumeCard.play", { title: work.title });
   return (
-    <Link to={`/works/${work.id}`} className={arriving ? "resume-card arriving" : "resume-card"} aria-label={label}>
-      <ResumeArt picture={work.backdrop} place={place} kind="movie" />
-      {unavailable && <span className="badges"><span className="badge state">{unavailable}</span></span>}
-      <strong><bdi>{work.title}</bdi></strong>
-      {work.year != null && <small>{work.year}</small>}
-      {work.resume?.duration_ms && place !== null ? <small>{timeLeft(work.resume.position_ms, work.resume.duration_ms)}</small> : null}
-    </Link>
+    <>
+      <button
+        type="button"
+        className={arriving ? "resume-card arriving" : "resume-card"}
+        aria-label={unavailable ? `${label}, ${unavailable}` : label}
+        aria-disabled={!work.available || undefined}
+        onClick={() => start(place !== null ? undefined : 0)}
+      >
+        <ResumeArt picture={work.backdrop} place={place} kind="movie" />
+        {unavailable && <span className="badges"><span className="badge state">{unavailable}</span></span>}
+        <strong><bdi>{work.title}</bdi></strong>
+        {work.year != null && <small>{work.year}</small>}
+        {left && <small>{left}</small>}
+      </button>
+      {status}
+    </>
   );
 }
 

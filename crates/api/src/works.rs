@@ -148,11 +148,16 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         }),
         None => None,
     };
-    match tokio::try_join!(
+    let (rows, featured) = tokio::join!(
         rows(&state, language, viewer.profile, &access, shown),
-        home_features(&state, viewer.profile, &access),
-    ) {
-        Ok((rows, featured)) => Json(Home { rows, featured, moving_in }).into_response(),
+        home_features(&state, viewer.profile, &access)
+    );
+    let featured = featured.unwrap_or_else(|err| {
+        tracing::warn!("Home can't feature the latest arrivals: {err}");
+        Vec::new()
+    });
+    match rows {
+        Ok(rows) => Json(Home { rows, featured, moving_in }).into_response(),
         Err(err) => internal(&err),
     }
 }

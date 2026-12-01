@@ -88,7 +88,7 @@
               <div class="look-fonts">${fontSets.map(([v, name, line]) => `<label class="look-font"><input type="radio" name="ap-fonts" value="${v}"${look.fonts === v ? ' checked' : ''}><span class="look-font-sample" data-fonts="${v}" aria-hidden="true"><span class="look-font-title">${esc(f[1])}</span><span class="look-font-text">${esc(meta)}</span></span><span class="look-font-name"><strong>${name}</strong> ${line}</span><span class="look-check">${svg('check')}</span></label>`).join('')}</div>
             </fieldset>
             <fieldset class="seg look-mode"><legend>Light or dark, on this browser</legend><div class="seg-track">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label><input type="radio" name="ap-theme" data-theme-choice value="${v}"><span>${t}</span></label>`).join('')}</div>
-              <p class="hint">Kept by this browser only, like the switch in the user menu.</p></fieldset>
+</fieldset>
           </div>
           <div class="look-preview" aria-hidden="true">
             <div class="look-prev-art" style="background-image:url('backdrops/${f[0].slice(5)}.webp')"><span class="look-prev-art-title">${esc(f[1])}</span><span class="look-prev-bar"><i></i></span></div>

@@ -242,7 +242,6 @@ export function AppearancePart({ profile }: { profile: Profile }) {
                   applyTheme(value);
                 }}
               />
-              <p className="text-sm text-muted">{t("look.lightOrDarkHint")}</p>
             </div>
           </div>
           <Preview film={film} />

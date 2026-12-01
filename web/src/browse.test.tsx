@@ -121,11 +121,11 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   // All of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
   const shelves = screen.getAllByRole("region").filter((r) => r !== hero);
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual(["Continue Watching", "Recently Added in Movies"]);
-  expect(within(shelves[0]!).getByRole("link", { name: "Heat, 1995" })).toBeTruthy();
-  const ronin = within(shelves[0]!).getByRole("link", { name: "Ronin, 1998" });
+  expect(within(shelves[0]!).getByRole("button", { name: /^Resume Heat, / })).toBeTruthy();
+  const ronin = within(shelves[0]!).getByRole("button", { name: /^Resume Ronin, / });
   expect(ronin.querySelector(".resume-still img")?.getAttribute("src")).toBe("/art/ronin-backdrop");
   expect(ronin.querySelector("progress")?.value).toBe(0.1);
-  const sneakers = within(shelves[0]!).getByRole("link", { name: "Sneakers, 1992" });
+  const sneakers = within(shelves[0]!).getByRole("button", { name: /^Resume Sneakers, / });
   expect(sneakers.querySelector(".resume-still")).toBeTruthy();
   expect(sneakers.querySelector("img")).toBeNull();
   expect(within(shelves[1]!).getByRole("link", { name: "Tenet, 2020, Watched" }).getAttribute("href")).toBe("/works/w3");
@@ -135,8 +135,12 @@ test("Home features recent arrivals and keeps every Continue Watching item", asy
   expect(footer.getAttribute("href")).toBe("/rows/home");
   expect(footer.closest("footer")).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
+  // Only a move is announced, not the first title or a refetch.
+  const live = hero.querySelector("[aria-live]")!;
+  expect(live.textContent).toBe("");
 
   await user.click(within(hero).getByRole("button", { name: "Next title" }));
+  expect(live.textContent).toMatch(/, 2 of /);
   expect(within(hero).getByText("New in TV Shows")).toBeTruthy();
   expect(within(hero).getByText("Season 5 added")).toBeTruthy();
   expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/s1");

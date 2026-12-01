@@ -63,9 +63,13 @@ export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
             >
               {row.items.map((work) => {
                 const episode = episodeOf(work);
-                if (episode) return <EpisodeCard key={work.id} work={work} show={episode} />;
-                if (continuing) return <MovieResumeCard key={work.id} work={work} />;
-                return <PosterCard key={work.id} work={work} />;
+                if (!episode && !continuing) return <PosterCard key={work.id} work={work} />;
+                // One cell, with the card's "can't play" line under it.
+                return (
+                  <div key={work.id} className="resume-item">
+                    {episode ? <EpisodeCard work={work} show={episode} /> : <MovieResumeCard work={work} />}
+                  </div>
+                );
               })}
             </Shelf>
           );

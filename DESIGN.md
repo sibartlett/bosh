@@ -770,7 +770,8 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   title, year, and remaining time. An episode uses its still with its bar, then the show's name, then "S5 E4 ·
   Missiles" (`ink-soft`, one line, cut with an ellipsis), then "14 min
   left", or "Next episode" for one not begun. "Up next" is the queue's
-  word, so the card doesn't use it.
+  word, so the card doesn't use it. Pressing either card plays it, a film
+  from where it was left.
 - **The show library** has Sort and Filters as Movies has: Watch status
   (Not started, Started, Watched), Genre and Availability, the chosen
   filters shown as removable chips.
@@ -1591,7 +1592,7 @@ content's measure (44rem). The mock's review jumps:
 
 `index.html#activity` (Now playing), `#activity/tasks`,
 `#activity/dashboard`, `#activity/history`; for administrators, after
-Confirm it's you, as Settings. It's its own area from the user menu, not
+Confirm it's you, as Settings. It's reached from Settings → Upkeep but isn't
 a Settings area: it's watched rather than changed, it moves on its own,
 and its cards and charts want the width Settings' side list takes. The
 mock's **Activity** group switches a new server (nothing playing or

@@ -35,6 +35,8 @@ export function HomePage({ me }: { me: Me }) {
   const scanning = useScanning();
   // While a move from Plex is on its way, asked again now and then: a profile whose history is coming hears no events of it.
   const home = useQuery({ ...homeQuery, refetchInterval: (query) => (scanning.size > 0 ? fillEvery : query.state.data?.moving_in ? movingEvery : false) });
+  // Continue Watching's Undo line, kept here: Home isn't empty while it shows.
+  const [removed, setRemoved] = useState<Removed | null>(null);
   const arrived = useArrivals(
     home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
@@ -76,7 +78,7 @@ export function HomePage({ me }: { me: Me }) {
   }
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
-  const empty = rows.length === 0 && features.length === 0;
+  const empty = rows.length === 0 && features.length === 0 && removed === null;
   return (
     <div className="home">
       <h1 className="sr-only">{t("title")}</h1>
@@ -84,7 +86,13 @@ export function HomePage({ me }: { me: Me }) {
       <HomeMovingIn line={home.data.moving_in} />
       <HomeScanStatus me={me} />
       {features.length > 0 && <HomeCarousel items={features} libraries={libraries.data.items} />}
-      <ContinueRow title={continuing?.title ?? t("continue.title")} items={continuing?.items ?? []} arrived={arrived} />
+      <ContinueRow
+        title={continuing?.title ?? t("continue.title")}
+        items={continuing?.items ?? []}
+        arrived={arrived}
+        removed={removed}
+        setRemoved={setRemoved}
+      />
       {rows.filter((row) => row.kind !== "continue_watching").map((row) => (
         <Row key={`${row.kind}-${row.library ?? ""}-${row.collection ?? ""}`} row={row} items={row.items} arrived={arrived} />
       ))}
@@ -134,10 +142,21 @@ type Removed = { work: string; title: string } | { undone: true } | { problem: s
  * takes it off without marking it watched, until it's played again, and
  * Undo under the heading. Focus goes on to the next work, or to Undo.
  */
-function ContinueRow({ title, items, arrived }: { title: string; items: WorkInfo[]; arrived: (id: string) => boolean }) {
+function ContinueRow({
+  title,
+  items,
+  arrived,
+  removed,
+  setRemoved,
+}: {
+  title: string;
+  items: WorkInfo[];
+  arrived: (id: string) => boolean;
+  removed: Removed | null;
+  setRemoved: (removed: Removed | null) => void;
+}) {
   const client = useQueryClient();
   const { t } = useTranslation("home");
-  const [removed, setRemoved] = useState<Removed | null>(null);
   // Where focus goes once the row has drawn: a work, "" for Undo, or the note.
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
@@ -234,7 +253,10 @@ type HomeFeature = components["schemas"]["HomeFeature"];
 
 function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: { id: string; name: string }[] }) {
   const { t } = useTranslation("home");
-  const [selected, setSelected] = useState<string>();
+  // The work shown stays shown as arrivals come in during a scan.
+  const [selected, setSelected] = useState(() => items[0]?.work.id);
+  // Said only when the person moves, not when a scan brings a new one.
+  const [said, setSaid] = useState("");
   const touch = useRef<{ x: number; y: number } | null>(null);
   const index = Math.max(0, items.findIndex(({ work }) => work.id === selected));
   const { work, library, season } = items[index]!;
@@ -242,7 +264,9 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
   const details = `/works/${work.id}`;
   const move = (step: number) => {
     const next = items[index + step];
-    if (next) setSelected(next.work.id);
+    if (!next) return;
+    setSelected(next.work.id);
+    setSaid(t("hero.slide", { title: next.work.title, at: index + step + 1, total: items.length }));
   };
   const facts = season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
   return (
@@ -285,7 +309,7 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
           <div className="hero-actions"><Link className="detail-link" to={details}>{t("hero.details")}</Link></div>
         </div>
       </div>
-      <p className="sr-only" aria-live="polite">{t("hero.slide", { title: work.title, at: index + 1, total: items.length })}</p>
+      <p className="sr-only" aria-live="polite">{said}</p>
     </section>
   );
 }

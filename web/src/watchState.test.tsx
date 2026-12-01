@@ -141,14 +141,14 @@ test("Continue Watching's × takes a work off, and Undo puts it back", async () 
   expect(within(row).queryByRole("link", { name: /Ronin/ })).toBeNull();
   expect(within(row).getByText(/Removed/).textContent).toMatch(/Removed Ronin\./);
   // Focus goes on to the next work.
-  expect(document.activeElement).toBe(within(row).getByRole("link", { name: "Tenet, 2020" }));
+  expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Tenet, / }));
   expect(sent.find((s) => s.route === "PUT /api/v1/works/w2/hidden")?.body).toEqual({ hidden: true });
 
   await user.click(within(row).getByRole("button", { name: "Undo" }));
   expect(await within(row).findByText("Put back.")).toBeTruthy();
-  expect(await within(row).findByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+  expect(await within(row).findByRole("button", { name: /^Resume Ronin, / })).toBeTruthy();
   expect(sent.filter((s) => s.route === "PUT /api/v1/works/w2/hidden").at(-1)?.body).toEqual({ hidden: false });
-  await vi.waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("link", { name: "Ronin, 1998" })));
+  await vi.waitFor(() => expect(document.activeElement).toBe(within(row).getByRole("button", { name: /^Resume Ronin, / })));
 });
 
 test("the last work taken off leaves its Undo, which focus goes to", async () => {
@@ -235,5 +235,5 @@ test("a × refused says why and brings Home back as the server has it", async ()
   const row = await screen.findByRole("region", { name: "Continue Watching" });
   await user.click(within(row).getByRole("button", { name: "Remove Ronin from Continue Watching" }));
   expect(await within(row).findByText("The mark couldn't be kept.")).toBeTruthy();
-  expect(await within(row).findByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+  expect(await within(row).findByRole("button", { name: /^Resume Ronin, / })).toBeTruthy();
 });

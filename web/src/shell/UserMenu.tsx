@@ -65,7 +65,8 @@ export function UserMenu({ me }: { me: Me }) {
         {said}
       </p>
       <Menu label={t("userMenu")} open={open} onClose={() => setOpen(false)} trigger={trigger} className="wide:top-full wide:right-0 wide:mt-2 wide:w-72">
-        <div className="sw-choice" aria-current="true">
+        {/* Focus starts here, not on a profile to switch to. */}
+        <div className="sw-choice" aria-current="true" tabIndex={-1}>
           <Face id={me.profile.id} name={name} picture={me.profile.picture} className="sw-face" />
           <span className="flex min-w-0 flex-1 flex-col">
             <strong className="truncate font-semibold">{name}</strong>

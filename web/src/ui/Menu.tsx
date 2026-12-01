@@ -107,7 +107,7 @@ export function Menu(props: {
       )}
     >
       {props.title && (
-        <header className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-2 pb-1 wide:hidden">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 border-b border-line px-2 pb-1 wide:hidden">
           <h2 className="min-w-0 text-base leading-tight font-semibold wrap-anywhere">{props.title}</h2>
           <button
             type="button"
@@ -119,7 +119,7 @@ export function Menu(props: {
           >
             {t("menu.done")}
           </button>
-        </header>
+        </div>
       )}
       {props.children}
     </div>

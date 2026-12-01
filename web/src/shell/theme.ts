@@ -7,7 +7,7 @@ import type { IconName } from "../ui";
 
 export type Theme = "system" | "light" | "dark";
 
-/** The choices, with their icons: the user menu's and setup's. Their names are `common:themes.<theme>`. */
+/** The choices, with their icons: Appearance's and setup's. Their names are `common:themes.<theme>`. */
 export const themes: [Theme, IconName][] = [
   ["system", "system"],
   ["light", "sun"],
@@ -27,7 +27,7 @@ export function storedTheme(): Theme {
 
 /** This page's choice: what's kept, then what's applied, even if keeping it is refused. */
 let current: Theme | undefined;
-/** Who shows the choice (the user menu, setup, Appearance), told when it changes so they agree. */
+/** Who shows the choice (setup, the sign-in door, Appearance), told when it changes so they agree. */
 const watchers = new Set<() => void>();
 const watch = (changed: () => void) => {
   watchers.add(changed);

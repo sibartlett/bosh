@@ -483,8 +483,15 @@ progress::-moz-progress-bar {
   height: 16px;
 }
 .title :is(.film-banner, .film-sheet) {
-  max-width: min(1120px, 108dvh);
+  max-width: 1120px;
   margin-inline: auto;
+}
+/* The banner fits the window's height, and its sheet keeps to its width;
+   a short window, as a phone on its side, keeps them full width. */
+@media (min-height: 501px) {
+  .title :is(.film-banner, .film-sheet) {
+    max-width: min(1120px, 108dvh);
+  }
 }
 .film-banner {
   position: relative;
@@ -1104,7 +1111,7 @@ progress.scan-bar.is-done::-moz-progress-bar {
 /* Home's recent arrivals put their library and controls on the artwork. */
 .feature-hero {
   min-height: clamp(290px, 27vw, 390px);
-  touch-action: pan-y;
+  touch-action: pan-y pinch-zoom;
 }
 .feature-hero .hero-copy {
   padding: 72px clamp(22px, 3vw, 48px) clamp(22px, 3vw, 48px);
@@ -1276,7 +1283,7 @@ progress.scan-bar.is-done::-moz-progress-bar {
   transition: opacity 0.15s;
   cursor: pointer;
 }
-.resume-item .badges {
+.resume-item:has(.resume-hide) .badges {
   top: 48px;
 }
 .resume-hide .icon {

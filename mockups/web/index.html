@@ -237,7 +237,8 @@ html.tv .search-key{display:none}
 .empty-state button,.empty-state a{display:inline-block;padding:10px 16px;background:var(--color-primary);color:var(--color-on-night);border:0;border-radius:var(--radius-full);font:500 var(--text-base)/1.5 var(--font-sans)}
 .empty-state :is(button,a):hover{background:var(--color-primary-hover)}
 .empty-state .empty-link{margin-left:8px;background:transparent;color:var(--color-primary-strong);box-shadow:inset 0 0 0 1px var(--color-line-control)}.empty-state .empty-link:hover{background:var(--color-well)}
-.title :is(.film-banner,.film-sheet){max-width:min(1120px,108dvh);margin-inline:auto}
+.title :is(.film-banner,.film-sheet){max-width:1120px;margin-inline:auto}
+@media (min-height:501px){.title :is(.film-banner,.film-sheet){max-width:min(1120px,108dvh)}}
 .title .film-banner{position:relative;aspect-ratio:27/10;overflow:hidden;border-radius:var(--radius-lg);background:var(--color-forest)}
 .film-banner img{position:absolute;inset:0;display:block;width:100%;height:100%;object-fit:cover;object-position:center}
 .film-banner .back{position:absolute;top:14px;left:14px;margin:0;padding:8px 16px;border-radius:var(--radius-full);background:color-mix(in srgb,var(--color-night) 87%,transparent);color:var(--color-on-night);font-size:var(--text-sm)}
@@ -445,7 +446,7 @@ html.tv .search-key{display:none}
 .feature-controls button:hover{background:color-mix(in srgb,var(--color-on-night) 16%,transparent)}
 .feature-controls button[aria-disabled=true]{opacity:.45;cursor:default}
 .feature-controls button:focus-visible{outline-offset:-3px}
-.feature-hero{min-height:clamp(290px,27vw,390px);touch-action:pan-y}
+.feature-hero{min-height:clamp(290px,27vw,390px);touch-action:pan-y pinch-zoom}
 .feature-hero .hero-copy{padding:72px clamp(22px,3vw,48px) clamp(22px,3vw,48px)}
 .feature-hero .summary{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;max-width:46ch}
 .feature-hero .detail-link{border-radius:var(--radius-full);background:var(--color-spring-soft);color:var(--color-on-spring);padding:0 22px;font-weight:600}
