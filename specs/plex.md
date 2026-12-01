@@ -129,9 +129,6 @@ token with `manage` and `activity` under `plex:` in its `config.yml`.
   smart (its smart filters become [smart rules](catalog.md#smart-rules),
   as moving in translates Plex's), with its labels, sort, artwork and
   summary.
-- **Categories**: a collection's one label besides `Kometa` (Kometa's
-  `Seasonal`, `Decade`, …) names its category, made when missing, unless
-  an administrator chose one, as in Pley.
 - **Hubs**: `visible_home` and `visible_library` put collections on Home
   and the library's home ([Collections and hubs](#collections-and-hubs)).
 - **Overlays**: Kometa draws badges on posters and uploads them; the
@@ -293,8 +290,8 @@ people apart ([jellyfin.md](jellyfin.md#activity-monitors)).
 - `python-plexapi` against a test server: browsing, searching and
   filtering, editing, collections, playlists, hubs, sessions and history.
 - **Kometa** against a test server in CI: a config that makes collections
-  from TMDB lists (with recorded answers), smart collections, labels and
-  categories, overlays uploaded and removed, artwork, and hubs, run twice
+  from TMDB lists (with recorded answers), smart collections, labels,
+  overlays uploaded and removed, artwork, and hubs, run twice
   to check that the second run changes nothing.
 - Tautulli by hand before each release.
 

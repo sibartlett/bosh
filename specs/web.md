@@ -370,7 +370,9 @@ time left on the end's status.
   **Box sets**. Playlists uses a single list view. **Recommended** shows its server-composed
   rows, beginning with Continue Watching for a video library and followed by
   one row per featured collection. **Library** browses all items in a grid or list, and **Collections**
-  groups collection posters by category. Selecting a poster opens its members.
+  is one grid of the library's collection posters, A to Z, recently added
+  or recently updated, with a search by name once there are more than fit
+  on a screen. Selecting a poster opens its members.
 - **Sorts and filters** drawn from the server's browse description
   ([api.md](api.md#listings)): choices, ranges, toggles, text; the chosen
   ones are in the address, so a filtered view can be bookmarked. Saved
@@ -390,7 +392,7 @@ time left on the end's status.
   are on the way.
 - **Posters** show the work's dominant color until the picture loads; a
   work without artwork yet shows a drawn placeholder with its title.
-- **Collections** with their categories and pinned rows; a collection's
+- **Collections** and their pinned rows; a collection's
   page; smart collections show their rule to administrators, editable
   with a rule builder (conditions, *all* and *any* groups, the viewer's
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).

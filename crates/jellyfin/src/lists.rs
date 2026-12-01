@@ -515,7 +515,6 @@ async fn create_collection(State(jellyfin): State<Jellyfin>, caller: Caller, q: 
         library,
         title: q.get("name").unwrap_or_default().to_owned(),
         summary: None,
-        category: None,
         rule: None,
         works,
         builtin: None,

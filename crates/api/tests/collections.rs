@@ -47,6 +47,7 @@ struct Server {
     _media: tempfile::TempDir,
     db: db::Db,
     catalog: catalog::Catalog,
+    clock: Arc<ManualClock>,
     api: Api,
 }
 
@@ -117,7 +118,7 @@ async fn server() -> Server {
         jobs,
         Arc::new(As),
     );
-    Server { _dir: dir, _media: media, db, catalog, api }
+    Server { _dir: dir, _media: media, db, catalog, clock, api }
 }
 
 impl Server {
@@ -166,7 +167,7 @@ async fn administrators_make_collections_and_everyone_sees_them() {
     let builtins: Vec<&str> =
         listed["items"].as_array().unwrap().iter().filter_map(|c| c["made"]["builtin"].as_str()).collect();
     assert_eq!(builtins.len(), 4, "{listed}");
-    assert_eq!(listed["categories"][0]["title"], "Highlights");
+    assert!(listed.get("categories").is_none(), "{listed}");
 
     // Only administrators make one.
     let new = json!({ "title": "Late Night", "works": [alien, heat], "on_home": true });
@@ -311,4 +312,57 @@ async fn playlists_are_their_profiles_own() {
     let gone = s.send("sam", Method::DELETE, &format!("/api/v1/playlists/{id}"), None).await;
     assert_eq!(gone.status(), StatusCode::NO_CONTENT);
     assert_eq!(s.ok("sam", Method::GET, "/api/v1/playlists", None).await["items"], json!([]));
+}
+
+#[tokio::test]
+async fn a_library_lists_its_collections_in_the_order_asked_and_finds_them_by_name() {
+    let s = server().await;
+    let library = s.library().await;
+    let heat = s.work("Heat").await;
+    let uri = format!("/api/v1/libraries/{library}/collections");
+    for title in ["Zoë’s Picks", "Late Night", "Autumn Évenings"] {
+        s.clock.advance(std::time::Duration::from_secs(60));
+        let new = json!({ "title": title, "works": [heat] });
+        assert_eq!(s.send("owner", Method::POST, &uri, Some(new)).await.status(), StatusCode::CREATED);
+    }
+    // A to Z unless asked, the built-in ones among them.
+    let listed = s.ok("sam", Method::GET, &uri, None).await;
+    let titles = Server::titles(&listed);
+    assert_eq!(titles.first().map(String::as_str), Some("Autumn Évenings"), "{titles:?}");
+    assert_eq!(titles.last().map(String::as_str), Some("Zoë’s Picks"), "{titles:?}");
+    // Newest first.
+    let added = s.ok("sam", Method::GET, &format!("{uri}?sort=added"), None).await;
+    assert_eq!(Server::titles(&added)[..3], ["Autumn Évenings", "Late Night", "Zoë’s Picks"]);
+    // Last changed first: Late Night, renamed, comes up.
+    s.clock.advance(std::time::Duration::from_secs(60));
+    let late = listed["items"].as_array().unwrap().iter().find(|c| c["title"] == "Late Night").unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let renamed = s
+        .send(
+            "owner",
+            Method::PATCH,
+            &format!("/api/v1/collections/{late}"),
+            Some(json!({ "title": "Late Late Night" })),
+        )
+        .await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+    let updated = s.ok("sam", Method::GET, &format!("{uri}?sort=updated"), None).await;
+    assert_eq!(Server::titles(&updated)[0], "Late Late Night");
+    // By name, accents and case aside: a built-in one by the name people read.
+    let found = s.ok("sam", Method::GET, &format!("{uri}?q=%20zoe%20"), None).await;
+    assert_eq!(Server::titles(&found), ["Zoë’s Picks"]);
+    let found = s.ok("owner", Method::GET, &format!("{uri}?q=recently&sort=title"), None).await;
+    assert_eq!(Server::titles(&found), ["Recently Added", "Recently Released"]);
+    let found = s.ok("owner", Method::GET, &format!("{uri}?q=evenings%20autumn"), None).await;
+    assert!(Server::titles(&found).is_empty(), "the words as typed, in order");
+    let found = s.ok("owner", Method::GET, &format!("{uri}?q=%21%21%21"), None).await;
+    assert!(Server::titles(&found).is_empty(), "punctuation alone finds nothing");
+    // An order there isn't, or too long a search, is refused.
+    let refused = s.send("sam", Method::GET, &format!("{uri}?sort=rating"), None).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    let long = "a".repeat(201);
+    let refused = s.send("sam", Method::GET, &format!("{uri}?q={long}"), None).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
 }

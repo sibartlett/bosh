@@ -1,7 +1,6 @@
 // The editor (DESIGN.md#collections-and-playlists): a page, not a dialog,
 // so a rule has the room it needs and a phone gets the whole screen. Name;
-// for a collection, Category (with "A new category…", which opens a name
-// field under the select) and Summary; What's in it (Titles you choose, or
+// for a collection, Summary; What's in it (Titles you choose, or
 // Whatever a rule finds); the rule; for a collection, the rows it shows on;
 // then Make the collection (or Save) and Cancel. Beside the form from
 // 901px, the preview: how many it finds for whoever is asking, the rule in
@@ -32,6 +31,7 @@ import {
   refreshPlaylists,
   rowsQuery,
   seesLabels,
+  toolName,
   type Collection,
   type Playlist,
 } from "./data";
@@ -134,18 +134,18 @@ function Editor(props: {
     enabled: pinnable,
   });
   const existingRule = props.collection?.made?.rule ?? props.playlist?.rule;
+  // A tool that keeps the collection puts back what's changed here.
+  const keptBy = props.collection ? toolName(props.collection, t) : null;
   const kinds = kindsFor(target, library?.kind);
   const [name, setName] = useState(existing?.title ?? "");
   const [summary, setSummary] = useState(props.collection?.summary ?? "");
-  const [category, setCategory] = useState<string>(props.collection?.category ?? "");
-  const [newCategory, setNewCategory] = useState("");
   const [smart, setSmart] = useState<boolean>(
     props.startSmart || (existing ? !!existingRule : target.kind === "collection"),
   );
   const [rule, setRule] = useState<Rule>(() => (existingRule ? readRule(existingRule) : newRule(kinds[0] ?? "movie")));
   const [onHome, setOnHome] = useState(!!props.collection?.made?.home_row);
   const [onLibrary, setOnLibrary] = useState(!!props.collection?.made?.library_row);
-  const [errors, setErrors] = useState<{ name?: string; category?: string }>({});
+  const [errors, setErrors] = useState<{ name?: string }>({});
   const [problems, setProblems] = useState<Record<string, string>>({});
   const [refused, setRefused] = useState<{ message: string; key?: string; suggestion?: string } | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -153,7 +153,6 @@ function Editor(props: {
   const [seeAs, setSeeAs] = useState<string>("");
   const [profilesWanted, setProfilesWanted] = useState(false);
   const nameRef = useRef<HTMLInputElement>(null);
-  const categoryRef = useRef<HTMLInputElement>(null);
   const ruleHead = useRef<HTMLHeadingElement>(null);
   const formId = useId();
   // A kind the library doesn't hold (a rule from elsewhere) is kept as it is.
@@ -169,8 +168,6 @@ function Editor(props: {
     problems,
   };
   const names = (id: string) => list.data?.items.find((c) => c.id === id)?.title;
-  const tool = props.collection?.made?.kept_by;
-  const toolName = tool === undefined || tool === null ? null : tool || t("source.anotherTool");
 
   // The preview: counted as the rule stands, a moment after it last changed.
   const counting = useMemo(() => writeRule(rule, true), [rule]);
@@ -223,7 +220,6 @@ function Editor(props: {
     const title = name.trim();
     const next: typeof errors = {};
     if (!title) next.name = t("editor.nameNeeded");
-    if (category === "new" && !newCategory.trim()) next.category = t("editor.categoryNeeded");
     setErrors(next);
     const usingRule = smart;
     const incomplete = usingRule ? firstIncomplete(rule.match) : undefined;
@@ -237,25 +233,14 @@ function Editor(props: {
     }
     setProblems(rowProblems);
     if (next.name) return nameRef.current?.focus();
-    if (next.category) return categoryRef.current?.focus();
     if (incomplete) return firstProblem();
     const written = writeRule(rule);
     setSaving(true);
     try {
       if (target.kind === "collection") {
-        let categoryId: string | null = category && category !== "new" ? category : null;
-        if (category === "new") {
-          const made = await change.newCategory(target.library, newCategory.trim());
-          categoryId = made.id;
-          // In the select at once, should the save go no further.
-          await client.invalidateQueries({ queryKey: libraryCollectionsQuery(target.library).queryKey });
-          setCategory(made.id);
-          setNewCategory("");
-        }
         if (!target.id) {
           const made = await change.newCollection(target.library, {
             title,
-            ...(categoryId ? { category: categoryId } : {}),
             ...(summary.trim() ? { summary: summary.trim() } : {}),
             ...(usingRule ? { rule: written.json as never } : { works: [] }),
             on_home: onHome,
@@ -267,7 +252,6 @@ function Editor(props: {
           const wasSmart = !!existingRule;
           await change.collection(target.id, {
             title,
-            category: categoryId,
             summary: summary.trim() || null,
             ...(usingRule ? { rule: written.json as never } : wasSmart ? { rule: null } : {}),
             ...(onHome !== !!props.collection?.made?.home_row ? { on_home: onHome } : {}),
@@ -443,43 +427,8 @@ function Editor(props: {
               {errors.name}
             </p>
           )}
+          {keptBy && <small>{t("more.toolPutsBack", { name: keptBy })}</small>}
         </div>
-        {target.kind === "collection" && (
-          <div className="cl-field">
-            <label htmlFor={`${formId}-category`}>{t("editor.category")}</label>
-            <select id={`${formId}-category`} value={category} onChange={(event) => setCategory(event.target.value)}>
-              <option value="">{t("editor.noCategory")}</option>
-              {(list.data?.categories ?? []).map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title}
-                </option>
-              ))}
-              <option value="new">{t("editor.newCategory")}</option>
-            </select>
-            {toolName && <small>{t("editor.toolNames", { name: toolName })}</small>}
-            {category === "new" && (
-              <div className="cl-field cl-newcat">
-                <label htmlFor={`${formId}-newcat`}>{t("editor.categoryName")}</label>
-                <input
-                  ref={categoryRef}
-                  id={`${formId}-newcat`}
-                  type="text"
-                  value={newCategory}
-                  maxLength={200}
-                  aria-invalid={errors.category ? true : undefined}
-                  aria-describedby={errors.category ? `${formId}-newcat-error` : undefined}
-                  onChange={(event) => setNewCategory(event.target.value)}
-                />
-                {errors.category && (
-                  <p className="field-error" id={`${formId}-newcat-error`}>
-                    <Icon name="alert" />
-                    {errors.category}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
         {target.kind === "collection" && (
           <div className="cl-field">
             <label htmlFor={`${formId}-summary`}>{t("editor.summary")}</label>

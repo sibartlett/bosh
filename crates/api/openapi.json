@@ -3427,155 +3427,6 @@
         "x-access": "key"
       }
     },
-    "/api/v1/collection-categories/{id}": {
-      "delete": {
-        "tags": [
-          "collections"
-        ],
-        "summary": "Removes a category; its collections stay, in none.",
-        "operationId": "remove_collection_category",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The category's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Removed"
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "There's no such category",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      },
-      "patch": {
-        "tags": [
-          "collections"
-        ],
-        "summary": "Renames a category; a built-in one is then named so in every language.",
-        "operationId": "rename_collection_category",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The category's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CategoryRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Renamed",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CategoryInfo"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The body isn't a category",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "There's no such category",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The name can't be used",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
     "/api/v1/collections/{id}": {
       "get": {
         "tags": [
@@ -3688,7 +3539,7 @@
         "tags": [
           "collections"
         ],
-        "summary": "Changes a collection: its name, summary, category, rule, order, and\nwhether it's on Home or its library's home. One a tool keeps is changed\ntoo, and the tool puts it back at its next run.",
+        "summary": "Changes a collection: its name, summary, rule, order, and\nwhether it's on Home or its library's home. One a tool keeps is changed\ntoo, and the tool puts it back at its next run.",
         "operationId": "change_collection",
         "parameters": [
           {
@@ -7002,13 +6853,13 @@
         "x-access": "session"
       }
     },
-    "/api/v1/libraries/{id}/collection-categories": {
-      "post": {
+    "/api/v1/libraries/{id}/collections": {
+      "get": {
         "tags": [
           "collections"
         ],
-        "summary": "Adds a category to a library.",
-        "operationId": "add_collection_category",
+        "summary": "A library's collections, as the signed-in profile sees them, in the\norder asked: one left with nothing for it isn't listed (one whose rule\nis about the person looking is). Administrators see every one, with\nhow it's made.",
+        "operationId": "list_collections",
         "parameters": [
           {
             "name": "id",
@@ -7019,31 +6870,39 @@
               "type": "string",
               "format": "uuid"
             }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CategoryRequest"
-              }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "`title` (A to Z, the default), `added` (newest first) or `updated`\n(last changed first).",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
-          "required": true
-        },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only those whose name holds these words, as typed; accents and case\ndon't count.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "responses": {
-          "201": {
-            "description": "Added",
+          "200": {
+            "description": "The library's collections",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CategoryInfo"
+                  "$ref": "#/components/schemas/CollectionList"
                 }
               }
             }
           },
           "400": {
-            "description": "The body isn't a category",
+            "description": "The query can't be read",
             "content": {
               "application/json": {
                 "schema": {
@@ -7054,16 +6913,6 @@
           },
           "401": {
             "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator",
             "content": {
               "application/json": {
                 "schema": {
@@ -7083,61 +6932,7 @@
             }
           },
           "422": {
-            "description": "The name can't be used",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        },
-        "x-access": "session"
-      }
-    },
-    "/api/v1/libraries/{id}/collections": {
-      "get": {
-        "tags": [
-          "collections"
-        ],
-        "summary": "A library's collections and categories, as the signed-in profile sees\nthem: one left with nothing for it isn't listed (one whose rule is\nabout the person looking is). Administrators see every one, with how\nit's made.",
-        "operationId": "list_collections",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "The library's id",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "The library's collections",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CollectionList"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Not signed in",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "There's no such library",
+            "description": "There's no such order, or the search is too long",
             "content": {
               "application/json": {
                 "schema": {
@@ -22463,45 +22258,6 @@
           }
         }
       },
-      "CategoryInfo": {
-        "type": "object",
-        "description": "A library's category of collections.",
-        "required": [
-          "id",
-          "title"
-        ],
-        "properties": {
-          "builtin": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "`highlights` for the one Bosh makes."
-          },
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "title": {
-            "type": "string",
-            "description": "In the request's language, for a built-in one not renamed."
-          }
-        }
-      },
-      "CategoryRequest": {
-        "type": "object",
-        "description": "A category's name.",
-        "required": [
-          "title"
-        ],
-        "properties": {
-          "title": {
-            "type": "string",
-            "description": "1 to 200 characters, not another of the library's."
-          }
-        },
-        "additionalProperties": false
-      },
       "Changed": {
         "type": "object",
         "required": [
@@ -23094,14 +22850,6 @@
         "type": "object",
         "description": "What changes in a collection; a field not sent stays.",
         "properties": {
-          "category": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "Null takes it out of its category."
-          },
           "on_home": {
             "type": [
               "boolean",
@@ -23159,14 +22907,6 @@
           "sort"
         ],
         "properties": {
-          "category": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "Its category, if it's in one."
-          },
           "count": {
             "type": "integer",
             "format": "int64",
@@ -23224,25 +22964,17 @@
       },
       "CollectionList": {
         "type": "object",
-        "description": "A library's collections and their categories.",
+        "description": "A library's collections.",
         "required": [
-          "categories",
           "items"
         ],
         "properties": {
-          "categories": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/CategoryInfo"
-            },
-            "description": "Highlights first, then the rest A to Z."
-          },
           "items": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/CollectionInfo"
             },
-            "description": "By title."
+            "description": "In the order asked."
           }
         }
       },
@@ -27953,14 +27685,6 @@
               "null"
             ],
             "description": "One of the four Bosh starts with, made again: `recently_added`,\n`recently_released`, `top_rated` or `top_unwatched`. It takes its\nown rule."
-          },
-          "category": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "uuid",
-            "description": "One of the library's categories."
           },
           "on_home": {
             "type": "boolean",
@@ -36384,7 +36108,7 @@
     },
     {
       "name": "collections",
-      "description": "Libraries' collections and their categories, smart rules, and the rows on Home and libraries' homes"
+      "description": "Libraries' collections, smart rules, and the rows on Home and libraries' homes"
     },
     {
       "name": "playlists",

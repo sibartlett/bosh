@@ -1,13 +1,12 @@
 //! Collections (catalog.md#collections-and-playlists): a library's works
-//! grouped by administrators (manual) or by a rule (smart); their
-//! categories; and
+//! grouped by administrators (manual) or by a rule (smart), and
 //! the rows they make on Home and on their library's home
 //! (catalog.md#pinned-rows).
 //!
 //! A collection is its library's: a profile sees it where it sees that
 //! library, holding only the works its limits let through. Each library of
-//! movies or shows starts with four built-in smart collections in the
-//! Highlights category (catalog.md#built-in-collections), made once, so
+//! movies or shows starts with four built-in smart collections
+//! (catalog.md#built-in-collections), made once, so
 //! one an administrator deletes stays deleted until New collection makes
 //! it again.
 
@@ -19,14 +18,12 @@ use uuid::Uuid;
 use crate::rules::{RuleFound, RuleScope, SmartRule};
 use crate::{Access, Catalog, CatalogError, invalid, next_seq, now_ms};
 
-/// A collection's or a category's title, in characters.
+/// A collection's title, in characters.
 pub const TITLE_AT_MOST: usize = 200;
 /// A collection's summary, in characters.
 pub const SUMMARY_AT_MOST: usize = 4000;
 /// Collections in one library.
 pub const COLLECTIONS_AT_MOST: usize = 2000;
-/// Categories in one library.
-pub const CATEGORIES_AT_MOST: usize = 100;
 /// Works in one manual collection.
 pub const COLLECTION_WORKS_AT_MOST: usize = 10_000;
 /// Works added or removed at once.
@@ -38,16 +35,16 @@ pub const BUILT_IN: &[&str] = &["recently_added", "recently_released", "top_rate
 /// The orders a manual collection can have.
 pub const COLLECTION_SORTS: &[&str] = &["custom", "release", "title", "added"];
 
-/// A collection's category.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Category {
-    pub id: Uuid,
-    pub library: Uuid,
-    /// `highlights` for the built-in one, named in each
-    /// profile's language; `None` for an administrator's.
-    pub builtin: Option<String>,
-    /// An administrator's category's title.
-    pub title: Option<String>,
+/// The orders a library's collections list in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CollectionOrder {
+    /// A to Z, by sort title.
+    #[default]
+    Title,
+    /// Newest first.
+    Added,
+    /// Last changed first.
+    Updated,
 }
 
 /// How a collection is made.
@@ -80,7 +77,6 @@ impl CollectionKind {
 pub struct Collection {
     pub id: Uuid,
     pub library: Uuid,
-    pub category: Option<Uuid>,
     /// One of [`BUILT_IN`], for a built-in one.
     pub builtin: Option<String>,
     /// Its title: a built-in one's English one until it's renamed.
@@ -103,6 +99,8 @@ pub struct Collection {
     pub kept_by: Option<Uuid>,
     pub kept_by_name: Option<String>,
     pub created: i64,
+    /// When its title, summary, rule, order or works last changed.
+    pub updated: i64,
     pub seq: i64,
 }
 
@@ -123,7 +121,6 @@ pub struct NewCollection {
     pub library: Uuid,
     pub title: String,
     pub summary: Option<String>,
-    pub category: Option<Uuid>,
     /// A smart one's rule, checked; `None` for a manual one.
     pub rule: Option<SmartRule>,
     /// A manual one's works, in order.
@@ -139,7 +136,6 @@ pub struct NewCollection {
 pub struct CollectionChange {
     pub title: Option<String>,
     pub summary: Option<Option<String>>,
-    pub category: Option<Option<Uuid>>,
     /// A rule makes it smart; `Some(None)` makes a smart one manual,
     /// keeping what it found then.
     pub rule: Option<Option<SmartRule>>,
@@ -227,7 +223,6 @@ type Tx = sqlx::Transaction<'static, sqlx::Sqlite>;
 struct CollectionRow {
     id: Uuid,
     library_id: Uuid,
-    category_id: Option<Uuid>,
     builtin: Option<String>,
     title: String,
     renamed: bool,
@@ -241,6 +236,7 @@ struct CollectionRow {
     kept_by: Option<Uuid>,
     kept_by_name: Option<String>,
     created: i64,
+    updated: i64,
     seq: i64,
 }
 
@@ -251,7 +247,6 @@ impl From<CollectionRow> for Collection {
         Self {
             id: row.id,
             library: row.library_id,
-            category: row.category_id,
             builtin: row.builtin,
             title: row.title,
             renamed: row.renamed,
@@ -265,14 +260,15 @@ impl From<CollectionRow> for Collection {
             kept_by: row.kept_by,
             kept_by_name: row.kept_by_name,
             created: row.created,
+            updated: row.updated,
             seq: row.seq,
         }
     }
 }
 
 impl Catalog {
-    /// Makes each library's built-in categories and collections that
-    /// weren't made yet: Highlights, with Recently Added (on Home and the
+    /// Makes each library's built-in collections that weren't made yet:
+    /// Recently Added (on Home and the
     /// library's home), Recently Released and Top Rated (on the library's
     /// home) and Top Unwatched, for libraries of movies and shows. Once per
     /// library. Whether any were made.
@@ -299,7 +295,6 @@ impl Catalog {
             }
             let Some(kind) = top_kind(&library.kind) else { continue };
             let seq = next_seq(&mut tx).await?;
-            let category = built_in_category(&mut tx, &self.context, library.id, "highlights").await?;
             for builtin in BUILT_IN {
                 let (home, here) = match *builtin {
                     "recently_added" => (true, true),
@@ -311,15 +306,14 @@ impl Catalog {
                 let title = built_in_title(builtin);
                 let sort_title = crate::sort_title(title);
                 sqlx::query!(
-                    "INSERT INTO collections (id, library_id, category_id, builtin, title, sort_title, kind, rule, sort,
-                                              home_position, library_position, created, seq)
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, 'smart', ?7, 'custom',
-                             CASE WHEN ?8 THEN (SELECT IFNULL(MAX(home_position), 0) + 1 FROM collections) END,
-                             CASE WHEN ?9 THEN (SELECT IFNULL(MAX(library_position), 0) + 1 FROM collections
-                                                WHERE library_id = ?2) END, ?10, ?11)",
+                    "INSERT INTO collections (id, library_id, builtin, title, sort_title, kind, rule, sort,
+                                              home_position, library_position, created, updated, seq)
+                     VALUES (?1, ?2, ?3, ?4, ?5, 'smart', ?6, 'custom',
+                             CASE WHEN ?7 THEN (SELECT IFNULL(MAX(home_position), 0) + 1 FROM collections) END,
+                             CASE WHEN ?8 THEN (SELECT IFNULL(MAX(library_position), 0) + 1 FROM collections
+                                                WHERE library_id = ?2) END, ?9, ?9, ?10)",
                     id,
                     library.id,
-                    category,
                     builtin,
                     title,
                     sort_title,
@@ -343,10 +337,9 @@ impl Catalog {
     pub async fn collection(&self, id: Uuid) -> Result<Option<Collection>, CatalogError> {
         let row = sqlx::query_as!(
             CollectionRow,
-            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.category_id AS "category_id?: Uuid",
-                      c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
-                      c.created, c.seq
+                      c.created, c.updated, c.seq
                FROM collections c
                WHERE c.id = ?1"#,
             id
@@ -358,15 +351,30 @@ impl Catalog {
 
     /// Every collection of `library`, by title.
     pub async fn library_collections(&self, library: Uuid) -> Result<Vec<Collection>, CatalogError> {
+        self.library_collections_in(library, CollectionOrder::Title).await
+    }
+
+    /// Every collection of `library`, in `order`.
+    pub async fn library_collections_in(
+        &self,
+        library: Uuid,
+        order: CollectionOrder,
+    ) -> Result<Vec<Collection>, CatalogError> {
+        let order = match order {
+            CollectionOrder::Title => 0,
+            CollectionOrder::Added => 1,
+            CollectionOrder::Updated => 2,
+        };
         let rows = sqlx::query_as!(
             CollectionRow,
-            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.category_id AS "category_id?: Uuid",
-                      c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
-                      c.created, c.seq
+                      c.created, c.updated, c.seq
                FROM collections c
-               WHERE c.library_id = ?1 ORDER BY c.sort_title, c.id"#,
-            library
+               WHERE c.library_id = ?1
+               ORDER BY CASE ?2 WHEN 1 THEN -c.created WHEN 2 THEN -c.updated ELSE 0 END, c.sort_title, c.id"#,
+            library,
+            order
         )
         .fetch_all(self.db.read())
         .await?;
@@ -381,10 +389,9 @@ impl Catalog {
         };
         let rows = sqlx::query_as!(
             CollectionRow,
-            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.category_id AS "category_id?: Uuid",
-                      c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
-                      c.created, c.seq
+                      c.created, c.updated, c.seq
                FROM collections c
                WHERE CASE WHEN ?1 THEN c.home_position IS NOT NULL
                           ELSE c.library_id = ?2 AND c.library_position IS NOT NULL END
@@ -462,8 +469,8 @@ impl Catalog {
         Ok(true)
     }
 
-    /// Makes a collection, last in no row. Its title, summary, category
-    /// and works are checked; a smart one's rule must be checked first
+    /// Makes a collection, last in no row. Its title, summary and works
+    /// are checked; a smart one's rule must be checked first
     /// ([`Catalog::check_rule`]).
     pub async fn add_collection(&self, new: NewCollection) -> Result<Collection, CatalogError> {
         let title = clean_title(&new.title, "title")?;
@@ -488,9 +495,6 @@ impl Catalog {
                 .await?;
         if usize::try_from(count).unwrap_or(usize::MAX) >= COLLECTIONS_AT_MOST {
             return Err(invalid("library", "catalog.collections.tooManyCollections"));
-        }
-        if let Some(category) = new.category {
-            category_of(&mut tx, category, new.library).await?;
         }
         let mut rule = new.rule.clone();
         let mut renamed = true;
@@ -521,11 +525,6 @@ impl Catalog {
                 suggestion: None,
             })));
         }
-        let category = match (new.category, new.builtin.is_some()) {
-            (Some(category), _) => Some(category),
-            (None, true) => Some(built_in_category(&mut tx, &self.context, new.library, "highlights").await?),
-            (None, false) => None,
-        };
         let id = self.context.new_id();
         let seq = next_seq(&mut tx).await?;
         let kind = if rule.is_some() { "smart" } else { "manual" };
@@ -533,12 +532,11 @@ impl Catalog {
         let sort_title = crate::sort_title(&title);
         let (kept_by, kept_by_name) = new.kept_by.clone().map_or((None, None), |(id, name)| (Some(id), Some(name)));
         sqlx::query!(
-            "INSERT INTO collections (id, library_id, category_id, builtin, title, sort_title, summary, kind, rule, sort,
-                                      renamed, kept_by, kept_by_name, created, seq)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 'custom', ?10, ?11, ?12, ?13, ?14)",
+            "INSERT INTO collections (id, library_id, builtin, title, sort_title, summary, kind, rule, sort,
+                                      renamed, kept_by, kept_by_name, created, updated, seq)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, 'custom', ?9, ?10, ?11, ?12, ?12, ?13)",
             id,
             new.library,
-            category,
             new.builtin,
             title,
             sort_title,
@@ -591,10 +589,18 @@ impl Catalog {
             }
             _ => Vec::new(),
         };
+        // Only what changes counts for "Recently updated": not a pin, the
+        // tool that keeps it, or a save with nothing new.
+        let changed = title.as_ref().is_some_and(|t| *t != before.title)
+            || summary.as_ref().is_some_and(|s| *s != before.summary)
+            || change.sort.as_ref().is_some_and(|s| *s != before.sort)
+            || match &change.rule {
+                Some(Some(rule)) => before.rule.as_ref() != Some(rule),
+                Some(None) => before.kind == CollectionKind::Smart,
+                None => false,
+            };
+        let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
-        if let Some(Some(category)) = change.category {
-            category_of(&mut tx, category, before.library).await?;
-        }
         if let Some(Some(rule)) = &change.rule {
             let library_kind = sqlx::query_scalar!("SELECT kind FROM libraries WHERE id = ?1", before.library)
                 .fetch_one(&mut *tx)
@@ -629,11 +635,6 @@ impl Catalog {
         if let Some(summary) = summary {
             sqlx::query!("UPDATE collections SET summary = ?2 WHERE id = ?1", id, summary).execute(&mut *tx).await?;
         }
-        if let Some(category) = change.category {
-            sqlx::query!("UPDATE collections SET category_id = ?2 WHERE id = ?1", id, category)
-                .execute(&mut *tx)
-                .await?;
-        }
         if let Some(sort) = &change.sort {
             sqlx::query!("UPDATE collections SET sort = ?2 WHERE id = ?1", id, sort).execute(&mut *tx).await?;
         }
@@ -658,7 +659,15 @@ impl Catalog {
                 .execute(&mut *tx)
                 .await?;
         }
-        sqlx::query!("UPDATE collections SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
+        sqlx::query!(
+            "UPDATE collections SET seq = ?2, updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
+            id,
+            seq,
+            now,
+            changed
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         self.collection(id).await
     }
@@ -704,12 +713,35 @@ impl Catalog {
             return Err(invalid("works", "catalog.collections.notManual"));
         }
         let added = add_works(&mut tx, id, row.library, works).await?;
-        let seq = next_seq(&mut tx).await?;
-        sqlx::query!("UPDATE collections SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
+        // A tool taking it over is a change (its seq moves), but only a
+        // change to its works counts for "Recently updated".
+        let mut taken_over = false;
         if let Some((token, name)) = kept_by {
-            sqlx::query!("UPDATE collections SET kept_by = ?2, kept_by_name = ?3 WHERE id = ?1", id, token, name)
-                .execute(&mut *tx)
-                .await?;
+            taken_over = sqlx::query!(
+                "UPDATE collections SET kept_by = ?2, kept_by_name = ?3
+                 WHERE id = ?1 AND (kept_by IS NOT ?2 OR kept_by_name IS NOT ?3)",
+                id,
+                token,
+                name
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+        }
+        if added > 0 || taken_over {
+            let seq = next_seq(&mut tx).await?;
+            let now = now_ms(&self.context);
+            let changed = added > 0;
+            sqlx::query!(
+                "UPDATE collections SET seq = ?2, updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
+                id,
+                seq,
+                now,
+                changed
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         Ok(Some(added))
@@ -745,12 +777,35 @@ impl Catalog {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        let seq = next_seq(&mut tx).await?;
-        sqlx::query!("UPDATE collections SET seq = ?2 WHERE id = ?1", id, seq).execute(&mut *tx).await?;
+        // A tool taking it over is a change (its seq moves), but only a
+        // change to its works counts for "Recently updated".
+        let mut taken_over = false;
         if let Some((token, name)) = kept_by {
-            sqlx::query!("UPDATE collections SET kept_by = ?2, kept_by_name = ?3 WHERE id = ?1", id, token, name)
-                .execute(&mut *tx)
-                .await?;
+            taken_over = sqlx::query!(
+                "UPDATE collections SET kept_by = ?2, kept_by_name = ?3
+                 WHERE id = ?1 AND (kept_by IS NOT ?2 OR kept_by_name IS NOT ?3)",
+                id,
+                token,
+                name
+            )
+            .execute(&mut *tx)
+            .await?
+            .rows_affected()
+                > 0;
+        }
+        if removed > 0 || taken_over {
+            let seq = next_seq(&mut tx).await?;
+            let now = now_ms(&self.context);
+            let changed = removed > 0;
+            sqlx::query!(
+                "UPDATE collections SET seq = ?2, updated = CASE WHEN ?4 THEN ?3 ELSE updated END WHERE id = ?1",
+                id,
+                seq,
+                now,
+                changed
+            )
+            .execute(&mut *tx)
+            .await?;
         }
         tx.commit().await?;
         Ok(Some(usize::try_from(removed).unwrap_or(usize::MAX)))
@@ -777,7 +832,8 @@ impl Catalog {
         .await?;
         let Some(at) = order.iter().position(|w| *w == work) else { return Ok(None) };
         order.remove(at);
-        order.insert(index.min(order.len()), work);
+        let to = index.min(order.len());
+        order.insert(to, work);
         for (n, w) in order.iter().enumerate() {
             let position = n as f64 + 1.0;
             sqlx::query!(
@@ -790,9 +846,20 @@ impl Catalog {
             .await?;
         }
         let seq = next_seq(&mut tx).await?;
-        sqlx::query!("UPDATE collections SET sort = 'custom', seq = ?2 WHERE id = ?1", id, seq)
-            .execute(&mut *tx)
-            .await?;
+        // Its order changes if the work moved, or if it listed in another.
+        let now = now_ms(&self.context);
+        let changed = to != at;
+        sqlx::query!(
+            "UPDATE collections SET sort = 'custom', seq = ?2,
+                                    updated = CASE WHEN ?4 OR sort != 'custom' THEN ?3 ELSE updated END
+             WHERE id = ?1",
+            id,
+            seq,
+            now,
+            changed
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Some(()))
     }
@@ -907,126 +974,6 @@ impl Catalog {
         .await?)
     }
 
-    /// A library's categories: Highlights, then the rest by
-    /// title.
-    pub async fn categories(&self, library: Uuid) -> Result<Vec<Category>, CatalogError> {
-        let rows = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", library_id AS "library!: Uuid", builtin, title FROM collection_categories
-               WHERE library_id = ?1
-               ORDER BY CASE builtin WHEN 'highlights' THEN 0 ELSE 1 END, lower(title), id"#,
-            library
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| Category { id: r.id, library: r.library, builtin: r.builtin, title: r.title })
-            .collect())
-    }
-
-    /// Adds a category to a library. Refused for a title another of the
-    /// library's has.
-    pub async fn add_category(&self, library: Uuid, title: &str) -> Result<Option<Category>, CatalogError> {
-        let title = clean_title(title, "title")?;
-        let mut tx = self.db.write().await?;
-        let there =
-            sqlx::query_scalar!(r#"SELECT EXISTS (SELECT 1 FROM libraries WHERE id = ?1) AS "t!: bool""#, library)
-                .fetch_one(&mut *tx)
-                .await?;
-        if !there {
-            return Ok(None);
-        }
-        let row = sqlx::query!(
-            r#"SELECT COUNT(*) AS "n!: i64", IFNULL(SUM(title = ?2 COLLATE NOCASE), 0) AS "same!: i64"
-               FROM collection_categories WHERE library_id = ?1"#,
-            library,
-            title
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if usize::try_from(row.n).unwrap_or(usize::MAX) >= CATEGORIES_AT_MOST {
-            return Err(invalid("title", "catalog.collections.tooManyCategories"));
-        }
-        if row.same > 0 {
-            return Err(invalid("title", "catalog.collections.categoryThere"));
-        }
-        let id = self.context.new_id();
-        sqlx::query!(
-            "INSERT INTO collection_categories (id, library_id, title, position)
-             VALUES (?1, ?2, ?3, (SELECT IFNULL(MAX(position), 0) + 1 FROM collection_categories WHERE library_id = ?2))",
-            id,
-            library,
-            title
-        )
-        .execute(&mut *tx)
-        .await?;
-        next_seq(&mut tx).await?;
-        tx.commit().await?;
-        Ok(Some(Category { id, library, builtin: None, title: Some(title) }))
-    }
-
-    /// Renames a category: the built-in ones too, which are then named so
-    /// for everyone and stay built-in. `None` if there's no such category.
-    pub async fn rename_category(&self, id: Uuid, title: &str) -> Result<Option<Category>, CatalogError> {
-        let title = clean_title(title, "title")?;
-        let mut tx = self.db.write().await?;
-        let Some(library) =
-            sqlx::query_scalar!(r#"SELECT library_id AS "l!: Uuid" FROM collection_categories WHERE id = ?1"#, id)
-                .fetch_optional(&mut *tx)
-                .await?
-        else {
-            return Ok(None);
-        };
-        let same = sqlx::query_scalar!(
-            r#"SELECT EXISTS (SELECT 1 FROM collection_categories WHERE library_id = ?1 AND id != ?2
-                              AND title = ?3 COLLATE NOCASE) AS "s!: bool""#,
-            library,
-            id,
-            title
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if same {
-            return Err(invalid("title", "catalog.collections.categoryThere"));
-        }
-        // A built-in one stays so (Bosh puts its own collections there, and
-        // keeps its place in the order), its title now the one given.
-        let builtin = sqlx::query_scalar!("SELECT builtin FROM collection_categories WHERE id = ?1", id)
-            .fetch_one(&mut *tx)
-            .await?;
-        sqlx::query!("UPDATE collection_categories SET title = ?2 WHERE id = ?1", id, title).execute(&mut *tx).await?;
-        next_seq(&mut tx).await?;
-        tx.commit().await?;
-        Ok(Some(Category { id, library, builtin, title: Some(title) }))
-    }
-
-    /// Removes a category; its collections stay, in none. Whether it was
-    /// there.
-    pub async fn remove_category(&self, id: Uuid) -> Result<bool, CatalogError> {
-        let mut tx = self.db.write().await?;
-        let removed = sqlx::query!("DELETE FROM collection_categories WHERE id = ?1", id)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-        if removed > 0 {
-            next_seq(&mut tx).await?;
-        }
-        tx.commit().await?;
-        Ok(removed > 0)
-    }
-
-    /// The category `id`, if it's there.
-    pub async fn category(&self, id: Uuid) -> Result<Option<Category>, CatalogError> {
-        let row = sqlx::query!(
-            r#"SELECT id AS "id!: Uuid", library_id AS "library!: Uuid", builtin, title FROM collection_categories
-               WHERE id = ?1"#,
-            id
-        )
-        .fetch_optional(self.db.read())
-        .await?;
-        Ok(row.map(|r| Category { id: r.id, library: r.library, builtin: r.builtin, title: r.title }))
-    }
-
     /// How many works each of `collections` holds for `profile`, as
     /// `access` sees them, and its first `first` works in its order.
     pub async fn collection_counts(
@@ -1092,49 +1039,6 @@ async fn add_works(tx: &mut Tx, id: Uuid, library: Uuid, works: &[Uuid]) -> Resu
         .rows_affected();
     }
     Ok(usize::try_from(added).unwrap_or(usize::MAX))
-}
-
-/// Checks `category` is `library`'s.
-async fn category_of(tx: &mut Tx, category: Uuid, library: Uuid) -> Result<(), CatalogError> {
-    let found = sqlx::query_scalar!(
-        r#"SELECT EXISTS (SELECT 1 FROM collection_categories WHERE id = ?1 AND library_id = ?2) AS "f!: bool""#,
-        category,
-        library
-    )
-    .fetch_one(&mut **tx)
-    .await?;
-    if found { Ok(()) } else { Err(invalid("category", "catalog.collections.noSuchCategory")) }
-}
-
-/// `library`'s built-in category `builtin`, made if it isn't there.
-pub(crate) async fn built_in_category(
-    tx: &mut Tx,
-    context: &context::Context,
-    library: Uuid,
-    builtin: &str,
-) -> Result<Uuid, CatalogError> {
-    if let Some(id) = sqlx::query_scalar!(
-        r#"SELECT id AS "id!: Uuid" FROM collection_categories WHERE library_id = ?1 AND builtin = ?2"#,
-        library,
-        builtin
-    )
-    .fetch_optional(&mut **tx)
-    .await?
-    {
-        return Ok(id);
-    }
-    let id = context.new_id();
-    let position: i64 = if builtin == "highlights" { 0 } else { 1 };
-    sqlx::query!(
-        "INSERT INTO collection_categories (id, library_id, builtin, position) VALUES (?1, ?2, ?3, ?4)",
-        id,
-        library,
-        builtin,
-        position
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(id)
 }
 
 /// Keeps a collection's title for search.

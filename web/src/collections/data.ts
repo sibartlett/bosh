@@ -7,7 +7,6 @@ import { api, call, type Me } from "../api";
 import type { components } from "../schema";
 
 export type Collection = components["schemas"]["CollectionInfo"];
-export type Category = components["schemas"]["CategoryInfo"];
 export type CollectionList = components["schemas"]["CollectionList"];
 export type Playlist = components["schemas"]["PlaylistInfo"];
 export type PlaylistEntry = components["schemas"]["EntryInfo"];
@@ -22,10 +21,21 @@ export const WORKS_PAGE = 120;
 export const COLLECTION_SORTS = ["custom", "release", "title", "added"] as const;
 export type CollectionSort = (typeof COLLECTION_SORTS)[number];
 
-export function libraryCollectionsQuery(library: string) {
+/** The orders a library's Collections tab offers: A to Z first. */
+export const LIBRARY_SORTS = ["title", "added", "updated"] as const;
+export type LibrarySort = (typeof LIBRARY_SORTS)[number];
+
+/** A library's collections, in an order (A to Z unless asked), those whose name holds `find` alone if asked. */
+export function libraryCollectionsQuery(library: string, sort: LibrarySort = "title", find = "") {
+  const q = find.trim();
   return {
-    queryKey: ["collections", "library", library],
-    queryFn: () => call(api.GET("/api/v1/libraries/{id}/collections", { params: { path: { id: library } } })),
+    queryKey: ["collections", "library", library, sort, q],
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/libraries/{id}/collections", {
+          params: { path: { id: library }, query: { ...(sort !== "title" ? { sort } : {}), ...(q ? { q } : {}) } },
+        }),
+      ),
   };
 }
 
@@ -117,10 +127,6 @@ export const change = {
     call(
       api.PUT("/api/v1/collections/{id}/works/{work}/position", { params: { path: { id, work } }, body: { index } }),
     ),
-  newCategory: (library: string, title: string) =>
-    call(
-      api.POST("/api/v1/libraries/{id}/collection-categories", { params: { path: { id: library } }, body: { title } }),
-    ),
   newPlaylist: (body: components["schemas"]["NewPlaylistRequest"]) => call(api.POST("/api/v1/playlists", { body })),
   playlist: (id: string, body: components["schemas"]["PlaylistChangeRequest"]) =>
     call(api.PATCH("/api/v1/playlists/{id}", { params: { path: { id } }, body })),
@@ -177,6 +183,13 @@ export function seesLabels(me: Me | undefined): boolean {
  */
 export function mayBeLimited(me: Me | undefined): boolean {
   return !!me && me.profile.role === "member" && !me.profile.main;
+}
+
+/** The tool that keeps a collection, by its token's name, or "another tool". */
+export function toolName(collection: Collection, t: (key: "source.anotherTool") => string): string | null {
+  const tool = collection.made?.kept_by;
+  if (tool === undefined || tool === null) return null;
+  return tool || t("source.anotherTool");
 }
 
 /** How a collection is made, for administrators: `manual` or `smart`; none for others. */

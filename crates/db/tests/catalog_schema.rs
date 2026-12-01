@@ -536,6 +536,71 @@ async fn box_sets_leave_collections_and_keep_nothing_of_them() {
 }
 
 #[tokio::test]
+async fn collections_leave_their_categories_and_count_as_changed_when_made() {
+    // As an older server's database meets the step that drops collection
+    // categories: the collections stay, out of them, each last changed
+    // when it was made.
+    const STEP: i64 = 20_270_140_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let mut before =
+        sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
+            .await
+            .unwrap();
+    assert!(before.migrations.iter().any(|m| m.version == STEP));
+    before.migrations = before.migrations.iter().filter(|m| m.version < STEP).cloned().collect::<Vec<_>>().into();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    before.run(&pool).await.unwrap();
+    for (sql, ids) in [
+        (
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, 'Movies', 'movies', 1, 'en', 'US', 0, 0)",
+            &[1][..],
+        ),
+        (
+            "INSERT INTO collection_categories (id, library_id, builtin, position) VALUES (?, ?, 'highlights', 0)",
+            &[2, 1],
+        ),
+        ("INSERT INTO collection_categories (id, library_id, title, position) VALUES (?, ?, 'Moods', 1)", &[3, 1]),
+        (
+            "INSERT INTO collections (id, library_id, category_id, title, sort_title, kind, created, seq)
+             VALUES (?, ?, ?, 'Late Night', 'late night', 'manual', 1700, 0)",
+            &[4, 1, 3],
+        ),
+        (
+            "INSERT INTO collections (id, library_id, title, sort_title, kind, created, seq)
+             VALUES (?, ?, 'Mine', 'mine', 'manual', 1800, 0)",
+            &[5, 1],
+        ),
+    ] {
+        let mut query = sqlx::query(sql);
+        for n in ids {
+            query = query.bind(id(*n));
+        }
+        query.execute(&pool).await.unwrap();
+    }
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let kept: Vec<(Vec<u8>, i64, i64)> =
+        sqlx::query_as("SELECT id, created, updated FROM collections ORDER BY created")
+            .fetch_all(db.read())
+            .await
+            .unwrap();
+    assert_eq!(kept, [(id(4), 1700, 1700), (id(5), 1800, 1800)]);
+    let gone: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM sqlite_schema WHERE name = 'collection_categories' OR sql LIKE '%category_id%'",
+    )
+    .fetch_one(db.read())
+    .await
+    .unwrap();
+    assert_eq!(gone, 0, "nothing of the categories is left");
+    db.close().await;
+}
+
+#[tokio::test]
 async fn a_box_sets_pictures_are_with_the_top_level_works() {
     let (_dir, db) = migrated().await;
     let mut tx = db.write().await.unwrap();

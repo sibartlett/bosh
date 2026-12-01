@@ -218,7 +218,7 @@ notices and saying where it came from.
 | Audiobook support (migrations 0055, 0056, 0062) | A starting point for audiobooks in phase 5 |
 | `search/` | Typo-tolerant search, trigrams for Chinese and Japanese ([catalog.md](specs/catalog.md#search)) |
 | `markers/`, `trickplay/`, `schedule.rs` | Intro and credits markers, seek previews, and the library-work rules that become the queue's Idle class ([scanning.md](specs/scanning.md#background-work)) |
-| `rows.rs`, `categories.rs`, `collections.rs` | Home rows, next-up rules, collections and pinned rows ([catalog.md](specs/catalog.md#home-and-rows)) |
+| `rows.rs`, `collections.rs` | Home rows, next-up rules, collections and pinned rows ([catalog.md](specs/catalog.md#home-and-rows)) |
 | `ratings/`, `labels.rs` | Age limits by rating system and label rules ([accounts.md](specs/accounts.md#age-limits)) |
 | `strm.rs` | `.strm` files ([scanning.md](specs/scanning.md#strm-files)) |
 | `events.rs` | The event bus behind the event stream |

@@ -359,7 +359,7 @@ scripts.
   ([plex.md](plex.md)).
 - **PLEX-2** Checked against Plex's published OpenAPI document in CI.
 - **PLEX-3** Kometa works against it: collections from lists, smart
-  collections, labels and categories, overlays, artwork, metadata edits
+  collections, labels, overlays, artwork, metadata edits
   and hubs; tested in CI.
 - **PLEX-4** Activity tools read sessions, history and notifications
   through it.

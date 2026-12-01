@@ -1,22 +1,23 @@
 // A library's sections (specs/web.md#libraries): Recommended, its rows
 // the server composes (Continue Watching for it, then its collections in
 // the administrators' order, each with View collection); Library, the
-// grid; Collections (DESIGN.md#collections-and-playlists), one shelf per
-// category, Highlights first, then the rest A to Z; and, in a movie
-// library, Box sets (DESIGN.md#box-sets).
-// Administrators read a line above the shelves ("10 collections in Movies,
-// in 6 categories") with New collection at its end, and arrange the rows
-// in place, from a quiet link at Recommended's foot.
-import { useQuery } from "@tanstack/react-query";
+// grid; Collections (DESIGN.md#collections-and-playlists), one grid of
+// the library's collections, A to Z unless another order is chosen, with a
+// search once there are more than fit on a screen; and, in a movie
+// library, Box sets (DESIGN.md#box-sets). Administrators have New
+// collection beside the order, and arrange the rows in place, from a quiet
+// link at Recommended's foot.
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link, NavLink } from "react-router";
+import { Link, NavLink, useSearchParams } from "react-router";
 import type { Library, Me } from "../api";
-import { PosterCard, Shelf, ShelfSkeleton } from "../browse";
+import { GridSkeleton, PosterCard, Shelf, ShelfSkeleton } from "../browse";
 import { count } from "../format";
 import { isAdmin } from "../shell";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "../shows/cards";
 import { buttonClass, EmptyState, Icon, Problem, Stale } from "../ui";
-import { libraryCollectionsQuery, libraryHomeQuery, type Category, type Collection } from "./data";
+import { LIBRARY_SORTS, libraryCollectionsQuery, libraryHomeQuery } from "./data";
 import { CollectionCard } from "./covers";
 
 /** The section links under a library's name. */
@@ -91,34 +92,89 @@ export function RecommendedTab({ library, me }: { library: Library; me: Me }) {
   );
 }
 
-/** The collections of a category, or of none, in the order the server lists them (by title). */
-function inCategory(items: Collection[], category: string | null): Collection[] {
-  return items.filter((c) => (c.category ?? null) === category);
-}
+/** How many collections fit on a screen: past it, the tab offers a search. */
+export const FIND_PAST = 24;
 
-/** Collections: a shelf per category. */
+/** Collections: one grid of the library's collections, A to Z unless another order is chosen, with a search once there are many. */
 export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
   const { t } = useTranslation("collections");
-  const list = useQuery(libraryCollectionsQuery(library.id));
   const admin = isAdmin(me);
-  if (list.error && !list.data) return <Problem error={list.error} retry={() => void list.refetch()} />;
-  if (!list.data)
-    return (
-      <div aria-busy="true">
-        <ShelfSkeleton />
-        <ShelfSkeleton />
-      </div>
+  const [params, setParams] = useSearchParams();
+  const sort = LIBRARY_SORTS.find((s) => s === params.get("sort")) ?? "title";
+  const find = params.get("q") ?? "";
+  const words = find.trim();
+  // Asked a moment after the typing stops; at once when it's cleared.
+  const [asked, setAsked] = useState(words);
+  useEffect(() => {
+    if (!words) return setAsked("");
+    const timer = setTimeout(() => setAsked(words), 250);
+    return () => clearTimeout(timer);
+  }, [words]);
+  // The field stays while it's used, even in a library too small to offer it.
+  const field = useRef<HTMLInputElement>(null);
+  const [typing, setTyping] = useState(false);
+  const [refocus, setRefocus] = useState(false);
+  useEffect(() => {
+    if (!refocus) return;
+    field.current?.focus();
+    setRefocus(false);
+  }, [refocus]);
+  const all = useQuery({ ...libraryCollectionsQuery(library.id, sort), placeholderData: keepPreviousData });
+  const found = useQuery({
+    ...libraryCollectionsQuery(library.id, sort, asked),
+    enabled: asked !== "",
+    placeholderData: keepPreviousData,
+  });
+  const list = asked ? found : all;
+  const set = (key: "sort" | "q", value: string) =>
+    setParams(
+      (was) => {
+        const next = new URLSearchParams(was);
+        if (value && !(key === "sort" && value === "title")) next.set(key, value);
+        else next.delete(key);
+        return next;
+      },
+      { replace: true },
     );
-  const { items, categories } = list.data;
-  const newLink = (
-    <Link className={buttonClass("primary")} to={`/libraries/${library.id}/collections/new`}>
+  const sortPick = (
+    <label>
+      {t("tab.sort")}
+      <select value={sort} onChange={(event) => set("sort", event.target.value)}>
+        {LIBRARY_SORTS.map((s) => (
+          <option key={s} value={s}>
+            {t(`tab.sorts.${s}`)}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+  if (all.error && !all.data)
+    return (
+      <>
+        {/* An order that failed keeps Sort, so one that worked can be chosen again. */}
+        <div className="tools cl-tabtools">{sortPick}</div>
+        <Problem error={all.error} retry={() => void all.refetch()} />
+      </>
+    );
+  if (!all.data)
+    return (
+      <>
+        <GridSkeleton count={6} />
+        <p className="sr-only" role="status">
+          {t("tab.loading")}
+        </p>
+      </>
+    );
+  const everyOne = all.data.items;
+  const newLink = (tone: "primary" | "secondary") => (
+    <Link className={buttonClass(tone)} to={`/libraries/${library.id}/collections/new`}>
       <Icon name="plus" />
       {t("newCollection")}
     </Link>
   );
-  if (items.length === 0)
+  if (everyOne.length === 0 && !find)
     return admin ? (
-      <EmptyState icon="libraries" title={t("tab.noneAdmin", { name: library.name })} action={newLink}>
+      <EmptyState icon="libraries" title={t("tab.noneAdmin", { name: library.name })} action={newLink("primary")}>
         {t("tab.whatOneIs")}
       </EmptyState>
     ) : (
@@ -126,39 +182,94 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
         {me.server?.owner ? t("tab.noneMemberNamed", { owner: me.server.owner }) : t("tab.noneMember")}
       </EmptyState>
     );
-  const shelves: { category: Category | null; items: Collection[] }[] = [
-    ...categories.map((category) => ({ category, items: inCategory(items, category.id) })),
-    { category: null, items: items.filter((c) => !c.category || !categories.some((k) => k.id === c.category)) },
-  ].filter((shelf) => shelf.items.length > 0);
-  const used = shelves.filter((shelf) => shelf.category).length;
+  // A search that failed (the server down, or a search too long from the address) says so, with Retry.
+  // A search that answered once keeps its answer when asking again fails, under Stale.
+  const searchFailed = asked !== "" && asked === words && found.isError && !found.data;
+  const items = searchFailed ? [] : (list.data?.items ?? []);
+  const searchable = everyOne.length > FIND_PAST || find !== "" || typing;
+  const waiting =
+    !searchFailed &&
+    (asked !== words || (asked !== "" ? found.isPlaceholderData || !found.data : all.isPlaceholderData));
+  const nothing = !!words && !waiting && !searchFailed && items.length === 0;
   return (
     <>
-      <Stale className="mb-4" error={list.isRefetchError ? list.error : null} retry={() => void list.refetch()} />
-      {admin && (
-        <div className="cl-tabbar">
-          <p>
-            {t("tab.summary", {
-              count: items.length,
-              shown: count(items.length),
-              name: library.name,
-              categories: t("tab.categories", { count: used, shown: count(used) }),
-            })}
-          </p>
-          <Link className={buttonClass("secondary")} to={`/libraries/${library.id}/collections/new`}>
-            <Icon name="plus" />
-            {t("newCollection")}
-          </Link>
+      <Stale
+        className="mb-4"
+        error={list.isRefetchError && !searchFailed ? list.error : null}
+        retry={() => void list.refetch()}
+      />
+      <h2 className="sr-only">{t("tab.heading", { name: library.name })}</h2>
+      <div className="tools cl-tabtools">
+        {sortPick}
+        {searchable && (
+          <span className="cl-find">
+            <Icon name="search" />
+            <input
+              ref={field}
+              type="search"
+              autoComplete="off"
+              aria-label={t("tab.findLabel", { name: library.name })}
+              placeholder={t("tab.find")}
+              maxLength={200}
+              value={find}
+              onFocus={() => setTyping(true)}
+              onBlur={() => setTyping(false)}
+              onChange={(event) => set("q", event.target.value)}
+            />
+          </span>
+        )}
+        <span
+          className={nothing || searchFailed ? "cl-tabcount sr-only" : "cl-tabcount"}
+          role="status"
+          aria-busy={waiting || undefined}
+        >
+          {!waiting &&
+            !searchFailed &&
+            (words
+              ? t("tab.found", { count: items.length, shown: count(items.length) })
+              : t("tab.count", { count: items.length, shown: count(items.length) }))}
+        </span>
+        {admin && <span className="cl-tabnew">{newLink("secondary")}</span>}
+      </div>
+      {searchFailed && found.error ? (
+        <Problem
+          error={found.error}
+          retry={() => {
+            const from = document.activeElement;
+            void found.refetch().then((answer) => {
+              // The notice and its button go: the cursor, unless it moved on, goes back to the search.
+              const at = document.activeElement;
+              if (answer.isSuccess && (at === from || at === document.body || at === null)) {
+                setTyping(true);
+                setRefocus(true);
+              }
+            });
+          }}
+        />
+      ) : nothing ? (
+        <div className="cl-nothing-found">
+          <p>{t("tab.noMatch", { find: words })}</p>
+          <button
+            type="button"
+            className="link-button"
+            onClick={() => {
+              set("q", "");
+              setTyping(true);
+              setRefocus(true);
+            }}
+          >
+            {t("tab.clearFind")}
+          </button>
         </div>
+      ) : (
+        <ul className="poster-grid cl-grid" role="list" aria-busy={waiting || undefined}>
+          {items.map((collection) => (
+            <li key={collection.id}>
+              <CollectionCard collection={collection} libraryKind={library.kind} />
+            </li>
+          ))}
+        </ul>
       )}
-      {shelves.map((shelf) => (
-        <div key={shelf.category?.id ?? "none"} className="cl-category">
-          <Shelf title={shelf.category?.title ?? t("tab.uncategorized")}>
-            {shelf.items.map((collection) => (
-              <CollectionCard key={collection.id} collection={collection} libraryKind={library.kind} />
-            ))}
-          </Shelf>
-        </div>
-      ))}
     </>
   );
 }

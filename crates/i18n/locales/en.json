@@ -236,15 +236,14 @@
       "noSuchSort": "There's no such order.",
       "notManual": "Only a collection of chosen works takes works.",
       "notInLibrary": "That work isn't in the collection's library.",
-      "noSuchCategory": "That isn't one of the library's categories.",
-      "tooManyCategories": "The library has as many categories as it can.",
-      "categoryThere": "The library has a category with that name already.",
       "notKept": "The change couldn't be kept.",
       "notAChange": "The body isn't a change to a collection.",
       "notWorks": "Send the works as a list of ids.",
       "notRows": "Send the rows as a list of collection ids.",
       "notARow": "That isn't one of the place's collections.",
       "badQuery": "That page can't be read: `offset` and `limit` are numbers.",
+      "badListQuery": "That list can't be read: `sort` and `q` are given once each.",
+      "queryTooLong": "Search for up to 200 characters.",
       "tooManyToKeep": "The rule finds more than 1,000 titles, too many to keep as a list. Narrow it first."
     },
     "playlists": {
@@ -738,7 +737,6 @@
     "recently_released": "Recently Released",
     "top_rated": "Top Rated",
     "top_unwatched": "Top Unwatched",
-    "highlights": "Highlights",
     "upNext": "Up next, {{date}}"
   },
   "movingIn": {

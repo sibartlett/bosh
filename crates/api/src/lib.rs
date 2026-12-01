@@ -655,7 +655,7 @@ async fn keep_search(search: catalog::Search, mut stopping: watch::Receiver<bool
         (name = "account", description = "The account's own pages, and its profiles"),
         (name = "users", description = "Administrators' accounts, roles and invitations"),
         (name = "libraries", description = "Libraries, and the folders to make them from"),
-        (name = "collections", description = "Libraries' collections and their categories, smart rules, and the rows on Home and libraries' homes"),
+        (name = "collections", description = "Libraries' collections, smart rules, and the rows on Home and libraries' homes"),
         (name = "playlists", description = "The profile's own playlists"),
         (name = "connections", description = "Connections to what's outside the server"),
         (name = "playback", description = "Playing works: decisions, sessions and their streams"),
@@ -778,7 +778,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(search::search))
 }
 
-/// Collections, their categories, rules' counts and pinned rows; the
+/// Collections, rules' counts and pinned rows; the
 /// profile's playlists (catalog.md#collections-and-playlists).
 fn collections_and_playlists() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
@@ -788,8 +788,6 @@ fn collections_and_playlists() -> OpenApiRouter<AppState> {
         .routes(routes!(collections::remove_work))
         .routes(routes!(collections::move_work))
         .routes(routes!(collections::of_work))
-        .routes(routes!(collections::add_category))
-        .routes(routes!(collections::rename_category, collections::remove_category))
         .routes(routes!(collections::count))
         .routes(routes!(collections::home_rows, collections::set_home_rows))
         .routes(routes!(collections::library_rows, collections::set_library_rows))

@@ -63,8 +63,8 @@ pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
 pub use browse::{HomeArrival, LibraryChanges};
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed, Rechecked, Revisit};
 pub use collections::{
-    BUILT_IN, CATEGORIES_AT_MOST, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST,
-    Category, Collection, CollectionChange, CollectionKind, NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST,
+    BUILT_IN, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST, Collection,
+    CollectionChange, CollectionKind, CollectionOrder, NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST,
     TITLE_AT_MOST, built_in_rule, built_in_title,
 };
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
