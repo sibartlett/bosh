@@ -78,7 +78,7 @@ export function HomePage({ me }: { me: Me }) {
   }
   const features = home.data.featured ?? [];
   const continuing = rows.find((row) => row.kind === "continue_watching");
-  const empty = rows.length === 0 && features.length === 0 && removed === null;
+  const empty = rows.length === 0 && features.length === 0 && !(removed && "work" in removed);
   return (
     <div className="home">
       <h1 className="sr-only">{t("title")}</h1>
@@ -256,7 +256,7 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
   // The work shown stays shown as arrivals come in during a scan.
   const [selected, setSelected] = useState(() => items[0]?.work.id);
   // Said only when the person moves, not when a scan brings a new one.
-  const [said, setSaid] = useState("");
+  const [said, setSaid] = useState<{ work: string; at: number; total: number; text: string } | null>(null);
   const touch = useRef<{ x: number; y: number } | null>(null);
   const index = Math.max(0, items.findIndex(({ work }) => work.id === selected));
   const { work, library, season } = items[index]!;
@@ -266,7 +266,8 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
     const next = items[index + step];
     if (!next) return;
     setSelected(next.work.id);
-    setSaid(t("hero.slide", { title: next.work.title, at: index + step + 1, total: items.length }));
+    const at = index + step + 1;
+    setSaid({ work: next.work.id, at, total: items.length, text: t("hero.slide", { title: next.work.title, at, total: items.length }) });
   };
   const facts = season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
   return (
@@ -309,7 +310,9 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
           <div className="hero-actions"><Link className="detail-link" to={details}>{t("hero.details")}</Link></div>
         </div>
       </div>
-      <p className="sr-only" aria-live="polite">{said}</p>
+      <p className="sr-only" aria-live="polite">
+        {said && said.work === work.id && said.at === index + 1 && said.total === items.length ? said.text : ""}
+      </p>
     </section>
   );
 }
