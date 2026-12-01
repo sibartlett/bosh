@@ -18,12 +18,8 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{WorkInfo, cards};
+use crate::paging;
 use crate::works::internal;
-
-/// How many works a page of My List holds unless asked.
-const PAGE: u32 = 50;
-/// The most a page may hold.
-const PAGE_AT_MOST: u32 = 200;
 
 /// Whether a work is in My List.
 #[derive(Deserialize, ToSchema)]
@@ -195,19 +191,17 @@ pub(crate) async fn list(
     let Some(viewer) = state.auth.viewer(&headers).await else {
         return ApiError::unauthorized().into_response();
     };
-    let bad = || ApiError::new(ErrorCode::BadRequest, "myList.badAfter").into_response();
-    let bad_limit = || ApiError::new(ErrorCode::BadRequest, "myList.badLimit").into_response();
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "myList.badQuery").into_response();
     };
-    let Some(limit) = u32::try_from(query.limit.unwrap_or(PAGE.into())).ok().filter(|l| (1..=PAGE_AT_MOST).contains(l))
-    else {
-        return bad_limit();
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => limit,
+        Err(response) => return *response,
     };
-    let after = match query.after.as_deref().map(read_after) {
-        Some(Some(after)) => Some(after),
-        Some(None) => return bad(),
-        None => None,
+    // Where the page before ended: when its last work was added, and its id.
+    let after = match paging::after::<i64>(query.after.as_deref()) {
+        Ok(after) => after.map(|(id, at)| (at, id)),
+        Err(response) => return *response,
     };
     let effective = match crate::profile_limits::effective(&state, &viewer).await {
         Ok(effective) => effective,
@@ -220,24 +214,12 @@ pub(crate) async fn list(
     match cards(&state, viewer.profile, &effective.access, page.items, false).await {
         Ok(items) => Json(MyList {
             items,
-            next: page.next.map(|(at, id)| write_after(at, id)),
+            next: page.next.map(|(at, id)| paging::write_keys(id, &at)),
             total: page.total.unwrap_or_default(),
         })
         .into_response(),
         Err(err) => internal(&err),
     }
-}
-
-/// Where a page ends, as `next` carries it: when the last work was added,
-/// and its id.
-fn write_after(at: i64, id: Uuid) -> String {
-    format!("{at}.{}", id.simple())
-}
-
-fn read_after(text: &str) -> Option<(i64, Uuid)> {
-    let (at, id) = text.split_once('.')?;
-    let at: i64 = at.parse().ok().filter(|at| *at >= 0)?;
-    Some((at, Uuid::try_parse(id).ok()?))
 }
 
 fn failed(err: &CatalogError) -> Response {
@@ -246,18 +228,4 @@ fn failed(err: &CatalogError) -> Response {
     }
     tracing::error!("a change to My List or a rating can't be kept: {err}");
     ApiError::new(ErrorCode::Internal, "myList.notKept").into_response()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_page_end_reads_as_it_was_written() {
-        let id = Uuid::from_u128(7);
-        assert_eq!(read_after(&write_after(1_795_000_000_123, id)), Some((1_795_000_000_123, id)));
-        for bad in ["", "1", "x.00000000000000000000000000000007", "-1.00000000000000000000000000000007", "1.zz"] {
-            assert_eq!(read_after(bad), None, "{bad}");
-        }
-    }
 }

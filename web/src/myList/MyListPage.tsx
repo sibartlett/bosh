@@ -2,11 +2,10 @@
 // to watch, the latest added first, as a grid of posters a page at a time
 // as the person scrolls. A work its limits keep from it is never listed.
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { count } from "../format";
 import { GridSkeleton, PosterGrid } from "../browse";
-import { Button, EmptyState, Icon, Problem, Stale } from "../ui";
+import { EmptyState, Icon, LoadMore, pagesItems, Problem, Stale } from "../ui";
 import { myListKey, myListPage } from "./myList";
 
 export function MyListPage() {
@@ -17,27 +16,7 @@ export function MyListPage() {
     initialPageParam: "",
     getNextPageParam: (page) => page.next ?? undefined,
   });
-  const end = useRef<HTMLDivElement>(null);
-  const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = list;
-  // The next page loads as the end of the grid comes near; after one
-  // failed, only Show more asks again.
-  useEffect(() => {
-    const marker = end.current;
-    if (!marker || !hasNextPage || isFetchNextPageError || typeof IntersectionObserver === "undefined") return;
-    const seen = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
-      },
-      { rootMargin: "800px 0px" },
-    );
-    seen.observe(marker);
-    return () => seen.disconnect();
-  }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
-  // A work moved from one page to the next while they're refreshed shows once.
-  const seen = new Set<string>();
-  const items = (list.data?.pages.flatMap((page) => page.items) ?? []).filter(
-    (work) => !seen.has(work.id) && seen.add(work.id),
-  );
+  const items = pagesItems(list.data, (work) => work.id);
   const total = list.data?.pages[0]?.total;
   return (
     <div className="library">
@@ -53,7 +32,6 @@ export function MyListPage() {
           {t("count", { count: total, shown: count(total) })}
         </p>
       )}
-      {isFetchNextPageError && list.error && <Problem error={list.error} />}
       {list.error && !list.isFetchNextPageError && !list.data && (
         <Problem error={list.error} retry={() => void list.refetch()} />
       )}
@@ -66,14 +44,7 @@ export function MyListPage() {
         ) : (
           <PosterGrid works={items} />
         ))}
-      <div ref={end} />
-      {hasNextPage && (
-        <p className="load-more">
-          <Button busy={isFetchingNextPage && t("loadingMore")} onClick={() => void fetchNextPage()}>
-            {t("showMore")}
-          </Button>
-        </p>
-      )}
+      <LoadMore list={list} />
     </div>
   );
 }

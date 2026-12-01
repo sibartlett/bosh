@@ -810,8 +810,9 @@ the grid, the bar the Library tab has (`.tools`, ruled above and below):
   stops; accents and case don't count. When nothing has that in its name,
   one line says so in place of the grid, with **Clear the search**.
 - The count beside it, quiet (`sm`, `muted`): "12 collections", or "3
-  found" while searching. It's the bar's status, so a screen reader hears
-  it change; when nothing is found only a screen reader hears it, as the
+  found" while searching, said once the whole list has loaded (the server
+  doesn't count them, and the grid loads a page at a time as it's
+  scrolled). It's the bar's status, so a screen reader hears it change; when nothing is found only a screen reader hears it, as the
   line in the grid's place says so.
 - For administrators, **New collection** at the bar's end.
 

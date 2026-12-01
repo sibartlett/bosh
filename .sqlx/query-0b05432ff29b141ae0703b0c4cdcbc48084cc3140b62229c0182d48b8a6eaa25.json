@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\", w.title, w.year, lw.library_id AS \"library!: Uuid\", l.name AS library_name,\n                      c.decided, c.provider, c.settled, c.chosen, c.runners_up, c.revisit AS \"revisit: bool\"\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id\n               WHERE w.origin = 'provider' AND (?1 IS NULL OR lw.library_id = ?1)\n               ORDER BY c.decided DESC, w.id DESC, l.name, l.id",
+  "query": "SELECT w.id AS \"id!: Uuid\", w.title, w.year, l.id AS \"library!: Uuid\", l.name AS library_name,\n                      c.decided, c.provider, c.settled, c.chosen, c.runners_up, c.revisit AS \"revisit: bool\"\n               FROM match_close_calls c JOIN works w ON w.id = c.work_id\n               JOIN libraries l ON l.id = (SELECT lw.library_id FROM library_works lw JOIN libraries x ON x.id = lw.library_id\n                                           WHERE lw.work_id = w.id AND (?1 IS NULL OR lw.library_id = ?1)\n                                           ORDER BY x.name, x.id LIMIT 1)\n               WHERE w.origin = 'provider' AND (?3 IS NULL OR (c.decided, w.id) < (?2, ?3))\n               ORDER BY c.decided DESC, w.id DESC LIMIT ?4",
   "describe": {
     "columns": [
       {
@@ -42,8 +42,8 @@
         "type_info": "Blob",
         "origin": {
           "Table": {
-            "table": "library_works",
-            "name": "library_id"
+            "table": "libraries",
+            "name": "id"
           }
         }
       },
@@ -126,13 +126,13 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 4
     },
     "nullable": [
       true,
       false,
       true,
-      false,
+      true,
       false,
       false,
       false,
@@ -142,5 +142,5 @@
       false
     ]
   },
-  "hash": "60990d268c392de65d3b167ba93ac9566248517d37937c7da2e53a301d7baa7b"
+  "hash": "0b05432ff29b141ae0703b0c4cdcbc48084cc3140b62229c0182d48b8a6eaa25"
 }

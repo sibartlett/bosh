@@ -29,7 +29,7 @@ use serde_json::{Map, Value, json};
 use uuid::Uuid;
 
 use crate::played::as_json;
-use crate::{Access, Catalog, CatalogError, Queried, WorksQuery, WorksSort};
+use crate::{Access, Catalog, CatalogError, Queried, WorksAfter, WorksQuery, WorksSort};
 
 /// The version rules are written in.
 pub const RULE_VERSION: i64 = 1;
@@ -665,6 +665,28 @@ pub struct RuleFound {
     pub total: i64,
 }
 
+/// Where a page of what a rule finds ends (api.md#listings): after a work
+/// in the order asked, or, in a shuffle, after the work at a place in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RulePlace {
+    Sorted(WorksAfter),
+    /// The day's shuffle has no order to keep a place in by value: the
+    /// work shown last, and where it was, should it be gone.
+    Shuffled {
+        at: u32,
+        id: Uuid,
+    },
+}
+
+/// A page of what a rule found, how many it finds in all, and where the
+/// next page starts, if there's one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RulePage {
+    pub items: Vec<Queried>,
+    pub total: i64,
+    pub next: Option<RulePlace>,
+}
+
 /// Where a rule looks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleScope {
@@ -903,6 +925,85 @@ impl Catalog {
         };
         let page = self.query_works(access, &query).await?;
         Ok(RuleFound { items: page.items, total: chosen.total })
+    }
+
+    /// [`Catalog::evaluate_rule_in`] a page at a time, by keyset
+    /// (api.md#listings): at most `limit` after `after`, in `order` or the
+    /// rule's own.
+    #[allow(clippy::too_many_arguments, reason = "the evaluation's own, the order and the page")]
+    pub async fn evaluate_rule_after(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        rule: &SmartRule,
+        scope: RuleScope,
+        order: Option<(&str, bool)>,
+        after: Option<&RulePlace>,
+        limit: u32,
+    ) -> Result<RulePage, CatalogError> {
+        let mut sorted = rule.clone();
+        if let Some((sort, descending)) = order {
+            (sorted.sort, sorted.descending) = (sort.to_owned(), descending);
+        }
+        let reordered = sorted.sort != rule.sort || sorted.descending != rule.descending;
+        let mut query = WorksQuery {
+            kinds: vec![rule.kind.clone()],
+            libraries: scope.libraries(),
+            profile: Some(profile),
+            sort: sorted.works_sort(),
+            descending: sorted.descending,
+            limit: limit.saturating_add(1),
+            ..WorksQuery::default()
+        };
+        match rule.limit.filter(|_| reordered) {
+            // A rule with a limit keeps the works it chooses in its own
+            // order, sorted then as asked.
+            Some(cap) => {
+                let chosen = self.evaluate_rule(access, profile, rule, scope, 0, cap).await?;
+                query.only = Some(chosen.items.iter().map(|w| w.id).collect());
+            }
+            None => {
+                query.only = self.matching(profile, rule, scope).await?.map(|ids| ids.into_iter().collect());
+                query.at_most = rule.limit;
+            }
+        }
+        if query.sort == WorksSort::Random {
+            // The day's shuffle, whole, as `evaluate_rule` makes it; a page
+            // starts after the work shown last, where it is now.
+            let found = self.evaluate_rule(access, profile, &sorted, scope, 0, u32::MAX).await?;
+            let start = match after {
+                Some(RulePlace::Shuffled { at, id }) => found
+                    .items
+                    .iter()
+                    .position(|w| w.id == *id)
+                    .map_or_else(|| usize::try_from(*at).unwrap_or(usize::MAX), |n| n + 1),
+                _ => 0,
+            };
+            let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
+            let mut items: Vec<Queried> = found.items.into_iter().skip(start).take(wanted.saturating_add(1)).collect();
+            let next = if items.len() > wanted {
+                items.truncate(wanted);
+                let at = u32::try_from(start + items.len()).unwrap_or(u32::MAX);
+                items.last().map(|w| RulePlace::Shuffled { at, id: w.id })
+            } else {
+                None
+            };
+            return Ok(RulePage { items, total: found.total, next });
+        }
+        query.after = match after {
+            Some(RulePlace::Sorted(place)) => Some(place.clone()),
+            _ => None,
+        };
+        let page = self.query_works(access, &query).await?;
+        let mut items = page.items;
+        let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
+        let next = if items.len() > wanted {
+            items.truncate(wanted);
+            items.last().map(|w| RulePlace::Sorted(w.place()))
+        } else {
+            None
+        };
+        Ok(RulePage { items, total: page.total, next })
     }
 
     /// The works of the rule's kind that meet its conditions, before

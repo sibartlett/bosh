@@ -6,7 +6,7 @@
 // recording" in a conflict. Administrators see everyone's, with whose.
 // The event stream's `recording_changed` and `schedule_changed` ask it
 // all again (shell/events.tsx).
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
@@ -15,7 +15,7 @@ import { api, call } from "../../api";
 import { count, size } from "../../format";
 import { usePlay } from "../../play";
 import { AskFirst, asError } from "../../settings/common";
-import { buttonClass, EmptyState, Icon, Problem, Skeleton, Spinner } from "../../ui";
+import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Skeleton, Spinner, type Paged } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { timeOfDay, timeSpan } from "../player/data";
 import {
@@ -45,7 +45,8 @@ export type RecordingsTab = "coming" | "recorded" | "rules";
 export function RecordingsPage(props: { tab: RecordingsTab; profile: string; admin: boolean }) {
   const { t } = useTranslation("live");
   const schedule = useQuery(scheduleQuery);
-  const recorded = useQuery(recordedQuery);
+  const recorded = useInfiniteQuery(recordedQuery);
+  const ended = pagesItems(recorded.data, (r) => r.id);
   const rules = useQuery(rulesQuery);
   const names = useNames(props.admin);
   const [said, setSaid] = useState("");
@@ -60,8 +61,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
   // Channels' names by id, from what's listed: rules keep only the id.
   const channels = new Map<string, string>();
-  for (const r of [...(schedule.data?.items ?? []), ...(recorded.data?.items ?? [])])
-    channels.set(r.channel, r.channel_name);
+  for (const r of [...(schedule.data?.items ?? []), ...ended]) channels.set(r.channel, r.channel_name);
   const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
   const context = {
     profile: props.profile,
@@ -76,13 +76,13 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
 
   const tabs: [RecordingsTab, string, string, number | undefined][] = [
     ["coming", "/live/recordings", t("rec.tabs.coming"), schedule.data?.items.length],
-    ["recorded", "/live/recordings/recorded", t("rec.tabs.recorded"), recorded.data?.items.length],
+    ["recorded", "/live/recordings/recorded", t("rec.tabs.recorded"), recorded.data?.pages[0]?.total],
     ["rules", "/live/recordings/rules", t("rec.tabs.rules"), rules.data?.items.length],
   ];
   let body: ReactNode;
   if (props.tab === "rules")
     body = <Rules query={rules} context={context} channels={channels} schedule={schedule.data?.items ?? []} />;
-  else if (props.tab === "recorded") body = <Recorded query={recorded} context={context} />;
+  else if (props.tab === "recorded") body = <Recorded query={recorded} items={ended} context={context} />;
   else body = <ComingUp query={schedule} context={context} done={done} />;
   return (
     <>
@@ -135,8 +135,9 @@ interface DoneNote {
 }
 
 type ListQuery = { data?: { items: Recording[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
+type RecordedQuery = Paged & { data?: unknown; refetch: () => unknown };
 
-function Loading({ query }: { query: ListQuery }) {
+function Loading({ query }: { query: Pick<ListQuery, "error" | "refetch"> }) {
   if (query.error) return <Problem error={query.error} retry={() => void query.refetch()} />;
   return (
     <div className="flex flex-col gap-3">
@@ -584,10 +585,10 @@ function ClashCard(props: {
 
 // ---- Recorded ----
 
-function Recorded({ query, context }: { query: ListQuery; context: Context }) {
+/** What ended, a page at a time as the list's end comes near. */
+function Recorded({ query, items, context }: { query: RecordedQuery; items: Recording[]; context: Context }) {
   const { t } = useTranslation("live");
   if (!query.data) return <Loading query={query} />;
-  const items = query.data.items;
   if (items.length === 0)
     return (
       <EmptyState level={2} icon="record" title={t("rec.noneRecorded")}>
@@ -606,6 +607,7 @@ function Recorded({ query, context }: { query: ListQuery; context: Context }) {
           </ul>
         </section>
       ))}
+      <LoadMore list={query} />
     </>
   );
 }
@@ -708,7 +710,7 @@ function Rules(props: {
   const { t } = useTranslation("live");
   const { query, context } = props;
   if (query.error) return <Problem error={query.error} retry={() => void query.refetch()} />;
-  if (!query.data) return <Loading query={{ ...query, data: undefined }} />;
+  if (!query.data) return <Loading query={query} />;
   const items = query.data.items;
   if (items.length === 0)
     return (

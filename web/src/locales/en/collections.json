@@ -2,8 +2,6 @@
   "newCollection": "New collection",
   "viewCollection": "View collection",
   "undo": "Undo",
-  "loadingMore": "Loading more…",
-  "showMore": "Show more",
   "sections": {
     "label": "Sections of {{name}}",
     "recommended": "Recommended",

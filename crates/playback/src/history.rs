@@ -250,6 +250,8 @@ pub struct HistoryFilter {
     pub device: Option<String>,
     /// The page after this play: its start and id.
     pub before: Option<(i64, Uuid)>,
+    /// How many plays a page has: [`PAGE`] unless given.
+    pub limit: Option<u32>,
 }
 
 /// A page of plays, newest first.
@@ -373,10 +375,11 @@ impl Playback {
     }
 
     /// A page of the plays `viewer` (a profile) sees, newest first,
-    /// filtered: [`PAGE`] at most.
+    /// filtered: as many as the filter's limit, [`PAGE`] unless it says.
     pub async fn history(&self, viewer: Uuid, filter: &HistoryFilter) -> Result<HistoryPage, db::DbError> {
         let (before_at, before_id) = filter.before.map_or((None, None), |(at, id)| (Some(at), Some(id)));
-        let limit = i64::from(PAGE) + 1;
+        let page = filter.limit.unwrap_or(PAGE);
+        let limit = i64::from(page) + 1;
         let rows = sqlx::query!(
             r#"WITH me AS (SELECT account_id, role FROM profiles WHERE id = ?1)
                SELECT h.id AS "id!: Uuid", h.profile_id AS "profile!: Uuid", p.name AS profile_name,
@@ -440,8 +443,8 @@ impl Playback {
                 finished: r.finished,
             })
             .collect();
-        let next = if plays.len() > PAGE as usize {
-            plays.truncate(PAGE as usize);
+        let next = if plays.len() > page as usize {
+            plays.truncate(page as usize);
             plays.last().map(|p| (p.started, p.id))
         } else {
             None

@@ -27,6 +27,7 @@ use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::{manager, publish};
 use crate::manage::CandidateInfo;
+use crate::paging;
 use crate::time::rfc3339;
 
 /// A library, as a work waiting names it.
@@ -85,11 +86,14 @@ pub(crate) struct WaitingInfo {
     alike: usize,
 }
 
-/// The works waiting for a match, newest first.
+/// A page of the works waiting for a match, newest first.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct WaitingList {
     items: Vec<WaitingInfo>,
-    /// Every work waiting: more than are listed when there are over 100.
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// Every work waiting.
     total: usize,
 }
 
@@ -98,6 +102,21 @@ pub(crate) struct WaitingList {
 pub(crate) struct WaitingQuery {
     /// Only this library's.
     library: Option<Uuid>,
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// A page's `next`: the page after it.
+    after: Option<String>,
+}
+
+/// A page of a list the newest first: its size, and where the page before
+/// ended (a time and an id).
+type Page = (usize, Option<(i64, Uuid)>);
+
+/// The page `query` asks for.
+fn page_of(query: &WaitingQuery) -> Result<Page, Box<Response>> {
+    let limit = paging::limit(query.limit)?;
+    let after = paging::after::<i64>(query.after.as_deref())?.map(|(id, at)| (at, id));
+    Ok((usize::try_from(limit).unwrap_or(usize::MAX), after))
 }
 
 pub(crate) fn whole_path(root: &str, path: &str) -> String {
@@ -136,7 +155,7 @@ fn info(state: &AppState, waiting: Waiting) -> WaitingInfo {
 }
 
 /// The copies waiting for a match, in every library or one, newest first,
-/// at most 100.
+/// a page at a time.
 #[utoipa::path(
     get,
     path = "/libraries/needs-match",
@@ -144,8 +163,8 @@ fn info(state: &AppState, waiting: Waiting) -> WaitingInfo {
     tag = "libraries",
     params(WaitingQuery),
     responses(
-        (status = 200, description = "The works waiting", body = WaitingList),
-        (status = 400, description = "`library` isn't an id", body = ApiError),
+        (status = 200, description = "A page of the works waiting", body = WaitingList),
+        (status = 400, description = "`library` isn't an id, or `limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
@@ -162,11 +181,17 @@ pub(crate) async fn list(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
     };
-    match state.catalog.waiting_works(query.library).await {
-        Ok(list) => {
-            Json(WaitingList { total: list.total, items: list.items.into_iter().map(|w| info(&state, w)).collect() })
-                .into_response()
-        }
+    let (limit, after) = match page_of(&query) {
+        Ok(page) => page,
+        Err(response) => return *response,
+    };
+    match state.catalog.waiting_works_after(query.library, after, limit).await {
+        Ok(list) => Json(WaitingList {
+            total: list.total,
+            next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
+            items: list.items.into_iter().map(|w| info(&state, w)).collect(),
+        })
+        .into_response(),
         Err(err) => internal(&err.to_string()),
     }
 }
@@ -201,11 +226,14 @@ pub(crate) struct CloseCallInfo {
     runners_up: Vec<CandidateInfo>,
 }
 
-/// The close calls, the latest first.
+/// A page of the close calls, the latest first.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CloseCallList {
     items: Vec<CloseCallInfo>,
-    /// Every close call: more than are listed when there are over 100.
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+    /// Every close call.
     total: usize,
 }
 
@@ -237,7 +265,7 @@ fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
 }
 
 /// The works matched by a close call, in every library or one, the latest
-/// first, at most 100: matched, and listed for the owner to check.
+/// first, a page at a time: matched, and listed for the owner to check.
 #[utoipa::path(
     get,
     path = "/libraries/close-calls",
@@ -245,8 +273,8 @@ fn close_info(state: &AppState, closed: Closed) -> CloseCallInfo {
     tag = "libraries",
     params(WaitingQuery),
     responses(
-        (status = 200, description = "The close calls", body = CloseCallList),
-        (status = 400, description = "`library` isn't an id", body = ApiError),
+        (status = 200, description = "A page of the close calls", body = CloseCallList),
+        (status = 400, description = "`library` isn't an id, or `limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
@@ -263,9 +291,14 @@ pub(crate) async fn close_calls(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "needsMatch.badLibrary").into_response();
     };
-    match state.catalog.close_calls(query.library).await {
+    let (limit, after) = match page_of(&query) {
+        Ok(page) => page,
+        Err(response) => return *response,
+    };
+    match state.catalog.close_calls_after(query.library, after, limit).await {
         Ok(list) => Json(CloseCallList {
             total: list.total,
+            next: list.next.map(|(at, id)| paging::write_keys(id, &at)),
             items: list.items.into_iter().map(|c| close_info(&state, c)).collect(),
         })
         .into_response(),

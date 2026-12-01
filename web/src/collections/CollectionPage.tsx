@@ -14,18 +14,31 @@ import { GridSkeleton, PlayMark, PosterGrid } from "../browse";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
-import { Button, buttonClass, Dialog, EmptyState, Icon, Menu, Problem, Skeleton, Stale } from "../ui";
 import {
+  Button,
+  buttonClass,
+  Dialog,
+  EmptyState,
+  Icon,
+  LoadMore,
+  Menu,
+  pagesItems,
+  Problem,
+  Skeleton,
+  Stale,
+} from "../ui";
+import {
+  allCollectionWorks,
   change,
   collectionQuery,
   collectionWorks,
   COLLECTION_SORTS,
   madeKind,
+  movedTo,
   orderable,
   refreshCollections,
   rowsQuery,
   toolName,
-  WORKS_PAGE,
   type Collection,
   type CollectionSort,
 } from "./data";
@@ -74,12 +87,10 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const { say, live } = useSay();
   const works = useInfiniteQuery({
     queryKey: ["collection-works", id, sort],
+    // A page's `next` is good for its own order only: each order is its own list.
     queryFn: ({ pageParam }) => collectionWorks(id, sort, pageParam),
-    initialPageParam: 0,
-    getNextPageParam: (page, pages) => {
-      const loaded = pages.reduce((n, p) => n + p.items.length, 0);
-      return loaded < page.total && page.items.length === WORKS_PAGE ? loaded : undefined;
-    },
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next ?? undefined,
     enabled: !!collection,
   });
   const player = usePlayList();
@@ -95,9 +106,9 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   useEffect(() => {
     if (shown && onTv()) playRef.current?.focus();
   }, [shown]);
-  const items = works.data?.pages.flatMap((p) => p.items) ?? [];
+  const items = pagesItems(works.data, (work) => work.id);
   const total = works.data?.pages[0]?.total;
-  const loadedAll = total !== undefined && items.length >= total;
+  const loadedAll = !!works.data && !works.hasNextPage;
 
   if (
     (info.error instanceof Failure && info.error.status === 404) ||
@@ -128,8 +139,14 @@ function Collection_({ id, me }: { id: string; me: Me }) {
     if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort)))
       setNote({ text: t("page.nothingToPlay") });
   };
+  // Shuffle takes the whole collection, not only what's loaded.
   const shuffle = async () => {
-    if (!(await player.shuffle(items))) setNote({ text: t("page.nothingToPlay") });
+    try {
+      const every = loadedAll ? items : await allCollectionWorks(id);
+      if (!(await player.shuffle(every))) setNote({ text: t("page.nothingToPlay") });
+    } catch (error) {
+      setNote({ text: (error as Error).message });
+    }
   };
   // Change the order moves works in the collection's own order: one a tool
   // keeps sorted (by title, say) is put in its own order first.
@@ -199,7 +216,12 @@ function Collection_({ id, me }: { id: string; me: Me }) {
               <PlayMark />
               {t("page.play")}
             </button>
-            <Button kind="quiet" icon="shuffle" disabled={items.length < 2} onClick={() => void shuffle()}>
+            <Button
+              kind="quiet"
+              icon="shuffle"
+              disabled={items.length < 2 && !works.hasNextPage}
+              onClick={() => void shuffle()}
+            >
               {t("page.shuffle")}
             </Button>
             {admin && !onTv() && (
@@ -285,13 +307,24 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             onPlay={(at) => void playAt(at)}
             onMove={async (key, to) => {
               try {
-                await change.moveWork(id, key, to);
+                // Right after the work now before it, so one not yet loaded stays put.
+                await change.moveWork(
+                  id,
+                  key,
+                  movedTo(
+                    items.map((work) => work.id),
+                    key,
+                    to,
+                  ),
+                );
               } catch (error) {
                 setNote({ text: (error as Error).message });
               }
               await works.refetch();
             }}
             onRemove={async (row, at) => {
+              // Undo puts it back after the one that was before it.
+              const before = items[at - 1]?.id;
               try {
                 await change.removeWork(id, row.key);
                 await works.refetch();
@@ -301,7 +334,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                   undo: () =>
                     void change
                       .addWorks(id, [row.key])
-                      .then(() => change.moveWork(id, row.key, at))
+                      .then(() => change.moveWork(id, row.key, before ? { after: before } : { index: 0 }))
                       .then(
                         () => {
                           setNote({ text: t("order.putBack", { title: row.work.title }) });
@@ -338,13 +371,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             <span role="status">{total !== undefined && worksWord(library?.kind, total)}</span>
           </div>
           <PosterGrid works={items} />
-          {works.hasNextPage && (
-            <p className="load-more">
-              <Button busy={works.isFetchingNextPage && t("loadingMore")} onClick={() => void works.fetchNextPage()}>
-                {t("showMore")}
-              </Button>
-            </p>
-          )}
+          <LoadMore list={works} />
         </>
       )}
     </div>

@@ -730,7 +730,7 @@ async fn move_in_playlist(
     jellyfin
         .inner
         .catalog
-        .move_in_playlist(caller.token.profile, playlist.id, entry, index)
+        .move_in_playlist(caller.token.profile, playlist.id, entry, catalog::MoveTo::Index(index))
         .await
         .map_err(refused)?
         .ok_or(JfError::NotFound)?;

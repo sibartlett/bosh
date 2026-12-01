@@ -5,8 +5,6 @@
 //! location's files, and how far a library's files have got through
 //! identifying and fetching.
 
-use std::collections::HashMap;
-
 use sqlx::{Sqlite, Transaction};
 use uuid::Uuid;
 
@@ -44,11 +42,13 @@ pub struct Waiting {
     pub alike: Vec<Uuid>,
 }
 
-/// The works waiting, and how many there are in all.
+/// A page of the works waiting, how many there are in all, and where the
+/// next page starts (the last one's time added and id), if there's one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct WaitingList {
     pub items: Vec<Waiting>,
     pub total: usize,
+    pub next: Option<(i64, Uuid)>,
 }
 
 /// A file the probe couldn't read.
@@ -79,11 +79,23 @@ pub struct ProblemFile {
     pub retrying: bool,
 }
 
-/// The files with problems, and how many there are in all.
+/// A page of the files with problems, how many there are in all, and
+/// where the next page starts, if there's one.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ProblemList {
     pub items: Vec<ProblemFile>,
     pub total: i64,
+    pub next: Option<ProblemPlace>,
+}
+
+/// Where a page of the files with problems ends: after this file, by its
+/// library's place, its location's, its path and its id.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProblemPlace {
+    pub library: i64,
+    pub location: i64,
+    pub path: String,
+    pub id: Uuid,
 }
 
 /// What trying a file with a problem again did.
@@ -123,87 +135,56 @@ pub struct LibraryCounts {
 
 impl Catalog {
     /// The works waiting in Needs a match, in `library` or every library,
-    /// newest first: those a search couldn't match on its own.
+    /// newest first: those a search couldn't match on its own. The first
+    /// [`WAITING_AT_MOST`].
     pub async fn waiting_works(&self, library: Option<Uuid>) -> Result<WaitingList, CatalogError> {
+        self.waiting_works_after(library, None, WAITING_AT_MOST).await
+    }
+
+    /// The works waiting, a page at a time by keyset (api.md#listings):
+    /// at most `limit` after `after` (a work's time added and id).
+    pub async fn waiting_works_after(
+        &self,
+        library: Option<Uuid>,
+        after: Option<(i64, Uuid)>,
+        limit: usize,
+    ) -> Result<WaitingList, CatalogError> {
+        let (after_at, after_id) = (after.map(|a| a.0), after.map(|a| a.1));
+        let fetched = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
         let mut read = self.db.read().begin().await?;
+        // Each work once, by when it came to the library it came to last.
         let rows = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64",
-                      lw.library_id AS "library!: Uuid", l.name AS library_name, a.tried, a.provider, a.candidates
+            r#"SELECT w.id AS "id!: Uuid", MAX(COALESCE(lw.added, 0)) AS "added!: i64"
                FROM match_attempts a JOIN works w ON w.id = a.work_id
-               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id
+               JOIN library_works lw ON lw.work_id = w.id
                WHERE w.origin = 'unidentified' AND (?1 IS NULL OR lw.library_id = ?1)
-               ORDER BY COALESCE(lw.added, 0) DESC, w.id DESC"#,
-            library
+               GROUP BY w.id
+               HAVING ?3 IS NULL OR (MAX(COALESCE(lw.added, 0)), w.id) < (?2, ?3)
+               ORDER BY 2 DESC, 1 DESC LIMIT ?4"#,
+            library,
+            after_at,
+            after_id,
+            fetched
         )
         .fetch_all(&mut *read)
         .await?;
-        // Each work's files, for its path and the works named alike beside it.
-        let files = sqlx::query!(
-            r#"SELECT c.work_id AS "work!: Uuid", f.location_id AS "location!: Uuid", l.root, f.path
-               FROM match_attempts a JOIN works w ON w.id = a.work_id
-               JOIN copies c ON c.work_id = w.id JOIN copy_parts p ON p.copy_id = c.id
-               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-               WHERE w.origin = 'unidentified' AND (?1 IS NULL OR l.library_id = ?1)
-               ORDER BY c.added, c.id, p.position"#,
+        let total = sqlx::query_scalar!(
+            r#"SELECT COUNT(DISTINCT w.id) AS "n!: i64" FROM match_attempts a JOIN works w ON w.id = a.work_id
+               JOIN library_works lw ON lw.work_id = w.id
+               WHERE w.origin = 'unidentified' AND (?1 IS NULL OR lw.library_id = ?1)"#,
             library
         )
-        .fetch_all(&mut *read)
+        .fetch_one(&mut *read)
         .await?;
-        let mut by_work: HashMap<Uuid, Vec<(Uuid, String, String)>> = HashMap::new();
-        for file in files {
-            by_work.entry(file.work).or_default().push((file.location, file.root, file.path));
-        }
-        // Works by the folders their files are in, with their names folded.
-        let mut seen = std::collections::HashSet::new();
-        let rows: Vec<_> = rows.into_iter().filter(|row| seen.insert(row.id)).collect();
-        let named: HashMap<Uuid, (Vec<String>, Option<i64>)> =
-            rows.iter().map(|row| (row.id, (fold(&row.title), row.year))).collect();
-        let mut in_folder: HashMap<(Uuid, &str), Vec<Uuid>> = HashMap::new();
-        for (work, files) in &by_work {
-            for (location, _, path) in files {
-                let folders = in_folder.entry((*location, folder_of(path))).or_default();
-                if !folders.contains(work) {
-                    folders.push(*work);
-                }
+        let next = rows.get(limit).and(rows.get(limit.saturating_sub(1))).map(|r| (r.added, r.id));
+        let mut items = Vec::with_capacity(limit);
+        for row in rows.into_iter().take(limit) {
+            // One without a file now is passed over.
+            if let Some(waiting) = waiting_in(&mut read, row.id, library).await? {
+                items.push(waiting);
             }
         }
-        let total = rows.len();
-        let mut items = Vec::with_capacity(total.min(WAITING_AT_MOST));
-        for row in rows.into_iter().take(WAITING_AT_MOST) {
-            let files = by_work.get(&row.id).map(Vec::as_slice).unwrap_or_default();
-            let Some((location, root, path)) = files.first().cloned() else { continue };
-            let name = named.get(&row.id);
-            let mut alike: Vec<Uuid> = in_folder
-                .get(&(location, folder_of(&path)))
-                .into_iter()
-                .flatten()
-                .copied()
-                .filter(|other| *other != row.id && named.get(other) == name)
-                .collect();
-            alike.sort();
-            let ids = ids_of(&mut read, row.id).await?;
-            items.push(Waiting {
-                work: Unmatched {
-                    id: row.id,
-                    kind: row.kind,
-                    title: row.title,
-                    year: row.year,
-                    ids,
-                    revision: row.revision,
-                    added: row.added,
-                },
-                library: row.library,
-                library_name: row.library_name,
-                tried: row.tried,
-                provider: row.provider,
-                candidates: MatchCandidate::list_from(&row.candidates),
-                root,
-                path,
-                files: i64::try_from(files.len()).unwrap_or(i64::MAX),
-                alike,
-            });
-        }
-        Ok(WaitingList { items, total })
+        Ok(WaitingList { items, total: usize::try_from(total).unwrap_or(0), next })
     }
 
     /// One work waiting in Needs a match; `None` if it isn't (matched,
@@ -211,74 +192,7 @@ impl Catalog {
     /// works waiting in its first file's folder are read.
     pub async fn waiting_work(&self, work: Uuid) -> Result<Option<Waiting>, CatalogError> {
         let mut read = self.db.read().begin().await?;
-        let row = sqlx::query!(
-            r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64",
-                      lw.library_id AS "library!: Uuid", l.name AS library_name, a.tried, a.provider, a.candidates
-               FROM match_attempts a JOIN works w ON w.id = a.work_id
-               JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id
-               WHERE w.origin = 'unidentified' AND w.id = ?1
-               ORDER BY COALESCE(lw.added, 0) DESC LIMIT 1"#,
-            work
-        )
-        .fetch_optional(&mut *read)
-        .await?;
-        let Some(row) = row else { return Ok(None) };
-        let files = sqlx::query!(
-            r#"SELECT f.location_id AS "location!: Uuid", l.root, f.path
-               FROM copies c JOIN copy_parts p ON p.copy_id = c.id
-               JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
-               WHERE c.work_id = ?1
-               ORDER BY c.added, c.id, p.position"#,
-            work
-        )
-        .fetch_all(&mut *read)
-        .await?;
-        let Some(first) = files.first() else { return Ok(None) };
-        let (location, root, path) = (first.location, first.root.clone(), first.path.clone());
-        // The works waiting with a file in the same folder, named alike.
-        let folder = folder_of(&path);
-        let prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
-        let neighbours = sqlx::query!(
-            r#"SELECT DISTINCT w.id AS "id!: Uuid", w.title, w.year, f.path
-               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
-               JOIN works w ON w.id = c.work_id JOIN match_attempts a ON a.work_id = w.id
-               WHERE f.location_id = ?1 AND w.origin = 'unidentified' AND w.id != ?2
-                 AND substr(f.path, 1, length(?3)) = ?3"#,
-            location,
-            work,
-            prefix
-        )
-        .fetch_all(&mut *read)
-        .await?;
-        let name = (fold(&row.title), row.year);
-        let mut alike: Vec<Uuid> = neighbours
-            .into_iter()
-            .filter(|n| folder_of(&n.path) == folder && (fold(&n.title), n.year) == name)
-            .map(|n| n.id)
-            .collect();
-        alike.sort();
-        alike.dedup();
-        let ids = ids_of(&mut read, work).await?;
-        Ok(Some(Waiting {
-            work: Unmatched {
-                id: row.id,
-                kind: row.kind,
-                title: row.title,
-                year: row.year,
-                ids,
-                revision: row.revision,
-                added: row.added,
-            },
-            library: row.library,
-            library_name: row.library_name,
-            tried: row.tried,
-            provider: row.provider,
-            candidates: MatchCandidate::list_from(&row.candidates),
-            root,
-            path,
-            files: i64::try_from(files.len()).unwrap_or(i64::MAX),
-            alike,
-        }))
+        waiting_in(&mut read, work, None).await
     }
 
     /// The blob a candidate's poster, `provider`'s picture named `file`,
@@ -335,7 +249,20 @@ impl Catalog {
     /// again by it, as [`Catalog::files_to_probe`] has it. Without one,
     /// none is being tried.
     pub async fn problem_files(&self, version: Option<u32>) -> Result<ProblemList, CatalogError> {
-        let at_most = i64::try_from(PROBLEMS_AT_MOST).unwrap_or(i64::MAX);
+        self.problem_files_after(version, None, PROBLEMS_AT_MOST).await
+    }
+
+    /// [`Catalog::problem_files`] a page at a time, by keyset
+    /// (api.md#listings): at most `limit` after `after`.
+    pub async fn problem_files_after(
+        &self,
+        version: Option<u32>,
+        after: Option<&ProblemPlace>,
+        limit: usize,
+    ) -> Result<ProblemList, CatalogError> {
+        let fetched = i64::try_from(limit).unwrap_or(i64::MAX).saturating_add(1);
+        let (after_library, after_location) = (after.map(|a| a.library), after.map(|a| a.location));
+        let (after_path, after_id) = (after.map(|a| a.path.clone()), after.map(|a| a.id));
         let version = version.map(i64::from);
         let now = now_ms(&self.context);
         let mut read = self.db.read().begin().await?;
@@ -352,32 +279,46 @@ impl Catalog {
                        AND (f.probe_retry_at IS NULL OR f.probe_retry_at <= ?3 OR f.probe_retry_seq IS NOT f.change_seq
                             OR f.probe_retry_at > ?3 + 86400000))
                           AS "retrying!: bool"
+                      , lib.position AS library_position, l.position AS location_position
                FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
                WHERE f.missing_since IS NULL AND (f.probe_error IS NOT NULL OR f.probe_tries > 0)
-               ORDER BY lib.position, l.position, f.path LIMIT ?1"#,
-            at_most,
+                 AND (?7 IS NULL OR (lib.position, l.position, f.path, f.id) > (?4, ?5, ?6, ?7))
+               ORDER BY lib.position, l.position, f.path, f.id LIMIT ?1"#,
+            fetched,
             version,
-            now
+            now,
+            after_library,
+            after_location,
+            after_path,
+            after_id
         )
         .fetch_all(&mut *read)
-        .await?
-        .into_iter()
-        .map(|row| ProblemFile {
+        .await?;
+        let next = items.get(limit).and(items.get(limit.saturating_sub(1))).map(|row| ProblemPlace {
+            library: row.library_position,
+            location: row.location_position,
+            path: row.path.clone(),
             id: row.id,
-            library: row.library,
-            library_name: row.library_name,
-            location: row.location,
-            root: row.root,
-            path: row.path,
-            // A code is only read with the words it came with.
-            error_code: row.probe_error_code.filter(|_| row.probe_error.is_some()),
-            error: row.probe_error,
-            tries: row.probe_tries,
-            retry_at: row.probe_retry_at,
-            retrying: row.retrying,
-        })
-        .collect();
-        Ok(ProblemList { items, total })
+        });
+        let items = items
+            .into_iter()
+            .take(limit)
+            .map(|row| ProblemFile {
+                id: row.id,
+                library: row.library,
+                library_name: row.library_name,
+                location: row.location,
+                root: row.root,
+                path: row.path,
+                // A code is only read with the words it came with.
+                error_code: row.probe_error_code.filter(|_| row.probe_error.is_some()),
+                error: row.probe_error,
+                tries: row.probe_tries,
+                retry_at: row.probe_retry_at,
+                retrying: row.retrying,
+            })
+            .collect();
+        Ok(ProblemList { items, total, next })
     }
 
     /// `file`, which the probe couldn't read, is tried again at once, as
@@ -515,6 +456,85 @@ async fn forget_files(
         local_artwork(tx, context, work).await?;
     }
     Ok(removed.rows_affected())
+}
+
+/// Work `work` as it waits in Needs a match, in `library` (its latest
+/// otherwise); `None` if it isn't waiting there, or has no file. Only it
+/// and the works waiting in its first file's folder are read.
+async fn waiting_in(
+    read: &mut Transaction<'static, Sqlite>,
+    work: Uuid,
+    library: Option<Uuid>,
+) -> Result<Option<Waiting>, CatalogError> {
+    let row = sqlx::query!(
+        r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.year, w.revision, COALESCE(lw.added, 0) AS "added!: i64",
+                  lw.library_id AS "library!: Uuid", l.name AS library_name, a.tried, a.provider, a.candidates
+           FROM match_attempts a JOIN works w ON w.id = a.work_id
+           JOIN library_works lw ON lw.work_id = w.id JOIN libraries l ON l.id = lw.library_id
+           WHERE w.origin = 'unidentified' AND w.id = ?1 AND (?2 IS NULL OR lw.library_id = ?2)
+           ORDER BY COALESCE(lw.added, 0) DESC LIMIT 1"#,
+        work,
+        library
+    )
+    .fetch_optional(&mut **read)
+    .await?;
+    let Some(row) = row else { return Ok(None) };
+    let files = sqlx::query!(
+        r#"SELECT f.location_id AS "location!: Uuid", l.root, f.path
+           FROM copies c JOIN copy_parts p ON p.copy_id = c.id
+           JOIN files f ON f.id = p.file_id JOIN locations l ON l.id = f.location_id
+           WHERE c.work_id = ?1
+           ORDER BY c.added, c.id, p.position"#,
+        work
+    )
+    .fetch_all(&mut **read)
+    .await?;
+    let Some(first) = files.first() else { return Ok(None) };
+    let (location, root, path) = (first.location, first.root.clone(), first.path.clone());
+    // The works waiting with a file in the same folder, named alike.
+    let folder = folder_of(&path);
+    let prefix = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+    let neighbours = sqlx::query!(
+        r#"SELECT DISTINCT w.id AS "id!: Uuid", w.title, w.year, f.path
+           FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+           JOIN works w ON w.id = c.work_id JOIN match_attempts a ON a.work_id = w.id
+           WHERE f.location_id = ?1 AND w.origin = 'unidentified' AND w.id != ?2
+             AND substr(f.path, 1, length(?3)) = ?3"#,
+        location,
+        work,
+        prefix
+    )
+    .fetch_all(&mut **read)
+    .await?;
+    let name = (fold(&row.title), row.year);
+    let mut alike: Vec<Uuid> = neighbours
+        .into_iter()
+        .filter(|n| folder_of(&n.path) == folder && (fold(&n.title), n.year) == name)
+        .map(|n| n.id)
+        .collect();
+    alike.sort();
+    alike.dedup();
+    let ids = ids_of(read, work).await?;
+    Ok(Some(Waiting {
+        work: Unmatched {
+            id: row.id,
+            kind: row.kind,
+            title: row.title,
+            year: row.year,
+            ids,
+            revision: row.revision,
+            added: row.added,
+        },
+        library: row.library,
+        library_name: row.library_name,
+        tried: row.tried,
+        provider: row.provider,
+        candidates: MatchCandidate::list_from(&row.candidates),
+        root,
+        path,
+        files: i64::try_from(files.len()).unwrap_or(i64::MAX),
+        alike,
+    }))
 }
 
 /// The folder a location's path is in: '' for one at the root.

@@ -2,7 +2,7 @@
 // series, as the server gives them to the profile looking, its limits
 // already applied: what's asked for, and how an administrator's change is
 // sent and shown.
-import type { QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, type QueryClient } from "@tanstack/react-query";
 import { api, call, type WorkInfo } from "../api";
 import type { components } from "../schema";
 
@@ -12,16 +12,19 @@ export type BoxSetPart = components["schemas"]["BoxSetPartInfo"];
 export type BoxSetPoster = components["schemas"]["BoxSetPosterInfo"];
 export type BoxSetChange = components["schemas"]["BoxSetChange"];
 
+/** A library's box sets, by name, a page at a time. */
 export function libraryBoxSetsQuery(library: string) {
-  return {
+  return infiniteQueryOptions({
     queryKey: ["box-sets", "library", library],
-    queryFn: () =>
+    queryFn: ({ pageParam }) =>
       call(
         api.GET("/api/v1/libraries/{id}/box-sets", {
-          params: { path: { id: library } },
+          params: { path: { id: library }, query: pageParam ? { after: pageParam } : {} },
         }),
       ),
-  };
+    initialPageParam: "",
+    getNextPageParam: (page) => page.next ?? undefined,
+  });
 }
 
 export function boxSetQuery(id: string) {

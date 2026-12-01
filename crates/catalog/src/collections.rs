@@ -15,8 +15,8 @@ use std::collections::HashMap;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::rules::{RuleFound, RuleScope, SmartRule};
-use crate::{Access, Catalog, CatalogError, invalid, next_seq, now_ms};
+use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
+use crate::{Access, Catalog, CatalogError, SortKey, invalid, next_seq, now_ms};
 
 /// A collection's title, in characters.
 pub const TITLE_AT_MOST: usize = 200;
@@ -34,6 +34,102 @@ pub const ROWS_AT_MOST: usize = 50;
 pub const BUILT_IN: &[&str] = &["recently_added", "recently_released", "top_rated", "top_unwatched"];
 /// The orders a manual collection can have.
 pub const COLLECTION_SORTS: &[&str] = &["custom", "release", "title", "added"];
+
+/// Where a page of a collection's works ends (api.md#listings).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CollectionPlace {
+    /// A smart one's: after a work in the rule's order (or the one asked).
+    Rule(RulePlace),
+    /// A manual one's: after this work, where it still is; else after the
+    /// place its sort keys had.
+    Fixed { keys: Vec<SortKey>, position: u64, id: Uuid },
+}
+
+/// A page of a collection's works, how many it holds for the profile, and
+/// where the next page starts, if there's one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CollectionWorks {
+    pub items: Vec<Uuid>,
+    pub total: i64,
+    pub next: Option<CollectionPlace>,
+}
+
+/// A manual collection's work as its order has it.
+#[derive(Debug, Clone)]
+pub(crate) struct FixedWork {
+    pub(crate) id: Uuid,
+    /// What the order asked sorts by first and second, both ascending.
+    keys: [SortKey; 2],
+    position: f64,
+    /// Its sort title in lower case, the last tie-breaker before its id.
+    title: String,
+}
+
+impl FixedWork {
+    fn place(&self) -> CollectionPlace {
+        let mut keys = self.keys.to_vec();
+        keys.push(SortKey::Text(self.title.clone()));
+        CollectionPlace::Fixed { keys, position: self.position.to_bits(), id: self.id }
+    }
+
+    /// Whether it's after a page's place, in the order its keys make.
+    fn after(&self, keys: &[SortKey], position: f64, id: Uuid) -> bool {
+        let [a, b, title] = keys else { return true };
+        let own = SortKey::Text(self.title.clone());
+        self.keys[0]
+            .sql_cmp(a)
+            .then_with(|| self.keys[1].sql_cmp(b))
+            .then_with(|| self.position.total_cmp(&position))
+            .then_with(|| own.sql_cmp(title))
+            .then_with(|| self.id.cmp(&id))
+            .is_gt()
+    }
+}
+
+/// Where a page of a library's collections ends (api.md#listings): after
+/// this one, by its keys in the order asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CollectionsAfter {
+    /// When it was made, or last changed, for those orders.
+    pub at: i64,
+    pub sort_title: String,
+    pub id: Uuid,
+}
+
+impl CollectionsAfter {
+    /// Where a page ending with `collection`, in `order`, ends.
+    pub fn of(collection: &Collection, order: CollectionOrder) -> Self {
+        let at = match order {
+            CollectionOrder::Title => 0,
+            CollectionOrder::Added => collection.created,
+            CollectionOrder::Updated => collection.updated,
+        };
+        Self { at, sort_title: collection.sort_title.clone(), id: collection.id }
+    }
+}
+
+/// Where a move puts a work in a collection, or an entry in a playlist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveTo {
+    /// At this place, from 0; past the end is last.
+    Index(usize),
+    /// Right after this work, or entry: a list shown in part moves as it's
+    /// seen, what isn't shown staying where it is.
+    After(Uuid),
+}
+
+impl MoveTo {
+    /// Where in `order` (the moved one taken out) it goes, `at` where it
+    /// was, and `moved` what's moved; `None` if `After` names one not
+    /// there.
+    pub(crate) fn place(self, order: &[Uuid], at: usize, moved: Uuid) -> Option<usize> {
+        match self {
+            Self::Index(index) => Some(index.min(order.len())),
+            Self::After(other) if other == moved => Some(at),
+            Self::After(other) => order.iter().position(|e| *e == other).map(|n| n + 1),
+        }
+    }
+}
 
 /// The orders a library's collections list in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -81,6 +177,9 @@ pub struct Collection {
     pub builtin: Option<String>,
     /// Its title: a built-in one's English one until it's renamed.
     pub title: String,
+    /// What it's sorted by among its library's: its title, lower case,
+    /// without a leading "The".
+    pub sort_title: String,
     /// Whether an administrator renamed it (a built-in one's title is
     /// translated until then).
     pub renamed: bool,
@@ -225,6 +324,7 @@ struct CollectionRow {
     library_id: Uuid,
     builtin: Option<String>,
     title: String,
+    sort_title: String,
     renamed: bool,
     summary: Option<String>,
     kind: String,
@@ -249,6 +349,7 @@ impl From<CollectionRow> for Collection {
             library: row.library_id,
             builtin: row.builtin,
             title: row.title,
+            sort_title: row.sort_title,
             renamed: row.renamed,
             summary: row.summary,
             kind: CollectionKind::read(&row.kind),
@@ -337,7 +438,7 @@ impl Catalog {
     pub async fn collection(&self, id: Uuid) -> Result<Option<Collection>, CatalogError> {
         let row = sqlx::query_as!(
             CollectionRow,
-            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.sort_title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
                       c.created, c.updated, c.seq
                FROM collections c
@@ -367,7 +468,7 @@ impl Catalog {
         };
         let rows = sqlx::query_as!(
             CollectionRow,
-            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.sort_title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
                       c.created, c.updated, c.seq
                FROM collections c
@@ -381,6 +482,73 @@ impl Catalog {
         Ok(rows.into_iter().map(Collection::from).collect())
     }
 
+    /// The collections of `library` after `after`, in `order` (each walked
+    /// by its own index), for a page of them: those after it, as many as
+    /// there are, as the caller leaves out what the profile doesn't see.
+    pub async fn library_collections_after(
+        &self,
+        library: Uuid,
+        order: CollectionOrder,
+        after: Option<&CollectionsAfter>,
+    ) -> Result<Vec<Collection>, CatalogError> {
+        let (at, title, id) = (after.map(|a| a.at), after.map(|a| a.sort_title.clone()), after.map(|a| a.id));
+        let rows = match order {
+            CollectionOrder::Title => {
+                sqlx::query_as!(
+                    CollectionRow,
+                    r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.sort_title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+                              c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
+                              c.created, c.updated, c.seq
+                       FROM collections c
+                       WHERE c.library_id = ?1 AND (?3 IS NULL OR (c.sort_title, c.id) > (?2, ?3))
+                       ORDER BY c.sort_title, c.id"#,
+                    library,
+                    title,
+                    id
+                )
+                .fetch_all(self.db.read())
+                .await?
+            }
+            CollectionOrder::Added => {
+                sqlx::query_as!(
+                    CollectionRow,
+                    r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.sort_title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+                              c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
+                              c.created, c.updated, c.seq
+                       FROM collections c
+                       WHERE c.library_id = ?1
+                         AND (?4 IS NULL OR c.created < ?2 OR (c.created = ?2 AND (c.sort_title, c.id) > (?3, ?4)))
+                       ORDER BY c.created DESC, c.sort_title, c.id"#,
+                    library,
+                    at,
+                    title,
+                    id
+                )
+                .fetch_all(self.db.read())
+                .await?
+            }
+            CollectionOrder::Updated => {
+                sqlx::query_as!(
+                    CollectionRow,
+                    r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.sort_title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+                              c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
+                              c.created, c.updated, c.seq
+                       FROM collections c
+                       WHERE c.library_id = ?1
+                         AND (?4 IS NULL OR c.updated < ?2 OR (c.updated = ?2 AND (c.sort_title, c.id) > (?3, ?4)))
+                       ORDER BY c.updated DESC, c.sort_title, c.id"#,
+                    library,
+                    at,
+                    title,
+                    id
+                )
+                .fetch_all(self.db.read())
+                .await?
+            }
+        };
+        Ok(rows.into_iter().map(Collection::from).collect())
+    }
+
     /// The collections on Home, or on a library's home, in their order.
     pub async fn row_collections(&self, place: RowPlace) -> Result<Vec<Collection>, CatalogError> {
         let (home, library) = match place {
@@ -389,7 +557,7 @@ impl Catalog {
         };
         let rows = sqlx::query_as!(
             CollectionRow,
-            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
+            r#"SELECT c.id AS "id!: Uuid", c.library_id AS "library_id!: Uuid", c.builtin, c.title, c.sort_title, c.renamed AS "renamed!: bool", c.summary, c.kind, c.rule, c.sort, c.poster,
                       c.home_position, c.library_position, c.kept_by AS "kept_by?: Uuid", c.kept_by_name,
                       c.created, c.updated, c.seq
                FROM collections c
@@ -814,7 +982,7 @@ impl Catalog {
     /// Moves `work` to `index` (from 0) in a manual collection's own order,
     /// which becomes the order it's listed in. `None` if there's no such
     /// collection, or the work isn't in it.
-    pub async fn move_in_collection(&self, id: Uuid, work: Uuid, index: usize) -> Result<Option<()>, CatalogError> {
+    pub async fn move_in_collection(&self, id: Uuid, work: Uuid, to: MoveTo) -> Result<Option<()>, CatalogError> {
         let mut tx = self.db.write().await?;
         let Some(kind) =
             sqlx::query_scalar!("SELECT kind FROM collections WHERE id = ?1", id).fetch_optional(&mut *tx).await?
@@ -832,7 +1000,7 @@ impl Catalog {
         .await?;
         let Some(at) = order.iter().position(|w| *w == work) else { return Ok(None) };
         order.remove(at);
-        let to = index.min(order.len());
+        let Some(to) = to.place(&order, at, work) else { return Ok(None) };
         order.insert(to, work);
         for (n, w) in order.iter().enumerate() {
             let position = n as f64 + 1.0;
@@ -892,26 +1060,80 @@ impl Catalog {
             .into_iter()
             .skip(usize::try_from(offset).unwrap_or(usize::MAX))
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .map(|w| w.id)
             .collect();
         Ok((page, total))
     }
 
-    /// A manual collection's works that `access` sees in
-    /// its library, in `sort`'s order.
+    /// The works of a collection that `access` sees, for `profile`, a page
+    /// at a time by keyset (api.md#listings): at most `limit` after
+    /// `after`, in its order or `sort`'s. `None` when `after` is a place
+    /// in another kind of collection (a smart one's in a manual one).
+    pub async fn collection_works_after(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collection: &Collection,
+        sort: Option<&str>,
+        after: Option<&CollectionPlace>,
+        limit: u32,
+    ) -> Result<Option<CollectionWorks>, CatalogError> {
+        let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
+        if let Some(rule) = &collection.rule {
+            let after = match after {
+                None => None,
+                Some(CollectionPlace::Rule(place)) => Some(place),
+                Some(CollectionPlace::Fixed { .. }) => return Ok(None),
+            };
+            let order = sort_order(sort.unwrap_or(&collection.sort));
+            let scope = RuleScope::Library(collection.library);
+            let page = self.evaluate_rule_after(access, profile, rule, scope, order, after, limit).await?;
+            return Ok(Some(CollectionWorks {
+                items: page.items.into_iter().map(|w| w.id).collect(),
+                total: page.total,
+                next: page.next.map(CollectionPlace::Rule),
+            }));
+        }
+        let works =
+            self.fixed_works(access, collection.id, collection.library, sort.unwrap_or(&collection.sort)).await?;
+        let total = i64::try_from(works.len()).unwrap_or(i64::MAX);
+        let start = match after {
+            None => 0,
+            Some(CollectionPlace::Rule(_)) => return Ok(None),
+            // After the work shown last, where it is now; one taken out
+            // meanwhile, after where it was.
+            Some(CollectionPlace::Fixed { keys, position, id }) => match works.iter().position(|w| w.id == *id) {
+                Some(at) => at + 1,
+                None => {
+                    let position = f64::from_bits(*position);
+                    works.iter().position(|w| w.after(keys, position, *id)).unwrap_or(works.len())
+                }
+            },
+        };
+        let page: Vec<&FixedWork> = works.iter().skip(start).take(wanted.saturating_add(1)).collect();
+        let next = (page.len() > wanted).then(|| page.get(wanted.saturating_sub(1)).map(|w| w.place())).flatten();
+        Ok(Some(CollectionWorks { items: page.into_iter().take(wanted).map(|w| w.id).collect(), total, next }))
+    }
+
+    /// A manual collection's works that `access` sees in its library, in
+    /// `sort`'s order, each with what it's sorted by.
     pub(crate) async fn fixed_works(
         &self,
         access: &Access,
         collection: Uuid,
         library: Uuid,
         sort: &str,
-    ) -> Result<Vec<Uuid>, CatalogError> {
+    ) -> Result<Vec<FixedWork>, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        Ok(sqlx::query_scalar!(
-            r#"SELECT w.id AS "id!: Uuid" FROM collection_works cw JOIN works w ON w.id = cw.work_id
-               WHERE cw.collection_id = ?1
-                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?5
-                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+        let rows = sqlx::query!(
+            r#"WITH held AS (
+                 SELECT w.id, cw.position, lower(w.sort_title) AS title, COALESCE(w.date, CAST(w.year AS TEXT)) AS released,
+                        (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?5) AS added
+                 FROM collection_works cw JOIN works w ON w.id = cw.work_id
+                 WHERE cw.collection_id = ?1
+                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id AND v.library_id = ?5
+                               AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                   AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
@@ -919,12 +1141,19 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               ORDER BY CASE ?4 WHEN 'title' THEN lower(w.sort_title) END,
-                        CASE ?4 WHEN 'release' THEN COALESCE(w.date, CAST(w.year AS TEXT)) IS NULL END,
-                        CASE ?4 WHEN 'release' THEN COALESCE(w.date, CAST(w.year AS TEXT)) END,
-                        CASE ?4 WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
-                                                   AND v.library_id = ?5) END DESC,
-                        cw.position, lower(w.sort_title), w.id"#,
+               ), keyed AS (
+                 -- Each order as two keys, both ascending, never NULL: by title; by release, those
+                 -- without a date last; by when it was added, the latest first.
+                 SELECT id, position, title,
+                        CASE ?4 WHEN 'title' THEN title WHEN 'release' THEN released IS NULL
+                                WHEN 'added' THEN added IS NULL ELSE 0 END AS a,
+                        CASE ?4 WHEN 'release' THEN IFNULL(released, '') WHEN 'added' THEN -IFNULL(added, 0)
+                                ELSE 0 END AS b
+                 FROM held
+               )
+               SELECT id AS "id!: Uuid", a AS "a!: SortKey", b AS "b!: SortKey", position AS "position!: f64",
+                      title AS "title!: String"
+               FROM keyed ORDER BY a, b, position, title, id"#,
             collection,
             libraries,
             rules,
@@ -932,7 +1161,11 @@ impl Catalog {
             library
         )
         .fetch_all(self.db.read())
-        .await?)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| FixedWork { id: r.id, keys: [r.a, r.b], position: r.position, title: r.title })
+            .collect())
     }
 
     /// The collections named that are manual ones, in

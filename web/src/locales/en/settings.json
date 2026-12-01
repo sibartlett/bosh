@@ -324,7 +324,6 @@
     "nothing": "Nothing needs a match",
     "nothingMore": "Every copy Bosh has found is matched, or your own.",
     "waitingList": "Works waiting for a match",
-    "moreWaiting": "And {{more}} more, shown once these are matched.",
     "matched": "Matched to <name/>. Bosh is fetching its details; it keeps playing meanwhile.",
     "matchedAlike_one": "Matched to <name/>, with the {{shown}} other file named alike. Bosh is fetching its details; it keeps playing meanwhile.",
     "matchedAlike_other": "Matched to <name/>, with the {{shown}} other files named alike. Bosh is fetching its details; it keeps playing meanwhile.",
@@ -373,7 +372,6 @@
     "problemsLine": "Files Bosh couldn't read or probe, with the reason. They never stop the rest of a scan, and each is tried again on the next scan you ask for.",
     "noProblems": "No files with problems",
     "noProblemsMore": "Every file Bosh has found could be read.",
-    "more": "And {{more}} more.",
     "problem": {
       "rejectedWhy": "FFprobe couldn't read it: {{reason}}",
       "rejected": "FFprobe found no video or sound it can play.",

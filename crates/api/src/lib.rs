@@ -47,6 +47,7 @@ pub mod moving_in;
 mod my_list;
 mod needs_match;
 mod network;
+mod paging;
 mod people;
 mod play;
 mod playlists;

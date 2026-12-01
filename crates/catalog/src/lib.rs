@@ -52,20 +52,20 @@ pub use artwork::{
     Picture, ToFetch, fetch_again_after,
 };
 pub use attention::{
-    LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, RetryProbe, WAITING_AT_MOST, Waiting,
-    WaitingList,
+    LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, ProblemPlace, RetryProbe,
+    WAITING_AT_MOST, Waiting, WaitingList,
 };
 pub use box_sets::{
     BOX_SET_LISTED_FROM, BOX_SET_NAME_AT_MOST, BOX_SET_PARTS_AT_MOST, BOX_SET_SUMMARY_AT_MOST, BoxSet, BoxSetCover,
-    BoxSetEntry, BoxSetInfo, BoxSetPart, BoxSetPartInfo, BoxSetPoster, BoxSetToFetch, BoxSetView,
+    BoxSetEntry, BoxSetInfo, BoxSetPart, BoxSetPartInfo, BoxSetPoster, BoxSetToFetch, BoxSetView, BoxSetsPage,
 };
 pub use brought::{Brought, BroughtCounts, BroughtPlay, FoundWork};
 pub use browse::{HomeArrival, LibraryChanges};
 pub use close_calls::{CLOSE_CALLS_AT_MOST, CloseCallList, Closed, Rechecked, Revisit};
 pub use collections::{
     BUILT_IN, CHANGED_AT_MOST, COLLECTION_SORTS, COLLECTION_WORKS_AT_MOST, COLLECTIONS_AT_MOST, Collection,
-    CollectionChange, CollectionKind, CollectionOrder, NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST,
-    TITLE_AT_MOST, built_in_rule, built_in_title,
+    CollectionChange, CollectionKind, CollectionOrder, CollectionPlace, CollectionWorks, CollectionsAfter, MoveTo,
+    NewCollection, ROWS_AT_MOST, RowPlace, SUMMARY_AT_MOST, TITLE_AT_MOST, built_in_rule, built_in_title,
 };
 pub use edits::{ArtworkOption, EDITABLE, Edit, FieldValue, Replaced};
 pub use filtered::{GenreCount, WatchStatus, WorksFilter};
@@ -92,7 +92,8 @@ pub use played::{
     past_watched,
 };
 pub use playlists::{
-    ADDED_AT_MOST, ENTRIES_AT_MOST, PLAYLIST_KINDS, PLAYLIST_TITLE_AT_MOST, PLAYLISTS_AT_MOST, Playlist, PlaylistEntry,
+    ADDED_AT_MOST, ENTRIES_AT_MOST, PLAYLIST_KINDS, PLAYLIST_TITLE_AT_MOST, PLAYLISTS_AT_MOST, Playlist,
+    PlaylistEntries, PlaylistEntry, PlaylistPlace,
 };
 pub use previews::{
     Background, BackgroundChange, FailedPreview, LibraryOff, PREVIEW_ERROR_AT_MOST, PreviewCounts, PreviewFailure,
@@ -104,12 +105,13 @@ pub use probed::{
 };
 pub use profile_libraries::ProfileLibrary;
 pub use queried::{
-    LIKE_AT_MOST, QUERIED_AT_MOST, Queried, QueriedPage, QueryFilters, WorkDetails, WorksQuery, WorksSort,
+    LIKE_AT_MOST, QUERIED_AT_MOST, Queried, QueriedPage, QueryFilters, SortKey, WorkDetails, WorksAfter, WorksQuery,
+    WorksSort,
 };
 pub use queued::{ListItems, ListKind, QUEUED_AT_MOST, QueueTitle};
 pub use rules::{
-    CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound,
-    RuleProblem, RuleScope, SmartRule, UNITS, rule_fields,
+    CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,
+    RulePlace, RuleProblem, RuleScope, SmartRule, UNITS, rule_fields,
 };
 pub use scanned::{
     FileFacts, Group, GroupFile, GroupPart, Guess, KnownFile, MISSING_FOR, NewPart, Regrouped, ScanTarget, WatchTarget,

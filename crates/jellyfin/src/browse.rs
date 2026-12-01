@@ -330,8 +330,11 @@ async fn works_query(
         profile: Some(caller.token.profile),
         sort,
         descending,
+        // Jellyfin pages by `StartIndex` and `Limit`.
         offset,
         limit,
+        after: None,
+        at_most: None,
     }))
 }
 

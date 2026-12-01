@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT w.id AS \"id!: Uuid\", w.title, w.year, f.path\n               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n               JOIN works w ON w.id = c.work_id JOIN match_attempts a ON a.work_id = w.id\n               WHERE f.location_id = ?1 AND w.origin = 'unidentified' AND w.id != ?2\n                 AND substr(f.path, 1, length(?3)) = ?3",
+  "query": "SELECT DISTINCT w.id AS \"id!: Uuid\", w.title, w.year, f.path\n           FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n           JOIN works w ON w.id = c.work_id JOIN match_attempts a ON a.work_id = w.id\n           WHERE f.location_id = ?1 AND w.origin = 'unidentified' AND w.id != ?2\n             AND substr(f.path, 1, length(?3)) = ?3",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       false
     ]
   },
-  "hash": "4fdd3784700a02422af48b4a41949baba7ae5e0b6c641ce356e1d97e2eccdf92"
+  "hash": "b29c348fd92509f4d5f58a9bbee8e1f1c1cc3e77688b8a78fd87d0785f9daad6"
 }

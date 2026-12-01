@@ -4,7 +4,7 @@
 // its path and its best candidates, and the files it couldn't read, with
 // the reason. Under the works waiting, the close calls: works matched
 // without a clear lead, quiet, for a look.
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, NavLink } from "react-router";
@@ -13,8 +13,22 @@ import { count, when } from "../format";
 import { t as translate } from "../i18n";
 import type { components } from "../schema";
 import { librariesQuery } from "../shell";
-import { closeCallsQuery, needsMatchQuery } from "../waiting";
-import { Badge, Button, buttonClass, cx, EmptyState, Field, Icon, kindIcon, Notice, Problem, Skeleton } from "../ui";
+import { needsMatchKey } from "../waiting";
+import {
+  Badge,
+  Button,
+  buttonClass,
+  cx,
+  EmptyState,
+  Field,
+  Icon,
+  kindIcon,
+  LoadMore,
+  Notice,
+  pagesItems,
+  Problem,
+  Skeleton,
+} from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, useSay } from "./common";
 
 type Waiting = components["schemas"]["WaitingInfo"];
@@ -23,12 +37,37 @@ type Reason = components["schemas"]["ReasonInfo"];
 type ProblemFile = components["schemas"]["ProblemInfo"];
 type CloseCall = components["schemas"]["CloseCallInfo"];
 
-export { needsMatchQuery };
+/** A page's `after`: none for the first (specs/api.md#listings). */
+const after = (pageParam: string) => (pageParam ? { after: pageParam } : {});
 
-export const problemsQuery = {
+/** The works waiting, newest first, a page at a time; the first page's `total` counts them all. */
+export const needsMatchPagesQuery = infiniteQueryOptions({
+  queryKey: [...needsMatchKey, "pages"],
+  queryFn: ({ pageParam }) => call(api.GET("/api/v1/libraries/needs-match", { params: { query: after(pageParam) } })),
+  initialPageParam: "",
+  getNextPageParam: (page) => page.next ?? undefined,
+});
+
+/**
+ * The close calls (specs/scanning.md#needs-a-match): works matched
+ * without a clear lead, listed under Needs a match for an administrator to
+ * check, a page at a time. They aren't waiting: they play as matched, and
+ * the tab's count leaves them out.
+ */
+export const closeCallsQuery = infiniteQueryOptions({
+  queryKey: ["settings", "close-calls"],
+  queryFn: ({ pageParam }) => call(api.GET("/api/v1/libraries/close-calls", { params: { query: after(pageParam) } })),
+  initialPageParam: "",
+  getNextPageParam: (page) => page.next ?? undefined,
+});
+
+/** The files with problems, a page at a time. */
+export const problemsQuery = infiniteQueryOptions({
   queryKey: ["settings", "problems"],
-  queryFn: () => call(api.GET("/api/v1/libraries/problems")),
-};
+  queryFn: ({ pageParam }) => call(api.GET("/api/v1/libraries/problems", { params: { query: after(pageParam) } })),
+  initialPageParam: "",
+  getNextPageParam: (page) => page.next ?? undefined,
+});
 
 const back = () => ({ to: "/settings/libraries", label: translate("settings:libraries.back") });
 
@@ -39,21 +78,22 @@ const retriesAtMost = 60;
 /** Settings → Libraries' three parts, with what waits in each. */
 export function LibraryTabs() {
   const { t } = useTranslation("settings");
-  const waiting = useQuery(needsMatchQuery);
-  const problems = useQuery(problemsQuery);
+  const waiting = useInfiniteQuery(needsMatchPagesQuery);
+  const problems = useInfiniteQuery(problemsQuery);
+  const problemsTotal = problems.data?.pages[0]?.total;
   const tabs: { to: string; label: string; count?: number; said?: (n: string) => string }[] = [
     { to: "/settings/libraries", label: t("libraries.back") },
     {
       to: "/settings/libraries/match",
       label: t("attention.needsMatch"),
-      count: waiting.data?.total,
+      count: waiting.data?.pages[0]?.total,
       said: (n) => t("attention.waitingCount", { shown: n }),
     },
     {
       to: "/settings/libraries/problems",
       label: t("attention.problems"),
-      count: problems.data?.total,
-      said: (n) => t("libraries.files", { count: problems.data?.total ?? 0, shown: n }),
+      count: problemsTotal,
+      said: (n) => t("libraries.files", { count: problemsTotal ?? 0, shown: n }),
     },
   ];
   return (
@@ -232,20 +272,19 @@ type Done = { item: Waiting; at: number; text: ReactNode; words: string };
 /** Needs a match: the works waiting, newest first. */
 export function NeedsMatchPage() {
   const { t } = useTranslation("settings");
-  const list = useQuery(needsMatchQuery);
+  const list = useInfiniteQuery(needsMatchPagesQuery);
   const [done, setDone] = useState<Record<string, Done>>({});
   // What was chosen stays where it was, said, after the list is read again.
-  const items = [...(list.data?.items ?? [])];
+  const items = pagesItems(list.data, (item) => item.id);
   for (const choice of Object.values(done).sort((a, b) => a.at - b.at)) {
     if (!items.some((item) => item.id === choice.item.id))
       items.splice(Math.min(choice.at, items.length), 0, choice.item);
   }
-  const more = list.data ? list.data.total - list.data.items.length : 0;
   return (
     <div className="flex flex-col gap-section" aria-busy={list.isPending || undefined}>
       <AreaHead area="libraries" title={t("attention.needsMatch")} back={back()} line={t("attention.needsMatchLine")} />
       <LibraryTabs />
-      {list.error && <Problem error={list.error} retry={() => void list.refetch()} />}
+      {list.error && !list.isFetchNextPageError && <Problem error={list.error} retry={() => void list.refetch()} />}
       {list.isPending && <Skeleton className="h-64 w-full max-w-[52rem]" />}
       {list.data && items.length === 0 && (
         <EmptyState icon="check" title={t("attention.nothing")}>
@@ -264,7 +303,7 @@ export function NeedsMatchPage() {
           ))}
         </ol>
       )}
-      {more > 0 && <p className="text-sm text-muted">{t("attention.moreWaiting", { more: count(more) })}</p>}
+      <LoadMore list={list} className="max-w-[52rem] text-center" />
       <CloseCalls />
     </div>
   );
@@ -334,24 +373,24 @@ function namedWithId(candidate: Candidate): string {
 /** The close calls: matched, and worth a look. Quiet, and not counted in the tab. */
 function CloseCalls() {
   const { t } = useTranslation("settings");
-  const list = useQuery(closeCallsQuery);
+  const list = useInfiniteQuery(closeCallsQuery);
   const heading = useId();
   // Settled here, it stays where it was, said, after the list is read again.
   const [settled, setSettled] = useState<Record<string, { item: CloseCall; at: number; settled: Settled }>>({});
-  const items = [...(list.data?.items ?? [])];
+  const items = pagesItems(list.data, (item) => item.id);
   for (const kept of Object.values(settled).sort((a, b) => a.at - b.at)) {
     if (!items.some((item) => item.id === kept.item.id)) items.splice(Math.min(kept.at, items.length), 0, kept.item);
   }
   if (list.isPending) return null;
-  if (list.error) return <Problem error={list.error} retry={() => void list.refetch()} />;
+  if (list.error && !list.isFetchNextPageError) return <Problem error={list.error} retry={() => void list.refetch()} />;
   if (items.length === 0) return null;
-  const more = list.data.total - list.data.items.length;
+  const total = list.data?.pages[0]?.total ?? items.length;
   return (
     <section aria-labelledby={heading} className="flex max-w-[52rem] flex-col gap-stack">
       <div className="flex flex-col gap-1">
         <h2 id={heading} className="flex flex-wrap items-baseline gap-2 font-display text-subheading">
           {t("attention.close.title")}
-          <span className="font-sans text-md text-muted">{count(list.data.total)}</span>
+          <span className="font-sans text-md text-muted">{count(total)}</span>
         </h2>
         <p className="max-w-[40rem] text-base text-pretty text-ink-soft">{t("attention.close.line")}</p>
       </div>
@@ -365,7 +404,7 @@ function CloseCalls() {
           />
         ))}
       </ul>
-      {more > 0 && <p className="text-sm text-muted">{t("attention.more", { more: count(more) })}</p>}
+      <LoadMore list={list} className="text-center" />
     </section>
   );
 }
@@ -532,7 +571,7 @@ function WaitingItem(props: { item: Waiting; done?: Done; onDone: (text: ReactNo
     props.onDone(text, words);
     say(words);
     // The works named alike went with it; the tabs' counts change too.
-    void client.invalidateQueries({ queryKey: needsMatchQuery.queryKey });
+    void client.invalidateQueries({ queryKey: needsMatchKey });
   };
   const choose = useMutation({
     mutationFn: (candidate: Candidate) =>
@@ -784,23 +823,23 @@ export function ProblemsPage() {
   const client = useQueryClient();
   // Asked for again every few seconds while one is being tried again: it
   // leaves the list when the probe reads it, or says it failed again.
-  const list = useQuery({
+  const list = useInfiniteQuery({
     ...problemsQuery,
     // For a few minutes at most: a file the probe passes by (changed
-    // since) stays marked until a scan.
+    // since) stays marked until a scan. Every page shown is read again:
+    // the one tried may be on any.
     refetchInterval: (query) =>
       query.state.dataUpdateCount - triedAt.current < retriesAtMost &&
-      query.state.data?.items.some((file) => file.retrying)
+      query.state.data?.pages.some((page) => page.items.some((file) => file.retrying))
         ? retryEvery
         : false,
   });
-  const items = list.data?.items ?? [];
-  const more = list.data ? list.data.total - items.length : 0;
+  const items = pagesItems(list.data, (file) => file.id);
   return (
     <div className="flex flex-col gap-section" aria-busy={list.isPending || undefined}>
       <AreaHead area="libraries" title={t("attention.problems")} back={back()} line={t("attention.problemsLine")} />
       <LibraryTabs />
-      {list.error && <Problem error={list.error} retry={() => void list.refetch()} />}
+      {list.error && !list.isFetchNextPageError && <Problem error={list.error} retry={() => void list.refetch()} />}
       {list.isPending && <Skeleton className="h-40 w-full max-w-[52rem]" />}
       {list.data && items.length === 0 && (
         <EmptyState icon="check" title={t("attention.noProblems")}>
@@ -821,7 +860,7 @@ export function ProblemsPage() {
           ))}
         </ul>
       )}
-      {more > 0 && <p className="text-sm text-muted">{t("attention.more", { more: count(more) })}</p>}
+      <LoadMore list={list} className="max-w-[52rem] text-center" />
     </div>
   );
 }

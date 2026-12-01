@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id!: Uuid\", c.library_id AS \"library_id!: Uuid\", c.category_id AS \"category_id?: Uuid\",\n                      c.builtin, c.title, c.renamed AS \"renamed!: bool\", c.summary, c.kind, c.rule, c.sort, c.poster,\n                      c.home_position, c.library_position, c.kept_by AS \"kept_by?: Uuid\", c.kept_by_name,\n                      c.created, c.seq\n               FROM collections c\n               WHERE c.library_id = ?1 ORDER BY c.sort_title, c.id",
+  "query": "SELECT c.id AS \"id!: Uuid\", c.library_id AS \"library_id!: Uuid\", c.builtin, c.title, c.sort_title, c.renamed AS \"renamed!: bool\", c.summary, c.kind, c.rule, c.sort, c.poster,\n                      c.home_position, c.library_position, c.kept_by AS \"kept_by?: Uuid\", c.kept_by_name,\n                      c.created, c.updated, c.seq\n               FROM collections c\n               WHERE c.id = ?1",
   "describe": {
     "columns": [
       {
@@ -26,19 +26,8 @@
         }
       },
       {
-        "name": "category_id?: Uuid",
-        "ordinal": 2,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "collections",
-            "name": "category_id"
-          }
-        }
-      },
-      {
         "name": "builtin",
-        "ordinal": 3,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,12 +38,23 @@
       },
       {
         "name": "title",
-        "ordinal": 4,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "collections",
             "name": "title"
+          }
+        }
+      },
+      {
+        "name": "sort_title",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "sort_title"
           }
         }
       },
@@ -180,8 +180,19 @@
         }
       },
       {
-        "name": "seq",
+        "name": "updated",
         "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "updated"
+          }
+        }
+      },
+      {
+        "name": "seq",
+        "ordinal": 17,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -198,21 +209,22 @@
       true,
       false,
       true,
-      true,
       false,
       false,
-      true,
       false,
       true,
       false,
       true,
+      false,
       true,
       true,
       true,
       true,
+      true,
+      false,
       false,
       false
     ]
   },
-  "hash": "ec23a2f8239e9f494e3d58cb840729218fb0b246eb187be19d170def6af8a592"
+  "hash": "4ca08bd43e6d6236c6fd5bc4a1709c8c03f8493f4d183d3faf6b81978d34a19d"
 }

@@ -9,8 +9,8 @@
 
 use uuid::Uuid;
 
-use crate::rules::{RuleScope, SmartRule};
-use crate::{Access, Catalog, CatalogError, invalid, now_ms};
+use crate::rules::{RulePlace, RuleScope, SmartRule};
+use crate::{Access, Catalog, CatalogError, MoveTo, invalid, now_ms};
 
 /// A playlist's title, in characters.
 pub const PLAYLIST_TITLE_AT_MOST: usize = 200;
@@ -42,6 +42,25 @@ pub struct PlaylistEntry {
     /// entries are its works', as it has none of its own.
     pub id: Uuid,
     pub work: Uuid,
+}
+
+/// Where a page of a playlist's entries ends (api.md#listings).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PlaylistPlace {
+    /// A smart one's: after a work in its rule's order.
+    Rule(RulePlace),
+    /// After this entry, where it is now; one taken out meanwhile, after
+    /// the place it had.
+    Entry { position: u64, id: Uuid },
+}
+
+/// A page of a playlist's entries, how many it has that the profile sees,
+/// and where the next page starts, if there's one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct PlaylistEntries {
+    pub items: Vec<PlaylistEntry>,
+    pub total: i64,
+    pub next: Option<PlaylistPlace>,
 }
 
 fn clean_title(title: &str) -> Result<String, CatalogError> {
@@ -349,14 +368,14 @@ impl Catalog {
         Ok(Some(usize::try_from(removed).unwrap_or(usize::MAX)))
     }
 
-    /// Moves an entry of `profile`'s playlist to `index` (from 0). `None`
-    /// if there's no such playlist or entry.
+    /// Moves an entry of `profile`'s playlist to `to`. `None` if there's
+    /// no such playlist or entry (or entry to put it after).
     pub async fn move_in_playlist(
         &self,
         profile: Uuid,
         id: Uuid,
         entry: Uuid,
-        index: usize,
+        to: MoveTo,
     ) -> Result<Option<()>, CatalogError> {
         let mut tx = self.db.write().await?;
         let there = sqlx::query_scalar!(
@@ -372,7 +391,8 @@ impl Catalog {
         let mut order = entries_in_order(&mut tx, id).await?;
         let Some(at) = order.iter().position(|e| *e == entry) else { return Ok(None) };
         order.remove(at);
-        order.insert(index.min(order.len()), entry);
+        let Some(to) = to.place(&order, at, entry) else { return Ok(None) };
+        order.insert(to, entry);
         renumber(&mut tx, &order).await?;
         touch(&mut tx, id, now_ms(&self.context)).await?;
         tx.commit().await?;
@@ -414,6 +434,98 @@ impl Catalog {
         .fetch_all(self.db.read())
         .await?;
         Ok(rows.into_iter().map(|r| PlaylistEntry { id: r.id, work: r.work }).collect())
+    }
+
+    /// [`Catalog::playlist_entries`] a page at a time, by keyset
+    /// (api.md#listings): at most `limit` after `after`. `None` when
+    /// `after` is a place in another kind of playlist.
+    pub async fn playlist_entries_after(
+        &self,
+        access: &Access,
+        playlist: &Playlist,
+        after: Option<&PlaylistPlace>,
+        limit: u32,
+    ) -> Result<Option<PlaylistEntries>, CatalogError> {
+        let wanted = usize::try_from(limit).unwrap_or(usize::MAX);
+        if let Some(rule) = &playlist.rule {
+            let after = match after {
+                None => None,
+                Some(PlaylistPlace::Rule(place)) => Some(place),
+                Some(PlaylistPlace::Entry { .. }) => return Ok(None),
+            };
+            // As many as the whole list has: its rule's limit, else the
+            // most a playlist holds.
+            let mut capped = rule.clone();
+            capped.limit = Some(rule.limit.map_or(ENTRIES_AT_MOST as u32, |l| l.min(ENTRIES_AT_MOST as u32)));
+            let page = self
+                .evaluate_rule_after(access, playlist.profile, &capped, RuleScope::Everywhere, None, after, limit)
+                .await?;
+            return Ok(Some(PlaylistEntries {
+                items: page.items.into_iter().map(|w| PlaylistEntry { id: w.id, work: w.id }).collect(),
+                total: page.total,
+                next: page.next.map(PlaylistPlace::Rule),
+            }));
+        }
+        let (after_position, after_id) = match after {
+            None => (None, None),
+            Some(PlaylistPlace::Entry { position, id }) => (Some(f64::from_bits(*position)), Some(*id)),
+            Some(PlaylistPlace::Rule(_)) => return Ok(None),
+        };
+        let (libraries, rules) = (access.libraries_json(), access.rules_json());
+        let fetched = i64::from(limit) + 1;
+        let mut read = self.db.read().begin().await?;
+        let rows = sqlx::query!(
+            r#"SELECT e.id AS "id!: Uuid", w.id AS "work!: Uuid", e.position AS "position!: f64"
+               FROM playlist_entries e JOIN works w ON w.id = e.work_id
+               WHERE e.playlist_id = ?1
+                 -- After the entry shown last, where it is now (a move renumbers them), else where it was.
+                 AND (?4 IS NULL OR (e.position, e.id) > (COALESCE((SELECT a.position FROM playlist_entries a
+                                                                     WHERE a.id = ?4 AND a.playlist_id = ?1), ?5), ?4))
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
+               ORDER BY e.position, e.id LIMIT ?6"#,
+            playlist.id,
+            libraries,
+            rules,
+            after_id,
+            after_position,
+            fetched
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        let total = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM playlist_entries e JOIN works w ON w.id = e.work_id
+               WHERE e.playlist_id = ?1
+                 AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = w.id
+                             AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                 AND (?3 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?3) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))"#,
+            playlist.id,
+            libraries,
+            rules
+        )
+        .fetch_one(&mut *read)
+        .await?;
+        let next = rows
+            .get(wanted)
+            .and(rows.get(wanted.saturating_sub(1)))
+            .map(|r| PlaylistPlace::Entry { position: r.position.to_bits(), id: r.id });
+        let items = rows.into_iter().take(wanted).map(|r| PlaylistEntry { id: r.id, work: r.work }).collect();
+        Ok(Some(PlaylistEntries { items, total, next }))
     }
 
     /// The playlists of `profile` that hold `work`, by title.

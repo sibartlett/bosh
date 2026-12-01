@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id!: Uuid\", c.library_id AS \"library_id!: Uuid\", c.builtin, c.title, c.renamed AS \"renamed!: bool\", c.summary, c.kind, c.rule, c.sort, c.poster,\n                      c.home_position, c.library_position, c.kept_by AS \"kept_by?: Uuid\", c.kept_by_name,\n                      c.created, c.updated, c.seq\n               FROM collections c\n               WHERE c.id = ?1",
+  "query": "SELECT c.id AS \"id!: Uuid\", c.library_id AS \"library_id!: Uuid\", c.builtin, c.title, c.sort_title, c.renamed AS \"renamed!: bool\", c.summary, c.kind, c.rule, c.sort, c.poster,\n                              c.home_position, c.library_position, c.kept_by AS \"kept_by?: Uuid\", c.kept_by_name,\n                              c.created, c.updated, c.seq\n                       FROM collections c\n                       WHERE c.library_id = ?1\n                         AND (?4 IS NULL OR c.updated < ?2 OR (c.updated = ?2 AND (c.sort_title, c.id) > (?3, ?4)))\n                       ORDER BY c.updated DESC, c.sort_title, c.id",
   "describe": {
     "columns": [
       {
@@ -48,8 +48,19 @@
         }
       },
       {
-        "name": "renamed!: bool",
+        "name": "sort_title",
         "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "collections",
+            "name": "sort_title"
+          }
+        }
+      },
+      {
+        "name": "renamed!: bool",
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "summary",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -71,7 +82,7 @@
       },
       {
         "name": "kind",
-        "ordinal": 6,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -82,7 +93,7 @@
       },
       {
         "name": "rule",
-        "ordinal": 7,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "sort",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "poster",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "home_position",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -126,7 +137,7 @@
       },
       {
         "name": "library_position",
-        "ordinal": 11,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -137,7 +148,7 @@
       },
       {
         "name": "kept_by?: Uuid",
-        "ordinal": 12,
+        "ordinal": 13,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -148,7 +159,7 @@
       },
       {
         "name": "kept_by_name",
-        "ordinal": 13,
+        "ordinal": 14,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -159,7 +170,7 @@
       },
       {
         "name": "created",
-        "ordinal": 14,
+        "ordinal": 15,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -170,7 +181,7 @@
       },
       {
         "name": "updated",
-        "ordinal": 15,
+        "ordinal": 16,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -181,7 +192,7 @@
       },
       {
         "name": "seq",
-        "ordinal": 16,
+        "ordinal": 17,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -192,12 +203,13 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 4
     },
     "nullable": [
       true,
       false,
       true,
+      false,
       false,
       false,
       true,
@@ -214,5 +226,5 @@
       false
     ]
   },
-  "hash": "9269f7cb4867a7e35ddad6379c0287f59ec706e20b52a8b0b835b28d911940da"
+  "hash": "79de9867b940394edfe8170abe21ecbb264289651fa7e60ad0040df67b982f0c"
 }

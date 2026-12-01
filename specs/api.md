@@ -263,10 +263,35 @@ GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwa
 }
 ```
 
-- `limit`: 1 to 200, default 50.
+- `limit`: 1 to 200, default 50. Outside that is `400`
+  `paging.badLimit`; an `after` that isn't one of the list's places is
+  `400` `paging.badAfter`.
 - `next` is opaque; passing it as `after` gives the next page. No `next`
   means the end. A page stays correct while things change: nothing is
-  skipped or shown twice.
+  skipped or shown twice. A place is the last item's id and its sort keys,
+  nothing more: every page is read with the asker's own access, so a made-up
+  place shows nothing a profile can't already see.
+- **Lists in their own order** (a playlist's entries, a collection's works
+  in its order) carry on from where the place's item now stands, so a move
+  or a removal above it doesn't skip or repeat; a place whose item has gone
+  carries on from where it stood. A rule sorted at random pages through the
+  day's shuffle, which changes when what the rule finds does.
+- Paged so: a library's works, letters aside; My List; watch history;
+  needs a match and close calls; problems; Live TV recordings; a library's
+  box sets and collections; a collection's works; a playlist's entries.
+- **Whole lists**, on purpose, each small by nature:
+  - accounts, profiles, sessions, apps, invitations: a household's worth;
+  - libraries, their folders, labels, rating systems, genres, Home's rows:
+    a handful each, set by administrators;
+  - a profile's playlists: at most 500;
+  - connections, integrations, metadata candidates, network devices: a
+    handful, or a provider's few answers;
+  - Live TV's rules, providers, groups and guides: set by hand, a few each;
+    `/live/schedule` is a window of at most 15 days, at most 500;
+  - Live TV's channels, guide and lineup page with `cursor` rather than
+    `after`, from before this was settled;
+  - a background kind's failures: the latest 200, with the total;
+  - activity's sessions and what's being sent: what's happening now.
 - `total` counts every match; it's given where the catalog keeps the count
   or it is cheap, and left out otherwise (`total_estimate` may say about how
   many).
@@ -672,7 +697,7 @@ none answers `404`, as a work it can't see does
 
 | Route | Does |
 |---|---|
-| `GET /libraries/{id}/box-sets` | The library's box sets for the profile, those with two of its films the profile may see, by name; a listing ([Listings](#listings)) with `sort` (`name`, `added`) and the cursor. Each: `id`, `name` (TMDB's, as given), `poster` (the chosen one, else the set's own from TMDB, else its first film's here), `have` (films the profile may see, in any library it sees), `of` (TMDB's count, only for a profile that sees the whole server), `hidden` (administrators only; hidden ones are listed only to them) |
+| `GET /libraries/{id}/box-sets` | The library's box sets for the profile, those with two of its films the profile may see, by name; a listing ([Listings](#listings)) by name, with `total`. Each: `id`, `name` (TMDB's, as given), `poster` (the chosen one, else the set's own from TMDB, else its first film's here), `have` (films the profile may see, in any library it sees), `of` (TMDB's count, only for a profile that sees the whole server), `hidden` (administrators only; hidden ones are listed only to them) |
 | `GET /box-sets/{id}` | One box set: the fields above, `summary`, `backdrop` (the set's own from TMDB, or none), and `parts` in release order. A part here is `{ "work": {…the work's card} }`; one the server doesn't have, given only to a profile that sees the whole server, is `{ "missing": { "title", "year" } }`, TMDB's, with no picture |
 | `GET /works/{id}/box-set` | The box set a movie is in, as above with its `parts` trimmed to the works here, and `current` marking this one; `204` when it's in none, or the profile sees no other of its films and doesn't see the whole server; a hidden one is `204` to everyone |
 | `PATCH /box-sets/{id}` | Administrators (`manage`): `{ "poster": "<artwork id>" \| null, "hidden": true \| false }`, either or both; `null` gives the poster back to the set's own from TMDB. Answers the box set. Its films and order aren't fields: sending them is `400`, naming them |
@@ -694,12 +719,21 @@ none answers `404`, as a work it can't see does
 ## Collections
 
 - **A library's collections**: `GET /libraries/{id}/collections` gives
-  them as one list, `items`, in the order `sort` asks: `title` (A to Z by
+  them a page at a time ([Listings](#listings)), with no `total`, in the
+  order `sort` asks: `title` (A to Z by
   sort title, the default), `added` (newest first) or `updated` (last
   changed first: its name, summary, rule, order or works). `q` keeps
   those whose name holds its words in order, accents and case aside, a
   built-in one's by the name in the request's language; up to 200
   characters. An order there isn't, or a longer `q`, is `422`.
+- **A collection's works**: `GET /collections/{id}/works` is a listing
+  ([Listings](#listings)), in the collection's order or by `sort`; the
+  offset it once took is gone.
+- **Moving one**: `PUT /collections/{id}/works/{work}/position` and
+  `PUT /playlists/{id}/entries/{entry}/position` take `{ "index": n }`
+  (from 0; past the end is last) or `{ "after": "<id>" }` (right after
+  that work or entry), one of them. A list shown a page at a time moves by
+  `after`, so what isn't loaded stays where it is.
 - **Gone**: collection categories, with their routes
   (`/libraries/{id}/collection-categories`,
   `/collection-categories/{id}`), the list's `categories` and a

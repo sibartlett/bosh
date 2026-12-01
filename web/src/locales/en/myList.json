@@ -12,8 +12,6 @@
     "title": "Your list is empty",
     "body": "Add a movie or show with My List on its page, and it appears here and on Home."
   },
-  "showMore": "Show more",
-  "loadingMore": "Loading more…",
   "rating": {
     "name": "Your rating",
     "for": "Your rating for {{title}}",

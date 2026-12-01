@@ -622,3 +622,184 @@ async fn a_librarys_scan_counts_its_files_past_it() {
     let missing = s.send(Method::GET, &format!("/api/v1/libraries/{}/scan", Uuid::from_u128(5)), None).await;
     assert_eq!(missing.status(), StatusCode::NOT_FOUND);
 }
+
+const BAD_LIMIT: &str = "`limit` must be a number from 1 to 200.";
+const BAD_AFTER: &str = "That page's place can't be read: start from the first page.";
+
+impl Server {
+    /// The ids on each page of `uri`, `limit` a page, from `after`; each
+    /// page but the last full, and the last without `next`. Each page counts
+    /// `total`.
+    async fn ids(&self, uri: &str, limit: usize, mut after: Option<String>, total: usize) -> Vec<String> {
+        let sep = if uri.contains('?') { '&' } else { '?' };
+        let mut seen = Vec::new();
+        loop {
+            let mut asked = format!("{uri}{sep}limit={limit}");
+            if let Some(after) = &after {
+                asked.push_str(&format!("&after={after}"));
+            }
+            let page = self.get(&asked).await;
+            assert_eq!(page["total"].as_u64(), Some(total as u64), "{asked}: {page}");
+            let items = page["items"].as_array().unwrap();
+            seen.extend(items.iter().map(|i| i["id"].as_str().unwrap().to_owned()));
+            match page.get("next").and_then(Value::as_str) {
+                Some(next) => {
+                    assert_eq!(items.len(), limit, "{asked}: {page}");
+                    after = Some(next.to_owned());
+                }
+                None => {
+                    assert!(items.len() <= limit);
+                    return seen;
+                }
+            }
+        }
+    }
+
+    /// The place a page of `uri`, `limit` long, ends at, and its ids.
+    async fn first(&self, uri: &str, limit: usize) -> (Vec<String>, String) {
+        let sep = if uri.contains('?') { '&' } else { '?' };
+        let page = self.get(&format!("{uri}{sep}limit={limit}")).await;
+        let ids = page["items"].as_array().unwrap().iter().map(|i| i["id"].as_str().unwrap().to_owned()).collect();
+        (ids, page["next"].as_str().unwrap().to_owned())
+    }
+
+    /// A work waiting, with a file of its own: its id.
+    async fn waiting(&self, n: u8) -> Uuid {
+        let part = NewPart {
+            file: FileFacts {
+                path: format!("Nothing {n} (2026)/Nothing {n}.mkv"),
+                size: 10,
+                modified: None,
+                version: None,
+                fingerprint: Some(vec![10 + n; 8]),
+            },
+            position: 0,
+        };
+        let guess = Guess {
+            kind: "movie",
+            title: format!("Nothing {n}"),
+            year: Some(2026),
+            ids: Vec::new(),
+            edition: None,
+            episode: None,
+        };
+        let work = self.catalog.add_copy(self.location, vec![part], &guess).await.unwrap();
+        self.on("INSERT INTO match_attempts (work_id, tried, provider) VALUES (?1, 0, 'tmdb')", work, 0).await;
+        work
+    }
+
+    /// `sql` run with `id` as ?1 and `n` as ?2, if it has one.
+    async fn on(&self, sql: &'static str, id: Uuid, n: i64) {
+        let mut tx = self.db.write().await.unwrap();
+        let query = sqlx::query(sql).bind(id);
+        let query = if sql.contains("?2") { query.bind(n) } else { query };
+        query.execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+}
+
+/// `seen` holds each once, and `kept` in its order.
+fn each_once(seen: &[String], kept: &[String]) {
+    let unique: std::collections::HashSet<&String> = seen.iter().collect();
+    assert_eq!(unique.len(), seen.len(), "doubled: {seen:?}");
+    let in_order: Vec<&String> = seen.iter().filter(|id| kept.contains(id)).collect();
+    assert_eq!(in_order, kept.iter().collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn the_lists_needing_attention_page_as_they_change() {
+    let s = server(OWNER).await;
+    for n in 1..=7 {
+        s.waiting(n).await;
+    }
+    // Most added at once: ties on when, then by id.
+    s.write("UPDATE library_works SET added = added + 1 WHERE work_id IN (SELECT work_id FROM library_works ORDER BY work_id LIMIT 3)").await;
+    let uri = "/api/v1/libraries/needs-match";
+    let whole = s.ids(uri, 200, None, 8).await;
+    assert_eq!(whole.len(), 8);
+    for limit in [1, 3, 5] {
+        assert_eq!(s.ids(uri, limit, None, 8).await, whole, "by {limit}");
+    }
+    assert_eq!(s.ids(&format!("{uri}?library={}", s.library), 3, None, 8).await, whole);
+    // The work a page ends on is matched, as is one not seen yet, and
+    // another comes to wait.
+    let (seen, next) = s.first(uri, 3).await;
+    for id in [&seen[2], &whole[5]] {
+        s.on("DELETE FROM match_attempts WHERE work_id = ?1", id.parse().unwrap(), 0).await;
+    }
+    s.waiting(8).await;
+    let mut all = seen.clone();
+    all.extend(s.ids(uri, 3, Some(next), 7).await);
+    let kept: Vec<String> = whole.iter().filter(|id| **id != whole[5]).cloned().collect();
+    each_once(&all, &kept);
+    assert!(!all.contains(&whole[5]));
+
+    // Five are matched by a close call, three at the same time.
+    let matched: Vec<String> = kept[..5].to_vec();
+    for (n, id) in matched.iter().enumerate() {
+        let work: Uuid = id.parse().unwrap();
+        s.on("UPDATE works SET origin = 'provider' WHERE id = ?1", work, 0).await;
+        s.on(
+            "INSERT INTO match_close_calls (work_id, decided, provider, settled, chosen)
+             VALUES (?1, ?2, 'tmdb', 'votes', '{\"id\": \"1\", \"title\": \"Something\"}')",
+            work,
+            1_795_000_000_000 + i64::try_from(n.min(2)).unwrap(),
+        )
+        .await;
+    }
+    let uri = "/api/v1/libraries/close-calls";
+    let whole = s.ids(uri, 200, None, 5).await;
+    let mut expected = matched.clone();
+    let decided = |id: &String| matched.iter().position(|m| m == id).unwrap().min(2);
+    expected.sort_by_key(|id| std::cmp::Reverse((decided(id), id.parse::<Uuid>().unwrap())));
+    assert_eq!(whole, expected, "the latest first, then by id");
+    for limit in [1, 2, 4] {
+        assert_eq!(s.ids(uri, limit, None, 5).await, whole, "by {limit}");
+    }
+    let (seen, next) = s.first(uri, 2).await;
+    s.on("DELETE FROM match_close_calls WHERE work_id = ?1", seen[1].parse().unwrap(), 0).await;
+    let mut all = seen.clone();
+    all.extend(s.ids(uri, 2, Some(next), 4).await);
+    each_once(&all, &whole);
+
+    // Every file a problem: by path, then id.
+    s.write("UPDATE files SET probe_error = 'Invalid data', probe_version = 1").await;
+    let uri = "/api/v1/libraries/problems";
+    let whole = s.ids(uri, 200, None, 9).await;
+    for limit in [1, 2, 4] {
+        assert_eq!(s.ids(uri, limit, None, 9).await, whole, "by {limit}");
+    }
+    let (seen, next) = s.first(uri, 4).await;
+    // The one it ends on is read, as is one not seen; another goes wrong.
+    for id in [&seen[3], &whole[6]] {
+        s.on("UPDATE files SET probe_error = NULL WHERE id = ?1", id.parse().unwrap(), 0).await;
+    }
+    let mut all = seen.clone();
+    all.extend(s.ids(uri, 4, Some(next), 7).await);
+    let kept: Vec<String> = whole.iter().filter(|id| **id != whole[6]).cloned().collect();
+    each_once(&all, &kept);
+
+    // Each list's `limit` and `after`.
+    let history = format!("{}{}", "0".repeat(32), hex("12"));
+    let set = format!("{}{}", "0".repeat(32), hex("\"x\""));
+    for uri in ["/api/v1/libraries/needs-match", "/api/v1/libraries/close-calls", "/api/v1/libraries/problems"] {
+        for limit in ["1", "200"] {
+            s.get(&format!("{uri}?limit={limit}")).await;
+        }
+        for limit in ["0", "201", "-1"] {
+            let response = s.send(Method::GET, &format!("{uri}?limit={limit}"), None).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri} {limit}");
+            assert_eq!(json(response).await["message"], BAD_LIMIT);
+        }
+        let other = if uri.ends_with("problems") { &history } else { &set };
+        for after in ["zz", "abc", "", other] {
+            let response = s.send(Method::GET, &format!("{uri}?after={after}"), None).await;
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{uri} {after}");
+            assert_eq!(json(response).await["message"], BAD_AFTER);
+        }
+    }
+}
+
+fn hex(text: &str) -> String {
+    text.bytes().map(|b| format!("{b:02x}")).collect()
+}

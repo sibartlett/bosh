@@ -11,6 +11,9 @@
 
 use std::collections::HashMap;
 
+use serde::{Deserialize, Serialize};
+use sqlx::sqlite::{Sqlite, SqliteTypeInfo, SqliteValueRef};
+use sqlx::{Decode, TypeInfo, ValueRef};
 use uuid::Uuid;
 
 use crate::played::as_json;
@@ -82,6 +85,93 @@ impl WorksSort {
     }
 }
 
+/// A value a list is sorted by, as SQLite holds it: what a page's place
+/// keeps, so the next page starts after it (api.md#listings). A real is
+/// kept by its bits, so it reads back exactly.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum SortKey {
+    #[serde(rename = "n")]
+    Null,
+    #[serde(rename = "i")]
+    Int(i64),
+    #[serde(rename = "r")]
+    Real(u64),
+    #[serde(rename = "t")]
+    Text(String),
+}
+
+impl SortKey {
+    pub fn real(value: f64) -> Self {
+        Self::Real(value.to_bits())
+    }
+
+    /// The order SQLite sorts values in: none first, then numbers, then
+    /// text (by its bytes).
+    pub fn sql_cmp(&self, other: &Self) -> std::cmp::Ordering {
+        use std::cmp::Ordering;
+        let rank = |key: &Self| match key {
+            Self::Null => 0,
+            Self::Int(_) | Self::Real(_) => 1,
+            Self::Text(_) => 2,
+        };
+        let number = |key: &Self| match key {
+            Self::Int(n) => *n as f64,
+            Self::Real(bits) => f64::from_bits(*bits),
+            _ => 0.0,
+        };
+        match (self, other) {
+            (Self::Int(a), Self::Int(b)) => a.cmp(b),
+            (Self::Text(a), Self::Text(b)) => a.as_bytes().cmp(b.as_bytes()),
+            (a, b) if rank(a) == 1 && rank(b) == 1 => number(a).partial_cmp(&number(b)).unwrap_or(Ordering::Equal),
+            (a, b) => rank(a).cmp(&rank(b)),
+        }
+    }
+
+    /// The parts a query binds it as: which it is, and its value as each.
+    pub(crate) fn binds(key: Option<&Self>) -> (Option<&'static str>, Option<i64>, Option<f64>, Option<String>) {
+        match key {
+            None => (None, None, None, None),
+            Some(Self::Null) => (Some("n"), None, None, None),
+            Some(Self::Int(n)) => (Some("i"), Some(*n), None, None),
+            Some(Self::Real(bits)) => (Some("r"), None, Some(f64::from_bits(*bits)), None),
+            Some(Self::Text(text)) => (Some("t"), None, None, Some(text.clone())),
+        }
+    }
+}
+
+impl sqlx::Type<Sqlite> for SortKey {
+    fn type_info() -> SqliteTypeInfo {
+        <String as sqlx::Type<Sqlite>>::type_info()
+    }
+
+    fn compatible(_: &SqliteTypeInfo) -> bool {
+        true
+    }
+}
+
+impl<'r> Decode<'r, Sqlite> for SortKey {
+    fn decode(value: SqliteValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
+        if value.is_null() {
+            return Ok(Self::Null);
+        }
+        let kind = value.type_info().name().to_owned();
+        Ok(match kind.as_str() {
+            "INTEGER" | "BOOLEAN" => Self::Int(<i64 as Decode<Sqlite>>::decode(value)?),
+            "REAL" => Self::real(<f64 as Decode<Sqlite>>::decode(value)?),
+            _ => Self::Text(<String as Decode<Sqlite>>::decode(value)?),
+        })
+    }
+}
+
+/// Where a page of works starts: after the work with this sort key, sort
+/// title and id, in the query's order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorksAfter {
+    pub key: SortKey,
+    pub sort_title: String,
+    pub id: Uuid,
+}
+
 /// What a query keeps. Each list keeps works with any of its values, and
 /// an empty list keeps everything.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -127,6 +217,12 @@ pub struct WorksQuery {
     pub offset: u32,
     /// At most this many; [`QUERIED_AT_MOST`] at most.
     pub limit: u32,
+    /// Only those after this one, in the order asked (keyset paging, never
+    /// with [`WorksSort::Random`]).
+    pub after: Option<WorksAfter>,
+    /// Only the first this many in the order asked, the rest as if not
+    /// found (a rule's limit): `total` counts no more.
+    pub at_most: Option<u32>,
 }
 
 /// A work a query found.
@@ -139,6 +235,15 @@ pub struct Queried {
     pub year: Option<i64>,
     /// A library seen that it's in, of those asked for.
     pub library: Option<Uuid>,
+    /// What it's sorted by, for a page's place ([`WorksAfter`]).
+    pub key: SortKey,
+}
+
+impl Queried {
+    /// Where a page that ends with it ends.
+    pub fn place(&self) -> WorksAfter {
+        WorksAfter { key: self.key.clone(), sort_title: self.sort_title.clone(), id: self.id }
+    }
 }
 
 /// A page of what a query found, and how many it found in all.
@@ -205,14 +310,82 @@ impl Catalog {
         } else {
             (i64::from(query.offset), i64::from(query.limit.min(QUERIED_AT_MOST)))
         };
-        let run = |offset: i64, limit: i64| {
+        // A rule's own order is never shuffled here: a shuffle is paged by
+        // the caller.
+        let after = query.after.as_ref().filter(|_| !random);
+        let (after_kind, after_int, after_real, after_text) = SortKey::binds(after.map(|a| &a.key));
+        let (after_title, after_id) = (after.map(|a| a.sort_title.clone()), after.map(|a| a.id));
+        let at_most = query.at_most.map(i64::from);
+        let run = |offset: i64, limit: i64, after_kind: Option<&'static str>| {
             sqlx::query!(
-                r#"SELECT w.id AS "id!: Uuid", w.kind, w.title, w.sort_title, w.year,
+                r#"WITH found AS (
+                 SELECT w.id, w.kind, w.title, w.sort_title, w.year,
                           (SELECT v.library_id FROM library_works v WHERE v.work_id = w.id
                              AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
                              AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2)))
-                           ORDER BY v.library_id LIMIT 1) AS "library?: Uuid",
-                          COUNT(*) OVER () AS "total!: i64"
+                           ORDER BY v.library_id LIMIT 1) AS library,
+                          CASE ?19
+                       WHEN 'name' THEN CASE WHEN w.kind = 'episode' THEN (
+                           -- An episode by its show, then its place in the show's run, specials after.
+                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
+                                  || printf('%05d%05d', CASE WHEN IFNULL(s."index", 0) = 0 THEN 99999 ELSE s."index" END,
+                                            IFNULL(w."index", 99999)) || IFNULL(w.date, '')
+                           FROM works r, works s WHERE r.id = w.root_id AND s.id = w.parent_id)
+                         ELSE lower(w.sort_title) END
+                       WHEN 'year' THEN w.year
+                       WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
+                       WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
+                                           AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
+                                           AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
+                       WHEN 'audience' THEN w.audience_rating
+                       WHEN 'critic' THEN w.critic_rating
+                       WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id),
+                                                    w.runtime)
+                       WHEN 'times' THEN (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
+                                          JOIN works e ON e.id = st.work_id
+                                          WHERE st.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))
+                       WHEN 'played_at' THEN NULLIF(max(
+                           (SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st JOIN works e ON e.id = st.work_id
+                            WHERE st.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id))),
+                           (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr JOIN works e ON e.id = pr.work_id
+                            WHERE pr.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))), 0)
+                       WHEN 'watched' THEN CASE WHEN w.kind = 'show' THEN (
+                           -- A show is watched when every episode here is, specials apart unless
+                           -- they're all it has here; as show_counts counts them, so it agrees with
+                           -- the Played badge: aired, not hidden, with a file of its own.
+                           SELECT IFNULL(CASE WHEN SUM(x.numbered) > 0
+                                              THEN SUM(x.numbered * x.own) > 0
+                                                   AND SUM(x.numbered * x.own * x.seen) = SUM(x.numbered * x.own)
+                                              ELSE SUM(x.own) > 0 AND SUM(x.own * x.seen) = SUM(x.own) END, 0)
+                           FROM (SELECT IFNULL(es."index", 0) > 0 AS numbered, IFNULL(st.watched, 0) AS seen,
+                                        EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL) AS own
+                                 FROM works e JOIN works es ON es.id = e.parent_id
+                                 LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?18
+                                 WHERE e.root_id = w.id AND e.kind = 'episode'
+                                   AND (e.date IS NULL OR e.date <= date(?24, 'unixepoch'))
+                                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
+                                     AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
+                                   AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
+    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) x)
+                         ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
+                               WHERE st.profile_id = ?18 AND st.work_id = w.id) END
+                       WHEN 'age' THEN COALESCE(w.min_age, -1)
+                       WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
+                                           AND t.kind = 'studio')
+                       WHEN 'folders' THEN w.kind = 'show'
+                       WHEN 'listed' THEN IFNULL((SELECT st.listed IS NOT NULL FROM work_states st
+                                                  WHERE st.profile_id = ?18 AND st.work_id = w.id), 0)
+                       WHEN 'place' THEN (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
+                                         + IFNULL(w."index", 0)
+                     END AS sort_key
                    FROM works w
                    WHERE w.kind IN (SELECT value FROM json_each(?1)) AND w.kind IN ('movie', 'show', 'episode')
                      -- An episode with a copy of its own: a double file's second is its first's.
@@ -306,134 +479,32 @@ impl Catalog {
                           OR instr(lower(IFNULL(w.original_title, '')), ?17) > 0
                           OR w.id IN (SELECT sn.id FROM search_words f JOIN search_names sn ON sn.rowid = f.rowid
                                       WHERE search_words MATCH ?23 AND sn.kind = 'work'))
-                   ORDER BY
-                     CASE WHEN ?20 = 0 THEN CASE ?19
-                       WHEN 'name' THEN CASE WHEN w.kind = 'episode' THEN (
-                           -- An episode by its show, then its place in the show's run, specials after.
-                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
-                                  || printf('%05d%05d', CASE WHEN IFNULL(s."index", 0) = 0 THEN 99999 ELSE s."index" END,
-                                            IFNULL(w."index", 99999)) || IFNULL(w.date, '')
-                           FROM works r, works s WHERE r.id = w.root_id AND s.id = w.parent_id)
-                         ELSE lower(w.sort_title) END
-                       WHEN 'year' THEN w.year
-                       WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
-                       WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
-                                           AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
-                                           AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                       WHEN 'audience' THEN w.audience_rating
-                       WHEN 'critic' THEN w.critic_rating
-                       WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id),
-                                                    w.runtime)
-                       WHEN 'times' THEN (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
-                                          JOIN works e ON e.id = st.work_id
-                                          WHERE st.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))
-                       WHEN 'played_at' THEN NULLIF(max(
-                           (SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st JOIN works e ON e.id = st.work_id
-                            WHERE st.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id))),
-                           (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr JOIN works e ON e.id = pr.work_id
-                            WHERE pr.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))), 0)
-                       WHEN 'watched' THEN CASE WHEN w.kind = 'show' THEN (
-                           -- A show is watched when every episode here is, specials apart unless
-                           -- they're all it has here; as show_counts counts them, so it agrees with
-                           -- the Played badge: aired, not hidden, with a file of its own.
-                           SELECT IFNULL(CASE WHEN SUM(x.numbered) > 0
-                                              THEN SUM(x.numbered * x.own) > 0
-                                                   AND SUM(x.numbered * x.own * x.seen) = SUM(x.numbered * x.own)
-                                              ELSE SUM(x.own) > 0 AND SUM(x.own * x.seen) = SUM(x.own) END, 0)
-                           FROM (SELECT IFNULL(es."index", 0) > 0 AS numbered, IFNULL(st.watched, 0) AS seen,
-                                        EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL) AS own
-                                 FROM works e JOIN works es ON es.id = e.parent_id
-                                 LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?18
-                                 WHERE e.root_id = w.id AND e.kind = 'episode'
-                                   AND (e.date IS NULL OR e.date <= date(?24, 'unixepoch'))
-                                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
-                                     AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
-                                   AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
-    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
-    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) x)
-                         ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
-                               WHERE st.profile_id = ?18 AND st.work_id = w.id) END
-                       WHEN 'age' THEN COALESCE(w.min_age, -1)
-                       WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
-                                           AND t.kind = 'studio')
-                       WHEN 'folders' THEN w.kind = 'show'
-                       WHEN 'listed' THEN IFNULL((SELECT st.listed IS NOT NULL FROM work_states st
-                                                  WHERE st.profile_id = ?18 AND st.work_id = w.id), 0)
-                       WHEN 'place' THEN (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
-                                         + IFNULL(w."index", 0)
-                     END END ASC,
-                     CASE WHEN ?20 = 1 THEN CASE ?19
-                       WHEN 'name' THEN CASE WHEN w.kind = 'episode' THEN (
-                           -- An episode by its show, then its place in the show's run, specials after.
-                           SELECT lower(r.sort_title) || char(0) || hex(r.id) || char(0)
-                                  || printf('%05d%05d', CASE WHEN IFNULL(s."index", 0) = 0 THEN 99999 ELSE s."index" END,
-                                            IFNULL(w."index", 99999)) || IFNULL(w.date, '')
-                           FROM works r, works s WHERE r.id = w.root_id AND s.id = w.parent_id)
-                         ELSE lower(w.sort_title) END
-                       WHEN 'year' THEN w.year
-                       WHEN 'released' THEN COALESCE(w.date, CAST(w.year AS TEXT))
-                       WHEN 'added' THEN (SELECT MAX(v.added) FROM library_works v WHERE v.work_id = w.id
-                                           AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3)))
-                                           AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
-                       WHEN 'audience' THEN w.audience_rating
-                       WHEN 'critic' THEN w.critic_rating
-                       WHEN 'runtime' THEN COALESCE((SELECT MAX(c.duration) FROM copies c WHERE c.work_id = w.id),
-                                                    w.runtime)
-                       WHEN 'times' THEN (SELECT IFNULL(SUM(st.times_watched), 0) FROM work_states st
-                                          JOIN works e ON e.id = st.work_id
-                                          WHERE st.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))
-                       WHEN 'played_at' THEN NULLIF(max(
-                           (SELECT IFNULL(MAX(st.last_watched), 0) FROM work_states st JOIN works e ON e.id = st.work_id
-                            WHERE st.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id))),
-                           (SELECT IFNULL(MAX(pr.updated), 0) FROM progress pr JOIN works e ON e.id = pr.work_id
-                            WHERE pr.profile_id = ?18 AND (e.id = w.id OR (w.kind = 'show' AND e.root_id = w.id)))), 0)
-                       WHEN 'watched' THEN CASE WHEN w.kind = 'show' THEN (
-                           -- A show is watched when every episode here is, specials apart unless
-                           -- they're all it has here; as show_counts counts them, so it agrees with
-                           -- the Played badge: aired, not hidden, with a file of its own.
-                           SELECT IFNULL(CASE WHEN SUM(x.numbered) > 0
-                                              THEN SUM(x.numbered * x.own) > 0
-                                                   AND SUM(x.numbered * x.own * x.seen) = SUM(x.numbered * x.own)
-                                              ELSE SUM(x.own) > 0 AND SUM(x.own * x.seen) = SUM(x.own) END, 0)
-                           FROM (SELECT IFNULL(es."index", 0) > 0 AS numbered, IFNULL(st.watched, 0) AS seen,
-                                        EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL) AS own
-                                 FROM works e JOIN works es ON es.id = e.parent_id
-                                 LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?18
-                                 WHERE e.root_id = w.id AND e.kind = 'episode'
-                                   AND (e.date IS NULL OR e.date <= date(?24, 'unixepoch'))
-                                   AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
-                                     AND (?3 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?3))))
-                                   AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
-    EXISTS (SELECT 1 FROM works w WHERE w.id = e.id
-    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
-    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
-                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
-    AND ((json_extract(r.value, '$.only') = 0
-          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
-               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
-         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) x)
-                         ELSE (SELECT IFNULL(MAX(st.watched), 0) FROM work_states st
-                               WHERE st.profile_id = ?18 AND st.work_id = w.id) END
-                       WHEN 'age' THEN COALESCE(w.min_age, -1)
-                       WHEN 'studio' THEN (SELECT MIN(t.value) FROM work_tags t WHERE t.work_id IN (w.id, w.root_id)
-                                           AND t.kind = 'studio')
-                       WHEN 'folders' THEN w.kind = 'show'
-                       WHEN 'listed' THEN IFNULL((SELECT st.listed IS NOT NULL FROM work_states st
-                                                  WHERE st.profile_id = ?18 AND st.work_id = w.id), 0)
-                       WHEN 'place' THEN (SELECT s."index" FROM works s WHERE s.id = w.parent_id) * 1000000
-                                         + IFNULL(w."index", 0)
-                     END END DESC,
-                     CASE WHEN ?19 = 'random' THEN w.id END,
-                     w.sort_title, w.id
-                   LIMIT ?21 OFFSET ?22"#,
+                   ), ranked AS (
+                 SELECT found.*, COUNT(*) OVER () AS total,
+                        ROW_NUMBER() OVER (ORDER BY CASE WHEN ?20 = 0 THEN sort_key END ASC,
+                                                    CASE WHEN ?20 = 1 THEN sort_key END DESC,
+                                                    CASE WHEN ?19 = 'random' THEN id END, sort_title, id) AS n
+                 FROM found
+               )
+               SELECT id AS "id!: Uuid", kind AS "kind!: String", title AS "title!: String",
+                      sort_title AS "sort_title!: String", year AS "year?: i64", library AS "library?: Uuid",
+                      sort_key AS "key!: SortKey", MIN(total, IFNULL(?27, total)) AS "total!: i64"
+               FROM ranked
+               WHERE (?27 IS NULL OR n <= ?27)
+                 -- After a page's place, in the order asked: no key (NULL) first ascending, last descending.
+                 AND (?26 IS NULL OR CASE WHEN ?20 = 0 THEN
+                        CASE WHEN ?26 = 'n' THEN sort_key IS NOT NULL OR (sort_title, id) > (?31, ?32)
+                        ELSE sort_key IS NOT NULL AND (sort_key > CASE ?26 WHEN 'i' THEN ?28 WHEN 'r' THEN ?29 ELSE ?30 END
+                             OR (sort_key = CASE ?26 WHEN 'i' THEN ?28 WHEN 'r' THEN ?29 ELSE ?30 END
+                                 AND (sort_title, id) > (?31, ?32))) END
+                      ELSE
+                        CASE WHEN ?26 = 'n' THEN sort_key IS NULL AND (sort_title, id) > (?31, ?32)
+                        ELSE sort_key IS NULL OR sort_key < CASE ?26 WHEN 'i' THEN ?28 WHEN 'r' THEN ?29 ELSE ?30 END
+                             OR (sort_key = CASE ?26 WHEN 'i' THEN ?28 WHEN 'r' THEN ?29 ELSE ?30 END
+                                 AND (sort_title, id) > (?31, ?32)) END
+                      END)
+               ORDER BY n
+               LIMIT ?21 OFFSET ?22"#,
                 kinds,
                 scope,
                 libraries,
@@ -458,14 +529,21 @@ impl Catalog {
                 offset,
                 matching,
                 today,
-                only
+                only,
+                after_kind,
+                at_most,
+                after_int,
+                after_real,
+                after_text,
+                after_title,
+                after_id
             )
             .fetch_all(self.db.read())
         };
-        let mut rows = run(offset, limit).await?;
+        let mut rows = run(offset, limit, after_kind).await?;
         // Past the end, or none asked for: how many there are, from the first.
-        if rows.is_empty() && (offset > 0 || limit == 0) {
-            let total = run(0, 1).await?.first().map_or(0, |r| r.total);
+        if rows.is_empty() && (offset > 0 || limit == 0 || after_kind.is_some()) {
+            let total = run(0, 1, None).await?.first().map_or(0, |r| r.total);
             return Ok(QueriedPage { items: Vec::new(), total });
         }
         let total = rows.first().map_or(0, |r| r.total);
@@ -478,6 +556,7 @@ impl Catalog {
                 sort_title: r.sort_title,
                 year: r.year,
                 library: r.library,
+                key: r.key,
             })
             .collect();
         Ok(QueriedPage { items, total })
@@ -668,6 +747,7 @@ impl Catalog {
                 sort_title: r.sort_title,
                 year: r.year,
                 library: None,
+                key: SortKey::Null,
             })
             .collect())
     }

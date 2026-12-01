@@ -373,6 +373,14 @@ time left on the end's status.
   is one grid of the library's collection posters, A to Z, recently added
   or recently updated, with a search by name once there are more than fit
   on a screen. Selecting a poster opens its members.
+- **Long lists load as they're scrolled**: a library's works, its
+  collections and box sets, a collection's works, a playlist's entries, My
+  List, recordings, History, Needs a match and Files with problems each
+  load a page and the next as the end comes into view, with Show more for
+  a keyboard or when it can't tell ([api.md](api.md#listings)). A new
+  search or sort starts again from the top. A playlist or collection
+  partly loaded is reordered as shown: a title dragged is placed after the
+  one it now follows, and what isn't loaded keeps its place.
 - **Sorts and filters** drawn from the server's browse description
   ([api.md](api.md#listings)): choices, ranges, toggles, text; the chosen
   ones are in the address, so a filtered view can be bookmarked. Saved
@@ -1169,7 +1177,8 @@ as an unknown one does.
 - **History**: plays across the server, newest first, by day: when, the
   title and its picture, who, the device and how it played, how long, and
   whether it finished or where it stopped; filtered by profile, library and
-  device, each a list of what's in the history; Show earlier plays. A
+  device, each a list of what's in the history; earlier plays load as
+  the list is scrolled. A
   profile deleted takes its history with it. Plays brought from Plex
   ([moving-in.md](moving-in.md#watch-state-and-history)) are finished
   plays on the device Plex named, their kind `plex`, saying "Played on
@@ -1220,8 +1229,9 @@ confirmed web-client session:
   seconds ([ops.md](ops.md#metrics)).
 - `GET /api/v1/activity/dashboard?range=24h|7d|30d`: each chart's series,
   by hour or day.
-- `GET /api/v1/activity/history?profile=&library=&device=&before=`: plays,
-  newest first, 50 at a time, with the filters' choices.
+- `GET /api/v1/activity/history?profile=&library=&device=&after=&limit=`:
+  plays, newest first, a listing ([api.md](api.md#listings)), with the
+  filters' choices.
 - `GET /api/v1/jobs`: running, waiting by class and kind with counts and
   reasons, retrying, and coming up; `GET /api/v1/jobs?kind=` lists a kind's
   jobs in order, and with `&class=` only those waiting in that class (a

@@ -18,7 +18,8 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use catalog::{
-    Access, CatalogError, Collection, CollectionChange, CollectionOrder, NewCollection, RowPlace, SmartRule,
+    Access, CatalogError, Collection, CollectionChange, CollectionOrder, CollectionPlace, CollectionsAfter, MoveTo,
+    NewCollection, RowPlace, RulePlace, SmartRule, SortKey, WorksAfter,
 };
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -28,13 +29,46 @@ use crate::artwork::PictureInfo;
 use crate::error::{ApiError, ErrorCode};
 use crate::language::Lang;
 use crate::libraries::{WorkInfo, cards, manager};
+use crate::paging;
 use crate::works::internal;
 use crate::{AppState, Viewer};
 
-/// How many works a page of a collection holds unless asked.
-const PAGE: u32 = 60;
-/// The most a page may hold.
-const PAGE_AT_MOST: u32 = 200;
+/// Where a page of a collection's or a playlist's works ends, as `next`
+/// keeps it, with the order it's a place in: after a work by what it's
+/// sorted by, after a place in a shuffle, after a manual collection's work
+/// by its keys and place, or after a playlist's entry by its place.
+#[derive(Serialize, Deserialize)]
+pub(crate) enum ListPlace {
+    #[serde(rename = "s")]
+    Sorted(String, SortKey, String),
+    #[serde(rename = "r")]
+    Shuffled(String, u32),
+    #[serde(rename = "f")]
+    Fixed(String, Vec<SortKey>, u64),
+    #[serde(rename = "e")]
+    Entry(u64),
+}
+
+impl ListPlace {
+    /// A rule's place, in `order`, as `next` keeps it, with its id.
+    pub(crate) fn of_rule(place: RulePlace, order: &str) -> (Uuid, Self) {
+        match place {
+            RulePlace::Sorted(after) => (after.id, Self::Sorted(order.to_owned(), after.key, after.sort_title)),
+            RulePlace::Shuffled { at, id } => (id, Self::Shuffled(order.to_owned(), at)),
+        }
+    }
+
+    /// The rule's place this is, in `order`; `None` if it isn't one there.
+    pub(crate) fn rule(self, id: Uuid, order: &str) -> Option<RulePlace> {
+        match self {
+            Self::Sorted(o, key, sort_title) if o == order => {
+                Some(RulePlace::Sorted(WorksAfter { key, sort_title, id }))
+            }
+            Self::Shuffled(o, at) if o == order => Some(RulePlace::Shuffled { at, id }),
+            _ => None,
+        }
+    }
+}
 /// How many works the preview shows.
 const PREVIEW_WORKS: u32 = 8;
 
@@ -92,11 +126,14 @@ pub(crate) struct MadeInfo {
     library_row: Option<i64>,
 }
 
-/// A library's collections.
+/// A page of a library's collections.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct CollectionList {
     /// In the order asked.
     items: Vec<CollectionInfo>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
 }
 
 /// Which of a library's collections, in which order.
@@ -109,6 +146,10 @@ pub(crate) struct CollectionsQuery {
     /// Only those whose name holds these words, as typed; accents and case
     /// don't count.
     q: Option<String>,
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// A page's `next`, in the same order: the page after it.
+    after: Option<String>,
 }
 
 /// A collection's name for people: a built-in one's in `language` until
@@ -224,9 +265,10 @@ async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Acc
 }
 
 /// A library's collections, as the signed-in profile sees them, in the
-/// order asked: one left with nothing for it isn't listed (one whose rule
-/// is about the person looking is). Administrators see every one, with
-/// how it's made.
+/// order asked, a page at a time: one left with nothing for it isn't
+/// listed (one whose rule is about the person looking is). Administrators
+/// see every one, with how it's made. No total: what each holds for the
+/// profile is worked out only for the page.
 #[utoipa::path(
     get,
     path = "/libraries/{id}/collections",
@@ -234,8 +276,8 @@ async fn signed_in(state: &AppState, headers: &HeaderMap) -> Result<(Viewer, Acc
     tag = "collections",
     params(("id" = Uuid, Path, description = "The library's id"), CollectionsQuery),
     responses(
-        (status = 200, description = "The library's collections", body = CollectionList),
-        (status = 400, description = "The query can't be read", body = ApiError),
+        (status = 200, description = "A page of the library's collections", body = CollectionList),
+        (status = 400, description = "The query can't be read, or `limit` or `after` can't be used", body = ApiError),
         (status = 422, description = "There's no such order, or the search is too long", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such library", body = ApiError),
@@ -257,11 +299,23 @@ pub(crate) async fn list(
     let Ok(Query(query)) = query else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badListQuery").into_response();
     };
-    let order = match query.sort.as_deref() {
-        None | Some("title") => CollectionOrder::Title,
-        Some("added") => CollectionOrder::Added,
-        Some("updated") => CollectionOrder::Updated,
+    let (order, code) = match query.sort.as_deref() {
+        None | Some("title") => (CollectionOrder::Title, "title"),
+        Some("added") => (CollectionOrder::Added, "added"),
+        Some("updated") => (CollectionOrder::Updated, "updated"),
         Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
+    };
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => usize::try_from(limit).unwrap_or(usize::MAX),
+        Err(response) => return *response,
+    };
+    // Where the page before ended, in this order: its last collection's
+    // time made or changed, its sort title, and its id.
+    let after = match paging::after::<(String, i64, String)>(query.after.as_deref()) {
+        Ok(None) => None,
+        Ok(Some((id, (asked, at, sort_title)))) if asked == code => Some(CollectionsAfter { at, sort_title, id }),
+        Ok(Some(_)) => return paging::bad_after(),
+        Err(response) => return *response,
     };
     let wanted = query.q.as_deref().map(str::trim).unwrap_or_default();
     if wanted.chars().count() > catalog::QUERY_AT_MOST {
@@ -280,14 +334,33 @@ pub(crate) async fn list(
         Err(err) => return internal(&err),
     }
     let answer = async {
-        let mut collections = state.catalog.library_collections_in(library, order).await?;
+        let collections = state.catalog.library_collections_after(library, order, after.as_ref()).await?;
         // By the name people read: a built-in one's in their language.
-        if searching {
-            collections
-                .retain(|c| !wanted.is_empty() && catalog::fold(&title_of(c, language)).join(" ").contains(&wanted));
+        let mut found = collections.into_iter().filter(|c| {
+            !searching || (!wanted.is_empty() && catalog::fold(&title_of(c, language)).join(" ").contains(&wanted))
+        });
+        // What each holds for the profile is read a few at a time, to one
+        // more than the page, so one left with nothing is passed over.
+        let mut read: HashMap<Uuid, Collection> = HashMap::new();
+        let mut items = Vec::with_capacity(limit + 1);
+        while items.len() <= limit {
+            let some: Vec<Collection> = found.by_ref().take(limit + 1 - items.len()).collect();
+            if some.is_empty() {
+                break;
+            }
+            read.extend(some.iter().map(|c| (c.id, c.clone())));
+            items.extend(infos(&state, language, viewer.profile, &access, some, viewer.admin).await?);
         }
-        let items = infos(&state, language, viewer.profile, &access, collections, viewer.admin).await?;
-        Ok::<_, CatalogError>(CollectionList { items })
+        let next = if items.len() > limit {
+            items.truncate(limit);
+            items.last().and_then(|last| read.get(&last.id)).map(|c| {
+                let place = CollectionsAfter::of(c, order);
+                paging::write_keys(place.id, &(code, place.at, place.sort_title))
+            })
+        } else {
+            None
+        };
+        Ok::<_, CatalogError>(CollectionList { items, next })
     };
     match answer.await {
         Ok(list) => Json(list).into_response(),
@@ -346,16 +419,19 @@ pub(crate) struct WorksPage {
     /// `release`, `title` or `added`; its own order (or its rule's) unless
     /// asked.
     sort: Option<String>,
-    /// How many to skip.
-    offset: Option<u32>,
-    /// 1 to 200; 60 unless asked.
-    limit: Option<u32>,
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// A page's `next`, in the same order: the page after it.
+    after: Option<String>,
 }
 
 /// A page of works.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct WorkPage {
     items: Vec<WorkInfo>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
     /// Every one the profile sees.
     total: i64,
 }
@@ -370,7 +446,7 @@ pub(crate) struct WorkPage {
     params(("id" = Uuid, Path, description = "The collection's id"), WorksPage),
     responses(
         (status = 200, description = "A page of its works", body = WorkPage),
-        (status = 400, description = "The page can't be read", body = ApiError),
+        (status = 400, description = "The page can't be read: `limit` or `after` can't be used", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "There's no such collection, or nothing in it for the profile", body = ApiError),
     ),
@@ -390,30 +466,59 @@ pub(crate) async fn works(
     let Ok(Query(page)) = page else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badQuery").into_response();
     };
-    let limit = page.limit.unwrap_or(PAGE);
-    if !(1..=PAGE_AT_MOST).contains(&limit) {
-        return ApiError::new(ErrorCode::BadRequest, "catalog.collections.badQuery").into_response();
-    }
+    let limit = match paging::limit(page.limit) {
+        Ok(limit) => limit,
+        Err(response) => return *response,
+    };
     let sort = match page.sort.as_deref() {
         None | Some("custom") => None,
         Some(sort @ ("release" | "title" | "added")) => Some(sort),
         Some(_) => return ApiError::invalid("sort", "catalog.collections.noSuchSort").into_response(),
+    };
+    let order = sort.unwrap_or("custom");
+    let after = match paging::after::<ListPlace>(page.after.as_deref()) {
+        Ok(after) => after,
+        Err(response) => return *response,
     };
     let collection = match visible(&state, &viewer, &access, id).await {
         Ok(Some((collection, _))) => collection,
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
+    // A place in this order, in this kind of collection; else not one.
+    let after = match after {
+        None => None,
+        Some((id, ListPlace::Fixed(o, keys, position))) if o == order && collection.rule.is_none() => {
+            Some(CollectionPlace::Fixed { keys, position, id })
+        }
+        Some((id, place)) => match place.rule(id, order).filter(|_| collection.rule.is_some()) {
+            Some(place) => Some(CollectionPlace::Rule(place)),
+            None => return paging::bad_after(),
+        },
+    };
     let answer = async {
-        let (ids, total) = state
+        let Some(found) = state
             .catalog
-            .collection_works(&access, viewer.profile, &collection, sort, page.offset.unwrap_or(0), limit)
-            .await?;
-        let items = in_order(&state, viewer.profile, &access, &ids).await?;
-        Ok::<_, CatalogError>(WorkPage { items, total })
+            .collection_works_after(&access, viewer.profile, &collection, sort, after.as_ref(), limit)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let items = in_order(&state, viewer.profile, &access, &found.items).await?;
+        let next = found.next.map(|place| match place {
+            CollectionPlace::Rule(place) => {
+                let (id, place) = ListPlace::of_rule(place, order);
+                paging::write_keys(id, &place)
+            }
+            CollectionPlace::Fixed { keys, position, id } => {
+                paging::write_keys(id, &ListPlace::Fixed(order.to_owned(), keys, position))
+            }
+        });
+        Ok::<_, CatalogError>(Some(WorkPage { items, next, total: found.total }))
     };
     match answer.await {
-        Ok(page) => Json(page).into_response(),
+        Ok(Some(page)) => Json(page).into_response(),
+        Ok(None) => paging::bad_after(),
         Err(err) => internal(&err),
     }
 }
@@ -868,12 +973,29 @@ pub(crate) async fn remove_work(
     }
 }
 
-/// Where to move an entry to.
+/// Where to move an entry to: `index` or `after`, one of them.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct MoveRequest {
     /// Its new place, from 0; past the end is last.
-    pub(crate) index: usize,
+    #[serde(default)]
+    pub(crate) index: Option<usize>,
+    /// Right after this entry (a playlist's) or work (a collection's): a
+    /// list shown a page at a time moves as it's seen, what isn't loaded
+    /// staying where it is.
+    #[serde(default)]
+    pub(crate) after: Option<Uuid>,
+}
+
+impl MoveRequest {
+    /// Where it asks for; `None` unless it names one place.
+    pub(crate) fn to(&self) -> Option<MoveTo> {
+        match (self.index, self.after) {
+            (Some(index), None) => Some(MoveTo::Index(index)),
+            (None, Some(after)) => Some(MoveTo::After(after)),
+            _ => None,
+        }
+    }
 }
 
 /// Moves a work to a new place in a collection chosen by hand: its own
@@ -905,10 +1027,10 @@ pub(crate) async fn move_work(
         return *response;
     }
     let Ok(Path((id, work))) = ids else { return ApiError::not_found().into_response() };
-    let Ok(Json(request)) = request else {
+    let Some(to) = request.ok().and_then(|Json(request)| request.to()) else {
         return ApiError::new(ErrorCode::BadRequest, "catalog.collections.notAChange").into_response();
     };
-    match state.catalog.move_in_collection(id, work, request.index).await {
+    match state.catalog.move_in_collection(id, work, to).await {
         Ok(Some(())) => StatusCode::NO_CONTENT.into_response(),
         Ok(None) => ApiError::not_found().into_response(),
         Err(err) => failed(&err),

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use catalog::{
-    Access, Catalog, CatalogError, CollectionChange, CollectionKind, CollectionOrder, ListKind, NewCollection,
+    Access, Catalog, CatalogError, CollectionChange, CollectionKind, CollectionOrder, ListKind, MoveTo, NewCollection,
     RowPlace, Rule, RuleScope, SmartRule,
 };
 use context::{Context, ManualClock, SeededRandom};
@@ -291,7 +291,7 @@ async fn a_manual_collection_keeps_its_order() {
     let elsewhere = f.catalog.add_to_collection(late.id, &[paddington], None).await;
     assert!(matches!(elsewhere, Err(CatalogError::Invalid { .. })));
     assert_eq!(f.catalog.add_to_collection(late.id, &[up, heat], None).await.unwrap(), Some(1));
-    f.catalog.move_in_collection(late.id, up, 0).await.unwrap().unwrap();
+    f.catalog.move_in_collection(late.id, up, MoveTo::Index(0)).await.unwrap().unwrap();
     let all = Access::everything();
     let late = f.catalog.collection(late.id).await.unwrap().unwrap();
     let (works, _) = f.catalog.collection_works(&all, PROFILE, &late, None, 0, 10).await.unwrap();
@@ -346,7 +346,7 @@ async fn playlists_are_their_profiles() {
     let entries = f.catalog.playlist_entries(&all, &sunday).await.unwrap();
     let works: Vec<Uuid> = entries.iter().map(|e| e.work).collect();
     assert_eq!(works, vec![inception, heat, up, heat], "a work twice is two entries");
-    f.catalog.move_in_playlist(PROFILE, sunday.id, made[0].id, 3).await.unwrap().unwrap();
+    f.catalog.move_in_playlist(PROFILE, sunday.id, made[0].id, MoveTo::Index(3)).await.unwrap().unwrap();
     assert_eq!(f.catalog.remove_from_playlist(PROFILE, sunday.id, &[entries[1].id]).await.unwrap(), Some(1));
     let items = f.catalog.list_items(&all, PROFILE, ListKind::Playlist, sunday.id).await.unwrap().unwrap();
     assert_eq!(items.works, vec![up, heat, inception]);
@@ -438,7 +438,7 @@ async fn a_library_lists_its_collections_by_title_newest_or_last_changed() {
     f.catalog.change_collection(made[0], same).await.unwrap().unwrap();
     f.catalog.add_to_collection(made[0], &[heat], None).await.unwrap();
     f.catalog.remove_from_collection(made[2], &[inception], None).await.unwrap();
-    f.catalog.move_in_collection(made[2], heat, 0).await.unwrap().unwrap();
+    f.catalog.move_in_collection(made[2], heat, MoveTo::Index(0)).await.unwrap().unwrap();
     let by_updated = f.catalog.library_collections_in(MOVIES, CollectionOrder::Updated).await.unwrap();
     assert_eq!(titles(by_updated)[0], "Late Late Night");
     // A tool taking one over moves its seq, not its place in that order;

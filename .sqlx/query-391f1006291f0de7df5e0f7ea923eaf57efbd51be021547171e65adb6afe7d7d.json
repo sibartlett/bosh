@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\", MAX(COALESCE(lw.added, 0)) AS \"added!: i64\"\n               FROM match_attempts a JOIN works w ON w.id = a.work_id\n               JOIN library_works lw ON lw.work_id = w.id\n               WHERE w.origin = 'unidentified' AND (?1 IS NULL OR lw.library_id = ?1)\n               GROUP BY w.id\n               HAVING ?3 IS NULL OR (MAX(COALESCE(lw.added, 0)), w.id) < (?2, ?3)\n               ORDER BY 2 DESC, 1 DESC LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "added!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "391f1006291f0de7df5e0f7ea923eaf57efbd51be021547171e65adb6afe7d7d"
+}
