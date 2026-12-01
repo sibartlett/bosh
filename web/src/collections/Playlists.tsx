@@ -310,7 +310,8 @@ function Playlist_({ id }: { id: string; me: Me }) {
                     before
                       ? change.addEntries(id, [row.work.id]).then((added) => {
                           const entry = added.items[0]?.id;
-                          return entry && change.moveEntry(id, entry, { after: before });
+                          if (!entry) throw new Error(t("playlist.notPutBack", { title: row.work.title }));
+                          return change.moveEntry(id, entry, { after: before });
                         })
                       : change.addEntries(id, [row.work.id], 0)
                   )

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state IN ('recorded', 'missed', 'failed')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) ORDER BY r.created",
+  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) ORDER BY r.created",
   "describe": {
     "columns": [
       {
@@ -168,5 +168,5 @@
       true
     ]
   },
-  "hash": "40f060a563b4d7f7e9d36368ed716aa5e3d4279a68607dee218e1a45f2cafeec"
+  "hash": "c31cbb3dbbb232aed9f6d0035162b7074bea3a6e9d174db14e200a635c4d2965"
 }

@@ -185,6 +185,7 @@
     "noMatchHow": "It fills as titles match its rule.",
     "removed": "Took {{title}} out of {{name}}.",
     "putBack": "Put {{title}} back.",
+    "notPutBack": "Couldn’t put {{title}} back where it was.",
     "listLabel": "Titles in {{name}}"
   },
   "work": {
