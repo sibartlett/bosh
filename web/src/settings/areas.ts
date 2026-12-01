@@ -15,6 +15,7 @@ export type AreaId =
   | "connections"
   | "servers"
   | "other-apps"
+  | "activity"
   | "automation"
   | "notifications"
   | "backups"
@@ -39,6 +40,7 @@ export const areas: Record<AreaId, Area> = {
   connections: { id: "connections", built: true },
   servers: { id: "servers", built: false },
   "other-apps": { id: "other-apps", built: true },
+  activity: { id: "activity", built: true },
   automation: { id: "automation", built: false },
   notifications: { id: "notifications", built: false },
   backups: { id: "backups", built: true },
@@ -47,7 +49,7 @@ export const areas: Record<AreaId, Area> = {
 
 /** An area's name: "Libraries". */
 export function areaName(id: AreaId): string {
-  return t(`settings:areas.${id}.name`);
+  return id === "activity" ? t("shell:activity") : t(`settings:areas.${id}.name`);
 }
 
 /** What an area does, in a line. */
@@ -57,14 +59,14 @@ export function areaLine(id: AreaId): string {
 
 type GroupId = "media" | "people" | "server" | "upkeep";
 
-/** The areas in four groups, so fifteen read as a few: what's watched,
+/** The areas in four groups, so the list reads as a few: what's watched,
  * who watches, the server itself, and keeping it going. Their names are
  * `settings:groups.<id>`. */
 export const groups: { id: GroupId; areas: AreaId[] }[] = [
   { id: "media", areas: ["libraries", "moving-in", "playback", "live-tv"] },
   { id: "people", areas: ["users", "sharing"] },
   { id: "server", areas: ["server", "network", "connections", "servers", "other-apps"] },
-  { id: "upkeep", areas: ["automation", "notifications", "backups", "logs"] },
+  { id: "upkeep", areas: ["activity", "automation", "notifications", "backups", "logs"] },
 ];
 
 export function groupName(id: GroupId): string {

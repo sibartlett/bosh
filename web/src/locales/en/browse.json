@@ -1,4 +1,8 @@
 {
+  "resumeCard": {
+    "resume": "Resume {{title}}, {{detail}}",
+    "play": "Play {{title}}"
+  },
   "poster": {
     "notes": {
       "justFound": "Just found",

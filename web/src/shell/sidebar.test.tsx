@@ -77,7 +77,7 @@ test("the control collapses the sidebar to its icons and opens it again, kept in
   await user.click(control);
   expect(collapsed()).toBe(true);
   expect(control.getAttribute("aria-expanded")).toBe("false");
-  expect(control.textContent).toContain("Expand sidebar");
+  expect(control.getAttribute("aria-label")).toBe("Expand sidebar");
   expect(localStorage.getItem("bosh-sidebar")).toBe("collapsed");
   // The names stay for screen readers.
   expect(within(sidebar).getByRole("link", { name: "Movies" })).toBeTruthy();
@@ -103,7 +103,7 @@ test("opening, the logo is told a classic scrollbar's room, so it ends at the si
   expect(sidebar.style.getPropertyValue("--rail-scrollbar")).toBe("17px");
   // The open column's width, less the padding and that room, holds the logo as it moves.
   const css = readFileSync(fileURLToPath(import.meta.url).replace(/sidebar\.test\.tsx$/, "sidebar.css"), "utf8");
-  expect(css).toMatch(/\[data-rail-moving\] \.rail-head \.brand-logo \{\s*max-width: calc\(var\(--rail-width\) - 48px - var\(--rail-scrollbar, 0px\)\);/);
+  expect(css).toMatch(/\.rail-brand \{\s*min-width: min\(118px, calc\(var\(--rail-width\) - 80px - var\(--rail-scrollbar, 0px\)\)\);/);
 });
 
 test("libraries sharing an icon carry their initials", async () => {
@@ -120,7 +120,7 @@ test("[ collapses and opens it from the page, but not in a field, a menu, the pl
   signedIn();
   const user = userEvent.setup();
   start();
-  const field = await screen.findByLabelText("Search everything");
+  const field = await screen.findByLabelText("Search");
   await user.keyboard("[[");
   expect(collapsed()).toBe(true);
   await user.keyboard("[[");
@@ -227,10 +227,11 @@ test("collapsed, an icon's name shows beside it on hover after a moment, and at 
   // Keyboard focus: at once; the control's label has its key.
   screen.getByRole("button", { name: "Expand sidebar" }).focus();
   await user.tab({ shift: true });
-  expect(tip()?.textContent).toBe("Settings");
+  expect(tip()?.textContent).toBe("Bosh Home");
   await user.tab();
   expect(tip()?.textContent).toBe("Expand sidebar[");
   // Leaving the sidebar takes it away.
+  within(sidebar).getByRole("link", { name: "Settings" }).focus();
   await user.tab();
   expect(tip()).toBeNull();
 });
@@ -246,7 +247,7 @@ test("a keyboard focus's label put away with Escape stays away while focus holds
 
   screen.getByRole("button", { name: "Expand sidebar" }).focus();
   await user.tab({ shift: true });
-  expect(tip()?.textContent).toBe("Settings");
+  expect(tip()?.textContent).toBe("Bosh Home");
   await user.keyboard("{Escape}");
   expect(tip()).toBeNull();
   // The pointer passing through doesn't bring it back.
@@ -259,6 +260,7 @@ test("a keyboard focus's label put away with Escape stays away while focus holds
   expect(tip()?.textContent).toBe("Expand sidebar[");
 
   // A hover's label put away comes back once the pointer has left it.
+  within(sidebar).getByRole("link", { name: "Settings" }).focus();
   await user.tab();
   await user.hover(shows);
   await vi.waitFor(() => expect(tip()?.textContent).toBe("Shows"));
@@ -281,7 +283,7 @@ test("a tap shows no label", async () => {
   expect(document.querySelector(".rail-tip")).toBeNull();
 });
 
-test("open, there are no labels", async () => {
+test("open, only the icon button has a label", async () => {
   signedIn();
   const user = userEvent.setup();
   start();
@@ -291,6 +293,8 @@ test("open, there are no labels", async () => {
   await user.hover(within(sidebar).getByRole("link", { name: "Shows" }));
   await new Promise((done) => setTimeout(done, 400));
   expect(document.querySelector(".rail-tip")).toBeNull();
+  await user.hover(within(sidebar).getByRole("button", { name: "Collapse sidebar" }));
+  await vi.waitFor(() => expect(document.querySelector(".rail-tip")?.textContent).toBe("Collapse sidebar["));
 });
 
 test("a TV's browser keeps its sidebar: no control, nothing kept applies, and [ does nothing", async () => {

@@ -1,5 +1,5 @@
 // Account (DESIGN.md#settled-with-the-owner, mockups/web/account.js): the
-// person's own pages, opened from the user menu's top row. Profile and
+// person's own pages, opened from Account in the user menu. Profile and
 // Quick Connect for every profile, and Apps and devices (the account's for
 // its main profile, a profile's own for another); the account's profiles,
 // sign-in and sessions for its main profile. Notifications and "Your data"
@@ -42,8 +42,8 @@ export default function AccountPage({ me }: { me: Me }) {
       <Routes>
         <Route index element={<Index me={me} />} />
         <Route path="profiles/:id" element={<ProfileById me={me} />} />
-        {/* The user menu's Theme and fonts row: Profile, scrolled to Appearance. */}
-        <Route path="profile/appearance" element={<Beside me={me} area="profile">{body(me, "profile")}</Beside>} />
+        {/* A direct link to the Appearance section of Profile. */}
+        <Route path="profile/appearance" element={<Beside me={me} area="appearance">{body(me, "appearance")}</Beside>} />
         <Route path=":area" element={<AreaById me={me} />} />
         <Route path="*" element={<Beside me={me} area={null}><NothingHere /></Beside>} />
       </Routes>
@@ -69,6 +69,7 @@ function Index({ me }: { me: Me }) {
 
 function AreaById({ me }: { me: Me }) {
   const { area } = useParams();
+  if (area === "appearance") return <Navigate to="/account/profile/appearance" replace />;
   if (!opens(me, area)) {
     return (
       <Beside me={me} area={null}>
@@ -101,6 +102,7 @@ function ProfileById({ me }: { me: Me }) {
 
 function body(me: Me, area: AreaId): ReactNode {
   switch (area) {
+    case "appearance":
     case "profile":
       return <ProfileArea me={me} />;
     case "profiles":
@@ -146,7 +148,8 @@ function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact
               {areasOf(me, group).map((id) => (
                 <li key={id}>
                   <NavLink
-                    to={`/account/${id}`}
+                    to={id === "appearance" ? "/account/profile/appearance" : `/account/${id}`}
+                    end={id === "profile"}
                     aria-current={id === current ? "page" : undefined}
                     className={cx(
                       "flex min-h-11 items-center gap-3 rounded-md px-3 py-2 text-md no-underline",
@@ -155,7 +158,7 @@ function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact
                   >
                     <span className="flex min-w-0 flex-1 flex-col">
                       <span className="inline-flex items-center gap-1.5">
-                        {t(`areas.${id}.name`)}
+                        {id === "appearance" ? t("look.title") : t(`areas.${id}.name`)}
                         {later.has(id) && (
                           <span className="inline-flex text-muted">
                             <Icon name="clock" className="size-3.5" />
@@ -163,7 +166,7 @@ function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact
                           </span>
                         )}
                       </span>
-                      {!compact && <span className="text-sm font-normal text-muted">{t(`areas.${id}.line`)}</span>}
+                      {!compact && <span className="text-sm font-normal text-muted">{id === "appearance" ? t("look.line") : t(`areas.${id}.line`)}</span>}
                     </span>
                     {!compact && <Icon name="right" className="size-5 text-muted" />}
                   </NavLink>
@@ -207,7 +210,7 @@ function NothingHere() {
 }
 
 /** An area that comes in a later phase: its place, and what comes. */
-function Later({ area }: { area: Exclude<AreaId, "profile" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect"> }) {
+function Later({ area }: { area: Exclude<AreaId, "appearance" | "profile" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect"> }) {
   const { t } = useTranslation("account");
   return (
     <div className="flex flex-col gap-6">

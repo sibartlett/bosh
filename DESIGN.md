@@ -62,8 +62,7 @@ Three choices shape how Bosh looks, kept in two places:
 - Each paper color is `light-dark(light, dark)`, with `color-scheme: light
   dark` on the root, so the page follows the system. Every theme has both.
 - Light or dark is pinned under **Light or dark** (System, Light, Dark): in
-  the user menu, at the foot of the setup pages, and in Account → Profile →
-  Appearance; sign-in shows none and follows the system, or what was
+  Account → Appearance and at the foot of the setup pages; sign-in shows none and follows the system, or what was
   pinned before. `theme.js` runs first in `<head>`, reads `bosh-theme` and
   sets `data-theme` on the root, which pins `color-scheme`; nothing flashes.
 - The profile's theme, font set and text size are `data-palette`,
@@ -333,15 +332,10 @@ and balance; numbers that change in place (times, counts) are tabular.
     each destination a 44px square with its 20px icon, current ones
     `tint` as before; "Libraries" becomes a hairline (`line`); a library
     whose icon another shares adds its initial (a 15px `primary` badge
-    at its corner, as on the TV); Settings and the control at the foot,
-    as squares.
-  - *The control*: the last row of the sidebar, under Settings, so it
-    keeps its height on the screen whether open or not. Open, it reads
-    "Collapse sidebar" in `sm` `muted` with its key (`[`) at the row's
-    end (not on touch screens), quieter than the destinations above it;
-    in a sidebar narrower than about 230px, "Collapse" alone and no key
-    (the name keeps "sidebar");
-    collapsed, it's the icon alone. The icon is a panel with a chevron
+    at its corner, as on the TV); Settings at the foot.
+  - *The control*: a 36px icon button beside the logo in the open sidebar
+    and a 44px button below the app icon in the collapsed rail. The icon
+    is a panel with a chevron
     pointing the way it will go; `well` on hover. Its name says what it
     does ("Collapse sidebar", "Expand sidebar"), with `aria-expanded` and
     `aria-controls` on the sidebar (an `aside` named "Sidebar"). **`[`**
@@ -349,7 +343,8 @@ and balance; numbers that change in place (times, counts) are tabular.
     player, with AltGr (or Option on a Mac) where the layout needs it, never
     with Cmd, Ctrl or (off a Mac) Alt alone; held down, it
     doesn't repeat.
-  - *Labels*: collapsed, a destination's name shows beside it on hover
+  - *Labels*: the control in both states and each collapsed destination
+    show their names on hover
     (after 350 ms, then at once moving down the list) and on keyboard
     focus (at once): a `raised` label with a `line` border and
     `shadow-md`, `sm` text, 8px from the sidebar's edge; the control's
@@ -390,14 +385,18 @@ and balance; numbers that change in place (times, counts) are tabular.
   Christopher Nolan"), leaving out titles already found by name. A search is kept among
   the recent ones when it's sent or one of its results is opened.
 - **Bottom bar**, to 680px: the sidebar becomes a fixed bar at the foot
-  (Home with the app icon, and the library switcher), above the safe area;
-  the switcher's menu lists My List first, then the libraries, and the
-  switcher reads "My List" on its page. Settings moves into the user menu.
-- **Content** (`main`): at most 1480px, `space-gutter` padding.
+  above the safe area. Home, Libraries, My List, and Live TV have equally
+  spaced icons and labels. Libraries opens a sheet with the profile's
+  libraries and Playlists, and stays highlighted within those pages.
+  Live TV appears when the profile has a lineup it can watch. Settings
+  moves into the user menu.
+- **Content** (`main`): browsing uses the full workspace with `space-gutter`
+  padding. Poster grids add columns as room permits. Settings, Account and
+  editors cap their workspace at 1480px.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
   Moving in, Playback, Live TV), People (Users, Sharing), This server (Server,
-  Network, Connections, Servers, Other apps), Upkeep (Automation,
+  Network, Connections, Servers, Other apps), Upkeep (Activity, Automation,
   Notifications, Backups, Logs). An area's title is `heading` size. A
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.
@@ -486,26 +485,25 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   appear on wider screens when it overflows and are hidden on phones.
 - A row is inset 8px on both sides, with the same negative margin, so its
   first card lines up with the heading and focus rings aren't clipped.
-- Home, in catalog.md's order: the hero (the most recent thing in
-  progress), **Continue Watching** (the rest, each removable with an undo
-  line under the heading), **My List** ("All of My List" opens
-  `#my-list`), then the rows administrators put on Home, in the order set
-  in Home's rows ([Collections and playlists](#collections-and-playlists)). Empty rows are
-
-  left out. Home's `h1` is for screen readers; nothing sits above the
-  hero's title.
+- Home opens with recent arrivals, then **Continue Watching** with Undo,
+  **My List**, and the rows administrators pin. Empty rows are left out.
+  Home's `h1` is for screen readers.
 - A grid is the library's browse view: `space-grid` gaps; sort, filters and
   counts above it.
 
 ### Hero and banner
 
-- The Home hero (`index.html#home`): a backdrop on night, `display` title,
-  meta, summary, the light **Resume** button on art (split, with its ▾,
-  like every title's Play) and a quiet **Details** link, and the place
-  under it; 340–440px tall, so
-  Continue Watching shows on a laptop without scrolling. On phones the
-  summary keeps to three lines, for the same reason.
-- A work's banner: the backdrop on `forest`, the back link on art (on a
+- The Home hero (`index.html#home`) is a manual carousel of up to six
+  playable movie and show arrivals across the profile's visible libraries.
+  Each show appears once, for its newest eligible episode. The slide
+  has a backdrop on night, the library label at the top left, previous
+  and next with a count at the top right, the title, a short synopsis,
+  and **Details**. Swipe can also change slides on phones.
+- A work's banner uses a 2.7:1 crop on desktop and 16:9 on phones. On
+  desktop the banner and detail sheet share a width of at most 1120px,
+  narrowed on short windows so the banner takes at most 40% of their
+  height. Available backdrops can be scaled up to fit. The backdrop sits
+  on `forest`, with the back link on art (on a
   `night` pill there, so it reads over any picture; without a backdrop
   it's the plain "← Movies" every other page uses), the
   poster overlapping it, then the sheet: `title`, facts, actions, story and
@@ -536,8 +534,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   stars"): Left and Right move half a star, 1 to 5 give whole stars, 0 or
   Home clears, Enter closes, and focus goes back to the button. A remote
   passing over the button can't change the rating.
-  **Play is one button everywhere a title has one** (the Home hero, a
-  film's page, a show's): the verb alone ("Resume", "Play", "Resume S5
+  **Play is one button on movie and show detail pages:** the verb alone ("Resume", "Play", "Resume S5
   E4", "on Kitchen TV" added while Play goes there), never the time
   left. The place hangs from it, no wider than the button (▾
   included): a film's bar and "42 min left" on one line; a show's bar
@@ -585,7 +582,7 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   where this browser's Play and Resume send things: This browser first,
   then each device as a toggle (`aria-pressed`, a check), with what's
   playing on it beside its kind. Choosing one makes every Play and Resume
-  say so ("Resume on Kitchen TV", the Home hero's too) and play there,
+  say so ("Resume on Kitchen TV") and play there,
   and moves what plays in this browser there; choosing This browser, or
   the device again, only changes where Play goes, and stops nothing.
   In Now playing, each cast has its device, its title and round Pause
@@ -768,11 +765,13 @@ What 1b2's shows add to a show's page, its cards and Continue Watching
   page says "Slow Horses now goes by DVD order. Bosh is numbering its
   seasons and episodes again." Watchers never see the order, only its
   numbers.
-- **A card in Continue Watching** (Home, a library's Recommended) is the
-  episode's still with its bar, then the show's name, then "S5 E4 ·
+- **Continue Watching** (Home and a library's Recommended) uses 16:9
+  cards. A movie uses its backdrop or a landscape placeholder, with its
+  title, year, and remaining time. An episode uses its still with its bar, then the show's name, then "S5 E4 ·
   Missiles" (`ink-soft`, one line, cut with an ellipsis), then "14 min
   left", or "Next episode" for one not begun. "Up next" is the queue's
-  word, so the card doesn't use it.
+  word, so the card doesn't use it. Pressing either card plays it, a film
+  from where it was left.
 - **The show library** has Sort and Filters as Movies has: Watch status
   (Not started, Started, Watched), Genre and Availability, the chosen
   filters shown as removable chips.
@@ -1070,22 +1069,13 @@ where it is and the target growing around it.
 ### Menus and dialogs
 
 - The user menu (`profiles.js`), in three groups split by two rules:
-  1. Who you are: your 44px avatar, name and role in one row with a
-     chevron, the whole row opening Account; under it, smaller and quieter,
-     the account's other profiles as 30px avatars with `ink-soft` names in
-     `text-xs`, up to four in a row, each a "Switch to …" button (a lock
-     badge only where switching will ask for a PIN). With more than four,
-     the fourth is **More**: a quiet `well` circle with "+4", opening
-     "Who's watching?" (`signin.html#profiles`), never a fifth avatar or a
-     second row.
-  2. For administrators, **Activity**, with what's playing ("5 playing")
-     quiet at its end, on every width; Settings (on phones); and **Light or dark** on one line: its label,
-     and the three choices as icons, each named for screen readers and in
-     a tooltip. The setup pages keep the labeled choices. Under it,
-     **Theme and fonts**, a row with the profile's choice ("Plum · Clear")
-     and a chevron, opening Account → Profile → Appearance
-     (`#account/profile/appearance`), where the text size is too; the row
-     leaves it out so it stays one short line.
+  1. The current profile, marked with a check, and the other profiles
+     share full-width rows with 32px avatars. Alternatives switch in place,
+     with a lock where a PIN is needed. With more than four alternatives,
+     **More** takes the fourth row and opens "Who's watching?"
+     (`signin.html#profiles`).
+  2. **Account** and **Settings** (on phones). Account → Appearance
+     brings together Light or dark and the profile's theme, fonts and text size.
   3. Sign out.
   A PIN is asked inside the menu, in place of the profiles, with Back, the
   field and a number pad; closing the menu drops it. No uppercase labels,
@@ -1350,9 +1340,8 @@ itself is the preview.
   samples right under it: Standard and Larger, a two-part segmented
   control, with a hint that it goes with any font set. Choosing Larger
   redraws the page, samples and preview included, a step up.
-- **Light or dark, on this browser**: the same three choices as the user
-  menu's (System, Light, Dark), labeled, with a hint that only this
-  browser keeps them.
+- **Light or dark, on this browser**: System, Light, and Dark, with a hint that only
+  this browser keeps them.
 - **Preview**: beside the choices when the section is 600px or wider, and
   none narrower, where
   it would sit below every choice and the page itself shows them: a film's
@@ -1603,7 +1592,7 @@ content's measure (44rem). The mock's review jumps:
 
 `index.html#activity` (Now playing), `#activity/tasks`,
 `#activity/dashboard`, `#activity/history`; for administrators, after
-Confirm it's you, as Settings. It's its own area from the user menu, not
+Confirm it's you, as Settings. It's reached from Settings → Upkeep but isn't
 a Settings area: it's watched rather than changed, it moves on its own,
 and its cards and charts want the width Settings' side list takes. The
 mock's **Activity** group switches a new server (nothing playing or
@@ -2934,8 +2923,7 @@ What the mockup uses, and the rules for the client:
 
 ## Settled with the owner
 
-- **Activity** (approved with #238): its own area, from the user menu
-  only, with no sidebar entry; it opens on Now playing. The server's
+- **Activity** (approved with #238): its own area, reached from Settings → Upkeep. It opens on Now playing. The server's
   totals count every session, as `/metrics` does, even ones the viewer
   can't see. Stop stays quiet, not danger-colored, and the ready-made stop
   messages stay. History is kept a year by default (3 months, 1 year, 2

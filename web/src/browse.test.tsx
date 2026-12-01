@@ -78,53 +78,83 @@ const heat = work("w1", "Heat", 1995, {
   poster: poster("w1"),
 });
 
-test("Home leads with what's in progress, then the rows the server composes", async () => {
-  const sent = signedIn({
+test("Home features recent arrivals and keeps every Continue Watching item", async () => {
+  signedIn({
     "GET /api/v1/home": () => ({
       status: 200,
       body: {
+        featured: [
+          { work: heat, library: "l1" },
+          { work: work("s1", "Slow Horses", 2022, { kind: "show" }), library: "l2", season: 5 },
+        ],
         rows: [
-          { kind: "continue_watching", title: "Continue Watching", items: [heat, work("w2", "Ronin", 1998, { resume: { position_ms: 90_000, duration_ms: 900_000 } })] },
+          {
+            kind: "continue_watching",
+            title: "Continue Watching",
+            items: [
+              heat,
+              work("w2", "Ronin", 1998, {
+                resume: { position_ms: 90_000, duration_ms: 900_000 },
+                poster: poster("w2"),
+                backdrop: { address: "/art/ronin-backdrop", width: 1920, height: 1080, hash: "cd" },
+              }),
+              work("w4", "Sneakers", 1992, { poster: poster("w4"), resume: { position_ms: 120_000, duration_ms: 600_000 } }),
+            ],
+          },
           { kind: "live_tv_now", title: "Live TV now", items: [work("w9", "News", null)] },
           { kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [work("w3", "Tenet", 2020, { watched: true })] },
         ],
       },
     }),
-    "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [movies, { id: "l2", name: "TV Shows", kind: "shows" }] } }),
   });
   const user = userEvent.setup();
   start();
 
-  const hero = await screen.findByRole("region", { name: "Continue Heat" });
+  const hero = await screen.findByRole("region", { name: "Recently added" });
   expect(within(hero).getByText("A thief and a detective.")).toBeTruthy();
-  expect(within(hero).getByText("8 min left")).toBeTruthy();
+  expect(within(hero).getByText("New in Movies")).toBeTruthy();
   expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/w1");
   // Its title is a heading, and opens it too.
   expect(within(hero).getByRole("heading", { level: 2, name: "Heat" })).toBeTruthy();
   expect(within(within(hero).getByRole("heading", { level: 2 })).getByRole("link", { name: "Heat" }).getAttribute("href")).toBe("/works/w1");
-  // The rest of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
+  // All of Continue Watching, then Recently Added; a row kind the client doesn't know is skipped.
   const shelves = screen.getAllByRole("region").filter((r) => r !== hero);
   expect(shelves.map((r) => within(r).getByRole("heading").textContent)).toEqual(["Continue Watching", "Recently Added in Movies"]);
-  expect(within(shelves[0]!).getByRole("link", { name: "Ronin, 1998" })).toBeTruthy();
+  expect(within(shelves[0]!).getByRole("button", { name: /^Resume Heat, / })).toBeTruthy();
+  const ronin = within(shelves[0]!).getByRole("button", { name: /^Resume Ronin, / });
+  expect(ronin.querySelector(".resume-still img")?.getAttribute("src")).toBe("/art/ronin-backdrop");
+  expect(ronin.querySelector("progress")?.value).toBe(0.1);
+  const sneakers = within(shelves[0]!).getByRole("button", { name: /^Resume Sneakers, / });
+  expect(sneakers.querySelector(".resume-still")).toBeTruthy();
+  expect(sneakers.querySelector("img")).toBeNull();
   expect(within(shelves[1]!).getByRole("link", { name: "Tenet, 2020, Watched" }).getAttribute("href")).toBe("/works/w3");
   expect(within(shelves[1]!).getByRole("link", { name: "All movies" }).getAttribute("href")).toBe("/libraries/l1");
   expect(screen.queryByText("News")).toBeNull();
+  const footer = screen.getByRole("link", { name: /Arrange Home.s rows/ });
+  expect(footer.getAttribute("href")).toBe("/rows/home");
+  expect(footer.closest("footer")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add a library" })).toBeNull();
+  // Only a move is announced, not the first title or a refetch.
+  const live = hero.querySelector("[aria-live]")!;
+  expect(live.textContent).toBe("");
 
-  // Resume plays from the place; the server knows it.
-  await user.click(within(hero).getByRole("button", { name: "Resume" }));
-  expect(at.current).toBe("/play/w1");
-  await vi.waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/play")).toBe(true));
-  const play = sent.find((s) => s.route === "POST /api/v1/play")?.body as { start_ms: number | null };
-  expect(play.start_ms).toBeNull();
+  await user.click(within(hero).getByRole("button", { name: "Next title" }));
+  expect(live.textContent).toMatch(/, 2 of /);
+  expect(within(hero).getByText("New in TV Shows")).toBeTruthy();
+  expect(within(hero).getByText("Season 5 added")).toBeTruthy();
+  expect(within(hero).getByRole("link", { name: "Details" }).getAttribute("href")).toBe("/works/s1");
+  await user.click(within(hero).getByRole("button", { name: "Previous title" }));
+  expect(within(hero).getByRole("heading", { name: "Heat" })).toBeTruthy();
 });
 
 test("Play's ▾ plays from the start, just this time", async () => {
   const sent = signedIn({
-    "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "continue_watching", title: "Continue Watching", items: [heat] }] } }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }),
     "POST /api/v1/play": () => ({ status: 500, body: { code: "internal", message: "Not today." } }),
   });
   const user = userEvent.setup();
-  start();
+  start("/works/w1");
 
   await user.click(await screen.findByRole("button", { name: "More ways to play" }));
   await user.click(screen.getByRole("button", { name: /From the start/ }));
@@ -269,7 +299,7 @@ test("search finds titles as the person types, and keeps what was sent", async (
   const user = userEvent.setup();
   start();
 
-  const field = await screen.findByRole("searchbox", { name: "Search everything" });
+  const field = await screen.findByRole("searchbox", { name: "Search" });
   await user.type(field, "matirx");
   expect(at.current).toBe("/search?q=matirx");
   expect((await screen.findByRole("link", { name: "The Matrix, 1999" })).getAttribute("href")).toBe("/works/w1");
@@ -291,23 +321,20 @@ test("search finds titles as the person types, and keeps what was sent", async (
   expect(await screen.findByRole("heading", { level: 1, name: "No matches for “zzz”" })).toBeTruthy();
 });
 
-test("the shell has Settings, Appearance and / for search", async () => {
+test("the shell has Settings, Account and / for search", async () => {
   signedIn();
   const user = userEvent.setup();
   start();
 
   expect((await screen.findByRole("link", { name: "Settings" })).getAttribute("href")).toBe("/settings");
   await user.keyboard("/");
-  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search everything" }));
+  expect(document.activeElement).toBe(screen.getByRole("searchbox", { name: "Search" }));
 
   await user.click(screen.getByRole("button", { name: "User menu for Sam" }));
   const menu = screen.getByRole("dialog", { name: "User menu" });
   expect(within(menu).getByText("Owner")).toBeTruthy();
-  await user.click(within(menu).getByRole("radio", { name: "Dark" }));
-  expect(document.documentElement.dataset.theme).toBe("dark");
-  expect(localStorage.getItem("bosh-theme")).toBe("dark");
-  await user.click(within(menu).getByRole("radio", { name: "System" }));
-  expect(document.documentElement.dataset.theme).toBeUndefined();
+  expect(within(menu).getByRole("link", { name: "Account" }).getAttribute("href")).toBe("/account");
+  expect(within(menu).queryByRole("radio", { name: "Dark" })).toBeNull();
   await user.keyboard("{Escape}");
   expect(screen.queryByRole("dialog", { name: "User menu" })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "User menu for Sam" }));
@@ -1144,11 +1171,11 @@ test("Home doesn't keep asking with no libraries", async () => {
   expect(asked).toBe(first);
 });
 
-test("an administrator can add another library from Home", async () => {
-  signedIn({ "GET /api/v1/home": () => ({ status: 200, body: { rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }] } }) });
+test("an administrator can add another library from an empty Home", async () => {
+  signedIn({ "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }) });
   start("/");
-  expect(await screen.findByRole("heading", { name: "Recently Added in Movies" })).toBeTruthy();
-  expect(screen.getByRole("button", { name: "Add a library" })).toBeTruthy();
+  expect(await screen.findByRole("button", { name: "Add a library" })).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Arrange Home.s rows/ })).toBeNull();
 });
 
 test("a work's page stays shown when asking again fails", async () => {
@@ -1271,7 +1298,7 @@ test("a search that finds nothing offers Edit search, back in the field with its
   const user = userEvent.setup();
   start("/search?q=zzz");
   expect(await screen.findByRole("heading", { level: 1, name: "No matches for “zzz”" })).toBeTruthy();
-  const field = screen.getByRole("searchbox", { name: "Search everything" }) as HTMLInputElement;
+  const field = screen.getByRole("searchbox", { name: "Search" }) as HTMLInputElement;
   await user.click(screen.getByRole("button", { name: "Edit search" }));
   expect(document.activeElement).toBe(field);
   expect(field.value.slice(field.selectionStart ?? 0, field.selectionEnd ?? 0)).toBe(field.value);

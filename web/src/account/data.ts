@@ -20,10 +20,10 @@ export type Subtitles = components["schemas"]["SubtitlesName"];
  * Apps and devices is every profile's: the main profile's lists the account's, another profile's its own,
  * so it's listed in the first group for a profile that isn't the main one.
  */
-export type AreaId = "profile" | "notifications" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect" | "data";
+export type AreaId = "profile" | "appearance" | "notifications" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect" | "data";
 
 export const groups: { id: "you" | "account"; areas: AreaId[] }[] = [
-  { id: "you", areas: ["profile", "notifications", "quick-connect"] },
+  { id: "you", areas: ["profile", "appearance", "notifications", "quick-connect"] },
   { id: "account", areas: ["profiles", "sign-in", "sessions", "apps", "data"] },
 ];
 

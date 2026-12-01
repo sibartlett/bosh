@@ -6,40 +6,35 @@
    Plain CSS, outside Tailwind's layers, so it wins over the utilities on
    the same elements. */
 
-/* The foot: Settings, and under it the control, a quieter row of its own
-   that keeps its place whether the sidebar is open or not. */
-.rail-foot {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 2px;
-  container-type: inline-size;
-}
-.rail-toggle {
-  position: relative;
+.rail-head {
   display: flex;
   align-items: center;
-  gap: 12px;
-  min-height: 40px;
-  white-space: nowrap;
-  padding: 8px 12px;
+  gap: 8px;
+  padding-inline-start: 12px;
+}
+.rail-brand {
+  min-width: 0;
+}
+.rail-foot {
+  margin-top: auto;
+}
+.rail-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  margin-inline-start: auto;
   border: 0;
   border-radius: var(--radius-sm);
   background: transparent;
   color: var(--color-muted);
-  font: 400 var(--text-sm) / 1.35 var(--font-sans);
-  text-align: start;
   cursor: pointer;
-  transition:
-    background-color 0.15s,
-    color 0.15s;
 }
 .rail-toggle:hover {
   background: var(--color-well);
   color: var(--color-ink);
 }
-.rail-key,
 .rail-tip kbd {
   display: grid;
   place-items: center;
@@ -51,35 +46,7 @@
   font: 500 var(--text-2xs) / 1 var(--font-sans);
   color: var(--color-muted);
 }
-.rail-key {
-  margin-inline-start: auto;
-}
-.rail-short {
-  display: none;
-}
-@media (hover: none) {
-  .rail-key {
-    display: none;
-  }
-}
-/* A narrow open sidebar: "Collapse" alone in sight (the name keeps
-   "sidebar"), and no key. */
-@container (max-width: 200px) {
-  .rail-key {
-    display: none;
-  }
-  .rail-toggle .rail-name {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-  .rail-toggle .rail-short {
-    display: inline;
-  }
-}
+
 .rail-head .brand-icon,
 .rail-initial {
   display: none;
@@ -150,11 +117,10 @@
   /* The logo keeps the size it ends at while the column opens, uncovered
      rather than shrunk to the narrow column's width and grown back: as
      wide as the open column leaves it (--rail-width is already the open
-     one's) inside the sidebar's and the link's padding, 12px a side each,
-     and a classic scrollbar's room (Shell.tsx), so it doesn't shrink as
+     one's) after padding, the toggle, and a classic scrollbar's room (Shell.tsx), so it doesn't shrink as
      the move ends (#292). */
-  .shell[data-rail-moving] .rail-head .brand-logo {
-    max-width: calc(var(--rail-width) - 48px - var(--rail-scrollbar, 0px));
+  .shell[data-rail-moving]:not([data-rail="collapsed"]) .rail-brand {
+    min-width: min(118px, calc(var(--rail-width) - 80px - var(--rail-scrollbar, 0px)));
   }
 
   /* Collapsed: 72px, every destination a 44px square. Each is placed from
@@ -173,7 +139,8 @@
     padding-inline: 6px;
   }
   .shell[data-rail="collapsed"] .rail-head {
-    padding-inline: 11px 0;
+    flex-direction: column;
+    padding-inline: 0;
   }
   .shell[data-rail="collapsed"] .rail-head .brand-logo {
     display: none;
@@ -183,7 +150,7 @@
     width: 34px;
     height: 34px;
   }
-  .shell[data-rail="collapsed"] .rail :is(.rail-nav a, .rail-foot a, .rail-toggle) {
+  .shell[data-rail="collapsed"] .rail :is(.rail-nav a, .rail-foot a) {
     position: relative;
     justify-content: center;
     gap: 0;
@@ -192,9 +159,10 @@
     min-height: 0;
     padding: 0;
   }
-  .shell[data-rail="collapsed"] .rail-toggle .icon {
-    width: 20px;
-    height: 20px;
+  .shell[data-rail="collapsed"] .rail-toggle {
+    width: 44px;
+    height: 44px;
+    margin-inline-start: 0;
   }
   /* The names stay in the page for screen readers, out of sight. */
   .shell[data-rail="collapsed"] .rail-name {
@@ -215,12 +183,7 @@
     background: var(--color-line);
   }
   .shell[data-rail="collapsed"] .rail-foot {
-    align-items: flex-start;
-    gap: 4px;
     padding-inline-start: 6px;
-  }
-  .shell[data-rail="collapsed"] :is(.rail-key, .rail-short) {
-    display: none;
   }
   /* A library whose icon another shares carries its initial, as on the TV. */
   .shell[data-rail="collapsed"] .rail-initial {
@@ -245,5 +208,16 @@
   }
   .rail-tip {
     animation: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .library-picker {
+    inset-inline: var(--space-gutter);
+    bottom: calc(70px + env(safe-area-inset-bottom));
+    max-height: min(60dvh, 420px);
+    border-radius: var(--radius-lg);
+    padding: 8px;
+    box-shadow: var(--shadow-lg);
   }
 }

@@ -160,6 +160,9 @@ fn titles(row: &Value) -> Vec<&str> {
 async fn home_continues_what_the_profile_was_watching_then_what_arrived() {
     let s = server().await;
     let home = s.json(SAM, "/api/v1/home").await;
+    let featured = home["featured"].as_array().unwrap();
+    assert_eq!(featured.len(), 2, "{home}");
+    assert!(featured.iter().all(|item| item["library"] == s.library.to_string() && item["work"]["available"] == true));
     let rows = home["rows"].as_array().unwrap();
     assert_eq!(rows.len(), 2, "{home}");
     assert_eq!(
@@ -217,7 +220,11 @@ async fn homes_rows_follow_the_profiles_own_order_of_the_libraries() {
     assert_eq!(libraries(&s.json(ALEX, "/api/v1/home").await), shared, "another profile's stays the shared one");
     // Hiding keeps the order, and leaves the hidden library's row out.
     s.catalog.set_hidden_libraries(SAM.profile, &catalog::Access::everything(), &[s.library]).await.unwrap();
-    assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), [films.to_string()]);
+    let home = s.json(SAM, "/api/v1/home").await;
+    assert_eq!(libraries(&home), [films.to_string()]);
+    let featured = home["featured"].as_array().unwrap();
+    assert_eq!(featured.len(), 1, "{home}");
+    assert_eq!(featured[0]["work"]["title"], "Alien");
     s.catalog.set_hidden_libraries(SAM.profile, &catalog::Access::everything(), &[]).await.unwrap();
     assert_eq!(libraries(&s.json(SAM, "/api/v1/home").await), own, "shown again, in Sam's order still");
 }

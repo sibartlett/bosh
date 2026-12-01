@@ -41,11 +41,11 @@
   // account's, another profile's its own, in its You group.
   const appsItem = ['apps', 'Apps and devices', 'Jellyfin apps and app passwords.'];
   const sections = [
-    ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.'], [...appsItem, 'others']]],
+    ['You', [['profile', 'Profile', 'Name, picture, languages and PIN.'], ['profile/appearance', 'Appearance', 'Light or dark, theme, fonts and text size.'], ['notifications', 'Notifications', 'What Bosh tells you, and where.', 'later'], ['quick-connect', 'Quick Connect', 'Sign a Jellyfin app in with a code.'], [...appsItem, 'others']]],
     ['Your account', [['profiles', 'Profiles', 'Everyone watching on this account.', 'main'], ['sign-in', 'Sign-in', 'Password and two-step sign-in.', 'main'], ['sessions', 'Sessions', 'Browsers signed in.', 'main'], [...appsItem, 'main'], ['data', 'Your data', 'Download it.', 'later']]],
   ];
   // A profile that isn't the main one has only its own pages.
-  const allowed = s => s[3] === 'others' ? !isMain() : isMain() || ['profile', 'notifications', 'quick-connect'].includes(s[0]);
+  const allowed = s => s[3] === 'others' ? !isMain() : isMain() || ['profile', 'profile/appearance', 'notifications', 'quick-connect'].includes(s[0]);
   function nav(current) {
     return `<nav class="settings-nav" aria-label="Account">${sections.map(([g, items], i) => {
       const shown = items.filter(allowed);
@@ -58,14 +58,6 @@
   const avatarBig = p => `<span class="hh-avatar big tone-${p.tone}" aria-hidden="true">${esc(p.name[0])}</span>`;
 
   /* ---------- Profile ---------- */
-
-  // The user menu's Theme and fonts row says what the profile has chosen.
-  function lookLine() {
-    const look = window.boshTheme.look(mock.profile.id), el = document.querySelector('.um-look-now');
-    if (el) el.textContent = `${named(palettes, look.palette)} · ${named(fontSets, look.fonts)}`;
-  }
-  renderHooks.push(lookLine);
-  queueMicrotask(lookLine);
 
   // The profile's theme and font set (accounts.md → Appearance). Each is
   // drawn in itself: data-palette and data-fonts work on any element.
@@ -96,7 +88,7 @@
               <div class="look-fonts">${fontSets.map(([v, name, line]) => `<label class="look-font"><input type="radio" name="ap-fonts" value="${v}"${look.fonts === v ? ' checked' : ''}><span class="look-font-sample" data-fonts="${v}" aria-hidden="true"><span class="look-font-title">${esc(f[1])}</span><span class="look-font-text">${esc(meta)}</span></span><span class="look-font-name"><strong>${name}</strong> ${line}</span><span class="look-check">${svg('check')}</span></label>`).join('')}</div>
             </fieldset>
             <fieldset class="seg look-mode"><legend>Light or dark, on this browser</legend><div class="seg-track">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([v, t]) => `<label><input type="radio" name="ap-theme" data-theme-choice value="${v}"><span>${t}</span></label>`).join('')}</div>
-              <p class="hint">Kept by this browser only, like the switch in the user menu.</p></fieldset>
+</fieldset>
           </div>
           <div class="look-preview" aria-hidden="true">
             <div class="look-prev-art" style="background-image:url('backdrops/${f[0].slice(5)}.webp')"><span class="look-prev-art-title">${esc(f[1])}</span><span class="look-prev-bar"><i></i></span></div>
@@ -351,7 +343,7 @@
       notifications: () => laterPage('Notifications', 'What Bosh tells you, and where.', 'Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.'),
       'quick-connect': () => quickConnectPage(sub, parts[3]),
       data: () => laterPage('Your data', 'Your history, ratings and lists, to keep.', 'Downloading every profile\'s history, ratings and lists as a file comes in a later phase. Ask an administrator before then.') })[sec]();
-    view.innerHTML = `<div class="settings-page account-page${sec ? '' : ' at-index'}">${nav(sec)}<div class="settings-body">${body}</div></div>`;
+    view.innerHTML = `<div class="settings-page account-page${sec ? '' : ' at-index'}">${nav(sec === 'profile' && sub === 'appearance' ? 'profile/appearance' : sec)}<div class="settings-body">${body}</div></div>`;
     window.boshTheme.show();
     // On arriving at the address only, not on every redraw of the page,
     // and after the route's own scroll to the top.
@@ -359,11 +351,6 @@
     arrivedAt = location.hash;
     S.flash = '';
   }
-  // The user menu's Theme and fonts link, when the address is already
-  // there and no hashchange will come: scroll to the section anyway.
-  document.addEventListener('click', e => {
-    if (e.target.closest('a.um-look') && location.hash === '#account/profile/appearance') requestAnimationFrame(toAppearance);
-  });
   extraPages.account = { title: parts => { const s = sections.flatMap(g => g[1]).find(x => x[0] === parts[1]); return parts[2] && profiles[parts[2]] ? profiles[parts[2]].name + ' · Account' : s ? s[1] + ' · Account' : 'Account'; }, active: 'account', render };
   matchMedia('(max-width: 680px)').addEventListener('change', () => { if (location.hash === '#account') route(); });
 
@@ -377,12 +364,12 @@
     if (t.id === 'ap-name') { if (!t.value.trim()) { t.value = me().name; A.say('A profile needs a name. Kept the old one.'); return; } me().name = mock.profile.name = t.value.trim(); syncProfile(); mark('who'); A.say('Name saved.'); return; }
     if (t.id === 'ap-pic' && t.files?.length) { mark('who'); A.say('Picture saved.'); return; }
     if (t.name === 'ap-size') {
-      window.boshTheme.save(mock.profile.id, { size: t.value }); mark('look'); lookLine();
+      window.boshTheme.save(mock.profile.id, { size: t.value }); mark('look');
       A.say(`${t.value === 'larger' ? 'Larger' : 'Standard'} text. Saved for ${me().name}.`); return;
     }
     if (t.name === 'ap-palette' || t.name === 'ap-fonts') {
       const which = t.name === 'ap-palette' ? 'palette' : 'fonts', list = which === 'palette' ? palettes : fontSets;
-      window.boshTheme.save(mock.profile.id, { [which]: t.value }); mark('look'); lookLine();
+      window.boshTheme.save(mock.profile.id, { [which]: t.value }); mark('look');
       A.say(`${named(list, t.value)} ${which === 'palette' ? 'theme' : 'fonts'}. Saved for ${me().name}.`); return;
     }
     if (t.id === 'ap-autoplay') { mark('play'); A.say(t.checked ? 'Autoplay on. Saved.' : 'Autoplay off. Saved.'); return; }

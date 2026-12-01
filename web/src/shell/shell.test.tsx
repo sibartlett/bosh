@@ -57,7 +57,7 @@ test("/ goes to search from anywhere but a field", async () => {
   signedIn();
   const user = userEvent.setup();
   start();
-  const field = await screen.findByLabelText("Search everything");
+  const field = await screen.findByLabelText("Search");
   await user.keyboard("/");
   expect(document.activeElement).toBe(field);
   // Typed into the field, it's a letter.
@@ -69,7 +69,7 @@ test("the search field keeps what's typed, and follows the address when it chang
   signedIn({ "GET /api/v1/search": () => ({ status: 200, body: { titles: [] } }) });
   const user = userEvent.setup();
   start();
-  const field = (await screen.findByLabelText("Search everything")) as HTMLInputElement;
+  const field = (await screen.findByLabelText("Search")) as HTMLInputElement;
   await user.type(field, "heat ");
   expect(field.value).toBe("heat ");
   expect(at.current).toBe("/search?q=heat%20");
@@ -79,23 +79,20 @@ test("the search field keeps what's typed, and follows the address when it chang
   expect(field.value).toBe("");
 });
 
-test("Appearance pins light or dark in this browser, and System lets go", async () => {
+test("the phone bar links straight to My List and opens a picker for libraries", async () => {
   signedIn();
   const user = userEvent.setup();
   start();
-  await user.click(await screen.findByRole("button", { name: "User menu for Sam" }));
-  const menu = screen.getByRole("dialog", { name: "User menu" });
-  expect(within(menu).getByRole("radio", { name: "System" }).getAttribute("aria-checked")).toBe("true");
-  // Focus starts on the choice made.
-  expect(document.activeElement).toBe(within(menu).getByRole("radio", { name: "System" }));
-
-  await user.click(within(menu).getByRole("radio", { name: "Dark" }));
-  expect(document.documentElement.dataset.theme).toBe("dark");
-  expect(localStorage.getItem("bosh-theme")).toBe("dark");
-
-  await user.click(within(menu).getByRole("radio", { name: "System" }));
-  expect(document.documentElement.dataset.theme).toBeUndefined();
-  expect(localStorage.getItem("bosh-theme")).toBeNull();
+  const bar = within(await screen.findByRole("navigation", { name: "Main navigation on phones" }));
+  expect(bar.getByRole("link", { name: "My List" }).getAttribute("href")).toBe("/my-list");
+  const libraries = bar.getByRole("button", { name: "Libraries" });
+  await user.click(libraries);
+  const picker = within(screen.getByRole("dialog", { name: "Libraries" }));
+  expect(picker.queryByRole("link", { name: "My List" })).toBeNull();
+  await user.click(await picker.findByRole("link", { name: "Movies" }));
+  expect(at.current).toBe("/libraries/l1");
+  expect(libraries.getAttribute("aria-current")).toBe("location");
+  expect(screen.queryByRole("dialog", { name: "Libraries" })).toBeNull();
 });
 
 test("signing out from the user menu goes to signing in", async () => {

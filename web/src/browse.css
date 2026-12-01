@@ -6,13 +6,13 @@
 .play-line {
   position: relative;
 }
-.more-menu button {
+.more-menu button:not(.menu-done) {
   display: flex;
   gap: 12px;
   align-items: flex-start;
   text-align: left;
   width: 100%;
-  min-height: 40px;
+  min-height: 44px;
   padding: 10px;
   border: 0;
   border-radius: var(--radius-sm);
@@ -263,7 +263,7 @@
 .poster-row::-webkit-scrollbar {
   display: none;
 }
-.poster-row .entry {
+.poster-row :is(.entry, .resume-card) {
   scroll-snap-align: start;
 }
 .poster-grid {
@@ -273,11 +273,6 @@
   list-style: none;
   margin: 0;
   padding: 0;
-}
-@media (min-width: 1310px) {
-  .poster-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
 }
 
 /* ---- Home ---- */
@@ -360,12 +355,6 @@
 .hero :focus-visible {
   outline-color: var(--color-spring);
 }
-.add-library {
-  display: flex;
-  justify-content: center;
-  margin-top: var(--space-section);
-}
-
 /* ---- Play ---- */
 .play-group {
   display: inline-grid;
@@ -493,23 +482,55 @@ progress::-moz-progress-bar {
   width: 16px;
   height: 16px;
 }
+.title :is(.film-banner, .film-sheet) {
+  max-width: 1120px;
+  margin-inline: auto;
+}
+/* The banner fits the window's height, and its sheet keeps to its width;
+   a short window, as a phone on its side, keeps them full width. */
+@media (min-height: 501px) {
+  .title :is(.film-banner, .film-sheet) {
+    max-width: min(1120px, 108dvh);
+  }
+}
 .film-banner {
   position: relative;
-  margin: 0;
-  height: clamp(165px, 22vw, 305px);
+  aspect-ratio: 27 / 10;
   overflow: hidden;
   border-radius: var(--radius-lg);
   background: var(--color-forest);
 }
-.film-banner.plain {
-  height: clamp(80px, 9vw, 120px);
+.film-banner.poster-only {
+  aspect-ratio: auto;
+  overflow: visible;
+  border-radius: 0;
+  background: transparent;
+  margin-bottom: 16px;
+}
+.film-banner.poster-only:empty {
+  margin-bottom: 0;
+}
+.poster-only .back {
+  margin: 0;
+}
+.poster-only + .film-sheet {
+  padding-inline: 0;
+}
+.poster-only + .film-sheet .sheet-poster {
+  margin-top: 0;
+  border: 0;
+}
+.poster-only + .film-sheet .sheet-info {
+  padding-top: 0;
 }
 .film-banner img {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 42%;
+  object-position: center;
   opacity: 0;
   transition: opacity 600ms ease-out;
 }
@@ -554,7 +575,7 @@ progress::-moz-progress-bar {
   height: auto;
   aspect-ratio: 2 / 3;
   object-fit: cover;
-  margin-top: clamp(-78px, -5vw, -42px);
+  margin-top: -32px;
   border: 3px solid var(--color-paper);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-md);
@@ -906,6 +927,17 @@ progress::-moz-progress-bar {
   .poster-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  .title :is(.film-banner, .film-sheet) {
+    max-width: none;
+  }
+  .film-banner {
+    aspect-ratio: 16 / 9;
+    border-radius: var(--radius-md);
+  }
+  .film-banner .back.on-art {
+    top: 10px;
+    left: 10px;
+  }
   .film-sheet {
     grid-template-columns: 96px minmax(0, 1fr);
     grid-template-rows: none;
@@ -924,6 +956,7 @@ progress::-moz-progress-bar {
   .sheet-poster {
     grid-column: 1;
     grid-row: 1;
+    margin-top: -16px;
   }
   .sheet-info {
     grid-column: 2;
@@ -980,7 +1013,7 @@ progress::-moz-progress-bar {
 }
 
 /* A work a scan has just found, coming into its row (DESIGN.md#poster). */
-.entry.arriving {
+:is(.entry, .resume-card).arriving {
   animation: entry-arrive 0.5s cubic-bezier(0.16, 1, 0.3, 1);
 }
 @keyframes entry-arrive {
@@ -993,7 +1026,7 @@ progress::-moz-progress-bar {
   .entry:hover .cover img {
     transform: none;
   }
-  .entry.arriving {
+  :is(.entry, .resume-card).arriving {
     animation: none;
   }
 }
@@ -1075,14 +1108,163 @@ progress.scan-bar.is-done::-moz-progress-bar {
   box-shadow: var(--shadow-xs);
 }
 
+/* Home's recent arrivals put their library and controls on the artwork. */
+.feature-hero {
+  min-height: clamp(290px, 27vw, 390px);
+  touch-action: pan-y pinch-zoom;
+}
+.feature-hero .hero-copy {
+  padding: 72px clamp(22px, 3vw, 48px) clamp(22px, 3vw, 48px);
+}
+.feature-hero .summary {
+  display: -webkit-box;
+  max-width: 46ch;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.feature-top {
+  position: absolute;
+  z-index: 1;
+  inset: 14px 16px auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.feature-library,
+.feature-controls {
+  border-radius: var(--radius-full);
+  background: var(--color-night);
+  color: var(--color-on-night);
+}
+.feature-library {
+  padding: 8px 12px;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.feature-controls {
+  display: flex;
+  flex: none;
+  align-items: center;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.feature-controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-full);
+  cursor: pointer;
+}
+.feature-controls button:hover {
+  background: color-mix(in srgb, var(--color-on-night) 16%, transparent);
+}
+.feature-controls button[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: default;
+}
+.feature-controls button:focus-visible {
+  outline-offset: -3px;
+}
+.feature-hero .detail-link {
+  padding: 0 22px;
+  border-radius: var(--radius-full);
+  background: var(--color-spring-soft);
+  color: var(--color-on-spring);
+  font-weight: 600;
+}
+@media (max-width: 680px) {
+  .feature-hero { min-height: 340px; }
+  .feature-top { inset: 10px 10px auto; }
+}
+
+/* ---- Continue Watching ---- */
+.resume-row {
+  grid-auto-columns: clamp(240px, 24vw, 320px);
+}
+@media (max-width: 680px) {
+  .resume-row {
+    grid-auto-columns: 78%;
+  }
+}
+.resume-card {
+  position: relative;
+  min-width: 0;
+  display: grid;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  text-decoration: none;
+  font: inherit;
+  cursor: pointer;
+}
+.resume-still {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-forest);
+  color: var(--color-on-night);
+}
+.resume-still img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.resume-still progress {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: auto;
+  height: 4px;
+  margin: 0;
+  background: color-mix(in srgb, var(--color-night) 60%, transparent);
+}
+.resume-card strong {
+  margin-top: 8px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.resume-episode {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.resume-card small {
+  color: var(--color-muted);
+  font-size: var(--text-xs);
+}
+.resume-card:focus-visible {
+  outline: 0;
+}
+.resume-card:focus-visible .resume-still {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.resume-card:focus-visible strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 /* ---- Continue Watching's ×, and its Undo under the heading ---- */
 .resume-item {
   position: relative;
   min-width: 0;
   scroll-snap-align: start;
 }
-/* Top right, with the watched and unavailable badges moved down under
-   it; Not matched keeps the top left. */
+/* Leave room for the unavailable badge below the remove button. */
 .resume-hide {
   position: absolute;
   z-index: 2;
@@ -1101,7 +1283,7 @@ progress.scan-bar.is-done::-moz-progress-bar {
   transition: opacity 0.15s;
   cursor: pointer;
 }
-.resume-item .badges {
+.resume-item:has(.resume-hide) .badges {
   top: 48px;
 }
 .resume-hide .icon {

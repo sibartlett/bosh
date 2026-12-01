@@ -1,7 +1,7 @@
 // Home (specs/web.md#home, DESIGN.md#shelf-and-grid): the rows the server
 // composes, in its order; a row kind the client doesn't know is skipped.
-// The most recent thing in progress leads as the hero, the rest of
-// Continue Watching follows, each removable with an Undo line under its
+// A carousel of recent arrivals leads, then Continue Watching, each
+// removable with an Undo line under its
 // heading, then My List's newest, then each library's Recently Added. While a library is scanned,
 // what it finds arrives as it goes; its end brings the rest
 // (shell/events.tsx).
@@ -11,16 +11,15 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
-import { duration } from "./format";
-import { PlayButton } from "./play";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
 import { HomeMovingIn } from "./movingIn/HomeLine";
 import { HomeScanStatus, useArrivals } from "./scanStatus";
-import { EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
+import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
-import { EpisodeCard, episodeLine, episodeOf } from "./shows/cards";
-import { episodePath } from "./shows/episodes";
+import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
+import type { components } from "./schema";
+import { onTv } from "./shell/sidebar";
 
 export const homeQuery = { queryKey: ["home"], queryFn: () => call(api.GET("/api/v1/home")) };
 
@@ -36,6 +35,8 @@ export function HomePage({ me }: { me: Me }) {
   const scanning = useScanning();
   // While a move from Plex is on its way, asked again now and then: a profile whose history is coming hears no events of it.
   const home = useQuery({ ...homeQuery, refetchInterval: (query) => (scanning.size > 0 ? fillEvery : query.state.data?.moving_in ? movingEvery : false) });
+  // Continue Watching's Undo line, kept here: Home isn't empty while it shows.
+  const [removed, setRemoved] = useState<Removed | null>(null);
   const arrived = useArrivals(
     home.data?.rows.flatMap((row) => row.items.map((work) => work.id)),
     scanning.size > 0,
@@ -75,43 +76,38 @@ export function HomePage({ me }: { me: Me }) {
       </div>
     );
   }
-  if (rows.length === 0) {
-    return (
-      <div className="home">
-        <h1 className="sr-only">{t("title")}</h1>
-        {stale}
-        <HomeMovingIn line={home.data.moving_in} />
-        <HomeScanStatus me={me} />
-        <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
-          {t("empty.body")}
-        </EmptyState>
-      </div>
-    );
-  }
-  const first = rows[0];
-  const hero = first?.kind === "continue_watching" ? first.items[0] : undefined;
+  const features = home.data.featured ?? [];
+  const continuing = rows.find((row) => row.kind === "continue_watching");
+  const empty = rows.length === 0 && features.length === 0 && !noting(removed);
   return (
     <div className="home">
       <h1 className="sr-only">{t("title")}</h1>
       {stale}
       <HomeMovingIn line={home.data.moving_in} />
       <HomeScanStatus me={me} />
-      {hero && <Hero work={hero} />}
-      {rows.map((row) => {
-        const items = row === first && hero ? row.items.slice(1) : row.items;
-        // Kept while it's empty, for the Undo of the last one taken off.
-        if (row.kind === "continue_watching") return <ContinueRow key={row.kind} row={row} items={items} arrived={arrived} />;
-        if (items.length === 0) return null;
-        return <Row key={`${row.kind}-${row.library ?? ""}-${row.collection ?? ""}`} row={row} items={items} arrived={arrived} />;
-      })}
-      {isAdmin(me) && (
-        <div className="add-library">
-          <AddLibrary />
-          <Link className="cl-arrange-link" to="/rows/home">
-            <Icon name="sliders" />
+      {features.length > 0 && <HomeCarousel items={features} libraries={libraries.data.items} />}
+      <ContinueRow
+        title={continuing?.title ?? t("continue.title")}
+        items={continuing?.items ?? []}
+        arrived={arrived}
+        removed={removed}
+        setRemoved={setRemoved}
+      />
+      {rows.filter((row) => row.kind !== "continue_watching").map((row) => (
+        <Row key={`${row.kind}-${row.library ?? ""}-${row.collection ?? ""}`} row={row} items={row.items} arrived={arrived} />
+      ))}
+      {empty && (
+        <EmptyState icon="movie" title={t("empty.title")} action={isAdmin(me) && <AddLibrary />}>
+          {t("empty.body")}
+        </EmptyState>
+      )}
+      {!empty && isAdmin(me) && !onTv() && (
+        <footer className="cl-arrange">
+          <Link className={buttonClass("quiet", "home-arrange-link")} to="/rows/home">
+            <Icon name="pencil" />
             {t("collections:rows.arrangeHome")}
           </Link>
-        </div>
+        </footer>
       )}
     </div>
   );
@@ -141,15 +137,29 @@ function Row({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived
 /** What taking a work off Continue Watching did, said under its heading. */
 type Removed = { work: string; title: string } | { undone: true } | { problem: string };
 
+/** Whether Continue Watching stays to say something, with no works left: Undo or a problem, not "Put back". */
+const noting = (removed: Removed | null) => removed !== null && !("undone" in removed);
+
 /**
  * Continue Watching (DESIGN.md#shelf-and-grid): each work with a × that
  * takes it off without marking it watched, until it's played again, and
  * Undo under the heading. Focus goes on to the next work, or to Undo.
  */
-function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[]; arrived: (id: string) => boolean }) {
+function ContinueRow({
+  title,
+  items,
+  arrived,
+  removed,
+  setRemoved,
+}: {
+  title: string;
+  items: WorkInfo[];
+  arrived: (id: string) => boolean;
+  removed: Removed | null;
+  setRemoved: (removed: Removed | null) => void;
+}) {
   const client = useQueryClient();
   const { t } = useTranslation("home");
-  const [removed, setRemoved] = useState<Removed | null>(null);
   // Where focus goes once the row has drawn: a work, "" for Undo, or the note.
   const [focusNext, setFocusNext] = useState<string | null>(null);
   const shelf = useRef<HTMLDivElement>(null);
@@ -202,7 +212,7 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
       if (shelf.current) (find() ?? noteRef.current)?.focus();
     }, 0);
   }, [focusNext]);
-  if (items.length === 0 && removed === null) return null;
+  if (items.length === 0 && !noting(removed)) return null;
   const note = (
     <p ref={noteRef} className="row-note" role="status" tabIndex={-1}>
       {removed && "work" in removed && (
@@ -219,10 +229,10 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
   );
   return (
     <div ref={shelf}>
-      <Shelf title={row.title} note={note}>
+      <Shelf title={title} note={note} rowClassName="resume-row">
         {items.map((work, i) => (
-          <div key={work.id} className={episodeOf(work) ? "resume-item is-episode" : "resume-item"} data-work={work.id}>
-            {episodeOf(work) ? <EpisodeCard work={work} show={episodeOf(work)!} /> : <PosterCard work={work} arriving={arrived(work.id)} />}
+          <div key={work.id} className="resume-item" data-work={work.id}>
+            {episodeOf(work) ? <EpisodeCard work={work} show={episodeOf(work)!} /> : <MovieResumeCard work={work} arriving={arrived(work.id)} />}
             <button
               type="button"
               className="resume-hide"
@@ -242,43 +252,70 @@ function ContinueRow({ row, items, arrived }: { row: HomeRow; items: WorkInfo[];
   );
 }
 
-/**
- * The hero (DESIGN.md#hero-and-banner): the most recent thing in progress,
- * its backdrop on night, its title, meta and story, Resume with its place,
- * and a quiet Details.
- */
-function Hero({ work }: { work: WorkInfo }) {
+type HomeFeature = components["schemas"]["HomeFeature"];
+
+function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: { id: string; name: string }[] }) {
   const { t } = useTranslation("home");
-  // An episode leads with its show, and its row is its details.
-  const show = episodeOf(work);
-  // The show's next episode, not begun, plays from the start.
-  const resume = show?.next ? null : work.resume;
-  const length = show ? (show.duration_ms ?? work.resume?.duration_ms) : work.resume?.duration_ms;
-  const runtime = length ? duration(length) : null;
-  const title = show?.show_title ?? work.title;
-  const details = show ? episodePath(show.show, show.season ?? 1, show.number) : `/works/${work.id}`;
+  // The work shown stays shown as arrivals come in during a scan.
+  const [selected, setSelected] = useState(() => items[0]?.work.id);
+  // Said only when the person moves, not when a scan brings a new one.
+  const [said, setSaid] = useState<{ work: string; at: number; total: number; text: string } | null>(null);
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  const index = Math.max(0, items.findIndex(({ work }) => work.id === selected));
+  const { work, library, season } = items[index]!;
+  const name = libraries.find((entry) => entry.id === library)?.name;
+  const details = `/works/${work.id}`;
+  const move = (step: number) => {
+    const next = items[index + step];
+    if (!next) return;
+    setSelected(next.work.id);
+    const at = index + step + 1;
+    setSaid({ work: next.work.id, at, total: items.length, text: t("hero.slide", { title: next.work.title, at, total: items.length }) });
+  };
+  const facts = season === 0 ? t("hero.specialsAdded") : season != null ? t("hero.seasonAdded", { season }) : work.year;
   return (
-    <section className="hero" aria-label={t("hero.continue", { title })}>
-      {work.backdrop && <Picture className="backdrop" src={work.backdrop.address} eager />}
-      <div className="hero-copy">
-        <h2 className="hero-title">
-          <Link to={details}>
-            <bdi>{title}</bdi>
-          </Link>
-        </h2>
-        <p className="film-meta">{(show ? [episodeLine(work, show), runtime] : [work.year, runtime]).filter((part) => part != null).join(" · ")}</p>
-        {work.summary && (
-          <p className="summary" dir="auto">
-            {work.summary}
-          </p>
-        )}
-        <div className="hero-actions">
-          <PlayButton work={work.id} title={show ? `${title} · ${episodeLine(work, show)}` : work.title} resume={resume} available={work.available} onArt />
-          <Link className="detail-link" to={details}>
-            {t("hero.details")}
-          </Link>
+    <section className="home-feature" aria-label={t("hero.recentlyAdded")}>
+      <div
+        className="hero feature-hero"
+        onTouchStart={(event) => {
+          const point = event.touches.length === 1 ? event.touches[0] : null;
+          touch.current = point ? { x: point.clientX, y: point.clientY } : null;
+        }}
+        onTouchCancel={() => { touch.current = null; }}
+        onTouchEnd={(event) => {
+          const start = touch.current;
+          touch.current = null;
+          const end = event.changedTouches[0];
+          if (!start || !end) return;
+          const dx = end.clientX - start.x;
+          if (Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(end.clientY - start.y)) move(dx < 0 ? 1 : -1);
+        }}
+      >
+        {work.backdrop && <Picture key={work.backdrop.address} className="backdrop" src={work.backdrop.address} eager />}
+        <div className="feature-top">
+          <p className="feature-library">{name ? t("hero.newIn", { library: name }) : t("hero.recentlyAdded")}</p>
+          {items.length > 1 && (
+            <div className="feature-controls">
+              <button type="button" aria-label={t("hero.previous")} aria-disabled={index === 0} onClick={() => move(-1)}>
+                <Icon name="left" className="size-4" />
+              </button>
+              <span>{t("hero.position", { at: index + 1, total: items.length })}</span>
+              <button type="button" aria-label={t("hero.next")} aria-disabled={index === items.length - 1} onClick={() => move(1)}>
+                <Icon name="right" className="size-4" />
+              </button>
+            </div>
+          )}
+        </div>
+        <div className="hero-copy">
+          <h2 className="hero-title"><Link to={details}><bdi>{work.title}</bdi></Link></h2>
+          {facts != null && <p className="film-meta">{facts}</p>}
+          {work.summary && <p className="summary" dir="auto">{work.summary}</p>}
+          <div className="hero-actions"><Link className="detail-link" to={details}>{t("hero.details")}</Link></div>
         </div>
       </div>
+      <p className="sr-only" aria-live="polite">
+        {said && said.work === work.id && said.at === index + 1 && said.total === items.length ? said.text : ""}
+      </p>
     </section>
   );
 }

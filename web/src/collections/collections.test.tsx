@@ -355,7 +355,7 @@ test("a poster's ⋯ opens its menu by keyboard, and adds to a playlist from the
   expect(screen.getByRole("button", { name: "More for Tenet" }).tabIndex).toBe(-1);
   fireEvent.keyDown(poster, { key: "F10", shiftKey: true });
   const menu = await screen.findByRole("dialog", { name: "Tenet" });
-  expect(within(menu).getByRole("button", { name: "Add Tenet to My List" })).toBeTruthy();
+  expect(within(menu).getByRole("button", { name: "Add to My List" })).toBeTruthy();
   expect(within(menu).getByRole("button", { name: /Mark as watched/ })).toBeTruthy();
   await user.click(within(menu).getByRole("button", { name: "Add to a playlist" }));
   const picker = await screen.findByRole("dialog", { name: "Add Tenet to a playlist" });

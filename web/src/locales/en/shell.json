@@ -12,8 +12,7 @@
   "sidebar": {
     "name": "Sidebar",
     "collapse": "Collapse sidebar",
-    "expand": "Expand sidebar",
-    "collapseShort": "Collapse"
+    "expand": "Expand sidebar"
   },
   "boshHome": "Bosh Home",
   "mainNavigation": "Main navigation",
@@ -28,14 +27,10 @@
   "liveTv": "Live TV",
   "mainNavigationPhones": "Main navigation on phones",
   "noLibraries": "No libraries yet.",
-  "searchEverything": "Search everything",
+  "searchEverything": "Search",
   "pressSlash": "Press / to search",
   "userMenuFor": "User menu for {{name}}",
   "userMenu": "User menu",
-  "accountOf": "Account: ",
-  "lightOrDark": "Light or dark",
-  "themeAndFonts": "Theme and fonts",
-  "themeAndFontsNow": "{{theme}} · {{fonts}}",
   "signingOut": "Signing out…",
   "signOut": "Sign out",
   "devices": {

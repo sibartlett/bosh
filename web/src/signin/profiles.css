@@ -339,30 +339,33 @@ html.tv [role="dialog"]:has(.sw-choice, .pin-menu) {
   max-width: 25rem;
 }
 
-/* The user menu's other profiles: 30px faces with their names, up to
-   four in a row; More, a quiet circle, opens "Who's watching?". */
+/* The current profile and switch actions share the same row layout. */
 .sw-choice {
-  display: grid;
-  justify-items: center;
-  gap: 4px;
-  width: 56px;
-  padding: 6px 0 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm);
   color: inherit;
-  text-align: center;
+  text-align: start;
   text-decoration: none;
+}
+:is(button, a).sw-choice {
   cursor: pointer;
 }
-.sw-choice:hover {
+:is(button, a).sw-choice:hover {
   background: var(--color-well);
 }
 .sw-choice[aria-disabled="true"] {
   cursor: default;
 }
 .sw-face {
-  width: 30px;
-  height: 30px;
-  font-size: 15px;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  font-size: 16px;
 }
 .sw-face .face-lock {
   right: -5px;
@@ -384,7 +387,7 @@ html.tv [role="dialog"]:has(.sw-choice, .pin-menu) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: var(--text-xs);
+  font-size: var(--text-sm);
   color: var(--color-ink-soft);
 }
 .sw-choice:hover .sw-name,

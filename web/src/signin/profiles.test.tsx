@@ -138,8 +138,10 @@ test("the user menu shows the profile's picture, on its button and in the menu",
   const button = await screen.findByRole("button", { name: /User menu/ });
   expect(button.querySelector("img")?.getAttribute("src")).toBe("/api/v1/profiles/p-simon/picture");
   await user.click(button);
-  const row = await screen.findByRole("link", { name: /Simon/ });
-  expect(row.querySelector("img")?.getAttribute("src")).toBe("/api/v1/profiles/p-simon/picture");
+  const menu = screen.getByRole("dialog", { name: "User menu" });
+  const row = within(menu).getByText("Simon").closest("[aria-current=true]");
+  expect(row?.querySelector("img")?.getAttribute("src")).toBe("/api/v1/profiles/p-simon/picture");
+  expect(within(menu).getByRole("link", { name: "Account" }).getAttribute("href")).toBe("/account");
 });
 
 test("signing in to an account with one profile goes straight Home", async () => {

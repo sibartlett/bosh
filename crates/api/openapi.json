@@ -25045,6 +25045,13 @@
           "rows"
         ],
         "properties": {
+          "featured": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HomeFeature"
+            },
+            "description": "The latest playable arrivals across the profile's visible libraries."
+          },
           "moving_in": {
             "oneOf": [
               {
@@ -25061,6 +25068,30 @@
             "items": {
               "$ref": "#/components/schemas/HomeRow"
             }
+          }
+        }
+      },
+      "HomeFeature": {
+        "type": "object",
+        "required": [
+          "work",
+          "library"
+        ],
+        "properties": {
+          "library": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "season": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "A show's latest added episode's season, when numbered."
+          },
+          "work": {
+            "$ref": "#/components/schemas/WorkInfo"
           }
         }
       },
@@ -25129,7 +25160,7 @@
             "items": {
               "$ref": "#/components/schemas/WorkInfo"
             },
-            "description": "Its first works; Continue Watching's with their backdrops (an\nepisode's, its show's), where they have one, as the hero shows the\nfirst."
+            "description": "Its first works; Continue Watching's with their backdrops (an\nepisode's, its show's), where they have one."
           },
           "kind": {
             "$ref": "#/components/schemas/RowKind",

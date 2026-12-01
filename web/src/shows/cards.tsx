@@ -45,10 +45,7 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
   return (
     <>
       <button type="button" className="resume-card" aria-label={label} aria-disabled={!work.available || undefined} onClick={() => start(place !== null ? undefined : 0)}>
-        <span className="resume-still">
-          {picture ? <Picture src={picture.address} width={picture.width} height={picture.height} /> : <Icon name="tv" />}
-          {place !== null && <progress max={1} value={place} aria-hidden="true" />}
-        </span>
+        <ResumeArt picture={picture} place={place} kind="tv" />
         <strong>
           <bdi>{show.show_title}</bdi>
         </strong>
@@ -59,5 +56,42 @@ export function EpisodeCard({ work, show }: { work: WorkInfo; show: Episode }) {
       </button>
       {status}
     </>
+  );
+}
+
+/** A film in Continue Watching, on its backdrop. Pressing it plays the film from where it was left. */
+export function MovieResumeCard({ work, arriving = false }: { work: WorkInfo; arriving?: boolean }) {
+  const { t } = useTranslation("browse");
+  const place = share(work.resume);
+  const unavailable = work.available ? null : t("poster.unavailable");
+  const left = work.resume?.duration_ms && place !== null ? timeLeft(work.resume.position_ms, work.resume.duration_ms) : null;
+  const { start, status } = usePlayWhere({ work: work.id, title: work.title, available: work.available, sayWhy: true });
+  const label = left ? t("resumeCard.resume", { title: work.title, detail: left }) : t("resumeCard.play", { title: work.title });
+  return (
+    <>
+      <button
+        type="button"
+        className={arriving ? "resume-card arriving" : "resume-card"}
+        aria-label={unavailable ? `${label}, ${unavailable}` : label}
+        aria-disabled={!work.available || undefined}
+        onClick={() => start(place !== null ? undefined : 0)}
+      >
+        <ResumeArt picture={work.backdrop} place={place} kind="movie" />
+        {unavailable && <span className="badges"><span className="badge state">{unavailable}</span></span>}
+        <strong><bdi>{work.title}</bdi></strong>
+        {work.year != null && <small>{work.year}</small>}
+        {left && <small>{left}</small>}
+      </button>
+      {status}
+    </>
+  );
+}
+
+function ResumeArt({ picture, place, kind }: { picture: WorkInfo["backdrop"]; place: number | null; kind: "tv" | "movie" }) {
+  return (
+    <span className="resume-still">
+      {picture ? <Picture src={picture.address} width={picture.width} height={picture.height} /> : <Icon name={kind} />}
+      {place !== null && <progress max={1} value={place} aria-hidden="true" />}
+    </span>
   );
 }

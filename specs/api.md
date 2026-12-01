@@ -292,8 +292,9 @@ new row needs no client change beyond drawing its type:
   ([catalog.md](catalog.md#home-and-rows): Continue Watching, My List, Live
   TV now, the collections administrators put on Home, …), each with its
   type, title in the request's language, first items, and the address of its
-  whole list.
-- `GET /api/v1/libraries/{id}/home` does the same for one library.
+  whole list. It also returns up to six `featured` arrivals with their
+  work, library ID, and latest added season where applicable.
+- `GET /api/v1/libraries/{id}/home` returns the rows for one library.
 - A row type a client doesn't know is skipped by it; row types are listed
   in the OpenAPI document as a list that grows.
 - What a work's page shows (seasons, extras, related, cast, copies to

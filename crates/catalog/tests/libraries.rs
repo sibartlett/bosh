@@ -228,3 +228,60 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     let seen = catalog.sees_all(&Access::new(None, vec![age]), &works).await.unwrap();
     assert!(!seen.contains(&heat) && seen.contains(&toy_story));
 }
+
+#[tokio::test]
+async fn home_features_what_the_profile_may_play_past_newer_arrivals_it_may_not() {
+    use catalog::{Access, Rule};
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let catalog = Catalog::new(context(), db.clone());
+    let library = Uuid::from_u128(1);
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'Movies', 'movies', 0, 'en', 'US', 0, 0)",
+    )
+    .bind(library)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    // The family film came first; thirty films for adults, then one that
+    // can't play, came after it.
+    let family = Uuid::from_u128(10);
+    let offline = Uuid::from_u128(11);
+    let mut films = vec![(family, Some(0), 1, 1)];
+    films.extend((0..30).map(|n| (Uuid::from_u128(100 + n), Some(18), 10 + n as i64, 1)));
+    films.push((offline, Some(0), 1000, 0));
+    for (id, min_age, added, reachable) in &films {
+        sqlx::query(
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, min_age, seq)
+             VALUES (?1, 'movie', ?1, 'en', 'A title', 'title', 'provider', ?2, 0)",
+        )
+        .bind(id)
+        .bind(min_age)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?2, ?2, 'movie', 1, ?3, ?4)",
+        )
+        .bind(library)
+        .bind(id)
+        .bind(reachable)
+        .bind(added)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let everyone = catalog.home_arrivals(&Access::everything(), 6).await.unwrap();
+    let newest: Vec<_> = (24..30).rev().map(|n| Uuid::from_u128(100 + n)).collect();
+    assert_eq!(everyone.iter().map(|a| a.work).collect::<Vec<_>>(), newest, "the newest that play");
+    let kids = Access::new(None, vec![Rule { age: Some(12), ..Rule::default() }]);
+    let featured = catalog.home_arrivals(&kids, 6).await.unwrap();
+    assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [family]);
+    assert_eq!(featured[0].library, library);
+}
