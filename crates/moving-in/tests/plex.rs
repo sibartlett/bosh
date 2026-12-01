@@ -111,11 +111,18 @@ async fn server(fake: &FakePlex) -> Server {
     server_with(fake, None).await
 }
 
-/// A scan held until its gate opens, so a test says when the files it
-/// reads are placed.
+/// Scans held until the gate opens, so a test says when the files they
+/// read are placed.
+struct Hold {
+    gate: Semaphore,
+    /// A scan is held at the gate, or was.
+    entered: AtomicBool,
+}
+
+/// The scanner's jobs, each held by a [`Hold`] first.
 struct Held {
     scanner: Arc<scan::Scanner>,
-    gate: Arc<Semaphore>,
+    hold: Arc<Hold>,
 }
 
 impl jobs::Handler for Held {
@@ -129,15 +136,16 @@ impl jobs::Handler for Held {
 
     fn run<'a>(&'a self, job: jobs::JobCx) -> jobs::BoxFuture<'a, Result<jobs::Done, jobs::JobError>> {
         Box::pin(async move {
-            let _open = self.gate.acquire().await.unwrap();
+            self.hold.entered.store(true, Ordering::SeqCst);
+            let _open = self.hold.gate.acquire().await.unwrap();
             self.scanner.run(job).await
         })
     }
 }
 
-/// [`server`], its scans held until `held` opens, and `finding` telling
-/// `looked` each time it has looked.
-async fn server_with(fake: &FakePlex, held: Option<(Arc<Semaphore>, moving_in::OnLooked)>) -> Server {
+/// [`server`], its scans held by `held`, and `finding` telling `looked`
+/// each time it has looked.
+async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLooked)>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let media = tempfile::tempdir().unwrap();
     let films = media.path().join("Films/Arrival (2016)");
@@ -218,7 +226,7 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Semaphore>, moving_in::O
     )
     .with_bases(vec![media.path().to_owned()]);
     let (moving_in, scans): (MovingIn, Arc<dyn jobs::Handler>) = match held {
-        Some((gate, looked)) => (moving_in.on_looked(looked), Arc::new(Held { scanner, gate })),
+        Some((hold, looked)) => (moving_in.on_looked(looked), Arc::new(Held { scanner, hold })),
         None => (moving_in, scanner),
     };
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(moving_in.handler()).handler(scans).build();
@@ -342,40 +350,56 @@ impl Server {
 async fn a_title_placed_while_the_move_looks_is_found() {
     let fake = FakePlex::start().await;
     plex(&fake);
-    let gate = Arc::new(Semaphore::new(0));
-    let queue: Arc<OnceLock<jobs::Jobs>> = Arc::new(OnceLock::new());
+    let hold = Arc::new(Hold { gate: Semaphore::new(0), entered: AtomicBool::new(false) });
+    // The hook runs in the move's job, whose panics are retries: it says
+    // how it went here instead. It holds the database, not the queue, which
+    // holds the move and so the hook.
+    let db: Arc<OnceLock<db::Db>> = Arc::new(OnceLock::new());
     let first = Arc::new(AtomicBool::new(true));
+    let held = Arc::new(AtomicBool::new(false));
+    let ended = Arc::new(AtomicBool::new(false));
     let looked: moving_in::OnLooked = Arc::new({
-        let (gate, queue, first) = (gate.clone(), queue.clone(), first.clone());
+        let (hold, db, first, held, ended) = (hold.clone(), db.clone(), first.clone(), held.clone(), ended.clone());
         move || {
-            let (gate, queue, first) = (gate.clone(), queue.clone(), first.clone());
+            let (hold, db, first, held, ended) = (hold.clone(), db.clone(), first.clone(), held.clone(), ended.clone());
             Box::pin(async move {
                 if !first.swap(false, Ordering::SeqCst) {
                     return;
                 }
-                // The first look is over, the TV library's scan held: it
-                // reads and places the episode now, and ends.
-                gate.add_permits(1);
-                let jobs = queue.get().expect("the queue");
+                // The first look is over, the TV library's scan held at the
+                // gate: it reads and places the episode now, and ends.
                 for _ in 0..400 {
-                    if !jobs.list(100).await.unwrap().iter().any(|j| j.kind == scan::SCAN_LOCATION) {
-                        return;
+                    if hold.entered.load(Ordering::SeqCst) {
+                        break;
                     }
-                    jobs.wake();
                     tokio::time::sleep(Duration::from_millis(25)).await;
                 }
-                panic!("the scan never ended");
+                held.store(hold.entered.load(Ordering::SeqCst), Ordering::SeqCst);
+                hold.gate.add_permits(1);
+                let Some(db) = db.get() else { return };
+                for _ in 0..400 {
+                    let scans: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM jobs WHERE kind = ?1")
+                        .bind(scan::SCAN_LOCATION)
+                        .fetch_one(db.read())
+                        .await
+                        .unwrap_or(1);
+                    if scans == 0 {
+                        ended.store(true, Ordering::SeqCst);
+                        return;
+                    }
+                    tokio::time::sleep(Duration::from_millis(25)).await;
+                }
             })
         }
     });
-    let s = server_with(&fake, Some((gate, looked))).await;
-    queue.set(s.jobs.clone()).unwrap_or_else(|_| unreachable!());
-    s.channel().await;
+    let s = server_with(&fake, Some((hold, looked))).await;
+    db.set(s.db.clone()).unwrap_or_else(|_| unreachable!());
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     s.moving_in.start(s.account, s.profile, StartRequest::default()).await.unwrap();
     s.until(MoveStateName::Finished).await;
-    assert!(!first.load(Ordering::SeqCst), "the scan was held through the first look");
+    assert!(held.load(Ordering::SeqCst), "the scan was held through the first look");
+    assert!(ended.load(Ordering::SeqCst), "the scan ended before the move went on");
 
     let episode_progress: Option<i64> =
         sqlx::query_scalar("SELECT position FROM progress p JOIN works w ON w.id = p.work_id WHERE p.profile_id = ?1 AND w.kind = 'episode'")
