@@ -16,7 +16,10 @@ import type { WorkInfo } from "../api";
 import { count } from "../format";
 import { episodeOf } from "../shows/cards";
 import { episodeCode, episodePath } from "../shows/episodes";
-import { Icon, kindIcon } from "../ui";
+import { Icon, kindIcon, VirtualList } from "../ui";
+
+/** A row's height before it's measured. */
+const ROW_HEIGHT = 85;
 
 export interface Row {
   /** What Move and Remove name: an entry's id, or a work's. */
@@ -81,10 +84,12 @@ export function OrderedList(props: {
   onPlay?: (at: number) => void;
   /** Says something to screen readers only. */
   say: (text: string) => void;
+  /** Which list this is, so its rows' heights are kept for coming back to it. */
+  place?: string;
 }) {
   const { t } = useTranslation("collections");
   const { rows } = props;
-  const root = useRef<HTMLOListElement>(null);
+  const root = useRef<HTMLDivElement>(null);
   const focusNext = useRef<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ key: string; order: string[] } | null>(null);
@@ -155,114 +160,120 @@ export function OrderedList(props: {
   const ordered = drag ? drag.order.map((key) => rows.find((r) => r.key === key)).filter((r): r is Row => !!r) : rows;
 
   return (
-    <ol
-      ref={root}
-      className={props.fixed ? "ord numbered" : "ord"}
-      aria-label={props.label}
-      onDragOver={(event) => drag && event.preventDefault()}
-      onDrop={drop}
-    >
-      {ordered.map((row, index) => {
-        // An episode is named with its show and number, as its line shows them.
-        const name = episodeOf(row.work) ? `${row.work.title}, ${lineOf(row.work, t)}` : row.work.title;
-        const at = rows.indexOf(row);
-        const main = (
-          <>
-            <Art work={row.work} />
-            <span className="ord-text">
-              <strong>
-                <bdi>{row.work.title}</bdi>
-              </strong>
-              <small>{lineOf(row.work, t)}</small>
-            </span>
-          </>
-        );
-        return (
-          <li
-            key={row.key}
-            className={["ord-row", drag?.key === row.key ? "dragging" : null, shown === row.key ? "show-ctl" : null]
-              .filter(Boolean)
-              .join(" ")}
-            data-row={row.key}
-            draggable={draggable}
-            onDragStart={draggable ? (event) => dragStart(event, row) : undefined}
-            onDragOver={draggable ? (event) => dragOver(event, row) : undefined}
-            onDragEnd={() => setDrag(null)}
-          >
-            {!props.fixed && (
-              <span className="ord-grip" aria-hidden="true" title={t("ordered.drag")}>
-                <Icon name="grip" />
+    <div ref={root}>
+      <VirtualList
+        as="ol"
+        className={props.fixed ? "ord numbered" : "ord"}
+        aria-label={props.label}
+        onDragOver={(event) => drag && event.preventDefault()}
+        onDrop={drop}
+        items={ordered}
+        itemKey={(row) => row.key}
+        estimate={ROW_HEIGHT}
+        place={props.place}
+        keep={drag?.key}
+      >
+        {(row, index) => {
+          // An episode is named with its show and number, as its line shows them.
+          const name = episodeOf(row.work) ? `${row.work.title}, ${lineOf(row.work, t)}` : row.work.title;
+          const at = rows.indexOf(row);
+          const main = (
+            <>
+              <Art work={row.work} />
+              <span className="ord-text">
+                <strong>
+                  <bdi>{row.work.title}</bdi>
+                </strong>
+                <small>{lineOf(row.work, t)}</small>
               </span>
-            )}
-            <span className="ord-n" aria-hidden="true">
-              {count(index + 1)}
-            </span>
-            {props.onPlay ? (
-              <button
-                type="button"
-                className="ord-main"
-                aria-label={t("ordered.play", { title: name })}
-                onClick={() => props.onPlay?.(at)}
-              >
-                {main}
-              </button>
-            ) : (
-              <Link className="ord-main" to={pageOf(row.work)}>
-                {main}
-              </Link>
-            )}
-            {!props.fixed && (
-              <>
+            </>
+          );
+          return (
+            <li
+              className={["ord-row", drag?.key === row.key ? "dragging" : null, shown === row.key ? "show-ctl" : null]
+                .filter(Boolean)
+                .join(" ")}
+              data-row={row.key}
+              draggable={draggable}
+              onDragStart={draggable ? (event) => dragStart(event, row) : undefined}
+              onDragOver={draggable ? (event) => dragOver(event, row) : undefined}
+              onDragEnd={() => setDrag(null)}
+            >
+              {!props.fixed && (
+                <span className="ord-grip" aria-hidden="true" title={t("ordered.drag")}>
+                  <Icon name="grip" />
+                </span>
+              )}
+              <span className="ord-n" aria-hidden="true">
+                {count(index + 1)}
+              </span>
+              {props.onPlay ? (
                 <button
                   type="button"
-                  className="ord-menu"
-                  aria-label={t("ordered.change", { title: name })}
-                  aria-expanded={shown === row.key}
-                  onClick={() => setShown(shown === row.key ? null : row.key)}
+                  className="ord-main"
+                  aria-label={t("ordered.play", { title: name })}
+                  onClick={() => props.onPlay?.(at)}
                 >
-                  <Icon name="more" />
+                  {main}
                 </button>
-                <span className="ord-ctl">
+              ) : (
+                <Link className="ord-main" to={pageOf(row.work)}>
+                  {main}
+                </Link>
+              )}
+              {!props.fixed && (
+                <>
                   <button
                     type="button"
-                    className="ord-btn"
-                    data-o="up"
-                    aria-label={t("ordered.moveUp", { title: name })}
-                    title={t("ordered.moveUpShort")}
-                    aria-disabled={index === 0 || undefined}
-                    onClick={() => void move(row, at, -1)}
+                    className="ord-menu"
+                    aria-label={t("ordered.change", { title: name })}
+                    aria-expanded={shown === row.key}
+                    onClick={() => setShown(shown === row.key ? null : row.key)}
                   >
-                    <Icon name="up" />
+                    <Icon name="more" />
                   </button>
-                  <button
-                    type="button"
-                    className="ord-btn"
-                    data-o="down"
-                    aria-label={t("ordered.moveDown", { title: name })}
-                    title={t("ordered.moveDownShort")}
-                    aria-disabled={index === rows.length - 1 || undefined}
-                    onClick={() => void move(row, at, 1)}
-                  >
-                    <Icon name="down" />
-                  </button>
-                  {props.onRemove && (
+                  <span className="ord-ctl">
                     <button
                       type="button"
                       className="ord-btn"
-                      data-o="remove"
-                      aria-label={t("ordered.remove", { title: name })}
-                      title={t("ordered.removeShort")}
-                      onClick={() => void remove(row, at)}
+                      data-o="up"
+                      aria-label={t("ordered.moveUp", { title: name })}
+                      title={t("ordered.moveUpShort")}
+                      aria-disabled={index === 0 || undefined}
+                      onClick={() => void move(row, at, -1)}
                     >
-                      <Icon name="close" />
+                      <Icon name="up" />
                     </button>
-                  )}
-                </span>
-              </>
-            )}
-          </li>
-        );
-      })}
-    </ol>
+                    <button
+                      type="button"
+                      className="ord-btn"
+                      data-o="down"
+                      aria-label={t("ordered.moveDown", { title: name })}
+                      title={t("ordered.moveDownShort")}
+                      aria-disabled={index === rows.length - 1 || undefined}
+                      onClick={() => void move(row, at, 1)}
+                    >
+                      <Icon name="down" />
+                    </button>
+                    {props.onRemove && (
+                      <button
+                        type="button"
+                        className="ord-btn"
+                        data-o="remove"
+                        aria-label={t("ordered.remove", { title: name })}
+                        title={t("ordered.removeShort")}
+                        onClick={() => void remove(row, at)}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    )}
+                  </span>
+                </>
+              )}
+            </li>
+          );
+        }}
+      </VirtualList>
+    </div>
   );
 }

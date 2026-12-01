@@ -303,6 +303,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
           <OrderedList
             label={t("order.label", { name })}
             rows={items.map((work) => ({ key: work.id, work }))}
+            place={`collection-order:${id}`}
             say={say}
             onPlay={(at) => void playAt(at)}
             onMove={async (key, to) => {
@@ -370,7 +371,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
             </label>
             <span role="status">{total !== undefined && worksWord(library?.kind, total)}</span>
           </div>
-          <PosterGrid works={items} />
+          <PosterGrid works={items} place={`collection:${id}:${sort}`} />
           <LoadMore list={works} />
         </>
       )}

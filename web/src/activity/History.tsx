@@ -11,7 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { date, duration } from "../format";
 import { Face } from "../signin/Face";
-import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton } from "../ui";
+import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton, VirtualList } from "../ui";
 import { historyQuery, type HistoryFilter, type HistoryPage, type Play } from "./data";
 import { isKeep } from "./kept";
 import { percent } from "./Dashboard";
@@ -25,6 +25,9 @@ function dayOf(time: string): string {
 }
 
 /** The plays in days, in the order they came. */
+/** A day's plays' height before it's measured. */
+const DAY_HEIGHT = 300;
+
 function byDay(plays: Play[]): { day: string; plays: Play[] }[] {
   const days: { day: string; plays: Play[] }[] = [];
   for (const play of plays) {
@@ -139,7 +142,15 @@ export function History() {
           {t("history.noMatch")}
         </EmptyState>
       ) : (
-        byDay(plays).map(({ day, plays }) => <Day key={day} day={day} plays={plays} />)
+        <VirtualList
+          as="div"
+          items={byDay(plays)}
+          itemKey={({ day }) => day}
+          estimate={DAY_HEIGHT}
+          place={`history:${params}`}
+        >
+          {({ day, plays }) => <Day day={day} plays={plays} />}
+        </VirtualList>
       )}
       {!waiting && <LoadMore list={history} className="hist-more" label={t("history.more")} />}
       <Kept kept={kept} />

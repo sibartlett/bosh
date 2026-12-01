@@ -295,7 +295,7 @@ function Library({ id, me }: { id: string; me: Me }) {
             {isAdmin(me) ? t("empty.admin") : t("empty.member")}
           </EmptyState>
         ) : (
-          <PosterGrid works={items} />
+          <PosterGrid works={items} place={`library:${id}:${listed}`} />
         ))}
       <div ref={end} />
       {hasNextPage && (

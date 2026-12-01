@@ -1,0 +1,246 @@
+// A long list drawn only near the window (specs/web.md#lists): a grid's
+// rows, or a list's entries, are laid out as the page scrolls, so a
+// library of thousands scrolls as one of a few dozen. What's loaded is the
+// list's whole height: the scrollbar grows as pages come, as paging after
+// a cursor can't jump ahead. The list keeps its own markup and styles: a
+// grid's columns are its stylesheet's, read from the page.
+import { defaultRangeExtractor, useWindowVirtualizer, type Range, type VirtualItem } from "@tanstack/react-virtual";
+import {
+  Fragment,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type FocusEvent,
+  type HTMLAttributes,
+  type ReactElement,
+} from "react";
+
+/** How far past the window rows are drawn. */
+const OVERSCAN = 3;
+
+/** How many rows away the entry with focus stays drawn, so focus isn't lost while it's near. */
+const KEEP_NEAR = 40;
+
+/** What each list's rows last measured, by its place and width: a list come back to starts at its height. */
+const sizes = new Map<string, VirtualItem[]>();
+
+/** Forgets what lists measured: for tests. */
+export function forgetListSizes() {
+  sizes.clear();
+}
+
+/** How many columns a grid lays out: its tracks as the page resolved them; a list's one. */
+function columnsOf(style: CSSStyleDeclaration): number {
+  if (!style.display.includes("grid")) return 1;
+  const tracks = style.gridTemplateColumns.split(/\s+/).filter((track) => /^[\d.]+px$/.test(track));
+  return Math.max(tracks.length, 1);
+}
+
+/** A cell's height with its margins: how much of the list it takes. */
+function heightOf(el: Element): number {
+  const style = getComputedStyle(el);
+  return el.getBoundingClientRect().height + (parseFloat(style.marginTop) || 0) + (parseFloat(style.marginBottom) || 0);
+}
+
+interface Layout {
+  columns: number;
+  gap: number;
+  /** Where the list starts on the page. */
+  top: number;
+  paddingStart: number;
+  paddingEnd: number;
+  width: number;
+}
+
+export interface VirtualListProps<T> extends Omit<HTMLAttributes<HTMLElement>, "children"> {
+  items: T[];
+  itemKey: (item: T) => string;
+  /** One element for each item: the list's cell. */
+  children: (item: T, index: number) => ReactElement;
+  /** The list's element. */
+  as?: "ul" | "ol" | "div";
+  /** A row's height before it's measured, in pixels. */
+  estimate: number;
+  /** Which list this is, so its rows' heights are kept for coming back to it. */
+  place?: string;
+  /** An item that stays drawn wherever the page scrolls: one being dragged. */
+  keep?: string | null;
+}
+
+/** A list or grid whose cells are drawn only near the window. */
+export function VirtualList<T>({
+  items,
+  itemKey,
+  children,
+  as: List = "ul",
+  estimate,
+  place,
+  keep,
+  onFocus,
+  onBlur,
+  ...attributes
+}: VirtualListProps<T>) {
+  const outer = useRef<HTMLDivElement>(null);
+  const list = useRef<HTMLElement | null>(null);
+  const [layout, setLayout] = useState<Layout | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  // A list with no width has nothing to be laid out against (a page
+  // that isn't drawn): all of it is there.
+  const on = layout !== null && layout.width > 0;
+  const columns = layout?.columns ?? 1;
+  const rows = Math.ceil(items.length / columns);
+  const sizeKey = layout && place ? `${place}|${columns}|${Math.round(layout.width)}` : null;
+
+  // Reads where the list is and how its stylesheet lays it out; again
+  // when it or the page around it changes size.
+  const read = useCallback(() => {
+    const box = outer.current;
+    const el = list.current;
+    if (!box || !el) return;
+    const style = getComputedStyle(el);
+    const next: Layout = {
+      columns: columnsOf(style),
+      gap: parseFloat(style.rowGap) || 0,
+      top: box.getBoundingClientRect().top + window.scrollY,
+      paddingStart: (parseFloat(style.paddingTop) || 0) + (parseFloat(style.borderTopWidth) || 0),
+      paddingEnd: (parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0),
+      width: el.clientWidth,
+    };
+    setLayout((was) =>
+      was &&
+      was.columns === next.columns &&
+      was.gap === next.gap &&
+      Math.abs(was.top - next.top) < 1 &&
+      was.paddingStart === next.paddingStart &&
+      was.paddingEnd === next.paddingEnd &&
+      Math.abs(was.width - next.width) < 1
+        ? was
+        : next,
+    );
+  }, []);
+  useLayoutEffect(read);
+  useLayoutEffect(() => {
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(() => read());
+    if (list.current) watch.observe(list.current);
+    // What's above the list moving it down or up.
+    watch.observe(document.documentElement);
+    return () => watch.disconnect();
+  }, [read]);
+
+  const indexOf = (key: string | null | undefined) => (key ? items.findIndex((item) => itemKey(item) === key) : -1);
+  const held = [indexOf(focused), indexOf(keep)].filter((i) => i >= 0).map((i) => Math.floor(i / columns));
+  const rangeExtractor = (range: Range) => {
+    const drawn = defaultRangeExtractor(range);
+    if (drawn.length === 0) return drawn;
+    let from = drawn[0] ?? 0;
+    let to = drawn[drawn.length - 1] ?? 0;
+    // The row with focus, and the ones either side of it, so the arrows
+    // and Tab reach the next row before it's scrolled to. The rows
+    // between are drawn too, as the list is laid out in order.
+    for (const row of held) {
+      if (row < from - KEEP_NEAR || row > to + KEEP_NEAR) continue;
+      from = Math.min(from, row - 1);
+      to = Math.max(to, row + 1);
+    }
+    from = Math.max(from, 0);
+    to = Math.min(to, range.count - 1);
+    return Array.from({ length: to - from + 1 }, (_, i) => from + i);
+  };
+
+  const getItemKey = useCallback((row: number) => `${columns}:${row}`, [columns]);
+  const kept = sizeKey ? sizes.get(sizeKey) : undefined;
+  // Rows not yet measured are taken to be as tall as those that were.
+  const typical = kept?.length ? kept.reduce((sum, row) => sum + row.size, 0) / kept.length : estimate;
+  const virtualizer = useWindowVirtualizer({
+    count: rows,
+    enabled: on,
+    estimateSize: () => typical,
+    overscan: OVERSCAN,
+    gap: layout?.gap ?? 0,
+    scrollMargin: layout?.top ?? 0,
+    paddingStart: layout?.paddingStart ?? 0,
+    paddingEnd: layout?.paddingEnd ?? 0,
+    initialMeasurementsCache: kept,
+    getItemKey,
+    rangeExtractor,
+    // A row is as tall as its tallest cell.
+    measureElement: (el) => {
+      let height = 0;
+      let cell: Element | null = el;
+      for (let i = 0; i < columns && cell; i++, cell = cell.nextElementSibling)
+        height = Math.max(height, heightOf(cell));
+      return Math.round(height);
+    },
+  });
+
+  // Each row's first cell carries the row, and is measured for it and
+  // watched for its changes.
+  const offset = on ? (virtualizer.getVirtualItems()[0]?.index ?? 0) * columns : 0;
+  useLayoutEffect(() => {
+    const el = list.current;
+    if (!el || !on) return;
+    [...el.children].forEach((cell, i) => {
+      const index = offset + i;
+      if (index % columns) cell.removeAttribute("data-index");
+      else {
+        cell.setAttribute("data-index", String(index / columns));
+        virtualizer.measureElement(cell as HTMLElement);
+      }
+    });
+  });
+  // What the rows measured, for the next time the list is shown.
+  const keepSizes = useRef<() => void>(() => undefined);
+  keepSizes.current = () => {
+    if (sizeKey) sizes.set(sizeKey, virtualizer.takeSnapshot());
+  };
+  useLayoutEffect(() => () => keepSizes.current(), []);
+
+  const drawn = on ? virtualizer.getVirtualItems() : [];
+  const first = drawn[0];
+  const last = drawn[drawn.length - 1];
+  const margin = layout?.top ?? 0;
+  const before = first ? first.start - margin - (layout?.paddingStart ?? 0) : 0;
+  const after = last ? Math.max(virtualizer.getTotalSize() - (last.end - margin) - (layout?.paddingEnd ?? 0), 0) : 0;
+  // Before it's laid out, the first rows a window could hold.
+  const cells = on
+    ? first && last
+      ? items.slice(first.index * columns, (last.index + 1) * columns)
+      : []
+    : layout
+      ? items
+      : items.slice(0, columns * Math.ceil((globalThis.innerHeight || 1000) / Math.max(estimate, 1)));
+
+  const cellOf = (target: EventTarget | null) => {
+    const el = list.current;
+    let node = target instanceof Element ? target : null;
+    while (node && node.parentElement !== el) node = node.parentElement;
+    return node && el ? [...el.children].indexOf(node) : -1;
+  };
+
+  return (
+    <div ref={outer} style={before || after ? { paddingTop: before, paddingBottom: after } : undefined}>
+      <List
+        {...attributes}
+        ref={(el: HTMLElement | null) => {
+          list.current = el;
+        }}
+        onFocus={(event: FocusEvent<HTMLElement>) => {
+          const at = cellOf(event.target);
+          const item = at >= 0 ? cells[at] : undefined;
+          if (item !== undefined) setFocused(itemKey(item));
+          onFocus?.(event);
+        }}
+        onBlur={(event: FocusEvent<HTMLElement>) => {
+          if (event.relatedTarget instanceof Node && !list.current?.contains(event.relatedTarget)) setFocused(null);
+          onBlur?.(event);
+        }}
+      >
+        {cells.map((item, i) => (
+          <Fragment key={itemKey(item)}>{children(item, offset + i)}</Fragment>
+        ))}
+      </List>
+    </div>
+  );
+}

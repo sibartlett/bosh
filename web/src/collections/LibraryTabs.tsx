@@ -12,11 +12,11 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, NavLink, useSearchParams } from "react-router";
 import type { Library, Me } from "../api";
-import { GridSkeleton, PosterCard, Shelf, ShelfSkeleton } from "../browse";
+import { GridSkeleton, PosterCard, POSTER_ROW, Shelf, ShelfSkeleton } from "../browse";
 import { count } from "../format";
 import { isAdmin } from "../shell";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "../shows/cards";
-import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Stale } from "../ui";
+import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Stale, VirtualList } from "../ui";
 import { LIBRARY_SORTS, libraryCollectionsPages, libraryHomeQuery } from "./data";
 import { CollectionCard } from "./covers";
 
@@ -264,13 +264,21 @@ export function CollectionsTab({ library, me }: { library: Library; me: Me }) {
           </button>
         </div>
       ) : (
-        <ul className="poster-grid cl-grid" role="list" aria-busy={waiting || undefined}>
-          {items.map((collection) => (
-            <li key={collection.id}>
+        <VirtualList
+          className="poster-grid cl-grid"
+          role="list"
+          aria-busy={waiting || undefined}
+          items={items}
+          itemKey={(collection) => collection.id}
+          estimate={POSTER_ROW}
+          place={`collections:${library.id}:${sort}:${asked}`}
+        >
+          {(collection) => (
+            <li>
               <CollectionCard collection={collection} libraryKind={library.kind} />
             </li>
-          ))}
-        </ul>
+          )}
+        </VirtualList>
       )}
       {!searchFailed && !nothing && !waiting && <LoadMore list={list} />}
     </>

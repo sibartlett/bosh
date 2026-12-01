@@ -5,6 +5,7 @@
 // are tv.css, under `html.tv`.
 import { useEffect } from "react";
 import { useLocation } from "react-router";
+import { isRestoring } from "./scrollPlace";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
@@ -199,6 +200,11 @@ let waiting: ReturnType<typeof setTimeout> | undefined;
 function focusFirst(tries = 0) {
   clearTimeout(waiting);
   if (!nowhere(document.activeElement)) return;
+  // Back to a page's place: focus goes back to where it was, once it's there.
+  if (isRestoring() && tries < 40) {
+    waiting = setTimeout(() => focusFirst(tries + 1), 100);
+    return;
+  }
   const first = document.querySelector<HTMLElement>("main .who-choice, main input.pin-input, main .p-action");
   if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
     waiting = setTimeout(() => focusFirst(tries + 1), 100);

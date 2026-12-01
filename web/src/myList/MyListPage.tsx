@@ -42,7 +42,7 @@ export function MyListPage() {
             {t("empty.body")}
           </EmptyState>
         ) : (
-          <PosterGrid works={items} />
+          <PosterGrid works={items} place="my-list" />
         ))}
       <LoadMore list={list} />
     </div>

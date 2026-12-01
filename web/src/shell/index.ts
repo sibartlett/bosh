@@ -1,4 +1,5 @@
 export { forgetShellShown, isAdmin, librariesQuery, Shell, useCurrentLibrary, useSetCurrentLibrary } from "./Shell";
+export { forgetScrollPlaces } from "./scrollPlace";
 export {
   reopenAfter,
   reopenAtMost,
