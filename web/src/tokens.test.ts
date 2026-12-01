@@ -16,7 +16,8 @@ function declarations(css: string): { within: string[]; property: string; value:
   let run = "";
   for (const char of text) {
     if (char === "{") {
-      within.push(run.trim());
+      // Long selectors wrap, one part a line: read them as one line.
+      within.push(run.trim().replace(/\s+/g, " ").replace(/\( /g, "(").replace(/ \)/g, ")"));
       run = "";
     } else if (char === ";" || char === "}") {
       const colon = run.indexOf(":");

@@ -228,7 +228,7 @@ describe("the words loaded later", () => {
           ?.map((call) => {
             const page = resolve(path, /import\(\s*"([^"]+)"/.exec(call)?.[1] ?? "");
             const listed = call.startsWith("withWords")
-              ? [...(/\[([^\]]*)\]\s*\)/.exec(call)?.[1]?.matchAll(/"(\w+)"/g) ?? [])].map((m) => m[1])
+              ? [...(/\[([^\]]*)\]\s*,?\s*\)/.exec(call)?.[1]?.matchAll(/"(\w+)"/g) ?? [])].map((m) => m[1])
               : [];
             return { path, page, listed: new Set(listed) };
           }) ?? [],
