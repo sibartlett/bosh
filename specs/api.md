@@ -91,7 +91,7 @@ composes](#screens-the-server-composes) · [Media
 addresses](#media-addresses) · [Events](#events) · [Remote
 control](#remote-control) · [Languages](#languages) · [Caching](#caching) ·
 [Limits](#limits) · [Headers](#headers) · [The OpenAPI
-document](#the-openapi-document) · [Route families](#route-families) · [Open
+document](#the-openapi-document) · [Box sets](#box-sets) · [Route families](#route-families) · [Open
 questions](#open-questions)
 
 ## Basics
@@ -663,6 +663,34 @@ media from other origins.
 - CI checks that a change to `v1` only adds, against the last release's
   document.
 
+## Box sets
+
+Proposed for box sets ([catalog.md](catalog.md#box-sets)). Every answer is
+the profile's view: films it may not see are left out, and a box set with
+none answers `404`, as a work it can't see does
+([catalog.md](catalog.md#who-sees-a-box-set)).
+
+| Route | Does |
+|---|---|
+| `GET /libraries/{id}/box-sets` | The library's box sets for the profile, those with two of its films the profile may see, by name; a listing ([Listings](#listings)) with `sort` (`name`, `added`) and the cursor. Each: `id`, `name` (TMDB's, as given), `poster` (the chosen one, else the set's own from TMDB, else its first film's here), `have` (films the profile may see, in any library it sees), `of` (TMDB's count, only for a profile that sees the whole server), `hidden` (administrators only; hidden ones are listed only to them) |
+| `GET /box-sets/{id}` | One box set: the fields above, `summary`, `backdrop` (the set's own from TMDB, or none), and `parts` in release order. A part here is `{ "work": {…the work's card} }`; one the server doesn't have, given only to a profile that sees the whole server, is `{ "missing": { "title", "year" } }`, TMDB's, with no picture |
+| `GET /works/{id}/box-set` | The box set a movie is in, as above with its `parts` trimmed to the works here, and `current` marking this one; `204` when it's in none, or the profile sees no other of its films and doesn't see the whole server; a hidden one is `204` to everyone |
+| `PATCH /box-sets/{id}` | Administrators (`manage`): `{ "poster": "<artwork id>" \| null, "hidden": true \| false }`, either or both; `null` gives the poster back to the set's own from TMDB. Answers the box set. Its films and order aren't fields: sending them is `400`, naming them |
+| `GET /box-sets/{id}/posters` | Administrators: the poster choices (the set's own from TMDB, each film's here), as a work's artwork choices are; an upload goes through `/artwork` as a work's does |
+
+- **Playing one**: `POST /play` with `{ "box_set": "<id>" }` queues its
+  films the profile may see in release order, from the first it hasn't
+  watched, and names the box set as the queue's source.
+- **Search**: `/search` gives box sets as their own kind, `box_set`, with
+  `kinds=box_set` to ask for them alone.
+- **Events**: a box set's change (its parts, poster, hidden) is a
+  `box_set` change on the event stream, numbered as the catalog's other
+  changes ([Events](#events)).
+- **Gone**: the library setting `make_collections_from_tmdb` and its
+  route; a client that still sends it gets `400` naming it. This is a
+  change to `v1` that takes something away: the one release that makes
+  box sets notes it, and the OpenAPI check is told of it.
+
 ## Route families
 
 Where each family is specified. Every route is in the OpenAPI document.
@@ -679,6 +707,7 @@ Where each family is specified. Every route is in the OpenAPI document.
 | Home and rows | `/home`, `/libraries/{id}/home` | This page; rows in [catalog.md](catalog.md) |
 | People's data | `/works/{id}/watched`, `/works/{id}/hidden`, `/works/{id}/progress`, `/my-list`, `/history`, `/ratings` | [catalog.md](catalog.md#peoples-data) |
 | Collections, playlists | `/collections/…`, `/playlists/…` | [catalog.md](catalog.md#collections-and-playlists) |
+| Box sets | `/libraries/{id}/box-sets`, `/box-sets/…`, `/works/{id}/box-set` | [Box sets](#box-sets), [catalog.md](catalog.md#box-sets) |
 | Playback | `/play`, `/playback/…`, `/devices/…`, `/streams/…`, `/time` | [playback.md](playback.md) |
 | Converted downloads | `/conversions/…` | [playback.md](playback.md#converted-downloads) |
 | Watching together | `/together/…` | [playback.md](playback.md#watching-together) |

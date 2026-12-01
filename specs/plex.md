@@ -17,6 +17,7 @@ Contents: [Shape](#shape) · [Reaching it](#reaching-it) ·
 [What maps to what](#what-maps-to-what) · [Kometa](#kometa) ·
 [Editing](#editing) · [Searching and filtering](#searching-and-filtering) ·
 [Collections and hubs](#collections-and-hubs) ·
+[Plex collections that are box sets](#plex-collections-that-are-box-sets) ·
 [Sessions, history and notifications](#sessions-history-and-notifications) ·
 [Tautulli](#tautulli) · [Not offered](#not-offered) ·
 [Testing](#testing) · [Errors](#errors) · [Limits](#limits) ·
@@ -137,10 +138,12 @@ token with `manage` and `activity` under `plex:` in its `config.yml`.
   server keeps the uploaded poster as the work's chosen artwork, keeping
   Kometa's overlay mark in it so Kometa knows its own work, and can give
   the original back when Kometa removes the overlay.
-- **Box sets**: the server's own TMDB collections and Kometa's
-  `franchise` default make the same collections; a library setting
-  ("Make collections from TMDB") turns the server's off to leave them to
-  Kometa, as in Pley.
+- **Box sets** aren't collections here ([catalog.md](catalog.md#box-sets)),
+  so Kometa's `franchise` collections don't fight the server's: they're
+  collections like any it makes, beside the box sets, and the server has
+  no setting to turn box sets off for them. This API doesn't offer box
+  sets: Plex has no such kind, and offering them as collections would
+  hand Kometa collections it didn't make and would try to sync.
 - **Asset folders**: Kometa reads where files are to find its asset
   folders, so with `manage` the token sees files' paths. Paths of files
   on source servers and `.strm` addresses are never given.
@@ -191,6 +194,30 @@ against:
 - a filter the catalog can't apply answers `400` naming it, never the
   whole library, since a tool acting on what it finds would act on
   everything.
+
+## Plex collections that are box sets
+
+Plex makes a collection for each TMDB collection its movies are in, and
+tools make them as franchises. Here those are box sets
+([catalog.md](catalog.md#box-sets)), made from the films' own metadata
+whatever Plex had. So a move from Plex
+([moving-in.md](moving-in.md#the-librarys-care)):
+
+- **Matches** a Plex collection to a box set when every work it holds is
+  a film of that one box set here, and it holds at least two. Its name
+  doesn't count: Plex's and TMDB's can differ, and a collection named for
+  a series that holds other works is something people made.
+- **A match isn't brought at all**: the box set stands for it, with
+  TMDB's name, summary and pictures, and the report lists it among those
+  that came as box sets. Nothing of the Plex collection comes along: not
+  its poster, its title or summary, nor its place on a row (a box set is
+  never a row), as the migration keeps nothing of the old ones
+  ([catalog.md](catalog.md#from-collections-to-box-sets)).
+- **Not a match**: a collection holding other works too, or only one film
+  of the set, comes as an ordinary collection. A collection a tool keeps
+  (Kometa labels its own) always comes as a collection, so the tool finds
+  it when it next runs here.
+- **Smart ones** never match: a rule is something people made.
 
 ## Collections and hubs
 

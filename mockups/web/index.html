@@ -17,6 +17,7 @@
 <link rel="stylesheet" href="live.css">
 <link rel="stylesheet" href="live-admin.css">
 <link rel="stylesheet" href="collections.css">
+<link rel="stylesheet" href="box-sets.css">
 <link rel="stylesheet" href="moving-in.css">
 <link rel="stylesheet" href="mock.css">
 <link rel="stylesheet" href="rail.css">
@@ -928,7 +929,7 @@ function remember(query,keep=true){
  recent=[...(keep?[query]:[]),...recent.filter(q=>q.toLowerCase()!==query.toLowerCase())].slice(0,8);
  try{localStorage.setItem(recentKey,JSON.stringify(recent))}catch{}
 }
-const kinds=[['all','All'],['movies','Movies'],['shows','TV Shows'],['people','People'],['collections','Collections'],['playlists','Playlists']];
+const kinds=[['all','All'],['movies','Movies'],['shows','TV Shows'],['people','People'],['collections','Collections'],['box-sets','Box sets'],['playlists','Playlists']];
 function personCard(person){
  const label=knownFor(person)[0]?.[1]||'', n=person.works.size;
  return `<a class="person-card" href="#person/${person.id}" aria-label="${escapeText(person.name)}, ${label}, ${n} ${n===1?'title':'titles'}">${personPortrait(person,'person-card-photo')}<strong>${escapeText(person.name)}</strong><small>${label} · ${n} ${n===1?'title':'titles'}</small></a>`;
@@ -952,6 +953,7 @@ function searchResults(query,kind='all'){
    ['TV Shows',shows.filter(s=>match(s.title)).map(showEntry)],
    ['People',people.map(personCard)],
    ['Collections',(window.boshCollections?.()||collections).filter(c=>match(c.name)).map(collectionPoster)],
+   ['Box sets',(window.boshBoxSets?.()||[]).filter(b=>match(b.name)).map(b=>window.boxSetPoster(b))],
    ['Playlists',playlists.filter(p=>match(p.name)).map(playlistRow)]
  ];
  const total=groups.reduce((sum,[,cards])=>sum+cards.length,0);
@@ -1839,15 +1841,16 @@ function render(){
  view.onchange=null;
  if(page==='home'){const features=recentFeatures();view.innerHTML=homePage(features);mountFeatureCarousel(features);view.querySelectorAll('.poster-row').forEach(row=>shelfObserver.observe(row));return}
  if(page==='my-list'){view.className='library';view.innerHTML=`<div class="library-head"><div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${myListIcon}"/></svg><h1>My List</h1></div></div>${myListItems().length?`<div class="grid">${myListItems().join('')}</div>`:emptyState('movie','Your list is empty','Add a movie or show with My List on its page, and it appears here and on Home.')}`;return}
- const section=['recommended','collections'].includes(id)?id:'library';
+ const section=['recommended','collections','box-sets'].includes(id)?id:'library';
  if(lib&&page!=='playlists'){
    const heading=`<div class="library-name"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${lib.icon}"/></svg><h1>${lib.name}</h1></div>`;
    if(lib.items?.length===0){
      view.innerHTML=`<div class="library-head">${heading}</div>`+emptyState('movie','No movies yet','Movies appear here when Bosh finds them in this library’s folders.');
      return;
    }
-   const sections=['Recommended','Library','Collections'].map(label=>{
-     const key=label.toLowerCase(), href=key==='library'?lib.id:lib.id+'/'+key;
+   // A movie library has Box sets beside Collections (box-sets.js draws it).
+   const sections=['Recommended','Library','Collections',...(page!=='shows'&&window.boshBoxSets?['Box sets']:[])].map(label=>{
+     const key=label.toLowerCase().replace(' ','-'), href=key==='library'?lib.id:lib.id+'/'+key;
      return `<a href="#${href}" ${section===key?'aria-current="page"':''}>${label}</a>`;
    }).join('');
    view.innerHTML=`<div class="library-head">${heading}<nav class="section-links" aria-label="${lib.name} sections">${sections}</nav></div>`;
@@ -1866,6 +1869,7 @@ function render(){
      }
      return;
    }
+   if(section==='box-sets')return;
    if(section==='collections'){
      if(page==='shows')view.insertAdjacentHTML('beforeend',emptyState('collection','No TV collections yet','Collections group related shows in this library.'));
      else if(page!==movieHome())view.insertAdjacentHTML('beforeend',emptyState('collection','No collections here yet','Collections group related movies in this library.'));
@@ -2146,6 +2150,7 @@ addEventListener('DOMContentLoaded',route)
 <script src="live.js"></script>
 <script src="live-admin.js"></script>
 <script src="collections.js"></script>
+<script src="box-sets.js"></script>
 <script src="moving-in.js"></script>
 
 </html>

@@ -45,7 +45,7 @@ what](#what-maps-to-what) · [Shows](#shows) · [Playing](#playing) · [Live TV]
 [Watch state](#watch-state) · [Sessions and remote
 control](#sessions-and-remote-control) · [Discovery](#discovery) ·
 [Collections, playlists and editing](#collections-playlists-and-editing) ·
-[Activity monitors](#activity-monitors) · [Home Assistant](#home-assistant)
+[Box sets](#box-sets) · [Activity monitors](#activity-monitors) · [Home Assistant](#home-assistant)
 · [Seerr](#seerr) · [SyncPlay](#syncplay) · [Not offered](#not-offered) ·
 [Security](#security) · [Apps tested](#apps-tested) ·
 [Open questions](#open-questions)
@@ -256,7 +256,8 @@ to pick. The server can list profiles there, Plex-style:
 | Video group, video | `Folder`, `Video` |
 | Extra | `LocalTrailers` (trailers), `SpecialFeatures` (the rest), each with its own watch state |
 | A work's copies | Its `MediaSources`, named by edition and, for copies on another server, the server ("4K · Alice's server"), best first by the server's choice |
-| Collection | `BoxSet` |
+| Collection | `BoxSet`, in the Collections view |
+| Box set | `BoxSet`, in the Box sets view ([Box sets](#box-sets)) |
 | Playlist | `Playlist`, each entry with its own `PlaylistItemId` |
 | My List | Favorites (`IsFavorite`) |
 | Rating (1 to 10) | `UserData.Likes`: a like is 10, a dislike 2; a rating from the web client reads as a like at 7 and above |
@@ -398,8 +399,8 @@ profile's movie and show libraries by name and ID. Its library mode checks
   first five of the cast, genres, years near), in one query.
 - **Search** by `IncludeItemTypes`, as Swiftfin searches each type:
   movies, shows, episodes, and (for profiles that watch Live TV) channels
-  and programs; `BoxSet` and `Playlist` find collections and the
-  profile's playlists by name.
+  and programs; `BoxSet` finds collections and box sets, and `Playlist`
+  the profile's playlists, by name.
 - **Not yet**: extras and trailers (`SpecialFeatures`, `LocalTrailers`,
   `RemoteTrailers`) answer none, since the catalog has none yet; `IsKids`
   and the like wait for the catalog to know them.
@@ -1043,6 +1044,41 @@ As Pley does it:
   ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep
   answer `400`, naming them.
 - Titles are never deleted through this API.
+
+## Box sets
+
+TMDB's film series are box sets, not collections
+([catalog.md](catalog.md#box-sets)), so they leave the Collections view
+and have a view of their own, which Jellyfin apps reach as they reach any
+collection view:
+
+- **The view**: a `CollectionFolder` named "Box sets" (in the profile's
+  language), `CollectionType` `boxsets`, listed after Collections and
+  before Playlists, and only where it holds something for the profile.
+  Its own id, fixed per server, so an app's `OrderedViews` and
+  `MyMediaExcludes` keep it apart from Collections.
+- **Its items**: each box set the profile sees, as a `BoxSet` with its
+  name (TMDB's, as given), summary, `Primary` picture (its chosen poster,
+  else its own from TMDB, else its first film's here), `Backdrop` (its own
+  from TMDB, where it has one) and `ChildCount`, sorted by name. A box set
+  is listed here as in the web client's Box sets
+  ([catalog.md](catalog.md#who-sees-a-box-set)): with two films the
+  profile may see; a hidden one never.
+- **Inside one**: `/Items?ParentId={box set}` lists the films the profile
+  may see, in release order, as `Movie`s. Films the server doesn't have
+  aren't offered: Jellyfin has no item for a film that isn't there, and
+  apps would offer to play it.
+- **A film's box set**: a `Movie` the profile sees carries nothing new;
+  Swiftfin and the web app find "more in this set" through
+  `/Items/{id}/Similar`, which ranks the set's films first
+  ([catalog.md](catalog.md#more-like-this)).
+- **Read-only**: `POST /Collections/{id}/Items` and `DELETE` on a box
+  set, and `POST /Collections` naming a box set's view as its
+  `parentId`, answer `403`; a box set is changed only in the web client.
+  `POST /Collections` without a parent still makes a collection in the
+  Collections view.
+- `IncludeItemTypes=BoxSet` alone lists both views' items: collections
+  first, then box sets. The view a `BoxSet` is in is its `ParentId`.
 
 ## Activity monitors
 

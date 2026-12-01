@@ -1,0 +1,84 @@
+/* Box sets (box-sets.js): a movie library's Box sets tab, a box set's page
+   with the films the server doesn't have, the "Part of" strip on a film's
+   page, and the administrators' editor. Builds on collections.css's head,
+   covers and skeletons. Tokens only. */
+
+/* ---- The cover: TMDB's poster on the edges of the films behind it ---- */
+.bs-stack{display:block;position:relative;margin:8px 8px 0 0}
+.bs-stack:before,.bs-stack:after{content:"";position:absolute;inset:0;border-radius:var(--radius-sm);background:var(--color-well);border:1px solid var(--color-line-strong)}
+.bs-stack:before{transform:translate(8px,-8px)}
+.bs-stack:after{transform:translate(4px,-4px);background:var(--color-sunken)}
+.bs-stack .cover{z-index:1}
+.cl-head .bs-stack .cover{box-shadow:var(--shadow-md)}
+/* The set's own poster from TMDB. In the real client its title is in the
+   picture; the mockup's stock pictures are lettered to stand in for it. */
+.bs-art-name{position:absolute;inset:auto 0 0;z-index:1;padding:0 9cqi 10cqi;color:var(--color-on-night);font:var(--font-display-weight) 12.5cqi/1 var(--font-display);letter-spacing:calc(-.03em * var(--font-display-tracking));text-wrap:balance}
+.bs-art:after{background:linear-gradient(0deg,color-mix(in srgb,var(--color-night) 88%,transparent),transparent 62%)}
+.art-opt .bs-art{box-shadow:var(--shadow-sm)}
+.art-opt:has(:checked) .bs-art{outline:3px solid var(--color-primary-soft);outline-offset:2px}
+.art-opt:has(:focus-visible) .bs-art{outline:3px solid var(--color-focus);outline-offset:2px}
+
+/* ---- The page's head: TMDB's backdrop for the set, as a title page's ---- */
+.bs-page .bs-banner{position:relative;aspect-ratio:27/10;max-height:44vh;width:100%;overflow:hidden;border-radius:var(--radius-lg);background:var(--color-forest);margin-bottom:0}
+.bs-page .bs-banner.poster-only{aspect-ratio:auto;max-height:none;overflow:visible;background:transparent;border-radius:0;margin-bottom:20px}
+.bs-page .bs-banner:not(.poster-only)+.cl-head{padding-inline:clamp(12px,2vw,30px)}
+.bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-art{margin-top:-40px}
+.bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-art .cover{outline:3px solid var(--color-paper)}
+.bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-text{padding-top:24px}
+@media (max-width:680px){
+  .bs-page .bs-banner{aspect-ratio:16/9;border-radius:var(--radius-md)}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head{padding-inline:4px}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-art{margin-top:-28px}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head .cl-head-text{padding-top:0}
+  .bs-page .bs-banner:not(.poster-only)+.cl-head h1{padding-top:12px}
+}
+.entry:hover .bs-stack img{transform:none}
+
+/* ---- The tab ---- */
+.bs-tab{margin-top:24px}
+.bs-is-hidden .bs-stack{filter:grayscale(1);opacity:.75}
+.bs-hidden-shelf{margin-top:var(--space-section);padding-top:24px;border-top:1px solid var(--color-line)}
+.bs-hidden-shelf h2{margin:0;font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);letter-spacing:calc(-.01em * var(--font-display-tracking))}
+.bs-hidden-shelf .bs-tab{margin-top:16px}
+.bs-skel{margin-top:24px}
+
+/* ---- A box set's films, in release order ---- */
+.bs-grid,.bs-row{list-style:none;margin:0;padding:0}
+.bs-row{padding:6px 8px 10px}
+/* The films the server doesn't have: an empty frame, their year, not a link. */
+.cover.bs-absent{display:grid;place-items:center;background:var(--color-well);border:1px dashed var(--color-line-strong);box-shadow:none}
+.cover.bs-absent:after{display:none}
+.bs-absent svg{width:28%;height:auto;fill:none;stroke:var(--color-faint);stroke-width:1.2;stroke-linecap:round;stroke-linejoin:round}
+.bs-missing strong{color:var(--color-muted)}
+.bs-missing small{color:var(--color-muted)}
+.bs-missing:hover strong{text-decoration:none}
+/* On a film's page, the film itself. */
+.bs-current .cover{outline:3px solid var(--color-primary-soft);outline-offset:3px}
+.bs-current small{color:var(--color-primary-strong);font-weight:500}
+.bs-current:hover strong{text-decoration:none}
+
+/* ---- Part of, on a film's page ---- */
+.bs-strip{margin-top:var(--space-section)}
+.bs-strip .heading{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 16px;justify-content:flex-start}
+.bs-strip .heading h2{margin:0;font-size:var(--text-subheading);line-height:var(--text-subheading--line-height)}
+.bs-strip h2 a{font:inherit;color:inherit;text-decoration:underline;text-decoration-color:var(--color-line-strong);text-underline-offset:.18em;text-decoration-thickness:1px}
+.bs-strip h2 a:hover{text-decoration-color:currentColor}
+.bs-strip h2 a:focus-visible{outline:3px solid var(--color-focus);outline-offset:2px;border-radius:2px}
+.bs-strip-count{margin:0;font-size:var(--text-sm);color:var(--color-muted);font-variant-numeric:tabular-nums}
+.bs-strip.alone{margin-top:32px}
+.bs-strip.alone .heading{margin-bottom:0}
+.bs-strip .bs-row{grid-auto-columns:clamp(112px,11vw,150px)}
+
+/* ---- The editor ---- */
+.bs-editor{display:grid;gap:8px;max-width:760px}
+.bs-editor h1{margin:0;font:var(--font-display-weight) var(--text-heading)/var(--text-heading--line-height) var(--font-display);letter-spacing:calc(-.035em * var(--font-display-tracking));text-wrap:balance;overflow-wrap:anywhere}
+.bs-ed-lede{margin:0;color:var(--color-ink-soft)}
+.bs-ed-part{margin-top:24px;padding-top:24px;border-top:1px solid var(--color-line)}
+.bs-ed-head{display:flex;align-items:center;gap:12px}
+.bs-ed-head h2{margin:0;font:var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display)}
+.bs-editor .art-grid{grid-template-columns:repeat(auto-fill,minmax(132px,1fr))}
+.bs-editor .art-opt .cl-icon{width:22px;height:22px}
+.bs-editor .switch-row{margin-top:16px}
+
+/* ---- TV: no editing ---- */
+.tv .bs-hidden-shelf{display:none}

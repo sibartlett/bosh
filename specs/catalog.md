@@ -69,7 +69,7 @@ Contents: [Principles](#principles) · [Libraries](#libraries) ·
 [Identity and ids](#identity-and-ids) · [Metadata](#metadata) ·
 [Artwork](#artwork) · [People](#people) · [People's data](#peoples-data) ·
 [Collections and playlists](#collections-and-playlists) ·
-[Home and rows](#home-and-rows) · [More like this](#more-like-this) ·
+[Box sets](#box-sets) · [Home and rows](#home-and-rows) · [More like this](#more-like-this) ·
 [Live TV in the catalog](#live-tv-in-the-catalog) · [Search](#search) ·
 [Changes](#changes) · [Access](#access) · [Storage](#storage) ·
 [Open questions](#open-questions)
@@ -471,8 +471,9 @@ the administrator turns it off.
   than leave the work with nothing; when it lists the kind again, its best
   takes over as above, and another match replaces it at once.
 - What's seen first is fetched first: posters of works at the top of
-  their tree (a movie's, a show's, an artist's or podcast's cover), then
-  their other pictures, then posters of what holds others (seasons,
+  their tree (a movie's, a show's, an artist's or podcast's cover) and
+  of box sets, then their other pictures (a box set's backdrop with
+  them), then posters of what holds others (seasons,
   albums, groups), then their other pictures, then the rest (episodes'
   stills, extras), each in the order recorded; people's photos come
   after ([People](#people)). Each page of the run is read from the top,
@@ -593,10 +594,10 @@ Kept per profile, on works, never on copies or files:
 - **Collections**: works grouped by the owner (manual) or by a rule
   (smart: genre, label, year, rating, credit, any field listings filter
   on), shown in a library, with categories and pinned rows as Pley has
-  them. Box sets from providers (TMDB collections) and book series are
-  collections the server makes, each with its source; a movie library
-  can turn TMDB's off ("Make collections from TMDB") to leave them to
-  Kometa ([plex.md](plex.md#kometa)).
+  them. A collection is what people made: by hand, by a rule, brought
+  from Plex, or kept by a tool through the Plex- or Jellyfin-compatible
+  API. Book series are collections the server makes, with their source.
+  TMDB's film series aren't collections: they're [box sets](#box-sets).
 - **Playlists**: ordered lists of works a person makes, mostly music; may
   hold works of several kinds; can be smart.
 - Both refer to works, so they keep working when copies change.
@@ -613,21 +614,16 @@ Kept per profile, on works, never on copies or files:
   work's does. A smart collection whose viewer conditions leave a
   profile nothing (Top Unwatched, all watched) is listed and says so: it
   isn't hidden by a limit.
-- **How one is made** (its rule, its source: TMDB, Kometa, a move from
-  Plex) is shown to administrators only; others read a collection's
+- **How one is made** (its rule, its source: a tool, a move from Plex) is shown to administrators only; others read a collection's
   name, summary and works, and, for a rule about the person looking,
   that it's made for whoever is looking.
 - **Kept by a tool**: a collection made through the Jellyfin-compatible
   API remembers the token that made it and the token's name; it stays
   editable, and the editor says the tool puts it back at its next run.
-- **Box sets** are kept per movie with its metadata (TMDB's
-  `belongs_to_collection`), and each movie library holds a collection of
-  each box set its movies are in, in release order, in the Box sets
-  category, brought up to date as metadata is written and after each
-  match. Turning "Make collections from TMDB" off removes them; one an
-  administrator deletes is made again at the next match while it's on.
+- **Box sets** aren't collections ([Box sets](#box-sets)): no work's
+  collections, the Collections tab or a row lists one.
 - Built: the tables (`collections`, `collection_categories`,
-  `collection_works`, `playlists`, `playlist_entries`, `work_box_sets`),
+  `collection_works`, `playlists`, `playlist_entries`),
   in backups as every table is; a removed profile's playlists go with
   it. Routes: `/api/v1/libraries/{id}/collections`,
   `/api/v1/collections/{id}` (and `/works`, `/works/{work}`,
@@ -694,6 +690,120 @@ listed, so its works follow the library:
   limits and applies the profile's limits. Seasons, artists, albums and
   tracks wait for their listings. `POST /api/v1/rules/count` counts.
 
+
+## Box sets
+
+A box set is a film series as TMDB lists it (a movie's
+`belongs_to_collection`): its own kind of thing, not a collection. Nobody
+makes one or chooses its films; the server keeps one for each set its
+movies belong to.
+
+- **What it is**: TMDB's id, name and summary, its own poster and
+  backdrop, and its parts: every film TMDB lists in it, each with TMDB's
+  movie id, title and release date, in release order (TMDB's order where
+  dates tie). A part the server has is matched to its work by the TMDB
+  id; the rest are parts it doesn't have, kept without pictures: the
+  server fetches none for films it doesn't have. One box set for the
+  whole server, whatever libraries its films are in.
+- **Its name** is TMDB's as given, "Collection" and all ("The Hunger
+  Games Collection"): nothing strips a word from it.
+- **Its pictures** are its own, as a work's are ([Artwork](#artwork)):
+  the poster and backdrop TMDB gives for the set (`/collection/{id}`'s
+  `poster_path` and `backdrop_path`), fetched as other artwork is and
+  chosen as a work's are. Without a poster from TMDB (or one an
+  administrator chose), its cover is the poster of the first of its films
+  here; without a backdrop, its page has none.
+- **Kept up to date**: made when a movie's metadata first names its set
+  (`work_box_sets`, as now), and its parts fetched from TMDB's collection
+  then and at each refresh of its films, on the films' schedule
+  ([Refreshing](#refreshing)), so a sequel TMDB adds appears as missing
+  until the server has it. Its poster and backdrop are refreshed with it.
+  A box set none of whose films are left goes with the last of them. Its
+  name, summary and parts come in the language of the first movie
+  library holding one of its films, as that library's metadata does
+  ([Languages](#languages)).
+- **Administrators** (`manage`) choose its poster (the set's own from
+  TMDB, a film's, or their own, as [Artwork](#artwork) keeps choices)
+  and hide it. Nothing
+  else is edited: its name, summary, films and order are TMDB's, so there
+  are no rules, categories, ordering or deleting. A hidden box set is
+  kept, as is its poster, and comes back as it was when shown again.
+- **Where one shows**: a movie library's Box sets, its films' pages ("Part
+  of"), its own page, search (its own kind, after collections), and the
+  Jellyfin-compatible API's Box sets view
+  ([jellyfin.md](jellyfin.md#box-sets)). Never on Home or a library's home:
+  box sets aren't rows, and can't be put on one. A hidden one shows
+  nowhere but to administrators, in the Box sets tab and at its address.
+- **Listed in a library** when the library has at least two of its films
+  that the profile may see. A set with one film shows only on that film's
+  page, which opens the box set's page.
+
+### Who sees a box set
+
+A box set shows to a profile only through the films it may see
+([Access](#access)); it has no access of its own.
+
+- **A film it may not see** (in a library it doesn't see, or hidden by its
+  limits) is to it as a film the server doesn't have, and then as a film
+  TMDB never listed: it isn't shown, as missing or otherwise, and isn't
+  counted.
+- **The films the server doesn't have** are shown, as an empty frame
+  with their title and year, only to a profile whose access is the whole
+  server: no limits of its own or its main profile's, every library. Its
+  count is "3 of 4 films".
+- **Any other profile** reads only the films it may watch, and a count
+  without the whole ("3 films"). The leak this closes: a missing film's
+  title is TMDB's, but the server can't tell whether a limit
+  would let a film it doesn't have through (its rating isn't fetched, and
+  labels are the server's own), so listing them would show a child the
+  very titles a limit is for. And showing missing films while
+  leaving hidden ones out would let a profile set the box set's page
+  beside TMDB's list and see which films the server holds and keeps from
+  it. Shown nothing it may not see, a limited profile can't tell a hidden
+  film from one the server never had.
+- **A box set with no film the profile may see** isn't listed, found in
+  search or offered by the Jellyfin-compatible API to it, and its address
+  answers as one that doesn't exist, as a hidden work's does. Its name and
+  summary are never given to that profile.
+- **Search** finds a box set by name only for a profile it shows to, and
+  its slips ([Search](#search)) come from the box sets that profile sees,
+  as words from works do.
+- The checks are in the catalog's queries, as for works: the parts here
+  are joined to `works` under the profile's `Access`, so counts, pages,
+  listings and search agree.
+
+### Storage and routes
+
+- Tables: `box_sets` (id, provider and provider id, name, summary,
+  hidden, when its parts were fetched) and `box_set_parts` (box set,
+  position, TMDB's movie id, title, release date); `work_box_sets` stays,
+  saying which set a work is in. Its poster and backdrop are rows of
+  `artwork` as a work's are, with the box set as their owner, so they're
+  fetched, chosen and stored the same way.
+  Each change takes the next `catalog_seq` ([Changes](#changes)). In
+  backups, as every table is.
+- Routes ([api.md](api.md#box-sets)): `/api/v1/libraries/{id}/box-sets`,
+  `/api/v1/box-sets/{id}`, `/api/v1/works/{id}/box-set`, and `PATCH
+  /api/v1/box-sets/{id}` for administrators.
+
+### From collections to box sets
+
+Box sets used to be collections each movie library made, in a Box sets
+category, unless its "Make collections from TMDB" was off. The migration
+that makes `box_sets` keeps nothing of them:
+
+- builds the box sets from `work_box_sets`, and fetches their parts and
+  pictures at the next refresh (until then, a box set lists the films the
+  server has);
+- removes each collection the server made for a box set, with its row
+  pins, the Box sets category, and the poster chosen for it. None becomes
+  an ordinary collection; a row pinned to one goes with it;
+- drops the `collections.tmdb` library setting ("Make collections from
+  TMDB"). Box sets aren't collections now, so a tool's collections of the
+  same films are collections like any other, beside the box set.
+
+The migration runs once, at the first start of the version that has box
+sets, inside the start's other migrations; it's in the release notes.
 
 ## Home and rows
 
@@ -839,7 +949,7 @@ From Pley's rules:
 
 A work's page lists up to 20 works like it (60 on request), of the same
 library and kind, best first, scored as Pley does: sharing a collection
-(sequels, box sets) counts most, then directors and creators, the
+or a box set (sequels) counts most, then directors and creators, the
 top-billed cast, genres, and a release within a few years. Movies and
 shows only; music and books follow with their phase. Limits apply; the
 score runs in one query on the indexes credits and genres already have.
@@ -861,7 +971,7 @@ score runs in one query on the indexes credits and genres already have.
 From Pley's search, which finds what people mean through slips.
 
 - **What it searches**: titles, sort and original titles, aliases,
-  people's names and characters, collection names, and Live TV channels
+  people's names and characters, collection and box set names, and Live TV channels
   by name, number and what's on, for those who may watch Live TV.
 - **Words in any order**, each word of the query matching the start of a
   word in the name; case, accents, apostrophes and punctuation aside. A
@@ -904,7 +1014,8 @@ From Pley's search, which finds what people mean through slips.
   as typed only, through FTS5. At the [target library
   size](overview.md#quality-targets), it stays within the memory target, and
   a search answers in under 100 ms.
-- **Results** come grouped by kind (titles, then Live TV, then people),
+- **Results** come grouped by kind (titles, then Live TV, then people,
+  collections and box sets),
   each kind up to a limit (40 by default, 200 at most), with access and
   limits applied in the query.
 - **Listings** filter and sort on every listing field; the API offers the

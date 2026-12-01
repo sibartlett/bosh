@@ -366,7 +366,8 @@ time left on the end's status.
 
 ## Libraries
 
-- Media libraries have three sections. Playlists uses a single list view. **Recommended** shows its server-composed
+- Media libraries have three sections, and movie libraries a fourth,
+  **Box sets**. Playlists uses a single list view. **Recommended** shows its server-composed
   rows, beginning with Continue Watching for a video library and followed by
   one row per featured collection. **Library** browses all items in a grid or list, and **Collections**
   groups collection posters by category. Selecting a poster opens its members.
@@ -395,6 +396,18 @@ time left on the end's status.
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
 - **Playlists**: the profile's, made and ordered here, smart ones with the
   same builder.
+- **Box sets** ([catalog.md](catalog.md#box-sets), DESIGN.md → Box sets):
+  a movie library's tab of the box sets with two of its films, each
+  under the set's own poster from TMDB and "3 of 4 films"; a box set's
+  page under the set's backdrop from TMDB, as a title page's, with its
+  films in release order, the ones the server doesn't have as empty
+  frames with their title and year, not playable,
+  Play from the first the person hasn't watched; for administrators, an
+  editor for its poster and whether it's shown. A profile with limits
+  reads only the films it may watch, with no missing ones and no "of"
+  ([catalog.md](catalog.md#who-sees-a-box-set)). Box sets aren't
+  collections: never on Home or a library's home, never in "In
+  collections".
 - **People**: every name in a work's credits opens the person's page:
   their photo, name, what they're known for, birth and biography, then
   their works in the libraries the profile may see, newest first, each
@@ -474,7 +487,12 @@ What it shows and in what order comes with the work from the server:
 - **Where to watch**: the services it streams on in the person's country,
   with JustWatch named, where the administrator hasn't turned it off
   ([catalog.md](catalog.md#where-to-watch)).
-- **Extras**, related works, and the collections it's in.
+- **Part of**: under the details, the box set the film is in, its films
+  here in release order with this one marked, opening the box set's page
+  (where the rest show as missing); one line alone when it's the only film
+  of the set here.
+- **Extras**, related works, and the collections it's in (never its box
+  set).
 - **For administrators**: fix the match (search providers, or enter an
   id), edit metadata (each field an override, with the source it replaced
   and a way back), choose artwork, split a copy off or merge works, set a
@@ -512,7 +530,7 @@ What it shows and in what order comes with the work from the server:
 ## Search
 
 - As the person types, results grouped by kind (titles, then channels and
-  programs, then people and collections), best match first
+  programs, then people, collections and box sets), best match first
   ([catalog.md](catalog.md#search)).
 - Enter opens a full results page with filters by kind and library: the
   kinds found, with their counts, in the address.
