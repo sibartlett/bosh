@@ -6,6 +6,7 @@
 // `html.tv`.
 import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
+import { focusable, shown } from "../ui/focusable";
 import { isRestoring } from "./scrollPlace";
 import "./tv.css";
 
@@ -30,16 +31,6 @@ export function isTv(): boolean {
     // Storage refused: by the browser's name alone.
   }
   return on;
-}
-
-const focusable =
-  'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
-
-function shown(el: Element): boolean {
-  const r = el.getBoundingClientRect();
-  if (!r.width || !r.height) return false;
-  if (el.closest("[hidden], [inert], [aria-hidden=true]")) return false;
-  return getComputedStyle(el).visibility !== "hidden";
 }
 
 /** Where the arrows can go: the open menu or dialog, else the page. */
@@ -268,8 +259,12 @@ function focusFirst(tries = 0, waited = 0) {
     waiting = setTimeout(() => focusFirst(tries, waited + 1), 100);
     return;
   }
-  const first = document.querySelector<HTMLElement>("main .who-choice, main input.pin-input, main .p-action");
-  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
+  // A title's sheet starts on Play (or Resume), not the link back above it.
+  const first = document.querySelector<HTMLElement>(
+    "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action",
+  );
+  // What's loading (not a list's next page, under it).
+  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {
     waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
     return;
   }
@@ -284,9 +279,13 @@ function focusFirst(tries = 0, waited = 0) {
       page.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
     );
   };
-  ((window.scrollY > 0 ? inSight() : undefined) ?? first ?? candidates(null).find((el) => el.closest("main")))?.focus({
-    preventScroll: true,
-  });
+  const start = window.scrollY > 0 ? inSight() : undefined;
+  if (start) return start.focus({ preventScroll: true });
+  const to = first ?? candidates(null).find((el) => el.closest("main"));
+  to?.focus({ preventScroll: true });
+  // Play may sit below a tall title: brought into sight from the top.
+  if (to && to === first && window.scrollY === 0 && document.activeElement === to)
+    to.scrollIntoView?.({ block: "nearest" });
 }
 
 const backKeys = new Set(["GoBack", "BrowserBack"]);

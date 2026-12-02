@@ -213,6 +213,34 @@ test("Play's ▾ plays from the start, just this time", async () => {
   expect((sent.find((s) => s.route === "POST /api/v1/play")?.body as { start_ms: number }).start_ms).toBe(0);
 });
 
+test("on a TV, a title's page opens with focus on Resume, not the link back", async () => {
+  const { startTv, stopTv } = await import("./shell/tv");
+  window.history.replaceState(null, "", "/?tv");
+  startTv();
+  // Everything laid out with a size, as the screen draws it.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    left: 0,
+    right: 100,
+    top: 100,
+    bottom: 140,
+    width: 100,
+    height: 40,
+    x: 0,
+    y: 100,
+    toJSON: () => ({}),
+  } as DOMRect);
+  try {
+    signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: heatDetail }) });
+    start("/works/w1");
+    expect(await screen.findByRole("link", { name: /Movies/ })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement?.textContent).toMatch(/^Resume/));
+  } finally {
+    stopTv();
+    sessionStorage.clear();
+    window.history.replaceState(null, "", "/");
+  }
+});
+
 test("a library is a grid of its posters, a page at a time, and an administrator scans it", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/l1/works": (_, url) => ({
