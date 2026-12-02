@@ -1154,7 +1154,7 @@ as an unknown one does.
     Identifying, Artwork, Backups, the Live TV guide (once the server has
     one), and Moving in from Plex while a move runs, each made of the
     queue's kinds that do it. Ordering background work has no card: its
-    runs show only in History. Each says its state in plain words (Up to
+    runs show only in Past runs. Each says its state in plain words (Up to
     date; Next tonight, 3:00 AM; Waits for quiet hours, 3–7 AM; Working on
     …; Giving way: something's playing; Paused, by whom and when; Can't run
     without the transcoder; Nothing to do yet on a new server), a
@@ -1164,12 +1164,12 @@ as an unknown one does.
     actions: Make them now and Back to quiet hours for seek previews,
     Back up now, Update now, Pause or Resume (only while it has work going
     or waiting; a pause is kept in the database, so it holds across
-    restarts), and History (seek previews': See the last 7 nights), which
-    filters History to the kind and moves focus there.
+    restarts), and Past runs (seek previews': See the last 7 nights), which
+    filters Past runs to the kind and moves focus there.
   - **A card's place follows its state**: what's working, waiting,
     paused, can't run or has failures comes first, in full; what's up to
     date or next at a time after, small. On phones the small ones fold to
-    a line each (the kind, its state, History), and the kind's name opens
+    a line each (the kind, its state, Past runs), and the kind's name opens
     the whole card in place.
   - **Coming up**: quiet hours' start and what runs then, the nightly
     backup and the next guide update; in quiet hours, when they end. The
@@ -1178,7 +1178,7 @@ as an unknown one does.
   - **The last 24 hours**: by hour, the minutes background work ran
     against the minutes something played, quiet hours behind, with a
     table.
-  - **History**: a row per finished run from the job record (30 days),
+  - **Past runs**: a row per finished run from the job record (30 days),
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
     backlog's runs is one row, Which opening its parts; a run that failed

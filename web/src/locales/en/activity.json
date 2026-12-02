@@ -421,7 +421,7 @@
     "transcoderSettings": "Transcoder settings",
     "open": "Open",
     "history": {
-      "title": "History",
+      "title": "Past runs",
       "filters": "Filter history",
       "kind": "Kind",
       "allKinds": "All kinds",
@@ -460,7 +460,7 @@
       "tryingFileSaid": "Trying that file again. If it fails again, it's listed with why.",
       "triedFile": "Tried again. If it fails again, it shows here with why."
     },
-    "historyLabel": "{{kind}}: its history",
+    "historyLabel": "{{kind}}: its past runs",
     "nights": {
       "title": "The last 7 nights",
       "tonight": "Tonight",
@@ -531,7 +531,7 @@
       "each": "Each",
       "failed": "Failed, 30 days"
     },
-    "historyButton": "History",
+    "historyButton": "Past runs",
     "nightsLink": "See the last 7 nights"
   },
   "containers": {

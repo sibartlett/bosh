@@ -645,17 +645,17 @@
 
   // One card per kind of work, not the queue: what it's doing in plain
   // words, how far a backlog has got, what happened last, and its actions
-  // in one place. Then what's coming, the last 24 hours, and History, a
+  // in one place. Then what's coming, the last 24 hours, and Past runs, a
   // row per finished job from the server's job record.
   const TK = {
     scene: "evening", // evening, quiet, yield, paused, failed, idle, notranscoder (the mock's switch)
     asked: false, // seek previews: Make them now
     paused: {}, // kinds paused here, beside the scene's
     retried: {}, // failures tried again
-    kind: "all", // History's filters
+    kind: "all", // Past runs' filters
     failedOnly: false,
     more: false,
-    open: {}, // History's folded runs, opened
+    open: {}, // Past runs' folded runs, opened
     unfold: {}, // small cards opened on a phone
   };
   const num = (n) => n.toLocaleString("en-US");
@@ -685,7 +685,7 @@
   const prevLeft = () => PREV.total - prevDone();
   const nights = () => Math.ceil(prevLeft() / PREV.perNight);
 
-  // The failures the job record keeps, as History lists them.
+  // The failures the job record keeps, as Past runs lists them.
   const FAILS = [
     {
       id: "f1",
@@ -731,7 +731,7 @@
     { id: "read", name: "Reading files" },
     { id: "identify", name: "Identifying" },
     { id: "artwork", name: "Artwork" },
-    // Ordering has no card (its runs show in History): it decides nothing the owner does.
+    // Ordering has no card (its runs show in Past runs): it decides nothing the owner does.
     { id: "order", name: "Ordering background work", noCard: true },
     { id: "backup", name: "Backups" },
     { id: "guide", name: "Live TV guide" },
@@ -743,7 +743,7 @@
       ? `<button type="button" class="btn secondary small" data-tk-pause="${id}">${svg("resume")}Resume</button>`
       : `<button type="button" class="btn quiet small" data-tk-pause="${id}">${svg("pause")}Pause</button>`;
   const historyBtn = (id) =>
-    `<button type="button" class="btn quiet small" data-tk-history="${id}" aria-label="${esc(kindName(id))}: its history">History</button>`;
+    `<button type="button" class="btn quiet small" data-tk-history="${id}" aria-label="${esc(kindName(id))}: its past runs">Past runs</button>`;
 
   // What a card says: its state with an icon, a line under it, progress,
   // what happened last, failures and actions.
@@ -751,7 +751,7 @@
     const paused = isPaused(id);
     const pausedBy = TK.paused[id] || `By Simon, today at 7:12 PM. Nothing more is made until it’s resumed.`;
     // A kind with a backlog says it's up to date; a scheduled one says when it's next.
-    // Either way it has nothing to pause, so its card keeps only History.
+    // Either way it has nothing to pause, so its card keeps only Past runs.
     const done = (last) => ({ icon: "check", tone: "done", state: "Up to date", last: `Last ran ${last}` });
     const next = (at, last) => ({
       icon: "clock",
@@ -1150,7 +1150,7 @@
       .join("")}</ul></section>`;
   }
 
-  /* History: a row per finished job. A night's seek previews fold into one
+  /* Past runs: a row per finished job. A night's seek previews fold into one
      row that opens to the videos; checks that found nothing fold into a
      line at each day's end; failures never fold. */
   const RUNS = [
@@ -1311,7 +1311,7 @@
             ? `<button type="button" class="btn secondary hist-more" data-tk-more>Show earlier</button>`
             : "");
     return `<section class="tasks-sec tk-hist" aria-labelledby="tk-hist-h" id="tk-history">
-      <h2 id="tk-hist-h" tabindex="-1">History</h2>
+      <h2 id="tk-hist-h" tabindex="-1">Past runs</h2>
       ${filters}${stats}<p class="adm-sr" role="status">${plural(list.length, "job")}</p>${body}
     </section>`;
   }
@@ -2281,7 +2281,7 @@
   // ?tasks=quiet (or another scene) opens Tasks in that state, for review tools.
   const askedScene = new URLSearchParams(location.search).get("tasks");
   if (askedScene) setScene(askedScene);
-  // ?kind=previews opens Tasks with History filtered to that kind.
+  // ?kind=previews opens Tasks with Past runs filtered to that kind.
   const askedKind = new URLSearchParams(location.search).get("kind");
   // ?unfold=backup opens that small card, as a tap on its name does on a phone.
   const askedUnfold = new URLSearchParams(location.search).get("unfold");

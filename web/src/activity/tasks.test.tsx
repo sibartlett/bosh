@@ -304,7 +304,7 @@ test("failures put an up-to-date kind in front, with Try them again and See whic
   );
   await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: see which failed" }));
   await waitFor(() => expect(at.current).toBe("/activity/tasks?kind=previews&show=failed"));
-  const history = screen.getByRole("heading", { name: "History", level: 2 });
+  const history = screen.getByRole("heading", { name: "Past runs", level: 2 });
   await waitFor(() => expect(document.activeElement).toBe(history));
   // The files that failed are History's rows, each with Try again.
   expect(await screen.findByRole("button", { name: "Try again: /media/Movies/a.mkv" })).toBeTruthy();
@@ -367,7 +367,9 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     },
   });
   start("/activity/tasks");
-  const history = (await screen.findByRole("heading", { name: "History", level: 2 })).closest("section") as HTMLElement;
+  const history = (await screen.findByRole("heading", { name: "Past runs", level: 2 })).closest(
+    "section",
+  ) as HTMLElement;
   expect(await within(history).findByText("132 videos")).toBeTruthy();
   expect(within(history).getByText(/^Made, giving way once at/)).toBeTruthy();
   const which = within(history).getByRole("button", { name: "Which" });

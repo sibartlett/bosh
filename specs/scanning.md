@@ -801,7 +801,7 @@ For an identified work, in the library's language and country
 
 Seek previews are built: the job, the routes below, the play answer's
 previews and Jellyfin's `Trickplay` on the server; in the web, Activity →
-Tasks' Seek previews card and History, Settings → Libraries' line,
+Tasks' Seek previews card and Past runs, Settings → Libraries' line,
 Settings → Server's quiet hours, the library Edit page's switch and the
 web player's previews.
 Markers, chapter pictures and subtitle extraction follow, each adding its

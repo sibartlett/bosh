@@ -578,9 +578,6 @@ function Nights() {
   const zone = stats.data.time_zone;
   const from = hours.from;
   const len = (hours.to - from + 24) % 24 || 24;
-  const a = -2;
-  const b = len + 1;
-  const x = (h: number) => ((h - a) / (b - a)) * 100;
   const rel = (at: Date) => {
     const r = (((zonedHour(at, zone) - from) % 24) + 24) % 24;
     return r > 12 + len / 2 ? r - 24 : r;
@@ -613,6 +610,11 @@ function Nights() {
       start,
     };
   });
+  // The axis is quiet hours, widened only to show work that ran outside them.
+  const spans = raw.flatMap((d) => d.work);
+  const a = Math.floor(Math.min(0, ...spans.map(([p]) => p)));
+  const b = Math.ceil(Math.max(len, ...spans.map(([, q]) => q)));
+  const x = (h: number) => ((h - a) / (b - a)) * 100;
   // Tonight is the first night whose quiet hours haven't ended; last night, the latest that have.
   const lastDoneAt = raw.filter((d) => d.state === "done").at(-1)?.key;
   const tonightAt = raw.find((d) => d.state !== "done")?.key;
@@ -699,7 +701,7 @@ function Nights() {
       <div className="nt-ticks" aria-hidden="true">
         <span className="nt-day" />
         <span className="nt-axis">
-          {[a, 0, len].map((h) => (
+          {[...(a < 0 ? [a] : []), 0, len, ...(b > len ? [b] : [])].map((h) => (
             <span key={h} style={{ left: `${x(h)}%` }}>
               {hourName(from + h)}
             </span>
