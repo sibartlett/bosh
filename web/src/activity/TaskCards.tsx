@@ -216,7 +216,16 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
     };
   }
   if (scheduled && next) {
-    return { id, tone: "done", icon: "clock", state: nextWords(next, data.now), last, fails, actions: extra };
+    const failedRun = fails && fails.of !== "files";
+    return {
+      id,
+      tone: failedRun ? "problem" : "done",
+      icon: failedRun ? "alert" : "clock",
+      state: nextWords(next, data.now),
+      last,
+      fails,
+      actions: extra,
+    };
   }
   if (fresh || (!run && !summaries.some((k) => k.last_checked))) {
     return {
@@ -648,7 +657,10 @@ function Actions({
         card.id === "previews" && client.refetchQueries({ queryKey: backgroundQuery.queryKey, exact: true }),
       ]);
     },
-    onError: () => changed(),
+    onError: (_, paused) => {
+      focusAfter(card.id, paused ? "resume" : "pause");
+      changed();
+    },
     onSuccess: (_, paused) => {
       say(paused ? t("tasks.resumedSaid", { kind: name }) : t("tasks.pausedSaid", { kind: name }));
       focusAfter(card.id, paused ? "pause" : "resume");
@@ -662,6 +674,7 @@ function Actions({
           ? api.POST("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: "previews" } } })
           : api.DELETE("/api/v1/libraries/background/{kind}/now", { params: { path: { kind: "previews" } } }),
       ),
+    onError: () => changed(),
     onSuccess: async (_, asked) => {
       await client.refetchQueries({ queryKey: ["settings", "background"], exact: true });
       say(asked ? t("tasks.previews.askedSaid") : t("tasks.previews.quietSaid"));
@@ -671,6 +684,7 @@ function Actions({
   });
   const backup = useMutation({
     mutationFn: () => call(api.POST("/api/v1/server/backups")),
+    onError: () => changed(),
     onSuccess: () => {
       say(t("tasks.backupSaid"));
       changed();

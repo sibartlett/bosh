@@ -4,7 +4,7 @@
 // numbers from the job record, and the last 24 hours. Times of day are
 // the viewer's; quiet hours are hours on the server's clock.
 import { keepPreviousData } from "@tanstack/react-query";
-import { api, call } from "../api";
+import { api, call, Failure } from "../api";
 import { count, date } from "../format";
 import { i18n, locale, t } from "../i18n";
 import type { components } from "../schema";
@@ -275,10 +275,16 @@ export function nightKey(at: Date, zone: string | undefined): string {
   }
 }
 
-/** Runs several requests, all of them whatever any answers: how many there were; the first failure if any failed. */
+/**
+ * Runs several requests, all of them whatever any answers: how many there were; the first
+ * failure if any failed. A 404 isn't one: what it was for finished or went meanwhile.
+ */
 export async function settle(requests: Promise<unknown>[]): Promise<number> {
   const results = await Promise.allSettled(requests);
-  const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  const failed = results.find(
+    (r): r is PromiseRejectedResult =>
+      r.status === "rejected" && !(r.reason instanceof Failure && r.reason.status === 404),
+  );
   if (failed) throw failed.reason;
   return results.length;
 }

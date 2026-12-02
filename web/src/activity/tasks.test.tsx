@@ -1,4 +1,5 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { Failure } from "../api";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
@@ -147,6 +148,8 @@ test("several requests all go, and any failure shows", async () => {
   await expect(settle([go("c", false), go("d", true)])).rejects.toThrow("c");
   expect(asked).toEqual(["a", "b", "c", "d"]);
   await expect(settle([])).resolves.toBe(0);
+  // What finished or went meanwhile isn't a failure.
+  await expect(settle([Promise.reject(new Failure(404, "gone")), go("e", true)])).resolves.toBe(2);
 });
 
 test("a card per kind: seek previews waiting comes first in full, the rest small; Ordering has none", async () => {
