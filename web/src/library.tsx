@@ -8,7 +8,7 @@
 // the grid has gone. The scan's end refreshes every page loaded, once
 // (shell/events.tsx).
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router";
 import { BoxSetsTab } from "./boxSets/BoxSets";
@@ -20,7 +20,7 @@ import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
 import { scanQuery, waitingEvery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
-import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
+import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale } from "./ui";
 
 /** How many works a page asks for. */
 const PAGE = 100;
@@ -198,7 +198,6 @@ function Library({ id, me }: { id: string; me: Me }) {
   // The next page loads as the end of the grid comes near. After one
   // failed, only Show more asks again: kept here, as the first page put in
   // place while it's scanned clears the query's own error.
-  const end = useRef<HTMLDivElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = works;
   const [nextFailed, setNextFailed] = useState<Error | null>(null);
   // Another filter is another list: what failed under the last one is gone.
@@ -211,22 +210,18 @@ function Library({ id, me }: { id: string; me: Me }) {
   useEffect(() => {
     if (isFetchNextPageError && works.error) setNextFailed(works.error);
   }, [isFetchNextPageError, works.error]);
-  const showMore = () => {
+  const showMore = useCallback(() => {
     setNextFailed(null);
-    void fetchNextPage();
+    return fetchNextPage();
+  }, [fetchNextPage]);
+  // What failed is said above the grid, kept as a scan's refresh clears it.
+  const paged = {
+    hasNextPage,
+    isFetchingNextPage,
+    isFetchNextPageError: isFetchNextPageError || !!nextFailed,
+    error: null,
+    fetchNextPage: showMore,
   };
-  useEffect(() => {
-    const marker = end.current;
-    if (!marker || !hasNextPage || nextFailed || typeof IntersectionObserver === "undefined") return;
-    const seen = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((e) => e.isIntersecting) && !isFetchingNextPage) void fetchNextPage();
-      },
-      { rootMargin: "800px 0px" },
-    );
-    seen.observe(marker);
-    return () => seen.disconnect();
-  }, [hasNextPage, isFetchingNextPage, nextFailed, fetchNextPage]);
 
   // One the profile doesn't see answers as one that doesn't exist.
   if ((libraries.data && !library) || (works.error instanceof Failure && works.error.status === 404))
@@ -297,14 +292,7 @@ function Library({ id, me }: { id: string; me: Me }) {
         ) : (
           <PosterGrid works={items} place={`library:${id}:${listed}`} />
         ))}
-      <div ref={end} />
-      {hasNextPage && (
-        <p className="load-more">
-          <Button busy={isFetchingNextPage && t("loadingMore")} onClick={showMore}>
-            {t("showMore")}
-          </Button>
-        </p>
-      )}
+      <LoadMore list={paged} />
     </div>
   );
 }

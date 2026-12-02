@@ -56,7 +56,7 @@ export function Button({
       type={type}
       className={buttonClass(kind, className)}
       disabled={disabled || !!busy}
-      aria-busy={busy ? true : undefined}
+      aria-busy={busy ? true : rest["aria-busy"]}
     >
       {busy ? <Spinner /> : icon && <Icon name={icon} className="size-5" />}
       {busy || children}

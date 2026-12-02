@@ -77,6 +77,7 @@ test("on a TV, Down onto Show more keeps focus while the next page loads, then m
   expect(more.isConnected).toBe(true);
   expect(more.hasAttribute("disabled")).toBe(false);
   expect(more.getAttribute("aria-disabled")).toBe("true");
+  expect(more.getAttribute("aria-busy")).toBe("true");
   expect(document.activeElement).toBe(more);
 
   scrollY = 5 * ROW;
@@ -104,6 +105,15 @@ test("on a TV, the last page coming moves focus from Show more, gone, to its fir
   rerender(<List items={many(15)} list={paged({ hasNextPage: false })} />);
   expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   expect(document.activeElement?.textContent).toBe("Title 10");
+});
+
+test("on a TV, a last page with nothing new gives focus back to the last title", async () => {
+  const { rerender } = render(<List items={many(10)} list={paged()} />);
+  act(() => screen.getByRole("link", { name: "Title 9" }).focus());
+  down();
+  rerender(<List items={many(10)} list={paged({ isFetchingNextPage: true })} />);
+  rerender(<List items={many(10)} list={paged({ hasNextPage: false })} />);
+  await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Title 9"));
 });
 
 test("a page that fails leaves focus on Show more", () => {

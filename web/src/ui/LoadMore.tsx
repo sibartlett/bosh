@@ -2,12 +2,13 @@
 // next page loads as the list's end comes near; one that fails is said
 // above Show more, and only Show more asks again. At the end, nothing.
 // Show more keeps focus while it loads (a remote held Down reaches it),
-// and gives it to the first of what came.
+// and gives it to the first of what came, or back to the entry above.
 import type { InfiniteData } from "@tanstack/react-query";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Problem } from "./Notice";
+import { focusable, shown } from "./focusable";
 import { Spinner } from "./Spinner";
 
 /** What a list's infinite query says, as Load more reads it. */
@@ -22,9 +23,6 @@ export interface Paged {
 /** How near the end of a list the next page starts loading. */
 const ahead = "800px 0px";
 
-const focusable =
-  'a[href], button:not([disabled]), input:not([type=hidden]):not([disabled]), select, textarea, summary, [tabindex]:not([tabindex="-1"])';
-
 /** What can take focus before `end` on its page, in order: the list's entries last. */
 function before(end: Element): HTMLElement[] {
   const page = end.closest("main") ?? document;
@@ -33,42 +31,66 @@ function before(end: Element): HTMLElement[] {
   );
 }
 
+function inSight(el: Element): boolean {
+  const r = el.getBoundingClientRect();
+  return r.bottom > 0 && r.top < window.innerHeight;
+}
+
+/** Where Show more was reached from: the entry above it, and all there was then. */
+interface Reached {
+  last: HTMLElement | undefined;
+  was: Set<HTMLElement>;
+}
+
 /** The end of a list: the next page loads as it comes near; Show more (or `label`) asks for it too. */
 export function LoadMore({ list, className, label }: { list: Paged; className?: string; label?: string }) {
   const { t } = useTranslation("ui");
   const end = useRef<HTMLDivElement>(null);
   const more = useRef<HTMLButtonElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = list;
-  // While a page loads: the entry that was last, and whether Show more
-  // had focus (it's gone once the last page has come).
-  const loading = useRef<{ last: HTMLElement | undefined; held: boolean } | null>(null);
+  // While Show more has focus (it's gone once the last page has come):
+  // what was there, read as it took focus, when the window was at the
+  // list's end and its last entries drawn.
+  const reached = useRef<Reached | null>(null);
+  const noteReached = () => {
+    const marker = end.current;
+    if (!marker) return;
+    const all = before(marker);
+    reached.current = { last: all[all.length - 1], was: new Set(all) };
+  };
   useLayoutEffect(() => {
-    if (isFetchingNextPage) {
-      if (!loading.current && end.current)
-        loading.current = { last: before(end.current).pop(), held: document.activeElement === more.current };
+    const from = reached.current;
+    const marker = end.current;
+    if (isFetchingNextPage || isFetchNextPageError || !from || !marker) return;
+    const onMore = () => !!more.current && document.activeElement === more.current;
+    const lost = () => !document.activeElement || document.activeElement === document.body;
+    if (!onMore() && !lost()) return;
+    // Scrolled away from it meanwhile, the page stays where it is.
+    const seen = more.current ? inSight(more.current) : !!from.last?.isConnected && inSight(from.last);
+    const to = (el: HTMLElement) => {
+      el.focus({ preventScroll: true });
+      if (seen) el.scrollIntoView?.({ block: "nearest" });
+      return document.activeElement === el;
+    };
+    // To the first that came, right after the entry that was last; else
+    // back to that entry (nothing new came there).
+    const handOn = (settled: boolean) => {
+      const now = before(marker).filter((el) => !from.was.has(el) || el === from.last);
+      const at = from.last ? now.indexOf(from.last) : -1;
+      // That entry gone (drawn no longer), what's after it can't be told.
+      const next = from.last && at < 0 ? undefined : now.slice(at + 1).find(shown);
+      if (next && to(next)) return true;
+      if (!settled) return false;
+      return !!from.last?.isConnected && shown(from.last) && to(from.last);
+    };
+    if (handOn(false)) {
+      reached.current = null;
       return;
     }
-    const was = loading.current;
-    loading.current = null;
-    const marker = end.current;
-    if (!was || !marker || isFetchNextPageError) return;
-    const lost = () => !document.activeElement || document.activeElement === document.body;
-    const onMore = () => !!more.current && document.activeElement === more.current;
-    if (!onMore() && !(was.held && lost())) return;
-    // Focus to the first that came: what follows the entry that was last.
-    const handOn = () => {
-      const now = before(marker);
-      const at = was.last ? now.indexOf(was.last) : -1;
-      const next = was.last && at < 0 ? undefined : now[at + 1];
-      if (!next) return false;
-      next.focus({ preventScroll: true });
-      next.scrollIntoView?.({ block: "nearest" });
-      return true;
-    };
-    if (handOn()) return;
-    // Drawn a moment later (a long list draws what's near the window).
+    // A long list draws what came near the window a moment later.
     const frame = requestAnimationFrame(() => {
-      if (onMore() || lost()) handOn();
+      if (onMore() || lost()) handOn(true);
+      reached.current = null;
     });
     return () => cancelAnimationFrame(frame);
   }, [isFetchingNextPage, isFetchNextPageError]);
@@ -95,8 +117,10 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
             ref={more}
             aria-disabled={isFetchingNextPage || undefined}
             aria-busy={isFetchingNextPage || undefined}
-            onFocus={() => {
-              if (loading.current) loading.current.held = true;
+            onFocus={noteReached}
+            onBlur={(event) => {
+              // Gone elsewhere; not lost as the button goes.
+              if (event.relatedTarget) reached.current = null;
             }}
             onClick={() => {
               if (!isFetchingNextPage) void fetchNextPage();
