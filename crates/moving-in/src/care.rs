@@ -90,6 +90,19 @@ fn plex_ok<T>(answer: Result<T, PlexError>, refused_waits: bool) -> Result<Optio
     }
 }
 
+/// Notes a whole part Plex wouldn't give (`collections_unread`), once.
+fn unread<T>(run: &mut Run, code: &str, answer: Option<T>) -> T
+where
+    T: Default,
+{
+    answer.unwrap_or_else(|| {
+        if !run.progress.care.problems.iter().any(|p| p == code) {
+            run.progress.care.problems.push(code.to_owned());
+        }
+        T::default()
+    })
+}
+
 /// A step's outcome from a part's. A library (or person) halted partway
 /// is done again from its start, so what it counted so far is put back
 /// as it was (`$before`): nothing is counted twice, and what it made is
@@ -407,8 +420,8 @@ impl MovingIn {
             let before = run.progress.clone();
             // Collections here hold movies and shows.
             if here.kind == "movies" || here.kind == "shows" {
-                let listed = halted!(run, before, plex_ok(server.collections(&token, &here.section).await, true))
-                    .unwrap_or_default();
+                let listed = halted!(run, before, plex_ok(server.collections(&token, &here.section).await, true));
+                let listed = unread(run, "collections_unread", listed);
                 let mut listed: Vec<&Item> = listed.iter().take(catalog::COLLECTIONS_AT_MOST).collect();
                 // Ordinary ones first: a smart one may name them.
                 listed.sort_by_key(|c| c.smart);
@@ -528,7 +541,11 @@ impl MovingIn {
             return Ok(outcome);
         }
         // What it holds on Plex now, in its order, as found here.
-        let items = plex_ok(server.collection_items(token, &item.rating_key).await, true)?.unwrap_or_default();
+        let Some(items) = plex_ok(server.collection_items(token, &item.rating_key).await, true)? else {
+            outcome.how = BroughtAs::NotMade;
+            outcome.problem = Some("plex_unreadable".to_owned());
+            return Ok(outcome);
+        };
         let (works, not_found) = self.works_of(found, &items, Some(here.library), true).await?;
         let works: Vec<Uuid> = works.into_iter().take(catalog::COLLECTION_WORKS_AT_MOST).collect();
         outcome.works = works.len() as u64;
@@ -649,6 +666,7 @@ impl MovingIn {
             Err(CatalogError::Rule(problem)) if rule.is_some() => {
                 outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
                 outcome.how = BroughtAs::AsListed;
+                self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
                 catalog.add_collection(new(None)).await
             }
             Err(err) => Err(err),
@@ -658,6 +676,8 @@ impl MovingIn {
             Err(CatalogError::Invalid { why, .. }) => {
                 outcome.how = BroughtAs::NotMade;
                 outcome.problem = Some(why.to_owned());
+                // Nothing made: no poster of its to stay behind.
+                outcome.not_kept.retain(|n| n.why != "poster");
                 return Ok(outcome);
             }
             Err(err) => return Err(err.into()),
@@ -1096,8 +1116,8 @@ impl MovingIn {
                             run,
                             before,
                             plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true)
-                        )
-                        .unwrap_or_default();
+                        );
+                        let items = unread(run, "edits_unread", items);
                         for item in items.iter().filter(|i| i.fields.iter().any(|f| f.locked)) {
                             let Some(work) = found.work(&item.rating_key) else { continue };
                             if halted!(run, before, self.bring_edits(run, &server, &token, work, item).await) {
@@ -1284,7 +1304,8 @@ impl MovingIn {
         kind: u8,
     ) -> Result<Vec<Uuid>, Halt> {
         let catalog = &self.inner.catalog;
-        let tags = plex_ok(server.tags(token, section, "label", kind).await, true)?.unwrap_or_default();
+        let tags = plex_ok(server.tags(token, section, "label", kind).await, true)?;
+        let tags = unread(run, "labels_unread", tags);
         let mut labels: HashMap<Uuid, Vec<String>> = HashMap::new();
         for tag in tags {
             let name = plex::trimmed(&tag.title);
@@ -1295,9 +1316,8 @@ impl MovingIn {
                 continue;
             }
             let filter = format!("label={}", plex::encode(&tag.key));
-            let items =
-                plex_ok(all_items(server, token, section, kind, Some(&filter)).await, true)?.unwrap_or_default();
-            for item in items {
+            let items = plex_ok(all_items(server, token, section, kind, Some(&filter)).await, true)?;
+            for item in unread(run, "labels_unread", items) {
                 if let Some(work) = found.work(&item.rating_key) {
                     labels.entry(work).or_default().push(name.clone());
                 }
@@ -1367,8 +1387,8 @@ impl MovingIn {
             let mut pictures = 0;
             for kind in types {
                 let items =
-                    halted!(run, before, plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true))
-                        .unwrap_or_default();
+                    halted!(run, before, plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true));
+                let items = unread(run, "artwork_unread", items);
                 for item in &items {
                     let locked = locked(item);
                     let Some(work) = found.work(&item.rating_key) else { continue };
@@ -1492,8 +1512,8 @@ impl MovingIn {
                     run,
                     before,
                     plex_ok(all_items(&server, &token, &here.section, kind, Some("includeMarkers=1")).await, true)
-                )
-                .unwrap_or_default();
+                );
+                let items = unread(run, "markers_unread", items);
                 for item in items.iter().filter(|i| !i.markers.is_empty()) {
                     let Some(copy) = found.copies.get(&item.rating_key) else { continue };
                     let markers: Vec<(String, i64, i64)> =

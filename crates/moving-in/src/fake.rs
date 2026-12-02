@@ -192,6 +192,8 @@ struct Inner {
     down: AtomicBool,
     /// Whether it refuses its history (a 403).
     history_refused: AtomicBool,
+    /// Whether its history ignores `viewedAt<`, as an older Plex might.
+    history_unbounded: AtomicBool,
     pins: AtomicU32,
 }
 
@@ -224,6 +226,7 @@ impl FakePlex {
                 owner_protected: AtomicBool::new(false),
                 down: AtomicBool::new(false),
                 history_refused: AtomicBool::new(false),
+                history_unbounded: AtomicBool::new(false),
                 pins: AtomicU32::new(0),
             }),
         };
@@ -291,7 +294,8 @@ impl FakePlex {
         self.inner.store.lock().unwrap().refused_sections.push(key.to_owned());
     }
 
-    /// Has Plex refuse a library's collections (a 403).
+    /// Has Plex refuse a library's collections, or one collection's
+    /// titles, by key (a 403).
     pub fn refuse_collections(&self, key: &str) {
         self.inner.store.lock().unwrap().refused_collections.push(key.to_owned());
     }
@@ -366,6 +370,11 @@ impl FakePlex {
     /// Has the server refuse its history, as a 403.
     pub fn refuse_history(&self) {
         self.inner.history_refused.store(true, Ordering::SeqCst);
+    }
+
+    /// Has the server's history ignore `viewedAt<`.
+    pub fn ignore_viewed_before(&self) {
+        self.inner.history_unbounded.store(true, Ordering::SeqCst);
     }
 
     /// A play in the server's history.
@@ -664,6 +673,9 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         (Method::GET, ["library", "collections", key, "children"]) => {
             let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
             let store = fake.inner.store.lock().unwrap();
+            if store.refused_collections.iter().any(|k| k == key) {
+                return status(StatusCode::FORBIDDEN);
+            }
             let Some(collection) = store.collections.iter().find(|c| c.rating_key == *key) else {
                 return status(StatusCode::NOT_FOUND);
             };
@@ -724,7 +736,10 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             }
             let account: Option<i64> = query.get("accountID").and_then(|a| a.parse().ok());
             let after: Option<i64> = query.get("viewedAt>").and_then(|a| a.parse().ok());
-            let before: Option<i64> = query.get("viewedAt<").and_then(|a| a.parse().ok());
+            let before: Option<i64> = query
+                .get("viewedAt<")
+                .and_then(|a| a.parse().ok())
+                .filter(|_| !fake.inner.history_unbounded.load(Ordering::SeqCst));
             let mut plays = {
                 let mut store = fake.inner.store.lock().unwrap();
                 let plays = store.plays.clone();

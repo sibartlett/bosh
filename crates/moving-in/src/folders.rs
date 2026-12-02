@@ -15,9 +15,12 @@ pub const SAMPLES_AT_MOST: usize = 20;
 /// of Plex's, each by every end of its path; the bases themselves always
 /// are.
 const CANDIDATES_AT_MOST: usize = 400;
-/// What looking for one of Plex's folders asks of the disk at most: each
-/// path checked and each folder listed counts, however deep Plex's path.
+/// What looking for one of Plex's folders asks of the disk at most, and
+/// then checking what it found: each path checked counts, and each folder
+/// listed by its size, however deep Plex's path.
 const WORK_AT_MOST: usize = 20_000;
+/// Names of a folder listed that count as one path checked.
+const NAMES_A_UNIT: usize = 64;
 /// Names of a folder read at most, to find one whose case or form
 /// differs.
 const LISTED_AT_MOST: usize = 2_000;
@@ -30,56 +33,71 @@ pub fn fold(name: &str) -> String {
     name.nfc().flat_map(char::to_lowercase).collect()
 }
 
-/// The disk asked, up to [`WORK_AT_MOST`], with each folder's names kept
-/// once read.
-struct Disk {
+/// Folders' names, each folder read once while a plan looks for Plex's
+/// folders.
+#[derive(Debug, Default)]
+pub struct Listed(HashMap<PathBuf, Vec<(String, OsString)>>);
+
+/// The disk asked, up to a budget ([`WORK_AT_MOST`]).
+struct Disk<'a> {
     left: usize,
-    listed: HashMap<PathBuf, Vec<(String, OsString)>>,
+    listed: &'a mut Listed,
 }
 
-impl Disk {
-    fn new(at_most: usize) -> Self {
-        Self { left: at_most, listed: HashMap::new() }
+impl<'a> Disk<'a> {
+    fn new(at_most: usize, listed: &'a mut Listed) -> Self {
+        Self { left: at_most, listed }
     }
 
-    fn spend(&mut self) -> bool {
-        if self.left == 0 {
+    fn spend(&mut self, units: usize) -> bool {
+        if self.left < units {
+            self.left = 0;
             return false;
         }
-        self.left -= 1;
+        self.left -= units;
         true
     }
 
-    /// `name` in `dir`: as written, else the one whose name folds the same.
+    /// `name` in `dir`: as written, else the one whose name folds the
+    /// same; as the disk spells it, where the disk's case differs but
+    /// opens it (macOS, a share) all the same.
     async fn child(&mut self, dir: &Path, name: &str) -> Option<PathBuf> {
-        if !self.spend() {
+        if !self.spend(1) {
             return None;
         }
         let exact = dir.join(name);
-        if tokio::fs::metadata(&exact).await.is_ok() {
+        let there = tokio::fs::metadata(&exact).await.is_ok();
+        let listed = self.list(dir).await;
+        let wanted = fold(name);
+        let names = self.listed.0.get(dir).filter(|_| listed);
+        if there && names.is_none_or(|names| names.iter().any(|(_, n)| n.to_str() == Some(name))) {
             return Some(exact);
         }
-        if !self.listed.contains_key(dir) {
-            if !self.spend() {
-                return None;
-            }
-            let mut names = Vec::new();
-            if let Ok(mut read) = tokio::fs::read_dir(dir).await {
-                while let Ok(Some(entry)) = read.next_entry().await {
-                    if names.len() >= LISTED_AT_MOST {
-                        break;
-                    }
-                    let name = entry.file_name();
-                    if let Some(text) = name.to_str() {
-                        names.push((fold(text), name));
-                    }
+        let found = names?.iter().find(|(folded, _)| *folded == wanted).map(|(_, n)| dir.join(n));
+        found.or(there.then_some(exact))
+    }
+
+    /// Reads `dir`'s names once, if the budget allows: whether they're
+    /// read.
+    async fn list(&mut self, dir: &Path) -> bool {
+        if self.listed.0.contains_key(dir) {
+            return true;
+        }
+        let mut names = Vec::new();
+        if let Ok(mut read) = tokio::fs::read_dir(dir).await {
+            while let Ok(Some(entry)) = read.next_entry().await {
+                if names.len() >= LISTED_AT_MOST {
+                    break;
+                }
+                let name = entry.file_name();
+                if let Some(text) = name.to_str() {
+                    names.push((fold(text), name));
                 }
             }
-            self.listed.insert(dir.to_owned(), names);
         }
-        let wanted = fold(name);
-        let found = self.listed.get(dir)?.iter().find(|(folded, _)| *folded == wanted)?;
-        Some(dir.join(&found.1))
+        let units = 1 + names.len() / NAMES_A_UNIT;
+        self.listed.0.insert(dir.to_owned(), names);
+        self.spend(units)
     }
 
     /// `names` under `base`, each found as [`Disk::child`] finds it.
@@ -144,16 +162,23 @@ pub fn mapped(file: &str, folders: &[(String, String)]) -> Option<PathBuf> {
 
 /// How many of `samples` are under `folder` here with their sizes, their
 /// names compared as [`fold`] does.
-pub async fn check(folder: &Path, samples: &[Sample]) -> usize {
-    Disk::new(WORK_AT_MOST).check(folder, samples).await
+pub async fn check(folder: &Path, samples: &[Sample], listed: &mut Listed) -> usize {
+    Disk::new(WORK_AT_MOST, listed).check(folder, samples).await
+}
+
+/// `names` under `base` here, each the one as written or whose name
+/// folds the same ([`derived`]'s folders).
+pub async fn resolve(base: &Path, names: &[String], listed: &mut Listed) -> Option<PathBuf> {
+    Disk::new(WORK_AT_MOST, listed).resolve(base, names).await
 }
 
 /// Where this server sees Plex's `plex_path`, given the folders a
 /// folder found there answers for (`known`, `(Plex's, this server's)`):
 /// one answer says where the others are too, when the two differ only at
 /// the start (`/data/media/movies` at `/media/movies` puts
-/// `/data/media/tv` at `/media/tv`).
-pub fn derived(plex_path: &str, known: &[(String, String)]) -> Vec<PathBuf> {
+/// `/data/media/tv` at `/media/tv`): each as a folder here and the names
+/// under it, as Plex spells them.
+pub fn derived(plex_path: &str, known: &[(String, String)]) -> Vec<(PathBuf, Vec<String>)> {
     let target = names(plex_path);
     let mut out = Vec::new();
     for (plex, here) in known {
@@ -176,7 +201,7 @@ pub fn derived(plex_path: &str, known: &[(String, String)]) -> Vec<PathBuf> {
         for _ in 0..shared {
             base.pop();
         }
-        let path = target[plex_start.len()..].iter().fold(base, |path, name| path.join(name));
+        let path = (base, target[plex_start.len()..].to_vec());
         if !out.contains(&path) {
             out.push(path);
         }
@@ -358,19 +383,20 @@ pub async fn look_for(
     samples: &[Sample],
     bases: &[PathBuf],
     held: &[PathBuf],
+    listed: &mut Listed,
 ) -> Option<(PathBuf, usize)> {
-    look_for_within(plex_path, samples, bases, held, CANDIDATES_AT_MOST, WORK_AT_MOST).await
+    look_for_within(plex_path, samples, (bases, held), CANDIDATES_AT_MOST, WORK_AT_MOST, listed).await
 }
 
 async fn look_for_within(
     plex_path: &str,
     samples: &[Sample],
-    bases: &[PathBuf],
-    held: &[PathBuf],
+    (bases, held): (&[PathBuf], &[PathBuf]),
     at_most: usize,
     work: usize,
+    listed: &mut Listed,
 ) -> Option<(PathBuf, usize)> {
-    let mut disk = Disk::new(work);
+    let mut disk = Disk::new(work, listed);
     let ends = ends(plex_path);
     // The folders to look under: every base, then at most `at_most`
     // inside them.
@@ -421,6 +447,8 @@ async fn look_for_within(
             }
         }
     }
+    // Checking what was found has a budget of its own.
+    disk.left = work;
     let mut best: Option<(PathBuf, (usize, bool, usize))> = None;
     for (candidate, depth) in candidates {
         if !tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_dir()) {
@@ -460,7 +488,10 @@ mod tests {
     #[test]
     fn one_answer_says_where_the_others_are() {
         let known = vec![("/data/media/movies".to_owned(), "/media/movies".to_owned())];
-        assert_eq!(derived("/data/media/tv", &known), [PathBuf::from("/media/tv")]);
+        assert_eq!(
+            derived("/data/media/tv", &known),
+            [(PathBuf::from("/"), vec!["media".to_owned(), "tv".to_owned()])]
+        );
         assert!(derived("/other/tv", &known).is_empty());
         // Nothing in common at their ends: nothing to go by.
         let known = vec![("/data/movies".to_owned(), "/volume1/films".to_owned())];
@@ -475,10 +506,14 @@ mod tests {
         std::fs::write(movies.join("Heat (1995).mkv"), b"heat").unwrap();
         let samples = vec![Sample { under: vec!["Heat (1995).mkv".into()], size: 4 }];
         let bases = vec![dir.path().join("volume1")];
-        let (found, n) = look_for("/data/media/movies", &samples, &bases, &[]).await.unwrap();
+        let (found, n) = look_for("/data/media/movies", &samples, &bases, &[], &mut Listed::default()).await.unwrap();
         assert_eq!((found, n), (movies.clone(), 1));
         let wrong = vec![Sample { under: vec!["Heat (1995).mkv".into()], size: 5 }];
-        assert_eq!(look_for("/data/media/movies", &wrong, &bases, &[]).await, None, "the size must be the same");
+        assert_eq!(
+            look_for("/data/media/movies", &wrong, &bases, &[], &mut Listed::default()).await,
+            None,
+            "the size must be the same"
+        );
     }
 
     fn heat() -> Vec<Sample> {
@@ -496,12 +531,16 @@ mod tests {
         let movies = dir.path().join("volume1").join("data").join("media").join("movies");
         put_heat(&movies);
         // `/` as a base: the volume is a folder inside it.
-        let found = look_for("/data/media/movies", &heat(), &[dir.path().to_owned()], &[]).await;
+        let found =
+            look_for("/data/media/movies", &heat(), &[dir.path().to_owned()], &[], &mut Listed::default()).await;
         assert_eq!(found, Some((movies.clone(), 1)));
         // A volume as a base of its own.
         let bases = volumes(dir.path()).await;
         assert_eq!(bases, [dir.path().join("volume1")]);
-        assert_eq!(look_for("/data/media/movies", &heat(), &bases, &[]).await, Some((movies, 1)));
+        assert_eq!(
+            look_for("/data/media/movies", &heat(), &bases, &[], &mut Listed::default()).await,
+            Some((movies, 1))
+        );
     }
 
     #[tokio::test]
@@ -523,13 +562,15 @@ mod tests {
         let specific = dir.path().join("data").join("media").join("movies");
         put_heat(&general);
         put_heat(&specific);
-        let found = look_for("/data/media/movies", &heat(), &[dir.path().to_owned()], &[]).await;
+        let found =
+            look_for("/data/media/movies", &heat(), &[dir.path().to_owned()], &[], &mut Listed::default()).await;
         assert_eq!(found, Some((specific, 1)));
         // More of Plex's files beats a more specific path.
         std::fs::write(general.join("Ronin (1998).mkv"), b"ronin").unwrap();
         let mut samples = heat();
         samples.push(Sample { under: vec!["Ronin (1998).mkv".into()], size: 5 });
-        let found = look_for("/data/media/movies", &samples, &[dir.path().to_owned()], &[]).await;
+        let found =
+            look_for("/data/media/movies", &samples, &[dir.path().to_owned()], &[], &mut Listed::default()).await;
         assert_eq!(found, Some((general, 2)));
     }
 
@@ -542,14 +583,20 @@ mod tests {
         // A base is always looked under; a folder inside one only within
         // the cap.
         let bases = [outer.clone()];
-        assert_eq!(look_for_within("/data/media/movies", &heat(), &bases, &[], 0, WORK_AT_MOST).await, None);
         assert_eq!(
-            look_for_within("/data/media/movies", &heat(), &bases, &[], 1, WORK_AT_MOST).await,
+            look_for_within("/data/media/movies", &heat(), (&bases, &[]), 0, WORK_AT_MOST, &mut Listed::default())
+                .await,
+            None
+        );
+        assert_eq!(
+            look_for_within("/data/media/movies", &heat(), (&bases, &[]), 1, WORK_AT_MOST, &mut Listed::default())
+                .await,
             Some((outer.join("sub").join("movies"), 1))
         );
         let bases = [outer, inner.clone()];
         assert_eq!(
-            look_for_within("/data/media/movies", &heat(), &bases, &[], 0, WORK_AT_MOST).await,
+            look_for_within("/data/media/movies", &heat(), (&bases, &[]), 0, WORK_AT_MOST, &mut Listed::default())
+                .await,
             Some((inner.join("movies"), 1))
         );
     }
@@ -562,9 +609,15 @@ mod tests {
         put_heat(&library);
         put_heat(&elsewhere);
         let bases = [dir.path().to_owned()];
-        assert_eq!(look_for("/data/media/movies", &heat(), &bases, &[]).await, Some((elsewhere, 1)));
+        assert_eq!(
+            look_for("/data/media/movies", &heat(), &bases, &[], &mut Listed::default()).await,
+            Some((elsewhere, 1))
+        );
         let held = [dir.path().join("media")];
-        assert_eq!(look_for("/data/media/movies", &heat(), &bases, &held).await, Some((library, 1)));
+        assert_eq!(
+            look_for("/data/media/movies", &heat(), &bases, &held, &mut Listed::default()).await,
+            Some((library, 1))
+        );
     }
 
     #[tokio::test]
@@ -575,11 +628,15 @@ mod tests {
         std::fs::create_dir_all(&movies).unwrap();
         std::fs::write(movies.join("Heat (1995).MKV"), b"heat").unwrap();
         let samples = vec![Sample { under: vec!["heat (1995).mkv".into()], size: 4 }];
-        let found = look_for("/data/media/AM\u{c9}LIE", &samples, &[dir.path().to_owned()], &[]).await;
+        let found =
+            look_for("/data/media/AM\u{c9}LIE", &samples, &[dir.path().to_owned()], &[], &mut Listed::default()).await;
         let (found, n) = found.expect("found whatever the case and form");
         assert_eq!(n, 1);
         assert_eq!(fold(found.file_name().unwrap().to_str().unwrap()), fold("am\u{e9}lie"));
-        assert_eq!(check(&movies, &samples).await, 1);
+        assert_eq!(check(&movies, &samples, &mut Listed::default()).await, 1);
+        let names = vec!["MEDIA".to_owned(), "AM\u{c9}LIE".to_owned()];
+        let resolved = resolve(dir.path(), &names, &mut Listed::default()).await;
+        assert_eq!(resolved.as_deref(), Some(movies.as_path()), "a derived folder's names as the disk spells them");
         assert_eq!(derived("/DATA/media/tv", &[("/data/Media/movies".into(), "/srv/media/movies".into())]).len(), 1);
     }
 
@@ -590,8 +647,15 @@ mod tests {
         put_heat(&movies);
         let deep = "/a/b/c/d/movies";
         let bases = [dir.path().to_owned()];
-        assert_eq!(look_for_within(deep, &heat(), &bases, &[], 0, WORK_AT_MOST).await, Some((movies, 1)));
-        assert_eq!(look_for_within(deep, &heat(), &bases, &[], 0, 3).await, None, "it stops at the cap");
+        assert_eq!(
+            look_for_within(deep, &heat(), (&bases, &[]), 0, WORK_AT_MOST, &mut Listed::default()).await,
+            Some((movies, 1))
+        );
+        assert_eq!(
+            look_for_within(deep, &heat(), (&bases, &[]), 0, 3, &mut Listed::default()).await,
+            None,
+            "it stops at the cap"
+        );
     }
 
     #[test]
@@ -642,7 +706,7 @@ mod tests {
         // `C:` would leave the temporary folder.)
         #[cfg(unix)]
         put_heat(&dir.path().join("C:").join("Media").join("Movies"));
-        let found = look_for("C:\\Media\\Movies", &heat(), &[dir.path().to_owned()], &[]).await;
+        let found = look_for("C:\\Media\\Movies", &heat(), &[dir.path().to_owned()], &[], &mut Listed::default()).await;
         assert_eq!(found, Some((movies, 1)));
     }
 }

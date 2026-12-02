@@ -30,6 +30,7 @@ struct Server {
     clock: Arc<ManualClock>,
     db: db::Db,
     jobs: jobs::Jobs,
+    backups: Backups,
     moving_in: MovingIn,
     limits: limits::ProfileLimits,
     catalog: catalog::Catalog,
@@ -221,7 +222,7 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
         catalog.clone(),
         accounts.clone(),
         limits.clone(),
-        backups,
+        backups.clone(),
         connections.clone(),
         fake.urls(),
     )
@@ -254,6 +255,7 @@ async fn server_with(fake: &FakePlex, held: Option<(Arc<Hold>, moving_in::OnLook
         clock,
         db,
         jobs,
+        backups,
         moving_in,
         limits,
         catalog,
@@ -609,6 +611,22 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
     let undone = s.until(MoveStateName::Stopped).await;
     assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"));
+
+    // Restored with nothing noted, the older way tells: the restore backed
+    // the server up first, after the move's own backup.
+    s.clock.advance(Duration::from_secs(60));
+    s.backups.back_up(backups::Kind::BeforeRestore).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM restored_backups").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE moving_in_runs SET state = 'running', step = 'backup', why = NULL WHERE id = ?1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
+    let undone = s.until(MoveStateName::Stopped).await;
+    assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"), "by the before-restore backup");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1421,7 +1439,34 @@ async fn what_plex_refuses_stays_behind_without_a_sign_in() {
     let tv = done.progress.libraries.iter().find(|l| l.section == "2").unwrap();
     assert_eq!(tv.problem.as_deref(), Some("plex_unreadable"));
     assert!(s.collections(s.library_named("Films").await).await.is_empty(), "Films' collections stay behind");
+    assert_eq!(done.progress.care.problems, ["collections_unread"], "and it's said");
     assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)), "the rest came");
+}
+
+/// A collection whose titles Plex refuses isn't made empty: it stays
+/// behind, saying so.
+#[tokio::test]
+async fn a_collection_plex_wont_list_stays_behind() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.refuse_collections("501");
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let favorites = done.progress.care.collections.iter().find(|c| c.plex_key == "501").unwrap();
+    assert_eq!(favorites.how, moving_in::BroughtAs::NotMade);
+    assert_eq!(favorites.problem.as_deref(), Some("plex_unreadable"));
+    let titles: Vec<String> =
+        s.collections(s.library_named("Films").await).await.into_iter().map(|c| c.title).collect();
+    assert!(!titles.iter().any(|t| t == "Favorites"), "{titles:?}");
+    assert!(titles.iter().any(|t| t == "Science fiction"), "{titles:?}");
 }
 
 /// A stopped move picked up with a protected Home user's PIN typed again
@@ -1468,8 +1513,8 @@ async fn a_pin_typed_again_reads_their_history_from_a_later_step() {
     let (sam_profile, _) = s.profile_named("Sam").await.unwrap();
 
     s.signed_in(&fake).await;
+    // Back to reading: their history, read only there, comes.
     assert_eq!(s.moving_in.start(s.account, s.profile, sam(Some(SAM_PIN))).await.unwrap(), id, "picked up");
-    assert_eq!(s.moving_in.state().await.unwrap().run.unwrap().step, "reading", "back to reading");
     hold.gate.add_permits(100);
     let picked_up = s.until(MoveStateName::Finished).await.run.unwrap();
     let sam_now = person(&picked_up.progress);
@@ -1585,16 +1630,29 @@ async fn profile_pictures_plex_wont_give_are_said_and_looked_for_again() {
     assert_eq!(s.count("SELECT COUNT(*) FROM profile_pictures").await, 0);
     assert_eq!(s.count("SELECT COUNT(*) FROM moving_in_brought WHERE kind = 'profile_picture'").await, 0);
 
+    // Picked up at its report with no sign-in: it doesn't wait for one
+    // just to look again, and what's unread stays said.
+    let stop_at = async |step: &str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "UPDATE moving_in_runs SET state = 'stopped', step = ?2, why = 'asked', report = NULL WHERE id = ?1",
+        )
+        .bind(id)
+        .bind(step)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    stop_at("report").await;
+    s.moving_in.forget();
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let unsigned = s.until(MoveStateName::Finished).await.run.unwrap();
+    assert_eq!(unsigned.id, id);
+    assert!(not_kept(&unsigned.progress, "Robin").contains(&"picture_unread".to_owned()), "still unread");
+
     // Picked up as if stopped at its markers, Robin's picture given now.
-    let mut tx = s.db.write().await.unwrap();
-    sqlx::query(
-        "UPDATE moving_in_runs SET state = 'stopped', step = 'markers', why = 'asked', report = NULL WHERE id = ?1",
-    )
-    .bind(id)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    stop_at("markers").await;
     fake.give_avatar("uuid-robin");
     fake.add_picture("/users/uuid-robin/avatar", profile_picture(20));
     s.signed_in(&fake).await;
@@ -1654,4 +1712,35 @@ async fn plays_deleted_on_plex_as_its_history_is_read_shift_none_past() {
     assert_eq!(alex.plays, 2_500, "{alex:?}");
     assert_eq!(s.count("SELECT COUNT(*) FROM history").await, 2_500);
     assert!(fake.requests().iter().any(|r| r.contains("viewedAt%3C=")), "paged by when they were watched");
+}
+
+#[tokio::test]
+async fn a_plex_whose_history_ignores_when_is_read_by_place() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.ignore_viewed_before();
+    for i in 0..2_500_i64 {
+        fake.add_play(FakePlay {
+            id: 10_000 + i,
+            account: 1,
+            rating_key: "101".into(),
+            section: "1".into(),
+            viewed_at: 1_790_000_000 + i,
+            device: 1,
+        });
+    }
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        libraries: vec![LibraryRequest { section: "2".into(), bring: false, into: None, new: false, name: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let alex = done.progress.people.iter().find(|p| p.name == "Alex").unwrap();
+    assert_eq!(alex.plays, 2_500, "{alex:?}");
+    let history = fake.requests().iter().filter(|r| r.contains("/status/sessions/history/all")).count();
+    assert!(history < 10, "read {history} pages");
 }

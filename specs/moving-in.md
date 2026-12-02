@@ -125,7 +125,9 @@ Docker with `/data/media`, this server with `/media`):
   read for each folder however deep Plex's path, and takes a folder only when one of Plex's
   files is there with the same size: the one with most of them; of those
   with as many, one in a library here, then the most specific. Names compare after
-  Unicode normalization and case folding ([scanning.md](scanning.md#paths)).
+  Unicode normalization and in lower case ([scanning.md](scanning.md#paths)),
+  and a folder found keeps the disk's spelling; a title's file whose
+  spelling differs from Plex's the same way is found by it.
 - **Asked**: a folder still not found is asked for ("Where is
   `/data/media/tv` on this server?"), chosen with the folder picker on
   the server's own disk. It opens at the deepest folder above Plex's path
@@ -552,14 +554,18 @@ In the API's shape ([api.md](api.md#errors)):
 |---|---|
 | `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten (`409`) |
 | `plex_refused` | Plex refused the token (`422`) |
-
-While the move runs, Plex refusing the sign-in (a `401`) waits for one;
-Plex refusing one thing to a sign-in it takes (a `403`: a library, a
-collection list, the DVR, a picture) leaves that thing behind, saying
-so, and the move goes on.
 | `plex_not_owned` | The server chosen isn't the account's own (`422`) |
 | `plex_unreachable` | Plex can't be reached at any address (`503`) |
 | `move_running` | A move is already running (`409`) |
+
+While the move runs, Plex refusing the sign-in (a `401`) waits for one;
+Plex refusing one thing to a sign-in it takes (a `403`: a library, a
+collection list or one collection's titles, the DVR, a picture) leaves
+that thing behind, saying so, and the move goes on. A library's list
+Plex won't give is said in the care's problems (`collections_unread`,
+`edits_unread`, `labels_unread`, `artwork_unread`, `markers_unread`);
+a collection whose titles it won't give isn't made
+(`plex_unreadable`).
 
 ## Limits
 

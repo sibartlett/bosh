@@ -722,7 +722,8 @@ impl MovingIn {
             .find(|((_, p), _)| p == plex_path)
             .map(|((s, _), samples)| (s.clone(), samples.clone()))
             .ok_or_else(|| invalid("plex_path", "movingIn.noSuchFolder", None))?;
-        let checked = folders::check(&here, &samples).await;
+        let mut listed = folders::Listed::default();
+        let checked = folders::check(&here, &samples, &mut listed).await;
         let example = looked.plan.libraries.iter().find(|l| l.section == section).and_then(|l| l.example.clone());
         let sampled = samples.len().min(folders::SAMPLES_AT_MOST);
         // With none of Plex's files to check by, the folder must at least
@@ -744,8 +745,9 @@ impl MovingIn {
             .collect();
         for (other_section, other) in unfound {
             let samples = looked.samples.get(&(other_section, other.clone())).cloned().unwrap_or_default();
-            for candidate in folders::derived(&other, std::slice::from_ref(&answered)) {
-                let n = folders::check(&candidate, &samples).await;
+            for (base, under) in folders::derived(&other, std::slice::from_ref(&answered)) {
+                let Some(candidate) = folders::resolve(&base, &under, &mut listed).await else { continue };
+                let n = folders::check(&candidate, &samples, &mut listed).await;
                 let there = tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_dir());
                 if there && (n > 0 || samples.is_empty()) {
                     let candidate = candidate.to_string_lossy().into_owned();

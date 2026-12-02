@@ -232,6 +232,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
         None => folders::bases(&roots, home()).await,
     };
     let mut known: Vec<(String, String)> = Vec::new();
+    let mut listed = folders::Listed::default();
     for library in &mut libraries {
         if library.kind == "photos" {
             continue;
@@ -246,7 +247,7 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
             }
             let same = PathBuf::from(&folder.plex_path);
             if same.is_absolute() {
-                let n = folders::check(&same, &samples).await;
+                let n = folders::check(&same, &samples, &mut listed).await;
                 if n > 0 {
                     (folder.path, folder.checked, folder.how) =
                         (Some(folder.plex_path.clone()), n as u32, FolderHow::Known);
@@ -254,7 +255,8 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
                     continue;
                 }
             }
-            if let Some((found, n)) = folders::look_for(&folder.plex_path, &samples, &bases, &roots).await {
+            if let Some((found, n)) = folders::look_for(&folder.plex_path, &samples, &bases, &roots, &mut listed).await
+            {
                 let found = found.to_string_lossy().into_owned();
                 let how = if library_holding(Path::new(&found), &here).is_some() {
                     FolderHow::Known
@@ -273,8 +275,9 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
             if samples.is_empty() {
                 continue;
             }
-            for candidate in folders::derived(&folder.plex_path, &known) {
-                let n = folders::check(&candidate, &samples).await;
+            for (base, under) in folders::derived(&folder.plex_path, &known) {
+                let Some(candidate) = folders::resolve(&base, &under, &mut listed).await else { continue };
+                let n = folders::check(&candidate, &samples, &mut listed).await;
                 if n > 0 {
                     let candidate = candidate.to_string_lossy().into_owned();
                     (folder.path, folder.checked, folder.how) = (Some(candidate), n as u32, FolderHow::Derived);

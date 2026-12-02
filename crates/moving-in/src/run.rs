@@ -114,9 +114,10 @@ impl MovingIn {
                 return Err(JobError::give_up(format!("moving in from Plex: no step {}", run.step)));
             };
             started(&mut run, self.now());
-            let waits = if run.progress.pictures_again { self.pictures_again(&mut run).await? } else { None };
+            if run.progress.pictures_again {
+                self.pictures_again(&mut run).await?;
+            }
             let step = match run.step.as_str() {
-                _ if let Some(step) = waits => step,
                 "backup" => self.backup(&mut run).await?,
                 "libraries" => self.libraries(&mut run).await?,
                 "people" => self.people(&mut run).await?,
@@ -484,7 +485,7 @@ impl MovingIn {
             };
             match made {
                 Ok((account, profile, new)) => {
-                    if let Some((tv, token, thumbs)) = &pictures
+                    if let Some(Thumbs { tv, token, thumbs, .. }) = &pictures
                         && let Some(thumb) = thumbs.get(&choice.plex_user)
                     {
                         self.bring_profile_picture(run, (tv, token, thumb), &choice.plex_user, profile, &mut progress)
@@ -532,15 +533,17 @@ impl MovingIn {
 
     /// The Home's profile pictures on Plex, by Plex user: their addresses,
     /// read now so a move picked up has fresh ones and the run saved never
-    /// holds them. Or how the step waits.
+    /// holds them, and whether the Home's were listed. Or how the step
+    /// waits.
     async fn thumbs(
         &self,
         token: Option<Secret>,
         account: Option<plex::Account>,
-    ) -> Result<Result<(plex::PlexTv, Secret, HashMap<String, String>), Step>, JobError> {
+    ) -> Result<Result<Thumbs, Step>, JobError> {
         let Some(token) = token else { return Ok(Err(Step::Wait(ASK_AGAIN, Some("sign_in")))) };
         let tv = self.tv().map_err(failed)?;
         let mut thumbs = HashMap::new();
+        let mut listed = false;
         if let Some(account) = account
             && let Some(thumb) = account.thumb.filter(|thumb| !thumb.trim().is_empty())
         {
@@ -548,6 +551,7 @@ impl MovingIn {
         }
         match tv.home_users(&token).await {
             Ok(users) => {
+                listed = true;
                 thumbs.extend(users.into_iter().filter_map(|user| {
                     Some((user.id.to_string(), user.thumb.filter(|thumb| !thumb.trim().is_empty())?))
                 }));
@@ -559,13 +563,14 @@ impl MovingIn {
             }
             Err(err) => tracing::warn!("Plex Home's profile pictures couldn't be listed: {err}"),
         }
-        Ok(Ok((tv, token, thumbs)))
+        Ok(Ok(Thumbs { tv, token, thumbs, listed }))
     }
 
     /// Picked up, a move looks again for the profile pictures Plex didn't
-    /// give before it stopped (people done aren't made again): how the
-    /// step waits, if it must.
-    async fn pictures_again(&self, run: &mut Run) -> Result<Option<Step>, JobError> {
+    /// give before it stopped (people done aren't made again). It never
+    /// holds the move: with no sign-in, or plex.tv or its Home list out of
+    /// reach, what's unread stays said.
+    async fn pictures_again(&self, run: &mut Run) -> Result<(), JobError> {
         let again: Vec<usize> = (0..run.progress.people.len())
             .filter(|i| {
                 let person = &run.progress.people[*i];
@@ -577,24 +582,27 @@ impl MovingIn {
                 let session = self.session();
                 (session.token.clone(), session.account.clone())
             };
-            let (tv, token, thumbs) = match self.thumbs(token, account).await? {
-                Ok(pictures) => pictures,
-                Err(wait) => return Ok(Some(wait)),
-            };
-            for index in again {
-                let mut person = run.progress.people[index].clone();
-                let Some(profile) = person.profile else { continue };
-                person.not_kept.retain(|n| n != "picture_unread");
-                if let Some(thumb) = thumbs.get(&person.plex_user) {
-                    let plex_user = person.plex_user.clone();
-                    self.bring_profile_picture(run, (&tv, &token, thumb), &plex_user, profile, &mut person).await?;
+            if let Ok(Thumbs { tv, token, thumbs, listed }) = self.thumbs(token, account).await? {
+                for index in again {
+                    let mut person = run.progress.people[index].clone();
+                    let Some(profile) = person.profile else { continue };
+                    let thumb = thumbs.get(&person.plex_user);
+                    // The Home's list unread: still unread.
+                    if thumb.is_none() && !listed {
+                        continue;
+                    }
+                    person.not_kept.retain(|n| n != "picture_unread");
+                    if let Some(thumb) = thumb {
+                        let plex_user = person.plex_user.clone();
+                        self.bring_profile_picture(run, (&tv, &token, thumb), &plex_user, profile, &mut person).await?;
+                    }
+                    run.progress.people[index] = person;
                 }
-                run.progress.people[index] = person;
             }
         }
         run.progress.pictures_again = false;
         self.save(run).await?;
-        Ok(None)
+        Ok(())
     }
 
     /// Gives `profile` the Plex picture at `thumb`, once: not over a
@@ -1133,6 +1141,12 @@ impl MovingIn {
             if let Some(found) = catalog.work_of_file(*location, &path, *size).await.map_err(failed)? {
                 return Ok(Some((found, "file")));
             }
+            // Plex's spelling, where the disk's differs in case or form.
+            let folded = folders::fold(&path);
+            let same = catalog.works_of_size(*location, *size).await.map_err(failed)?;
+            if let Some((_, found)) = same.into_iter().find(|(here, _)| folders::fold(here) == folded) {
+                return Ok(Some((found, "file")));
+            }
         }
         if title.kind == "track" {
             return Ok(None);
@@ -1273,6 +1287,9 @@ impl MovingIn {
                 // are read again, and counted once (`seen`).
                 let since = cutoff.map(|c| c.div_euclid(1000));
                 let (mut before, mut start, mut read) = (None::<i64>, 0u32, 0u32);
+                // A Plex that ignores `viewedAt<` gives a page newer than
+                // asked: paged by place from then on.
+                let mut by_place = false;
                 loop {
                     let (page, total) = match server.plays(&token, account, since, before, start).await {
                         Ok(page) => page,
@@ -1347,8 +1364,11 @@ impl MovingIn {
                     let oldest = page.iter().filter_map(|p| p.viewed_at).filter(|at| *at > 0).min();
                     let last = got == 0 || past || start.saturating_add(got) >= total || read >= plex::ITEMS_AT_MOST;
                     let Some(oldest) = oldest.filter(|_| !last) else { break };
-                    if before == Some(oldest) {
+                    if by_place || before == Some(oldest) {
                         start = start.saturating_add(got);
+                    } else if before.is_some_and(|before| oldest > before) {
+                        tracing::warn!("Plex's history isn't paged by when, read by place instead");
+                        (by_place, before, start) = (true, None, start.saturating_add(got));
                     } else {
                         (before, start) = (Some(oldest), 0);
                     }
@@ -1562,4 +1582,14 @@ fn limits_for(
         limits.show = limits::ShowMode::Instead;
     }
     (limits, closed)
+}
+
+/// The Home's profile pictures on Plex ([`MovingIn::thumbs`]).
+struct Thumbs {
+    tv: plex::PlexTv,
+    token: Secret,
+    /// Their addresses, by Plex user.
+    thumbs: HashMap<String, String>,
+    /// Whether the Home's users were listed, not just the owner.
+    listed: bool,
 }
