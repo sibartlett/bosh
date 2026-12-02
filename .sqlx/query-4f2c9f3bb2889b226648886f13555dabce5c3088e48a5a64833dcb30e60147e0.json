@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE jellyfin_tokens SET capabilities = ?2 WHERE id = ?1 AND capabilities IS NOT ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "4f2c9f3bb2889b226648886f13555dabce5c3088e48a5a64833dcb30e60147e0"
+}

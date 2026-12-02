@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO quick_connect_requests (id, code, secret_hash, app, device, device_id, version, address,\n                 created, expires, network, away)\n             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "317dba91f6cd3b1b4fa7930ea4c57da23fa4e8695a6960ed61c8937568990e0c"
+}

@@ -31,9 +31,19 @@ pub const LOCKED_FOR: Duration = Duration::from_secs(10 * 60);
 /// Codes an address may start in [`STARTS_WINDOW`].
 pub const STARTS_FROM_AN_ADDRESS: usize = 20;
 pub const STARTS_WINDOW: Duration = Duration::from_secs(10 * 60);
-/// Codes waiting at once, from everywhere: a bound, so a flood from many
-/// addresses can't fill the database or crowd the codes.
-const WAITING_AT_MOST: i64 = 1000;
+/// Codes waiting at once from one network ([`network_of`]): a flood from
+/// one can't use up everyone's.
+const WAITING_FROM_A_NETWORK: i64 = 100;
+/// Codes waiting at once from networks away from home, in all: a bound, so
+/// a flood from many networks can't fill the database or crowd the codes.
+/// Codes asked from a local network don't count toward it, so the
+/// household's own apps get theirs whatever comes from outside; behind a
+/// proxy everything looks local (one network, bounded by
+/// [`WAITING_FROM_A_NETWORK`] alone) until proxies can be named (phase 1d).
+const WAITING_AWAY_AT_MOST: i64 = 10_000;
+/// How long after its app signs in an approval can still be undone; past
+/// it, the app is ended in Apps and devices, by its rules.
+pub const UNDO_WITHIN: Duration = Duration::from_secs(10 * 60);
 /// Digits in a code.
 const CODE_DIGITS: usize = 6;
 
@@ -122,6 +132,37 @@ fn starts_key(address: Option<IpAddr>) -> Option<IpAddr> {
     }
 }
 
+/// The network a code is asked from, as waiting codes are bounded by: an
+/// IPv4 address's /24, an IPv6 address's /48 (a site's, which one home or
+/// one host may be given whole); empty when unknown.
+fn network_of(address: Option<IpAddr>) -> String {
+    match address.map(|a| a.to_canonical()) {
+        Some(IpAddr::V4(v4)) => {
+            let [a, b, c, _] = v4.octets();
+            format!("{a}.{b}.{c}.0/24")
+        }
+        Some(IpAddr::V6(v6)) => {
+            let site = std::net::Ipv6Addr::from(u128::from(v6) & !((1u128 << 80) - 1));
+            format!("{site}/48")
+        }
+        None => String::new(),
+    }
+}
+
+/// Whether `address` is on a local network (private, link-local,
+/// unique-local) or this computer, as `playback::network::home` tells the
+/// home network. Through a proxy, everything looks local, until proxies
+/// can be named (phase 1d).
+fn local(address: IpAddr) -> bool {
+    match address.to_canonical() {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local() || v4.is_loopback(),
+        IpAddr::V6(v6) => {
+            let first = v6.segments()[0];
+            (first & 0xfe00) == 0xfc00 || (first & 0xffc0) == 0xfe80 || v6.is_loopback()
+        }
+    }
+}
+
 impl Accounts {
     /// Whether Quick Connect is on (Settings → Other apps). On by default.
     pub async fn quick_connect_on(&self) -> Result<bool, AccountsError> {
@@ -177,6 +218,8 @@ impl Accounts {
         let expires = now + ms(QUICK_CONNECT_LASTS);
         let (app_name, device, version) = (clean(&app.app), clean(&app.device), clean(&app.version));
         let address_text = address.map(|a| a.to_string()).unwrap_or_default();
+        let network = network_of(address);
+        let away = !address.is_some_and(local);
         let mut tx = self.inner.db.write().await?;
         // Again in the write, as turning it off deletes the requests: one
         // checked before it, and inserted after, would outlive it.
@@ -188,13 +231,29 @@ impl Accounts {
             return Err(AccountsError::Forbidden(Forbid::QuickConnectOff));
         }
         sqlx::query!("DELETE FROM quick_connect_requests WHERE expires <= ?1", now).execute(&mut *tx).await?;
-        let waiting = sqlx::query_scalar!("SELECT COUNT(*) FROM quick_connect_requests").fetch_one(&mut *tx).await?;
-        if waiting >= WAITING_AT_MOST {
-            tracing::warn!("Quick Connect has {waiting} codes waiting, so no more are given out until some end");
+        let from_network =
+            sqlx::query_scalar!("SELECT COUNT(*) FROM quick_connect_requests WHERE network = ?1", network)
+                .fetch_one(&mut *tx)
+                .await?;
+        if from_network >= WAITING_FROM_A_NETWORK {
+            tracing::warn!(
+                "Quick Connect has {from_network} codes waiting from one network, so it's given no more until some end"
+            );
             return Err(AccountsError::TooManyAttempts { retry_after: Duration::from_secs(60) });
         }
-        // A code no request waiting has: with at most a thousand of a
-        // million waiting, the first try nearly always is.
+        if away {
+            let waiting = sqlx::query_scalar!("SELECT COUNT(*) FROM quick_connect_requests WHERE away = 1")
+                .fetch_one(&mut *tx)
+                .await?;
+            if waiting >= WAITING_AWAY_AT_MOST {
+                tracing::warn!(
+                    "Quick Connect has {waiting} codes waiting, so no more are given out away from home until some end"
+                );
+                return Err(AccountsError::TooManyAttempts { retry_after: Duration::from_secs(60) });
+            }
+        }
+        // A code no request waiting has: with at most a hundredth of a
+        // million waiting from away, the first try nearly always is.
         let mut code = String::new();
         for _ in 0..20 {
             let candidate = self.random_code();
@@ -211,8 +270,8 @@ impl Accounts {
         }
         sqlx::query!(
             "INSERT INTO quick_connect_requests (id, code, secret_hash, app, device, device_id, version, address,
-                 created, expires)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                 created, expires, network, away)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             id,
             code,
             hash,
@@ -222,7 +281,9 @@ impl Accounts {
             version,
             address_text,
             now,
-            expires
+            expires,
+            network,
+            away
         )
         .execute(&mut *tx)
         .await?;
@@ -409,6 +470,52 @@ impl Accounts {
         self.me(viewer.account, target.id).await?.ok_or(AccountsError::NotFound)
     }
 
+    /// Undoes `viewer`'s approval of the request `request`: approved and
+    /// not used yet (nor ended), the app never signs in with it; used,
+    /// the app it signed in is ended, within [`UNDO_WITHIN`] of signing
+    /// in. Only the profile that approved it, or the account's main
+    /// profile, undoes it. Nothing to undo answers not found.
+    pub async fn undo_quick_connect(&self, viewer: &SessionViewer, request: Uuid) -> Result<(), AccountsError> {
+        let now = self.now();
+        let signed_in_since = now - ms(UNDO_WITHIN);
+        let mut tx = self.inner.db.write().await?;
+        let waiting = sqlx::query!(
+            "DELETE FROM quick_connect_requests
+             WHERE id = ?1 AND account_id = ?2 AND approved IS NOT NULL AND (approved_by = ?3 OR ?4) AND expires > ?5",
+            request,
+            viewer.account,
+            viewer.profile,
+            viewer.main,
+            now
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        // Used: the token it made has its id.
+        let signed_in = sqlx::query!(
+            "DELETE FROM jellyfin_tokens
+             WHERE id = ?1 AND account_id = ?2 AND made_by = 'quick_connect' AND (approved_by = ?3 OR ?4)
+                   AND created >= ?5",
+            request,
+            viewer.account,
+            viewer.profile,
+            viewer.main,
+            signed_in_since
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        if waiting + signed_in == 0 {
+            return Err(AccountsError::NotFound);
+        }
+        tx.commit().await?;
+        if signed_in > 0 {
+            self.sign_ins_may_have_ended();
+        }
+        tracing::info!(account = %viewer.account, %request, "a Quick Connect approval was undone");
+        Ok(())
+    }
+
     /// Signs in the app whose request with `secret` was approved, on the
     /// device that asked (`device_id`, as its `Authorization` header names
     /// it): a Jellyfin token for the profile it was approved as, named
@@ -456,8 +563,16 @@ impl Accounts {
         let app = AppDevice { app: row.app, device: row.device, device_id: row.device_id, version: row.version };
         let address = row.address.parse().ok();
         let made = MadeBy::QuickConnect { approved_by: row.approved_by };
-        let (token, id) = self.insert_jellyfin_token(&mut tx, row.account, row.profile, &app, address, made).await?;
+        // The token takes the request's id, so the approval can be undone
+        // after the app signed in too.
+        let id = row.id;
+        let (token, ended) =
+            self.insert_jellyfin_token(&mut tx, id, row.account, row.profile, &app, address, made).await?;
         tx.commit().await?;
+        // The profile's least recently used, past the most it holds, ended.
+        if ended > 0 {
+            self.sign_ins_may_have_ended();
+        }
         tracing::info!(account = %row.account, token = %id, "an app signed in through Quick Connect");
         let me = self.me(row.account, row.profile).await?.ok_or(AccountsError::NotFound)?;
         Ok(JellyfinSignedIn { token, id, me })
@@ -485,6 +600,22 @@ mod tests {
         assert_ne!(key("2001:db8:1:2::1"), key("2001:db8:1:3::1"));
         assert_eq!(key("::ffff:192.0.2.7"), key("192.0.2.7"));
         assert_eq!(starts_key(None), None);
+    }
+
+    #[test]
+    fn waiting_codes_are_counted_by_network() {
+        let network = |a: &str| network_of(Some(a.parse().unwrap()));
+        assert_eq!(network("203.0.113.7"), "203.0.113.0/24");
+        assert_eq!(network("203.0.113.7"), network("203.0.113.200"));
+        assert_ne!(network("203.0.113.7"), network("203.0.114.7"));
+        assert_eq!(network("::ffff:203.0.113.7"), "203.0.113.0/24");
+        assert_eq!(network("2001:db8:1:2::1"), "2001:db8:1::/48");
+        assert_eq!(network("2001:db8:1:2::1"), network("2001:db8:1:ffff::9"));
+        assert_ne!(network("2001:db8:1::1"), network("2001:db8:2::1"));
+        assert_eq!(network_of(None), "");
+        assert!(local("192.168.1.5".parse().unwrap()));
+        assert!(local("fd00::1".parse().unwrap()));
+        assert!(!local("203.0.113.7".parse().unwrap()));
     }
 
     #[test]

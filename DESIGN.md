@@ -1704,7 +1704,10 @@ content's measure (44rem). The mock's review jumps:
   the profile) and **Don't approve** (quiet), which goes back to Enter.
 - **Outcomes**. Approved: a good notice, "Swiftfin on Living Room Apple
   TV is signing in as Kids.", that it shows in Apps and devices, and
-  **Enter another code**. A wrong or expired code: drawn on the field,
+  **Enter another code** with **Undo** (quiet) beside it: before the app
+  signs in it never does, after, the app it signed in ends. Undone: a
+  trouble notice with the undo arrow, "Undone: Swiftfin on Living Room
+  Apple TV isn't signed in.", and **Enter another code**. A wrong or expired code: drawn on the field,
   "No app is waiting with that code. Check it against the app, or get a
   new one there: a code lasts 10 minutes and is used once." Locked (10
   wrong codes in a minute): the warning's place is taken by a problem

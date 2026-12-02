@@ -693,6 +693,7 @@ fn the_server_and_signing_in() -> OpenApiRouter<AppState> {
         .routes(routes!(auth::switch))
         .routes(routes!(quick_connect::look_up))
         .routes(routes!(quick_connect::approve))
+        .routes(routes!(quick_connect::undo))
         .routes(routes!(quick_connect::get_settings, quick_connect::change_settings))
 }
 

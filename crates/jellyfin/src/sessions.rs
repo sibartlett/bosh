@@ -32,7 +32,7 @@ use axum::Router;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::{get, post};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use targets::{
     Capability, Command, Description, Playing, Reach, Registration, Sent, TargetError, TargetKind, TargetState, Track,
@@ -78,8 +78,9 @@ pub(crate) fn routes() -> Router<Jellyfin> {
         .route("/sessions/{id}/user/{user}", post(not_supported).delete(not_supported))
 }
 
-/// What an app said it can do (`ClientCapabilitiesDto`).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// What an app said it can do (`ClientCapabilitiesDto`). Kept with its
+/// sign-in as JSON ([`Capabilities::kept`]), so a restart doesn't lose it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Capabilities {
     pub(crate) media_control: bool,
     /// `GeneralCommandType` names, as the app sent them.
@@ -109,6 +110,13 @@ impl Capabilities {
             can.push(Capability::Volume);
         }
         can
+    }
+
+    /// As a sign-in keeps it.
+    fn kept(kept: Option<&str>) -> Option<Self> {
+        let kept: Self = serde_json::from_str(kept?).ok()?;
+        // Bounded again, as when it was said.
+        Some(Self::bounded(kept.media_control, kept.commands, kept.media_types))
     }
 
     /// From `/Sessions/Capabilities`' query.
@@ -189,6 +197,9 @@ pub(crate) struct SignIn {
     pub(crate) admin: bool,
     /// The device it signed in on, as the app named it.
     pub(crate) device_id: String,
+    /// What it last said it can do, as its sign-in keeps it: read when
+    /// it's new here.
+    capabilities: Option<String>,
 }
 
 impl SignIn {
@@ -198,6 +209,7 @@ impl SignIn {
             who: Who { account: token.account, profile: token.profile },
             admin: token.role.is_admin(),
             device_id: token.device_id.clone(),
+            capabilities: token.capabilities.clone(),
         }
     }
 }
@@ -218,7 +230,9 @@ struct App {
     seen: u64,
 }
 
-/// Every app this server heard from, by its sign-in's token id.
+/// Every app this server heard from, by its sign-in's token id. What one
+/// can do is kept with its sign-in too, so one forgotten here (a restart,
+/// or past [`APPS_AT_MOST`]) is a target again as its socket opens.
 #[derive(Default)]
 pub(crate) struct Apps {
     by_token: HashMap<Uuid, App>,
@@ -237,21 +251,16 @@ impl Apps {
     fn app(&mut self, inner: &Arc<Inner>, sign_in: &SignIn, name: &AppName) -> (&mut App, bool) {
         let seen = self.tick();
         if !self.by_token.contains_key(&sign_in.token) && self.by_token.len() >= APPS_AT_MOST {
-            // Of those with no socket open, one that never said what it can
-            // do before one that did, which is a target again once its
-            // socket opens.
-            let oldest = self
-                .by_token
-                .iter()
-                .filter(|(_, a)| a.sockets.is_empty())
-                .min_by_key(|(_, a)| (a.capabilities.is_some(), a.seen));
+            // Of those with no socket open, the longest unseen: what it can
+            // do comes back from its sign-in when it's seen again.
+            let oldest = self.by_token.iter().filter(|(_, a)| a.sockets.is_empty()).min_by_key(|(_, a)| a.seen);
             if let Some(oldest) = oldest.map(|(id, _)| *id) {
                 self.by_token.remove(&oldest);
             }
         }
         let app = self.by_token.entry(sign_in.token).or_insert_with(|| App {
             target: Arc::new(AppTarget::new(inner, sign_in)),
-            capabilities: None,
+            capabilities: Capabilities::kept(sign_in.capabilities.as_deref()),
             sockets: Vec::new(),
             registration: None,
             seen,
@@ -335,11 +344,16 @@ struct NowPlaying {
 
 /// The works an app played and moved on from, by its reports, to tell a
 /// report that came late from one for what it plays now. Reports carry no
-/// order of their own, so this is a judgment: a work replaced by another's
-/// start is over until it's started again; one stopped, over up to where
-/// it stopped (a restart, as on a change of version, goes on past it).
+/// order of their own, but most name the play they're of (its
+/// `PlaySessionId`), which the server gave out in order: a report of a
+/// play older than the latest started came late, a start too. A report
+/// naming no play known is judged: a work replaced by another's start is
+/// over until it's started again; one stopped, over up to where it
+/// stopped (a restart, as on a change of version, goes on past it).
 #[derive(Debug, Default)]
 struct Plays {
+    /// The order of the latest play whose start was taken.
+    latest: Option<u64>,
     /// The work its latest `/Sessions/Playing` started.
     started: Option<Uuid>,
     /// Works replaced by another's start since: the latest few.
@@ -352,6 +366,20 @@ struct Plays {
 const REPLACED_AT_MOST: usize = 4;
 
 impl Plays {
+    /// Whether a report of the play `order` (when it named one known) is
+    /// in order: not of a play older than the latest started. A start in
+    /// order is noted as the latest.
+    fn in_order(&mut self, order: Option<u64>, start: bool) -> bool {
+        let Some(order) = order else { return true };
+        if self.latest.is_some_and(|latest| order < latest) {
+            return false;
+        }
+        if start {
+            self.latest = Some(order);
+        }
+        true
+    }
+
     /// A start is always taken; progress for a work replaced, or from
     /// before where it stopped, came late; so did a stop for one replaced.
     fn would_take(&self, reported: &AppReported) -> bool {
@@ -514,9 +542,20 @@ impl AppTarget {
         lock(&self.plays).would_take(reported)
     }
 
-    /// Notes that it started `work`, whatever becomes of the report.
-    fn started(&self, work: Uuid) {
-        lock(&self.plays).started(work);
+    /// Notes that it started `work`, of the play `order`, whatever becomes
+    /// of the report; false, and nothing noted, when it came late.
+    fn started(&self, work: Uuid, order: Option<u64>) -> bool {
+        let mut plays = lock(&self.plays);
+        if !plays.in_order(order, true) {
+            return false;
+        }
+        plays.started(work);
+        true
+    }
+
+    /// Whether a report of the play `order` came in order.
+    fn in_order(&self, order: Option<u64>) -> bool {
+        lock(&self.plays).in_order(order, false)
     }
 
     /// Whether what's known of the work it plays is `work`'s, for `copy`.
@@ -927,13 +966,24 @@ impl Jellyfin {
     }
 
     /// A report from `caller`'s app, for its state as a target. `copy`: the
-    /// copy it plays, where its play is known.
-    pub(crate) async fn app_reported(&self, caller: &Caller, copy: Option<Uuid>, reported: AppReported) {
+    /// copy it plays, where its play is known; `order`, the order of the
+    /// play it named, where it named one known.
+    pub(crate) async fn app_reported(
+        &self,
+        caller: &Caller,
+        copy: Option<Uuid>,
+        order: Option<u64>,
+        reported: AppReported,
+    ) {
         let Some(target) = self.apps().target(caller.token.id) else { return };
         // A start is noted though what it plays can't be read: what it
         // replaced is over all the same.
-        if let AppReported::Started(report) = &reported {
-            target.started(report.work);
+        let in_order = match &reported {
+            AppReported::Started(report) => target.started(report.work, order),
+            _ => target.in_order(order),
+        };
+        if !in_order {
+            return;
         }
         if !target.would_take(&reported) {
             return;
@@ -994,8 +1044,7 @@ impl Jellyfin {
 /// `POST /Sessions/Capabilities?PlayableMediaTypes=…&SupportedCommands=…
 /// &SupportsMediaControl=…`.
 async fn capabilities(State(jellyfin): State<Jellyfin>, caller: Caller, headers: HeaderMap, q: Q) -> StatusCode {
-    jellyfin.said_capabilities(&caller.token, &Client::of(&headers), Capabilities::of_query(&q));
-    StatusCode::NO_CONTENT
+    said(&jellyfin, &caller, &headers, Capabilities::of_query(&q)).await
 }
 
 /// `POST /Sessions/Capabilities/Full`, with a `ClientCapabilitiesDto`.
@@ -1005,7 +1054,24 @@ async fn capabilities_full(
     headers: HeaderMap,
     body: Body,
 ) -> StatusCode {
-    jellyfin.said_capabilities(&caller.token, &Client::of(&headers), Capabilities::of_body(&body));
+    said(&jellyfin, &caller, &headers, Capabilities::of_body(&body)).await
+}
+
+/// What `caller`'s app said it can do: for its sign-in in memory, and kept
+/// with it. Writes go one at a time, each of what memory holds as it's
+/// made, so of two said at once the later is what's kept. Not kept, it's
+/// kept in memory all the same.
+async fn said(jellyfin: &Jellyfin, caller: &Caller, headers: &HeaderMap, capabilities: Capabilities) -> StatusCode {
+    jellyfin.said_capabilities(&caller.token, &Client::of(headers), capabilities);
+    let _one_at_a_time = jellyfin.inner.capabilities_written.lock().await;
+    let held = jellyfin.apps().by_token.get(&caller.token.id).and_then(|a| a.capabilities.clone());
+    // Written only where it changes (the write says), and apps say it as
+    // they connect.
+    if let Some(json) = held.and_then(|c| serde_json::to_string(&c).ok())
+        && let Err(err) = jellyfin.inner.accounts.keep_jellyfin_capabilities(caller.token.id, &json).await
+    {
+        tracing::warn!("what a Jellyfin app can do can't be kept with its sign-in: {err}");
+    }
     StatusCode::NO_CONTENT
 }
 
@@ -2080,6 +2146,33 @@ mod tests {
         assert!(!plays.would_take(&progress(a, 9_000)), "stopped where it didn't say");
         plays.started(a);
         assert!(plays.would_take(&progress(a, 0)), "a start is always taken, and what it started");
+    }
+
+    #[test]
+    fn reports_naming_their_play_are_ordered_by_it() {
+        let mut plays = Plays::default();
+        assert!(plays.in_order(Some(2), true), "B's start");
+        assert!(!plays.in_order(Some(1), true), "A's start, come late");
+        assert!(!plays.in_order(Some(1), false), "A's progress, come late");
+        assert!(plays.in_order(Some(2), false), "B's progress");
+        assert!(plays.in_order(None, false), "naming no play known: judged as before");
+        assert!(plays.in_order(Some(3), true), "C's start");
+        assert!(!plays.in_order(Some(2), false), "B's progress, come late");
+    }
+
+    #[test]
+    fn capabilities_are_kept_with_the_sign_in() {
+        let said = Capabilities::bounded(true, vec!["SetVolume".into(), "Mute".into()], vec!["Video".into()]);
+        let json = serde_json::to_string(&said).unwrap();
+        assert_eq!(Capabilities::kept(Some(&json)), Some(said));
+        assert_eq!(Capabilities::kept(Some("not json")), None);
+        assert_eq!(Capabilities::kept(None), None);
+        let long = serde_json::json!({ "media_control": true, "commands": ["Not a name!"], "media_types": [] });
+        assert_eq!(
+            Capabilities::kept(Some(&long.to_string())).unwrap().commands,
+            Vec::<String>::new(),
+            "bounded again"
+        );
     }
 
     #[test]

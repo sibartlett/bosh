@@ -9,7 +9,7 @@ use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
-use accounts::quick_connect::{QUICK_CONNECT_LASTS, STARTS_FROM_AN_ADDRESS, WRONG_CODES};
+use accounts::quick_connect::{QUICK_CONNECT_LASTS, STARTS_FROM_AN_ADDRESS, UNDO_WITHIN, WRONG_CODES};
 use accounts::{Accounts, AccountsError, AppDevice, Device, Role, SessionViewer};
 use context::{Context, ManualClock, SeededRandom};
 
@@ -249,4 +249,78 @@ async fn starting_codes_counts_an_ipv6_64_as_one() {
     }
     let limited = s.accounts.start_quick_connect(&app(), "2001:db8:1:2::ffff".parse().ok()).await;
     assert!(matches!(limited, Err(AccountsError::TooManyAttempts { .. })), "{limited:?}");
+}
+
+#[tokio::test]
+async fn codes_waiting_are_bounded_per_network() {
+    let s = setup().await;
+    let from = |n: u32| Some(IpAddr::from([203, 0, 113, u8::try_from(n).unwrap()]));
+    let mut started = 0;
+    let mut refused = None;
+    'addresses: for n in 1..=10 {
+        for _ in 0..STARTS_FROM_AN_ADDRESS {
+            match s.accounts.start_quick_connect(&app(), from(n)).await {
+                Ok(_) => started += 1,
+                Err(err) => {
+                    refused = Some(err);
+                    break 'addresses;
+                }
+            }
+        }
+    }
+    assert_eq!(started, 100, "at most 100 from one network");
+    assert!(matches!(refused, Some(AccountsError::TooManyAttempts { .. })), "{refused:?}");
+    // Another network, and home, still get theirs.
+    s.accounts.start_quick_connect(&app(), Some(IpAddr::from([198, 51, 100, 7]))).await.unwrap();
+    s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+}
+
+#[tokio::test]
+async fn an_approval_is_undone_before_and_after_its_app_signs_in() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    // Before: the app never signs in.
+    let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    let request = s.accounts.look_up_quick_connect(&sam, &started.code).await.unwrap().id;
+    s.accounts.approve_quick_connect(&sam, request, &started.code, sam.profile, None).await.unwrap();
+    s.accounts.undo_quick_connect(&sam, request).await.unwrap();
+    let signed_in = s.accounts.quick_connect_sign_in(started.secret.expose(), "atv-1").await;
+    assert!(matches!(signed_in, Err(AccountsError::NotFound)), "{signed_in:?}");
+    let again = s.accounts.undo_quick_connect(&sam, request).await;
+    assert!(matches!(again, Err(AccountsError::NotFound)), "nothing left to undo: {again:?}");
+
+    // After: the app it signed in ends.
+    let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    let request = s.accounts.look_up_quick_connect(&sam, &started.code).await.unwrap().id;
+    s.accounts.approve_quick_connect(&sam, request, &started.code, sam.profile, None).await.unwrap();
+    let signed_in = s.accounts.quick_connect_sign_in(started.secret.expose(), "atv-1").await.unwrap();
+    assert!(s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap().is_some());
+    let mut ended = s.accounts.sign_ins_ended();
+    ended.mark_unchanged();
+    s.accounts.undo_quick_connect(&sam, request).await.unwrap();
+    assert!(s.accounts.jellyfin_token(signed_in.token.expose()).await.unwrap().is_none());
+    assert!(ended.has_changed().unwrap(), "what holds it open is told");
+
+    // Signed in longer ago than straight after: Apps and devices ends it.
+    let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    let request = s.accounts.look_up_quick_connect(&sam, &started.code).await.unwrap().id;
+    s.accounts.approve_quick_connect(&sam, request, &started.code, sam.profile, None).await.unwrap();
+    s.accounts.quick_connect_sign_in(started.secret.expose(), "atv-1").await.unwrap();
+    s.clock.advance(UNDO_WITHIN + Duration::from_secs(1));
+    let late = s.accounts.undo_quick_connect(&sam, request).await;
+    assert!(matches!(late, Err(AccountsError::NotFound)), "{late:?}");
+}
+
+#[tokio::test]
+async fn only_who_approved_it_or_the_main_profile_undoes_an_approval() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let kid = s.accounts.add_profile(&sam, sam.account, "Kid").await.unwrap();
+    let kid = SessionViewer { profile: kid.id, role: Role::Member, main: false, confirmed: false, ..sam };
+    let started = s.accounts.start_quick_connect(&app(), address()).await.unwrap();
+    let request = s.accounts.look_up_quick_connect(&sam, &started.code).await.unwrap().id;
+    s.accounts.approve_quick_connect(&sam, request, &started.code, kid.profile, None).await.unwrap();
+    let by_kid = s.accounts.undo_quick_connect(&kid, request).await;
+    assert!(matches!(by_kid, Err(AccountsError::NotFound)), "{by_kid:?}");
+    s.accounts.undo_quick_connect(&sam, request).await.unwrap();
 }

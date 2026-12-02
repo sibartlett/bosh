@@ -509,7 +509,11 @@
     const h = head("Quick Connect", "Sign a Jellyfin app in without typing a password.");
     if (qc.stage === "done") {
       const d = qc.done;
-      return `${h}<div class="notice done qc-done" role="status">${svg("check")}<div><p><strong>${esc(d.app)} on ${esc(d.device)} is signing in as ${esc(d.as)}.</strong></p><p>It shows in Apps and devices${isMain() ? "" : ` on ${esc(possessive(mainOf(myAccount()).name))} Account`}, where it can be ended.</p><button type="button" class="btn secondary" data-qc-again>Enter another code</button></div></div>`;
+      return `${h}<div class="notice done qc-done" role="status">${svg("check")}<div><p><strong>${esc(d.app)} on ${esc(d.device)} is signing in as ${esc(d.as)}.</strong></p><p>It shows in Apps and devices${isMain() ? "" : ` on ${esc(possessive(mainOf(myAccount()).name))} Account`}, where it can be ended.</p><div class="qc-done-actions"><button type="button" class="btn secondary" data-qc-again>Enter another code</button><button type="button" class="btn quiet" data-qc-undo>Undo</button></div></div></div>`;
+    }
+    if (qc.stage === "undone") {
+      const d = qc.done;
+      return `${h}<div class="notice trouble qc-done" role="status">${svg("undo")}<div><p><strong>Undone: ${esc(d.app)} on ${esc(d.device)} isn't signed in.</strong></p><button type="button" class="btn secondary" data-qc-again>Enter another code</button></div></div>`;
     }
     if (qc.stage === "check") {
       const r = qc.req,
@@ -760,9 +764,10 @@
         qc.pinError = pin.value ? `That isn't ${possessive(as.name)} PIN.` : `Type ${possessive(as.name)} PIN.`;
         return rerender("#qc-pin");
       }
-      qc.done = { app: qc.req.app, device: qc.req.device, as: as.name };
+      const appId = "a" + Date.now();
+      qc.done = { app: qc.req.app, device: qc.req.device, as: as.name, appId };
       S.apps.push({
-        id: "a" + Date.now(),
+        id: appId,
         kind: "jellyfin",
         name: qc.req.app,
         by: qc.req.device,
@@ -810,6 +815,13 @@
   document.addEventListener("click", (e) => {
     const t = e.target;
     if (!t.closest(".account-page") && !t.closest(".adm-dialog")) return;
+    if (t.closest("[data-qc-undo]")) {
+      // Before the app signs in it never does; after, the app it signed in ends.
+      S.apps = S.apps.filter((x) => x.id !== qc.done.appId);
+      qc.stage = "undone";
+      A.say(`Undone: ${qc.done.app} isn't signed in.`);
+      return rerender(".qc-done .btn");
+    }
     if (t.closest("[data-qc-back]") || t.closest("[data-qc-again]")) {
       Object.assign(qc, { stage: "enter", code: "", error: "", req: null, done: null });
       return rerender("#qc-code");

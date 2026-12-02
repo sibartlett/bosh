@@ -274,10 +274,10 @@ struct UserPolicy {
     sync_play_access: &'static str,
 }
 
-/// The token's profile as apps read a user. Nothing administers the
-/// server through this API, whatever the profile's role. `live` is
-/// whether it watches Live TV, and whether it records.
-fn user_dto(jellyfin: &Jellyfin, me: &Me, (live, record): (bool, bool)) -> UserDto {
+/// The token's profile as apps read a user, for the token `token`. Nothing
+/// administers the server through this API, whatever the profile's role.
+/// `live` is whether it watches Live TV, and whether it records.
+fn user_dto(jellyfin: &Jellyfin, token: uuid::Uuid, me: &Me, (live, record): (bool, bool)) -> UserDto {
     let now = iso(now_ms(jellyfin));
     UserDto {
         name: me.profile_name.clone(),
@@ -289,7 +289,7 @@ fn user_dto(jellyfin: &Jellyfin, me: &Me, (live, record): (bool, bool)) -> UserD
         enable_auto_login: false,
         last_login_date: now.clone(),
         last_activity_date: now,
-        primary_image_tag: me.picture.map(|updated| hex(jellyfin.inner.keys.picture_tag(me.profile, updated))),
+        primary_image_tag: me.picture.map(|updated| hex(jellyfin.inner.keys.picture_tag(me.profile, updated, token))),
         configuration: UserConfiguration {
             play_default_audio_track: true,
             display_missing_episodes: false,
@@ -446,7 +446,7 @@ pub(crate) async fn signed_in_answer(
 ) -> Json<AuthenticationResult> {
     let me = &signed_in.me;
     let live = crate::live_tv::watches_live(jellyfin, me.profile, me.role.is_admin()).await;
-    let user = user_dto(jellyfin, me, live);
+    let user = user_dto(jellyfin, signed_in.id, me, live);
     let now = iso(now_ms(jellyfin));
     let session_info = SessionInfo {
         id: hex(jellyfin.inner.keys.app_target(signed_in.me.account, signed_in.id)),
@@ -484,7 +484,12 @@ fn is_json(headers: &HeaderMap) -> bool {
 }
 
 async fn me(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<UserDto>> {
-    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &caller.token).await?, live_access(&jellyfin, &caller))))
+    Ok(Json(user_dto(
+        &jellyfin,
+        caller.token.id,
+        &me_of(&jellyfin, &caller.token).await?,
+        live_access(&jellyfin, &caller),
+    )))
 }
 
 /// Whether the caller's profile watches Live TV here, and whether it
@@ -497,7 +502,12 @@ fn live_access(jellyfin: &Jellyfin, caller: &Caller) -> (bool, bool) {
 
 /// `/Users`: the token's profile alone.
 async fn users(State(jellyfin): State<Jellyfin>, caller: Caller) -> JfResult<Json<[UserDto; 1]>> {
-    Ok(Json([user_dto(&jellyfin, &me_of(&jellyfin, &caller.token).await?, live_access(&jellyfin, &caller))]))
+    Ok(Json([user_dto(
+        &jellyfin,
+        caller.token.id,
+        &me_of(&jellyfin, &caller.token).await?,
+        live_access(&jellyfin, &caller),
+    )]))
 }
 
 /// `/Users/Public`: no one. Profiles on the sign-in screen come with phase
@@ -511,7 +521,12 @@ async fn user(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     if parse(&id) != Some(caller.token.profile) {
         return Err(JfError::NotFound);
     }
-    Ok(Json(user_dto(&jellyfin, &me_of(&jellyfin, &caller.token).await?, live_access(&jellyfin, &caller))))
+    Ok(Json(user_dto(
+        &jellyfin,
+        caller.token.id,
+        &me_of(&jellyfin, &caller.token).await?,
+        live_access(&jellyfin, &caller),
+    )))
 }
 
 /// `POST /Sessions/Logout`: the token it was sent with ends.
@@ -608,9 +623,9 @@ fn weak_words(weak: accounts::WeakPassword) -> i18n::Text {
 
 /// `/UserImage?userId=&tag=`: a profile's picture. With a token, any of
 /// its account's profiles'. Apps' image loaders send no token (Swiftfin's
-/// doesn't), so without one it loads with its tag, which is keyed and only
-/// ever given to the account's tokens ([`crate::ids::Keys::picture_tag`]),
-/// and is none other's.
+/// doesn't), so without one it loads with its tag, which is keyed for the
+/// token it was given to ([`crate::ids::Keys::picture_tag`]), and works
+/// only while that token does.
 async fn user_image(
     State(jellyfin): State<Jellyfin>,
     MaybeCaller(caller): MaybeCaller,
@@ -646,8 +661,17 @@ async fn picture_of(
     let tag = q.get("tag");
     let accounts = &jellyfin.inner.accounts;
     let picture = accounts.jellyfin_picture(None, profile).await?.ok_or(JfError::NotFound)?;
-    let expected = hex(jellyfin.inner.keys.picture_tag(profile, picture.updated));
-    let tagged = tag.is_some_and(|tag| crate::ids::same(tag, &expected));
+    // The tag given to one of the profile's tokens still good: one whose
+    // token ended opens nothing.
+    let tagged =
+        match tag {
+            Some(tag) => accounts.jellyfin_tokens_of(profile).await?.into_iter().any(|token| {
+                crate::ids::same(tag, &hex(jellyfin.inner.keys.picture_tag(profile, picture.updated, token)))
+            }),
+            None => false,
+        };
+    // What the picture is, whoever asks: its ETag and cached copies.
+    let expected = hex(jellyfin.inner.keys.picture_tag(profile, picture.updated, uuid::Uuid::nil()));
     // Without its tag, only to a token of its account.
     let mine = match caller {
         Some(caller) if !tagged => accounts.jellyfin_picture(Some(caller.token.account), profile).await?.is_some(),

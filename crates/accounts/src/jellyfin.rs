@@ -92,7 +92,13 @@ pub struct TokenViewer {
     pub app: String,
     pub version: String,
     pub device: String,
+    /// What the app last said it can do, as [`Accounts::keep_jellyfin_capabilities`]
+    /// kept it; none before it said.
+    pub capabilities: Option<String>,
 }
+
+/// The longest capabilities kept, in bytes.
+pub const CAPABILITIES_AT_MOST: usize = 32 * 1024;
 
 /// A name from an app: unprintable characters out, cut to
 /// [`NAME_AT_MOST`].
@@ -145,17 +151,23 @@ impl Accounts {
         if needed {
             return Err(AccountsError::Forbidden(Forbid::PasswordChangeNeeded));
         }
-        let made = match profile.app_password {
+        let (made, replaced) = match profile.app_password {
             // Ended since it was checked: as if it were wrong.
             Some(app_password) => self
-                .app_password_signs_in(&mut tx, app_password, profile.id, &app.device_id)
+                .app_password_signs_in(&mut tx, app_password, profile.id, app, device.address)
                 .await?
                 .ok_or(AccountsError::WrongNameOrPassword)?,
-            None => MadeBy::Password,
+            None => (MadeBy::Password, 0),
         };
-        let (token, id) =
-            self.insert_jellyfin_token(&mut tx, account.id, profile.id, app, device.address, made).await?;
+        let id = self.inner.context.new_id();
+        let (token, ended) =
+            self.insert_jellyfin_token(&mut tx, id, account.id, profile.id, app, device.address, made).await?;
         tx.commit().await?;
+        // The device's earlier sign-in with an app password ended, or the
+        // profile's least recently used past the most it holds.
+        if replaced + ended > 0 {
+            self.sign_ins_may_have_ended();
+        }
         tracing::info!(account = %account.id, token = %id, app_password = ?profile.app_password,
             "an app signed in through the Jellyfin-compatible API");
         let me = Me {
@@ -173,22 +185,25 @@ impl Accounts {
         Ok(JellyfinSignedIn { token, id, me })
     }
 
-    /// Makes a Jellyfin token for `profile` of `account`, named after
-    /// `app`, within `tx`: the caller has checked the account may have one,
-    /// and commits. Ended tokens go, and the profile's least recently used
-    /// past the most it may hold.
+    /// Makes a Jellyfin token with id `id` for `profile` of `account`,
+    /// named after `app`, within `tx`: the caller has checked the account
+    /// may have one, and commits. Ended tokens go, and the profile's least
+    /// recently used past the most it may hold: how many of the profile's
+    /// ended answers with the token (idle ones have no app to tell).
+    #[allow(clippy::too_many_arguments)]
     pub(crate) async fn insert_jellyfin_token(
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+        id: Uuid,
         account: Uuid,
         profile: Uuid,
         app: &AppDevice,
         address: Option<IpAddr>,
         made: MadeBy,
-    ) -> Result<(JellyfinToken, Uuid), AccountsError> {
+    ) -> Result<(JellyfinToken, u64), AccountsError> {
         let bytes: [u8; TOKEN_LEN] = self.random();
         let token: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
-        let (id, hash, now) = (self.inner.context.new_id(), hash_token(&token), self.now());
+        let (hash, now) = (hash_token(&token), self.now());
         let (app_name, device_name, device_id, version) =
             (clean(&app.app), clean(&app.device), clean_device_id(&app.device_id), clean(&app.version));
         let address = address.map(|a| a.to_string()).unwrap_or_default();
@@ -202,7 +217,7 @@ impl Accounts {
         // Every account's ended tokens go, not only this one's.
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE last_used < ?1", idle_since).execute(&mut **tx).await?;
         // The profile's least recently used, past the most it may hold.
-        sqlx::query!(
+        let past = sqlx::query!(
             "DELETE FROM jellyfin_tokens WHERE id IN (
                  SELECT id FROM jellyfin_tokens WHERE profile_id = ?1 ORDER BY last_used DESC, id DESC
                  LIMIT -1 OFFSET ?2)",
@@ -210,7 +225,8 @@ impl Accounts {
             keep
         )
         .execute(&mut **tx)
-        .await?;
+        .await?
+        .rows_affected();
         sqlx::query!(
             "INSERT INTO jellyfin_tokens (id, token_hash, account_id, profile_id, app, device, device_id, version,
                  created, last_used, address, made_by, approved_by, app_password_id)
@@ -231,7 +247,7 @@ impl Accounts {
         )
         .execute(&mut **tx)
         .await?;
-        Ok((JellyfinToken(token), id))
+        Ok((JellyfinToken(token), past))
     }
 
     /// Who the Jellyfin token `token` is for, if it's still good: not ended,
@@ -257,7 +273,7 @@ impl Accounts {
         let hash = hash_token(&token.to_ascii_lowercase());
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
-                      t.device_id, t.app, t.version, t.device, t.last_used, p.role, a.disabled AS "disabled: bool",
+                      t.device_id, t.app, t.version, t.device, t.capabilities, t.last_used, p.role, a.disabled AS "disabled: bool",
                       a.password_change_needed AS "password_change_needed: bool"
                FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
                WHERE t.token_hash = ?1"#,
@@ -275,6 +291,7 @@ impl Accounts {
             app: row.app,
             version: row.version,
             device: row.device,
+            capabilities: row.capabilities,
         };
         self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, used).await
     }
@@ -284,7 +301,7 @@ impl Accounts {
     pub async fn jellyfin_token_by_id(&self, id: Uuid) -> Result<Option<TokenViewer>, AccountsError> {
         let row = sqlx::query!(
             r#"SELECT t.id AS "id: Uuid", t.account_id AS "account: Uuid", t.profile_id AS "profile: Uuid",
-                      t.device_id, t.app, t.version, t.device, t.last_used, p.role, a.disabled AS "disabled: bool",
+                      t.device_id, t.app, t.version, t.device, t.capabilities, t.last_used, p.role, a.disabled AS "disabled: bool",
                       a.password_change_needed AS "password_change_needed: bool"
                FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id
                WHERE t.id = ?1"#,
@@ -302,6 +319,7 @@ impl Accounts {
             app: row.app,
             version: row.version,
             device: row.device,
+            capabilities: row.capabilities,
         };
         self.still_good(viewer, row.last_used, row.disabled || row.password_change_needed, true).await
     }
@@ -344,9 +362,47 @@ impl Accounts {
     /// Ends the Jellyfin token with id `id`, if there is one.
     pub async fn end_jellyfin_token(&self, id: Uuid) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("DELETE FROM jellyfin_tokens WHERE id = ?1", id).execute(&mut *tx).await?;
+        let ended = sqlx::query!("DELETE FROM jellyfin_tokens WHERE id = ?1", id).execute(&mut *tx).await?;
+        tx.commit().await?;
+        if ended.rows_affected() > 0 {
+            self.sign_ins_may_have_ended();
+        }
+        Ok(())
+    }
+
+    /// Keeps what the app of the Jellyfin token `id` said it can do
+    /// (`capabilities`, as the jellyfin part writes it), for its sign-in:
+    /// a restart doesn't lose it. Longer than [`CAPABILITIES_AT_MOST`],
+    /// it isn't kept.
+    pub async fn keep_jellyfin_capabilities(&self, id: Uuid, capabilities: &str) -> Result<(), AccountsError> {
+        if capabilities.len() > CAPABILITIES_AT_MOST {
+            return Ok(());
+        }
+        let mut tx = self.inner.db.write().await?;
+        sqlx::query!(
+            "UPDATE jellyfin_tokens SET capabilities = ?2 WHERE id = ?1 AND capabilities IS NOT ?2",
+            id,
+            capabilities
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
+    }
+
+    /// The ids of `profile`'s Jellyfin tokens still good (not idle 180
+    /// days, the account not disabled nor holding for a password an
+    /// administrator set): what its picture's tags were given to.
+    pub async fn jellyfin_tokens_of(&self, profile: Uuid) -> Result<Vec<Uuid>, AccountsError> {
+        let idle_since = self.now() - ms(JELLYFIN_IDLE);
+        Ok(sqlx::query_scalar!(
+            r#"SELECT t.id AS "id: Uuid" FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id
+               WHERE t.profile_id = ?1 AND t.last_used >= ?2 AND a.disabled = 0 AND a.password_change_needed = 0"#,
+            profile,
+            idle_since
+        )
+        .fetch_all(self.inner.db.read())
+        .await?)
     }
 
     /// A profile's picture for the Jellyfin-compatible API, by its id, as
@@ -417,6 +473,7 @@ impl Accounts {
             .await?;
         crate::household::end_everything(&mut tx, token.account, None, Some(token.id)).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         Ok(())
     }
 }

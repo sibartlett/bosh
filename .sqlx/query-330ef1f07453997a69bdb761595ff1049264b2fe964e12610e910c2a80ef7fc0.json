@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.id AS \"id: Uuid\" FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id\n               WHERE t.profile_id = ?1 AND t.last_used >= ?2 AND a.disabled = 0 AND a.password_change_needed = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "330ef1f07453997a69bdb761595ff1049264b2fe964e12610e910c2a80ef7fc0"
+}
