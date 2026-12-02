@@ -16,13 +16,14 @@ let turnedOff = false;
 /** Whether this browser is a TV's: by its name, or as the address or the tab chose. */
 export function isTv(): boolean {
   let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(globalThis.navigator?.userAgent ?? "");
+  // Remembered here too, for a controller (`turnOnTv`), should storage be refused.
+  if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") turnedOff = true;
   try {
     const saved = sessionStorage.getItem(TV_KEY);
     if (saved !== null) on = saved === "1";
     const asked = new URLSearchParams(globalThis.location?.search ?? "").get("tv");
     if (asked !== null) {
       on = asked !== "0";
-      turnedOff = !on;
       sessionStorage.setItem(TV_KEY, on ? "1" : "0");
     }
   } catch {
@@ -353,6 +354,8 @@ function onKey(e: KeyboardEvent) {
   const next = here && !nowhere(here) ? nearest(here, e.key) : candidates(null).find((el) => el.closest("main"));
   if (!next) return;
   e.preventDefault();
+  // A slider or a tab left with Up or Down doesn't also take the key.
+  if (here?.matches("[role=slider], [role=tab]")) e.stopImmediatePropagation();
   move(next, e.key);
 }
 
@@ -367,6 +370,7 @@ function listen() {
   document.addEventListener("keydown", onKey, true);
 }
 
+let firstFrame: number | undefined;
 const tvOn = () => document.documentElement.classList.contains("tv");
 const tvWatchers = new Set<() => void>();
 
@@ -406,8 +410,8 @@ export function turnOnTv() {
   document.documentElement.classList.add("tv");
   tvWatchers.forEach((changed) => changed());
   // Once the page has drawn again for TV mode.
-  requestAnimationFrame(() => {
-    if (!document.querySelector("section.player:not(.mini)")) focusFirst();
+  firstFrame = requestAnimationFrame(() => {
+    if (tvOn() && !document.querySelector("section.player:not(.mini)")) focusFirst();
   });
 }
 
@@ -416,6 +420,7 @@ export function stopTv() {
   document.removeEventListener("keydown", onKey, true);
   document.documentElement.classList.remove("tv");
   clearTimeout(waiting);
+  if (firstFrame !== undefined) cancelAnimationFrame(firstFrame);
   started = false;
   turnedOff = false;
 }

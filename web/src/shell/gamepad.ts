@@ -71,7 +71,9 @@ function stick(x: number, y: number, was: Press | null | undefined): Press | nul
   if (was) {
     const along = was === "left" ? -x : was === "right" ? x : was === "up" ? -y : y;
     const other = was === "left" || was === "right" ? Math.abs(y) : Math.abs(x);
-    if (along > LET_GO && !(other > DEADZONE && other > along)) return was;
+    // The other axis takes over only clearly past this one, so a stick
+    // held at a diagonal doesn't flip between them.
+    if (along > LET_GO && !(other > DEADZONE && other > along + (DEADZONE - LET_GO))) return was;
   }
   if (Math.max(Math.abs(x), Math.abs(y)) <= DEADZONE) return null;
   if (Math.abs(x) >= Math.abs(y)) return x < 0 ? "left" : "right";

@@ -8,6 +8,7 @@ import { stopTv, useTvMode } from "./tv";
 
 // A controller with the standard layout, held as the test says.
 interface Pad {
+  index: number;
   connected: boolean;
   mapping: string;
   buttons: { pressed: boolean; value: number }[];
@@ -15,8 +16,10 @@ interface Pad {
 }
 const BUTTON = { a: 0, b: 1, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, start: 9, up: 12, down: 13, left: 14, right: 15 };
 
+let pads = 0;
 function makePad(): Pad {
   return {
+    index: pads++,
     connected: true,
     mapping: "standard",
     buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
@@ -615,6 +618,43 @@ test("a stick rolled from one way to another turns", () => {
   frame();
   expect(focused()).toBe("4");
   pad.axes = [0.4, -0.95];
+  frame();
+  expect(focused()).toBe("1");
+});
+
+test("a stick held at a diagonal keeps its way", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  frame();
+  pad.axes = [0.7, 0.6];
+  frame();
+  expect(focused()).toBe("1");
+  for (const axes of [
+    [0.6, 0.62],
+    [0.62, 0.6],
+    [0.59, 0.63],
+  ]) {
+    pad.axes = axes;
+    frame();
+  }
+  expect(focused()).toBe("1");
+});
+
+test("each controller's stick lets go on its own", () => {
+  render(<Grid />);
+  const one = makePad();
+  const two = makePad();
+  plug(one);
+  plug(two);
+  frame();
+  one.axes = [0.9, 0];
+  frame();
+  expect(focused()).toBe("1");
+  // Short of the deadzone but past letting go: still held, so no second press.
+  one.axes = [0.4, 0];
+  frame();
+  one.axes = [0.9, 0];
   frame();
   expect(focused()).toBe("1");
 });

@@ -348,7 +348,7 @@
       // The live player's triggers change channel.
       const live = playerOpen().classList.contains("lv-player");
       const key = (
-        live ? { LB: "j", RB: "l", LT: "PageDown", RT: "PageUp" } : { LB: "j", RB: "l", LT: "N", RT: "n", Y: "s" }
+        live ? { LB: "j", RB: "l", LT: "ChannelDown", RT: "ChannelUp" } : { LB: "j", RB: "l", LT: "N", RT: "n", Y: "s" }
       )[name];
       if (key) send(key);
     }
@@ -388,7 +388,7 @@
     // the tab turned it off.
     let off = false;
     try {
-      off = sessionStorage.getItem("bosh-tv") === "0";
+      off = sessionStorage.getItem("bosh-tv") === "0" || new URLSearchParams(location.search).get("tv") === "0";
       if (!on && !off) sessionStorage.setItem("bosh-tv", "1");
     } catch {}
     if (!on && !off) {
