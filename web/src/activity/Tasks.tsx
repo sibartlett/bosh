@@ -19,6 +19,7 @@ import {
   hourName,
   inQuiet,
   jobsOf,
+  knownZone,
   kindsQuery,
   statsQuery,
   zonedHour,
@@ -79,7 +80,7 @@ export function Tasks() {
     background: backgroundData,
     previewStats: stats.data?.items.find((k) => k.kind === "playback.previews"),
     now: new Date(),
-    zone: stats.data?.time_zone,
+    zone: knownZone(stats.data?.time_zone),
   });
   const full = cards.filter((c) => !isSmall(c));
   const small = cards.filter(isSmall);
@@ -109,7 +110,7 @@ export function Tasks() {
         <span>{t("tasks.order")}</span>
       </p>
       <div className="tk-pair">
-        <Coming kinds={kinds.data?.items ?? []} background={backgroundData} zone={stats.data?.time_zone} />
+        <Coming kinds={kinds.data?.items ?? []} background={backgroundData} zone={knownZone(stats.data?.time_zone)} />
         <DayStrip />
       </div>
       <TaskHistory headRef={historyHead} />
@@ -215,7 +216,7 @@ const SLOT = 30;
 
 function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number } | null }) {
   const { t } = useTranslation("activity");
-  const zone = busy.time_zone;
+  const zone = knownZone(busy.time_zone);
   const slots = busy.half_hours.map((h) => {
     const start = new Date(h.start);
     const hour = Math.floor(zonedHour(start, zone));

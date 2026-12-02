@@ -463,6 +463,7 @@
       "tryThemAgainLabel": "Try the files that failed again: {{what}}",
       "tryingItemsSaid_one": "Trying {{shown}} file again.",
       "tryingItemsSaid_other": "Trying {{shown}} files again.",
+      "nothingToTry": "Those files are done or gone since: nothing to try again.",
       "checks_one": "And {{shown}} check that found nothing new.",
       "checks_other": "And {{shown}} checks that found nothing new.",
       "failedPlain": "It failed.",

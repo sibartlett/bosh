@@ -24,6 +24,7 @@ import {
   hourName,
   isWorkId,
   jobsOf,
+  knownZone,
   previewFailuresQuery,
   previewRunsQuery,
   runItemsQuery,
@@ -206,7 +207,7 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
     : (stats.data?.items ?? []).reduce((n, k) => n + k.failed_runs, 0);
   const retrying = new Set((jobs.data?.retrying ?? []).map((j) => j.id));
   const now = new Date();
-  const zone = stats.data?.time_zone;
+  const zone = knownZone(stats.data?.time_zone);
   // Checks that found nothing, by day: a line at each day's foot, not with failures only.
   const checks = new Map<string, number>();
   if (!failed) {
@@ -480,7 +481,8 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
       return counts.reduce((n, c) => n + c, 0);
     },
     onSuccess: (n) => {
-      say(t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }));
+      // Done since, or gone: nothing was left to try.
+      say(n ? t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }) : t("tasks.history.nothingToTry"));
       void client.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error) => say(error.message),
@@ -698,7 +700,7 @@ function Nights() {
   const hours = background.data?.quiet_hours;
   const nights = stats.data?.items.find((k) => k.kind === "playback.previews")?.nights ?? [];
   if (!hours || !stats.data || nights.length === 0) return null;
-  const zone = stats.data.time_zone;
+  const zone = knownZone(stats.data.time_zone);
   const from = hours.from;
   const len = (hours.to - from + 24) % 24 || 24;
   const rel = (at: Date) => {

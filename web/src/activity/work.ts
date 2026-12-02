@@ -142,6 +142,17 @@ export const previewFailuresQuery = {
 
 const DAY_MS = 86_400_000;
 
+/** The server's time zone, if this browser knows it: else none, and the viewer's clock. */
+export function knownZone(zone: string | undefined): string | undefined {
+  if (!zone) return undefined;
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
+}
+
 /** `at`'s date on `zone`'s calendar (the viewer's with none), as a day count since 1970. */
 function dayNumber(at: Date, zone?: string): number {
   try {
@@ -232,7 +243,7 @@ export function quietShort(from: number, to: number): string {
 }
 
 /** The hour of the day `at` is, on `zone`'s clock, with its minutes as a fraction: 3:30 AM is 3.5. */
-export function zonedHour(at: Date, zone: string): number {
+export function zonedHour(at: Date, zone: string | undefined): number {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: zone,

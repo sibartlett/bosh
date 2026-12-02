@@ -1187,7 +1187,7 @@ as an unknown one does.
     of whose files failed (reading) opens to them with why, and Try them
     again; seek previews that couldn't be made show as rows of their own,
     each with Try again. Checks that found nothing fold into a line at
-    each day's foot ("And 118 checks that found nothing new."), not with
+    the foot of each day shown ("And 118 checks that found nothing new."), not with
     Failed. Times and days are on the server's clock, as quiet hours and
     nights are, here and on the cards and in Coming up. With one kind chosen, its last week's
     numbers (a night or a day, the time each takes, failures over 30

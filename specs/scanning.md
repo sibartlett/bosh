@@ -91,7 +91,8 @@ Steps 1 to 5 are the scan; the copy appears in its library after step 5,
 with its name from the path, so a new library fills in within minutes
 and gains posters and details as 6 and 7 catch up. A scan groups new
 files in batches as it reads them, not once it has read them all: at
-least every 200 files or 15 seconds, each batch in one transaction. A
+least every 200 files or 15 seconds, each batch's copies in one
+transaction (its ratings, below, in the next). A
 batch takes the new files of each stack key (a copy's parts and
 editions, side by side in a folder) once its last file is read, so a
 stack is never split across batches; and only keys no gone file moved
