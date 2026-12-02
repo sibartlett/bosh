@@ -1351,12 +1351,14 @@ confirmed web-client session:
   that.
 - **A game controller** works in any supported browser, read with the
   Gamepad API's standard layout only while one is connected and the tab
-  shows. Connecting one turns the TV layout on for the tab, as `?tv`
-  does. The D-pad and the left stick are the remote's arrows, repeating
+  shows; another layout (a wheel's, a flight stick's) is left alone.
+  Connecting one turns the TV layout on for the tab, as `?tv` does,
+  unless `?tv=0` turned it off. The D-pad and the left stick are the remote's arrows, repeating
   when held (after 0.4 s, then every 0.12 s); A is OK, B is Back. In the
   player, A plays and pauses with nothing focused, LB and RB go back and
   forward 10 seconds, LT and RT go to the previous and next item, Y skips
-  an intro, and Start shows the controls. The press that connects a
+  an intro, and Start shows the controls; in the live player, LT and RT
+  change channel. The press that connects a
   controller does nothing else
   ([DESIGN.md](../DESIGN.md#focus-and-keyboard)).
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough

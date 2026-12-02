@@ -303,12 +303,13 @@
   // A is OK: it presses what has focus, or plays and pauses in the player.
   function confirm() {
     const here = document.activeElement;
-    if (!here || here === document.body || here.matches("main")) {
-      focusFirst();
+    const nowhere = !here || here === document.body || here.matches("main");
+    if (playerOpen() && (nowhere || here.matches("section.player, .p-bar") || !here.closest("section.player"))) {
+      send("k");
       return;
     }
-    if (playerOpen() && (here.matches("section.player, .p-bar") || !here.closest("section.player"))) {
-      send("k");
+    if (nowhere) {
+      focusFirst();
       return;
     }
     if (here.matches("select, input[type=range]")) return;
@@ -357,10 +358,10 @@
     for (const name of now) {
       const t = held.get(name);
       if (t === undefined) {
-        held.set(name, time + 450);
+        held.set(name, time + 400);
         act(name);
       } else if (name.startsWith("Arrow") && time >= t) {
-        held.set(name, time + 130);
+        held.set(name, time + 120);
         act(name);
       }
     }

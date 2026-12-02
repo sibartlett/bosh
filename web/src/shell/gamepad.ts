@@ -30,23 +30,34 @@ const ARROWS: Partial<Record<Press, string>> = {
   right: "ArrowRight",
 };
 
-// The player's keys (player/keys.ts) the shoulders, triggers and Y stand for.
+// The player's keys (player/keys.ts) the shoulders, triggers and Y stand
+// for; in the live player, the triggers change channel (live/player).
 const PLAYER: Partial<Record<Press, string>> = { lb: "j", rb: "l", lt: "N", rt: "n", y: "s" };
+const LIVE: Partial<Record<Press, string>> = { lb: "j", rb: "l", lt: "ChannelDown", rt: "ChannelUp" };
 
 /** How far the stick leans before it counts as a direction. */
 export const DEADZONE = 0.5;
+/** How far back it comes before that direction is let go, so a wavering stick doesn't press again. */
+export const LET_GO = 0.35;
 /** A held direction repeats after this long, then every `REPEAT_MS`, as a remote's does. */
 export const REPEAT_AFTER_MS = 400;
 export const REPEAT_MS = 120;
 
+// Another layout (a wheel's, a flight stick's) numbers its buttons otherwise.
+const standard = (pad: Gamepad | null): pad is Gamepad => !!pad?.connected && pad.mapping === "standard";
+
 function pads(): Gamepad[] {
   try {
-    return [...(navigator.getGamepads?.() ?? [])].filter((pad): pad is Gamepad => !!pad?.connected);
+    return [...(navigator.getGamepads?.() ?? [])].filter(standard);
   } catch {
     // Refused (a permissions policy): as if none.
     return [];
   }
 }
+
+// When each held press next repeats (directions) or Infinity (the rest).
+const held = new Map<Press, number>();
+let frame: number | null = null;
 
 /** What's held down on any controller now. */
 function down(all: Gamepad[]): Set<Press> {
@@ -57,14 +68,26 @@ function down(all: Gamepad[]): Set<Press> {
       if (button && (button.pressed || button.value > 0.5)) now.add(press);
     }
     const [x = 0, y = 0] = pad.axes;
-    // The way the stick leans most, past the deadzone.
-    if (Math.max(Math.abs(x), Math.abs(y)) > DEADZONE) {
+    // A way already held stays so until the stick comes back past LET_GO;
+    // else the way it leans most, past the deadzone.
+    const lean: [Press, number][] = [
+      ["left", -x],
+      ["right", x],
+      ["up", -y],
+      ["down", y],
+    ];
+    const kept = lean.find(([press, by]) => held.has(press) && by > LET_GO);
+    if (kept) now.add(kept[0]);
+    else if (Math.max(Math.abs(x), Math.abs(y)) > DEADZONE) {
       if (Math.abs(x) >= Math.abs(y)) now.add(x < 0 ? "left" : "right");
       else now.add(y < 0 ? "up" : "down");
     }
   }
   return now;
 }
+
+// Fields Enter submits.
+const TYPED = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
 
 const player = () => document.querySelector<HTMLElement>("section.player:not(.mini)");
 
@@ -81,10 +104,11 @@ function ok() {
     focusPageStart();
     return;
   }
-  if (!(here instanceof HTMLElement) || here.matches("select, input[type=range]")) return;
-  if (here.matches("textarea")) return;
-  if (here.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])")) {
-    (here as HTMLInputElement).form?.requestSubmit();
+  if (!(here instanceof HTMLElement) || here.matches("select, input[type=range], textarea")) return;
+  // A field's own Enter first (adding a tag, saving a name), then its form,
+  // as a keyboard's Enter would.
+  if (here instanceof HTMLInputElement && TYPED.has(here.type)) {
+    if (!padPress("Enter").defaultPrevented && here.isConnected) here.form?.requestSubmit();
     return;
   }
   // A control of our own (the seek bar, a row's cell) takes OK as Enter.
@@ -108,14 +132,11 @@ function act(press: Press, repeat: boolean) {
   else if (press === "b") padPress("GoBack");
   else if (press === "start") start();
   else {
-    const key = PLAYER[press];
-    if (key && player()) padPress(key);
+    const open = player();
+    const key = open && (open.classList.contains("lv-player") ? LIVE : PLAYER)[press];
+    if (key) padPress(key);
   }
 }
-
-// When each held press next repeats (directions) or Infinity (the rest).
-const held = new Map<Press, number>();
-let frame: number | null = null;
 
 function tick(time: number) {
   frame = null;
@@ -141,14 +162,23 @@ function tick(time: number) {
 
 /** Reads the controllers each frame, while one is connected and the tab shows. */
 function wake() {
-  if (frame !== null || document.hidden) return;
+  if (document.hidden) return;
   const all = pads();
   if (!all.length) return;
   turnOnTv();
-  // What's held as reading starts (the press that connected it) waits to be let go.
+  if (frame !== null) return;
+  // What's held as reading starts waits to be let go.
   held.clear();
   for (const press of down(all)) held.set(press, Infinity);
   frame = requestAnimationFrame(tick);
+}
+
+/** A controller connecting: the press that connected it waits to be let go, too. */
+function onConnect(event: Event) {
+  const pad = (event as GamepadEvent).gamepad;
+  if (frame !== null && pad && standard(pad))
+    for (const press of down([pad])) if (!held.has(press)) held.set(press, Infinity);
+  wake();
 }
 
 function sleep() {
@@ -165,7 +195,7 @@ let started = false;
 export function startGamepad() {
   if (started || typeof navigator === "undefined" || !("getGamepads" in navigator)) return;
   started = true;
-  window.addEventListener("gamepadconnected", wake);
+  window.addEventListener("gamepadconnected", onConnect);
   window.addEventListener("gamepaddisconnected", onDisconnect);
   document.addEventListener("visibilitychange", onVisibility);
   wake();
@@ -177,7 +207,7 @@ function onDisconnect() {
 
 /** Stops listening: for tests. */
 export function stopGamepad() {
-  window.removeEventListener("gamepadconnected", wake);
+  window.removeEventListener("gamepadconnected", onConnect);
   window.removeEventListener("gamepaddisconnected", onDisconnect);
   document.removeEventListener("visibilitychange", onVisibility);
   sleep();

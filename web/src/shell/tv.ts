@@ -4,7 +4,7 @@
 // On: a TV's browser, `?tv` in the address, or a game controller
 // connecting (gamepad.ts); kept for the tab. Styles are tv.css, under
 // `html.tv`.
-import { useEffect } from "react";
+import { useEffect, useSyncExternalStore } from "react";
 import { useLocation } from "react-router";
 import { isRestoring } from "./scrollPlace";
 import "./tv.css";
@@ -193,18 +193,21 @@ function owns(el: Element | null, key: string, pad = false): boolean {
 const typed = "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])";
 
 /** A controller's Left or Right, done to a control that takes it: whether it did. */
-function padAdjusts(el: Element, step: 1 | -1): boolean {
+function padAdjusts(el: Element, across: 1 | -1): boolean {
+  // Right is a field's and a range's way back where they read right to left.
+  const rtl = getComputedStyle(el).direction === "rtl";
+  const step = (rtl && el.matches("input, textarea") ? -across : across) as 1 | -1;
   // A slider of our own (the seek bar, a rating's stars) and tabs take
   // the arrows as keys: theirs are handlers of ours, which made-up keys reach.
+  // Theirs say they took it by cancelling it.
   if (el.matches("[role=slider]:not(input)") || (el.closest("[role=tablist]") && !el.matches("input"))) {
-    const before = [document.activeElement, el.getAttribute("aria-valuenow")];
-    el.dispatchEvent(
-      new KeyboardEvent("keydown", { key: step > 0 ? "ArrowRight" : "ArrowLeft", bubbles: true, cancelable: true }),
-    );
-    return document.activeElement !== before[0] || el.getAttribute("aria-valuenow") !== before[1];
+    const key = step > 0 ? "ArrowRight" : "ArrowLeft";
+    return !el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   }
   if (el instanceof HTMLSelectElement) {
-    const i = el.selectedIndex + step;
+    // The next choice that way that may be chosen, as a keyboard's would be.
+    let i = el.selectedIndex + step;
+    while (el.options[i]?.disabled || el.options[i]?.hidden) i += step;
     if (i < 0 || i >= el.options.length) return false;
     el.selectedIndex = i;
     el.dispatchEvent(new Event("input", { bubbles: true }));
@@ -281,6 +284,8 @@ const arrows = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 function onKey(e: KeyboardEvent) {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   const pad = fromPad.has(e);
+  // Listening for a controller alone (the layout left off): its keys only.
+  if (!pad && !tvOn()) return;
   const here = document.activeElement;
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
@@ -326,13 +331,19 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (!arrows.has(e.key)) return;
+  // A controller's arrow, once done here, goes no further: the control
+  // would take it again.
+  const done = () => {
+    e.preventDefault();
+    if (pad) e.stopImmediatePropagation();
+  };
   if (owns(here, e.key, pad)) {
-    if (pad) e.preventDefault();
+    if (pad) done();
     return;
   }
   const next = here && !nowhere(here) ? nearest(here, e.key) : candidates(null).find((el) => el.closest("main"));
   if (!next) return;
-  e.preventDefault();
+  done();
   move(next, e.key);
 }
 
@@ -347,6 +358,20 @@ function listen() {
   document.addEventListener("keydown", onKey, true);
 }
 
+const tvOn = () => document.documentElement.classList.contains("tv");
+const tvWatchers = new Set<() => void>();
+
+/** Hears TV mode turn on: pages that read it as they draw draw again. */
+export function watchTv(changed: () => void): () => void {
+  tvWatchers.add(changed);
+  return () => void tvWatchers.delete(changed);
+}
+
+/** Whether TV mode is on, drawn again when it turns on. */
+export function useTvMode(): boolean {
+  return useSyncExternalStore(watchTv, tvOn);
+}
+
 /** Turns TV mode on, where this is a TV's browser: before the page draws. */
 export function startTv() {
   const on = isTv();
@@ -355,19 +380,23 @@ export function startTv() {
 }
 
 /**
- * Turns TV mode on for the tab, as `?tv` does: a game controller's
- * (gamepad.ts). Focus goes to the page's first action, if it's nowhere.
+ * A game controller's (gamepad.ts): its keys are heard from now on, and
+ * TV mode turns on for the tab, as `?tv` does, unless `?tv=0` turned it
+ * off. Focus goes to the page's first action, if it's nowhere.
  */
 export function turnOnTv() {
+  listen();
+  if (tvOn()) return;
   try {
+    if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") return;
+    if (sessionStorage.getItem(TV_KEY) === "0") return;
     sessionStorage.setItem(TV_KEY, "1");
   } catch {
     // Storage refused: this page only.
   }
-  const was = document.documentElement.classList.contains("tv");
   document.documentElement.classList.add("tv");
-  listen();
-  if (!was && !document.querySelector("section.player:not(.mini)")) focusFirst();
+  tvWatchers.forEach((changed) => changed());
+  if (!document.querySelector("section.player:not(.mini)")) focusFirst();
 }
 
 /** Stops TV mode: for tests. */
