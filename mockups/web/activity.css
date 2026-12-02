@@ -685,6 +685,7 @@ span.live.is-stale:before {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   gap: var(--space-grid);
+  align-items: start;
 }
 .wk {
   display: flex;
@@ -753,6 +754,11 @@ span.live.is-stale:before {
   font-size: var(--text-sm);
   color: var(--color-muted);
   text-wrap: pretty;
+}
+.adm .wk-state a {
+  color: var(--color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .wk-progress .scan-bar {
   display: block;
@@ -862,8 +868,7 @@ span.live.is-stale:before {
   width: 10px;
   height: 10px;
   border-radius: 3px;
-  background: var(--color-tint-soft);
-  box-shadow: inset 0 0 0 1px var(--color-line-strong);
+  background: color-mix(in oklab, var(--color-chart-1) 28%, transparent);
 }
 .nt {
   display: grid;
@@ -890,7 +895,7 @@ span.live.is-stale:before {
   height: 16px;
 }
 .nt-quiet {
-  fill: var(--color-tint-soft);
+  fill: color-mix(in oklab, var(--color-chart-1) 28%, transparent);
 }
 .nt-work,
 .ds-work {
@@ -927,6 +932,9 @@ span.live.is-stale:before {
 .ds-ticks {
   position: relative;
   height: 1.4em;
+}
+.nt-axis span:first-child {
+  transform: none;
 }
 .nt-axis span,
 .ds-ticks span {
@@ -1043,7 +1051,7 @@ span.live.is-stale:before {
 }
 .tk-row {
   display: grid;
-  grid-template-columns: 136px minmax(0, 1.2fr) minmax(0, 1fr) auto;
+  grid-template-columns: 120px minmax(0, 1fr) minmax(0, 1fr) auto;
   gap: 4px 20px;
   align-items: center;
   padding: 10px 0;

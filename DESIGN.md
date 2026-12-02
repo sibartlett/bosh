@@ -1769,8 +1769,8 @@ to play.
   **History**. No lede: the cards say it.
 - **Coming up**: `subheading`, then hairline rows, the time then what,
   only what's worth knowing, in plain words: when quiet hours start and
-  what runs then ("3:00 AM Quiet hours start: seek previews resume, 6,221
-  to go"; "…Seek previews stay paused" while paused), the nightly backup,
+  what runs then ("3:00 AM Quiet hours start: seek previews carry on,
+  6,221 to go"; "…Seek previews stay paused" while paused), the nightly backup,
   the next Live TV guide update, and in quiet hours when they end. Checks
   that repeat every few minutes or hourly (reading files, connections,
   artwork, identifying, folder walks, is the backup due) never show:
@@ -1781,7 +1781,7 @@ to play.
   AM**."), then a strip in half hours: **Watching** as `chart-3` columns
   (streams at once, up to 5) over **Background work** as `chart-2` blocks
   (how much of each half hour it was busy), each lane named at its left
-  with its key, quiet hours as a `tint-soft` band behind both, hairline
+  with its key, quiet hours as a band behind both (as the nights chart's), hairline
   bases, four hour ticks and "Now" under it in `text-2xs`. It's small, so
   no tip: it has an accessible name with its line, and **Show as a
   table** (a row a half hour). On phones the lane names go above it.
@@ -1827,8 +1827,8 @@ to play.
   length at the right.
 - **States**: nothing playing is an empty state (the film icon, "Nothing's
   playing", what shows here, and See what was watched) while The server
-  stays beside it; on Tasks, a new server's cards say "Done for now" and
-  "Hasn't run yet", the charts and History "Nothing yet"; no plays, and no plays for these filters with Clear filters; the
+  stays beside it; on Tasks, a new server's cards say "Nothing to do yet"
+  (a dash) and "Hasn't run yet", Backups its first time, the charts and History "Nothing yet"; no plays, and no plays for these filters with Clear filters; the
   dashboard's lines say "Nothing yet" over empty axes. Lost updates keep
   everything under a trouble notice with Try now. A profile that isn't an
   administrator reaching the address reads what Activity is and who it's
@@ -2009,7 +2009,9 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   "Last ran 8:31 PM: matched 2 episodes of The X-Files"; failures; and
   its **actions** at the foot as small quiet buttons, the one to act on
   as secondary, **History** last (it filters History to the kind and
-  moves focus there).
+  moves focus there). **Pause** shows only while a kind has work going or
+  waiting: a kind that's done has nothing to pause, so its card is its
+  state, its last run and History. Cards keep their own height.
 - **States, in words** (each with its icon; color never alone):
   - *Working*: a small spinner and what it's on: "Working on The X-Files
     S06E14", with "In quiet hours, until 7:00 AM. 38 made tonight." under
@@ -2017,7 +2019,8 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   - *Done for now*: a `primary` check. For seek previews once all are
     made, "All 7,162 videos have them." and no bar.
   - *Waiting for quiet hours*: a clock, "Waits for quiet hours, 3–7 AM",
-    with **Make them now** (secondary) and **Pause**.
+    and under it **Change quiet hours** (underlined, to Settings →
+    Server), with **Make them now** (secondary) and **Pause**.
   - *Giving way*: pause, "Giving way: something's playing", and "It picks
     up a minute after playback stops." No action: making it go would
     wait just the same.
@@ -2046,10 +2049,12 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   **134** a night. Fewest on **Friday**, when something played from 3:50
   AM."), a legend (Quiet hours, Making them, Something playing), then a
   row a night: the day in `text-xs`, a strip from two hours before quiet
-  hours to an hour after (quiet hours a `tint-soft` band, when previews
+  hours to an hour after (quiet hours a band of `chart-1` at 28%, when previews
   were made as a `chart-2` bar, playback as a thin `chart-3` bar above
   it), and how many were made as a short `chart-2` bar with the figure,
-  tabular. Quiet hours' start and end are its ticks. It has an accessible
+  tabular. Its ticks are the strip's start and quiet hours' start and end.
+  A night with none made says why in the line ("…and **none** last
+  night: the transcoder was missing."). It has an accessible
   name with each night's count, and **Show as a table** (night, made,
   what played when).
 - **The order**: one `muted` line under the cards, with a list icon:

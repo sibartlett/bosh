@@ -782,7 +782,7 @@ header.area-head {
 
 .bg-summary {
   position: relative;
-  margin: 16px 0 4px;
+  margin: 16px 0 14px;
   padding-left: 26px;
   font-size: var(--text-sm);
   line-height: 1.5;

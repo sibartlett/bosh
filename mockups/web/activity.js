@@ -749,11 +749,12 @@
     const paused = isPaused(id);
     const pausedBy = TK.paused[id] || `By Simon, today at 7:12 PM. Nothing more is made until it’s resumed.`;
     const done = (last) => ({ icon: "check", tone: "done", state: "Done for now", last: `Last ran ${last}` });
+    // A kind that's done has nothing to pause: its card keeps only History.
     if (fresh() && id !== "backup")
-      return { icon: "check", tone: "done", state: "Done for now", last: "Hasn’t run yet" };
+      return { icon: "minus", tone: "idle", state: "Nothing to do yet", last: "Hasn’t run yet" };
     if (id === "previews") {
       const progress = { done: prevDone(), total: PREV.total, unit: "videos" };
-      const lastNight = `Last ran ${quietShort()} last night: made ${PREV.perNight - 2}`;
+      const lastNight = `Last ran last night, ${quietShort()}: made ${PREV.perNight - 2}`;
       if (TK.scene === "notranscoder")
         return {
           icon: "alert",
@@ -771,7 +772,6 @@
           state: "Done for now",
           line: `All ${num(PREV.total)} videos have them.`,
           last: `Last ran Nov 22, ${quiet().from}–5:12\u00a0AM: made the last 214`,
-          actions: pauseBtn(id),
         };
       if (paused)
         return {
@@ -817,6 +817,7 @@
         icon: "clock",
         tone: "waiting",
         state: `Waits for quiet hours, ${quietShort()}`,
+        link: `<a href="#settings/server">Change quiet hours</a>`,
         progress,
         last: lastNight,
         fails: failsOf(id),
@@ -834,15 +835,14 @@
     const night = nightScene();
     switch (id) {
       case "scan":
-        return { ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows"), actions: pauseBtn(id) };
+        return { ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows") };
       case "read":
         return {
           ...done("8:31 PM: read 2 new files"),
           fails: failsOf(id),
-          actions: pauseBtn(id),
         };
       case "identify":
-        return { ...done("8:31 PM: matched 2 episodes of The X-Files"), actions: pauseBtn(id) };
+        return { ...done("8:31 PM: matched 2 episodes of The X-Files") };
       case "artwork":
         return TK.scene === "evening" || TK.scene === "failed" || TK.scene === "paused"
           ? {
@@ -853,7 +853,7 @@
               last: "Last ran 8:31 PM: 9 pictures for The X-Files",
               actions: pauseBtn(id),
             }
-          : { ...done("8:33 PM: 76 pictures for Slow Horses"), actions: pauseBtn(id) };
+          : done("8:33 PM: 76 pictures for Slow Horses");
       case "order":
         return {
           ...done(
@@ -861,7 +861,6 @@
               ? "8:00 PM: nothing waiting to put in order"
               : `${night ? "3:00 AM" : "8:00 PM"}: put ${num(prevLeft())} videos in order, likeliest to be watched first`,
           ),
-          actions: pauseBtn(id),
         };
       case "backup":
         return fresh()
@@ -898,7 +897,7 @@
         <button type="button" class="btn quiet small" data-tk-retry-all="${k.id}">Try ${fails.length === 1 ? "it" : "them"} again</button>
         <button type="button" class="btn quiet small" data-tk-history="${k.id}" data-tk-failed>See which</button></div>`
       : "";
-    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(s.state)}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}</p></div>
+    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(s.state)}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}${s.link ? `<span>${s.link}</span>` : ""}</p></div>
       ${s.progress ? progressOf(s.progress) : ""}
       ${s.last ? `<p class="wk-last">${esc(s.last)}</p>` : ""}
       ${failLine}
@@ -973,7 +972,9 @@
     const avg = Math.round(data.reduce((t, d) => t + d.n, 0) / data.length);
     const low = data.reduce((m, d) => (d.n < m.n ? d : m), data[0]);
     const gave = low.play.find(([p]) => p >= 0);
-    const line = `About <b>${avg}</b> a night.${gave ? ` Fewest on <b>${low.day === "Last night" ? "last night" : fullDay[low.day]}</b>, when something played from ${clockAt(from + gave[0])}.` : ""}`;
+    const line = !low.n
+      ? `About <b>${Math.round(data.reduce((t, d) => t + d.n, 0) / (data.length - 1))}</b> a night, and <b>none</b> last night: the transcoder was missing.`
+      : `About <b>${avg}</b> a night.${gave ? ` Fewest on <b>${low.day === "Last night" ? "last night" : fullDay[low.day]}</b>, when something played from ${clockAt(from + gave[0])}.` : ""}`;
     const rows = data
       .map(
         (d) => `<li class="nt-row">
@@ -987,7 +988,7 @@
       </li>`,
       )
       .join("");
-    const ticks = [0, len].map((h) => `<span style="left:${x(h)}%">${hourName(from + h)}</span>`).join("");
+    const ticks = [a, 0, len].map((h) => `<span style="left:${x(h)}%">${hourName(from + h)}</span>`).join("");
     return `<div class="wk-chart">
       <h4 id="nt-h">The last 7 nights</h4>
       <p class="chart-line">${line}</p>
@@ -1021,7 +1022,7 @@
         mid = h + 0.25;
       let watch = fresh() ? 0 : WATCH[Math.floor(h)];
       // Last night, someone watched for 10 minutes at 4:10 AM; tonight in "yield", from 3:20 AM.
-      if (!nightScene() && h >= 4 && h < 4.5) watch = 1;
+      if (!fresh() && !nightScene() && h >= 4 && h < 4.5) watch = 1;
       if (TK.scene === "yield" && t0 >= 3 && t0 < end) watch = 1;
       const inQuiet = (((mid - qf) % 24) + 24) % 24 < len;
       let work = 0;
@@ -1105,7 +1106,7 @@
         ? "Quiet hours start. Seek previews need the transcoder first."
         : TK.scene === "idle" || fresh()
           ? ""
-          : `Quiet hours start: seek previews resume, ${num(prevLeft())} to go`;
+          : `Quiet hours start: seek previews carry on, ${num(prevLeft())} to go`;
     if (nightScene()) {
       items.push(["6:00 AM", "The Live TV guide updates"]);
       if (!isPaused("previews")) items.push([quiet().to, `Quiet hours end. Seek previews wait until ${quiet().from}.`]);
@@ -2238,6 +2239,10 @@
   // ?tasks=quiet (or another scene) opens Tasks in that state, for review tools.
   const askedScene = new URLSearchParams(location.search).get("tasks");
   if (askedScene) setScene(askedScene);
+  if (new URLSearchParams(location.search).get("activity") === "empty") {
+    ACT.state = "empty";
+    group.querySelector("#mock-act-state").value = "empty";
+  }
   group.querySelector("#mock-tk-scene").onchange = (e) => {
     setScene(e.target.value);
     rerender();
