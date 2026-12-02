@@ -97,7 +97,7 @@ impl Catalog {
             r#"SELECT f.path, c.work_id AS "work!: Uuid", c.id AS "copy!: Uuid", c.duration
                FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
                WHERE f.location_id = ?1 AND f.size = ?2 AND f.missing_since IS NULL
-               LIMIT 50"#,
+               ORDER BY f.id, p.position LIMIT 50"#,
             location,
             size
         )

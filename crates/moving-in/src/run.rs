@@ -710,6 +710,8 @@ impl MovingIn {
                 .filter(|c| c.section == progress.section)
                 .flat_map(|c| c.folders.iter().map(|(_, here)| PathBuf::from(here)))
                 .collect();
+            // Exactly, not by folded names: on a disk that tells case
+            // apart, a library at another spelling holds other files.
             let within = here.iter().find(|h| h.id == id).is_some_and(|h| {
                 !h.roots.is_empty() && h.roots.iter().all(|(_, root)| folders.iter().any(|f| root.starts_with(f)))
             });
@@ -1133,10 +1135,15 @@ impl MovingIn {
         let catalog = &self.inner.catalog;
         for (file, size) in &title.files {
             let file = PathBuf::from(file);
-            let Some((location, root)) = locations.iter().find(|(_, root)| file.starts_with(root)) else { continue };
-            let Ok(under) = file.strip_prefix(root) else { continue };
-            let names: Vec<String> =
-                under.components().filter_map(|c| c.as_os_str().to_str()).map(str::to_owned).collect();
+            let Some((location, root)) = locations.iter().find(|(_, root)| folders::within(&file, root)) else {
+                continue;
+            };
+            let names: Vec<String> = file
+                .components()
+                .skip(root.components().count())
+                .filter_map(|c| c.as_os_str().to_str())
+                .map(str::to_owned)
+                .collect();
             let path = names.join("/");
             if let Some(found) = catalog.work_of_file(*location, &path, *size).await.map_err(failed)? {
                 return Ok(Some((found, "file")));

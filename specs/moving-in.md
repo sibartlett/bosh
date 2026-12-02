@@ -564,8 +564,8 @@ collection list or one collection's titles, the DVR, a picture) leaves
 that thing behind, saying so, and the move goes on. A library's list
 Plex won't give is said in the care's problems (`collections_unread`,
 `edits_unread`, `labels_unread`, `artwork_unread`, `markers_unread`);
-a collection whose titles it won't give isn't made
-(`plex_unreadable`).
+a collection whose titles it won't give isn't made, and one already
+here is left as it is, both saying so (`plex_unreadable`).
 
 ## Limits
 

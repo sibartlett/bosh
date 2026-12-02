@@ -112,7 +112,7 @@ pub(crate) fn limits_unread(user: &HomeUser) -> PlanLimits {
 /// Which of this server's libraries `path` is in: the one with a folder
 /// that is it or holds it.
 fn library_holding<'a>(path: &Path, here: &'a [Here]) -> Option<&'a Here> {
-    here.iter().find(|h| h.roots.iter().any(|(_, root)| path.starts_with(root)))
+    here.iter().find(|h| h.roots.iter().any(|(_, root)| folders::within(path, root)))
 }
 
 /// Decides what a library becomes from where its folders are.

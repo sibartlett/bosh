@@ -595,6 +595,11 @@ impl MovingIn {
                 }
                 made.collection = Some(collection.id);
                 self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
+                if unread {
+                    // Finished once Plex gives its titles: moving in again.
+                    made.problem = Some("plex_unreadable".to_owned());
+                    return Ok(made);
+                }
                 return self.finish_collection(run, here, item, &works, &collection, made).await;
             }
         }
@@ -604,7 +609,9 @@ impl MovingIn {
                 // else changes.
                 outcome.collection = Some(earlier.id);
                 outcome.how = BroughtAs::FoundAgain;
-                if earlier.kind == CollectionKind::Manual {
+                if unread {
+                    outcome.problem = Some("plex_unreadable".to_owned());
+                } else if earlier.kind == CollectionKind::Manual {
                     self.add_works(earlier.id, &works, &mut outcome).await?;
                 }
                 self.set_made(run, "collection", &item.rating_key, earlier.id, here.library, &outcome, true).await?;

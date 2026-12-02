@@ -35,23 +35,42 @@ pub fn fold(name: &str) -> String {
     name.nfc().flat_map(char::to_lowercase).collect()
 }
 
+/// Whether `path` is `root` or under it, names compared as [`fold`]
+/// does: a root kept in one spelling holds a path found in another.
+pub fn within(path: &Path, root: &Path) -> bool {
+    let mut names = path.components();
+    root.components().all(|r| {
+        names.next().is_some_and(|p| {
+            p == r
+                || matches!((p.as_os_str().to_str(), r.as_os_str().to_str()), (Some(a), Some(b)) if fold(a) == fold(b))
+        })
+    })
+}
+
 /// Folders' names, each folder read once while a plan looks for Plex's
 /// folders; at most [`LISTED_KEPT_AT_MOST`] names in all, the rest read
-/// again.
+/// each time.
 #[derive(Debug, Default)]
 pub struct Listed {
     names: HashMap<PathBuf, Vec<(String, OsString)>>,
     kept: usize,
+    last: Option<(PathBuf, Vec<(String, OsString)>)>,
 }
 
 impl Listed {
+    /// Keeps `dir`'s names; past the limit, only until the next folder
+    /// read.
     fn keep(&mut self, dir: &Path, names: Vec<(String, OsString)>) {
         if self.kept + names.len() > LISTED_KEPT_AT_MOST {
-            self.names.clear();
-            self.kept = 0;
+            self.last = Some((dir.to_owned(), names));
+            return;
         }
         self.kept += names.len();
         self.names.insert(dir.to_owned(), names);
+    }
+
+    fn get(&self, dir: &Path) -> Option<&Vec<(String, OsString)>> {
+        self.names.get(dir).or_else(|| self.last.as_ref().filter(|(d, _)| d == dir).map(|(_, names)| names))
     }
 }
 
@@ -89,15 +108,18 @@ impl<'a> Disk<'a> {
             return None;
         }
         let wanted = fold(name);
-        let found = self.listed.names.get(dir)?.iter().find(|(folded, _)| *folded == wanted)?;
+        let found = self.listed.get(dir)?.iter().find(|(folded, _)| *folded == wanted)?;
         Some(dir.join(&found.1))
     }
 
     /// Reads `dir`'s names once, if the budget allows: whether they're
     /// read.
     async fn list(&mut self, dir: &Path) -> bool {
-        if self.listed.names.contains_key(dir) {
+        if self.listed.get(dir).is_some() {
             return true;
+        }
+        if self.left == 0 {
+            return false;
         }
         let mut names = Vec::new();
         if let Ok(mut read) = tokio::fs::read_dir(dir).await {
@@ -132,7 +154,7 @@ impl<'a> Disk<'a> {
                 continue;
             };
             let _ = self.list(&out).await;
-            let listed = self.listed.names.get(&out).filter(|names| names.len() < LISTED_AT_MOST);
+            let listed = self.listed.get(&out).filter(|names| names.len() < LISTED_AT_MOST);
             let disk = listed.and_then(|names| {
                 if names.iter().any(|(_, n)| n == name) {
                     return None;
@@ -486,14 +508,17 @@ async fn look_for_within(
     // Each candidate with how many names of Plex's path it matched, the
     // most it's reached by.
     let mut candidates: Vec<(PathBuf, usize)> = Vec::new();
-    let mut seen: HashMap<PathBuf, usize> = HashMap::new();
+    // By their folded paths: one folder a disk that ignores case opens by
+    // two spellings is one candidate.
+    let mut seen: HashMap<String, usize> = HashMap::new();
     for folder in &folders {
         for end in &ends {
             let Some(path) = disk.resolve(folder, end).await else { continue };
-            match seen.get(&path) {
+            let key = fold(&path.to_string_lossy());
+            match seen.get(&key) {
                 Some(&i) => candidates[i].1 = candidates[i].1.max(end.len()),
                 None => {
-                    seen.insert(path.clone(), candidates.len());
+                    seen.insert(key, candidates.len());
                     candidates.push((path, end.len()));
                 }
             }
@@ -512,7 +537,7 @@ async fn look_for_within(
         }
         // As the disk spells it, to tell whether a library here holds it.
         let candidate = disk.spelled(&candidate).await;
-        let rank = (found, held.iter().any(|root| candidate.starts_with(root)), depth);
+        let rank = (found, held.iter().any(|root| within(&candidate, root)), depth);
         if best.as_ref().is_none_or(|(_, best)| rank > *best) {
             best = Some((candidate, rank));
         }
@@ -540,6 +565,15 @@ mod tests {
             mapped("C:\\Media\\Movies\\Heat.mkv", &[("C:\\Media".into(), "/media".into())]),
             Some(PathBuf::from("/media/Movies/Heat.mkv"))
         );
+    }
+
+    #[test]
+    fn a_root_holds_a_path_spelled_another_way() {
+        let root = Path::new("/Volumes/media/Movies");
+        assert!(within(Path::new("/Volumes/Media/Movies/Heat.mkv"), root));
+        assert!(within(Path::new("/Volumes/media/Movies"), root));
+        assert!(!within(Path::new("/Volumes/Media/TV"), root));
+        assert!(!within(Path::new("/Volumes/Media"), root));
     }
 
     #[test]

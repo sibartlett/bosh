@@ -1478,6 +1478,7 @@ async fn a_collection_plex_wont_list_stays_behind() {
     let again = s.until(MoveStateName::Finished).await.run.unwrap();
     let favorites = again.progress.care.collections.iter().find(|c| c.plex_key == "501").unwrap();
     assert_eq!(favorites.how, moving_in::BroughtAs::FoundAgain, "{favorites:?}");
+    assert_eq!(favorites.problem.as_deref(), Some("plex_unreadable"), "its titles unchecked");
 }
 
 /// A stopped move picked up with a protected Home user's PIN typed again
