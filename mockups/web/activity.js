@@ -37,7 +37,6 @@
     state: "live", // live, empty (nothing playing or waiting: a new server), stale (live updates lost)
     stopFails: false, // the mock's switch: stopping a session fails
     open: {}, // sessions whose How it plays is open
-    shownJobs: {}, // kinds whose jobs are listed
     range: "24h",
     filters: { profile: "all", library: "all", device: "all" },
     histMore: false,
@@ -644,212 +643,709 @@
 
   /* ---------- Tasks ---------- */
 
-  const TASKS = {
-    running: [
-      {
-        id: "r1",
-        kind: "Making seek previews",
-        subject: "Tenet (2020), the 1080p copy",
-        cls: "Waiting",
-        why: "Someone opened it",
-        pct: 62,
-        holds: "a transcoder slot",
-      },
-      {
-        id: "r2",
-        kind: "Reading files",
-        subject: "Movies, /volume2/media/Movies",
-        cls: "New",
-        count: [214, 1280],
-        holds: "the disk /volume2",
-      },
-      {
-        id: "r3",
-        kind: "Fetching artwork",
-        subject: "Slow Horses, season 5",
-        cls: "Upkeep",
-        holds: "its turn with TMDB",
-      },
-    ],
-    classes: [
-      { id: "waiting", name: "Waiting", line: "Someone is waiting on it", kinds: [] },
-      { id: "live", name: "Live", line: "It has a deadline", kinds: [] },
-      {
-        id: "new",
-        name: "New",
-        line: "Files that just arrived",
-        kinds: [
-          {
-            id: "identify",
-            name: "Identifying works",
-            n: 38,
-            why: "Waiting its turn with TMDB, which limits how fast Bosh asks: the next in 6 seconds",
-            icon: "wait",
-            jobs: ["The Beast (2026)", "Michael (2026)", "Fall 2: Deadpoint (2026)", "A Talent for Murder (2026)"],
-          },
-          {
-            id: "read",
-            name: "Reading files",
-            n: 1066,
-            why: "Waiting for the disk /volume2: one job at a time on a hard disk",
-            icon: "disk",
-            jobs: [
-              "/volume2/media/Movies/Toy Story 5 (2026)/Toy Story 5.mkv",
-              "/volume2/media/Movies/Shrek (2001)/Shrek.mkv",
-            ],
-          },
-        ],
-      },
-      {
-        id: "upkeep",
-        name: "Upkeep",
-        line: "Work that keeps things right",
-        kinds: [
-          {
-            id: "refresh",
-            name: "Refreshing metadata",
-            n: 212,
-            why: "Giving way to playback: 2 streams need the disk",
-            icon: "pause",
-            jobs: ["Ted Lasso", "Silo", "Shrinking"],
-          },
-          {
-            id: "artwork",
-            name: "Fetching artwork",
-            n: 64,
-            why: "Waiting its turn with TMDB",
-            icon: "wait",
-            jobs: ["Slow Horses, season 4", "Dark Matter"],
-          },
-        ],
-      },
-      {
-        id: "idle",
-        name: "Idle",
-        line: "Work that can wait for quiet",
-        kinds: [
-          {
-            id: "previews",
-            name: "Making seek previews",
-            n: 1204,
-            why: "Waiting for quiet: something is playing. Quiet hours start at 2:00 AM.",
-            icon: "pause",
-            jobs: ["Home Alone 2: Lost In New York (1992)", "The Super Mario Galaxy Movie (2026)"],
-          },
-          {
-            id: "markers",
-            name: "Finding intros and credits",
-            n: 380,
-            why: "",
-            icon: "clock",
-            paused: "Paused by Simon today at 7:12 PM",
-            jobs: ["Slow Horses, season 5", "Silo, season 2"],
-          },
-          {
-            id: "cleanup",
-            name: "Clean-up",
-            n: 1,
-            why: "Waiting for quiet: something is playing",
-            icon: "clock",
-            jobs: ["Old segments in transcode/"],
-          },
-        ],
-      },
-    ],
-    retrying: [
-      {
-        id: "f1",
-        kind: "Fetching artwork",
-        subject: "The Beast (2026)",
-        why: "TMDB answered “too many requests”.",
-        next: "Try 4 of 13 at 8:58 PM",
-      },
-      {
-        id: "f2",
-        kind: "Reading a file",
-        subject: "/volume2/media/Movies/Fall 2 (2026)/Fall 2.mkv",
-        why: "The file couldn’t be read: an input or output error.",
-        next: "Try 2 of 13 at 8:46 PM",
-      },
-    ],
-    coming: [
-      ["9:30 PM", "Checking /mnt/nas for new files (it can’t watch for them)"],
-      ["3:00 AM", "The daily backup"],
-      ["4:00 AM", "Refreshing Movies’ metadata"],
-      ["4:00 AM", "Clean-up"],
-    ],
+  // One card per kind of work, not the queue: what it's doing in plain
+  // words, how far a backlog has got, what happened last, and its actions
+  // in one place. Then what's coming, the last 24 hours, and History, a
+  // row per finished job from the server's job record.
+  const TK = {
+    scene: "evening", // evening, quiet, yield, paused, failed, idle, notranscoder (the mock's switch)
+    asked: false, // seek previews: Make them now
+    paused: {}, // kinds paused here, beside the scene's
+    retried: {}, // failures tried again
+    kind: "all", // History's filters
+    failedOnly: false,
+    more: false,
+    open: {}, // History's folded runs, opened
+    unfold: {}, // small cards opened on a phone
+  };
+  const num = (n) => n.toLocaleString("en-US");
+  const quiet = () => A.quietHours?.() || { from: "3:00 AM", to: "7:00 AM" };
+  const hourOf = (t) => {
+    const [, h, ap] = t.match(/(\d+):\d+\s(AM|PM)/);
+    return (+h % 12) + (ap === "PM" ? 12 : 0);
+  };
+  const hourName = (h) => {
+    h = ((h % 24) + 24) % 24;
+    return `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+  };
+  // "3–7 AM", or "11 PM–4 AM" across noon or midnight.
+  function quietShort() {
+    const f = hourOf(quiet().from),
+      t = hourOf(quiet().to);
+    const ap = (h) => (h < 12 ? "AM" : "PM");
+    return ap(f) === ap(t) ? `${f % 12 || 12}–${t % 12 || 12} ${ap(t)}` : `${hourName(f)}–${hourName(t)}`;
+  }
+  const quietLen = () => (hourOf(quiet().to) - hourOf(quiet().from) + 24) % 24 || 24;
+  const nightScene = () => TK.scene === "quiet" || TK.scene === "yield";
+  const fresh = () => ACT.state === "empty";
+
+  // Seek previews' backlog: 7,162 videos in Movies and TV Shows on /volume1.
+  const PREV = { total: 7162, done: 941, tonight: 38, perNight: 134 };
+  const prevDone = () => (TK.scene === "idle" ? PREV.total : PREV.done + (nightScene() ? PREV.tonight : 0));
+  const prevLeft = () => PREV.total - prevDone();
+  const nights = () => Math.ceil(prevLeft() / PREV.perNight);
+
+  // The failures the job record keeps, as History lists them.
+  const FAILS = [
+    {
+      id: "f1",
+      kind: "previews",
+      at: "2026-11-24T04:31",
+      subject: "Shrek (2001)",
+      path: "/volume1/media/Movies/Shrek (2001)/Shrek.avi",
+      why: "Its video is in an old format the transcoder can’t read (DivX 3).",
+    },
+    {
+      id: "f2",
+      kind: "previews",
+      at: "2026-11-24T05:02",
+      subject: "The X-Files S07E12 · “X-Cops”",
+      path: "/volume1/media/TV Shows/The X-Files/Season 07/The X-Files S07E12.mkv",
+      why: "The video stops 31 minutes in, though the file says it runs 44: it may not have finished copying.",
+    },
+    {
+      id: "f3",
+      kind: "previews",
+      at: "2026-11-24T05:47",
+      subject: "Home Alone 2: Lost in New York (1992)",
+      path: "/volume1/media/Movies/Home Alone 2 (1992)/Home Alone 2.mkv",
+      why: "The file looks damaged: its video couldn’t be read.",
+    },
+    {
+      id: "f4",
+      kind: "read",
+      at: "2026-11-24T20:31",
+      subject: "Fall 2 (2026)",
+      path: "/volume1/media/Movies/Fall 2 (2026)/Fall 2.mkv",
+      why: "The disk reported an error while reading it.",
+    },
+  ];
+  const failsOf = (kind) =>
+    TK.scene === "failed" && !fresh() ? FAILS.filter((f) => f.kind === kind && !TK.retried[f.id]) : [];
+
+  // The kinds, in the order work flows: found, read, identified, given
+  // artwork; then what waits for quiet hours; then the server's own upkeep.
+  const KINDS = [
+    { id: "previews", name: "Seek previews" },
+    { id: "scan", name: "Scans" },
+    { id: "read", name: "Reading files" },
+    { id: "identify", name: "Identifying" },
+    { id: "artwork", name: "Artwork" },
+    // Ordering has no card (its runs show in History): it decides nothing the owner does.
+    { id: "order", name: "Ordering background work", noCard: true },
+    { id: "backup", name: "Backups" },
+    { id: "guide", name: "Live TV guide" },
+  ];
+  const kindName = (id) => KINDS.find((k) => k.id === id).name;
+  const isPaused = (id) => !!TK.paused[id] || (id === "previews" && TK.scene === "paused");
+  const pauseBtn = (id) =>
+    isPaused(id)
+      ? `<button type="button" class="btn secondary small" data-tk-pause="${id}">${svg("resume")}Resume</button>`
+      : `<button type="button" class="btn quiet small" data-tk-pause="${id}">${svg("pause")}Pause</button>`;
+  const historyBtn = (id) =>
+    `<button type="button" class="btn quiet small" data-tk-history="${id}" aria-label="${esc(kindName(id))}: its history">History</button>`;
+
+  // What a card says: its state with an icon, a line under it, progress,
+  // what happened last, failures and actions.
+  function kindState(id) {
+    const paused = isPaused(id);
+    const pausedBy = TK.paused[id] || `By Simon, today at 7:12 PM. Nothing more is made until it’s resumed.`;
+    // A kind with a backlog says it's up to date; a scheduled one says when it's next.
+    // Either way it has nothing to pause, so its card keeps only History.
+    const done = (last) => ({ icon: "check", tone: "done", state: "Up to date", last: `Last ran ${last}` });
+    const next = (at, last) => ({
+      icon: "clock",
+      tone: "done",
+      state: /^\d/.test(at) ? `Next at ${at}` : `Next ${at}`,
+      last,
+    });
+    if (fresh() && id !== "backup" && id !== "guide")
+      return { icon: "minus", tone: "idle", state: "Nothing to do yet", last: "Hasn’t run yet" };
+    if (id === "previews") {
+      const progress = { done: prevDone(), total: PREV.total, unit: "videos" };
+      const lastNight = `Last ran last night, ${quietShort()}: made ${PREV.perNight - 2}`;
+      // While it's working, "Last ran" would read as stale: just say what last night made.
+      const madeLastNight = `Last night, ${quietShort()}: made ${PREV.perNight - 2}`;
+      if (TK.scene === "notranscoder")
+        return {
+          icon: "alert",
+          tone: "problem",
+          state: "Can’t run without the transcoder",
+          line: "Bosh can’t find FFmpeg on this server.",
+          progress,
+          last: lastNight,
+          actions: `<a class="btn secondary small" href="#settings/playback">Transcoder settings</a>`,
+        };
+      if (TK.scene === "idle")
+        return {
+          icon: "check",
+          tone: "done",
+          state: "Up to date",
+          line: `All ${num(PREV.total)} videos have them.`,
+          last: `Last ran Nov 22, ${quiet().from}–5:12\u00a0AM: made the last 214`,
+        };
+      if (paused)
+        return {
+          icon: "pause",
+          tone: "paused",
+          state: "Paused",
+          line: pausedBy,
+          progress: { ...progress, eta: false },
+          last: lastNight,
+          actions: pauseBtn(id),
+        };
+      if (TK.asked)
+        return {
+          icon: "busy",
+          tone: "busy",
+          state: "Making them now, as you asked",
+          line: "Working on The X-Files S06E14. It still gives way when something plays.",
+          progress,
+          last: madeLastNight,
+          actions: `<button type="button" class="btn quiet small" data-tk-quiet>Back to quiet hours</button>${pauseBtn(id)}`,
+        };
+      if (TK.scene === "quiet")
+        return {
+          icon: "busy",
+          tone: "busy",
+          state: "Working on The X-Files S06E14",
+          line: `In quiet hours, until ${quiet().to}. ${PREV.tonight} made tonight.`,
+          progress,
+          last: madeLastNight,
+          actions: pauseBtn(id),
+        };
+      if (TK.scene === "yield")
+        return {
+          icon: "wait",
+          tone: "waiting",
+          state: "Giving way: something’s playing",
+          line: "It picks up a minute after playback stops.",
+          progress,
+          last: lastNight,
+          actions: pauseBtn(id),
+        };
+      return {
+        icon: "clock",
+        tone: "waiting",
+        state: `Waits for quiet hours, ${quietShort()}`,
+        link: `<a href="#settings/server">Change quiet hours</a>`,
+        progress,
+        last: lastNight,
+        fails: failsOf(id),
+        actions: `<button type="button" class="btn secondary small" data-tk-now>Make them now</button>${pauseBtn(id)}`,
+      };
+    }
+    if (paused)
+      return {
+        icon: "pause",
+        tone: "paused",
+        state: "Paused",
+        line: TK.paused[id],
+        actions: pauseBtn(id),
+      };
+    const night = nightScene();
+    switch (id) {
+      case "scan":
+        return { ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows") };
+      case "read":
+        return {
+          ...done("8:31 PM: read 2 new files"),
+          fails: failsOf(id),
+        };
+      case "identify":
+        return { ...done("8:31 PM: matched 2 episodes of The X-Files") };
+      case "artwork":
+        return TK.scene === "evening" || TK.scene === "failed" || TK.scene === "paused"
+          ? {
+              icon: "busy",
+              tone: "busy",
+              state: "Working on Slow Horses, season 5",
+              progress: { done: 12, total: 76, unit: "pictures", eta: false },
+              last: "Last ran 8:31 PM: 9 pictures for The X-Files",
+              actions: pauseBtn(id),
+            }
+          : done("8:33 PM: 76 pictures for Slow Horses");
+      case "order":
+        return {
+          ...done(
+            TK.scene === "idle"
+              ? "8:00 PM: nothing waiting to put in order"
+              : `${night ? "3:00 AM" : "8:00 PM"}: put ${num(prevLeft())} videos in order, likeliest to be watched first`,
+          ),
+        };
+      case "backup":
+        return fresh()
+          ? { ...next("tonight, 3:00\u00a0AM", "Hasn’t run yet"), actions: backupBtn() }
+          : {
+              ...next(
+                "tonight, 3:00\u00a0AM",
+                `Last ran ${night ? "" : "this morning, "}3:00 AM: 418\u00a0MB, checked`,
+              ),
+              actions: backupBtn(),
+            };
+      case "guide":
+        return {
+          ...next(night ? "6:00\u00a0AM" : "tomorrow, 6:00\u00a0AM", "Last ran 6:00 PM: 412 channels, to Dec 1"),
+          actions: `<button type="button" class="btn quiet small" data-tk-guide>Update now</button>`,
+        };
+    }
+  }
+  const backupBtn = () => `<button type="button" class="btn quiet small" data-tk-backup>Back up now</button>`;
+
+  function progressOf(p) {
+    const left = p.total - p.done;
+    const eta =
+      p.eta === false || !left
+        ? ""
+        : TK.asked
+          ? ""
+          : TK.scene === "notranscoder"
+            ? ""
+            : `, about ${plural(nights(), "night")}`;
+    return `<div class="wk-progress"><progress class="scan-bar" max="${p.total}" value="${p.done}" aria-label="${num(p.done)} of ${num(p.total)} ${p.unit}"></progress>
+      <p class="wk-count"><span><b>${num(p.done)}</b> of ${num(p.total)} ${p.unit}</span>${left ? `<span>${num(left)} to go${eta}</span>` : ""}</p></div>`;
+  }
+
+  function kindCard(k) {
+    const s = kindState(k.id);
+    const fails = s.fails || [];
+    const failLine = fails.length
+      ? `<div class="wk-fail">${svg("alert")}<p>${k.id === "previews" ? `${plural(fails.length, "video")} couldn’t be made` : `${plural(fails.length, "file")} couldn’t be read`}</p>
+        <button type="button" class="btn quiet small" data-tk-retry-all="${k.id}">Try ${fails.length === 1 ? "it" : "them"} again</button>
+        <button type="button" class="btn quiet small" data-tk-history="${k.id}" data-tk-failed>See which</button></div>`
+      : "";
+    // An up-to-date kind with failures says so in its state, as that's why it's in front.
+    const stateWords =
+      fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, "file")}` : s.state;
+    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(stateWords)}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}${s.link ? `<span>${s.link}</span>` : ""}</p></div>
+      ${s.progress ? progressOf(s.progress) : ""}
+      ${s.last ? `<p class="wk-last">${esc(s.last)}</p>` : ""}
+      ${failLine}
+      <div class="wk-act">${s.actions || ""}${
+        k.id === "previews" && !fresh()
+          ? `<button type="button" class="btn quiet small" data-tk-history="previews">See the last 7 nights</button>`
+          : historyBtn(k.id)
+      }</div>`;
+    // What has nothing going on and nothing wrong folds small, after the rest.
+    const compact = s.tone === "done" || s.tone === "idle" ? (fails.length ? "" : " is-compact") : "";
+    if (!compact)
+      return `<article class="wk is-${s.tone}" aria-labelledby="wk-${k.id}"><h3 id="wk-${k.id}">${esc(k.name)}</h3>${body}</article>`;
+    // On phones a small card folds to one line; its name is a button that opens
+    // it in place (the rest of the card), so its actions stay a tap away.
+    const open = !!TK.unfold[k.id];
+    return `<article class="wk is-${s.tone} is-compact${open ? " is-open" : ""}" aria-labelledby="wk-${k.id}">
+      <h3 id="wk-${k.id}"><span class="wk-name">${esc(k.name)}</span><button type="button" class="wk-unfold" data-tk-unfold="${k.id}" aria-expanded="${open}" aria-controls="wk-${k.id}-more">${esc(k.name)}${svg("chevdown", "chev")}</button></h3>
+      <div class="wk-more" id="wk-${k.id}-more">${body}</div></article>`;
+  }
+
+  // A move from Plex runs as its own kind while it's under way (moving-in.js); it's stopped where it's run.
+  function movingCard() {
+    const m = window.boshMovingIn?.task();
+    if (!m) return "";
+    return `<article class="wk is-busy" aria-labelledby="wk-mv"><h3 id="wk-mv">Moving in from Plex</h3>
+      <div class="wk-state is-busy">${svg("busy", "spin")}<p><strong>${esc(m.subject)}</strong></p></div>
+      ${progressOf({ done: m.count[0], total: m.count[1], unit: "steps", eta: false })}
+      <div class="wk-act"><a class="btn secondary small" href="${m.link}">Open</a></div></article>`;
+  }
+
+  /* Seek previews over the last 7 nights: a row a night, the quiet hours
+     behind it, when previews were made and when something played over it,
+     and how many were made as a bar at the right. */
+  const NIGHTS = [
+    { day: "Wed", n: 128, play: [[-1.5, -0.6]] },
+    { day: "Thu", n: 141, play: [] },
+    {
+      day: "Fri",
+      n: 96,
+      play: [[0.83, 2.0]],
+    },
+    { day: "Sat", n: 139, play: [[3.33, 3.66]] },
+    { day: "Sun", n: 152, play: [] },
+    { day: "Mon", n: 153, play: [] },
+    { day: "Last night", n: 132, play: [[1.17, 1.33]] },
+  ];
+  function workSpans(len, play) {
+    let spans = [[0, len]];
+    play.forEach(([a, b]) => {
+      spans = spans.flatMap(([s, e]) =>
+        b + 1 / 60 <= s || a >= e
+          ? [[s, e]]
+          : [
+              [s, a],
+              [b + 1 / 60, e],
+            ].filter(([x, y]) => y - x > 0.01),
+      );
+    });
+    return spans;
+  }
+  function nightsData() {
+    const len = quietLen();
+    return NIGHTS.map((n, i) => {
+      const last = i === NIGHTS.length - 1;
+      const none = TK.scene === "notranscoder" && last;
+      return { ...n, n: none ? 0 : n.n, work: none ? [] : workSpans(len, n.play) };
+    });
+  }
+  function nightsChart() {
+    if (fresh()) return "";
+    const len = quietLen(),
+      from = hourOf(quiet().from),
+      a = -2,
+      b = len + 1,
+      span = b - a;
+    const x = (h) => (((h - a) / span) * 100).toFixed(2);
+    const data = nightsData();
+    const max = Math.max(...data.map((d) => d.n));
+    const avg = Math.round(data.reduce((t, d) => t + d.n, 0) / data.length);
+    const low = data.reduce((m, d) => (d.n < m.n ? d : m), data[0]);
+    const gave = low.play.find(([p]) => p >= 0);
+    const line = !low.n
+      ? `<b>None</b> last night: the transcoder was missing.`
+      : gave
+        ? `Fewest on <b>${low.day === "Last night" ? "last night" : fullDay[low.day]}</b>, when something played from ${clockAt(from + gave[0])}.`
+        : `About <b>${avg}</b> a night.`;
+    const rows = data
+      .map(
+        (d) => `<li class="nt-row">
+        <span class="nt-day">${esc(d.day)}</span>
+        <svg class="nt-strip" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true">
+          <rect class="nt-quiet" x="${x(0)}" y="0" width="${(x(len) - x(0)).toFixed(2)}" height="14"/>
+          ${d.play.map(([p, q]) => `<rect class="nt-play" x="${x(Math.max(a, p))}" y="1" width="${(x(Math.min(b, q)) - x(Math.max(a, p))).toFixed(2)}" height="3"/>`).join("")}
+          ${d.work.map(([p, q]) => `<rect class="nt-work" x="${x(p)}" y="6" width="${(x(q) - x(p)).toFixed(2)}" height="7"/>`).join("")}
+        </svg>
+        <span class="nt-made"><span class="nt-bar" style="--r:${max ? (d.n / max).toFixed(3) : 0}"></span><b>${d.n}</b></span>
+      </li>`,
+      )
+      .join("");
+    const ticks = [a, 0, len].map((h) => `<span style="left:${x(h)}%">${hourName(from + h)}</span>`).join("");
+    return `<div class="chart nt-chart">
+      <h3 id="nt-h">The last 7 nights</h3>
+      <p class="chart-line">${line}</p>
+      <ul class="legend" aria-hidden="true"><li class="key k-quiet">Quiet hours</li><li class="key k-2">Making them</li><li class="key k-3">Something playing</li></ul>
+      <ol class="nt" role="img" aria-label="Seek previews made each of the last 7 nights: ${data.map((d) => `${d.day} ${d.n}`).join(", ")}.">${rows}</ol>
+      <div class="nt-ticks" aria-hidden="true"><span class="nt-day"></span><span class="nt-axis">${ticks}</span><span class="nt-made-h">Made</span></div>
+      <details><summary>Show as a table</summary><div class="tbl-wrap"><table><thead><tr><th scope="col">Night</th><th scope="col">Made</th><th scope="col">Something played</th></tr></thead>
+        <tbody>${data.map((d) => `<tr><th scope="row">${esc(d.day)}</th><td>${d.n}</td><td>${d.play.length ? d.play.map(([p, q]) => `${clockAt(from + p)}–${clockAt(from + q)}`).join(", ") : "–"}</td></tr>`).join("")}</tbody></table></div></details>
+    </div>`;
+  }
+  const fullDay = { Wed: "Wednesday", Thu: "Thursday", Fri: "Friday", Sat: "Saturday", Sun: "Sunday", Mon: "Monday" };
+  const clockAt = (h) => {
+    h = ((h % 24) + 24) % 24;
+    const H = Math.floor(h),
+      m = Math.round((h - H) * 60);
+    return `${H % 12 || 12}:${String(m).padStart(2, "0")} ${H < 12 ? "AM" : "PM"}`;
   };
 
-  function tasksPage() {
-    if (ACT.state === "empty") {
-      return frame(
-        "tasks",
-        `${empty("check", "Nothing waiting", "Bosh is caught up. Work shows here as it’s queued: scans, metadata, previews, backups.")}
-        <section class="tasks-sec" aria-labelledby="t-coming"><h2 id="t-coming">Coming up</h2><ul class="coming">${TASKS.coming
-          .slice(1)
-          .map(([t, w]) => `<li><time>${t}</time><span>${esc(w)}</span></li>`)
-          .join("")}</ul></section>`,
-      );
+  /* The last 24 hours, in half hours: people watching against background
+     work being busy, quiet hours behind both. */
+  const WATCH = [1, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, 0, 1, 2, 2, 3, 4, 5, 5, 3, 2];
+  function dayData() {
+    const end = nightScene() ? 3 + 40 / 60 : 20 + 42 / 60;
+    const qf = hourOf(quiet().from),
+      len = quietLen();
+    const slots = [],
+      start = Math.ceil((end - 24) * 2) / 2;
+    for (let i = 0; i < 48; i++) {
+      const t0 = start + i * 0.5,
+        h = ((t0 % 24) + 24) % 24,
+        mid = h + 0.25;
+      let watch = fresh() ? 0 : WATCH[Math.floor(h)];
+      // Last night, someone watched for 10 minutes at 4:10 AM; tonight in "yield", from 3:20 AM.
+      if (!fresh() && !nightScene() && h >= 4 && h < 4.5) watch = 1;
+      if (TK.scene === "yield" && t0 >= 3 && t0 < end) watch = 1;
+      const inQuiet = (((mid - qf) % 24) + 24) % 24 < len;
+      let work = 0;
+      if (!fresh()) {
+        if (inQuiet && TK.scene !== "notranscoder" && !(TK.scene === "idle" && mid > 5.2)) work = watch ? 0.6 : 1;
+        if (TK.scene === "yield" && t0 >= 3.25 && t0 < end) work = 0;
+        // Outside quiet hours, only the short bursts that new files and the guide bring.
+        if (!inQuiet) work = [20.5, 18, 6].includes(h) ? 0.3 : 0;
+        if (h === 3) work = Math.max(work, 0.3);
+      }
+      if (t0 + 0.5 > end) {
+        const part = (end - t0) / 0.5;
+        work = Math.min(work, part);
+      }
+      slots.push({ t0, h, watch, work, inQuiet });
     }
-    const waitingTotal = TASKS.classes.reduce((t, c) => t + c.kinds.reduce((u, k) => u + k.n, 0), 0);
-    // A move from Plex runs as its own job while it's under way (moving-in.js); it's stopped where it's run.
-    const runningNow = [window.boshMovingIn?.task(), ...TASKS.running].filter(Boolean);
-    const running = `<section class="tasks-sec" aria-labelledby="t-run"><h2 id="t-run">Running now <small>${runningNow.length}</small></h2>
-      <ul class="task-list">${runningNow
-        .map(
-          (
-            r,
-          ) => `<li class="task"><span class="task-name"><strong>${esc(r.kind)}</strong><small>${esc(r.subject)}</small></span>
-        <span class="task-why">${r.pct != null ? `<progress class="scan-bar" max="100" value="${r.pct}" aria-label="${esc(r.kind)}: ${r.pct}%"></progress><span class="num">${r.pct}%</span>` : r.count ? `<progress class="scan-bar" max="${r.count[1]}" value="${r.count[0]}" aria-label="${esc(r.kind)}: ${r.count[0]} of ${r.count[1]}"></progress><span class="num">${r.count[0].toLocaleString("en-US")} of ${r.count[1].toLocaleString("en-US")}</span>` : `${svg("busy", "spin")}<span>Using ${esc(r.holds)}</span>`}</span>
-        <span class="task-act">${r.link ? `<a class="btn quiet" href="${r.link}" aria-label="Open ${esc(r.kind)}">Open</a>` : `<button type="button" class="btn quiet" data-job-cancel="${r.id}"${r.pct != null || r.count ? ` data-job-pct="${r.pct ?? Math.round((r.count[0] / r.count[1]) * 100)}"` : ""} aria-label="Cancel ${esc(r.kind)}: ${esc(r.subject)}">Cancel</button>`}</span></li>`,
-        )
-        .join("")}</ul>
+    return { end, slots };
+  }
+  function dayStrip() {
+    const { end, slots } = dayData();
+    const x = (i) => ((i / 48) * 100).toFixed(2);
+    // Quiet hours as bands: last night's, and tonight's once they've begun.
+    const band = slots
+      .map((s, i) => (s.inQuiet && !slots[i - 1]?.inQuiet ? i : -1))
+      .filter((i) => i >= 0)
+      .map((i) => {
+        let j = i;
+        while (slots[j + 1]?.inQuiet) j++;
+        return `<rect class="nt-quiet" x="${x(i)}" y="0" width="${(x(j + 1) - x(i)).toFixed(2)}" height="60"/>`;
+      })
+      .join("");
+    const cols = slots
+      .map((s, i) =>
+        s.watch
+          ? `<rect class="ds-watch" x="${(+x(i) + 0.25).toFixed(2)}" y="${(26 - (s.watch / 5) * 24).toFixed(2)}" width="${(100 / 48 - 0.5).toFixed(2)}" height="${((s.watch / 5) * 24).toFixed(2)}"/>`
+          : "",
+      )
+      .join("");
+    const work = slots
+      .map((s, i) =>
+        s.work
+          ? `<rect class="ds-work" x="${x(i)}" y="34" width="${((100 / 48) * s.work).toFixed(2)}" height="24"/>`
+          : "",
+      )
+      .join("");
+    const ticks = [0, 12, 24, 36]
+      .map((i) => `<span style="left:${x(i)}%">${hourName(Math.round(slots[i].h))}</span>`)
+      .join("");
+    const gaveWay = slots.filter((s) => s.inQuiet && s.watch && !fresh()).length;
+    const busyQuiet = slots.filter((s) => s.inQuiet && s.work >= 1).length * 30;
+    const dur = `${Math.floor(busyQuiet / 60)} h${busyQuiet % 60 ? ` ${busyQuiet % 60} min` : ""}`;
+    const line = fresh()
+      ? "Nothing yet."
+      : TK.scene === "notranscoder"
+        ? "Seek previews couldn’t run in last night’s quiet hours."
+        : TK.scene === "yield"
+          ? `Background work has given way since <b>3:20 AM</b>, while something plays.`
+          : gaveWay
+            ? `Busy for <b>${dur}</b> of last night’s quiet hours, giving way while something played at <b>4:10 AM</b>.`
+            : `Busy for <b>${dur}</b> of quiet hours, with nothing playing.`;
+    return `<section class="tasks-sec ds" aria-labelledby="ds-h">
+      <h2 id="ds-h">The last 24 hours</h2>
+      <p class="chart-line">${line}</p>
+      <div class="ds-plot" role="img" aria-label="The last 24 hours, in half hours: people watching against background work. ${esc(line.replace(/<[^>]+>/g, ""))}">
+        <span class="ds-lab"><span class="key k-3">Watching</span><span class="key k-2">Background work</span></span>
+        <svg viewBox="0 0 100 60" preserveAspectRatio="none" aria-hidden="true">${band}<line class="ds-base" x1="0" x2="100" y1="26" y2="26"/>${cols}${work}<line class="ds-base" x1="0" x2="100" y1="58" y2="58"/></svg>
+        <span class="ds-ticks">${ticks}<span style="left:100%">Now</span></span>
+      </div>
+      <details><summary>Show as a table</summary><div class="tbl-wrap"><table><thead><tr><th scope="col">From</th><th scope="col">Streams at most</th><th scope="col">Background work</th></tr></thead>
+        <tbody>${slots.map((s) => `<tr><th scope="row">${clockAt(s.h)}${s.inQuiet ? " (quiet hours)" : ""}</th><td>${s.watch}</td><td>${s.work ? `${Math.round(s.work * 30)} min` : "–"}</td></tr>`).join("")}</tbody></table></div></details>
     </section>`;
-    const classes = `<section class="tasks-sec" aria-labelledby="t-wait"><h2 id="t-wait">In line <small>${plural(waitingTotal, "job")}</small></h2>
-      <p class="sec-line">In order: what someone is waiting on first, then deadlines, new files, upkeep, and what can wait for quiet. Playback comes before all of it.</p>
-      ${TASKS.classes
-        .filter((c) => c.kinds.length)
-        .map(
-          (c) => `<div class="cls">
-        <div class="cls-head"><h3>${c.name}<small>${c.line}</small></h3><span class="cls-count">${plural(
-          c.kinds.reduce((t, k) => t + k.n, 0),
-          "job",
-        )}</span><span></span></div>
-        <ul class="task-list">${c.kinds.map(kindRow).join("")}</ul>
-      </div>`,
-        )
-        .join("")}
-      ${(() => {
-        const none = TASKS.classes.filter((c) => !c.kinds.length).map((c) => c.name);
-        return none.length
-          ? `<p class="cls-none">Nothing in ${none.join(" or ")}: ${none.length > 1 ? "no one is waiting on work, and nothing has a deadline" : "it’s empty"}.</p>`
-          : "";
-      })()}</section>`;
-    const retrying = `<section class="tasks-sec" aria-labelledby="t-retry"><h2 id="t-retry">Trying again later <small>${TASKS.retrying.length}</small></h2>
-      <p class="sec-line">Tried again with growing waits, 13 times over about two and a half days, then recorded on what they were for and dropped.</p>
-      <ul class="task-list">${TASKS.retrying
-        .map(
-          (
-            f,
-          ) => `<li class="task"><span class="task-name"><strong>${esc(f.kind)}</strong><small>${esc(f.subject)}</small></span><span class="task-why">${svg("retry")}<span>${esc(f.why)} ${esc(f.next)}.</span></span>
-        <span class="task-act"><button type="button" class="btn quiet" data-job-now="${f.id}">Try now</button><button type="button" class="btn quiet" data-job-cancel="${f.id}" aria-label="Cancel ${esc(f.kind)}: ${esc(f.subject)}">Cancel</button></span></li>`,
-        )
-        .join("")}</ul></section>`;
-    const coming = `<section class="tasks-sec" aria-labelledby="t-coming"><h2 id="t-coming">Coming up</h2><ul class="coming">${TASKS.coming.map(([t, w]) => `<li><time>${t}</time><span>${esc(w)}</span></li>`).join("")}</ul></section>`;
-    return frame("tasks", running + classes + retrying + coming);
   }
-  function kindRow(k) {
-    const shown = !!ACT.shownJobs[k.id];
-    return `<li class="task${k.paused ? " is-paused" : ""}">
-      <span class="task-name"><strong>${esc(k.name)}${k.paused ? '<span class="pill">Paused</span>' : ""}</strong><small>${plural(k.n, "job")} waiting</small></span>
-      <span class="task-why">${svg(k.paused ? "pause" : k.icon)}<span>${esc(k.paused || k.why)}</span></span>
-      <span class="task-act">
-        <button type="button" class="btn quiet" data-kind-jobs="${k.id}" aria-expanded="${shown}" aria-controls="jobs-${k.id}">Jobs</button>
-        <button type="button" class="btn ${k.paused ? "secondary" : "quiet"}" data-kind-pause="${k.id}">${k.paused ? "Resume" : "Pause"}</button>
-      </span>
-      ${shown ? `<ul class="jobs" id="jobs-${k.id}" style="grid-column:1/-1">${k.jobs.map((j, i) => `<li><span class="j-sub"><b>${esc(j)}</b><small>${i === 0 ? "Next" : `Waiting ${i * 4 + 3} minutes`}</small></span><span><button type="button" class="btn quiet" data-job-now="${k.id}-${i}" aria-label="Run now: ${esc(j)}">Run now</button><button type="button" class="btn quiet" data-job-cancel="${k.id}-${i}" aria-label="Cancel: ${esc(j)}">Cancel</button></span></li>`).join("")}</ul>${k.n > k.jobs.length ? `<p class="jobs-more" style="grid-column:1/-1">And ${plural(k.n - k.jobs.length, "more job")}, in the order they’ll run.</p>` : ""}` : `<span id="jobs-${k.id}" hidden></span>`}
-    </li>`;
+
+  // Coming up: only what's worth knowing, in plain words. Frequent checks
+  // (reading files, connections, artwork, folder walks) never show.
+  function comingUp() {
+    const items = [];
+    const prev = isPaused("previews")
+      ? "Quiet hours start. Seek previews stay paused."
+      : TK.scene === "notranscoder"
+        ? "Quiet hours start. Seek previews need the transcoder first."
+        : TK.scene === "idle" || fresh()
+          ? ""
+          : `Quiet hours start: seek previews carry on, ${num(prevLeft())} to go`;
+    if (nightScene()) {
+      items.push(["6:00 AM", "The Live TV guide updates"]);
+      if (!isPaused("previews")) items.push([quiet().to, `Quiet hours end. Seek previews wait until ${quiet().from}.`]);
+    } else {
+      if (prev) items.push([quiet().from, prev]);
+      items.push(["3:00 AM", "The nightly backup"]);
+      items.push(["6:00 AM", "The Live TV guide updates"]);
+    }
+    items.sort((p, q) => hourOf(p[0]) - hourOf(q[0]));
+    return `<section class="tasks-sec" aria-labelledby="t-coming"><h2 id="t-coming">Coming up</h2><ul class="coming">${items
+      .map(([t, w]) => `<li><time>${t.replace(" ", " ")}</time><span>${esc(w)}</span></li>`)
+      .join("")}</ul></section>`;
   }
+
+  /* History: a row per finished job. A night's seek previews fold into one
+     row that opens to the videos; checks that found nothing fold into a
+     line at each day's end; failures never fold. */
+  const RUNS = [
+    { id: "h1", kind: "read", at: "2026-11-24T20:31", subject: "TV Shows", sum: "Read 2 new files" },
+    { id: "h2", kind: "identify", at: "2026-11-24T20:31", subject: "The X-Files S06E14 and S06E15", sum: "Matched" },
+    { id: "h3", kind: "artwork", at: "2026-11-24T20:31", subject: "The X-Files, season 6", sum: "9 pictures" },
+    { id: "h4", kind: "scan", at: "2026-11-24T20:30", subject: "TV Shows", sum: "Found 2 new files" },
+    { id: "h5", kind: "order", at: "2026-11-24T20:00", subject: "Seek previews", sum: "Put 6,221 videos in order" },
+    { id: "h6", kind: "guide", at: "2026-11-24T18:00", subject: "412 channels", sum: "Guide to Dec 1" },
+    { id: "h7", kind: "guide", at: "2026-11-24T06:00", subject: "412 channels", sum: "Guide to Nov 30" },
+    {
+      id: "h8",
+      kind: "previews",
+      at: "2026-11-24T03:00",
+      end: "2026-11-24T07:00",
+      subject: "132 videos",
+      sum: "Made, giving way once at 4:10 AM",
+      items: [
+        "The X-Files S06E13 · “Agua Mala”",
+        "The X-Files S06E12 · “One Son”",
+        "Home Alone (1990)",
+        "The X-Files S06E11 · “Two Fathers”",
+      ],
+    },
+    {
+      id: "h9",
+      kind: "backup",
+      at: "2026-11-24T03:00",
+      end: "2026-11-24T03:04",
+      subject: "The nightly backup",
+      sum: "418 MB, checked",
+    },
+    { id: "h10", kind: "order", at: "2026-11-23T20:00", subject: "Seek previews", sum: "Put 6,353 videos in order" },
+    { id: "h11", kind: "guide", at: "2026-11-23T18:00", subject: "412 channels", sum: "Guide to Nov 30" },
+    { id: "h12", kind: "identify", at: "2026-11-23T14:13", subject: "Fall 2 (2026)", sum: "Matched" },
+    { id: "h13", kind: "read", at: "2026-11-23T14:12", subject: "Movies", sum: "Read 1 new file" },
+    { id: "h14", kind: "scan", at: "2026-11-23T14:12", subject: "Movies", sum: "Found 1 new file" },
+    {
+      id: "h15",
+      kind: "previews",
+      at: "2026-11-23T03:00",
+      end: "2026-11-23T07:00",
+      subject: "153 videos",
+      sum: "Made",
+      items: ["The X-Files S06E10 · “Tithonus”", "The X-Files S06E09 · “S.R. 819”", "Shrek 2 (2004)"],
+    },
+    {
+      id: "h16",
+      kind: "backup",
+      at: "2026-11-23T03:00",
+      end: "2026-11-23T03:04",
+      subject: "The nightly backup",
+      sum: "417 MB, checked",
+    },
+  ];
+  // Each kind's numbers over the last week, from the job record.
+  const STATS = {
+    previews: () => [
+      ["A night", `about ${PREV.perNight}`],
+      ["Each video", "about 1 min 47 s"],
+      ["Failed, 7 days", String(failsOf("previews").length || "None")],
+    ],
+    scan: () => [
+      ["New files, 7 days", "38"],
+      ["Each scan", "about 4 s"],
+      ["Failed, 7 days", "None"],
+    ],
+    read: () => [
+      ["A day", "about 6 files"],
+      ["Each file", "under a second"],
+      ["Failed, 7 days", String(failsOf("read").length || "None")],
+    ],
+    identify: () => [
+      ["A day", "about 5 titles"],
+      ["Each", "about 2 s"],
+      ["Failed, 7 days", "None"],
+    ],
+    artwork: () => [
+      ["A day", "about 30 pictures"],
+      ["Each", "about 1 s"],
+      ["Failed, 7 days", "None"],
+    ],
+    order: () => [
+      ["Runs a day", "24"],
+      ["Each run", "about 2 s"],
+      ["Failed, 7 days", "None"],
+    ],
+    backup: () => [
+      ["Each", "about 4 min"],
+      ["Size", "418 MB"],
+      ["Failed, 30 days", "1"],
+    ],
+    guide: () => [
+      ["Each update", "about 40 s"],
+      ["Channels", "412"],
+      ["Failed, 7 days", "None"],
+    ],
+  };
+  function historySection() {
+    const fails = TK.scene === "failed" ? FAILS.filter((f) => !TK.retried[f.id]) : [];
+    const rows = fresh()
+      ? []
+      : [
+          ...RUNS.filter((r) => TK.scene !== "notranscoder" || r.kind !== "previews" || r.at < "2026-11-24"),
+          ...fails.map((f) => ({ ...f, failed: true })),
+        ].sort((p, q) => (p.at < q.at ? 1 : -1));
+    const list = rows.filter((r) => (TK.kind === "all" || r.kind === TK.kind) && (!TK.failedOnly || r.failed));
+    const nFails = rows.filter((r) => r.failed && (TK.kind === "all" || r.kind === TK.kind)).length;
+    const kindOpts = `<option value="all">All kinds</option>${KINDS.map((k) => `<option value="${k.id}"${TK.kind === k.id ? " selected" : ""}>${esc(k.name)}</option>`).join("")}`;
+    const filters = `<form class="tk-filters" role="search" aria-label="Filter history" onsubmit="return false">
+      <div class="field"><label for="tk-kind">Kind</label><div class="control"><select id="tk-kind">${kindOpts}</select>${svg("down", "chev")}</div></div>
+      <fieldset class="seg"><legend class="adm-sr">Show</legend><div class="seg-track">
+        <label><input type="radio" name="tk-show" value="all"${TK.failedOnly ? "" : " checked"}><span>Everything</span></label>
+        <label><input type="radio" name="tk-show" value="failed"${TK.failedOnly ? " checked" : ""}><span>Failed${nFails ? ` <span class="count">${nFails}</span>` : ""}</span></label>
+      </div></fieldset>
+    </form>`;
+    const stats =
+      TK.kind !== "all" && !fresh()
+        ? `<dl class="stat-strip tk-stats" aria-label="${esc(kindName(TK.kind))}, the last week">${STATS[TK.kind]()
+            .map(([t, v]) => `<div><dt>${t}</dt><dd><span class="num">${esc(v)}</span></dd></div>`)
+            .join("")}</dl>${TK.kind === "previews" ? nightsChart() : ""}`
+        : "";
+    const shown = TK.more ? list : list.slice(0, 12);
+    const days = [...new Set(shown.map((r) => r.at.slice(0, 10)))];
+    const t = (iso) => clock.format(new Date(iso));
+    const row = (r) => {
+      if (r.failed)
+        return `<li class="tk-row is-failed" id="tk-${r.id}">
+          <time datetime="${r.at}">${t(r.at)}</time>
+          <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span><small class="path">${esc(r.path)}</small></span>
+          <span class="tk-out">${svg("alert")}<span>${esc(r.why)}</span></span>
+          <span class="tk-act"><button type="button" class="btn quiet small" data-tk-retry="${r.id}" aria-label="Try ${esc(r.subject)} again">Try again</button></span>
+        </li>`;
+      const open = !!TK.open[r.id];
+      return `<li class="tk-row" id="tk-${r.id}">
+          <time datetime="${r.at}">${t(r.at)}${r.end ? `<span>–${t(r.end)}</span>` : ""}</time>
+          <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
+          <span class="tk-out">${svg("check")}<span>${esc(r.sum)}</span></span>
+          <span class="tk-act">${r.items ? `<button type="button" class="btn quiet small" data-tk-open="${r.id}" aria-expanded="${open}" aria-controls="tk-${r.id}-items">Which${svg("chevdown", "chev")}</button>` : ""}</span>
+          ${r.items ? `<ul class="tk-items" id="tk-${r.id}-items"${open ? "" : " hidden"}>${r.items.map((x) => `<li>${esc(x)}</li>`).join("")}<li class="tk-items-more">And ${num(parseInt(r.subject) - r.items.length)} more</li></ul>` : ""}
+        </li>`;
+    };
+    const body = !rows.length
+      ? `<p class="tk-none">Nothing has finished yet. Each job shows here as it ends.</p>`
+      : !list.length
+        ? `<p class="tk-none">${TK.failedOnly ? "Nothing failed." : "Nothing here yet."}</p>`
+        : days
+            .map(
+              (d) => `<section class="tk-day" aria-labelledby="tkd-${d}"><h3 id="tkd-${d}">${dayName(d)}</h3>
+            <ul class="tk-list">${shown
+              .filter((r) => r.at.startsWith(d))
+              .map(row)
+              .join("")}</ul>
+            ${TK.failedOnly || (TK.kind !== "all" && TK.kind !== "scan" && TK.kind !== "order") ? "" : `<p class="tk-folded">And ${d === "2026-11-24" ? 118 : 141} checks that found nothing new.</p>`}</section>`,
+            )
+            .join("") +
+          (list.length > shown.length
+            ? `<button type="button" class="btn secondary hist-more" data-tk-more>Show earlier</button>`
+            : "");
+    return `<section class="tasks-sec tk-hist" aria-labelledby="tk-hist-h" id="tk-history">
+      <h2 id="tk-hist-h" tabindex="-1">History</h2>
+      ${filters}${stats}<p class="adm-sr" role="status">${plural(list.length, "job")}</p>${body}
+    </section>`;
+  }
+
+  function tasksPage() {
+    // A card's place follows its state, not its kind: what's working, waiting,
+    // paused or failing comes first, in full; what's up to date after, small.
+    const cards = KINDS.filter((k) => !k.noCard).map(kindCard);
+    const active = cards.filter((c) => !c.includes(" is-compact")),
+      quietOnes = cards.filter((c) => c.includes(" is-compact"));
+    return frame(
+      "tasks",
+      `<h2 class="adm-sr">What the server is doing</h2>
+      <div class="wk-grid">${movingCard()}${active.join("")}</div>
+      ${quietOnes.length ? `<div class="wk-grid wk-quiet">${quietOnes.join("")}</div>` : ""}
+      <p class="wk-order">${svg("list")}<span>Work goes in one order: what someone opened first, then new files, then what’s likely to be watched next. Playback always comes first.</span></p>
+      <div class="tk-pair">${comingUp()}${dayStrip()}</div>
+      ${historySection()}`,
+    );
+  }
+
+  // For Settings → Libraries' line: how seek previews are going.
+  window.boshTasks = {
+    summary: () => {
+      if (TK.scene === "idle") return { done: true, text: `Seek previews: all ${num(PREV.total)} made.` };
+      if (isPaused("previews"))
+        return { text: `Seek previews: ${num(prevDone())} of ${num(PREV.total)} made, paused.` };
+      if (TK.scene === "notranscoder")
+        return { text: `Seek previews: ${num(prevDone())} of ${num(PREV.total)} made. They need the transcoder.` };
+      return {
+        text: `Seek previews: ${num(prevDone())} of ${num(PREV.total)} made, about ${plural(nights(), "night")} to go.`,
+      };
+    },
+  };
 
   /* ---------- Dashboard ---------- */
 
@@ -1467,6 +1963,124 @@
     );
   }
 
+  // Redraws Tasks in place, keeping the scroll, and puts focus back.
+  function redrawTasks(focus) {
+    if (!location.hash.startsWith("#activity/tasks")) return;
+    render(["activity", "tasks"]);
+    if (focus) view.querySelector(focus)?.focus();
+  }
+  function tasksClick(t) {
+    const pause = t.closest("[data-tk-pause]");
+    if (pause) {
+      const id = pause.dataset.tkPause,
+        name = kindName(id);
+      if (isPaused(id)) {
+        delete TK.paused[id];
+        if (id === "previews" && TK.scene === "paused") setScene("evening");
+        A.say(`${name} resumed.`);
+      } else {
+        TK.paused[id] =
+          `By ${viewerIsOwner() ? "Simon" : "Jordan"}, just now. Nothing more is done until it’s resumed.`;
+        if (id === "previews") TK.asked = false;
+        A.say(`${name} paused. The rest goes on.`);
+      }
+      redrawTasks(`[data-tk-pause="${id}"]`);
+      return true;
+    }
+    if (t.closest("[data-tk-now]")) {
+      TK.asked = true;
+      redrawTasks("[data-tk-quiet]");
+      A.say("Making seek previews now. It still gives way when something plays.");
+      return true;
+    }
+    if (t.closest("[data-tk-quiet]")) {
+      TK.asked = false;
+      redrawTasks("[data-tk-now]");
+      A.say(`Back to quiet hours. Seek previews resume at ${quiet().from}.`);
+      return true;
+    }
+    const hist = t.closest("[data-tk-history]");
+    if (hist) {
+      TK.kind = hist.dataset.tkHistory;
+      TK.failedOnly = "tkFailed" in hist.dataset;
+      TK.more = false;
+      redrawTasks();
+      const h = view.querySelector("#tk-hist-h");
+      h.scrollIntoView({
+        block: "start",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
+      h.focus({ preventScroll: true });
+      return true;
+    }
+    const retry = t.closest("[data-tk-retry]");
+    if (retry) {
+      const f = FAILS.find((x) => x.id === retry.dataset.tkRetry);
+      retry.setAttribute("aria-disabled", "true");
+      retry.textContent = "Trying again…";
+      A.later(() => {
+        TK.retried[f.id] = true;
+        const row = document.getElementById("tk-" + f.id);
+        if (row) {
+          row.classList.remove("is-failed");
+          row.querySelector(".tk-out").innerHTML =
+            `${svg("check")}<span>${f.kind === "previews" ? "Made, just now" : "Read, just now"}</span>`;
+          retry.remove();
+        }
+        A.say(`${f.subject}: ${f.kind === "previews" ? "seek previews made" : "read"}.`);
+      }, 1200);
+      return true;
+    }
+    const all = t.closest("[data-tk-retry-all]");
+    if (all) {
+      const id = all.dataset.tkRetryAll,
+        list = failsOf(id);
+      all.setAttribute("aria-disabled", "true");
+      all.textContent = "Trying again…";
+      A.later(() => {
+        // One comes right; the others fail the same way again, so they stay.
+        TK.retried[list[0].id] = true;
+        redrawTasks(`[data-tk-history="${id}"]`);
+        A.say(
+          list.length > 1
+            ? `${list[0].subject} worked. ${plural(list.length - 1, "other")} failed again, the same way.`
+            : `${list[0].subject} worked.`,
+        );
+      }, 1400);
+      return true;
+    }
+    const unfold = t.closest("[data-tk-unfold]");
+    if (unfold) {
+      const id = unfold.dataset.tkUnfold;
+      TK.unfold[id] = !TK.unfold[id];
+      unfold.setAttribute("aria-expanded", TK.unfold[id]);
+      unfold.closest(".wk").classList.toggle("is-open", TK.unfold[id]);
+      return true;
+    }
+    const open = t.closest("[data-tk-open]");
+    if (open) {
+      const id = open.dataset.tkOpen;
+      TK.open[id] = !TK.open[id];
+      open.setAttribute("aria-expanded", TK.open[id]);
+      document.getElementById(`tk-${id}-items`).hidden = !TK.open[id];
+      return true;
+    }
+    if (t.closest("[data-tk-more]")) {
+      TK.more = true;
+      redrawTasks();
+      return true;
+    }
+    const quick = t.closest("[data-tk-backup], [data-tk-guide]");
+    if (quick) {
+      const backup = "tkBackup" in quick.dataset;
+      quick.setAttribute("aria-disabled", "true");
+      quick.innerHTML = `${svg("busy", "spin")}${backup ? "Backing up…" : "Updating…"}`;
+      A.say(backup ? "Backing up now." : "Updating the Live TV guide now.");
+      return true;
+    }
+    return false;
+  }
+
   /* ---------- Rendering ---------- */
 
   function render(parts) {
@@ -1562,47 +2176,7 @@
     }
     const stop = t.closest("[data-sess-stop]");
     if (stop) return stopDialog(stop.dataset.sessStop);
-    const jobs = t.closest("[data-kind-jobs]");
-    if (jobs) {
-      const id = jobs.dataset.kindJobs;
-      ACT.shownJobs[id] = !ACT.shownJobs[id];
-      render(["activity", "tasks"]);
-      view.querySelector(`[data-kind-jobs="${id}"]`).focus();
-      return;
-    }
-    const pause = t.closest("[data-kind-pause]");
-    if (pause) {
-      const k = TASKS.classes.flatMap((c) => c.kinds).find((x) => x.id === pause.dataset.kindPause);
-      k.paused = k.paused ? "" : `Paused by ${viewerIsOwner() ? "Simon" : "Jordan"} just now`;
-      render(["activity", "tasks"]);
-      view.querySelector(`[data-kind-pause="${k.id}"]`).focus();
-      A.say(
-        k.paused
-          ? `${k.name} paused. Jobs of this kind wait until it’s resumed; the rest go on.`
-          : `${k.name} resumed.`,
-      );
-      return;
-    }
-    const now = t.closest("[data-job-now]");
-    if (now) {
-      now.setAttribute("aria-disabled", "true");
-      now.textContent = "Runs next";
-      A.say("It runs next: it’s moved to the front, with what someone is waiting on.");
-      return;
-    }
-    const cancel = t.closest("[data-job-cancel]");
-    if (cancel && cancel.dataset.jobPct && !cancel.dataset.armed) {
-      cancel.dataset.armed = "1";
-      cancel.textContent = "Yes, cancel";
-      A.say(`It’s ${cancel.dataset.jobPct}% done and starts over next time. Press again to cancel it.`);
-      return;
-    }
-    if (cancel) {
-      const row = cancel.closest("li");
-      A.say("Canceled. It’s queued again when it’s next needed, as by the next scan.");
-      row.remove();
-      return;
-    }
+    if (tasksClick(t)) return;
     if (t.closest("[data-hist-clear]")) {
       ACT.filters = { profile: "all", library: "all", device: "all" };
       render(["activity", "history"]);
@@ -1623,6 +2197,13 @@
   });
   document.addEventListener("change", (e) => {
     const t = e.target;
+    if (t.id === "tk-kind" || t.name === "tk-show") {
+      if (t.id === "tk-kind") TK.kind = t.value;
+      else TK.failedOnly = t.value === "failed";
+      TK.more = false;
+      redrawTasks(t.id === "tk-kind" ? "#tk-kind" : `[name="tk-show"][value="${t.value}"]`);
+      return;
+    }
     if (t.name === "dash-range") {
       ACT.range = t.value;
       render(["activity", "dashboard"]);
@@ -1677,6 +2258,7 @@
     <a href="#activity/dashboard">Dashboard</a>
     <a href="#activity/history">History</a>
     <label>State <select id="mock-act-state"><option value="live">Live</option><option value="empty">A new server: nothing playing, nothing waiting</option><option value="stale">Live updates lost</option></select></label>
+    <label>Tasks <select id="mock-tk-scene"><option value="evening">Evening: previews wait for quiet hours</option><option value="quiet">Quiet hours: working through the backlog</option><option value="yield">Quiet hours: giving way to playback</option><option value="paused">Seek previews paused</option><option value="failed">Some failed</option><option value="idle">Nothing running or waiting</option><option value="notranscoder">No transcoder</option></select></label>
     <label><input type="checkbox" id="mock-act-jordan"> Signed in as Jordan, an administrator, not the owner</label>
     <label><input type="checkbox" id="mock-act-stopfail"> Stopping a session fails</label>
     <button type="button" id="mock-act-new">Someone starts playing</button>`,
@@ -1687,6 +2269,30 @@
   };
   group.querySelector("#mock-act-state").onchange = (e) => {
     ACT.state = e.target.value;
+    rerender();
+  };
+  function setScene(v) {
+    TK.scene = v;
+    TK.asked = false;
+    TK.paused = {};
+    TK.retried = {};
+    group.querySelector("#mock-tk-scene").value = v;
+  }
+  // ?tasks=quiet (or another scene) opens Tasks in that state, for review tools.
+  const askedScene = new URLSearchParams(location.search).get("tasks");
+  if (askedScene) setScene(askedScene);
+  // ?kind=previews opens Tasks with History filtered to that kind.
+  const askedKind = new URLSearchParams(location.search).get("kind");
+  // ?unfold=backup opens that small card, as a tap on its name does on a phone.
+  const askedUnfold = new URLSearchParams(location.search).get("unfold");
+  if (askedUnfold) TK.unfold[askedUnfold] = true;
+  if (askedKind && KINDS.some((k) => k.id === askedKind)) TK.kind = askedKind;
+  if (new URLSearchParams(location.search).get("activity") === "empty") {
+    ACT.state = "empty";
+    group.querySelector("#mock-act-state").value = "empty";
+  }
+  group.querySelector("#mock-tk-scene").onchange = (e) => {
+    setScene(e.target.value);
     rerender();
   };
   group.querySelector("#mock-act-jordan").onchange = (e) => {

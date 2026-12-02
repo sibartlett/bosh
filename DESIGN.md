@@ -1762,21 +1762,50 @@ to play.
   reduced motion) and a done notice names what stopped and the message.
   A failure is a problem notice in the dialog, and the button says Try
   again.
-- **Tasks**: `subheading` sections: **Running now** (rows: the kind in
-  semibold, its subject `muted` under it; progress as the scan bar with
-  its figure, or what it holds with a small spinner; Cancel), **In line**
-  with its total and a line on the order, then the classes in order
-  (Waiting, Live, New, Upkeep, Idle), each its name, what it's for and
-  its count, and its kinds as indented rows (the kind and how many, an
-  icon and why:
-  a clock for waiting, the disk, pause for giving way; **Jobs** as a
-  disclosure listing the next few with Run now and Cancel and "And 34
-  more jobs, in the order they'll run"; **Pause**, or **Resume** as a
-  secondary button with a Paused pill and who paused it); empty classes
-  fold into one `muted` line after them. Cancel on a job partway turns
-  into **Yes, cancel** and says how far it got. Then **Trying again
-  later** (the reason and the next try), and **Coming up** (time, then
-  what). Rows are hairlines, not cards.
+- **Tasks**: what the server is doing, by kind of work, never as its
+  queue: no classes, job counts or "in line". From the top: [a card per
+  kind of work](#a-card-per-kind-of-work), a `muted` line on the order
+  work goes in, then **Coming up** beside **The last 24 hours**, then
+  **History**. No lede: the cards say it.
+- **Coming up**: `subheading`, then hairline rows, the time then what,
+  only what's worth knowing, in plain words: when quiet hours start and
+  what runs then ("3:00 AM Quiet hours start: seek previews carry on,
+  6,221 to go"; "…Seek previews stay paused" while paused), the nightly backup,
+  the next Live TV guide update, and in quiet hours when they end. Checks
+  that repeat every few minutes or hourly (reading files, connections,
+  artwork, identifying, folder walks, is the backup due) never show:
+  they're how Bosh works, not what it will do.
+- **The last 24 hours**: `subheading`, one `muted` line saying what
+  matters with its figures in semibold ("Busy for **3 h 30 min** of last
+  night's quiet hours, giving way while something played at **4:10
+  AM**."), then a strip in half hours: **Watching** as `chart-3` columns
+  (streams at once, up to 5) over **Background work** as `chart-2` blocks
+  (how much of each half hour it was busy), each lane named at its left
+  with its key, quiet hours as a band behind both (as the nights chart's), hairline
+  bases, four hour ticks and "Now" under it in `text-2xs`. It's small, so
+  no tip: it has an accessible name with its line, and **Show as a
+  table** (a row a half hour). On phones the lane names go above it.
+- **History**: `subheading`, from the server's job record: a row per
+  finished job. **Kind** (a select: All kinds, then each kind) and a
+  segmented choice, **Everything** or **Failed** with its count, in a
+  row. With one kind chosen, [the stat strip](#the-stat-strip) of its
+  last week sits above the rows (and for seek previews, The last 7
+  nights under it): seek previews say **A night** (about
+  134), **Each video** (about 1 min 47 s), **Failed, 7 days**; the others
+  their own pair and failures ("A day", "Each file", "Runs a day",
+  "Size"). Then days (Today, Yesterday, the date) at semibold
+  `text-base`, each hairline rows: the time (a span for a run, "3:00
+  AM–7:00 AM"), the kind in semibold with its subject, what came of it
+  with a `primary` check ("Read 2 new files", "418 MB, checked"), and an
+  action at the right. A night's seek previews fold into one row ("132
+  videos · Made, giving way once at 4:10 AM") with **Which** opening the
+  videos; runs that found nothing (scans, ordering) fold into a `muted`
+  line at each day's foot ("And 118 checks that found nothing new.").
+  Failures never fold: the title, its path in `mono` `text-xs` under it,
+  the reason in plain words with a `caution` alert, and **Try again**,
+  which says "Trying again…" and then what came of it in the row. Show
+  earlier at the foot. On phones a row stacks the time, the kind and
+  subject, and the outcome, its action at the right.
 - **Dashboard**: a segmented choice (24 hours, 7 days, 30 days, named in
   full for screen readers), then [chart cards](#sparklines-and-charts):
   streams by how they play across the width, then two to a row from
@@ -1799,18 +1828,21 @@ to play.
   length at the right.
 - **States**: nothing playing is an empty state (the film icon, "Nothing's
   playing", what shows here, and See what was watched) while The server
-  stays beside it; nothing waiting says Bosh is caught up and keeps Coming
-  up; no plays, and no plays for these filters with Clear filters; the
+  stays beside it; on Tasks, a new server's cards say "Nothing to do yet"
+  (a dash) and "Hasn't run yet", Backups its first time, the charts and History "Nothing yet"; no plays, and no plays for these filters with Clear filters; the
   dashboard's lines say "Nothing yet" over empty axes. Lost updates keep
   everything under a trouble notice with Try now. A profile that isn't an
   administrator reaching the address reads what Activity is and who it's
   for, with Go to Home.
 - **Phones**: the tabs scroll sideways if they must; the stat strip is
   three short columns, their second lines under them; cards one to a row,
-  their picture a little shorter; The server after the cards; task rows
-  put why under the name and the buttons at the right.
+  their picture a little shorter; The server after the cards; Tasks' cards
+  one to a row, those up to date folded to a line each, Coming up above The
+  last 24 hours.
 - **TV**: two cards to a row, The server after them, the card holding focus
-  ringed as a poster is; text at the TV's sizes.
+  ringed as a poster is; Tasks' cards three to a row, the small ones
+  four, a card holding focus ringed the same way; text at the
+  TV's sizes.
 - Owner or not: Jordan's view (the mock's switch) simply has fewer cards,
   totals and history rows, with nothing marking what's left out. The
   server's numbers are the same for both.
@@ -1953,95 +1985,127 @@ with a line on who holds them and the reserve, and a link to Providers;
 the dashboard adds **Live TV connections, by provider**, stacked columns
 in the three chart steps, a provider a step, its limit in the legend.
 
+### A card per kind of work
+
+Activity → Tasks (`index.html#activity/tasks`): one card for each kind of
+work the server does, so the owner reads what each is doing, not how the
+queue holds it. The mock's **Activity** group has a **Tasks** switch for
+each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
+`notranscoder` in the address; `?kind=previews` opens History on a kind).
+
+- **The kinds**, each an equal card: **Seek previews**, **Scans**,
+  **Reading files**, **Identifying**, **Artwork**, **Backups**, **Live TV
+  guide**, and **Moving in from Plex** while a move runs. Kinds built
+  later (intro and credits markers, chapter pictures, subtitles) join as
+  cards. Ordering background work has no card: it decides nothing the
+  owner does, so its runs show only in History.
+- **Place follows state, not kind**: what's working, waiting, paused,
+  can't run or has failures comes first, in full, in a grid
+  (`minmax(320px, 1fr)`); what's up to date or next at a time comes
+  after, small, in its own grid (`minmax(240px, 1fr)`). Within each, the
+  kinds keep the order above (the way a new file goes), so on a night
+  artwork is busy, Artwork leads. On phones the small ones fold into one
+  `raised` box, a hairline row each: the kind, its state with its icon,
+  and History. The kind's name is a button (48px tall, a chevron that
+  turns, `aria-expanded`): a tap opens the whole card in place, in the
+  box, with its last run and every action (Back up now, Update now), and
+  another tap folds it again. More than one can be open. Wider screens
+  show small cards whole, so the name is plain text there (`?unfold=backup`
+  opens one in the mock).
+- **The card**: `raised`, a `line` edge, `radius-lg`, each its own
+  height. Its name in
+  semibold `text-md`; its **state** with an icon, in `ink` at weight 500,
+  with a `muted` line under it only when it adds something; **progress**
+  where there's a backlog: the scan bar, then "**941** of 7,162 videos" and
+  "6,221 to go, about 47 nights" at the right, tabular (the nights at the
+  pace of the last week's); **what happened last**, `ink-soft` `text-sm`:
+  "Last ran 8:31 PM: matched 2 episodes of The X-Files"; failures; and
+  its **actions** at the foot as small quiet buttons, the one to act on
+  as secondary, **History** last (it filters History to the kind and
+  moves focus there; Seek previews' says **See the last 7 nights**, as
+  that's where its chart is). **Pause** shows only while a kind has work
+  going or waiting: a kind that's up to date has nothing to pause. A
+  small card is its name at `text-base`, its state in `ink-soft`
+  `text-sm`, its last run in `muted` `text-xs`, and its actions.
+- **States, in words** (each with its icon; color never alone):
+  - *Working*: a small spinner and what it's on: "Working on The X-Files
+    S06E14", with "In quiet hours, until 7:00 AM. 38 made tonight." under
+    it for a backlog. Its last line drops "Last ran", which would read as
+    stale: "Last night, 3–7 AM: made 132".
+  - *Up to date*: a `primary` check, for kinds that work through what
+    arrives (seek previews, scans, reading files, identifying, artwork).
+    For seek previews once all are made, "All 7,162 videos have them."
+    and no bar.
+  - *Next at a time*: a `primary` clock, with the day when it isn't
+    plain: "Next tonight, 3:00 AM", "Next tomorrow, 6:00 AM", "Next on
+    Dec 3", or "Next at 6:00 AM" when that's later today. It's for kinds
+    that run on a schedule (backups, the Live TV guide), on a new server
+    too. Either way "Last ran …" sits under it, with its day too ("Last
+    ran this morning, 3:00 AM: 418 MB, checked").
+  - *Waiting for quiet hours*: a clock, "Waits for quiet hours, 3–7 AM",
+    and under it **Change quiet hours** (underlined, to Settings →
+    Server), with **Make them now** (secondary) and **Pause**.
+  - *Giving way*: a clock (pause is Paused's alone), "Giving way:
+    something's playing", and "It picks
+    up a minute after playback stops." No action: making it go would
+    wait just the same.
+  - *Made now, as asked*: a spinner, "Making them now, as you asked",
+    "Working on …. It still gives way when something plays."; **Back to
+    quiet hours** takes Make them now's place, and focus moves to it.
+  - *Paused*: pause, "Paused", "By Simon, today at 7:12 PM. Nothing more
+    is made until it's resumed."; the name and state go `ink-soft`, the
+    bar fades, and **Resume** is secondary. Pausing a kind pauses only
+    it; the rest goes on.
+  - *Can't run*: a `danger` alert, "Can't run without the transcoder",
+    "Bosh can't find FFmpeg on this server.", the bar kept without
+    nights, and **Transcoder settings** (to Settings → Playback).
+    Coming up says seek previews need the transcoder first.
+  - *Failures*: an up-to-date kind's state says it ("Up to date, but for
+    1 file"), as that's why it's in front; then a `caution-soft` box under
+    what happened last, a
+    `caution` alert and "3 videos couldn't be made", **Try them again**
+    and **See which** (History, the kind and Failed chosen). Never
+    `danger`: they still play, so nothing is added to the attention
+    badge. Trying again tries all; those that fail the same way stay,
+    and a polite line says how many.
+- **The last 7 nights** isn't on the card: it's part of Seek previews'
+  numbers in History (see Activity → History on Tasks), under its stat
+  strip, as a chart card: **The last 7 nights**, a `muted` line on what
+  matters ("Fewest on **Friday**, when something played from 3:50 AM.";
+  "**None** last night: the transcoder was missing."), a legend (Quiet
+  hours, Making them, Something playing), then a row a night: the day in
+  `text-xs`, a strip from two hours before quiet hours to an hour after
+  (quiet hours a band of `chart-1` at 28%, when previews were made as a
+  `chart-2` bar, playback as a thin `chart-3` bar above it), and how many
+  were made as a short `chart-2` bar with the figure, tabular. Its ticks
+  are the strip's start and quiet hours' start and end. It has an
+  accessible name with each night's count, and **Show as a table**
+  (night, made, what played when).
+- **The order**: one `muted` line under the cards, with a list icon:
+  "Work goes in one order: what someone opened first, then new files, then
+  what's likely to be watched next. Playback always comes first." That's
+  all of the queue the page shows.
+
 ### Background work
 
-`index.html#settings/libraries`, at the foot of the Libraries tab, under
-the library cards; built when seek previews are, and drawn with all four
-kinds (the mock's **Administration** group switches seek previews'
-state, and **First build: seek previews only**). Hairline rows, not
-cards, as Activity's tasks are.
+Settings keeps only settings; how the work goes is Activity → Tasks's.
 
-- **The head**: "Background work" at `subheading`, a line on what it is
-  ("…made from whole files when it bothers no one: never while something
-  plays, and one file at a time from each hard disk"), then **Quiet hours** on
-  a line with a clock: "2:00 AM to 6:00 AM, learned from when things
-  play. What's likely to be watched soon goes first, at any hour.", with
-  **Change** (quiet, `aria-expanded`). Change opens radio rows in place:
-  Learn quiet hours from when things play (the four quietest hours, at
-  least, and what they are now), or These hours, with From and To
-  selects over all 24 hours (shown only once These hours is chosen) on
-  the server's clock and named time zone; each choice saves on its own
-  (Saved beside Change). It's one setting for the server, so it sits
-  here, not on a library.
-- **A row per kind**, in the order they're built: **Seek previews**,
-  Intro and credits markers (shows libraries only), Chapter pictures,
-  Subtitle extraction. Three columns from 681px: the kind in semibold
-  with what it gives `muted` under it (32ch); what it's doing; one
-  action at the right. What it's doing is a line with an icon, then the
-  scan's bar (`accent`, `primary` once done) at 520px at most, then
-  "5,174 of 6,378 videos · 1,204 to go" with the space it takes at the
-  right, tabular; while there's work left, the time it should take at
-  the pace of the last week's quiet hours ("1,204 to go, about 2
-  nights"). The counts are of the files it applies to: a kind for shows
-  counts episodes.
-- **Found from the top**: the Libraries tab's head carries one `ink-soft`
-  line under its tabs, "Background work: 1,204 seek previews to go, from
-  2:00 AM." (naming the first kind that has work left, or "all up to
-  date" when none has) with **See Background work** (a link-styled button that
-  scrolls to the section and moves focus to its heading), since the
-  section sits under every library card.
-- **States**, each in words, never color alone:
-  - *Never run*: a clock, "Not made yet. Starts at 2:00 AM, in quiet
-    hours, with what's likely to be watched soon." An empty bar, 0 of
-    6,378, no size. **Make them now**.
-  - *Making them*: a small spinner, "Making them for Home Alone 2 (1992),
-    38 %", and under it why now: "In quiet hours, until 6:00 AM" or
-    "Someone opened it, so it goes first, whatever the hour". No action:
-    it's already going.
-  - *Waiting*: why, with its icon: pause for playback ("Waiting while
-    something plays, and for a minute after. Quiet hours start at 2:00
-    AM.") or the processors being busy, with no action, since Make them
-    now would wait just the same; a clock for quiet hours ("Waiting for
-    quiet hours, from 2:00 AM") or a first scan, with **Make them now**;
-    "Waiting for the seek previews it's cut from" for chapter pictures,
-    with no action, as it can't go first.
-  - *Paused* in Activity: pause, "Paused in Activity by Simon today at
-    7:12 PM" and **Resume it in Activity → Tasks** under it, a link:
-    pausing belongs to Tasks, so it's undone there.
-  - *Made now, as asked*: "Making them now, as you asked: …", and under
-    it "Until all 6,378 are done. It still waits while anything plays,
-    and takes one file at a time from each hard disk." **Back to quiet
-    hours** (quiet) replaces Make them now, and focus moves to it.
-  - *Done*: a `primary` check, "Up to date. New videos get them in quiet
-    hours, or at once when someone opens them." The full bar in
-    `primary`.
-  - *Failed files*: the state line says "Up to date, but for 3 files it
-    couldn't make." and under it a disclosure in `ink-soft` with the
-    alert icon in `caution` (never `danger`: they play), "3 files
-    couldn't be made: see which"; open, a
-    `muted` line ("Bosh tries again when a file changes. Their videos
-    still play; the seek bar shows the time without a picture.") and a
-    hairline row per file: its path (`mono`), the reason in plain words
-    ("The file looks damaged: its video couldn't be read."), the
-    transcoder's own words under it, small, `mono`, `muted` ("The
-    transcoder said: …"), and **Try again**, which says "Trying again…"
-    and then what came of it in the row. Folded by default: they play,
-    so it's not a problem notice and adds nothing to the attention
-    badge.
-  - *Off for some libraries*: "Off for Kids Movies." in `ink-soft` under
-    the counts, which leave those libraries out.
-  - *Off in every library*: the row stays, `muted`, with a dash: "Off in
-    every library. Turn it on in a library's Edit page." No bar, no
-    action.
-- **First build**: only Seek previews' row, and a `.later-note` after it:
-  "Intro and credits markers, chapter pictures and subtitle extraction
-  come in later updates, each in its own row here." Each adds its row,
-  and its switch on the Edit page, when it's built.
+- **Quiet hours**, in Settings → Server after History, since they're one
+  setting for the server and every kind of heavy work that can wait uses
+  them: "Quiet hours" at `subheading`, the line "When heavy work that can
+  wait is done, like seek previews." with **See how it's going** (to
+  Tasks), and radio rows, each saving on its own: **Learn them from when
+  things play** ("The four quietest hours, at least: now 3:00 AM to 7:00
+  AM.") or **These hours** ("On the server's clock, Eastern Time."), with
+  From and To selects over all 24 hours once chosen.
+- **Settings → Libraries** has one `ink-soft` line under its tabs, a clock
+  (a check once all are made): "Seek previews: 941 of 7,162 made, about 47
+  nights to go." with **See Tasks**. The section at its foot is gone.
 - **A library's own kinds**: its Edit page
   (`index.html#settings/libraries/library`) gets **Background work**
   after the form, before Remove this library: a line on what it is ("What
   Bosh makes from the files in Movies…") with "See how it's going"
-  (underlined, to the Libraries tab), and a switch per kind the
+  (underlined, to Activity → Tasks), and a switch per kind the
   library can have (no markers for a movies library), each saving on its
   own, its hint saying what it gives. Off, the hint says what was made is
   kept ("Off. The 7.2 GB already made is kept, so it's back at once if
@@ -2051,19 +2115,12 @@ cards, as Activity's tasks are.
   again if turned back on). A library with `.strm` copies has one more
   switch, **Also for .strm copies** (off: it reads whole streams), and a
   metered location's line says it gets none unless allowed in its
-  folder's settings.
+  folder's settings. **First build: seek previews only** (the mock's
+  Administration group) shows its one switch.
+- **Backups** keep their time in Settings → Backups.
 - **Settings → Playback** loses "Extract text subtitles ahead of time":
-  its place is this section's Subtitle extraction, per library, and a
-  line in Subtitles says so with a link here.
-- **Phones**: the row stacks: the kind and its line, what it's doing,
-  the bar and counts, then the action at the left; the failed files'
-  rows put Try again under the reason.
-- **Activity → Tasks** shows the same work as jobs: Making seek previews
-  under Running now (its title and copy, why it's running, "a transcoder
-  slot"), and in Idle with its count and the same reason as here
-  ("Waiting for quiet: something is playing. Quiet hours start at 2:00
-  AM."); its counts match this row's to go. Make them now here runs the
-  kind's backlog; Run now there runs one job.
+  its place is a library's Subtitle extraction switch, and a line in
+  Subtitles says so with a link.
 
 ### Moving in
 
@@ -2072,7 +2129,7 @@ of its own in the Media group, after Libraries: bringing a Plex server
 over ([moving-in.md](specs/moving-in.md)). Plex is named here, since it's
 what the household moves from; a tool that drew on posters is "a tool".
 Built from Settings' pieces (switch rows, notices, facts, pills, the
-Background work rows); the mock's **Moving in (phase 1c)** group reaches
+hairline rows); the mock's **Moving in (phase 1c)** group reaches
 every state below.
 
 - **Before anything**: the area's line, then "From Plex, without starting
@@ -2141,7 +2198,7 @@ every state below.
   becomes the profile's PIN." with Change. Your own row offers **Type your
   PIN**, optional, only where your Plex profile has one. Friends are one line under the list, with
   Users linked for inviting them.
-- **What to bring** (`…/plan/bring`): Background work's hairline rows, a
+- **What to bring** (`…/plan/bring`): hairline rows, a
   `tint-soft` icon chip, a switch, and under it what was found in counts
   (watched, resume points, ratings, plays; collections and smart ones,
   playlists; matches, edits, chosen posters; recording rules).
@@ -2170,8 +2227,9 @@ every state below.
   time left, a bar, **See how it's going**; waiting or signed out, the
   reason and the action), and a profile whose history is coming one quiet
   line ("What you watched on Plex is on its way."); the indicator lists
-  the move (and whether it waits); Activity → Tasks lists it under Running
-  now with **Open** in place of Cancel, since it's stopped where it's run.
+  the move (and whether it waits); Activity → Tasks gives it a card of its
+  own while it runs, first, with **Open** in place of Pause,
+  since it's stopped where it's run.
 - **When it ends** (`#settings/moving-in`): a `tint-soft` banner with a
   `primary` tick ("Moved in from Plex", when, **See everything that came
   over**), or a `sunken` one with a `caution` alert ("Moved in, but for a
