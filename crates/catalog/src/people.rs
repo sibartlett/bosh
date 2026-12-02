@@ -384,23 +384,60 @@ impl Catalog {
     /// of their ids, after `after`, with the waits
     /// [`Catalog::artwork_to_fetch`] keeps for works' pictures.
     pub async fn photos_to_fetch(&self, after: Option<Uuid>, limit: u32) -> Result<Vec<PhotoToFetch>, CatalogError> {
+        self.photos_to_fetch_past(after, &[], limit).await
+    }
+
+    /// [`Catalog::photos_to_fetch`], passing over photos on the servers
+    /// `hosts` names (those taken as down).
+    pub async fn photos_to_fetch_past(
+        &self,
+        after: Option<Uuid>,
+        hosts: &[String],
+        limit: u32,
+    ) -> Result<Vec<PhotoToFetch>, CatalogError> {
         let now = now_ms(&self.context);
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
+        let hosts = crate::artwork::host_patterns(hosts);
         let rows = sqlx::query!(
             r#"SELECT id AS "id!: Uuid", photo_url AS "url!" FROM people
                WHERE photo IS NULL AND photo_url IS NOT NULL
                  AND (photo_retry_at IS NULL OR photo_retry_at <= ?1 OR photo_retry_at > ?1 + ?4)
                  AND (?2 IS NULL OR id > ?2)
+                 AND NOT EXISTS (SELECT 1 FROM json_each(?5) h WHERE photo_url LIKE h.value ESCAPE '\')
                ORDER BY id LIMIT ?3"#,
             now,
             after,
             limit,
-            longest
+            longest,
+            hosts
         )
         .fetch_all(self.db.read())
         .await?;
         Ok(rows.into_iter().map(|r| PhotoToFetch { person: r.id, url: r.url }).collect())
+    }
+
+    /// How many photos due to be fetched are on the servers `hosts` names.
+    pub async fn photos_waiting_on(&self, hosts: &[String]) -> Result<u64, CatalogError> {
+        if hosts.is_empty() {
+            return Ok(0);
+        }
+        let now = now_ms(&self.context);
+        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let hosts = crate::artwork::host_patterns(hosts);
+        // Those due now, as `photos_to_fetch_past` would read them.
+        let n = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM people
+               WHERE photo IS NULL AND photo_url IS NOT NULL
+                 AND (photo_retry_at IS NULL OR photo_retry_at <= ?2 OR photo_retry_at > ?2 + ?3)
+                 AND EXISTS (SELECT 1 FROM json_each(?1) h WHERE photo_url LIKE h.value ESCAPE '\')"#,
+            hosts,
+            now,
+            longest
+        )
+        .fetch_one(self.db.read())
+        .await?;
+        Ok(u64::try_from(n).unwrap_or(0))
     }
 
     /// `photo` was fetched into the blob store as `hash`; `false` when the

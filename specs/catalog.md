@@ -487,9 +487,10 @@ the administrator turns it off.
 - A picture server that fails 16 times in a row in a run is taken as down
   for half an hour: its pictures are passed over, by that run and those
   after it, not each tried and put off, while other servers' are still
-  fetched. A run that found every server it needed down waits as long
-  before the next, rather than end at a cap and start again every few
-  minutes.
+  fetched; people's photos as well as works' pictures. Those passed over
+  are counted as skipped. A run that found every server it needed down
+  waits as long before the next, rather than end at a cap and start
+  again every few minutes.
 - Generated pictures (frame grabs, seek previews, chapter pictures) are
   named by the file's fingerprint together with its probe's duration and
   stream layout, not stored per work, so they follow a file that moves. A

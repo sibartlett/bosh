@@ -807,10 +807,7 @@ async fn a_server_down_for_long_is_passed_over_and_the_others_fetched() {
         "the down server is asked until it's taken as down, a page at most past it: {tried}"
     );
     assert_eq!(fetched.failed, tried, "{fetched:?}");
-    assert!(
-        fetched.down <= 104 - tried,
-        "the rest of its page is passed over, the pages after leave it out: {fetched:?}"
-    );
+    assert_eq!(fetched.down, 104 - tried, "the rest wait for it, passed over: {fetched:?}");
     assert_eq!(fetched.fetched, 1, "the other server's picture is fetched");
     // Not put off one by one: the rest still wait to be fetched.
     assert_eq!(s.catalog.artwork_to_fetch(&[], 200).await.unwrap().len(), 104 - tried);
@@ -818,5 +815,5 @@ async fn a_server_down_for_long_is_passed_over_and_the_others_fetched() {
     // The next run, within the half hour, doesn't ask the down server.
     let again = fetcher.fetch_all(|| false).await.unwrap();
     assert_eq!(*asked.lock().unwrap(), tried, "{again:?}");
-    assert_eq!((again.fetched, again.failed), (0, 0), "{again:?}");
+    assert_eq!((again.fetched, again.failed, again.down), (0, 0, 104 - tried), "they still wait for it: {again:?}");
 }

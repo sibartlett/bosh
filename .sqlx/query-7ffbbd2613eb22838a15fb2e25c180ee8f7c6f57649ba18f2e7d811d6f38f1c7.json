@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id!: Uuid\", photo_url AS \"url!\" FROM people\n               WHERE photo IS NULL AND photo_url IS NOT NULL\n                 AND (photo_retry_at IS NULL OR photo_retry_at <= ?1 OR photo_retry_at > ?1 + ?4)\n                 AND (?2 IS NULL OR id > ?2)\n               ORDER BY id LIMIT ?3",
+  "query": "SELECT id AS \"id!: Uuid\", photo_url AS \"url!\" FROM people\n               WHERE photo IS NULL AND photo_url IS NOT NULL\n                 AND (photo_retry_at IS NULL OR photo_retry_at <= ?1 OR photo_retry_at > ?1 + ?4)\n                 AND (?2 IS NULL OR id > ?2)\n                 AND NOT EXISTS (SELECT 1 FROM json_each(?5) h WHERE photo_url LIKE h.value ESCAPE '\\')\n               ORDER BY id LIMIT ?3",
   "describe": {
     "columns": [
       {
@@ -27,12 +27,12 @@
       }
     ],
     "parameters": {
-      "Right": 4
+      "Right": 5
     },
     "nullable": [
       true,
       true
     ]
   },
-  "hash": "9e53147c3f0acebd433e23eb0ad8f90153ed887deb4aded251a1eafe2e1be7f2"
+  "hash": "7ffbbd2613eb22838a15fb2e25c180ee8f7c6f57649ba18f2e7d811d6f38f1c7"
 }

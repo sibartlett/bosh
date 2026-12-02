@@ -1117,17 +1117,17 @@ pub(crate) async fn refresh_guides(State(state): State<AppState>, headers: Heade
     };
     // Each is asked whatever another's answer: only none asked fails.
     let mut asked = 0;
-    let mut failed = 0;
+    let mut not_asked = 0;
     for guide in guides {
         match state.jobs.queue(live::GUIDE, &guide.id.to_string(), jobs::Class::Waiting, true).await {
             Ok(()) => asked += 1,
             Err(err) => {
-                failed += 1;
+                not_asked += 1;
                 tracing::error!("a guide's refresh can't be queued: {err}");
             }
         }
     }
-    if failed > 0 && asked == 0 {
+    if not_asked > 0 && asked == 0 {
         return ApiError::new(ErrorCode::Internal, "liveTv.unreadable").into_response();
     }
     StatusCode::ACCEPTED.into_response()

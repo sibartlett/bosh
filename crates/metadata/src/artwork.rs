@@ -158,6 +158,39 @@ impl Fetcher {
         Arc::new(Self { catalog, blobs, http, announcer: Announcer::default(), down_until: Default::default() })
     }
 
+    /// Counts a server's failures for now in a row: at
+    /// [`OUTAGE_IN_A_ROW`] it's taken as down, for [`OUTAGE_WAIT`]. A
+    /// picture kept starts the count again. An address with no server
+    /// isn't counted.
+    fn count_outage(
+        &self,
+        host: &str,
+        outcome: &Outcome,
+        in_a_row: &mut HashMap<String, usize>,
+        down: &mut HashSet<String>,
+    ) {
+        if host.is_empty() {
+            return;
+        }
+        match outcome {
+            Outcome::Failed(Failure { for_good: false, store: false, .. }) => {
+                let failed = in_a_row.entry(host.to_owned()).or_default();
+                *failed += 1;
+                if *failed >= OUTAGE_IN_A_ROW && down.insert(host.to_owned()) {
+                    tracing::warn!(%host, "a picture server is taken as down for half an hour");
+                    self.down_until
+                        .lock()
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .insert(host.to_owned(), self.http.context().clock().elapsed() + OUTAGE_WAIT);
+                }
+            }
+            Outcome::Kept { .. } => {
+                in_a_row.remove(host);
+            }
+            _ => {}
+        }
+    }
+
     /// The servers taken as down that still are; those whose time is up
     /// are tried again.
     fn still_down(&self) -> HashSet<String> {
@@ -200,8 +233,14 @@ impl Fetcher {
         }
         // People's photos come from the same servers: a down one's are
         // passed over too.
-        let down = self.still_down();
-        self.fetch_photos(&stop, &down, &mut fetched).await?;
+        self.fetch_photos(&stop, &mut fetched).await?;
+        // What waits on servers down now, read or not: a run that did
+        // nothing else waits for them (catalog.md#artwork).
+        let down: Vec<String> = self.still_down().into_iter().collect();
+        if !down.is_empty() {
+            let waiting = self.catalog.artwork_waiting_on(&down).await? + self.catalog.photos_waiting_on(&down).await?;
+            fetched.down = usize::try_from(waiting).unwrap_or(usize::MAX);
+        }
         Ok(fetched)
     }
 
@@ -215,30 +254,29 @@ impl Fetcher {
         }
     }
 
-    async fn fetch_photos(
-        &self,
-        stop: &impl Fn() -> bool,
-        down: &HashSet<String>,
-        fetched: &mut Fetched,
-    ) -> Result<(), FetchError> {
+    async fn fetch_photos(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
         let mut after = None;
+        let mut down = self.still_down();
+        let mut in_a_row: HashMap<String, usize> = HashMap::new();
         loop {
             if stop() {
                 fetched.stopped = true;
                 return Ok(());
             }
-            let page = self.catalog.photos_to_fetch(after, PAGE).await?;
+            let past: Vec<String> = down.iter().cloned().collect();
+            let page = self.catalog.photos_to_fetch_past(after, &past, PAGE).await?;
             let Some(last) = page.last() else {
                 return Ok(());
             };
             after = Some(last.person);
             let page = &page;
+            let down_now = &down;
             let full = &AtomicBool::new(false);
             let outcomes: Vec<(usize, Outcome)> = stream::iter(0..page.len())
                 .map(|n| async move {
                     let outcome = match page.get(n) {
                         Some(_) if full.load(Ordering::Relaxed) => Outcome::Skipped,
-                        Some(photo) if down.contains(&host_of(&photo.url)) => Outcome::Down,
+                        Some(photo) if down_now.contains(&host_of(&photo.url)) => Outcome::Down,
                         Some(photo) => self.fetch(&photo.url).await,
                         None => Outcome::Skipped,
                     };
@@ -256,6 +294,7 @@ impl Fetcher {
                 if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
                     store = store.or_else(|| Some(why.clone()));
                 }
+                self.count_outage(&host_of(&photo.url), &outcome, &mut in_a_row, &mut down);
                 if matches!(outcome, Outcome::Down) {
                     fetched.down += 1;
                     continue;
@@ -355,24 +394,8 @@ impl Fetcher {
                 if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
                     store = store.or_else(|| Some(why.clone()));
                 }
-                if let Some(host) = hosts.get(n).filter(|h| !h.is_empty()) {
-                    match &outcome {
-                        Outcome::Failed(Failure { for_good: false, store: false, .. }) => {
-                            let failed = in_a_row.entry(host.clone()).or_default();
-                            *failed += 1;
-                            if *failed >= OUTAGE_IN_A_ROW && down.insert(host.clone()) {
-                                tracing::warn!(%host, "a picture server is taken as down for half an hour");
-                                self.down_until
-                                    .lock()
-                                    .unwrap_or_else(PoisonError::into_inner)
-                                    .insert(host.clone(), self.http.context().clock().elapsed() + OUTAGE_WAIT);
-                            }
-                        }
-                        Outcome::Kept { .. } => {
-                            in_a_row.remove(host);
-                        }
-                        _ => {}
-                    }
+                if let Some(host) = hosts.get(n) {
+                    self.count_outage(host, &outcome, &mut in_a_row, &mut down);
                 }
                 if matches!(outcome, Outcome::Down) {
                     fetched.down += 1;
