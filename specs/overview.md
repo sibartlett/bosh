@@ -611,15 +611,21 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   count still has its run, with its timing and outcome. A run's
   **failures** are its own (failed, gave up) or its items' (a backup that
   couldn't be made, a file whose previews couldn't be made, a guide that
-  couldn't be read).
+  couldn't be read). A run of a kind that works through files (seek
+  previews, probing) keeps which it did and which failed, with why (the
+  first 500), and a kind that can try one of them again does so from
+  the run, in Waiting; a scan's failures are folders that have just
+  become unreadable, each counted once, as the location keeps which its
+  last scan couldn't read.
 - **Checks aren't runs.** A schedule is either something worth saying
   when it next runs (the daily prune, ranking every file daily) or a
   frequent **check** for work (every minute to every hour: probing,
   matching, fetching pictures, walks, Live TV's due refreshes, whether the
   daily backup is due, whether seek previews have a backlog). A run that
   finds nothing to do, because it says so or because it's a check's run
-  and counted nothing, isn't kept: its kind's last check time is, so
-  checks every few minutes never crowd out what did something. A scan
+  and counted nothing, isn't kept: its kind's last check time is, and
+  how many checks found nothing each day, so checks every few minutes
+  never crowd out what did something. A scan
   that changed nothing (a walk that found the folder as it was, a
   location offline, files still being written, looked at again every
   few minutes) is such a run too. Tasks'
@@ -627,7 +633,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   something worth saying: the daily backup's time, quiet hours' start for
   seek previews, Live TV's next lineup or guide refresh, a schedule that
   isn't a check. Work that's due now is said at the next check, which
-  does it, unless that kind is running.
+  does it, unless that kind is running. Back up now while a backup asked
+  for is being made adds nothing.
 - **Kept 30 days**, removed by History's daily prune
   ([ops.md](ops.md#history-and-the-dashboards-numbers)).
 

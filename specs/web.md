@@ -1181,18 +1181,25 @@ as an unknown one does.
   - **Past runs**: a row per finished run from the job record (30 days),
     newest first by day, filtered by kind and by Everything or Failed (the
     address keeps both: `?kind=previews&show=failed`). A night of a
-    backlog's runs is one row, Which opening its parts; a run that failed
-    shows its subject's path and why, with Try again while its job waits
-    to try again; seek previews that couldn't be made show as rows of
-    their own, each with Try again. With one kind chosen, its last week's
+    backlog's runs is one row, Which opening the videos it made ("And 129
+    more" past those kept); a run that failed shows its subject's path
+    and why, with Try again while its job waits to try again; a run some
+    of whose files failed (reading) opens to them with why, and Try them
+    again; seek previews that couldn't be made show as rows of their own,
+    each with Try again. Checks that found nothing fold into a line at
+    each day's foot ("And 118 checks that found nothing new."), not with
+    Failed. Times and days are on the server's clock, as quiet hours and
+    nights are, here and on the cards and in Coming up. With one kind chosen, its last week's
     numbers (a night or a day, the time each takes, failures over 30
     days) and, for seek previews, the last 7 nights: quiet hours, when
     previews were made, playback over them, and how many each night made.
   - The data: each kind summed up (what it's doing, its last run, its
     last check that found nothing, its next time); the runs of the last
-    30 days, newest first, by kind or failures only; each kind's numbers
-    over 1 to 30 days; the last 24 hours by hour; and the queue's running
-    jobs, jobs trying again and pauses.
+    30 days, newest first, by kind or failures only, and the files a run
+    did and failed; each kind's numbers over 1 to 30 days; the last 24
+    hours by half hour; and the queue's running jobs, jobs trying again
+    and pauses. Back up now and Update now aren't offered while one waits
+    or runs, and stay busy until the card shows it.
 - **The dashboard**, over the last 24 hours (by hour), 7 days or 30 days
   (by day): sessions by how they play; the transcoder's video conversions
   against its limit, with the share converted by hardware; what the network
@@ -1267,7 +1274,10 @@ confirmed web-client session:
   reasons, retrying, and coming up; `GET /api/v1/jobs?kind=` lists a kind's
   jobs in order, and with `&class=` only those waiting in that class (a
   kind may wait in two, each its own row; a class that isn't one is a
-  400). `POST /api/v1/jobs/kinds/{kind}/pause` and `/resume`;
+  400). Retrying lists failed jobs still in their delay; past it, one
+  waits its turn, and both lists say so. A running job has when it
+  `started` and the items it has `done` and `failed` so far.
+  `POST /api/v1/jobs/kinds/{kind}/pause` and `/resume`;
   `POST /api/v1/jobs/{id}/run-now`; `DELETE /api/v1/jobs/{id}`. Coming
   up's entries say `check: true` for a frequent check for work.
 - `GET /api/v1/jobs/kinds`: each kind's `state` (`running`, `paused`,
@@ -1280,13 +1290,27 @@ confirmed web-client session:
   `waiting`, `failed`, `gave_up`, `canceled`), `stopped_for`
   (`quiet_hours`, `playback`, `asked`), the items it counted (`done`,
   `failed`, `skipped`), its `summary` and its `error`.
+- `GET /api/v1/jobs/runs/{id}/items`: the files a run named, in its
+  order, the first 500 done and 500 failed: each one's `item`, `title`,
+  `library` and `path` (null for a file gone since), `error` (a reason
+  code, null for one done) and whether it was `retried`; with `retries`,
+  whether its kind tries them again. `POST /api/v1/jobs/runs/{id}/retry`
+  (`?item=` for one) tries its failed files not yet tried again, in
+  Waiting: `202` with how many, `404` for a run gone, `409` for a kind
+  that doesn't.
 - `GET /api/v1/jobs/stats?days=7`: by kind over 1 to 30 days in the
   server's time zone, the runs and failed runs, items done, failed and
-  skipped, `busy_ms`, `per_item_ms`, a bucket a day, and `nights` (the
-  last 7, noon to noon) for work that waits for quiet hours.
-- `GET /api/v1/jobs/busy`: the last 24 hours by hour, as the dashboard's:
-  `busy_minutes`, the minutes background work ran, and `playing_minutes`,
-  the minutes something played.
+  skipped, `busy_ms`, `per_item_ms`, `checks` (those that found
+  nothing), a bucket a day, and `nights` (the last 7, noon to noon) for
+  work that waits for quiet hours, a run still going counted in its
+  night.
+- `GET /api/v1/jobs/busy`: the last 24 hours by half hour
+  (`half_hours`, on the server's clock, `time_zone`): `busy_minutes`, the
+  minutes background work ran, and `playing_minutes`, the minutes
+  something played, 30 at most each.
+- `POST /api/v1/live/guides/refresh` refreshes every guide, as each
+  one's Refresh does, and `POST /api/v1/server/backups` adds nothing
+  while a backup asked for is being made: both `202`.
 
 ## When things go wrong
 
