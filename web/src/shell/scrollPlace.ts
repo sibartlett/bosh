@@ -3,13 +3,17 @@
 // again from the cache; going somewhere new starts at the top.
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigationType } from "react-router";
+import { listAnchor, scrollForAnchor, type ListAnchor } from "../ui/VirtualList";
 
 const STORE = "bosh-scroll";
 /** How long a page may take to grow tall enough to go back to: a couple of seconds. */
 const WAIT_MS = 2500;
 
 interface Place {
+  /** Where the page was scrolled: for a page without a long list. */
   y: number;
+  /** In a long list, the item at the top of the window, or the one with focus: rows may be measured otherwise when it's drawn again. */
+  anchor?: ListAnchor;
   /** What focus was on in the page, so a remote comes back to it. */
   focus?: string;
   /** Where in the window it was, to tell it from others named alike. */
@@ -132,6 +136,7 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
       if (current === key)
         remember(key, {
           y: Math.round(window.scrollY),
+          anchor: listAnchor() ?? undefined,
           ...(focused() ?? { focus: places.get(key)?.focus, focusTop: places.get(key)?.focusTop }),
         });
     };
@@ -175,6 +180,7 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     restoring = true;
     let frame = 0;
     let tries = 0;
+    let still = 0;
     const started = Date.now();
     const inputs = ["wheel", "touchstart", "keydown", "pointerdown"];
     const stop = () => {
@@ -185,13 +191,22 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     stopRestoring = stop;
     for (const type of inputs) window.addEventListener(type, stop, { passive: true, capture: true });
     const go = () => {
-      const most = document.documentElement.scrollHeight - window.innerHeight;
       const late = Date.now() - started > WAIT_MS;
-      if (most >= place.y || late) {
-        window.scrollTo(0, Math.min(place.y, Math.max(most, 0)));
-        // Rows measured as they're drawn there can move the page a little:
-        // a few frames more settle it.
-        if (Math.abs(window.scrollY - place.y) < 2 || late || ++tries > 10) {
+      // In a long list, where its item is now; while it isn't there (not
+      // drawn yet, or gone from it), where the page was.
+      const anchored = place.anchor ? scrollForAnchor(place.anchor) : null;
+      const target = Math.max(Math.round(anchored ?? place.y), 0);
+      const most = document.documentElement.scrollHeight - window.innerHeight;
+      if (most >= target || late) {
+        const to = Math.min(target, Math.max(most, 0));
+        // There, it's measured as it's drawn, which can move it: there
+        // again until it stays.
+        if (Math.abs(window.scrollY - to) < 2) still++;
+        else {
+          still = 0;
+          window.scrollTo(0, to);
+        }
+        if (still >= 2 || late || ++tries > 30) {
           frame = requestAnimationFrame(() => focusAgain(0));
           return;
         }

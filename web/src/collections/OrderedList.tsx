@@ -93,13 +93,18 @@ export function OrderedList(props: {
   const focusNext = useRef<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ key: string; order: string[] } | null>(null);
-  // A drag ends wherever it does, its row still drawn or not.
+  // A drag ends wherever it does, its row still drawn or not: its end
+  // goes to the row, drawn or gone; the mouse moving again says it ended.
   const dragging = drag !== null;
   useEffect(() => {
     if (!dragging) return;
     const end = () => setDrag(null);
     window.addEventListener("dragend", end);
-    return () => window.removeEventListener("dragend", end);
+    window.addEventListener("mousemove", end);
+    return () => {
+      window.removeEventListener("dragend", end);
+      window.removeEventListener("mousemove", end);
+    };
   }, [dragging]);
   const busy = useRef(false);
   const draggable = !props.fixed && !onTv();
@@ -137,6 +142,7 @@ export function OrderedList(props: {
 
   const dragStart = (event: DragEvent, row: Row) => {
     setDrag({ key: row.key, order: rows.map((r) => r.key) });
+    event.currentTarget.addEventListener("dragend", () => setDrag(null), { once: true });
     event.dataTransfer.effectAllowed = "move";
     try {
       event.dataTransfer.setData("text/plain", row.key);

@@ -35,6 +35,48 @@ export function forgetListSizes() {
   sizes.clear();
 }
 
+/** A place in a list: an item, and how far below the window's top it starts. */
+export interface ListAnchor {
+  place: string;
+  key: string;
+  offset: number;
+}
+
+interface Handle {
+  anchor: () => ListAnchor | null;
+  scrollFor: (key: string, offset: number) => number | null;
+}
+
+/** The lists shown, by place. */
+const handles = new Map<string, Handle>();
+
+/**
+ * Where the page is in the lists shown: the item with focus if it's in
+ * sight, else the first in sight, in the list that has one.
+ */
+export function listAnchor(): ListAnchor | null {
+  for (const handle of handles.values()) {
+    const anchor = handle.anchor();
+    if (anchor) return anchor;
+  }
+  return null;
+}
+
+/**
+ * Where the page scrolls to for an anchor's item to be where it was: in
+ * its list, else another shown with it (the list sorted otherwise); null
+ * while it isn't there.
+ */
+export function scrollForAnchor({ place, key, offset }: ListAnchor): number | null {
+  const own = handles.get(place)?.scrollFor(key, offset);
+  if (own != null) return own;
+  for (const [other, handle] of handles) {
+    const y = other === place ? null : handle.scrollFor(key, offset);
+    if (y != null) return y;
+  }
+  return null;
+}
+
 /** How many columns a grid lays out: its tracks as the page resolved them; a list's one. */
 function columnsOf(style: CSSStyleDeclaration): number {
   if (!style.display.includes("grid")) return 1;
@@ -134,6 +176,8 @@ export function VirtualList<T>({
       paddingEnd: ((parseFloat(style.paddingBottom) || 0) + (parseFloat(style.borderBottomWidth) || 0)) * zoom,
       width: el.clientWidth,
     };
+    // Nothing laid out to read yet.
+    if (!Object.values(next).every(Number.isFinite)) return;
     setLayout((was) =>
       was &&
       was.columns === next.columns &&
@@ -189,12 +233,17 @@ export function VirtualList<T>({
 
   const getItemKey = useCallback((row: number) => `${columns}:${row}`, [columns]);
   const kept = sizeKey ? sizes.get(sizeKey) : undefined;
-  // Rows not yet measured are taken to be as tall as those that were.
+  // Rows not yet measured are taken to be as tall as those that were:
+  // those measured last time, then those measured since.
   const typical = kept?.length ? kept.reduce((sum, row) => sum + row.size, 0) / kept.length : estimate * zoom;
+  const measured = useRef({ sum: 0, count: 0, layout: "" });
+  // Measured in another layout, rows are as tall as another's.
+  const layoutKey = `${columns}|${zoom}`;
+  if (measured.current.layout !== layoutKey) measured.current = { sum: 0, count: 0, layout: layoutKey };
   const virtualizer = useWindowVirtualizer({
     count: rows,
     enabled: on,
-    estimateSize: () => typical,
+    estimateSize: () => (measured.current.count ? measured.current.sum / measured.current.count : typical),
     overscan: OVERSCAN,
     gap: layout?.gap ?? 0,
     scrollMargin: layout?.top ?? 0,
@@ -209,6 +258,10 @@ export function VirtualList<T>({
       let cell: Element | null = rowStart(el);
       for (let i = 0; i < columns && cell; i++, cell = cell.nextElementSibling)
         height = Math.max(height, heightOf(cell, zoom));
+      if (height > 0) {
+        measured.current.sum += height;
+        measured.current.count++;
+      }
       return Math.round(height);
     },
   });
@@ -244,9 +297,11 @@ export function VirtualList<T>({
   const numbered = useRef(false);
   const keepSizes = useRef<() => void>(() => undefined);
   keepSizes.current = () => {
-    if (!sizeKey) return;
+    // Not laid out, it's measured nothing to keep.
+    const snapshot = on ? virtualizer.takeSnapshot() : [];
+    if (!sizeKey || snapshot.length === 0) return;
     sizes.delete(sizeKey);
-    sizes.set(sizeKey, virtualizer.takeSnapshot());
+    sizes.set(sizeKey, snapshot);
     for (const old of sizes.keys()) {
       if (sizes.size <= SIZES_KEPT) break;
       sizes.delete(old);
@@ -269,6 +324,46 @@ export function VirtualList<T>({
       ? items
       : items.slice(0, columns * Math.ceil((globalThis.innerHeight || 1000) / Math.max(estimate, 1)));
 
+  // Coming back to a place in it (shell/scrollPlace.ts): what's in sight,
+  // and where an item is.
+  const now = useRef({ items, cells, itemKey, columns, on, virtualizer });
+  now.current = { items, cells, itemKey, columns, on, virtualizer };
+  useLayoutEffect(() => {
+    if (!place) return;
+    const handle: Handle = {
+      anchor: () => {
+        const { cells, itemKey, on } = now.current;
+        const el = list.current;
+        if (!on || !el) return null;
+        const children = [...el.children];
+        const inSight = (cell: Element) => {
+          const r = cell.getBoundingClientRect();
+          return r.bottom > 0 && r.top < window.innerHeight;
+        };
+        const active = document.activeElement;
+        const focusedCell = children.find((cell) => cell.contains(active) && inSight(cell));
+        const cell = focusedCell ?? children.find(inSight);
+        const item = cell ? cells[children.indexOf(cell)] : undefined;
+        if (!cell || item === undefined) return null;
+        return { place, key: itemKey(item), offset: Math.round(cell.getBoundingClientRect().top) };
+      },
+      scrollFor: (key, offset) => {
+        const { items, itemKey, columns, on, virtualizer } = now.current;
+        if (!on) return null;
+        const index = items.findIndex((item) => itemKey(item) === key);
+        if (index < 0) return null;
+        // Brings the rows' places up to date first.
+        virtualizer.getVirtualItems();
+        const row = virtualizer.measurementsCache[Math.floor(index / columns)];
+        return row ? row.start - offset : null;
+      },
+    };
+    handles.set(place, handle);
+    return () => {
+      if (handles.get(place) === handle) handles.delete(place);
+    };
+  }, [place]);
+
   const cellOf = (target: EventTarget | null) => {
     const el = list.current;
     let node = target instanceof Element ? target : null;
@@ -290,7 +385,13 @@ export function VirtualList<T>({
           onFocus?.(event);
         }}
         onBlur={(event: FocusEvent<HTMLElement>) => {
-          if (event.relatedTarget instanceof Node && !list.current?.contains(event.relatedTarget)) setFocused(null);
+          if (event.relatedTarget instanceof Node) {
+            if (!list.current?.contains(event.relatedTarget)) setFocused(null);
+          } else
+            // To nothing: let go unless it's still in the list (the window lost focus).
+            queueMicrotask(() => {
+              if (!list.current?.contains(document.activeElement)) setFocused(null);
+            });
           onBlur?.(event);
         }}
       >
