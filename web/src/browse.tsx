@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { Me, WorkSummary } from "./api";
 import { useWaiting } from "./waiting";
 import { CardWithMenu, type CardHandlers } from "./collections/CardMenu";
-import { Icon, kindIcon, Skeleton } from "./ui";
+import { Icon, kindIcon, Skeleton, VirtualList } from "./ui";
 
 /** How often a page asks again while a library it shows is scanned. */
 export const fillEvery = 5000;
@@ -237,18 +237,28 @@ export function Shelf(props: {
   );
 }
 
-/** A grid of posters, as a library browses (DESIGN.md#shelf-and-grid). */
-export function PosterGrid({ works }: { works: WorkSummary[] }) {
+/** A grid of posters, as a library browses (DESIGN.md#shelf-and-grid): drawn only near the window. */
+export function PosterGrid({ works, place }: { works: WorkSummary[]; place: string }) {
   return (
-    <ul className="poster-grid" role="list">
-      {works.map((work) => (
-        <li key={work.id}>
+    <VirtualList
+      className="poster-grid"
+      role="list"
+      items={works}
+      itemKey={(work) => work.id}
+      estimate={POSTER_ROW}
+      place={place}
+    >
+      {(work) => (
+        <li>
           <PosterCard work={work} />
         </li>
-      ))}
-    </ul>
+      )}
+    </VirtualList>
   );
 }
+
+/** A row of posters' height before it's measured: a poster and its two lines. */
+export const POSTER_ROW = 320;
 
 /** Skeletons in the shape of a shelf of posters, while it loads. */
 export function ShelfSkeleton({ count = 6 }: { count?: number }) {

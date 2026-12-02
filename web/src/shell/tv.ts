@@ -5,6 +5,7 @@
 // are tv.css, under `html.tv`.
 import { useEffect } from "react";
 import { useLocation } from "react-router";
+import { isRestoring } from "./scrollPlace";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
@@ -196,15 +197,33 @@ let waiting: ReturnType<typeof setTimeout> | undefined;
  * somewhere to start: once what it's waiting for has come (for a couple
  * of seconds at most), so it isn't a page's foot.
  */
-function focusFirst(tries = 0) {
+function focusFirst(tries = 0, waited = 0) {
   clearTimeout(waiting);
   if (!nowhere(document.activeElement)) return;
-  const first = document.querySelector<HTMLElement>("main .who-choice, main input.pin-input, main .p-action");
-  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
-    waiting = setTimeout(() => focusFirst(tries + 1), 100);
+  // Back to a page's place: focus goes back to where it was, once it's there.
+  if (isRestoring() && waited < 40) {
+    waiting = setTimeout(() => focusFirst(tries, waited + 1), 100);
     return;
   }
-  (first ?? candidates(null).find((el) => el.closest("main")))?.focus({ preventScroll: true });
+  const first = document.querySelector<HTMLElement>("main .who-choice, main input.pin-input, main .p-action");
+  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
+    waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
+    return;
+  }
+  // A page scrolled down (come back to its place): the first thing in
+  // sight, below the top bar.
+  const inSight = () => {
+    const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
+    const page = candidates(null).filter((el) => el.closest("main"));
+    const box = (el: HTMLElement) => el.getBoundingClientRect();
+    return (
+      page.find((el) => box(el).top >= top && box(el).bottom <= window.innerHeight) ??
+      page.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
+    );
+  };
+  ((window.scrollY > 0 ? inSight() : undefined) ?? first ?? candidates(null).find((el) => el.closest("main")))?.focus({
+    preventScroll: true,
+  });
 }
 
 const backKeys = new Set(["GoBack", "BrowserBack"]);

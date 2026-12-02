@@ -25,6 +25,7 @@ import { locale } from "../i18n";
 import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
 import { Events } from "./events";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
+import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, onTv, toggleSidebar, useSidebarCollapsed } from "./sidebar";
 import "./sidebar.css";
@@ -110,27 +111,38 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
     [client],
   );
   const main = useRef<HTMLElement>(null);
-  const { pathname } = useLocation();
+  const { pathname, search, hash, key } = useLocation();
   const browsing = !matchPath("/playlists/new", pathname) && browsingPaths.some((path) => matchPath(path, pathname));
   // After a route change, the new page starts at its top, and focus goes
-  // to it (DESIGN.md#focus-and-keyboard). The page the browser loaded (or
-  // reloaded) keeps the browser's; the shell coming back from the player
-  // is a change.
-  const shown = useRef<string | null>(null);
+  // to it (DESIGN.md#focus-and-keyboard); Back and Forward go back to
+  // where it was, the same page's other entries too (a library before and
+  // after its filters). The page the browser loaded keeps the browser's,
+  // or, as it's reloaded, where it was; the shell coming back from the
+  // player is a change.
+  const goBack = useScrollPlace();
+  const shown = useRef<{ pathname: string; search: string; hash: string; key: string } | null>(null);
   useEffect(() => {
-    const mounting = shown.current === null;
+    const was = shown.current;
     // StrictMode runs the effect twice on mount.
-    if (shown.current === pathname) return;
-    shown.current = pathname;
-    if (mounting && !shellShown) {
+    if (was?.key === key) return;
+    shown.current = { pathname, search, hash, key };
+    if (!was && !shellShown) {
       shellShown = true;
+      goBack(true);
       return;
     }
-    window.scrollTo(0, 0);
+    // Only the fragment changed (Skip to content): where it points is the browser's.
+    if (was?.pathname === pathname && was.search === search && was.hash !== hash) return;
+    // The same page, another address (a filter chosen): it stays where it is.
+    if (was?.pathname === pathname) {
+      goBack();
+      return;
+    }
+    if (!goBack()) window.scrollTo(0, 0);
     // Typing in search changes the page as it goes: the field keeps focus.
     if (document.activeElement?.id === searchFieldId) return;
     main.current?.focus({ preventScroll: true });
-  }, [pathname]);
+  }, [pathname, search, hash, key, goBack]);
   // `/` goes to search from anywhere but a field.
   useEffect(() => {
     const key = (event: KeyboardEvent) => {

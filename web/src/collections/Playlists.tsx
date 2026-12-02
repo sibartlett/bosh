@@ -277,6 +277,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
         <OrderedList
           label={t("playlist.listLabel", { name })}
           rows={rows}
+          place={`playlist:${id}`}
           fixed={playlist.smart || onTv()}
           say={say}
           onPlay={(at) => void playAt(at)}

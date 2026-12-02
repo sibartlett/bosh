@@ -36,11 +36,19 @@ export function serve(routes: Record<string, Handler>) {
 }
 
 /** Where the client is, as its address bar would show it, and the addresses it has shown since it started. */
-export const at: { current: string; state: unknown; visited: string[]; navigate: (to: string) => void } = {
+export const at: {
+  current: string;
+  state: unknown;
+  visited: string[];
+  navigate: (to: string) => void;
+  /** Back (-1) or Forward (1) through the history, as the browser's buttons go. */
+  go: (delta: number) => void;
+} = {
   current: "",
   state: null,
   visited: [],
   navigate: () => {},
+  go: () => {},
 };
 
 function Where() {
@@ -48,6 +56,7 @@ function Where() {
   // Follows a link from outside the page under test, as one in the shell would.
   const navigate = useNavigate();
   at.navigate = (to) => void navigate(to);
+  at.go = (delta) => void navigate(delta);
   const path = location.pathname + location.search;
   at.current = path;
   at.state = location.state;

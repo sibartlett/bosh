@@ -15,7 +15,18 @@ import { api, call } from "../../api";
 import { count, size } from "../../format";
 import { usePlay } from "../../play";
 import { AskFirst, asError } from "../../settings/common";
-import { buttonClass, EmptyState, Icon, LoadMore, pagesItems, Problem, Skeleton, Spinner, type Paged } from "../../ui";
+import {
+  buttonClass,
+  EmptyState,
+  Icon,
+  LoadMore,
+  pagesItems,
+  Problem,
+  Skeleton,
+  Spinner,
+  VirtualList,
+  type Paged,
+} from "../../ui";
 import { ChannelLogo } from "../logo";
 import { timeOfDay, timeSpan } from "../player/data";
 import {
@@ -142,6 +153,9 @@ function Loading({ query }: { query: Pick<ListQuery, "error" | "refetch"> }) {
     </div>
   );
 }
+
+/** A day's recordings' height before it's measured. */
+const DAY_HEIGHT = 240;
 
 /** By day of start, in order. */
 function byDay(items: readonly Recording[]): [number, Recording[]][] {
@@ -592,16 +606,24 @@ function Recorded({ query, items, context }: { query: RecordedQuery; items: Reco
     );
   return (
     <>
-      {byDay(items).map(([day, list]) => (
-        <section key={day} className="lv-sday" aria-labelledby={`lv-rd-${day}`}>
-          <h2 id={`lv-rd-${day}`}>{dayName(day)}</h2>
-          <ul className="lv-slist">
-            {list.map((r) => (
-              <RecordedRow key={r.id} recording={r} context={context} />
-            ))}
-          </ul>
-        </section>
-      ))}
+      <VirtualList
+        as="div"
+        items={byDay(items)}
+        itemKey={([day]) => String(day)}
+        estimate={DAY_HEIGHT}
+        place="recorded"
+      >
+        {([day, list]) => (
+          <section className="lv-sday" aria-labelledby={`lv-rd-${day}`}>
+            <h2 id={`lv-rd-${day}`}>{dayName(day)}</h2>
+            <ul className="lv-slist">
+              {list.map((r) => (
+                <RecordedRow key={r.id} recording={r} context={context} />
+              ))}
+            </ul>
+          </section>
+        )}
+      </VirtualList>
       <LoadMore list={query} />
     </>
   );

@@ -9,11 +9,22 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { Failure, type Library, type Me, type WorkInfo } from "../api";
-import { GridSkeleton, Picture, PlayMark } from "../browse";
+import { GridSkeleton, Picture, PlayMark, POSTER_ROW } from "../browse";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, useSetCurrentLibrary } from "../shell";
-import { EmptyState, Icon, LoadMore, pagesItems, Problem, Skeleton, Stale, Switch, buttonClass } from "../ui";
+import {
+  EmptyState,
+  Icon,
+  LoadMore,
+  pagesItems,
+  Problem,
+  Skeleton,
+  Stale,
+  Switch,
+  VirtualList,
+  buttonClass,
+} from "../ui";
 import { onTv, usePlayList } from "../collections/playing";
 import { useSay } from "../collections/say";
 import {
@@ -89,15 +100,22 @@ export function BoxSetCard({ set }: { set: Card }) {
   );
 }
 
-function Grid({ sets }: { sets: Card[] }) {
+function Grid({ sets, place }: { sets: Card[]; place: string }) {
   return (
-    <ul className="poster-grid bs-tab" role="list">
-      {sets.map((set) => (
-        <li key={set.id}>
+    <VirtualList
+      className="poster-grid bs-tab"
+      role="list"
+      items={sets}
+      itemKey={(set) => set.id}
+      estimate={POSTER_ROW}
+      place={place}
+    >
+      {(set) => (
+        <li>
           <BoxSetCard set={set} />
         </li>
-      ))}
-    </ul>
+      )}
+    </VirtualList>
   );
 }
 
@@ -128,11 +146,11 @@ export function BoxSetsTab({ library }: { library: Library }) {
     <>
       <Stale className="mb-4" error={list.isRefetchError ? list.error : null} retry={() => void list.refetch()} />
       <h2 className="sr-only">{t("boxSets.heading")}</h2>
-      {shown.length > 0 && <Grid sets={shown} />}
+      {shown.length > 0 && <Grid sets={shown} place={`box-sets:${library.id}`} />}
       {hidden.length > 0 && (
         <section className="bs-hidden-shelf" aria-labelledby="bs-hidden-h">
           <h2 id="bs-hidden-h">{t("boxSets.hidden")}</h2>
-          <Grid sets={hidden} />
+          <Grid sets={hidden} place={`box-sets:${library.id}:hidden`} />
         </section>
       )}
       <LoadMore list={list} />

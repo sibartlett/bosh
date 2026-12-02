@@ -95,7 +95,9 @@ player, small player and recordings, and Settings → Live TV;
 [Activity](#activity)'s Now playing, Tasks, Dashboard and History;
 the sidebar collapsing to its icons; and My List (its page, Home's shelf,
 the sidebar's entry and a work's My List button) and the profile's
-rating (the star among a work's actions and its five stars). A show
+rating (the star among a work's actions and its five stars); long lists
+drawn only near the window, and Back and Forward returning to where a
+page was. A show
 added to My List isn't followed yet: following comes with
 [automation.md](automation.md#following).
 Not yet: the sign-in page's
@@ -112,7 +114,7 @@ match's works under People in search; candidates' posters (the page's
 policy loads pictures only from the server); uploading artwork;
 splitting copies, merging works and editions; sorts,
 the other filters (year, resolution, dynamic range, from the browse
-description), saved views and the alphabet bar; virtualized grids;
+description), saved views and the alphabet bar;
 choosing a player moving what plays here there; Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
 under a work's Play saying where it plays now; the administrator's
@@ -158,7 +160,7 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 | Styles | Tailwind, with the design pass's tokens |
 | Words | i18next, in English until version 1, then more ([Languages](#languages)) |
 | Video | The browser's own HLS where it plays it well (Safari), else hls.js on Media Source Extensions; direct play in `<video>` |
-| Lists | Virtualized, so a library of 50,000 works scrolls smoothly |
+| Lists | Virtualized with TanStack Virtual: only the rows near the window are drawn, so a library of 50,000 works scrolls smoothly |
 
 - The built app is embedded in the server binary (GEN-3) and served at
   `/`; debug builds read it from disk so a change shows without
@@ -378,7 +380,14 @@ time left on the end's status.
   List, recordings, History, Needs a match and Files with problems each
   load a page and the next as the end comes into view, with Show more for
   a keyboard or when it can't tell ([api.md](api.md#listings)). A new
-  search or sort starts again from the top. A playlist or collection
+  search or sort starts again from the top. Except in Needs a match and
+  Files with problems, whose rows hold what's being typed, only the rows
+  near the window are drawn; the list is as tall as what's loaded, so the scrollbar grows
+  as pages come (the alphabet bar is for jumping ahead). On a TV, the
+  remote's arrows reach a row before it's drawn. Back or Forward to a
+  page returns to where it was scrolled, and the title focus was on,
+  once what it had loaded is drawn again; going somewhere new starts at
+  the top. A playlist or collection
   partly loaded is reordered as shown: a title dragged is placed after the
   one it now follows, and what isn't loaded keeps its place.
 - **Sorts and filters** drawn from the server's browse description

@@ -8,6 +8,7 @@
 import { configure } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import { i18n, LATER, loadWords } from "./i18n";
+import { forgetScrollPlaces } from "./shell/scrollPlace";
 import { forgetSidebar } from "./shell/sidebar";
 import { forgetTheme } from "./shell/theme";
 
@@ -49,3 +50,6 @@ afterEach(() => forgetTheme());
 
 // So does the sidebar's (shell/sidebar.ts).
 afterEach(() => forgetSidebar());
+
+// And where pages were scrolled (shell/scrollPlace.ts).
+afterEach(() => forgetScrollPlaces());

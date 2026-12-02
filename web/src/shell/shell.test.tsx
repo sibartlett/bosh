@@ -248,3 +248,92 @@ test("a change that gets no answer says the server is out of reach", async () =>
   await user.click(await screen.findByRole("button", { name: "Scan now" }));
   expect(await screen.findByText("Can't reach the server.", { selector: "strong" })).toBeTruthy();
 });
+
+test("Back returns to where the page was scrolled, and to the title focus was on; a new page starts at the top", async () => {
+  const works = Array.from({ length: 300 }, (_, i) => ({
+    id: `w${i}`,
+    kind: "movie",
+    title: `Film ${i}`,
+    year: 2000,
+    available: true,
+    watched: false,
+  }));
+  signedIn({ "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 300, items: works } }) });
+  // The page scrolls as a browser's would, as far as it's tall.
+  let y = 0;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(40_000);
+  const scrolled = vi.fn((_x: number, to: number) => {
+    y = to;
+    window.dispatchEvent(new Event("scroll"));
+  });
+  vi.stubGlobal("scrollTo", scrolled);
+  const scroll = async (to: number) => {
+    await act(async () => {
+      y = to;
+      window.dispatchEvent(new Event("scroll"));
+      await new Promise((done) => requestAnimationFrame(done));
+    });
+  };
+  const user = userEvent.setup();
+  try {
+    // In StrictMode, as `bun run dev` runs it.
+    start("/libraries/l1", { strict: true });
+    const film = await screen.findByRole("link", { name: /Film 120,/ });
+    await scroll(6_000);
+    act(() => film.focus());
+    await user.click(film);
+    expect(at.current).toBe("/works/w120");
+    expect(scrolled).toHaveBeenLastCalledWith(0, 0);
+
+    act(() => at.go(-1));
+    await vi.waitFor(() => expect(scrolled).toHaveBeenLastCalledWith(0, 6_000));
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("href")).toBe("/works/w120"));
+
+    // Gone to anew, from a link: the top.
+    await scroll(9_000);
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
+    );
+    await user.click(
+      within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Movies" }),
+    );
+    expect(at.current).toBe("/libraries/l1");
+    expect(scrolled).toHaveBeenLastCalledWith(0, 0);
+    // And Forward again from Back: where each was.
+    act(() => at.go(-2));
+    await vi.waitFor(() => expect(scrolled).toHaveBeenLastCalledWith(0, 9_000));
+  } finally {
+    vi.restoreAllMocks();
+  }
+});
+
+test("Skip to content and Back from it, a fragment of the same page, leave the page where the fragment put it", async () => {
+  signedIn();
+  let y = 0;
+  vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
+  vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(40_000);
+  const scrolled = vi.fn();
+  vi.stubGlobal("scrollTo", scrolled);
+  const frame = () =>
+    act(async () => {
+      await new Promise((done) => requestAnimationFrame(done));
+    });
+  try {
+    start("/libraries/l1");
+    await screen.findByRole("heading", { level: 1, name: "Movies" });
+    y = 3_000;
+    window.dispatchEvent(new Event("scroll"));
+    await frame();
+    act(() => at.navigate("/libraries/l1#content"));
+    // The browser goes to the fragment.
+    y = 400;
+    await frame();
+    act(() => at.go(-1));
+    await frame();
+    await frame();
+    expect(scrolled).not.toHaveBeenCalled();
+  } finally {
+    vi.restoreAllMocks();
+  }
+});

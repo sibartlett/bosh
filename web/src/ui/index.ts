@@ -19,3 +19,4 @@ export { ServerBar, type ServerState } from "./ServerBar";
 export { Skeleton } from "./Skeleton";
 export { Spinner } from "./Spinner";
 export { Switch } from "./Switch";
+export { forgetListSizes, VirtualList } from "./VirtualList";
