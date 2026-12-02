@@ -362,7 +362,11 @@
   /* ---------- Settings ---------- */
 
   const areas = [
-    ["server", "Server", "Its name, language and country, history, quiet hours, identity, updates, storage, and restarting."],
+    [
+      "server",
+      "Server",
+      "Its name, language and country, history, quiet hours, identity, updates, storage, and restarting.",
+    ],
     ["libraries", "Libraries", "Your libraries, the folders each one reads, their scans, and what needs a match."],
     ["moving-in", "Moving in", "Bring a Plex server over: its libraries, people and what they watched."],
     ["connections", "Connections", "The services Bosh talks to, like TMDB, with their health and settings."],
@@ -694,7 +698,7 @@
     };
     return `<section class="bg-lib" aria-labelledby="bg-lib-h">
       <div class="pb-head"><h2 id="bg-lib-h">Background work</h2>${savedMark("bglib")}</div>
-      <p class="area-sub">What Bosh makes from the files in ${esc(lib.name)} when it bothers no one. <a href="#settings/libraries">See how it's going</a></p>
+      <p class="area-sub">What Bosh makes from the files in ${esc(lib.name)} when it bothers no one. <a href="#activity/tasks">See how it's going</a></p>
       ${kinds
         .map((k) => {
           const on = !B.off[k.id].includes(lib.id),
@@ -1036,7 +1040,7 @@
           <label><input type="radio" name="pb-pictures" value="burn"${pb.pictureSubs === "burn" ? " checked" : ""}><span>Burn them into the picture<small>Converts the video while they show</small></span></label>
           <label><input type="radio" name="pb-pictures" value="off"${pb.pictureSubs === "off" ? " checked" : ""}><span>Leave them out on those players<small>Text subtitles still show</small></span></label>
         </fieldset>
-        <p class="hint pb-moved">Text subtitles inside files are made ready ahead of time as background work, which each library turns on or off. <a href="#settings/libraries">Background work</a></p>
+        <p class="hint pb-moved">Text subtitles inside files are made ready ahead of time as background work, which each library turns on or off. <a href="#settings/libraries/library">A library's Edit page</a></p>
       </section>
       <section class="pb-section" aria-labelledby="scr-h">
         <div class="pb-head"><h2 id="scr-h">Scratch folder</h2><span class="pill">Needs a restart</span></div>

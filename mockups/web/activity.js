@@ -672,9 +672,7 @@
     const f = hourOf(quiet().from),
       t = hourOf(quiet().to);
     const ap = (h) => (h < 12 ? "AM" : "PM");
-    return ap(f) === ap(t)
-      ? `${f % 12 || 12}–${t % 12 || 12} ${ap(t)}`
-      : `${hourName(f)}–${hourName(t)}`;
+    return ap(f) === ap(t) ? `${f % 12 || 12}–${t % 12 || 12} ${ap(t)}` : `${hourName(f)}–${hourName(t)}`;
   }
   const quietLen = () => (hourOf(quiet().to) - hourOf(quiet().from) + 24) % 24 || 24;
   const nightScene = () => TK.scene === "quiet" || TK.scene === "yield";
@@ -749,10 +747,10 @@
   // what happened last, failures and actions.
   function kindState(id) {
     const paused = isPaused(id);
-    const pausedBy =
-      TK.paused[id] || `By Simon, today at 7:12 PM. Nothing more is made until it’s resumed.`;
+    const pausedBy = TK.paused[id] || `By Simon, today at 7:12 PM. Nothing more is made until it’s resumed.`;
     const done = (last) => ({ icon: "check", tone: "done", state: "Done for now", last: `Last ran ${last}` });
-    if (fresh() && id !== "backup") return { icon: "check", tone: "done", state: "Done for now", last: "Hasn’t run yet" };
+    if (fresh() && id !== "backup")
+      return { icon: "check", tone: "done", state: "Done for now", last: "Hasn’t run yet" };
     if (id === "previews") {
       const progress = { done: prevDone(), total: PREV.total, unit: "videos" };
       const lastNight = `Last ran ${quietShort()} last night: made ${PREV.perNight - 2}`;
@@ -989,9 +987,7 @@
       </li>`,
       )
       .join("");
-    const ticks = [0, len]
-      .map((h) => `<span style="left:${x(h)}%">${hourName(from + h)}</span>`)
-      .join("");
+    const ticks = [0, len].map((h) => `<span style="left:${x(h)}%">${hourName(from + h)}</span>`).join("");
     return `<div class="wk-chart">
       <h4 id="nt-h">The last 7 nights</h4>
       <p class="chart-line">${line}</p>
@@ -1112,8 +1108,7 @@
           : `Quiet hours start: seek previews resume, ${num(prevLeft())} to go`;
     if (nightScene()) {
       items.push(["6:00 AM", "The Live TV guide updates"]);
-      if (!isPaused("previews"))
-        items.push([quiet().to, `Quiet hours end. Seek previews wait until ${quiet().from}.`]);
+      if (!isPaused("previews")) items.push([quiet().to, `Quiet hours end. Seek previews wait until ${quiet().from}.`]);
     } else {
       if (prev) items.push([quiet().from, prev]);
       items.push(["3:00 AM", "The nightly backup"]);
@@ -1150,7 +1145,14 @@
         "The X-Files S06E11 · “Two Fathers”",
       ],
     },
-    { id: "h9", kind: "backup", at: "2026-11-24T03:00", end: "2026-11-24T03:04", subject: "The nightly backup", sum: "418 MB, checked" },
+    {
+      id: "h9",
+      kind: "backup",
+      at: "2026-11-24T03:00",
+      end: "2026-11-24T03:04",
+      subject: "The nightly backup",
+      sum: "418 MB, checked",
+    },
     { id: "h10", kind: "order", at: "2026-11-23T20:00", subject: "Seek previews", sum: "Put 6,353 videos in order" },
     { id: "h11", kind: "guide", at: "2026-11-23T18:00", subject: "412 channels", sum: "Guide to Nov 30" },
     { id: "h12", kind: "identify", at: "2026-11-23T14:13", subject: "Fall 2 (2026)", sum: "Matched" },
@@ -1165,7 +1167,14 @@
       sum: "Made",
       items: ["The X-Files S06E10 · “Tithonus”", "The X-Files S06E09 · “S.R. 819”", "Shrek 2 (2004)"],
     },
-    { id: "h16", kind: "backup", at: "2026-11-23T03:00", end: "2026-11-23T03:04", subject: "The nightly backup", sum: "417 MB, checked" },
+    {
+      id: "h16",
+      kind: "backup",
+      at: "2026-11-23T03:00",
+      end: "2026-11-23T03:04",
+      subject: "The nightly backup",
+      sum: "417 MB, checked",
+    },
   ];
   // Each kind's numbers over the last week, from the job record.
   const STATS = {
@@ -1281,7 +1290,8 @@
     const kinds = KINDS.map(kindCard);
     return frame(
       "tasks",
-      `<div class="wk-grid">${kinds[0]}${movingCard()}${kinds.slice(1).join("")}</div>
+      `<h2 class="adm-sr">What the server is doing</h2>
+      <div class="wk-grid">${kinds[0]}${movingCard()}${kinds.slice(1).join("")}</div>
       <p class="wk-order">${svg("list")}<span>Work goes in one order: what someone opened first, then new files, then what’s likely to be watched next. Playback always comes first.</span></p>
       <div class="tk-pair">${comingUp()}${dayStrip()}</div>
       ${historySection()}`,
@@ -1934,7 +1944,8 @@
         if (id === "previews" && TK.scene === "paused") setScene("evening");
         A.say(`${name} resumed.`);
       } else {
-        TK.paused[id] = `By ${viewerIsOwner() ? "Simon" : "Jordan"}, just now. Nothing more is done until it’s resumed.`;
+        TK.paused[id] =
+          `By ${viewerIsOwner() ? "Simon" : "Jordan"}, just now. Nothing more is done until it’s resumed.`;
         if (id === "previews") TK.asked = false;
         A.say(`${name} paused. The rest goes on.`);
       }
@@ -1960,7 +1971,10 @@
       TK.more = false;
       redrawTasks();
       const h = view.querySelector("#tk-hist-h");
-      h.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+      h.scrollIntoView({
+        block: "start",
+        behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
       h.focus({ preventScroll: true });
       return true;
     }
