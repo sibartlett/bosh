@@ -91,7 +91,8 @@ pub struct Trickplay {
     /// threads.
     cpu: Arc<CpuMeter>,
     /// The codecs ([`decode_key`]) VAAPI failed on where software then
-    /// succeeded: their sets are made in software until a restart.
+    /// succeeded, or timed out on: their sets are made in software until a
+    /// restart.
     vaapi_failed: Mutex<HashSet<String>>,
 }
 
@@ -364,6 +365,11 @@ impl Trickplay {
             // hours): its folder is marked as being written meanwhile.
             let result = kept_fresh(self.background.run(cmd, run_limit(size)), KEEP_FRESH, || freshen(&part)).await;
             let result = result.map(|_| count_sheets(&part));
+            // Too long on the GPU: software, which would take longer still,
+            // isn't tried now, but makes that codec's next sets.
+            if decoder == Decoder::Vaapi && matches!(result, Err(ApiError::Timeout(_))) {
+                self.vaapi_failed.lock().insert(key.clone());
+            }
             if again_in_software(decoder, &result) {
                 let said = match &result {
                     Err(ApiError::Failed(said)) => said.as_str(),

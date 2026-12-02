@@ -44,7 +44,7 @@
 //! hold them all. Bosh asks for folders, as its previews take turns by
 //! library folder; Pley asks for files.
 //!
-//! A system array at `/` (an md array, as Synology's and QNAP's md0) joins
+//! A system array at `/` (an md array, as Synology's md0) joins
 //! no other mount: it is on every disk, and would join all a NAS's volumes
 //! into one. It is a storage of its own (`system:sata1`). Pley joins it.
 //!
@@ -730,15 +730,39 @@ mod mounts {
         }
     }
 
-    /// Whether `mount`, below a library's folder, may hold its media: a
-    /// share, a pool, a union or a file system on a block device, not one
-    /// the system makes (`proc`, `tmpfs`, an overlay).
+    /// File systems the system makes, which hold no media.
+    const SYSTEM_MADE: &[&str] = &[
+        "proc",
+        "sysfs",
+        "tmpfs",
+        "ramfs",
+        "devtmpfs",
+        "devpts",
+        "mqueue",
+        "cgroup",
+        "cgroup2",
+        "autofs",
+        "securityfs",
+        "debugfs",
+        "tracefs",
+        "configfs",
+        "pstore",
+        "bpf",
+        "efivarfs",
+        "hugetlbfs",
+        "nsfs",
+        "rpc_pipefs",
+        "nfsd",
+        "fusectl",
+        "binfmt_misc",
+        "overlay",
+        "squashfs",
+    ];
+
+    /// Whether `mount`, below a library's folder, may hold its media: any
+    /// but one the system makes (`proc`, `tmpfs`, an overlay).
     fn may_hold_media(mount: &Mount) -> bool {
-        NETWORK.contains(&mount.fstype.as_str())
-            || mount.fstype == "zfs"
-            || Union::of(&mount.fstype).is_some()
-            || mount.dev.0 != 0
-            || mount.source.starts_with("/dev/")
+        !SYSTEM_MADE.contains(&mount.fstype.as_str())
     }
 
     /// Where the files of folder `dir` may be read from ([`super::Disks::under`]):
@@ -1846,6 +1870,7 @@ not a mount line
 3 1 8:33 / /srv/media/disk2 rw - xfs /dev/sdc1 rw
 4 1 0:50 / /srv/media/tmp rw - tmpfs tmpfs rw
 6 1 0:51 / /srv/media/layer rw - overlay overlay rw
+7 1 0:60 / /srv/media/vm rw - virtiofs media rw
 5 1 0:44 / /mnt/user rw - fuse.shfs shfs rw
 ",
         )
@@ -1863,8 +1888,8 @@ not a mount line
         let under = |dir: &str| mounts::disks_under(&table, Path::new(dir), &Path::new(dir).join("_"), &sys, at());
         assert_eq!(
             under("/srv/media"),
-            [disk("disk:nvme0n1", SOLID), disk("disk:sdb", 1), disk("disk:sdc", 1)],
-            "not the tmpfs nor the overlay"
+            [disk("disk:nvme0n1", SOLID), disk("disk:sdb", 1), disk("disk:sdc", 1), disk("fs:0:60", 0)],
+            "a virtual machine's share, not the tmpfs nor the overlay"
         );
         assert_eq!(under("/srv/media/disk1"), [disk("disk:sdb", 1)]);
         // A union's folder is its whole, whatever a name in it says.

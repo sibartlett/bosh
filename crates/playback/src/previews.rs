@@ -88,9 +88,9 @@ const STOP_LOOK: Duration = Duration::from_millis(500);
 /// Files that get previews made at once are told about in at most this
 /// many changes before a slow listener misses some.
 const MADE_KEPT: usize = 64;
-/// How long a location's storage is looked for, its turn included: a share
-/// whose disks sleep answers within it. One that doesn't ends the look at
-/// every location, which the next hour's goes on with.
+/// How long a location's storage is looked for: a share whose disks sleep
+/// answers within it. One that doesn't ends the look at every location,
+/// which the next hour's goes on with, that one last.
 const STORAGE_LOOK: Duration = Duration::from_secs(60);
 /// Locations' storage looked for at once at most: a share that doesn't
 /// answer holds a blocking thread for each, and no more than these.
@@ -179,6 +179,15 @@ pub enum PreviewsError {
     Transcoder(#[from] TranscoderError),
     #[error("the sheets can't be kept: {0}")]
     Disk(#[from] std::io::Error),
+}
+
+/// What became of a look for a location's storage.
+enum Look {
+    Found,
+    /// It didn't answer in time: its share may hang.
+    Unanswered,
+    /// Every look is held by a share that didn't answer.
+    Busy,
 }
 
 /// What became of one file.
@@ -395,17 +404,19 @@ impl Previews {
     /// Looks for the storage of the folders with previews to make that the
     /// transcoder reads by path, not found in the last [`STORAGE_KEPT`]: by
     /// the hourly look, and once a transcoder is up at start. Those that
-    /// didn't answer last time go last, and as many not answering as there
-    /// are looks ([`STORAGE_LOOKS`]) end it. One at a time: another meanwhile
-    /// does nothing.
+    /// didn't answer last time go last; one that doesn't answer, or no look
+    /// free (each held by a share that didn't), ends it. One at a time:
+    /// another meanwhile does nothing.
     pub async fn find_storages(&self) {
         let (Some(jobs), Some(version)) = (self.jobs.get(), self.version()) else { return };
         let Ok(_one) = self.finding.try_lock() else { return };
         let Ok(mut locations) = self.catalog.locations_to_preview(version).await else { return };
-        let mut stuck = std::mem::take(&mut *self.stuck.lock().unwrap_or_else(PoisonError::into_inner));
-        locations.sort_by_key(|location| stuck.contains(location));
+        {
+            let mut stuck = self.stuck.lock().unwrap_or_else(PoisonError::into_inner);
+            stuck.retain(|location| locations.contains(location));
+            locations.sort_by_key(|location| stuck.contains(location));
+        }
         let now = self.context.clock().now();
-        let mut unanswered = 0;
         for location in locations {
             let found = self.storages.lock().unwrap_or_else(PoisonError::into_inner).get(&location).map(|f| f.1);
             if found.is_some_and(|at| now.duration_since(at).is_ok_and(|age| age < STORAGE_KEPT)) {
@@ -415,18 +426,18 @@ impl Previews {
             if !target.reachable || !self.read_by_path(target.connection, &target.root) {
                 continue;
             }
-            if self.find_storage(jobs, location, PathBuf::from(target.root), now).await {
-                stuck.remove(&location);
-                continue;
-            }
-            tracing::debug!(%location, "a location's storage can't be found now");
-            stuck.insert(location);
-            unanswered += 1;
-            if unanswered >= STORAGE_LOOKS {
-                break;
+            match self.find_storage(jobs, location, PathBuf::from(target.root), now).await {
+                Look::Found => {
+                    self.stuck.lock().unwrap_or_else(PoisonError::into_inner).remove(&location);
+                }
+                Look::Unanswered => {
+                    tracing::debug!(%location, "a location's storage can't be found now");
+                    self.stuck.lock().unwrap_or_else(PoisonError::into_inner).insert(location);
+                    return;
+                }
+                Look::Busy => return,
             }
         }
-        self.stuck.lock().unwrap_or_else(PoisonError::into_inner).extend(stuck);
     }
 
     /// [`Previews::find_storages`] once a transcoder that makes previews is
@@ -448,25 +459,21 @@ impl Previews {
     }
 
     /// Looks for the storage of `location`'s folder `root`, and keeps it,
-    /// each with its width as the queue's capacity. Whether it answered
-    /// within [`STORAGE_LOOK`].
-    async fn find_storage(&self, jobs: &Jobs, location: Uuid, root: PathBuf, now: std::time::SystemTime) -> bool {
+    /// each with its width as the queue's capacity, if it answers within
+    /// [`STORAGE_LOOK`] and a look is free.
+    async fn find_storage(&self, jobs: &Jobs, location: Uuid, root: PathBuf, now: std::time::SystemTime) -> Look {
+        let Ok(permit) = self.looks.clone().try_acquire_owned() else { return Look::Busy };
         let disks = self.disks.clone();
-        let look = async {
-            let permit = self.looks.clone().acquire_owned().await.ok()?;
-            tokio::task::spawn_blocking(move || {
-                let _permit = permit;
-                disks.under(&root, now)
-            })
-            .await
-            .ok()
-        };
-        let Ok(Some(found)) = tokio::time::timeout(STORAGE_LOOK, look).await else { return false };
+        let look = tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            disks.under(&root, now)
+        });
+        let Ok(Ok(found)) = tokio::time::timeout(STORAGE_LOOK, look).await else { return Look::Unanswered };
         for disk in &found {
             jobs.set_capacity(&storage_resource(disk), u32::from(disk.width));
         }
         self.storages.lock().unwrap_or_else(PoisonError::into_inner).insert(location, (found, now));
-        true
+        Look::Found
     }
 
     /// Removes the previews made for `library`'s files, but those another
