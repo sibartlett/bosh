@@ -50,9 +50,9 @@ interface Reached {
  * redraws its entries as the window moves, so what was there is read as
  * late as can be.
  */
-class BeforeDrawn extends Component<{ loading: boolean; read: () => void }> {
+class BeforeDrawn extends Component<{ loading: boolean; failed: boolean; read: () => void }> {
   getSnapshotBeforeUpdate(was: { loading: boolean }) {
-    if (was.loading && !this.props.loading) this.props.read();
+    if (was.loading && !this.props.loading && !this.props.failed) this.props.read();
     return null;
   }
   componentDidUpdate() {}
@@ -77,8 +77,9 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
     const all = before(marker);
     reached.current = { last: all[all.length - 1], was: new Set(all) };
   }, []);
+  // Only at the list's end: scrolled away, what's drawn isn't its last entries.
   const readAgain = useCallback(() => {
-    if (reached.current) noteReached();
+    if (reached.current && more.current && inSight(more.current)) noteReached();
   }, [noteReached]);
   useLayoutEffect(() => {
     const from = reached.current;
@@ -139,7 +140,7 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   return (
     <>
-      <BeforeDrawn loading={isFetchingNextPage} read={readAgain} />
+      <BeforeDrawn loading={isFetchingNextPage} failed={isFetchNextPageError} read={readAgain} />
       {isFetchNextPageError && list.error && <Problem error={list.error} />}
       <div ref={end} />
       {hasNextPage && (

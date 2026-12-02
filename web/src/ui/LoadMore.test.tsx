@@ -1,4 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { useLayoutEffect } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { startTv, stopTv } from "../shell/tv";
 import { LoadMore, type Paged } from "./LoadMore";
@@ -38,7 +39,10 @@ afterEach(() => {
 const many = (n: number) => Array.from({ length: n }, (_, i) => i);
 
 function List({ items, list, drawn = 0 }: { items: number[]; list: Paged; drawn?: number }) {
-  count = items.length;
+  // Show more moves down as the rows above it are drawn.
+  useLayoutEffect(() => {
+    count = items.length;
+  });
   return (
     <main>
       <VirtualList items={items} itemKey={(i) => `${drawn}:${i}`} estimate={ROW}>
@@ -93,9 +97,26 @@ test("on a TV, entries drawn again while the page loads still hand focus on to t
   const { rerender } = render(<List items={many(10)} list={paged()} />);
   act(() => screen.getByRole("link", { name: "Title 9" }).focus());
   down();
+  // Show more in sight, under the last row.
+  scrollY = 5 * ROW;
   rerender(<List items={many(10)} list={paged({ isFetchingNextPage: true })} drawn={1} />);
   rerender(<List items={many(20)} list={paged()} drawn={1} />);
   expect(document.activeElement?.textContent).toBe("Title 10");
+});
+
+test("Show more scrolled away from while the page loads keeps focus", async () => {
+  const { rerender } = render(<List items={many(10)} list={paged()} />);
+  act(() => screen.getByRole("link", { name: "Title 9" }).focus());
+  down();
+  const more = screen.getByRole("button", { name: "Show more" });
+  scrollY = 5 * ROW;
+  rerender(<List items={many(10)} list={paged({ isFetchingNextPage: true })} />);
+  // Back up the list: what's drawn there isn't its end.
+  scrollY = 0;
+  rerender(<List items={many(10)} list={paged({ isFetchingNextPage: true })} drawn={1} />);
+  rerender(<List items={many(20)} list={paged()} drawn={1} />);
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(document.activeElement).toBe(more);
 });
 
 test("on a TV, focus on the last title stays there as the next page comes", () => {
