@@ -10,6 +10,8 @@ import { isRestoring } from "./scrollPlace";
 import "./tv.css";
 
 const TV_KEY = "bosh-tv";
+// `?tv=0` seen this page, should storage be refused.
+let turnedOff = false;
 
 /** Whether this browser is a TV's: by its name, or as the address or the tab chose. */
 export function isTv(): boolean {
@@ -20,6 +22,7 @@ export function isTv(): boolean {
     const asked = new URLSearchParams(globalThis.location?.search ?? "").get("tv");
     if (asked !== null) {
       on = asked !== "0";
+      turnedOff = !on;
       sessionStorage.setItem(TV_KEY, on ? "1" : "0");
     }
   } catch {
@@ -199,9 +202,16 @@ function padAdjusts(el: Element, across: 1 | -1): boolean {
   const step = (rtl && el.matches("input, textarea") ? -across : across) as 1 | -1;
   // A slider of our own (the seek bar, a rating's stars) and tabs take
   // the arrows as keys: theirs are handlers of ours, which made-up keys reach.
-  // Theirs say they took it by cancelling it.
+  // Theirs say they took it by cancelling it. A slider at its end that
+  // way lets the controller leave it.
   if (el.matches("[role=slider]:not(input)") || (el.closest("[role=tablist]") && !el.matches("input"))) {
-    const key = step > 0 ? "ArrowRight" : "ArrowLeft";
+    if (el.matches("[role=slider]")) {
+      const value = (n: string) => Number(el.getAttribute(`aria-value${n}`) ?? NaN);
+      const [now, min, max] = [value("now"), value("min"), value("max")];
+      const up = rtl ? across < 0 : across > 0;
+      if ((up && now >= max) || (!up && now <= min)) return false;
+    }
+    const key = across > 0 ? "ArrowRight" : "ArrowLeft";
     return !el.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   }
   if (el instanceof HTMLSelectElement) {
@@ -331,19 +341,18 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (!arrows.has(e.key)) return;
-  // A controller's arrow, once done here, goes no further: the control
-  // would take it again.
-  const done = () => {
-    e.preventDefault();
-    if (pad) e.stopImmediatePropagation();
-  };
   if (owns(here, e.key, pad)) {
-    if (pad) done();
+    // A controller's arrow a control has taken (`padAdjusts`) goes no
+    // further: it would take it again.
+    if (pad) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
     return;
   }
   const next = here && !nowhere(here) ? nearest(here, e.key) : candidates(null).find((el) => el.closest("main"));
   if (!next) return;
-  done();
+  e.preventDefault();
   move(next, e.key);
 }
 
@@ -386,7 +395,7 @@ export function startTv() {
  */
 export function turnOnTv() {
   listen();
-  if (tvOn()) return;
+  if (tvOn() || turnedOff) return;
   try {
     if (new URLSearchParams(globalThis.location?.search ?? "").get("tv") === "0") return;
     if (sessionStorage.getItem(TV_KEY) === "0") return;
@@ -396,7 +405,10 @@ export function turnOnTv() {
   }
   document.documentElement.classList.add("tv");
   tvWatchers.forEach((changed) => changed());
-  if (!document.querySelector("section.player:not(.mini)")) focusFirst();
+  // Once the page has drawn again for TV mode.
+  requestAnimationFrame(() => {
+    if (!document.querySelector("section.player:not(.mini)")) focusFirst();
+  });
 }
 
 /** Stops TV mode: for tests. */
@@ -405,6 +417,7 @@ export function stopTv() {
   document.documentElement.classList.remove("tv");
   clearTimeout(waiting);
   started = false;
+  turnedOff = false;
 }
 
 // Keys a game controller made up (gamepad.ts): see `owns`.

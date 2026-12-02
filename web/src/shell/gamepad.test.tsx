@@ -112,6 +112,8 @@ test("a connected controller turns TV mode on for the tab and focus to the page"
   plug(makePad());
   expect(document.documentElement.classList.contains("tv")).toBe(true);
   expect(sessionStorage.getItem("bosh-tv")).toBe("1");
+  // Once the page has drawn again.
+  frame();
   expect(focused()).toBe("0");
   expect(frames).toHaveLength(1);
 });
@@ -250,6 +252,7 @@ test("Left and Right change a select's choice", () => {
   );
   const pad = makePad();
   plug(pad);
+  frame();
   expect(focused()).toBe("0");
   press(pad, "left");
   expect(changed).toHaveBeenCalledWith("a");
@@ -358,6 +361,8 @@ test("reading stops when the last controller goes, and while the tab is hidden",
   const two = makePad();
   plug(one);
   plug(two);
+  // Past the frame focus waits for as TV mode turns on.
+  frame();
   expect(frames).toHaveLength(1);
   unplug(one);
   frame();
@@ -541,4 +546,75 @@ test("pages drawn before a controller connects draw again in TV mode", () => {
   } finally {
     localStorage.clear();
   }
+});
+
+test("a slider at its end lets a controller leave it", () => {
+  render(
+    <main>
+      <div
+        role="slider"
+        tabIndex={0}
+        data-n={0}
+        aria-valuemin={0}
+        aria-valuemax={10}
+        aria-valuenow={10}
+        onKeyDown={(e) => e.preventDefault()}
+      />
+      <button type="button" data-n={1}>
+        Next
+      </button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  expect(focused()).toBe("1");
+});
+
+test("a widget that moves its own focus still hears a controller's arrows", () => {
+  const heard = vi.fn();
+  render(
+    <main>
+      <div role="grid" onKeyDown={(e) => heard(e.key)}>
+        <button type="button" data-n={0}>
+          Now
+        </button>
+      </div>
+      <button type="button" data-n={1}>
+        Outside
+      </button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  expect(heard).toHaveBeenCalledWith("ArrowRight");
+});
+
+test("a direction let go on the D-pad isn't kept by a stick resting short of the deadzone", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  pad.axes = [0.4, 0];
+  hold(pad, "right");
+  frame();
+  expect(focused()).toBe("1");
+  hold(pad, "right", false);
+  frame();
+  frame(1000);
+  expect(focused()).toBe("1");
+});
+
+test("a stick rolled from one way to another turns", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  frame();
+  act(() => (document.querySelector("[data-n='3']") as HTMLElement).focus());
+  pad.axes = [0.9, 0];
+  frame();
+  expect(focused()).toBe("4");
+  pad.axes = [0.4, -0.95];
+  frame();
+  expect(focused()).toBe("1");
 });

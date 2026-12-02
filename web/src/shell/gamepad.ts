@@ -59,6 +59,25 @@ function pads(): Gamepad[] {
 const held = new Map<Press, number>();
 let frame: number | null = null;
 
+// Each controller's stick, the way it leaned last frame.
+const sticks = new Map<number, Press | null>();
+
+/**
+ * The way a stick leans: the way it leaned last stays so until it comes
+ * back past LET_GO (or the other axis takes over); else the way it leans
+ * most, past the deadzone.
+ */
+function stick(x: number, y: number, was: Press | null | undefined): Press | null {
+  if (was) {
+    const along = was === "left" ? -x : was === "right" ? x : was === "up" ? -y : y;
+    const other = was === "left" || was === "right" ? Math.abs(y) : Math.abs(x);
+    if (along > LET_GO && !(other > DEADZONE && other > along)) return was;
+  }
+  if (Math.max(Math.abs(x), Math.abs(y)) <= DEADZONE) return null;
+  if (Math.abs(x) >= Math.abs(y)) return x < 0 ? "left" : "right";
+  return y < 0 ? "up" : "down";
+}
+
 /** What's held down on any controller now. */
 function down(all: Gamepad[]): Set<Press> {
   const now = new Set<Press>();
@@ -67,27 +86,28 @@ function down(all: Gamepad[]): Set<Press> {
       const button = pad.buttons[i];
       if (button && (button.pressed || button.value > 0.5)) now.add(press);
     }
-    const [x = 0, y = 0] = pad.axes;
-    // A way already held stays so until the stick comes back past LET_GO;
-    // else the way it leans most, past the deadzone.
-    const lean: [Press, number][] = [
-      ["left", -x],
-      ["right", x],
-      ["up", -y],
-      ["down", y],
-    ];
-    const kept = lean.find(([press, by]) => held.has(press) && by > LET_GO);
-    if (kept) now.add(kept[0]);
-    else if (Math.max(Math.abs(x), Math.abs(y)) > DEADZONE) {
-      if (Math.abs(x) >= Math.abs(y)) now.add(x < 0 ? "left" : "right");
-      else now.add(y < 0 ? "up" : "down");
-    }
+    const way = stick(pad.axes[0] ?? 0, pad.axes[1] ?? 0, sticks.get(pad.index));
+    if (way) now.add(way);
+    sticks.set(pad.index, way);
   }
   return now;
 }
 
 // Fields Enter submits.
-const TYPED = new Set(["text", "search", "email", "url", "tel", "password", "number"]);
+const TYPED = new Set([
+  "text",
+  "search",
+  "email",
+  "url",
+  "tel",
+  "password",
+  "number",
+  "date",
+  "time",
+  "month",
+  "week",
+  "datetime-local",
+]);
 
 const player = () => document.querySelector<HTMLElement>("section.player:not(.mini)");
 
@@ -143,6 +163,7 @@ function tick(time: number) {
   const all = document.hidden ? [] : pads();
   if (!all.length) {
     held.clear();
+    sticks.clear();
     return;
   }
   const now = down(all);
@@ -169,6 +190,7 @@ function wake() {
   if (frame !== null) return;
   // What's held as reading starts waits to be let go.
   held.clear();
+  sticks.clear();
   for (const press of down(all)) held.set(press, Infinity);
   frame = requestAnimationFrame(tick);
 }
@@ -185,6 +207,7 @@ function sleep() {
   if (frame !== null) cancelAnimationFrame(frame);
   frame = null;
   held.clear();
+  sticks.clear();
 }
 
 const onVisibility = () => (document.hidden ? sleep() : wake());

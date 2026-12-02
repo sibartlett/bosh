@@ -313,8 +313,16 @@
       return;
     }
     if (here.matches("select, input[type=range]")) return;
-    if (here.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])")) {
-      here.form?.requestSubmit();
+    if (here.matches("textarea")) return;
+    // A field's own Enter first, then its form, as a keyboard's Enter would.
+    if (
+      here.matches(
+        "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file])",
+      )
+    ) {
+      const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      fromPad.add(enter);
+      if (here.dispatchEvent(enter)) here.form?.requestSubmit();
       return;
     }
     here.click();
@@ -336,7 +344,14 @@
       player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
       const here = document.activeElement;
       if (!here || here === document.body || here === player) player.querySelector(".p-play")?.focus();
-    } else if (playerOpen()) send({ LB: "j", RB: "l", LT: "N", RT: "n", Y: "s" }[name]);
+    } else if (playerOpen()) {
+      // The live player's triggers change channel.
+      const live = playerOpen().classList.contains("lv-player");
+      const key = (
+        live ? { LB: "j", RB: "l", LT: "PageDown", RT: "PageUp" } : { LB: "j", RB: "l", LT: "N", RT: "n", Y: "s" }
+      )[name];
+      if (key) send(key);
+    }
   }
   function poll(time) {
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
@@ -369,12 +384,15 @@
     requestAnimationFrame(poll);
   }
   addEventListener("gamepadconnected", () => {
-    // A controller turns the TV layout on for the tab, as ?tv does.
-    if (!on) {
+    // A controller turns the TV layout on for the tab, as ?tv does, unless
+    // the tab turned it off.
+    let off = false;
+    try {
+      off = sessionStorage.getItem("bosh-tv") === "0";
+      if (!on && !off) sessionStorage.setItem("bosh-tv", "1");
+    } catch {}
+    if (!on && !off) {
       on = true;
-      try {
-        sessionStorage.setItem("bosh-tv", "1");
-      } catch {}
       document.documentElement.classList.add("tv");
     }
     if (!polling) {
