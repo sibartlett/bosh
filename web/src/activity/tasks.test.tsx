@@ -363,7 +363,8 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   });
   signedIn({
     "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), item(2)]),
-    "GET /api/v1/jobs/runs/n2/items": items("n2", [item(3)]),
+    // Video 2 given way to, and made again by the night's second run.
+    "GET /api/v1/jobs/runs/n2/items": items("n2", [item(2), item(3)]),
     "GET /api/v1/jobs/runs": (_, url) => {
       asked.push(url.search);
       return {
@@ -393,14 +394,14 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   const which = within(history).getByRole("button", { name: "Which" });
   await userEvent.click(which);
   expect(which.getAttribute("aria-expanded")).toBe("true");
-  // The night's videos, the earliest run's first; what wasn't kept is counted.
+  // The night's videos, the earliest run's first, each once; what wasn't kept is counted.
   const videos = await within(history).findByText("Video 1");
   const list = videos.closest("ul") as HTMLElement;
   expect(
     within(list)
       .getAllByRole("listitem")
       .map((li) => li.textContent),
-  ).toEqual(["Video 1", "Video 2", "Video 3", "And 129 more"]);
+  ).toEqual(["Video 1", "Video 2", "Video 3", "And 128 more"]);
   expect(within(history).getByText("The disk reported an error while reading it.")).toBeTruthy();
   expect(within(history).getByText("/media/Movies/Fall 2.mkv")).toBeTruthy();
 
@@ -547,4 +548,64 @@ test("seek previews in quiet hours say how many tonight has made", async () => {
   start("/activity/tasks");
   const seek = await card("Seek previews");
   expect(await within(seek).findByText(/38 made tonight\.$/)).toBeTruthy();
+});
+
+test("seek previews' quiet hours are the server's, when its zone isn't the browser's", async () => {
+  // 4:30 AM in Tokyo, the server's zone, in its quiet hours from 3 to 7; the browser's is elsewhere.
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = browser === "Asia/Tokyo" ? "America/New_York" : "Asia/Tokyo";
+  const offset = zone === "Asia/Tokyo" ? 9 : -5;
+  const onServer = (iso: string) => new Date(new Date(`${iso}Z`).getTime() - offset * HOUR);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(onServer("2026-11-28T04:30:00"));
+  const night = (start: string, done: number) => ({
+    start: onServer(start).toISOString(),
+    runs: 1,
+    done,
+    failed: 0,
+    skipped: 0,
+    busy_ms: 0,
+    checks: 0,
+  });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: { ...hours, zone, now: true },
+        kinds: [
+          previews({
+            state: "making",
+            waiting: null,
+            making: [{ title: "Heat", why: "quiet_hours", file: "f", since: ago(60_000) }],
+          }),
+        ],
+      },
+    }),
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        time_zone: zone,
+        items: [
+          {
+            kind: "playback.previews",
+            runs: 2,
+            failed_runs: 0,
+            done: 170,
+            failed: 0,
+            skipped: 0,
+            busy_ms: 0,
+            checks: 0,
+            per_item_ms: null,
+            days: [],
+            nights: [night("2026-11-26T12:00:00", 132), night("2026-11-27T12:00:00", 38)],
+          },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(await within(seek).findByText(/^In quiet hours, until 7:00\sAM\. 38 made tonight\.$/)).toBeTruthy();
+  expect(within(seek).getByText(/^Last night, 3–7\sAM: made 132$/)).toBeTruthy();
 });

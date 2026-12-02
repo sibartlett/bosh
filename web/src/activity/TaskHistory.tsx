@@ -488,9 +488,11 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
   if (answers.some((a) => a.isPending)) return <Skeleton className="h-16 rounded-md" />;
   if (answers.some((a) => a.error)) return <p className="tk-folded">{t("tasks.history.whichUnread")}</p>;
   // Failures never fold; the videos made show the first few.
-  const named = answers.flatMap((a) => a.data?.items ?? []).filter((i) => (failures ? !!i.error : !i.error));
+  const listed = answers.flatMap((a) => a.data?.items ?? []).filter((i) => (failures ? !!i.error : !i.error));
+  // A file named by more than one of the runs (made again, or failed again) is listed once, as the latest run had it.
+  const named = [...new Map(listed.map((i) => [i.item, i])).values()];
   const items = failures ? named : named.slice(0, VIDEOS_SHOWN);
-  const more = Math.max(0, done - items.length);
+  const more = Math.max(0, done - (listed.length - named.length) - items.length);
   const canRetry = failures && answers.some((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
   return (
     <>
