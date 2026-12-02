@@ -4,8 +4,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
 import { at, me, serve, start, type Handler } from "../testing";
-import { comingTime } from "./Tasks";
-import { nextWords, quietShort, ranAt, spanWords } from "./work";
+import { comingTime, nextWords, nightState, quietShort, ranAt, settle, spanWords } from "./work";
 
 type Kind = components["schemas"]["BackgroundKind"];
 type Summary = components["schemas"]["KindSummaryView"];
@@ -124,6 +123,24 @@ test("times say their day where it isn't plain", () => {
   expect(quietShort(3, 7)).toMatch(/^3–7\sAM$/);
   expect(quietShort(23, 4)).toMatch(/^11\sPM–4\sAM$/);
   expect(spanWords(107_000)).toMatch(/^1\smin 47\ss$/);
+});
+
+test("a night is tonight until its quiet hours end, across midnight too", () => {
+  const start = new Date(2026, 11, 1, 12);
+  const h = (day: number, hour: number) => new Date(2026, 11, day, hour);
+  expect(nightState(start, 1, 6, h(1, 20))).toBe("later");
+  expect(nightState(start, 1, 6, h(2, 3))).toBe("now");
+  expect(nightState(start, 1, 6, h(2, 7))).toBe("done");
+  expect(nightState(start, 22, 6, h(1, 23))).toBe("now");
+  expect(nightState(start, 22, 6, h(2, 5))).toBe("now");
+  expect(nightState(start, 22, 6, h(2, 6))).toBe("done");
+});
+
+test("several requests all go, and fail only when none went through", async () => {
+  const no = Promise.reject(new Error("no"));
+  await expect(settle([Promise.resolve(1), Promise.reject(new Error("one"))])).resolves.toBe(1);
+  await expect(settle([no, Promise.reject(new Error("two"))])).rejects.toThrow("no");
+  await expect(settle([])).resolves.toBe(0);
 });
 
 test("a card per kind: seek previews waiting comes first in full, the rest small; Ordering has none", async () => {

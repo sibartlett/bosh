@@ -232,8 +232,54 @@ export function spanWords(ms: number): string {
   if (seconds < 60) return t("activity:tasks.took.seconds", { s: seconds });
   const minutes = Math.floor(seconds / 60);
   if (minutes < 10) return t("activity:tasks.took.minutesSeconds", { m: minutes, s: seconds % 60 });
-  if (minutes < 60) return t("activity:tasks.took.minutes", { m: Math.round(seconds / 60) });
+  if (minutes < 60) return t("activity:tasks.took.minutes", { m: minutes });
   const h = Math.floor(minutes / 60);
   const m = minutes % 60;
   return m ? t("activity:tasks.took.hoursMinutes", { h, m }) : t("activity:tasks.took.hours", { h });
+}
+
+/** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */
+export function comingTime(at: Date, now: Date): string {
+  const time = timeOf(at);
+  const days = -daysAgo(at, now);
+  if (days <= 0 || (days === 1 && at.getHours() < 6 && now.getHours() >= 12)) return time;
+  if (days === 1) return t("activity:tasks.coming.tomorrow", { time });
+  return t("activity:tasks.coming.on", { day: date(at, { month: "short", day: "numeric" }), time });
+}
+
+/**
+ * Where a night of the record is, against quiet hours on the server's
+ * clock: `start` is its noon. "done" once its quiet hours have ended,
+ * "now" while they run, "later" before they start.
+ */
+export function nightState(start: Date, from: number, to: number, now: Date): "done" | "now" | "later" {
+  const len = (to - from + 24) % 24 || 24;
+  const quietStart = start.getTime() + ((((from - 12) % 24) + 24) % 24) * 3_600_000;
+  const quietEnd = quietStart + len * 3_600_000;
+  if (now.getTime() >= quietEnd) return "done";
+  return now.getTime() >= quietStart ? "now" : "later";
+}
+
+/** A night's day as the server's calendar has it: its noon's date. */
+export function nightKey(at: Date, zone: string | undefined): string {
+  const noonBefore = new Date(at.getTime() - 12 * 3_600_000);
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(noonBefore);
+  } catch {
+    return noonBefore.toDateString();
+  }
+}
+
+/** Runs several requests, all of them whatever any answers: how many went through; the first failure if none did. */
+export async function settle(requests: Promise<unknown>[]): Promise<number> {
+  const results = await Promise.allSettled(requests);
+  const ok = results.filter((r) => r.status === "fulfilled").length;
+  const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (ok === 0 && failed) throw failed.reason;
+  return ok;
 }

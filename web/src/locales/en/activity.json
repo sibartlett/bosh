@@ -344,7 +344,7 @@
       "pausedSince": "Since {{when}}. Nothing more runs until it's resumed.",
       "workingOn": "Working on {{what}}",
       "working": "Working",
-      "retryingAt": "Trying again: {{time}}",
+      "retryingAt": "Trying again {{time}}",
       "retrying": "Trying again soon",
       "waiting": "Waiting its turn",
       "starting": "Starting in a moment",
@@ -355,7 +355,8 @@
       "noTranscoder": "Can't run without the transcoder",
       "givingWay": "Giving way: something's playing",
       "givingWayBusy": "Giving way: the processors are busy",
-      "givingWayLine": "It picks up a minute after playback stops."
+      "givingWayLine": "It picks up a minute after playback stops.",
+      "lastFailed": "Its last run failed"
     },
     "fails": {
       "runs_one": "{{shown}} run failed and waits to try again",
@@ -387,8 +388,6 @@
       "askedOn": "Working on {{titles}}. It still gives way when something plays.",
       "askedLine": "It still gives way when something plays.",
       "opened": "Someone opened it, so it goes first.",
-      "inQuiet_one": "In quiet hours, until {{to}}. {{shown}} made tonight.",
-      "inQuiet_other": "In quiet hours, until {{to}}. {{shown}} made tonight.",
       "all_one": "All {{shown}} video has them.",
       "all_other": "All {{shown}} videos have them.",
       "waits": "Waits for quiet hours, {{quiet}}",
@@ -397,7 +396,8 @@
       "askedSaid": "Making seek previews now. They still give way when something plays.",
       "quietSaid": "Back to quiet hours.",
       "ranLastNight_one": "Last ran last night, {{quiet}}: made {{shown}}",
-      "ranLastNight_other": "Last ran last night, {{quiet}}: made {{shown}}"
+      "ranLastNight_other": "Last ran last night, {{quiet}}: made {{shown}}",
+      "inQuiet": "In quiet hours, until {{to}}."
     },
     "progress": {
       "of": "of {{total}} videos",
@@ -416,10 +416,8 @@
     "resumedSaid": "{{kind}} resumed.",
     "asking": "Asking…",
     "backupNow": "Back up now",
-    "backingUp": "Backing up",
     "backupSaid": "Backing up now.",
     "updateNow": "Update now",
-    "updating": "Updating",
     "guideSaid": "Updating the guide now.",
     "transcoderSettings": "Transcoder settings",
     "open": "Open",

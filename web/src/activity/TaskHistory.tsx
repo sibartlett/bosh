@@ -18,6 +18,8 @@ import { jobsQuery, subjectWords, timeOf } from "./data";
 import { backgroundQuery } from "./background";
 import {
   daysAgo,
+  nightKey,
+  nightState,
   hourName,
   isWorkId,
   jobsOf,
@@ -107,19 +109,14 @@ type Row =
   | { type: "night"; key: string; started: Date; ended: Date; runs: Run[] }
   | { type: "file"; key: string; started: Date; ended: Date; file: FailedFile };
 
-/** The night a time belongs to: the date its evening is on. */
-function nightOf(at: Date): string {
-  return new Date(at.getTime() - 12 * 3_600_000).toDateString();
-}
-
-/** Runs as rows: a backlog's runs of one night are one. */
-export function rowsOf(runs: Run[]): Row[] {
+/** Runs as rows: a backlog's runs of one night, on the server's clock, are one. */
+export function rowsOf(runs: Run[], zone?: string): Row[] {
   const rows: Row[] = [];
   const nights = new Map<string, Run[]>();
   for (const run of runs) {
     const started = new Date(run.started);
     if (run.kind === "playback.previews" && run.outcome !== "failed" && run.outcome !== "gave_up") {
-      const key = `${run.job} ${nightOf(started)}`;
+      const key = `${run.job} ${nightKey(started, zone)}`;
       const night = nights.get(key);
       if (night) {
         night.push(run);
@@ -155,6 +152,15 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
   const withFiles = kind === null || kind === "previews";
   const files = useQuery({ ...previewFailuresQuery, enabled: withFiles, refetchInterval: 60_000 });
   const jobs = useQuery(jobsQuery);
+  // What was asked to try again stays shown, saying so, after it leaves the lists it came from.
+  const [triedFiles, setTriedFiles] = useState<ReadonlyMap<string, FailedFile>>(new Map());
+  const [triedJobs, setTriedJobs] = useState<ReadonlySet<string>>(new Set());
+  const tried: Tried = {
+    file: (file) => triedFiles.has(file),
+    job: (job) => triedJobs.has(job),
+    onFile: (file) => setTriedFiles((m) => new Map(m).set(file.file, file)),
+    onJob: (job) => setTriedJobs((s) => new Set(s).add(job)),
+  };
   const pages = runs.data?.pages ?? [];
   const loaded = pages.flatMap((p) => p.items);
   // Shown down to the furthest any kind with more has reached.
@@ -172,7 +178,10 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
     : 0;
   const shownRuns = loaded.filter((r) => new Date(r.ended).getTime() >= frontier);
   const fileRows: Row[] = withFiles
-    ? (files.data?.items ?? [])
+    ? [
+        ...(files.data?.items ?? []),
+        ...[...triedFiles.values()].filter((f) => !files.data?.items.some((g) => g.file === f.file)),
+      ]
         .filter((f) => new Date(f.failed).getTime() >= frontier)
         .map((file) => ({
           type: "file" as const,
@@ -182,7 +191,9 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
           file,
         }))
     : [];
-  const rows = [...rowsOf(shownRuns), ...fileRows].sort((a, b) => b.ended.getTime() - a.ended.getTime());
+  const rows = [...rowsOf(shownRuns, stats.data?.time_zone), ...fileRows].sort(
+    (a, b) => b.ended.getTime() - a.ended.getTime(),
+  );
   const chosenStats = kind ? statsOf(stats.data?.items ?? [], kind) : null;
   const failedCount = kind
     ? (chosenStats?.failed_runs ?? 0)
@@ -259,7 +270,12 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
               <h3>{dayName(day.at, now)}</h3>
               <ul className="tk-list">
                 {day.rows.map((row) => (
-                  <HistoryRow key={row.key} row={row} retryable={row.type === "run" && retrying.has(row.run.job)} />
+                  <HistoryRow
+                    key={row.key}
+                    row={row}
+                    tried={tried}
+                    retryable={row.type === "run" && (retrying.has(row.run.job) || triedJobs.has(row.run.job))}
+                  />
                 ))}
               </ul>
             </section>
@@ -287,10 +303,18 @@ function timeWords(row: Row): string {
   return t("activity:tasks.history.span", { from: timeOf(row.started), to: timeOf(row.ended) });
 }
 
-function HistoryRow({ row, retryable }: { row: Row; retryable: boolean }) {
+/** Who keeps what was asked to try again. */
+type Tried = {
+  file: (file: string) => boolean;
+  job: (job: string) => boolean;
+  onFile: (file: FailedFile) => void;
+  onJob: (job: string) => void;
+};
+
+function HistoryRow({ row, retryable, tried }: { row: Row; retryable: boolean; tried: Tried }) {
   const { t } = useTranslation("activity");
   const [open, setOpen] = useState(false);
-  if (row.type === "file") return <FileRow row={row} />;
+  if (row.type === "file") return <FileRow row={row} tried={tried} />;
   if (row.type === "night") {
     const done = row.runs.reduce((n, r) => n + r.done, 0);
     const fails = row.runs.reduce((n, r) => n + r.failed, 0);
@@ -376,13 +400,15 @@ function HistoryRow({ row, retryable }: { row: Row; retryable: boolean }) {
               : runWords(run)}
         </span>
       </span>
-      <span className="tk-act">{failed && retryable && <RetryJob job={run.job} what={runKindName(run.kind)} />}</span>
+      <span className="tk-act">
+        {failed && retryable && <RetryJob job={run.job} what={runKindName(run.kind)} tried={tried} />}
+      </span>
     </li>
   );
 }
 
 /** Try again on a run whose job waits to try again: it runs next. */
-function RetryJob({ job, what }: { job: string; what: string }) {
+function RetryJob({ job, what, tried }: { job: string; what: string; tried: Tried }) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const client = useQueryClient();
@@ -390,11 +416,12 @@ function RetryJob({ job, what }: { job: string; what: string }) {
     mutationFn: () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: job } } })),
     onSuccess: () => {
       say(t("tasks.history.tryingSaid"));
+      tried.onJob(job);
       void client.invalidateQueries({ queryKey: ["activity"] });
     },
     onError: (error) => say(error.message),
   });
-  if (retry.isSuccess) return <span className="tk-tried">{t("tasks.history.trying")}</span>;
+  if (tried.job(job)) return <span className="tk-tried">{t("tasks.history.trying")}</span>;
   return (
     <Button
       kind="quiet"
@@ -422,7 +449,7 @@ function reasonWords(reason: string): string {
   }
 }
 
-function FileRow({ row }: { row: Extract<Row, { type: "file" }> }) {
+function FileRow({ row, tried }: { row: Extract<Row, { type: "file" }>; tried: Tried }) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const client = useQueryClient();
@@ -436,6 +463,7 @@ function FileRow({ row }: { row: Extract<Row, { type: "file" }> }) {
       ),
     onSuccess: () => {
       say(t("tasks.history.tryingFileSaid"));
+      tried.onFile(file);
       void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
     },
     onError: (error) => say(error.message),
@@ -450,10 +478,10 @@ function FileRow({ row }: { row: Extract<Row, { type: "file" }> }) {
       </span>
       <span className="tk-out">
         <Icon name="alert" className="tk-caution" />
-        <span>{retry.isSuccess ? t("tasks.history.triedFile") : reasonWords(file.reason)}</span>
+        <span>{tried.file(file.file) ? t("tasks.history.triedFile") : reasonWords(file.reason)}</span>
       </span>
       <span className="tk-act">
-        {!retry.isSuccess && (
+        {!tried.file(file.file) && (
           <Button
             kind="quiet"
             className="act-small"
@@ -557,7 +585,7 @@ function Nights() {
   };
   const now = new Date();
   const list = runs.data?.items ?? [];
-  const data = nights.map((n) => {
+  const raw = nights.map((n) => {
     const start = new Date(n.start).getTime();
     const mine = list
       .filter((r) => {
@@ -572,23 +600,35 @@ function Nights() {
       const after = mine[j + 1];
       play.push([rel(new Date(r.ended)), after ? rel(new Date(after.started)) : len]);
     });
-    // A night is the evening of the day its record starts at noon.
-    const ago = daysAgo(new Date(start), now);
-    const label =
-      ago === 0
-        ? t("tasks.nights.tonight")
-        : ago === 1
-          ? t("tasks.nights.lastNight")
-          : date(new Date(start), { weekday: "short" });
-    return { key: n.start, label, long: date(new Date(start), { weekday: "long" }), made: n.done, work, play, start };
+    const state = nightState(new Date(start), from, hours.to, now);
+    return {
+      key: n.start,
+      state,
+      long: date(new Date(start), { weekday: "long", timeZone: zone }),
+      made: n.done,
+      work,
+      play,
+      start,
+    };
   });
+  // Tonight until its quiet hours end; then it's the last of the nights that have.
+  const lastDoneAt = raw.filter((d) => d.state === "done").at(-1)?.key;
+  const data = raw.map((d) => ({
+    ...d,
+    label:
+      d.state !== "done"
+        ? t("tasks.nights.tonight")
+        : d.key === lastDoneAt
+          ? t("tasks.nights.lastNight")
+          : date(new Date(d.start), { weekday: "short", timeZone: zone }),
+  }));
   const max = Math.max(1, ...data.map((d) => d.made));
   const made = data.filter((d) => d.made > 0);
   const avg = made.length ? Math.round(made.reduce((n, d) => n + d.made, 0) / made.length) : 0;
   const low = made.reduce<(typeof data)[number] | null>((m, d) => (!m || d.made < m.made ? d : m), null);
   const lowPlay = low?.play.find(([p]) => p >= 0);
   const transcoder = background.data?.kinds.some((k) => k.waiting === "transcoder");
-  const lastDone = data[data.length - 1];
+  const lastDone = data.filter((d) => d.state === "done").at(-1);
   const line =
     lastDone && lastDone.made === 0 && transcoder ? (
       <Trans t={t} i18nKey="tasks.nights.noneTranscoder" components={{ b: <b /> }} />

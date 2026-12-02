@@ -5,7 +5,7 @@
 // has failures comes first, in full; what's up to date or next at a time
 // after, small, and on phones folded to a line whose name opens it.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
@@ -18,12 +18,16 @@ import { jobsQuery, subjectWords, type Jobs } from "./data";
 import { hourOf } from "./background";
 import {
   BACKLOG,
+  comingTime,
   jobsOf,
+  kindsQuery,
   nextWords,
+  nightState,
   previewFailuresQuery,
   quietShort,
   ranAt,
   runWords,
+  settle,
   workName,
   WORK,
   type KindStats,
@@ -50,7 +54,8 @@ export interface CardModel {
   quietLink?: boolean;
   progress?: { done: number; total: number; unit: "videos"; left?: string };
   last?: string;
-  fails?: { count: number; words: string; retry: boolean };
+  /** What failed: files of a run, runs waiting to try again, or the last run itself. */
+  fails?: { of: "files" | "runs" | "run"; count: number; words: string; retry: boolean };
   actions: Action[];
 }
 
@@ -136,18 +141,21 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const fails =
     retrying.length > 0
       ? {
+          of: "runs" as const,
           count: retrying.length,
           words: tr("tasks.fails.runs", { count: retrying.length, shown: count(retrying.length) }),
           retry: true,
         }
       : failedLast > 0
         ? {
+            of: "files" as const,
             count: failedLast,
             words: tr("tasks.fails.files", { count: failedLast, shown: count(failedLast) }),
             retry: false,
           }
         : run && (run.outcome === "gave_up" || run.outcome === "failed")
           ? {
+              of: "run" as const,
               count: 1,
               words: run.error ? tr("tasks.fails.lastSaid", { error: run.error }) : tr("tasks.fails.last"),
               retry: false,
@@ -189,7 +197,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       tone: "waiting",
       icon: "refresh",
       state: at
-        ? tr("tasks.state.retryingAt", { time: nextWords(new Date(at), data.now) })
+        ? tr("tasks.state.retryingAt", { time: comingTime(new Date(at), data.now) })
         : tr("tasks.state.retrying"),
       last,
       fails,
@@ -224,9 +232,11 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
     id,
     tone: "done",
     icon: "check",
-    state: fails
-      ? tr("tasks.state.upToDateBut", { count: fails.count, shown: count(fails.count) })
-      : tr("tasks.state.upToDate"),
+    state: !fails
+      ? tr("tasks.state.upToDate")
+      : fails.of === "files"
+        ? tr("tasks.state.upToDateBut", { count: fails.count, shown: count(fails.count) })
+        : tr("tasks.state.lastFailed"),
     last,
     fails,
     actions: extra,
@@ -240,16 +250,11 @@ function pausedLine(paused: { by?: string | null; since: string } | null | undef
     : tr("tasks.state.pausedSince", { when: when(paused.since) });
 }
 
-/** The night before the one the record is in: what last night made. */
-function lastNight(stats: KindStats | undefined, now: Date): { done: number; tonight: number } {
-  const nights = stats?.nights ?? [];
-  const latest = nights[nights.length - 1];
-  // The record's last night starts at noon; from then until the small hours it's tonight.
-  const tonightStarted = latest && now.getTime() - new Date(latest.start).getTime() < 86_400_000;
-  return {
-    tonight: tonightStarted ? (latest?.done ?? 0) : 0,
-    done: (tonightStarted ? nights[nights.length - 2] : latest)?.done ?? 0,
-  };
+/** What last night made: the latest night of the record whose quiet hours have ended. */
+function lastNight(stats: KindStats | undefined, hours: { from: number; to: number } | undefined, now: Date): number {
+  if (!hours) return 0;
+  const done = (stats?.nights ?? []).filter((n) => nightState(new Date(n.start), hours.from, hours.to, now) === "done");
+  return done[done.length - 1]?.done ?? 0;
 }
 
 function previewsCard(data: CardData, fresh: boolean): CardModel | null {
@@ -260,14 +265,10 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
   const hours = data.background?.quiet_hours;
   const quiet = hours ? quietShort(hours.from, hours.to) : "";
   const last = lastWords(run, data.now);
-  const night = lastNight(data.previewStats, data.now);
+  const night = lastNight(data.previewStats, hours, data.now);
   // A backlog's last line is what last night made, not its last run's part of it.
-  const madeLastNight = night.done
-    ? tr("tasks.previews.lastNight", { quiet, count: night.done, shown: count(night.done) })
-    : last;
-  const ranLastNight = night.done
-    ? tr("tasks.previews.ranLastNight", { quiet, count: night.done, shown: count(night.done) })
-    : last;
+  const madeLastNight = night ? tr("tasks.previews.lastNight", { quiet, count: night, shown: count(night) }) : last;
+  const ranLastNight = night ? tr("tasks.previews.ranLastNight", { quiet, count: night, shown: count(night) }) : last;
   const unit = "videos" as const;
   const progress = b && b.files > 0 ? { done: b.done, total: b.files, unit } : undefined;
   const withNights =
@@ -285,7 +286,12 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       : progress;
   const failed = b?.failed ?? 0;
   const fails = failed
-    ? { count: failed, words: tr("tasks.fails.previews", { count: failed, shown: count(failed) }), retry: true }
+    ? {
+        of: "files" as const,
+        count: failed,
+        words: tr("tasks.fails.previews", { count: failed, shown: count(failed) }),
+        retry: true,
+      }
     : undefined;
   // The server makes none: it has no transcoder to make them with.
   if (data.background === null || b?.waiting === "transcoder") {
@@ -359,11 +365,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       line: opened
         ? tr("tasks.previews.opened")
         : hours
-          ? tr("tasks.previews.inQuiet", {
-              to: hourOf(hours.to),
-              count: night.tonight,
-              shown: count(night.tonight),
-            })
+          ? tr("tasks.previews.inQuiet", { to: hourOf(hours.to) })
           : undefined,
       progress: withNights,
       last: opened ? last : madeLastNight,
@@ -439,7 +441,9 @@ export function TaskCard(props: {
   if (!small) {
     return (
       <article className={`wk is-${card.tone}`} aria-labelledby={headId}>
-        <h3 id={headId}>{name}</h3>
+        <h3 id={headId} tabIndex={-1}>
+          {name}
+        </h3>
         {body}
       </article>
     );
@@ -465,6 +469,21 @@ export function TaskCard(props: {
       </div>
     </article>
   );
+}
+
+/**
+ * Moves focus to the button that took the pressed one's place. The card can move between the
+ * grids as its state changes, so it's found again in the page; when the button isn't there,
+ * focus goes to the card's name rather than getting lost.
+ */
+function focusAfter(id: WorkId, action: Action) {
+  setTimeout(() => {
+    const card = document.getElementById(`wk-${id}`)?.closest("article");
+    const target = card?.querySelector<HTMLElement>(`[data-action="${action}"]`);
+    target?.focus();
+    if (target && document.activeElement === target) return;
+    card?.querySelector<HTMLElement>("h3 button, h3")?.focus();
+  }, 0);
 }
 
 /** Asks the cards' sources again after a change. */
@@ -545,7 +564,7 @@ function Fails({
     mutationFn: async () => {
       if (card.id === "previews") {
         const list = await client.fetchQuery(previewFailuresQuery);
-        await Promise.all(
+        return settle(
           list.items.map((f) =>
             call(
               api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
@@ -554,14 +573,10 @@ function Fails({
             ),
           ),
         );
-        return list.items.length;
       }
       const jobs = await client.fetchQuery(jobsQuery);
       const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
-      await Promise.all(
-        mine.map((j) => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } }))),
-      );
-      return mine.length;
+      return settle(mine.map((j) => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } }))));
     },
     onSuccess: (n) => {
       say(t("tasks.fails.tryingSaid", { count: n, shown: count(n) }));
@@ -610,20 +625,9 @@ function Actions({
   const changed = useChanged();
   const client = useQueryClient();
   const jobs = jobsOf(card.id);
-  // Make them now and Back to quiet hours take each other's place, and focus with it.
-  const [focus, setFocus] = useState<Action | null>(null);
-  const refs = useRef<Partial<Record<Action, HTMLElement | null>>>({});
-  useEffect(() => {
-    if (!focus) return;
-    const target = refs.current[focus];
-    if (target) {
-      target.focus();
-      setFocus(null);
-    }
-  });
   const pause = useMutation({
-    mutationFn: (paused: boolean) =>
-      Promise.all(
+    mutationFn: async (paused: boolean) => {
+      await settle(
         jobs.map((kind) =>
           call(
             paused
@@ -631,10 +635,13 @@ function Actions({
               : api.POST("/api/v1/jobs/kinds/{kind}/pause", { params: { path: { kind } } }),
           ),
         ),
-      ),
+      );
+      // The button that takes this one's place comes with the kinds' new state.
+      await client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true });
+    },
     onSuccess: (_, paused) => {
       say(paused ? t("tasks.resumedSaid", { kind: name }) : t("tasks.pausedSaid", { kind: name }));
-      setFocus(paused ? "pause" : "resume");
+      focusAfter(card.id, paused ? "pause" : "resume");
       changed();
     },
   });
@@ -648,7 +655,7 @@ function Actions({
     onSuccess: async (_, asked) => {
       await client.refetchQueries({ queryKey: ["settings", "background"], exact: true });
       say(asked ? t("tasks.previews.askedSaid") : t("tasks.previews.quietSaid"));
-      setFocus(asked ? "backToQuiet" : "makeNow");
+      focusAfter(card.id, asked ? "backToQuiet" : "makeNow");
       changed();
     },
   });
@@ -662,7 +669,7 @@ function Actions({
   const guide = useMutation({
     mutationFn: async () => {
       const guides = await call(api.GET("/api/v1/live/guides"));
-      await Promise.all(
+      await settle(
         guides.items.map((g) => call(api.POST("/api/v1/live/guides/{id}/refresh", { params: { path: { id: g.id } } }))),
       );
     },
@@ -671,9 +678,6 @@ function Actions({
       changed();
     },
   });
-  const ref = (action: Action) => (el: HTMLElement | null) => {
-    refs.current[action] = el;
-  };
   const error = pause.error ?? now.error ?? backup.error ?? guide.error;
   return (
     <>
@@ -685,7 +689,7 @@ function Actions({
               return (
                 <Button
                   key={action}
-                  ref={ref(action)}
+                  data-action={action}
                   kind="secondary"
                   className="act-small"
                   busy={now.isPending && t("tasks.asking")}
@@ -698,7 +702,7 @@ function Actions({
               return (
                 <Button
                   key={action}
-                  ref={ref(action)}
+                  data-action={action}
                   kind="quiet"
                   className="act-small"
                   busy={now.isPending && t("tasks.asking")}
@@ -712,7 +716,7 @@ function Actions({
               return (
                 <Button
                   key={action}
-                  ref={ref(action)}
+                  data-action={action}
                   kind={action === "resume" ? "secondary" : "quiet"}
                   className="act-small"
                   icon={action === "resume" ? "play" : "pause"}
@@ -729,11 +733,10 @@ function Actions({
                   key={action}
                   kind="quiet"
                   className="act-small"
-                  disabled={backup.isSuccess}
                   busy={backup.isPending && t("tasks.asking")}
                   onClick={() => backup.mutate()}
                 >
-                  {backup.isSuccess ? t("tasks.backingUp") : t("tasks.backupNow")}
+                  {t("tasks.backupNow")}
                 </Button>
               );
             case "updateNow":
@@ -742,11 +745,10 @@ function Actions({
                   key={action}
                   kind="quiet"
                   className="act-small"
-                  disabled={guide.isSuccess}
                   busy={guide.isPending && t("tasks.asking")}
                   onClick={() => guide.mutate()}
                 >
-                  {guide.isSuccess ? t("tasks.updating") : t("tasks.updateNow")}
+                  {t("tasks.updateNow")}
                 </Button>
               );
             case "transcoder":
@@ -768,7 +770,9 @@ function Actions({
           <Button
             kind="quiet"
             className="act-small wk-history"
-            aria-label={card.id === "previews" ? undefined : t("tasks.historyLabel", { kind: name })}
+            aria-label={
+              card.id === "previews" && card.tone !== "idle" ? undefined : t("tasks.historyLabel", { kind: name })
+            }
             onClick={() => onHistory(card.id)}
           >
             {card.id === "previews" && card.tone !== "idle" ? t("tasks.nightsLink") : t("tasks.historyButton")}

@@ -7,8 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
-import { count, date, duration } from "../format";
-import { t } from "../i18n";
+import { count, duration } from "../format";
 import { Icon, Problem, Skeleton, Stale } from "../ui";
 import { jobsQuery, timeOf } from "./data";
 import { cardModels, isSmall, TaskCard } from "./TaskCards";
@@ -16,7 +15,7 @@ import { TaskHistory } from "./TaskHistory";
 import { backgroundQuery, hourOf, noneMade } from "./background";
 import {
   busyQuery,
-  daysAgo,
+  comingTime,
   hourName,
   inQuiet,
   jobsOf,
@@ -86,6 +85,9 @@ export function Tasks() {
   return (
     <>
       <Stale error={kinds.error} retry={() => void kinds.refetch()} className="act-notice" />
+      {background.error && !background.data && !noneMade(background.error) && (
+        <Problem error={background.error} retry={() => void background.refetch()} />
+      )}
       <h2 className="sr-only">{t("tasks.cardsHeading")}</h2>
       {full.length > 0 && (
         <div className="wk-grid">
@@ -177,15 +179,6 @@ function Coming({ kinds, background }: { kinds: KindSummary[]; background: Backg
       )}
     </section>
   );
-}
-
-/** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */
-export function comingTime(at: Date, now: Date): string {
-  const time = timeOf(at);
-  const days = -daysAgo(at, now);
-  if (days <= 0 || (days === 1 && at.getHours() < 6 && now.getHours() >= 12)) return time;
-  if (days === 1) return t("activity:tasks.coming.tomorrow", { time });
-  return t("activity:tasks.coming.on", { day: date(at, { month: "short", day: "numeric" }), time });
 }
 
 /** The last 24 hours, by hour: watching against background work, quiet hours behind both. */

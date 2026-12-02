@@ -28,7 +28,12 @@ type Detail = components["schemas"]["LibraryDetailInfo"];
  */
 export function PreviewsLine() {
   const { t } = useTranslation("settings");
-  const background = useQuery(backgroundQuery);
+  // Quicker while previews are being made, so the count keeps up.
+  const background = useQuery({
+    ...backgroundQuery,
+    refetchInterval: (query) =>
+      query.state.data?.kinds.some((k) => k.kind === "previews" && k.state === "making") ? 5_000 : 30_000,
+  });
   const previews = background.data?.kinds.find((k) => k.kind === "previews");
   if (!previews || previews.state === "off" || previews.files === 0) return null;
   const done = count(previews.done);
