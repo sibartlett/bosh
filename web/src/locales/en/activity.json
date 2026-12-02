@@ -363,8 +363,6 @@
       "runs_other": "{{shown}} runs failed and wait to try again",
       "files_one": "{{shown}} file couldn't be done",
       "files_other": "{{shown}} files couldn't be done",
-      "last": "Its last run failed",
-      "lastSaid": "Its last run failed: {{error}}",
       "previews_one": "{{shown}} video couldn't be made",
       "previews_other": "{{shown}} videos couldn't be made",
       "retry": "Try them again",
@@ -374,7 +372,8 @@
       "tryingSaid_one": "Trying {{shown}} again. Those that fail the same way stay listed.",
       "tryingSaid_other": "Trying {{shown}} again. Those that fail the same way stay listed.",
       "which": "See which",
-      "whichLabel": "{{kind}}: see which failed"
+      "whichLabel": "{{kind}}: see which failed",
+      "noReason": "It didn't say why."
     },
     "previews": {
       "lastNight_one": "Last night, {{quiet}}: made {{shown}}",

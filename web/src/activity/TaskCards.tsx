@@ -157,7 +157,8 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
           ? {
               of: "run" as const,
               count: 1,
-              words: run.error ? tr("tasks.fails.lastSaid", { error: run.error }) : tr("tasks.fails.last"),
+              // The card's state already says the run failed; the box says why.
+              words: run.error ?? tr("tasks.fails.noReason"),
               retry: false,
             }
           : undefined;
