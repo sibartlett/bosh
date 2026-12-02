@@ -9,9 +9,12 @@
 //! - [`EVERY_LOCATION`], on a schedule every hour and when a location's
 //!   files are probed: queues each location with files to make previews
 //!   for, and lets go of sets no file has any more.
-//! - A location's id: its backlog, newest files first, in the Idle class, so
-//!   it waits while anything plays and for quiet hours (scanning.md#background-work),
-//!   unless an administrator asked for it now ([`Previews::make_now`]).
+//! - A location's id: its backlog, in the order every per-file job goes in
+//!   (scanning.md#the-order: what's most likely played next first), in the
+//!   Idle class, so it waits while anything plays and for quiet hours
+//!   (scanning.md#background-work), unless an administrator asked for it
+//!   now ([`Previews::make_now`]). Stopped, it goes on from where it was in
+//!   that order.
 //! - `{location}/{file}`: one file, as someone opened its title, in the
 //!   Waiting class, so it's made at once whatever the hour.
 //!
@@ -32,7 +35,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, PreviewFailure, PreviewKey, PreviewSet, PreviewsMade, ToPreview};
+use catalog::{
+    Catalog, CatalogError, PreviewFailure, PreviewKey, PreviewSet, PreviewsMade, RankCursor, RankFilter, ToPreview,
+};
 use db::{Db, DbError};
 use integrations::Connections;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule};
@@ -421,9 +426,10 @@ impl Previews {
         Ok(())
     }
 
-    /// Makes a location's backlog, the newest files first, from where it
-    /// stopped (`before`), or one file.
-    async fn make(&self, job: &JobCx, subject: Subject) -> Result<(PreviewsRun, Option<Uuid>), PreviewsError> {
+    /// Makes a location's backlog, in the order (scanning.md#the-order),
+    /// from where it stopped, or one file. Stopped, where to go on from:
+    /// past the last file it finished.
+    async fn make(&self, job: &JobCx, subject: Subject) -> Result<(PreviewsRun, Option<RankCursor>), PreviewsError> {
         let transcoder = self.transcoders.current().ok_or(PreviewsError::NoTranscoder)?;
         let version = transcoder.trickplay_version();
         if version == 0 {
@@ -439,25 +445,38 @@ impl Previews {
                 }
             }
             Subject::Location(location) => {
-                let mut before = job.checkpoint.as_deref().and_then(|c| Uuid::from_slice(c).ok());
+                let filter = RankFilter::Previews { version };
+                let mut after = job.checkpoint.as_deref().and_then(RankCursor::from_checkpoint);
+                // Something still to do ranks before where it stopped (begun,
+                // put in My List or added since, or passed over then): from
+                // the top again, where what's done is left out.
+                if let Some(cursor) = &after {
+                    let first = self.catalog.files_by_rank(location, filter, None, 1).await?;
+                    if first.first().is_some_and(|f| f.cursor < *cursor) {
+                        after = None;
+                    }
+                }
                 loop {
-                    let files = self.catalog.files_to_preview(location, version, before, PAGE).await?;
-                    let Some(last) = files.last() else { break };
-                    let last = last.id;
-                    for file in &files {
+                    let files = self.catalog.files_by_rank(location, filter, after.as_ref(), PAGE).await?;
+                    if files.is_empty() {
+                        break;
+                    }
+                    for ranked in files {
                         if job.should_stop() || self.out_of_hours() {
                             run.stopped = true;
-                            return Ok((run, Some(file.id)));
+                            return Ok((run, after));
                         }
                         // Read again: its library's switch may have gone
                         // off since the page was read.
-                        let Some(file) = self.catalog.file_to_preview(file.id, version).await? else { continue };
-                        self.one(job, &transcoder, &file, version, false, &mut run, &mut trouble).await?;
-                        if run.stopped {
-                            return Ok((run, Some(file.id)));
+                        if let Some(file) = self.catalog.file_to_preview(ranked.file, version).await? {
+                            self.one(job, &transcoder, &file, version, false, &mut run, &mut trouble).await?;
+                            // Stopped part way, it's made again.
+                            if run.stopped {
+                                return Ok((run, after));
+                            }
                         }
+                        after = Some(ranked.cursor);
                     }
-                    before = Some(last);
                 }
             }
         }
@@ -897,9 +916,9 @@ impl Handler for Previews {
                 return Ok(Done::After(BUSY_LOOK));
             }
             if run.stopped {
-                // Goes on from the file it stopped at, which is made again.
-                let checkpoint = from.map(|f| Uuid::from_u128(f.as_u128().saturating_add(1)));
-                job.checkpoint(checkpoint.as_ref().map_or(&[][..], |c| c.as_bytes())).await?;
+                // Goes on past the last file it finished: the one it
+                // stopped at is made again.
+                job.checkpoint(&from.map(|c| c.to_checkpoint()).unwrap_or_default()).await?;
                 return Ok(Done::Stopped);
             }
             Ok(Done::Finished)

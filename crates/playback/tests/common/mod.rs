@@ -402,12 +402,16 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
 
 /// Seek previews of a file: one named `damaged` FFmpeg can't read, one
 /// named `silent` has no video, one named `gone` is gone for now; any
-/// other is an hour, a thumbnail every 10 seconds, 360 of them on 4 sheets.
+/// other is an hour, a thumbnail every 10 seconds, 360 of them on 4 sheets,
+/// taking two seconds for one named `slow`.
 async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<TrickplayRequest>) -> Response {
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     fake.trickplays.lock().unwrap().push(request.clone());
+    if request.path.contains("slow") {
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
     if request.path.contains("damaged") {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,

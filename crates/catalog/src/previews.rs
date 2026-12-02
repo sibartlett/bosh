@@ -218,53 +218,8 @@ impl Catalog {
         .await?)
     }
 
-    /// Up to `limit` of a location's files to make previews for by a
-    /// transcoder of `version`, the newest first, before `before`; none
-    /// while previews are off for its library or it's unreachable.
-    pub async fn files_to_preview(
-        &self,
-        location: Uuid,
-        version: u32,
-        before: Option<Uuid>,
-        limit: u32,
-    ) -> Result<Vec<ToPreview>, CatalogError> {
-        let (version, limit) = (i64::from(version), i64::from(limit));
-        let rows = sqlx::query!(
-            r#"SELECT f.id AS "id!: Uuid", f.location_id AS "location!: Uuid", l.connection_id AS "connection!: Uuid",
-                      l.root, f.path, f.fingerprint AS "fingerprint!: Vec<u8>", f.size
-               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
-               WHERE f.location_id = ?1 AND (?3 IS NULL OR f.id < ?3) AND l.reachable = 1
-                   AND lib.kind IN ('movies', 'shows', 'videos')
-                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0
-                   AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL
-                   AND f.duration > 0
-                   AND NOT EXISTS (SELECT 1 FROM previews p
-                       WHERE p.fingerprint = f.fingerprint AND p.size = f.size
-                           AND (p.error_code IS NOT NULL OR p.version >= ?2))
-               ORDER BY f.id DESC LIMIT ?4"#,
-            location,
-            version,
-            before,
-            limit
-        )
-        .fetch_all(self.db.read())
-        .await?;
-        Ok(rows
-            .into_iter()
-            .map(|r| ToPreview {
-                id: r.id,
-                location: r.location,
-                connection: r.connection,
-                root: r.root,
-                path: r.path,
-                fingerprint: r.fingerprint,
-                size: r.size,
-            })
-            .collect())
-    }
-
     /// One file to make previews for by a transcoder of `version`, as
-    /// [`Catalog::files_to_preview`] reads them; `None` when it needs none
+    /// [`crate::RankFilter::Previews`] takes them; `None` when it needs none
     /// (made, failed, off, or not a video), or can't be read now.
     pub async fn file_to_preview(&self, file: Uuid, version: u32) -> Result<Option<ToPreview>, CatalogError> {
         let version = i64::from(version);
