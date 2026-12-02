@@ -386,8 +386,9 @@ pub(crate) async fn paused_kinds(db: &Db) -> Result<Vec<Paused>, DbError> {
 }
 
 /// How many jobs of each class and kind wait (not running, not waiting
-/// out a failure), and of those how many wait for a later time, with the
-/// soonest such time.
+/// out a failure's delay: a failed job whose delay is over waits its
+/// turn), and of those how many wait for a later time, with the soonest
+/// such time.
 /// A paused kind's jobs waiting out a failure count too: its row is
 /// where it's resumed, and they wait on the pause as much as on the try.
 pub(crate) async fn waiting_counts(db: &Db, now: i64) -> Result<Vec<WaitingCount>, DbError> {
@@ -397,7 +398,7 @@ pub(crate) async fn waiting_counts(db: &Db, now: i64) -> Result<Vec<WaitingCount
                   sum(soon) AS "soon!: i64",
                   min(CASE WHEN not_before > ?1 THEN not_before END) AS "next: i64"
            FROM jobs WHERE running = 0
-             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))
+             AND (attempts = 0 OR not_before <= ?1 OR kind IN (SELECT kind FROM job_kinds_paused))
            GROUP BY class, kind ORDER BY class, kind"#,
         now
     )
@@ -430,21 +431,25 @@ pub(crate) async fn retrying_kinds(db: &Db, now: i64) -> Result<Vec<(String, boo
     Ok(rows.into_iter().map(|r| (r.kind, r.delayed != 0)).collect())
 }
 
-/// Jobs waiting out a failure, the soonest try first, at most `limit`; and
+/// Jobs waiting out a failure's delay at `now`, the soonest try first, at most `limit`; and
 /// how many there are. A paused kind's are left out: they're with its
 /// row ([`waiting_counts`], [`of_kind`]), where it's resumed.
-pub(crate) async fn retrying(db: &Db, limit: i64) -> Result<(Vec<JobInfo>, u64), DbError> {
+pub(crate) async fn retrying(db: &Db, now: i64, limit: i64) -> Result<(Vec<JobInfo>, u64), DbError> {
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
-           FROM jobs WHERE running = 0 AND attempts > 0 AND kind NOT IN (SELECT kind FROM job_kinds_paused)
+           FROM jobs WHERE running = 0 AND attempts > 0 AND not_before > ?2
+             AND kind NOT IN (SELECT kind FROM job_kinds_paused)
            ORDER BY not_before, id LIMIT ?1"#,
-        limit
+        limit,
+        now
     )
     .fetch_all(db.read())
     .await?;
     let total = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!: i64" FROM jobs
-           WHERE running = 0 AND attempts > 0 AND kind NOT IN (SELECT kind FROM job_kinds_paused)"#
+           WHERE running = 0 AND attempts > 0 AND not_before > ?1
+             AND kind NOT IN (SELECT kind FROM job_kinds_paused)"#,
+        now
     )
     .fetch_one(db.read())
     .await?;
@@ -466,7 +471,7 @@ pub(crate) async fn retrying(db: &Db, limit: i64) -> Result<(Vec<JobInfo>, u64),
     Ok((jobs, u64::try_from(total).unwrap_or(0)))
 }
 
-/// A kind's jobs waiting (not waiting out a failure, unless the kind is
+/// A kind's jobs waiting (not waiting out a failure's delay, unless the kind is
 /// paused, as [`waiting_counts`] counts them), in the order they'll run,
 /// at most `limit`; and how many there are. With `class`, only that
 /// class's: a kind may wait in two, each its own row.
@@ -481,7 +486,7 @@ pub(crate) async fn of_kind(
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
            FROM jobs WHERE kind = ?1 AND running = 0 AND (?4 IS NULL OR class = ?4)
-             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))
+             AND (attempts = 0 OR not_before <= ?3 OR kind IN (SELECT kind FROM job_kinds_paused))
            ORDER BY not_before > ?3, class, soon DESC, queued, id LIMIT ?2"#,
         kind,
         limit,
@@ -492,9 +497,10 @@ pub(crate) async fn of_kind(
     .await?;
     let total = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!: i64" FROM jobs WHERE kind = ?1 AND running = 0 AND (?2 IS NULL OR class = ?2)
-             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))"#,
+             AND (attempts = 0 OR not_before <= ?3 OR kind IN (SELECT kind FROM job_kinds_paused))"#,
         kind,
-        in_class
+        in_class,
+        now
     )
     .fetch_one(db.read())
     .await?;

@@ -102,12 +102,48 @@ impl Catalog {
     /// read and didn't fetch (it failed, or changed meanwhile), so none is
     /// read twice in it.
     pub async fn artwork_to_fetch(&self, except: &[Uuid], limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
+        self.artwork_to_fetch_past(except, &[], limit).await
+    }
+
+    /// How many chosen pictures not fetched yet are on the servers `hosts`
+    /// names: those a run passes over while they're down.
+    pub async fn artwork_waiting_on(&self, hosts: &[String]) -> Result<u64, CatalogError> {
+        if hosts.is_empty() {
+            return Ok(0);
+        }
+        let now = now_ms(&self.context);
+        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let hosts = host_patterns(hosts);
+        // Those due now, as `artwork_to_fetch_past` would read them.
+        let n = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM artwork
+               WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
+                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?2 OR fetch_retry_at > ?2 + ?3)
+                 AND EXISTS (SELECT 1 FROM json_each(?1) h WHERE url LIKE h.value ESCAPE '\')"#,
+            hosts,
+            now,
+            longest
+        )
+        .fetch_one(self.db.read())
+        .await?;
+        Ok(u64::try_from(n).unwrap_or(0))
+    }
+
+    /// [`Catalog::artwork_to_fetch`], passing over pictures on the servers
+    /// `hosts` names (those taken as down), so the others' come.
+    pub async fn artwork_to_fetch_past(
+        &self,
+        except: &[Uuid],
+        hosts: &[String],
+        limit: u32,
+    ) -> Result<Vec<ToFetch>, CatalogError> {
         let now = now_ms(&self.context);
         // The longest wait, and a day for the clock's corrections.
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
         // The ids as a JSON array of hex, for one query for all of them.
         let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let hosts = host_patterns(hosts);
         // The chosen, read in order by their own index (`artwork_to_fetch`),
         // passing over those waiting in the index alone; and the
         // provider's best where one of its others is chosen and shown, or
@@ -124,6 +160,7 @@ impl Catalog {
                        WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
                          AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
                          AND id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                         AND NOT EXISTS (SELECT 1 FROM json_each(?6) h WHERE url LIKE h.value ESCAPE '\')
                        ORDER BY fetch_tier, id LIMIT ?3)
                    UNION ALL
                    SELECT * FROM (
@@ -138,13 +175,15 @@ impl Catalog {
                          AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL
                          AND (b.fetch_retry_at IS NULL OR b.fetch_retry_at <= ?1 OR b.fetch_retry_at > ?1 + ?4)
                          AND b.id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                         AND NOT EXISTS (SELECT 1 FROM json_each(?6) h WHERE b.url LIKE h.value ESCAPE '\')
                        ORDER BY b.fetch_tier, b.id LIMIT ?3))
                ORDER BY fetch_tier, id LIMIT ?3"#,
             now,
             except,
             limit,
             longest,
-            UNLISTED
+            UNLISTED,
+            hosts
         )
         .fetch_all(self.db.read())
         .await?;
@@ -418,6 +457,21 @@ pub(crate) async fn drop_unlisted(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// LIKE patterns, as a JSON array, for addresses on the servers `hosts`
+/// names (as a parsed address's host is written): the host after the
+/// scheme, then a port, a path, a query or nothing. `%`, `_` and `\` in a
+/// host are taken as themselves.
+pub(crate) fn host_patterns(hosts: &[String]) -> String {
+    let patterns = hosts.iter().flat_map(|host| {
+        let host = host.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        ["http", "https"].into_iter().flat_map(move |scheme| {
+            let at = format!("{scheme}://{host}");
+            [at.clone(), format!("{at}:%"), format!("{at}/%"), format!("{at}?%"), format!("{at}#%")]
+        })
+    });
+    Value::Array(patterns.map(Value::String).collect()).to_string()
 }
 
 #[cfg(test)]

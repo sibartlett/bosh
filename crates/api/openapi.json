@@ -5288,7 +5288,7 @@
         "tags": [
           "activity"
         ],
-        "summary": "The last 24 hours by hour, as the dashboard's: the minutes in each that\nbackground work ran (any job, a check that found nothing too short to\ncount) against the minutes something played, whoever's.",
+        "summary": "The last 24 hours by half hour: the minutes in each that background\nwork ran (any job, a check that found nothing too short to count)\nagainst the minutes something played, whoever's.",
         "operationId": "get_job_busy",
         "responses": {
           "200": {
@@ -5580,12 +5580,170 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/jobs/runs/{id}/items": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "A run's items: what it did, file by file (the videos it made seek\npreviews for, the files it read), and what it couldn't do, with why.",
+        "operationId": "list_job_run_items",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunItemsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such run kept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/runs/{id}/retry": {
+      "post": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Tries a run's items that failed again, at once: one, or every one not\nyet tried again. What comes of it shows in the kind's next run.",
+        "operationId": "retry_job_run_items",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The run",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "item",
+            "in": "query",
+            "description": "Only this item; every one not yet tried again without it.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Trying again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetriedView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such run kept, or no such item that failed in it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Its kind can't try items again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/jobs/stats": {
       "get": {
         "tags": [
           "activity"
         ],
-        "summary": "What each kind of background work did over the last few days, in the\nserver's time zone: runs and failures, items done a day, the time an\nitem takes on average, and for seek previews' backlog, what each of the\nlast 7 nights did.",
+        "summary": "What each kind of background work did over the last few days, in the\nserver's time zone: runs and failures, items done a day, checks that\nfound nothing, the time an item takes on average, and for seek\npreviews' backlog, what each of the last 7 nights did. Runs going now\ncount as far as they've got.",
         "operationId": "get_job_stats",
         "parameters": [
           {
@@ -9510,6 +9668,51 @@
                 }
               }
             }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/live/guides/refresh": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Refreshes every guide now, in the background, as each one's Refresh\ndoes: Activity → Tasks' Update now. One waiting already stays as it\nis; one being refreshed runs once more after, as what it reads may\nhave changed since it began.",
+        "operationId": "refresh_live_guides",
+        "responses": {
+          "202": {
+            "description": "Queued"
           },
           "401": {
             "description": "Not signed in",
@@ -17268,7 +17471,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Backs up now, in the background: `running` in the list, and\n`backups_changed` events, follow it.",
+        "summary": "Backs up now, in the background: `running` in the list, and\n`backups_changed` events, follow it. Asked while a backup is being\nmade, it does nothing more: that one is the backup now.",
         "operationId": "back_up_now",
         "responses": {
           "202": {
@@ -22298,9 +22501,9 @@
         },
         "additionalProperties": false
       },
-      "BusyHourView": {
+      "BusySlotView": {
         "type": "object",
-        "description": "An hour's minutes.",
+        "description": "A half hour's minutes.",
         "required": [
           "start",
           "busy_minutes",
@@ -22310,13 +22513,13 @@
           "busy_minutes": {
             "type": "integer",
             "format": "int32",
-            "description": "Minutes in which background work ran.",
+            "description": "Minutes in which background work ran: 30 at most.",
             "minimum": 0
           },
           "playing_minutes": {
             "type": "integer",
             "format": "int32",
-            "description": "Minutes in which something played.",
+            "description": "Minutes in which something played: 30 at most.",
             "minimum": 0
           },
           "start": {
@@ -22327,22 +22530,22 @@
       },
       "BusyView": {
         "type": "object",
-        "description": "The last 24 hours by hour.",
+        "description": "The last 24 hours by half hour.",
         "required": [
           "time_zone",
-          "hours"
+          "half_hours"
         ],
         "properties": {
-          "hours": {
+          "half_hours": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/BusyHourView"
+              "$ref": "#/components/schemas/BusySlotView"
             },
-            "description": "The oldest first, the last being this hour."
+            "description": "The oldest first, the last being this half hour."
           },
           "time_zone": {
             "type": "string",
-            "description": "The server's time zone, whose hours these are."
+            "description": "The server's time zone, whose clock these are on."
           }
         }
       },
@@ -26872,6 +27075,7 @@
           "failed",
           "skipped",
           "busy_ms",
+          "checks",
           "days"
         ],
         "properties": {
@@ -26879,6 +27083,12 @@
             "type": "integer",
             "format": "int64",
             "description": "How long its runs took, added up, in milliseconds."
+          },
+          "checks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Checks for work that found nothing to do, which aren't runs.",
+            "minimum": 0
           },
           "days": {
             "type": "array",
@@ -32887,6 +33097,20 @@
           }
         }
       },
+      "RetriedView": {
+        "type": "object",
+        "description": "How many items are tried again.",
+        "required": [
+          "retried"
+        ],
+        "properties": {
+          "retried": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "RoleInfo": {
         "type": "object",
         "description": "A role a person had in a work.",
@@ -33292,6 +33516,77 @@
           }
         }
       },
+      "RunItemView": {
+        "type": "object",
+        "description": "An item a run named.",
+        "required": [
+          "item",
+          "retried"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why it couldn't be done; null for one done."
+          },
+          "item": {
+            "type": "string",
+            "format": "uuid",
+            "description": "What it was: a file's id."
+          },
+          "library": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its library, and its path; null for a file gone since."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "retried": {
+            "type": "boolean",
+            "description": "It was asked to be tried again since."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file's title (its work's, with its show's or year), where it's\nmatched."
+          }
+        }
+      },
+      "RunItemsView": {
+        "type": "object",
+        "description": "A run's items.",
+        "required": [
+          "run",
+          "retries",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunItemView"
+            },
+            "description": "In the order the run named them: 500 of those done and 500 of\nthose that failed at most. Empty for a kind that names none."
+          },
+          "retries": {
+            "type": "boolean",
+            "description": "Whether its kind tries items that failed again (`POST\n/jobs/runs/{id}/retry`)."
+          },
+          "run": {
+            "$ref": "#/components/schemas/RunView"
+          }
+        }
+      },
       "RunView": {
         "type": "object",
         "description": "One run of a job.",
@@ -33393,11 +33688,25 @@
           "id",
           "kind",
           "class",
-          "holds"
+          "holds",
+          "started",
+          "done",
+          "failed"
         ],
         "properties": {
           "class": {
             "$ref": "#/components/schemas/ClassName"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items it has done so far, and that failed, as its kind counts them.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
           },
           "holds": {
             "type": "array",
@@ -33413,6 +33722,10 @@
           "kind": {
             "type": "string",
             "description": "Its kind: `scan.location`, `metadata.match`, …"
+          },
+          "started": {
+            "type": "string",
+            "description": "When it started (RFC 3339)."
           },
           "subject": {
             "oneOf": [
@@ -35387,13 +35700,20 @@
           "done",
           "failed",
           "skipped",
-          "busy_ms"
+          "busy_ms",
+          "checks"
         ],
         "properties": {
           "busy_ms": {
             "type": "integer",
             "format": "int64",
             "description": "How long its runs took, added up, in milliseconds."
+          },
+          "checks": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Checks for work that found nothing to do, which aren't runs: a\nday's; 0 for a night.",
+            "minimum": 0
           },
           "done": {
             "type": "integer",

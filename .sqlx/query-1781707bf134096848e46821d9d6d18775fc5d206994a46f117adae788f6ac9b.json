@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\", f.path AS \"path!\", lib.name AS \"library!\",\n                      (SELECT CASE WHEN s.title IS NOT NULL THEN s.title || ': ' || w.title\n                                   WHEN w.year IS NOT NULL THEN w.title || ' (' || w.year || ')'\n                                   ELSE w.title END\n                         FROM copy_parts cp JOIN copies c ON c.id = cp.copy_id JOIN works w ON w.id = c.work_id\n                             LEFT JOIN works s ON s.id = w.root_id AND w.root_id != w.id\n                         WHERE cp.file_id = f.id ORDER BY c.added LIMIT 1) AS \"title?: String\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE f.id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "path!",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "library!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "title?: String",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "1781707bf134096848e46821d9d6d18775fc5d206994a46f117adae788f6ac9b"
+}

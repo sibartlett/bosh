@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, rank, chosen, fetch_tier)\n             VALUES (?1, ?2, ?3, 'owner', NULL, ?4, NULL, ?5, ?6, 0, 1, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0\n                                     WHEN w.parent_id IS NULL THEN 1\n                                     WHEN w.kind IN ('season', 'album', 'video_group') AND ?3 IN ('poster', 'square') THEN 2\n                                     WHEN w.kind IN ('season', 'album', 'video_group') THEN 3 ELSE 4 END\n                           FROM works w WHERE w.id = ?2), 4))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "69b94afab2f4f82571be9c4ef680d16de8d9b0329bc86be59c036e2d83d80cce"
+}

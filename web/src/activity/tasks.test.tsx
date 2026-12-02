@@ -86,7 +86,7 @@ function signedIn(more: Record<string, Handler> = {}) {
     "GET /api/v1/jobs/kinds": () => ({ status: 200, body: kinds() }),
     "GET /api/v1/jobs": () => ({ status: 200, body: queue }),
     "GET /api/v1/jobs/stats": () => ({ status: 200, body: { days: 30, time_zone: "America/New_York", items: [] } }),
-    "GET /api/v1/jobs/busy": () => ({ status: 200, body: { time_zone: "America/New_York", hours: [] } }),
+    "GET /api/v1/jobs/busy": () => ({ status: 200, body: { time_zone: "America/New_York", half_hours: [] } }),
     "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [] } }),
     "GET /api/v1/libraries/background": () => ({
       status: 200,
@@ -102,6 +102,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   cleanup();
   vi.unstubAllGlobals();
   forgetShellShown();
@@ -334,6 +335,9 @@ test("a new server's cards say there's nothing to do yet, with no Add a library"
 });
 
 test("History: a row per run by day, a night of seek previews as one row, failures with their reason", async () => {
+  // 3 AM in New York, the server's zone: both runs are in last night, noon to noon.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-11-27T08:00:00Z"));
   const night = (id: string, started: number, ended: number, done: number, stopped: "playback" | "quiet_hours") =>
     run("playback.previews", {
       id,
@@ -345,7 +349,22 @@ test("History: a row per run by day, a night of seek previews as one row, failur
       stopped_for: stopped,
     });
   const asked: string[] = [];
+  const item = (n: number) => ({
+    item: `v${n}`,
+    title: `Video ${n}`,
+    library: "Movies",
+    path: null,
+    error: null,
+    retried: false,
+  });
+  const items = (id: string, list: ReturnType<typeof item>[]) => () => ({
+    status: 200,
+    body: { run: run("playback.previews", { id }), retries: true, items: list },
+  });
   signedIn({
+    "GET /api/v1/jobs/runs/n1/items": items("n1", [item(1), item(2)]),
+    // Video 2 given way to, and made again by the night's second run.
+    "GET /api/v1/jobs/runs/n2/items": items("n2", [item(2), item(3)]),
     "GET /api/v1/jobs/runs": (_, url) => {
       asked.push(url.search);
       return {
@@ -375,6 +394,14 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   const which = within(history).getByRole("button", { name: "Which" });
   await userEvent.click(which);
   expect(which.getAttribute("aria-expanded")).toBe("true");
+  // The night's videos, the earliest run's first, each once; what wasn't kept is counted.
+  const videos = await within(history).findByText("Video 1");
+  const list = videos.closest("ul") as HTMLElement;
+  expect(
+    within(list)
+      .getAllByRole("listitem")
+      .map((li) => li.textContent),
+  ).toEqual(["Video 1", "Video 2", "Video 3", "And 129 more"]);
   expect(within(history).getByText("The disk reported an error while reading it.")).toBeTruthy();
   expect(within(history).getByText("/media/Movies/Fall 2.mkv")).toBeTruthy();
 
@@ -383,4 +410,237 @@ test("History: a row per run by day, a night of seek previews as one row, failur
   expect(asked).toContain("?kind=scan.walks");
   await userEvent.click(within(history).getByRole("radio", { name: /^Failed/ }));
   await waitFor(() => expect(asked).toContain("?kind=scan.location&failures=true"));
+});
+
+test("History: checks that found nothing at a day's foot; a run's failed files open, and try again", async () => {
+  const today = new Date();
+  const dayStart = new Date(
+    new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York" }).format(today) + "T00:00:00-05:00",
+  );
+  const sent = signedIn({
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        time_zone: "America/New_York",
+        items: [
+          {
+            kind: "scan.walks",
+            runs: 1,
+            failed_runs: 0,
+            done: 0,
+            failed: 0,
+            skipped: 0,
+            busy_ms: 0,
+            checks: 118,
+            per_item_ms: null,
+            days: [{ start: dayStart.toISOString(), runs: 1, done: 0, failed: 0, skipped: 0, busy_ms: 0, checks: 118 }],
+            nights: null,
+          },
+        ],
+      },
+    }),
+    "GET /api/v1/jobs/runs": () => ({
+      status: 200,
+      body: {
+        items: [run("playback.probe", { id: "r", done: 40, failed: 2, ended: ago(60_000), started: ago(90_000) })],
+      },
+    }),
+    "GET /api/v1/jobs/runs/r/items": () => ({
+      status: 200,
+      body: {
+        run: run("playback.probe", { id: "r" }),
+        retries: true,
+        items: [
+          { item: "a", title: "Heat (1995)", library: "Movies", path: "/m/Heat.mkv", error: "ffprobe", retried: false },
+          { item: "b", title: null, library: "Movies", path: "/m/b.mkv", error: "probe_too_long", retried: false },
+          { item: "c", title: "Ronin (1998)", library: "Movies", path: "/m/Ronin.mkv", error: null, retried: false },
+        ],
+      },
+    }),
+    "POST /api/v1/jobs/runs/r/retry": () => ({ status: 202, body: { retried: 2 } }),
+  });
+  start("/activity/tasks");
+  const history = (await screen.findByRole("heading", { name: "Past runs", level: 2 })).closest(
+    "section",
+  ) as HTMLElement;
+  expect(await within(history).findByText("And 118 checks that found nothing new.")).toBeTruthy();
+  await userEvent.click(within(history).getByRole("button", { name: "Which" }));
+  expect(
+    await within(history).findByText("Heat (1995): The file couldn't be read: it may be damaged or not a video."),
+  ).toBeTruthy();
+  expect(within(history).getByText("/m/b.mkv: Reading it took too long.")).toBeTruthy();
+  // Only the failures: the files read aren't what Which is for here.
+  expect(within(history).queryByText("Ronin (1998)")).toBeNull();
+  await userEvent.click(
+    within(history).getByRole("button", { name: "Try the files that failed again: Reading files" }),
+  );
+  await waitFor(() => expect(sent.map((s) => s.route)).toContain("POST /api/v1/jobs/runs/r/retry"));
+
+  // With failures only, no checks.
+  await userEvent.click(within(history).getByRole("radio", { name: /^Failed/ }));
+  await waitFor(() => expect(within(history).queryByText(/checks that found nothing new/)).toBeNull());
+});
+
+test("Update now asks once for every guide, and Back up now isn't offered while a backup waits", async () => {
+  const sent = signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([
+        summary("live.guide", { next: soon(3 * HOUR), last_run: run("live.guide", { done: 2 }) }),
+        summary("backups.daily", { state: "waiting" }),
+      ]),
+    }),
+    "POST /api/v1/live/guides/refresh": () => ({ status: 202, body: {} }),
+  });
+  start("/activity/tasks");
+  const guide = await card("Live TV guide");
+  await userEvent.click(within(guide).getByRole("button", { name: "Update now" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route.startsWith("POST /api/v1/live")).map((s) => s.route)).toEqual([
+      "POST /api/v1/live/guides/refresh",
+    ]),
+  );
+  const backups = await card("Backups");
+  expect(within(backups).queryByRole("button", { name: "Back up now" })).toBeNull();
+});
+
+test("seek previews in quiet hours say how many tonight has made", async () => {
+  // The night began at noon, 13 hours ago: its quiet hours, from midnight, are on.
+  const noon = new Date(Date.now() - 13 * HOUR);
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: { ...hours, from: 0, to: 23, now: true },
+        kinds: [
+          previews({
+            state: "making",
+            waiting: null,
+            making: [{ title: "Heat", why: "quiet_hours", file: "f", since: ago(60_000) }],
+          }),
+        ],
+      },
+    }),
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        time_zone: "America/New_York",
+        items: [
+          {
+            kind: "playback.previews",
+            runs: 1,
+            failed_runs: 0,
+            done: 38,
+            failed: 0,
+            skipped: 0,
+            busy_ms: 0,
+            checks: 0,
+            per_item_ms: null,
+            days: [],
+            nights: [{ start: noon.toISOString(), runs: 1, done: 38, failed: 0, skipped: 0, busy_ms: 0, checks: 0 }],
+          },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(await within(seek).findByText(/38 made tonight\.$/)).toBeTruthy();
+});
+
+test("seek previews' quiet hours are the server's, when its zone isn't the browser's", async () => {
+  // 4:30 AM in Tokyo, the server's zone, in its quiet hours from 3 to 7; the browser's is elsewhere.
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = browser === "Asia/Tokyo" ? "America/New_York" : "Asia/Tokyo";
+  const offset = zone === "Asia/Tokyo" ? 9 : -5;
+  const onServer = (iso: string) => new Date(new Date(`${iso}Z`).getTime() - offset * HOUR);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(onServer("2026-11-28T04:30:00"));
+  const night = (start: string, done: number) => ({
+    start: onServer(start).toISOString(),
+    runs: 1,
+    done,
+    failed: 0,
+    skipped: 0,
+    busy_ms: 0,
+    checks: 0,
+  });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: { ...hours, zone, now: true },
+        kinds: [
+          previews({
+            state: "making",
+            waiting: null,
+            making: [{ title: "Heat", why: "quiet_hours", file: "f", since: ago(60_000) }],
+          }),
+        ],
+      },
+    }),
+    "GET /api/v1/jobs/stats": () => ({
+      status: 200,
+      body: {
+        days: 30,
+        time_zone: zone,
+        items: [
+          {
+            kind: "playback.previews",
+            runs: 2,
+            failed_runs: 0,
+            done: 170,
+            failed: 0,
+            skipped: 0,
+            busy_ms: 0,
+            checks: 0,
+            per_item_ms: null,
+            days: [],
+            nights: [night("2026-11-26T12:00:00", 132), night("2026-11-27T12:00:00", 38)],
+          },
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(await within(seek).findByText(/^In quiet hours, until 7:00\sAM\. 38 made tonight\.$/)).toBeTruthy();
+  expect(within(seek).getByText(/^Last night, 3–7\sAM: made 132$/)).toBeTruthy();
+});
+
+test("Coming up is in the order things happen, quiet hours' end among them", async () => {
+  // 4:30 AM on the server's clock, in quiet hours to 7; the guide updates at 6, the backup tomorrow at 3.
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = browser === "Asia/Tokyo" ? "America/New_York" : "Asia/Tokyo";
+  const offset = zone === "Asia/Tokyo" ? 9 : -5;
+  const onServer = (iso: string) => new Date(new Date(`${iso}Z`).getTime() - offset * HOUR);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(onServer("2026-11-28T04:30:00"));
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: { ...hours, zone, now: true },
+        kinds: [previews({ state: "making", waiting: null })],
+      },
+    }),
+    "GET /api/v1/jobs/stats": () => ({ status: 200, body: { days: 30, time_zone: zone, items: [] } }),
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([
+        summary("backups.daily", { next: onServer("2026-11-29T03:00:00").toISOString() }),
+        summary("live.guide", { next: onServer("2026-11-28T06:00:00").toISOString() }),
+      ]),
+    }),
+  });
+  start("/activity/tasks");
+  const coming = await screen.findByRole("region", { name: "Coming up" });
+  await waitFor(() => expect(within(coming).getAllByRole("listitem")).toHaveLength(3));
+  expect(
+    within(coming)
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("span")?.textContent),
+  ).toEqual(["The Live TV guide updates", expect.stringMatching(/^Quiet hours end\./), "The nightly backup"]);
 });

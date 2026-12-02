@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM artwork\n               WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL\n                 AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?2 OR fetch_retry_at > ?2 + ?3)\n                 AND EXISTS (SELECT 1 FROM json_each(?1) h WHERE url LIKE h.value ESCAPE '\\')",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "18382edb331d2b3738a43786cbeff5513f0a94932f1a9e9ff45cdf7c09ef6df5"
+}

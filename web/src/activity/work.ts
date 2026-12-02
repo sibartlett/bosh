@@ -1,8 +1,9 @@
 // Activity → Tasks' data (specs/web.md#activity, DESIGN.md#a-card-per-kind-of-work):
 // the kinds of work as the owner knows them, each a card made of one or
 // more of the queue's job kinds; what each kind is doing, its runs and
-// numbers from the job record, and the last 24 hours. Times of day are
-// the viewer's; quiet hours are hours on the server's clock.
+// numbers from the job record, and the last 24 hours. Times and days are
+// on the server's clock, as quiet hours and nights are, so one page never
+// says two clocks; with no zone known yet, the viewer's.
 import { keepPreviousData } from "@tanstack/react-query";
 import { api, call, Failure } from "../api";
 import { count, date } from "../format";
@@ -122,6 +123,16 @@ export const previewRunsQuery = {
   refetchInterval: NUMBERS_AGAIN_MS,
 } as const;
 
+/** A run's items: the videos a night made, the files it couldn't. */
+export function runItemsQuery(run: string) {
+  return {
+    queryKey: ["activity", "run-items", run],
+    queryFn: () => call(api.GET("/api/v1/jobs/runs/{id}/items", { params: { path: { id: run } } })),
+    staleTime: NUMBERS_AGAIN_MS,
+  } as const;
+}
+export type RunItems = components["schemas"]["RunItemsView"];
+
 /** The seek previews that couldn't be made, by file. */
 export const previewFailuresQuery = {
   queryKey: ["settings", "background", "previews", "failed"],
@@ -131,13 +142,41 @@ export const previewFailuresQuery = {
 
 const DAY_MS = 86_400_000;
 
-function dayStart(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+/** The server's time zone, if this browser knows it: else none, and the viewer's clock. */
+export function knownZone(zone: string | undefined): string | undefined {
+  if (!zone) return undefined;
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: zone });
+    return zone;
+  } catch {
+    return undefined;
+  }
 }
 
-/** Days from `then`'s to `now`'s, in the viewer's calendar: 0 today, 1 yesterday. */
-export function daysAgo(then: Date, now: Date): number {
-  return Math.round((dayStart(now) - dayStart(then)) / DAY_MS);
+/** `at`'s date on `zone`'s calendar (the viewer's with none), as a day count since 1970. */
+function dayNumber(at: Date, zone?: string): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+    }).formatToParts(at);
+    const part = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return Math.round(Date.UTC(part("year"), part("month") - 1, part("day")) / DAY_MS);
+  } catch {
+    return Math.round(Date.UTC(at.getFullYear(), at.getMonth(), at.getDate()) / DAY_MS);
+  }
+}
+
+/** Days from `then`'s to `now`'s, on `zone`'s calendar: 0 today, 1 yesterday. */
+export function daysAgo(then: Date, now: Date, zone?: string): number {
+  return dayNumber(now, zone) - dayNumber(then, zone);
+}
+
+/** `at`'s hour on `zone`'s clock, whole. */
+function hourIn(at: Date, zone?: string): number {
+  return zone ? Math.floor(zonedHour(at, zone)) : at.getHours();
 }
 
 /**
@@ -145,29 +184,30 @@ export function daysAgo(then: Date, now: Date): number {
  * 3:00 AM" for this evening or the small hours after it, "Next tomorrow,
  * 6:00 AM", or "Next on Dec 3".
  */
-export function nextWords(at: Date, now = new Date()): string {
-  const time = timeOf(at);
-  const days = -daysAgo(at, now);
+export function nextWords(at: Date, now = new Date(), zone?: string): string {
+  const time = timeOf(at, zone);
+  const days = -daysAgo(at, now, zone);
   if (days === 0)
-    return at.getHours() >= 18 ? t("activity:tasks.next.tonight", { time }) : t("activity:tasks.next.at", { time });
+    return hourIn(at, zone) >= 18 ? t("activity:tasks.next.tonight", { time }) : t("activity:tasks.next.at", { time });
   if (days === 1) {
-    return at.getHours() < 6 && now.getHours() >= 12
+    return hourIn(at, zone) < 6 && hourIn(now, zone) >= 12
       ? t("activity:tasks.next.tonight", { time })
       : t("activity:tasks.next.tomorrow", { time });
   }
-  return t("activity:tasks.next.on", { day: date(at, { month: "short", day: "numeric" }) });
+  return t("activity:tasks.next.on", { day: date(at, { month: "short", day: "numeric", timeZone: zone }) });
 }
 
 /** When something ran, with its day where it isn't plain: "8:31 PM", "this morning, 3:00 AM", "last night, 3:00 AM", "Nov 22, 3:00 AM". */
-export function ranAt(at: Date, now = new Date()): string {
-  const time = timeOf(at);
-  const days = daysAgo(at, now);
-  if (days === 0) return at.getHours() < 12 && now.getHours() >= 12 ? t("activity:tasks.ran.morning", { time }) : time;
+export function ranAt(at: Date, now = new Date(), zone?: string): string {
+  const time = timeOf(at, zone);
+  const days = daysAgo(at, now, zone);
+  if (days === 0)
+    return hourIn(at, zone) < 12 && hourIn(now, zone) >= 12 ? t("activity:tasks.ran.morning", { time }) : time;
   if (days === 1)
-    return at.getHours() >= 18
+    return hourIn(at, zone) >= 18
       ? t("activity:tasks.ran.lastNight", { time })
       : t("activity:tasks.ran.yesterday", { time });
-  return t("activity:tasks.ran.on", { day: date(at, { month: "short", day: "numeric" }), time });
+  return t("activity:tasks.ran.on", { day: date(at, { month: "short", day: "numeric", timeZone: zone }), time });
 }
 
 /** What a run did, in a few words, by its kind's way of counting. */
@@ -203,7 +243,7 @@ export function quietShort(from: number, to: number): string {
 }
 
 /** The hour of the day `at` is, on `zone`'s clock, with its minutes as a fraction: 3:30 AM is 3.5. */
-export function zonedHour(at: Date, zone: string): number {
+export function zonedHour(at: Date, zone: string | undefined): number {
   try {
     const parts = new Intl.DateTimeFormat("en-US", {
       timeZone: zone,
@@ -239,12 +279,12 @@ export function spanWords(ms: number): string {
 }
 
 /** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */
-export function comingTime(at: Date, now: Date): string {
-  const time = timeOf(at);
-  const days = -daysAgo(at, now);
-  if (days <= 0 || (days === 1 && at.getHours() < 6 && now.getHours() >= 12)) return time;
+export function comingTime(at: Date, now: Date, zone?: string): string {
+  const time = timeOf(at, zone);
+  const days = -daysAgo(at, now, zone);
+  if (days <= 0 || (days === 1 && hourIn(at, zone) < 6 && hourIn(now, zone) >= 12)) return time;
   if (days === 1) return t("activity:tasks.coming.tomorrow", { time });
-  return t("activity:tasks.coming.on", { day: date(at, { month: "short", day: "numeric" }), time });
+  return t("activity:tasks.coming.on", { day: date(at, { month: "short", day: "numeric", timeZone: zone }), time });
 }
 
 /**
@@ -258,6 +298,20 @@ export function nightState(start: Date, from: number, to: number, now: Date): "d
   const quietEnd = quietStart + len * 3_600_000;
   if (now.getTime() >= quietEnd) return "done";
   return now.getTime() >= quietStart ? "now" : "later";
+}
+
+/** `at`'s day on `zone`'s calendar (the viewer's with none), as "2026-11-24". */
+export function dayKey(at: Date, zone: string | undefined): string {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(at);
+  } catch {
+    return at.toDateString();
+  }
 }
 
 /** A night's day as the server's calendar has it: its noon's date. */

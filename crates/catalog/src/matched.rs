@@ -996,8 +996,12 @@ async fn write_provider_artwork(
         if kept == 0 {
             let id = context.new_id();
             sqlx::query!(
-                "INSERT INTO artwork (id, work_id, kind, source, language, url, rank, chosen)
-                 VALUES (?1, ?2, ?3, 'provider', ?4, ?5, ?6, 0)",
+                "INSERT INTO artwork (id, work_id, kind, source, language, url, rank, chosen, fetch_tier)
+                 VALUES (?1, ?2, ?3, 'provider', ?4, ?5, ?6, 0, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0
+                                     WHEN w.parent_id IS NULL THEN 1
+                                     WHEN w.kind IN ('season', 'album', 'video_group') AND ?3 IN ('poster', 'square') THEN 2
+                                     WHEN w.kind IN ('season', 'album', 'video_group') THEN 3 ELSE 4 END
+                           FROM works w WHERE w.id = ?2), 4))",
                 id,
                 work,
                 picture.kind,

@@ -2104,6 +2104,7 @@ fn six_films(s: &Setup) {
 #[tokio::test]
 async fn a_first_scan_fills_the_library_in_as_it_reads() {
     let s = setup().await;
+    s.scanner.set_batch_files(2);
     six_films(&s);
     // What's ready, each time the scan asks whether to stop.
     let seen = std::sync::Mutex::new(Vec::new());
@@ -2132,17 +2133,19 @@ async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
         let nfo = format!("<movie><title>{title}</title><year>199{n}</year><plot>Told.</plot></movie>");
         s.text(&format!("{title} (199{n})/{title} (199{n}).nfo"), &nfo, OLD);
     }
-    // Stops once three files are in their copies.
+    // A batch after every file; stops once three files are in their
+    // copies, and the fourth, read by then, goes in its copy too.
+    s.scanner.set_batch_files(1);
     let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 3);
     let scanned = s.scanner.scan(s.location, stop).await.unwrap();
     assert!(scanned.stopped);
-    assert_eq!((scanned.added, scanned.nfos), (3, 0), "{scanned:?}");
-    // The first three by path.
-    assert_eq!(s.works().await, ["Alien (1990): 1/1", "Brazil (1991): 1/1", "Casino (1992): 1/1"]);
+    assert_eq!((scanned.added, scanned.nfos), (4, 0), "{scanned:?}");
+    // The first four by path.
+    assert_eq!(s.works().await, ["Alien (1990): 1/1", "Brazil (1991): 1/1", "Casino (1992): 1/1", "Dune (1993): 1/1"]);
 
     // The next goes on, and makes no copy twice.
     let scanned = s.scan().await;
-    assert_eq!((scanned.added, scanned.moved, scanned.missing, scanned.nfos), (3, 0, 0, 6), "{scanned:?}");
+    assert_eq!((scanned.added, scanned.moved, scanned.missing, scanned.nfos), (2, 0, 0, 6), "{scanned:?}");
     let works = s.works().await;
     assert_eq!(works.len(), 6, "{works:?}");
     assert!(works.iter().all(|w| w.ends_with(": 1/1")), "one copy each: {works:?}");
@@ -2213,4 +2216,66 @@ async fn a_location_back_with_files_gone_isnt_playable_until_theyre_missing() {
     assert!(scanned.stopped);
     let works = s.works().await;
     assert!(works.contains(&"Ronin (1998): 1/0".to_owned()), "gone, so not playable: {works:?}");
+}
+
+#[tokio::test]
+async fn a_rating_comes_with_its_title() {
+    let s = setup().await;
+    s.scanner.set_batch_files(1);
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
+    s.file("Ronin (1998)/Ronin (1998).mkv", 200_000);
+    s.file("Zodiac (2007)/Zodiac (2007).mkv", 100_000);
+    // Stopped before the end, where the rest of what NFOs say is written.
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 1);
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert!(scanned.stopped);
+    assert_eq!(scanned.nfos, 0, "{scanned:?}");
+    let (summary, sources, rating, country, _) = s.work_fields("Heat").await;
+    assert_eq!((rating.as_deref(), country.as_deref()), (Some("R"), Some("US")));
+    assert_eq!(summary, None, "the rest waits for the end");
+    let sources: serde_json::Value = serde_json::from_str(&sources).unwrap();
+    assert_eq!(sources["content_rating"], "local");
+}
+
+#[tokio::test]
+async fn a_disc_beside_a_known_one_joins_its_stack_before_the_end() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.scan().await;
+    s.scanner.set_batch_files(1);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.file("Zodiac (2007)/Zodiac (2007).mkv", 65_000);
+    s.file("Zulu (1964)/Zulu (1964).mkv", 60_000);
+    // Stopped once the disc is placed (the known one counts too): before
+    // the end.
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 2);
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert!(scanned.stopped);
+    assert_eq!(
+        s.copies("Kill Bill").await,
+        [(None, (1..=2).map(|n| format!("Kill Bill (2003)/Kill Bill (2003) - cd{n}.avi")).collect::<Vec<_>>())]
+    );
+    assert_eq!(s.works().await[0], "Kill Bill (2003): 1/1");
+}
+
+#[tokio::test]
+async fn a_disc_beside_a_missing_one_waits_for_the_end() {
+    let s = setup().await;
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd1.avi", 70_000);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd2.avi", 80_000);
+    s.scan().await;
+    std::fs::remove_file(s.media.path().join("Kill Bill (2003)/Kill Bill (2003) - cd2.avi")).unwrap();
+    s.scanner.set_batch_files(1);
+    s.file("Kill Bill (2003)/Kill Bill (2003) - cd3.avi", 90_000);
+    s.file("Zodiac (2007)/Zodiac (2007).mkv", 65_000);
+    s.file("Zulu (1964)/Zulu (1964).mkv", 60_000);
+    let stop = || s.scanner.progress().first().is_some_and(|p| p.grouped >= 3);
+    let scanned = s.scanner.scan(s.location, stop).await.unwrap();
+    assert!(scanned.stopped);
+    assert_eq!(scanned.missing, 0, "{scanned:?}");
+    assert_eq!(s.file_id("Kill Bill (2003)/Kill Bill (2003) - cd3.avi").await, None, "it waits");
+    let scanned = s.scan().await;
+    assert_eq!((scanned.added, scanned.missing), (1, 1), "the films went in before: {scanned:?}");
+    assert_eq!(s.copies("Kill Bill").await.len(), 1);
 }

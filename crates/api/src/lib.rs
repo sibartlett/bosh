@@ -883,6 +883,8 @@ fn activity() -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::cancel))
         .routes(routes!(task_runs::kinds))
         .routes(routes!(task_runs::runs))
+        .routes(routes!(task_runs::items))
+        .routes(routes!(task_runs::retry))
         .routes(routes!(task_runs::stats))
         .routes(routes!(task_runs::busy))
 }
@@ -927,6 +929,7 @@ fn live_tv_groups_and_guides() -> OpenApiRouter<AppState> {
         .routes(routes!(live_tv::guides))
         .routes(routes!(live_tv::order_guides))
         .routes(routes!(live_tv::refresh_guide))
+        .routes(routes!(live_tv::refresh_guides))
         .routes(routes!(live_tv::get_settings, live_tv::set_settings))
 }
 

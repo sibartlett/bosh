@@ -646,7 +646,8 @@
     "notAStop": "The body isn't a stop: send an optional message.",
     "messageTooLong": "A message is 200 characters at most.",
     "notAQuery": "The query can't be read.",
-    "notADays": "Background work's numbers cover 1 to 30 days."
+    "notADays": "Background work's numbers cover 1 to 30 days.",
+    "noRetries": "This kind of work can't try its items again."
   },
   "liveTv": {
     "unavailable": "This server has no Live TV.",

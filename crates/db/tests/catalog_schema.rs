@@ -441,9 +441,112 @@ async fn pictures_keep_the_tier_they_are_fetched_in() {
     assert_eq!(tiers(&mut tx).await, [0, 1], "a top-level work's poster, then its other pictures");
     exec(&mut tx, "UPDATE works SET parent_id = ?2, root_id = ?2 WHERE id = ?1", &[1, 2]).await;
     assert_eq!(tiers(&mut tx).await, [4, 4], "moved into a group, the rest");
+    exec(&mut tx, "UPDATE works SET kind = 'video_group' WHERE id = ?", &[1]).await;
+    assert_eq!(tiers(&mut tx).await, [2, 3], "a group within a group: a holder's poster, then its other pictures");
+    exec(&mut tx, "UPDATE works SET kind = 'video' WHERE id = ?", &[1]).await;
+    assert_eq!(tiers(&mut tx).await, [4, 4], "back to a video in the group");
     exec(&mut tx, "UPDATE artwork SET kind = 'poster' WHERE id = ?", &[11]).await;
     exec(&mut tx, "UPDATE works SET parent_id = NULL, root_id = id WHERE id = ?", &[1]).await;
     assert_eq!(tiers(&mut tx).await, [0, 0], "back at the top, a poster each");
+}
+
+/// How many rows the connection has written in all, triggers' included.
+async fn written(tx: &mut Transaction<'static, Sqlite>) -> i64 {
+    sqlx::query_scalar("SELECT total_changes()").fetch_one(&mut **tx).await.unwrap()
+}
+
+#[tokio::test]
+async fn a_picture_recorded_with_its_tier_is_written_once() {
+    let (_dir, db) = migrated().await;
+    let mut tx = db.write().await.unwrap();
+    for n in [1, 2, 3] {
+        exec(
+            &mut tx,
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'movie', ?1, 'en', 't', 't', 'provider', 1)",
+            &[n],
+        )
+        .await;
+    }
+    // Movies' first posters, so other triggers write for each alike; the
+    // first of all writes more, once.
+    exec(
+        &mut tx,
+        "INSERT INTO artwork (id, work_id, kind, source, url, fetch_tier) VALUES (?, ?, 'poster', 'provider', 'u', 0)",
+        &[9, 3],
+    )
+    .await;
+    let before = written(&mut tx).await;
+    exec(
+        &mut tx,
+        "INSERT INTO artwork (id, work_id, kind, source, url, fetch_tier) VALUES (?, ?, 'poster', 'provider', 'u', 0)",
+        &[10, 1],
+    )
+    .await;
+    let given = written(&mut tx).await - before;
+    let before = written(&mut tx).await;
+    exec(
+        &mut tx,
+        "INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'poster', 'provider', 'u')",
+        &[11, 2],
+    )
+    .await;
+    assert_eq!(written(&mut tx).await - before, given + 1, "without its tier, the trigger writes it after");
+    assert_eq!(tiers(&mut tx).await, [0, 0, 0]);
+}
+
+#[tokio::test]
+async fn the_step_that_keeps_tiers_gives_pictures_already_there_theirs() {
+    // As an older server's database meets the step that keeps each
+    // picture's fetch tier.
+    const STEP: i64 = 20_270_138_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let mut before =
+        sqlx::migrate::Migrator::new(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations")))
+            .await
+            .unwrap();
+    assert!(before.migrations.iter().any(|m| m.version == STEP));
+    before.migrations = before.migrations.iter().filter(|m| m.version < STEP).cloned().collect::<Vec<_>>().into();
+    let options = sqlx::sqlite::SqliteConnectOptions::new().filename(&path).create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    before.run(&pool).await.unwrap();
+    for (sql, ids) in [
+        (
+            "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'show', ?1, 'en', 't', 't', 'provider', 1)",
+            &[1][..],
+        ),
+        (
+            "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'season', ?2, ?2, 'en', 't', 't', 'provider', 1)",
+            &[2, 1],
+        ),
+        (
+            "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, seq)
+             VALUES (?1, 'episode', ?2, ?3, 'en', 't', 't', 'provider', 1)",
+            &[3, 2, 1],
+        ),
+        ("INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'poster', 'provider', 'u')", &[10, 1]),
+        ("INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'backdrop', 'provider', 'u')", &[11, 1]),
+        ("INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'poster', 'provider', 'u')", &[12, 2]),
+        ("INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'backdrop', 'provider', 'u')", &[13, 2]),
+        ("INSERT INTO artwork (id, work_id, kind, source, url) VALUES (?, ?, 'thumb', 'provider', 'u')", &[14, 3]),
+    ] {
+        let mut query = sqlx::query(sql);
+        for n in ids {
+            query = query.bind(id(*n));
+        }
+        query.execute(&pool).await.unwrap();
+    }
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let tiers: Vec<i64> =
+        sqlx::query_scalar("SELECT fetch_tier FROM artwork ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(tiers, [0, 1, 2, 3, 4], "the show's poster, its backdrop, the season's two, the episode's still");
+    db.close().await;
 }
 
 #[tokio::test]

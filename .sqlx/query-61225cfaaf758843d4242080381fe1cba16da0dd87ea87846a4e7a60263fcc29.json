@@ -1,0 +1,45 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.work_id AS \"work!: Uuid\", b.country,\n                          (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS \"copies!: i64\"\n                   FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n                   JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id\n                   WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL\n                   ORDER BY c.id LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "copies",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "country",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "country"
+          }
+        }
+      },
+      {
+        "name": "copies!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "61225cfaaf758843d4242080381fe1cba16da0dd87ea87846a4e7a60263fcc29"
+}

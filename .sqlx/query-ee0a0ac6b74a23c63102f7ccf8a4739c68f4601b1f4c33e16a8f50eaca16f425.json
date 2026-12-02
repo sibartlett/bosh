@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"n!: i64\" FROM people\n               WHERE photo IS NULL AND photo_url IS NOT NULL\n                 AND (photo_retry_at IS NULL OR photo_retry_at <= ?2 OR photo_retry_at > ?2 + ?3)\n                 AND EXISTS (SELECT 1 FROM json_each(?1) h WHERE photo_url LIKE h.value ESCAPE '\\')",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ee0a0ac6b74a23c63102f7ccf8a4739c68f4601b1f4c33e16a8f50eaca16f425"
+}

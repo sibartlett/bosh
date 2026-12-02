@@ -67,6 +67,8 @@ export interface CardData {
   background: Background | null | undefined;
   previewStats: KindStats | undefined;
   now: Date;
+  /** The server's time zone, whose clock the page's times are on. */
+  zone?: string;
 }
 
 /** The kinds of the server's that have a card, each as it is now. */
@@ -96,9 +98,9 @@ function lastRun(summaries: KindSummary[]): Run | null {
     .reduce<Run | null>((latest, r) => (!latest || r.ended > latest.ended ? r : latest), null);
 }
 
-function lastWords(run: Run | null, now: Date): string {
+function lastWords(run: Run | null, now: Date, zone?: string): string {
   if (!run) return tr("tasks.hasntRun");
-  return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now), what: runWords(run) });
+  return tr("tasks.lastRan", { when: ranAt(new Date(run.ended), now, zone), what: runWords(run) });
 }
 
 /** A key of the page's words, outside a component. */
@@ -116,7 +118,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const summaries = summariesOf(id, data);
   const jobKinds = jobsOf(id);
   const run = lastRun(summaries);
-  const last = lastWords(run, data.now);
+  const last = lastWords(run, data.now, data.zone);
   const state = (s: KindSummary["state"]) => summaries.some((k) => k.state === s);
   const scheduled = !BACKLOG.has(id);
   const next = soonest(summaries);
@@ -150,7 +152,11 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
         ? {
             of: "files" as const,
             count: failedLast,
-            words: tr("tasks.fails.files", { count: failedLast, shown: count(failedLast) }),
+            // A scan's failures are folders that just became unreadable.
+            words: tr(id === "scans" ? "tasks.fails.folders" : "tasks.fails.files", {
+              count: failedLast,
+              shown: count(failedLast),
+            }),
             retry: false,
           }
         : run && (run.outcome === "gave_up" || run.outcome === "failed")
@@ -198,14 +204,16 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       tone: "waiting",
       icon: "refresh",
       state: at
-        ? tr("tasks.state.retryingAt", { time: comingTime(new Date(at), data.now) })
+        ? tr("tasks.state.retryingAt", { time: comingTime(new Date(at), data.now, data.zone) })
         : tr("tasks.state.retrying"),
       last,
       fails,
-      actions: ["pause", ...extra],
+      // Asking now would join the job that waits to try again.
+      actions: ["pause"],
     };
   }
   if (state("waiting")) {
+    // One is on its way: asking again would add nothing.
     return {
       id,
       tone: "waiting",
@@ -213,7 +221,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       state: tr("tasks.state.waiting"),
       last,
       fails,
-      actions: ["pause", ...extra],
+      actions: ["pause"],
     };
   }
   if (scheduled && next) {
@@ -222,7 +230,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       id,
       tone: failedRun ? "problem" : "done",
       icon: failedRun ? "alert" : "clock",
-      state: nextWords(next, data.now),
+      state: nextWords(next, data.now, data.zone),
       last,
       fails,
       actions: extra,
@@ -247,7 +255,10 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
     state: !fails
       ? tr("tasks.state.upToDate")
       : fails.of === "files"
-        ? tr("tasks.state.upToDateBut", { count: fails.count, shown: count(fails.count) })
+        ? tr(id === "scans" ? "tasks.state.upToDateButFolders" : "tasks.state.upToDateBut", {
+            count: fails.count,
+            shown: count(fails.count),
+          })
         : tr("tasks.state.lastFailed"),
     last,
     fails,
@@ -260,6 +271,13 @@ function pausedLine(paused: { by?: string | null; since: string } | null | undef
   return paused.by
     ? tr("tasks.state.pausedBy", { name: paused.by, when: when(paused.since) })
     : tr("tasks.state.pausedSince", { when: when(paused.since) });
+}
+
+/** What tonight has made so far: the night whose quiet hours are on now, its running run's too. */
+function tonight(stats: KindStats | undefined, hours: { from: number; to: number } | undefined, now: Date): number {
+  if (!hours) return 0;
+  const on = (stats?.nights ?? []).find((n) => nightState(new Date(n.start), hours.from, hours.to, now) === "now");
+  return on?.done ?? 0;
 }
 
 /** What last night made: the latest night of the record whose quiet hours have ended. */
@@ -276,7 +294,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
   const b: Previews | undefined = data.background?.kinds.find((k) => k.kind === "previews");
   const hours = data.background?.quiet_hours;
   const quiet = hours ? quietShort(hours.from, hours.to) : "";
-  const last = lastWords(run, data.now);
+  const last = lastWords(run, data.now, data.zone);
   const night = lastNight(data.previewStats, hours, data.now);
   // A backlog's last line is what last night made, not its last run's part of it.
   const madeLastNight = night ? tr("tasks.previews.lastNight", { quiet, count: night, shown: count(night) }) : last;
@@ -369,6 +387,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
   }
   if (b.state === "making") {
     const opened = b.making.some((m) => m.why === "opened");
+    const madeTonight = tonight(data.previewStats, hours, data.now);
     return {
       id,
       tone: "busy",
@@ -377,7 +396,13 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       line: opened
         ? tr("tasks.previews.opened")
         : hours
-          ? tr("tasks.previews.inQuiet", { to: hourOf(hours.to) })
+          ? madeTonight
+            ? tr("tasks.previews.inQuietMade", {
+                to: hourOf(hours.to),
+                count: madeTonight,
+                shown: count(madeTonight),
+              })
+            : tr("tasks.previews.inQuiet", { to: hourOf(hours.to) })
           : undefined,
       progress: withNights,
       last: opened ? last : madeLastNight,
@@ -683,8 +708,12 @@ function Actions({
       changed();
     },
   });
+  // Each stays busy until the card shows the work it asked for, so it isn't asked twice.
   const backup = useMutation({
-    mutationFn: () => call(api.POST("/api/v1/server/backups")),
+    mutationFn: async () => {
+      await call(api.POST("/api/v1/server/backups"));
+      await client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true });
+    },
     onError: () => changed(),
     onSuccess: () => {
       say(t("tasks.backupSaid"));
@@ -693,10 +722,8 @@ function Actions({
   });
   const guide = useMutation({
     mutationFn: async () => {
-      const guides = await call(api.GET("/api/v1/live/guides"));
-      await settle(
-        guides.items.map((g) => call(api.POST("/api/v1/live/guides/{id}/refresh", { params: { path: { id: g.id } } }))),
-      );
+      await call(api.POST("/api/v1/live/guides/refresh"));
+      await client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true });
     },
     onError: () => changed(),
     onSuccess: () => {

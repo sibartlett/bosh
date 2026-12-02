@@ -39,6 +39,14 @@ impl ToPreview {
     }
 }
 
+/// A file, as Tasks names it ([`Catalog::files_named`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileNamed {
+    pub title: Option<String>,
+    pub library: String,
+    pub path: String,
+}
+
 /// What a set of previews is known by: a file's fingerprint and size.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PreviewKey {
@@ -627,6 +635,31 @@ impl Catalog {
             (None, Some(year)) => format!("{} ({year})", r.title),
             (None, None) => r.title,
         }))
+    }
+
+    /// What files are, as Tasks lists a run's items: each one's title as
+    /// [`Catalog::title_of_file`] says it (none for a file not yet
+    /// matched), its library's name and its path. Files gone aren't there.
+    pub async fn files_named(&self, files: &[Uuid]) -> Result<HashMap<Uuid, FileNamed>, CatalogError> {
+        if files.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = crate::played::as_json(files);
+        let rows = sqlx::query!(
+            r#"SELECT f.id AS "id!: Uuid", f.path AS "path!", lib.name AS "library!",
+                      (SELECT CASE WHEN s.title IS NOT NULL THEN s.title || ': ' || w.title
+                                   WHEN w.year IS NOT NULL THEN w.title || ' (' || w.year || ')'
+                                   ELSE w.title END
+                         FROM copy_parts cp JOIN copies c ON c.id = cp.copy_id JOIN works w ON w.id = c.work_id
+                             LEFT JOIN works s ON s.id = w.root_id AND w.root_id != w.id
+                         WHERE cp.file_id = f.id ORDER BY c.added LIMIT 1) AS "title?: String"
+               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
+               WHERE f.id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            ids
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.id, FileNamed { title: r.title, library: r.library, path: r.path })).collect())
     }
 
     /// A library's background work switches; `None` when there's no such

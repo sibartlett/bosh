@@ -21,7 +21,7 @@ use std::collections::HashMap;
 use uuid::Uuid;
 
 use crate::played::{Resume, as_json};
-use crate::{Access, Catalog, CatalogError, ShowCounts, now_ms};
+use crate::{Access, Catalog, CatalogError, ShowCounts, WorkAccess, now_ms};
 
 /// Shows looked at for Continue Watching at a time, for each card it
 /// holds.
@@ -343,6 +343,140 @@ impl Catalog {
             }
         }
         Ok(episodes)
+    }
+
+    /// `show`'s episodes for each of `profiles`, as [`Catalog::show_episodes`]
+    /// gives them for the profile and its access, read once for them all:
+    /// the ranking of background work asks for every profile with a place
+    /// in the show.
+    pub async fn shows_episodes_for(
+        &self,
+        show: Uuid,
+        profiles: &[(Uuid, &Access)],
+    ) -> Result<Vec<(Uuid, Vec<ShowEpisode>)>, CatalogError> {
+        if profiles.is_empty() {
+            return Ok(Vec::new());
+        }
+        let today = now_ms(&self.context) / 1000;
+        let ids: Vec<Uuid> = profiles.iter().map(|(p, _)| *p).collect();
+        let wanted = as_json(&ids);
+        let mut read = self.db.read().begin().await?;
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", w.parent_id AS "season_id!: Uuid", s."index" AS "season!: i64",
+                      w."index" AS "number?: i64", w.title, w.date, w.runtime AS "runtime?: i64", w.min_age,
+                      (w.date IS NULL OR w.date <= date(?2, 'unixepoch')) AS "aired!: bool",
+                      (SELECT m.work_id FROM copies f JOIN copies m ON m.id = f.part_of WHERE f.work_id = w.id
+                         AND NOT EXISTS (SELECT 1 FROM copies c WHERE c.work_id = w.id AND c.part_of IS NULL)
+                         ORDER BY m.added LIMIT 1) AS "follows?: Uuid"
+               FROM works w JOIN works s ON s.id = w.parent_id
+               WHERE w.root_id = ?1 AND w.kind = 'episode' AND s."index" IS NOT NULL
+               ORDER BY s."index" = 0, s."index", w."index" IS NULL, w."index", w.date, w.title, w.id"#,
+            show,
+            today
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        // Each episode's libraries with a copy of it.
+        let mut libraries: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for r in sqlx::query!(
+            r#"SELECT lw.work_id AS "work!: Uuid", lw.library_id AS "library!: Uuid" FROM library_works lw
+                   JOIN works w ON w.id = lw.work_id
+               WHERE w.root_id = ?1 AND w.kind = 'episode' AND lw.copies > 0"#,
+            show
+        )
+        .fetch_all(&mut *read)
+        .await?
+        {
+            libraries.entry(r.work).or_default().push(r.library);
+        }
+        // Labels: the show's, and its seasons' and episodes' own.
+        let mut labels: HashMap<Uuid, Vec<String>> = HashMap::new();
+        for r in sqlx::query!(
+            r#"SELECT t.work_id AS "work!: Uuid", t.value FROM work_tags t JOIN works w ON w.id = t.work_id
+               WHERE w.root_id = ?1 AND t.kind = 'label'"#,
+            show
+        )
+        .fetch_all(&mut *read)
+        .await?
+        {
+            labels.entry(r.work).or_default().push(r.value);
+        }
+        let mut states: HashMap<(Uuid, Uuid), (bool, i64, Option<i64>)> = HashMap::new();
+        for r in sqlx::query!(
+            r#"SELECT st.profile_id AS "profile!: Uuid", st.work_id AS "work!: Uuid",
+                      COALESCE(st.watched, 0) AS "watched!: bool", COALESCE(st.times_watched, 0) AS "times!: i64",
+                      st.last_watched
+               FROM work_states st JOIN works w ON w.id = st.work_id
+               WHERE w.root_id = ?1 AND w.kind = 'episode'
+                 AND st.profile_id IN (SELECT unhex(value) FROM json_each(?2))"#,
+            show,
+            wanted
+        )
+        .fetch_all(&mut *read)
+        .await?
+        {
+            states.insert((r.profile, r.work), (r.watched, r.times, r.last_watched));
+        }
+        let resumes = sqlx::query!(
+            r#"SELECT p.profile_id AS "profile!: Uuid", p.work_id AS "work!: Uuid", p.position, p.duration,
+                      p.updated
+               FROM progress p JOIN works w ON w.id = p.work_id
+               WHERE w.root_id = ?1 AND w.kind = 'episode'
+                 AND p.profile_id IN (SELECT unhex(value) FROM json_each(?2))
+               ORDER BY p.updated"#,
+            show,
+            wanted
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        drop(read);
+        let none = Vec::new();
+        let show_labels = labels.get(&show).unwrap_or(&none);
+        let mut out = Vec::with_capacity(profiles.len());
+        for (profile, access) in profiles {
+            let mut episodes: Vec<ShowEpisode> = rows
+                .iter()
+                .filter(|r| {
+                    let own = [labels.get(&r.id), labels.get(&r.season_id)].into_iter().flatten().flatten().cloned();
+                    access.allows(&WorkAccess {
+                        kind: "episode".to_owned(),
+                        min_age: r.min_age.and_then(|a| u8::try_from(a).ok()),
+                        labels: show_labels.clone(),
+                        own_labels: own.collect(),
+                    })
+                })
+                .map(|r| {
+                    let (watched, times_watched, last_watched) =
+                        states.get(&(*profile, r.id)).copied().unwrap_or((false, 0, None));
+                    ShowEpisode {
+                        id: r.id,
+                        season: r.season,
+                        number: r.number,
+                        title: r.title.clone(),
+                        date: r.date.clone(),
+                        runtime: r.runtime,
+                        aired: r.aired,
+                        here: libraries.get(&r.id).is_some_and(|l| l.iter().any(|l| access.sees_library(*l))),
+                        follows: r.follows,
+                        watched,
+                        times_watched,
+                        last_watched,
+                        resume: None,
+                    }
+                })
+                .collect();
+            let at: HashMap<Uuid, usize> = episodes.iter().enumerate().map(|(n, e)| (e.id, n)).collect();
+            for row in resumes.iter().filter(|r| r.profile == *profile) {
+                let Some(episode) = at.get(&row.work).and_then(|n| episodes.get_mut(*n)) else { continue };
+                let held = episode.watched && episode.last_watched.is_none_or(|when| row.updated <= when);
+                if !held {
+                    episode.resume =
+                        Some(Resume { position: row.position, duration: row.duration, updated: row.updated });
+                }
+            }
+            out.push((*profile, episodes));
+        }
+        Ok(out)
     }
 
     /// The episodes of `show` (or of its season `season`) that marking it

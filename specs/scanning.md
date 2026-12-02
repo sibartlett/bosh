@@ -90,20 +90,25 @@ questions](#open-questions)
 Steps 1 to 5 are the scan; the copy appears in its library after step 5,
 with its name from the path, so a new library fills in within minutes
 and gains posters and details as 6 and 7 catch up. A scan groups new
-files in batches as it reads them, not once it has read them all: when
-the reading moves past a folder, and at least every 200 files or 15
-seconds. A batch takes the new files of each stack key (a copy's parts
-and editions, side by side in a folder) once its last file is read, so a
-stack is never split across batches; and only keys no file the catalog
-has is in, and no gone file moved into, as nothing still to read can
-change how those group. On a first scan that's every new file. The rest (new files
-of a stack a known file is in, moves, and stacks a file's NFO now groups
-again) wait until everything is read, as do missing and returned files,
-NFOs' fields (written once every file has found its work by its name),
-subtitles and pictures. A scan stopped between batches
-keeps the copies it made; the next finds those files known. Each step is a job of
-the server's queue ([overview.md](overview.md#work-and-the-scheduler)):
-New for files that arrive, Upkeep for a first scan, Waiting when someone
+files in batches as it reads them, not once it has read them all: at
+least every 200 files or 15 seconds, each batch's copies in one
+transaction (its ratings, below, in the next). A
+batch takes the new files of each stack key (a copy's parts and
+editions, side by side in a folder) once its last file is read, so a
+stack is never split across batches; and only keys no gone file moved
+into, and whose known files are all there and in copies of that key
+alone, as nothing still to read can change how those group. On a first
+scan that's every new file. The rest (new files of a stack beside a
+missing or moved file, moves, and stacks a file's NFO now groups again)
+wait until everything is read, as do missing and returned files, NFOs'
+fields (written once every file has found its work by its name),
+subtitles and pictures; but a batch writes the content rating an NFO
+gives a copy that's its work's only one, so no title shows unrated
+meanwhile. A scan stopped partway places what it has read whole first,
+and keeps the copies it made; the next finds those files known. Each
+step is a job of the server's queue
+([overview.md](overview.md#work-and-the-scheduler)): New for files that
+arrive, Upkeep for a first scan, Waiting when someone
 asks, and a restart picks up where it was.
 
 ## Finding changes
@@ -183,6 +188,11 @@ Each location finds changes by what its backend can do
   plays and what isn't shows so, but none is removed until the files
   return or an administrator confirms. An unmounted NAS never empties a
   library.
+- **A folder that can't be read** keeps its files as they were, neither
+  gone nor new. The location keeps which folders its last scan couldn't
+  read (up to 1,000); one that has just become unreadable is the scan's
+  failure in its run, said once, not at every scan it stays so. A
+  location's first scan has nothing to compare with, so says none.
 
 ### Scanning what changed
 
@@ -934,9 +944,10 @@ its first episode.
   every quarter hour, and everything once a day, as the 30 days move on
   (stopped, the daily one goes on from the title it got to). A new file
   is ranked by its path, in the last tier, until then.
-- **Next up here sees every episode**: each profile's limits aren't the
-  catalog's to read, so a profile's place is worked out as one that sees
-  everything would; an episode hidden from it may rank in its place.
+- **Next up here keeps to each profile's limits**: a profile's place in
+  a show is worked out from the episodes it may see (its limits, as the
+  server reads them for it), so an episode hidden from it never ranks in
+  its place. A show's episodes are read once for every profile.
 - **One way to read it**: `Catalog::files_by_rank(location, filter,
   after, limit)` gives a location's files in the order, past a cursor
   (keyset, as [api.md](api.md#listings) pages). Each kind of work brings

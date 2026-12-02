@@ -63,6 +63,17 @@ fn db_error(err: LimitsError) -> DbError {
     }
 }
 
+/// What each profile sees, for the ranking of background work's Next up
+/// (scanning.md#the-order): its limits within its main profile's, as its
+/// own requests see.
+pub struct RankAccess(pub Seer);
+
+impl catalog::ProfileAccess for RankAccess {
+    fn access<'a>(&'a self, profile: Uuid) -> jobs::BoxFuture<'a, Result<catalog::Access, String>> {
+        Box::pin(async move { self.0.effective(profile, false).await.map(|e| e.access).map_err(|err| err.to_string()) })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

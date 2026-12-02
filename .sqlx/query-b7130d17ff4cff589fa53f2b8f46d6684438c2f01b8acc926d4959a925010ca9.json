@@ -1,0 +1,64 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT st.profile_id AS \"profile!: Uuid\", st.work_id AS \"work!: Uuid\",\n                      COALESCE(st.watched, 0) AS \"watched!: bool\", COALESCE(st.times_watched, 0) AS \"times!: i64\",\n                      st.last_watched\n               FROM work_states st JOIN works w ON w.id = st.work_id\n               WHERE w.root_id = ?1 AND w.kind = 'episode'\n                 AND st.profile_id IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "watched!: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "times!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "last_watched",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "last_watched"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b7130d17ff4cff589fa53f2b8f46d6684438c2f01b8acc926d4959a925010ca9"
+}

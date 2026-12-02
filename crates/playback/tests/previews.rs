@@ -334,7 +334,7 @@ async fn the_backlog_is_made_in_quiet_hours_in_the_shared_order() {
     let ronin = s.work_of(s.file("Ronin")).await;
     s.catalog.set_listed(Uuid::from_u128(1), ronin, true).await.unwrap();
     // As the ranking job does, every quarter hour.
-    s.catalog.rank_changed(&|| false).await.unwrap();
+    s.catalog.rank_changed(&catalog::SeesEverything, &|| false).await.unwrap();
     s.jobs.quiet_hours(true);
     s.until(|| async { s.fake.trickplays.lock().unwrap().len() == 3 }).await;
     let asked: Vec<String> = s.fake.trickplays.lock().unwrap().iter().map(|r| r.path.clone()).collect();
@@ -383,7 +383,7 @@ async fn a_title_ranked_ahead_of_where_the_backlog_stopped_goes_first_when_it_go
     // better tier.
     let skyfall = s.work_of(s.file("Skyfall")).await;
     s.catalog.set_listed(Uuid::from_u128(1), skyfall, true).await.unwrap();
-    s.catalog.rank_changed(&|| false).await.unwrap();
+    s.catalog.rank_changed(&catalog::SeesEverything, &|| false).await.unwrap();
     s.jobs.quiet_hours(true);
     s.until(|| async { s.made(s.file("slow")).await && s.made(s.file("Skyfall")).await }).await;
     let asked: Vec<String> = s.fake.trickplays.lock().unwrap().iter().map(|r| r.path.clone()).collect();

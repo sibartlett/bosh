@@ -3,8 +3,12 @@
 //! and what it counted; kept [`RUNS_KEPT`], for Activity → Tasks.
 //!
 //! A run that found nothing to do (a frequent check with no work) isn't
-//! kept: its kind's last check is, so checks every few minutes don't
-//! crowd out what did something.
+//! kept: its kind's last check is, and how many such checks it made each
+//! day, so checks every few minutes don't crowd out what did something.
+//!
+//! A run keeps the items it says it did or couldn't do, by id (the files
+//! it made seek previews for, those it couldn't), [`ITEMS_KEPT`] of each
+//! at most: what Tasks lists under a run, and what it tries again.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -20,6 +24,10 @@ pub const RUNS_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const SUMMARY_AT_MOST: usize = 200;
 /// The longest error kept, in characters.
 const ERROR_AT_MOST: usize = 1000;
+/// The most items a run keeps of those done, and of those that failed.
+pub const ITEMS_KEPT: usize = 500;
+/// The longest reason kept for an item that failed, in characters.
+const ITEM_ERROR_AT_MOST: usize = 300;
 /// Nights in a kind's series of nights.
 pub const NIGHTS: usize = 7;
 /// A night runs from noon to noon, named by the day it starts.
@@ -141,6 +149,48 @@ pub(crate) struct Report {
     pub summary: Option<String>,
     pub stopped_for: Option<StopWhy>,
     pub nothing: bool,
+    /// The items it named, in the order it named them: [`ITEMS_KEPT`] of
+    /// those done and of those that failed, at most.
+    pub items: Vec<Item>,
+    pub items_done: usize,
+    pub items_failed: usize,
+}
+
+impl Report {
+    /// Keeps `item`, unless as many of its sort are kept already. An item
+    /// named twice is kept as it was named last.
+    pub fn keep(&mut self, item: Item) {
+        if let Some(kept) = self.items.iter_mut().find(|i| i.id == item.id) {
+            let (was, is) = (kept.error.is_some(), item.error.is_some());
+            if was != is {
+                if was {
+                    self.items_failed -= 1;
+                    self.items_done += 1;
+                } else {
+                    self.items_done -= 1;
+                    self.items_failed += 1;
+                }
+            }
+            *kept = item;
+            return;
+        }
+        let count = if item.error.is_some() { &mut self.items_failed } else { &mut self.items_done };
+        if *count < ITEMS_KEPT {
+            *count += 1;
+            self.items.push(item);
+        }
+    }
+}
+
+/// An item a run did, or couldn't do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Item {
+    /// What it was: a file's id, for the kinds that name items.
+    pub id: Uuid,
+    /// Why it couldn't be done; `None` for one done.
+    pub error: Option<String>,
+    /// It was asked to be tried again since.
+    pub retried: bool,
 }
 
 impl Report {
@@ -209,7 +259,7 @@ fn signed(n: u64) -> i64 {
     i64::try_from(n).unwrap_or(i64::MAX)
 }
 
-pub(crate) async fn insert(db: &Db, run: &Run) -> Result<(), DbError> {
+pub(crate) async fn insert(db: &Db, run: &Run, items: &[Item]) -> Result<(), DbError> {
     let class = run.class.number();
     let outcome = run.outcome.as_str();
     let stopped_for = run.stopped_for.map(StopWhy::as_str);
@@ -238,12 +288,27 @@ pub(crate) async fn insert(db: &Db, run: &Run) -> Result<(), DbError> {
     )
     .execute(&mut *tx)
     .await?;
+    for (n, item) in items.iter().enumerate() {
+        let n = i64::try_from(n).unwrap_or(i64::MAX);
+        let error = item.error.as_deref().map(|e| bounded(e, ITEM_ERROR_AT_MOST));
+        sqlx::query!(
+            "INSERT INTO job_run_items (run_id, item, n, error) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (run_id, item) DO UPDATE SET error = excluded.error",
+            run.id,
+            item.id,
+            n,
+            error,
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
 
-/// A kind checked and found nothing to do at `at`.
-pub(crate) async fn checked(db: &Db, kind: &str, at: i64) -> Result<(), DbError> {
+/// A kind checked and found nothing to do at `at`, in the day starting at
+/// `day` (the server's).
+pub(crate) async fn checked(db: &Db, kind: &str, at: i64, day: i64) -> Result<(), DbError> {
     let mut tx = db.write().await?;
     sqlx::query!(
         "INSERT INTO job_kind_checks (kind, last_checked) VALUES (?1, ?2)
@@ -253,6 +318,64 @@ pub(crate) async fn checked(db: &Db, kind: &str, at: i64) -> Result<(), DbError>
     )
     .execute(&mut *tx)
     .await?;
+    sqlx::query!(
+        "INSERT INTO job_kind_check_days (kind, day, checks) VALUES (?1, ?2, 1)
+         ON CONFLICT (kind, day) DO UPDATE SET checks = checks + 1",
+        kind,
+        day,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// How many checks that found nothing each kind made, by the day they
+/// were in, for the days starting from `from`.
+pub(crate) async fn check_days(db: &Db, from: i64) -> Result<Vec<(String, i64, u64)>, DbError> {
+    let rows =
+        sqlx::query!(r#"SELECT kind, day, checks FROM job_kind_check_days WHERE day >= ?1 ORDER BY kind, day"#, from)
+            .fetch_all(db.read())
+            .await?;
+    Ok(rows.into_iter().map(|r| (r.kind, r.day, count(r.checks))).collect())
+}
+
+/// A run's items, in the order it named them; `None` if there's no such
+/// run.
+pub(crate) async fn items(db: &Db, run: Uuid) -> Result<Option<(Run, Vec<Item>)>, DbError> {
+    let Some(row) = sqlx::query_as!(
+        Row,
+        r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
+                  stopped_for, done, failed, skipped, summary, error
+           FROM job_runs WHERE id = ?1"#,
+        run
+    )
+    .fetch_optional(db.read())
+    .await?
+    else {
+        return Ok(None);
+    };
+    let items = sqlx::query!(
+        r#"SELECT item AS "item: Uuid", error, retried AS "retried: bool" FROM job_run_items
+           WHERE run_id = ?1 ORDER BY n"#,
+        run
+    )
+    .fetch_all(db.read())
+    .await?
+    .into_iter()
+    .map(|r| Item { id: r.item, error: r.error, retried: r.retried })
+    .collect();
+    Ok(Some((Run::from(row), items)))
+}
+
+/// Marks a run's failed `items` as asked to be tried again.
+pub(crate) async fn retried(db: &Db, run: Uuid, items: &[Uuid]) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    for item in items {
+        sqlx::query!("UPDATE job_run_items SET retried = 1 WHERE run_id = ?1 AND item = ?2", run, item)
+            .execute(&mut *tx)
+            .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -261,8 +384,13 @@ pub(crate) async fn checked(db: &Db, kind: &str, at: i64) -> Result<(), DbError>
 /// runs went.
 pub(crate) async fn prune(db: &Db, before: i64) -> Result<u64, DbError> {
     let mut tx = db.write().await?;
+    sqlx::query!("DELETE FROM job_run_items WHERE run_id IN (SELECT id FROM job_runs WHERE ended < ?1)", before)
+        .execute(&mut *tx)
+        .await?;
     let gone = sqlx::query!("DELETE FROM job_runs WHERE ended < ?1", before).execute(&mut *tx).await?.rows_affected();
     sqlx::query!("DELETE FROM job_kind_checks WHERE last_checked < ?1", before).execute(&mut *tx).await?;
+    // A day's checks go with the day's runs: by its start, a day before.
+    sqlx::query!("DELETE FROM job_kind_check_days WHERE day < ?1 - 86400000", before).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(gone)
 }
@@ -399,6 +527,9 @@ pub struct Bucket {
     pub skipped: u64,
     /// How long its runs took, added up, in milliseconds.
     pub busy_ms: i64,
+    /// Checks for work that found nothing to do, which aren't runs. Days
+    /// count them; nights don't.
+    pub checks: u64,
 }
 
 impl Bucket {
@@ -425,6 +556,8 @@ pub struct KindStats {
     pub skipped: u64,
     /// How long its runs took, added up, in milliseconds.
     pub busy_ms: i64,
+    /// Checks for work that found nothing to do, which aren't runs.
+    pub checks: u64,
     /// The time an item took, on average, in milliseconds: the runs that
     /// did items, over the items done. `None` with none done.
     pub per_item_ms: Option<i64>,
@@ -465,21 +598,35 @@ pub(crate) fn night_starts(zone: &context::Zone, now: i64) -> Vec<i64> {
 
 /// Each kind's numbers from `runs`, over the days starting at `days` (to
 /// `now`) and the nights starting at `nights`. A run counts in the bucket
-/// it started in.
-pub(crate) fn stats(runs: &[Run], days: &[i64], nights: &[i64], now: i64) -> Vec<KindStats> {
+/// it started in. `checks` are the kinds' checks that found nothing, by
+/// the day they were in.
+pub(crate) fn stats(
+    runs: &[Run],
+    checks: &[(String, i64, u64)],
+    days: &[i64],
+    nights: &[i64],
+    now: i64,
+) -> Vec<KindStats> {
     let from = days.first().copied().unwrap_or(now);
     let index = |starts: &[i64], at: i64| starts.iter().rposition(|&s| s <= at);
     let mut kinds: BTreeMap<&str, (KindStats, i64, u64, bool)> = BTreeMap::new();
+    let fresh = |kind: &str| {
+        let stats = KindStats {
+            kind: kind.to_owned(),
+            days: days.iter().map(|&start| Bucket { start, ..Bucket::default() }).collect(),
+            nights: Some(nights.iter().map(|&start| Bucket { start, ..Bucket::default() }).collect()),
+            ..KindStats::default()
+        };
+        (stats, 0, 0, false)
+    };
+    for (kind, day, n) in checks {
+        let Some(i) = days.iter().position(|d| d == day) else { continue };
+        let (stats, ..) = kinds.entry(kind.as_str()).or_insert_with(|| fresh(kind));
+        stats.days[i].checks += n;
+        stats.checks += n;
+    }
     for run in runs {
-        let (stats, item_ms, items, idle) = kinds.entry(run.kind.as_str()).or_insert_with(|| {
-            let stats = KindStats {
-                kind: run.kind.clone(),
-                days: days.iter().map(|&start| Bucket { start, ..Bucket::default() }).collect(),
-                nights: Some(nights.iter().map(|&start| Bucket { start, ..Bucket::default() }).collect()),
-                ..KindStats::default()
-            };
-            (stats, 0, 0, false)
-        });
+        let (stats, item_ms, items, idle) = kinds.entry(run.kind.as_str()).or_insert_with(|| fresh(&run.kind));
         if run.class == Class::Idle
             && let Some(i) = index(nights, run.started)
             && let Some(night) = stats.nights.as_mut().and_then(|n| n.get_mut(i))
@@ -507,7 +654,7 @@ pub(crate) fn stats(runs: &[Run], days: &[i64], nights: &[i64], now: i64) -> Vec
     }
     kinds
         .into_values()
-        .filter(|(stats, _, _, idle)| stats.runs > 0 || *idle)
+        .filter(|(stats, _, _, idle)| stats.runs > 0 || stats.checks > 0 || *idle)
         .map(|(mut stats, item_ms, items, idle)| {
             stats.per_item_ms = (items > 0).then(|| item_ms / signed(items));
             if !idle {
@@ -591,11 +738,13 @@ mod tests {
             run("p", Class::Idle, now - 30 * 24 * HOUR, HOUR, 9, Outcome::Finished),
             run("m", Class::Upkeep, now - 2 * HOUR, 1_000, 0, Outcome::Failed),
         ];
-        let stats = stats(&runs, &days, &nights, now);
+        let checks = [("m".to_owned(), days[1], 3), ("m".to_owned(), days[0] - 24 * HOUR, 9)];
+        let stats = stats(&runs, &checks, &days, &nights, now);
         assert_eq!(stats.len(), 2);
         let m = &stats[0];
         assert_eq!((m.kind.as_str(), m.runs, m.failed_runs, m.per_item_ms), ("m", 1, 1, None));
         assert!(m.nights.is_none(), "no Idle runs");
+        assert_eq!((m.checks, m.days[1].checks), (3, 3), "a day's checks, not those before the window");
         let p = &stats[1];
         assert_eq!((p.runs, p.done), (2, 41), "the run before the window doesn't count");
         assert_eq!(p.per_item_ms, Some((2 * HOUR + 60_000) / 41));

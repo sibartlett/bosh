@@ -8,7 +8,8 @@
 //!
 //! 1. Next up and Continue Watching, across every profile, none weighted
 //!    over another: each show's place (its episode part way, else its
-//!    next), and anything else part way through.
+//!    next) as the profile's limits let it see the show, and anything
+//!    else part way through.
 //! 2. My List, any profile's: the whole title.
 //! 3. Titles played in the last 30 days (History, or a place kept; a
 //!    watched mark by hand isn't a play): the rest of the show, or the film.
@@ -373,7 +374,11 @@ impl Catalog {
 
     /// Ranks again the titles marked as changed, those marked by now,
     /// till `stop` says to.
-    pub async fn rank_changed(&self, stop: &(dyn Fn() -> bool + Sync)) -> Result<Ranking, CatalogError> {
+    pub async fn rank_changed(
+        &self,
+        access: &dyn ProfileAccess,
+        stop: &(dyn Fn() -> bool + Sync),
+    ) -> Result<Ranking, CatalogError> {
         let mut done = Ranking::default();
         let marked =
             sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM ranks_changed"#).fetch_one(self.db.read()).await?;
@@ -389,7 +394,7 @@ impl Catalog {
             if roots.is_empty() {
                 break;
             }
-            done.files += self.rank_titles(&roots).await?;
+            done.files += self.rank_titles(access, &roots).await?;
             done.titles += roots.len() as u64;
         }
         Ok(done)
@@ -399,6 +404,7 @@ impl Catalog {
     /// titles from `from` on, till `stop` says to.
     pub async fn rank_all(
         &self,
+        access: &dyn ProfileAccess,
         from: Option<Uuid>,
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Result<Ranking, CatalogError> {
@@ -417,7 +423,7 @@ impl Catalog {
                 done.go_on_from = batch.first().copied();
                 return Ok(done);
             }
-            done.files += self.rank_titles(batch).await?;
+            done.files += self.rank_titles(access, batch).await?;
             done.titles += batch.len() as u64;
         }
         // Files in no copy: by their path, last unless they're new.
@@ -440,7 +446,7 @@ impl Catalog {
 
     /// Ranks `roots`' files again, and clears their marks: how many files'
     /// ranks changed.
-    async fn rank_titles(&self, roots: &[Uuid]) -> Result<u64, CatalogError> {
+    async fn rank_titles(&self, access: &dyn ProfileAccess, roots: &[Uuid]) -> Result<u64, CatalogError> {
         // Cleared first: one marked again while they're ranked is ranked
         // again next time.
         let wanted = as_json(roots);
@@ -449,7 +455,7 @@ impl Catalog {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        let written = match self.title_ranks(&wanted).await {
+        let written = match self.title_ranks(access, &wanted).await {
             Ok(ranked) => self.write_ranks(&ranked).await,
             Err(err) => Err(err),
         };
@@ -480,7 +486,7 @@ impl Catalog {
 
     /// The ranks of the files of the titles in `wanted` (their ids, as
     /// JSON).
-    async fn title_ranks(&self, wanted: &str) -> Result<HashMap<Uuid, Rank>, CatalogError> {
+    async fn title_ranks(&self, access: &dyn ProfileAccess, wanted: &str) -> Result<HashMap<Uuid, Rank>, CatalogError> {
         let since = now_ms(&self.context).saturating_sub(RECENT_MS);
         // With the other titles their files are in (a file in copies of
         // two works), so each file gets the best of its titles' ranks.
@@ -547,14 +553,14 @@ impl Catalog {
         if files.is_empty() {
             return Ok(HashMap::new());
         }
-        let standing = self.standing(&titles, since).await?;
+        let standing = self.standing(access, &titles, since).await?;
         Ok(rank(&files, &standing, since))
     }
 
     /// What ranks the titles in `wanted`: My List, plays since `since`
     /// (History and places kept: a watched mark by hand isn't one), and
     /// what Next up and Continue Watching offer of them.
-    async fn standing(&self, wanted: &str, since: i64) -> Result<Standing, CatalogError> {
+    async fn standing(&self, access: &dyn ProfileAccess, wanted: &str, since: i64) -> Result<Standing, CatalogError> {
         let listed = sqlx::query_scalar!(
             r#"SELECT DISTINCT work_id AS "id!: Uuid" FROM work_states
                WHERE listed IS NOT NULL AND work_id IN (SELECT unhex(value) FROM json_each(?1))"#,
@@ -605,13 +611,30 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?;
-        // Each profile's own limits aren't the catalog's to read: Next up
-        // here sees every episode, as a profile that sees everything does.
-        let everything = Access::everything();
+        // Each show's episodes read once for all its profiles, each seeing
+        // them as its limits say, as its own Next up does.
+        let mut profiles_of: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
         for show in shows {
-            let episodes = self.show_episodes(&everything, show.profile, show.show).await?;
-            if let Some((place, _)) = show_place(&episodes) {
-                next_up.insert(episodes[place.at()].id);
+            profiles_of.entry(show.show).or_default().push(show.profile);
+        }
+        let mut accesses: HashMap<Uuid, Access> = HashMap::new();
+        for profile in profiles_of.values().flatten() {
+            if accesses.contains_key(profile) {
+                continue;
+            }
+            let seen = access.access(*profile).await.unwrap_or_else(|err| {
+                // Only the order work goes in hangs on it.
+                tracing::warn!(%profile, "a profile's limits can't be read to rank its Next up: {err}");
+                Access::everything()
+            });
+            accesses.insert(*profile, seen);
+        }
+        for (show, profiles) in profiles_of {
+            let seen: Vec<(Uuid, &Access)> = profiles.iter().filter_map(|p| accesses.get(p).map(|a| (*p, a))).collect();
+            for (_, episodes) in self.shows_episodes_for(show, &seen).await? {
+                if let Some((place, _)) = show_place(&episodes) {
+                    next_up.insert(episodes[place.at()].id);
+                }
             }
         }
         Ok(Standing { listed: listed.into_iter().collect(), played: played.into_iter().collect(), next_up })
@@ -649,13 +672,31 @@ impl Catalog {
     }
 }
 
+/// What each profile sees, for ranking its Next up: the `limits` part's
+/// to work out, as the catalog only applies an [`Access`].
+pub trait ProfileAccess: Send + Sync {
+    fn access<'a>(&'a self, profile: Uuid) -> BoxFuture<'a, Result<Access, String>>;
+}
+
+/// Every profile sees everything: for a server without limits, and tests.
+pub struct SeesEverything;
+
+impl ProfileAccess for SeesEverything {
+    fn access<'a>(&'a self, _profile: Uuid) -> BoxFuture<'a, Result<Access, String>> {
+        Box::pin(std::future::ready(Ok(Access::everything())))
+    }
+}
+
 /// Ranks files again ([`RANKS`]): the titles marked as changed, or every
 /// file.
-pub struct Ranks(Catalog);
+pub struct Ranks {
+    catalog: Catalog,
+    access: Arc<dyn ProfileAccess>,
+}
 
 impl Ranks {
-    pub fn new(catalog: Catalog) -> Arc<Self> {
-        Arc::new(Self(catalog))
+    pub fn new(catalog: Catalog, access: Arc<dyn ProfileAccess>) -> Arc<Self> {
+        Arc::new(Self { catalog, access })
     }
 
     /// Its schedules, in the Upkeep class: the titles marked as changed
@@ -696,10 +737,10 @@ impl Handler for Ranks {
         Box::pin(async move {
             let stop = || job.should_stop();
             let done = match job.subject.as_str() {
-                RANK_CHANGED => self.0.rank_changed(&stop).await,
+                RANK_CHANGED => self.catalog.rank_changed(self.access.as_ref(), &stop).await,
                 RANK_ALL => {
                     let from = job.checkpoint.as_deref().and_then(|c| Uuid::from_slice(c).ok());
-                    self.0.rank_all(from, &stop).await
+                    self.catalog.rank_all(self.access.as_ref(), from, &stop).await
                 }
                 _ => return Err(JobError::give_up("the subject isn't changed or all")),
             }

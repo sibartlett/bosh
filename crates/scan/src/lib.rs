@@ -112,6 +112,9 @@ pub struct Scanned {
     pub settling: usize,
     /// Folders that couldn't be read: their files weren't taken for gone.
     pub unreadable: usize,
+    /// Of those, the ones the location's last scan could read: failures
+    /// to record, where the rest were recorded before.
+    pub newly_unreadable: Vec<String>,
     /// The location's root couldn't be read: nothing was changed.
     pub offline: bool,
     /// So many files are missing that none was removed.
@@ -427,10 +430,19 @@ impl Scanner {
             scanned.offline = true;
             return Ok(());
         }
+        // There: which folders couldn't be read is kept, those that just
+        // became so said once. (Offline, above, says nothing of them.)
+        let folders: Vec<String> = listing.unreadable.iter().map(|f| f.as_str().to_owned()).collect();
+        scanned.newly_unreadable = self.catalog.set_unreadable(location, &folders).await?;
         // Found there: a first scan says so now.
         let first = target.scanned_at.is_none();
         self.progresses.change(location, |p| p.first = first);
         let mut by_path: HashMap<&str, &KnownFile> = known.iter().map(|k| (k.path.as_str(), k)).collect();
+        // Files with a copy, by it: which stacks each copy's files are in.
+        let mut parts_of: HashMap<Uuid, usize> = HashMap::new();
+        for copy in known.iter().filter_map(|k| k.copy) {
+            *parts_of.entry(copy).or_default() += 1;
+        }
         let mut new = Vec::new();
         let mut returned = Vec::new();
         for entry in &listing.movies {
@@ -473,6 +485,9 @@ impl Scanner {
                 None => new.push(entry),
             }
         }
+        // Known files not listed: gone, or under a folder that couldn't be
+        // read.
+        let unlisted: HashSet<Uuid> = by_path.values().map(|k| k.id).collect();
         // What's left wasn't found: gone, unless it's under what couldn't
         // be read this time, or already missing.
         let gone: Vec<&KnownFile> = by_path
@@ -497,9 +512,32 @@ impl Scanner {
         // read changes how they group. Each key goes whole, once its last
         // file is read.
         let mut batch: BTreeMap<String, Vec<ReadFile<'_>>> = BTreeMap::new();
-        // Only a scan with new files needs them.
-        let known_keys: HashSet<String> =
-            if new.is_empty() { HashSet::new() } else { known.iter().map(|k| kind.stack_key(&k.path)).collect() };
+        // Only a scan with new files needs them: the known files by their
+        // stack key, and the keys whose known files a batch can group new
+        // ones with, as nothing the end does changes them: each listed
+        // and not missing, its copy's files all in the key.
+        let mut known_of: HashMap<String, Vec<&KnownFile>> = HashMap::new();
+        let mut copy_keys: HashMap<Uuid, HashSet<String>> = HashMap::new();
+        if !new.is_empty() {
+            for k in &known {
+                let key = kind.stack_key(&k.path);
+                if let Some(copy) = k.copy {
+                    copy_keys.entry(copy).or_default().insert(key.clone());
+                }
+                known_of.entry(key).or_default().push(k);
+            }
+        }
+        let settled_keys: HashSet<&str> = known_of
+            .iter()
+            .filter(|(_, files)| {
+                files.iter().all(|k| {
+                    !k.missing
+                        && !unlisted.contains(&k.id)
+                        && k.copy.is_none_or(|c| copy_keys.get(&c).is_some_and(|keys| keys.len() == 1))
+                })
+            })
+            .map(|(key, _)| key.as_str())
+            .collect();
         let keys: Vec<String> = new.iter().map(|entry| kind.stack_key(entry.path.as_str())).collect();
         // Where each key's last new file is in the reading.
         let last_of: HashMap<&str, usize> = keys.iter().enumerate().map(|(n, key)| (key.as_str(), n)).collect();
@@ -516,6 +554,8 @@ impl Scanner {
             kind,
             max_year,
             location,
+            known_of: &known_of,
+            parts_of: &parts_of,
         };
         let batch_files = self.batch_files.load(std::sync::atomic::Ordering::Relaxed);
         let mut since_batch = 0_usize;
@@ -534,17 +574,11 @@ impl Scanner {
             p.grouped = p.found.saturating_sub(p.to_read).saturating_add(p.grouped);
         });
         for (n, &entry) in new.iter().enumerate() {
-            if stop() {
-                // Before anything's taken for gone: what it hasn't read
-                // yet may be a gone file, moved. What's in copies stays.
-                scanned.stopped = true;
-                return Ok(());
-            }
-            // Past a folder, or enough read: the keys read whole go in
-            // their copies.
-            let past_folder = n > 0 && new[n - 1].path.parent() != entry.path.parent();
+            let stopping = stop();
+            // Enough read, or stopping: the keys read whole go in their
+            // copies, so what was read isn't read again.
             if !batch.is_empty()
-                && (past_folder || since_batch >= batch_files || self.now_ms().saturating_sub(batch_at) >= BATCH_MS)
+                && (stopping || since_batch >= batch_files || self.now_ms().saturating_sub(batch_at) >= BATCH_MS)
             {
                 let done: Vec<String> = batch
                     .keys()
@@ -557,13 +591,16 @@ impl Scanner {
                         reachable = true;
                     }
                     let files: Vec<ReadFile<'_>> = done.iter().filter_map(|key| batch.remove(key)).flatten().collect();
-                    if self.place_new(&batching, &mut nfos, files, scanned, &mut replaced, &stop).await? {
-                        scanned.stopped = true;
-                        return Ok(());
-                    }
+                    self.place_new(&batching, &mut nfos, files, scanned, &mut replaced).await?;
                     since_batch = 0;
                     batch_at = self.now_ms();
                 }
+            }
+            if stopping {
+                // Before anything's taken for gone: what it hasn't read
+                // yet may be a gone file, moved. What's in copies stays.
+                scanned.stopped = true;
+                return Ok(());
             }
             let fingerprint = read_fingerprint(source.as_ref(), entry).await;
             // One that can't be read is left for the next scan: done, for
@@ -584,26 +621,24 @@ impl Scanner {
                         stacks.entry(key.to_owned()).or_default().extend(read);
                     }
                 }
-                None if known_keys.contains(key) || moved_into.contains(key) => {
+                None if moved_into.contains(key) || (known_of.contains_key(key) && !settled_keys.contains(key)) => {
                     stacks.entry(key.to_owned()).or_default().push(file);
                 }
                 None => batch.entry(key.to_owned()).or_default().push(file),
             }
         }
-        // The rest of the batch is read whole now.
+        // The rest of the batch is read whole now: it goes in, stopping or
+        // not.
         if !batch.is_empty() {
-            if stop() {
-                scanned.stopped = true;
-                return Ok(());
-            }
             if !reachable {
                 self.catalog.set_reachable(location, true).await?;
             }
             let files: Vec<ReadFile<'_>> = std::mem::take(&mut batch).into_values().flatten().collect();
-            if self.place_new(&batching, &mut nfos, files, scanned, &mut replaced, &stop).await? {
-                scanned.stopped = true;
-                return Ok(());
-            }
+            self.place_new(&batching, &mut nfos, files, scanned, &mut replaced).await?;
+        }
+        if stop() {
+            scanned.stopped = true;
+            return Ok(());
         }
 
         let moved: HashSet<Uuid> = moves.iter().map(|(k, _)| k.id).collect();
@@ -635,7 +670,7 @@ impl Scanner {
             }
             nfos.look(source.as_ref(), &listed, path, k, &unsettled).await;
         }
-        scanned.settling += nfos.settling;
+        scanned.settling += nfos.settling.len();
 
         self.catalog.set_reachable(location, true).await?;
         self.catalog.files_missing(&missing).await?;
@@ -644,10 +679,6 @@ impl Scanner {
 
         // Every file there now, by the stack its name puts it in; and the
         // copies of missing files, by theirs.
-        let mut parts_of: HashMap<Uuid, usize> = HashMap::new();
-        for copy in known.iter().filter_map(|k| k.copy) {
-            *parts_of.entry(copy).or_default() += 1;
-        }
         let in_stack = |k: &KnownFile| {
             k.position.is_some_and(|p| p > 0) && k.copy.is_some_and(|c| parts_of.get(&c).is_some_and(|n| *n > 1))
         };
@@ -931,11 +962,12 @@ impl Scanner {
         Ok(())
     }
 
-    /// Puts `files`, new files of stack keys read whole that no other file
-    /// groups with, in their copies: a batch, as reading goes
-    /// (scanning.md#a-files-way-in). What their NFOs say is written at the
-    /// end, once every file's work is found by its name. Answers whether it
-    /// stopped early; the keys placed by then stay placed.
+    /// Puts a batch of new files in their copies, with the known files of
+    /// their stack keys ([`Batching::known_of`]): one call for the batch,
+    /// each key's groups after the one before, as at the end, so a group
+    /// finds the work the one before it made. What their NFOs rate them
+    /// is written now too, ahead of the rest of what NFOs say, which waits
+    /// for the end: a title is never shown unrated meanwhile.
     async fn place_new(
         &self,
         b: &Batching<'_>,
@@ -943,48 +975,59 @@ impl Scanner {
         files: Vec<ReadFile<'_>>,
         scanned: &mut Scanned,
         replaced: &mut HashSet<Uuid>,
-        stop: &impl Fn() -> bool,
-    ) -> Result<bool, ScanError> {
+    ) -> Result<(), ScanError> {
+        let keys: BTreeSet<String> = files.iter().map(|f| b.kind.stack_key(f.entry.path.as_str())).collect();
+        let known: Vec<&KnownFile> = keys.iter().filter_map(|key| b.known_of.get(key)).flatten().copied().collect();
         for file in &files {
-            if stop() {
-                return Ok(true);
-            }
             nfos.look(b.source, b.listed, file.entry.path.as_str(), None, &b.unsettled).await;
         }
+        for k in &known {
+            nfos.look(b.source, b.listed, &k.path, Some(k), &b.unsettled).await;
+        }
+        let paths: Vec<String> = files.iter().map(|f| f.entry.path.as_str().to_owned()).collect();
+        let placed = u64::try_from(files.len()).unwrap_or(u64::MAX);
+        let in_stack = |k: &KnownFile| {
+            k.position.is_some_and(|p| p > 0) && k.copy.is_some_and(|c| b.parts_of.get(&c).is_some_and(|n| *n > 1))
+        };
         let there: Vec<There> = files
             .into_iter()
             .map(|file| {
                 let nfo = nfos.now(file.entry.path.as_str(), None);
                 There::new(b.kind, file, nfo)
             })
+            .chain(
+                known
+                    .iter()
+                    .map(|k| There::known(b.kind, k, in_stack(k), b.max_year, nfos.now(&k.path, k.nfo.as_ref()))),
+            )
             .collect();
         let mut by_key: BTreeMap<&str, Vec<&There>> = BTreeMap::new();
         for file in &there {
             by_key.entry(file.key.as_str()).or_default().push(file);
         }
-        // A call for each key, as at the end: a group finds the work the
-        // one before it made.
         let none = HashMap::new();
-        let mut stopped = false;
+        let mut groups = Vec::new();
         for (key, files) in &by_key {
-            if stop() {
-                stopped = true;
-                break;
-            }
-            let mut groups = group(key, files, &none);
-            for group in &mut groups {
+            let mut found = group(key, files, &none);
+            for group in &mut found {
                 kinds::name_from_location(&mut group.guess, b.root, b.max_year);
             }
-            if groups.is_empty() {
-                continue;
-            }
+            // A copy goes first to the files that are in it.
+            found.sort_by_key(|g| !g.parts.iter().any(|p| matches!(p.file, GroupFile::Known { .. })));
+            groups.extend(found);
+        }
+        if !groups.is_empty() {
             let regrouped = self.catalog.regroup(b.location, &groups).await?;
-            let placed = u64::try_from(files.len()).unwrap_or(u64::MAX);
-            self.progresses.change(b.location, |p| p.grouped = p.grouped.saturating_add(placed).min(p.found));
             scanned.added += regrouped.added;
             replaced.extend(regrouped.replaced);
         }
-        Ok(stopped)
+        self.progresses.change(b.location, |p| p.grouped = p.grouped.saturating_add(placed).min(p.found));
+        let rated: Vec<(&str, &LocalFields)> = paths
+            .iter()
+            .filter_map(|path| Some((path.as_str(), nfos.fields(path).filter(|f| !f.content_ratings.is_empty())?)))
+            .collect();
+        self.catalog.set_nfo_ratings(b.location, &rated).await?;
+        Ok(())
     }
 
     fn now_ms(&self) -> i64 {
@@ -1003,10 +1046,10 @@ impl Scanner {
 
 /// Says what a scan did, for its record. One that changed nothing (a
 /// walk that found the folder as it was, a location offline, files still
-/// being written, folders that can't be read) found nothing to do:
-/// re-scans every few minutes aren't kept as runs. So a folder that has
-/// just become unreadable isn't kept either, as a scan doesn't know which
-/// it couldn't read before.
+/// being written, folders that stay unreadable) found nothing to do:
+/// re-scans every few minutes aren't kept as runs. A folder that has just
+/// become unreadable is a failure, kept once: the location keeps which
+/// its last scan couldn't read.
 fn report_scan(job: &JobCx, s: &Scanned) {
     let parts = [
         (s.added, "added"),
@@ -1020,22 +1063,33 @@ fn report_scan(job: &JobCx, s: &Scanned) {
         (s.subtitles, "subtitles"),
     ];
     let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+    let newly = s.newly_unreadable.len();
     // Files still being written, and folders that stay unreadable, are
     // found again by every re-scan: on their own they're nothing new.
-    if said.is_empty() {
+    if said.is_empty() && newly == 0 {
         job.nothing_to_do();
         return;
     }
     job.done((s.added + s.changed + s.moved + s.returned) as u64);
-    job.skipped((s.settling + s.unreadable) as u64);
+    job.failed(newly as u64);
+    job.skipped((s.settling + s.unreadable - newly) as u64);
     let mut also = String::new();
     if s.settling > 0 {
         also.push_str(&format!("; {} still being written", s.settling));
     }
-    if s.unreadable > 0 {
-        also.push_str(&format!("; {} folders unreadable", s.unreadable));
+    if newly > 0 {
+        let first = &s.newly_unreadable[0];
+        if newly == 1 {
+            also.push_str(&format!("; can't read {first}"));
+        } else {
+            also.push_str(&format!("; can't read {first} and {} other folders", newly - 1));
+        }
     }
-    job.summary(format!("Files: {}{also}", said.join(", ")));
+    if s.unreadable > newly {
+        also.push_str(&format!("; {} folders still unreadable", s.unreadable - newly));
+    }
+    let files = if said.is_empty() { "nothing new".to_owned() } else { said.join(", ") };
+    job.summary(format!("Files: {files}{also}"));
 }
 
 impl Handler for Scanner {
@@ -1324,6 +1378,9 @@ struct Batching<'a> {
     kind: Kind,
     max_year: i32,
     location: Uuid,
+    /// The known files by stack key, and how many files each copy has.
+    known_of: &'a HashMap<String, Vec<&'a KnownFile>>,
+    parts_of: &'a HashMap<Uuid, usize>,
 }
 
 /// A stack's discs, each at its place.
@@ -1439,8 +1496,9 @@ struct Nfos {
     /// By the path of the file that takes it, in order: which of two works
     /// an id goes to first is the same each time.
     changed: BTreeMap<String, NfoChange>,
-    /// NFOs still being written: looked at again once they've settled.
-    settling: usize,
+    /// NFOs still being written, by path, each counted once however many
+    /// times it's looked at: looked at again once they've settled.
+    settling: HashSet<String>,
 }
 
 impl Nfos {
@@ -1461,7 +1519,7 @@ impl Nfos {
             None => None,
             Some(entry) if had.is_some_and(|had| same_nfo(had, entry)) => return,
             Some(entry) if unsettled(entry) => {
-                self.settling += 1;
+                self.settling.insert(entry.path.as_str().to_owned());
                 return;
             }
             Some(entry) => {
@@ -1509,6 +1567,12 @@ impl Nfos {
             Some(change) => change.now.as_ref().map(|read| read.sidecar.clone()),
             None => had.cloned(),
         }
+    }
+
+    /// What the NFO read for the file at `path` says beyond ids, if one was
+    /// read this scan.
+    fn fields(&self, path: &str) -> Option<&LocalFields> {
+        self.changed.get(path)?.now.as_ref()?.fields.as_ref()
     }
 
     /// Whether `k`'s NFO changed what grouping takes of it.

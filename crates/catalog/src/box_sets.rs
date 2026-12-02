@@ -648,8 +648,8 @@ impl Catalog {
                 .await?;
                 let row = self.context.new_id();
                 sqlx::query!(
-                    "INSERT INTO artwork (id, box_set_id, film_id, kind, source, chosen)
-                     VALUES (?1, ?2, ?3, 'poster', 'owner', 1)",
+                    "INSERT INTO artwork (id, box_set_id, film_id, kind, source, chosen, fetch_tier)
+                     VALUES (?1, ?2, ?3, 'poster', 'owner', 1, 0)",
                     row,
                     id,
                     film
@@ -974,7 +974,8 @@ async fn provider_picture(
     let row = context.new_id();
     let chosen = owners == 0;
     sqlx::query!(
-        "INSERT INTO artwork (id, box_set_id, kind, source, url, rank, chosen) VALUES (?1, ?2, ?3, 'provider', ?4, 0, ?5)",
+        "INSERT INTO artwork (id, box_set_id, kind, source, url, rank, chosen, fetch_tier)
+         VALUES (?1, ?2, ?3, 'provider', ?4, 0, ?5, CASE WHEN ?3 = 'poster' THEN 0 ELSE 1 END)",
         row,
         id,
         kind,
