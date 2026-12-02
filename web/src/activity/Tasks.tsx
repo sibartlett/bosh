@@ -134,7 +134,8 @@ function Coming({
 }) {
   const { t } = useTranslation("activity");
   const now = new Date();
-  const rows: { at: Date | null; time: string; what: string }[] = [];
+  // `when` orders them: for quiet hours' end, the next time the server's clock reaches it.
+  const rows: { at: Date | null; when: number; time: string; what: string }[] = [];
   const hours = background?.quiet_hours;
   const previews = background?.kinds.find((k) => k.kind === "previews");
   const nextOf = (id: WorkId) => {
@@ -156,18 +157,23 @@ function Coming({
             ? t("tasks.coming.previews", { left: count(previews.to_go) })
             : null;
     if (hours.now && previews.to_go > 0) {
-      rows.push({ at: null, time: hourOf(hours.to), what: t("tasks.coming.quietEnd", { from: hourOf(hours.from) }) });
+      const after = (((hours.to - zonedHour(now, zone)) % 24) + 24) % 24 || 24;
+      rows.push({
+        at: null,
+        when: now.getTime() + after * 3_600_000,
+        time: hourOf(hours.to),
+        what: t("tasks.coming.quietEnd", { from: hourOf(hours.from) }),
+      });
     } else if (what && !hours.now) {
       const at = nextOf("previews");
-      rows.push({ at, time: hourOf(hours.from), what });
+      rows.push({ at, when: at?.getTime() ?? 0, time: hourOf(hours.from), what });
     }
   }
   const backup = nextOf("backups");
-  if (backup) rows.push({ at: backup, time: "", what: t("tasks.coming.backup") });
+  if (backup) rows.push({ at: backup, when: backup.getTime(), time: "", what: t("tasks.coming.backup") });
   const guide = nextOf("guide");
-  if (guide) rows.push({ at: guide, time: "", what: t("tasks.coming.guide") });
-  // Quiet hours' end has no date: it's within the night, so first.
-  rows.sort((a, b) => (a.at?.getTime() ?? 0) - (b.at?.getTime() ?? 0));
+  if (guide) rows.push({ at: guide, when: guide.getTime(), time: "", what: t("tasks.coming.guide") });
+  rows.sort((a, b) => a.when - b.when);
   return (
     <section className="tasks-sec" aria-labelledby="t-coming">
       <h2 id="t-coming">{t("tasks.coming.title")}</h2>

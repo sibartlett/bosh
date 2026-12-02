@@ -609,3 +609,38 @@ test("seek previews' quiet hours are the server's, when its zone isn't the brows
   expect(await within(seek).findByText(/^In quiet hours, until 7:00\sAM\. 38 made tonight\.$/)).toBeTruthy();
   expect(within(seek).getByText(/^Last night, 3–7\sAM: made 132$/)).toBeTruthy();
 });
+
+test("Coming up is in the order things happen, quiet hours' end among them", async () => {
+  // 4:30 AM on the server's clock, in quiet hours to 7; the guide updates at 6, the backup tomorrow at 3.
+  const browser = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zone = browser === "Asia/Tokyo" ? "America/New_York" : "Asia/Tokyo";
+  const offset = zone === "Asia/Tokyo" ? 9 : -5;
+  const onServer = (iso: string) => new Date(new Date(`${iso}Z`).getTime() - offset * HOUR);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(onServer("2026-11-28T04:30:00"));
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: { ...hours, zone, now: true },
+        kinds: [previews({ state: "making", waiting: null })],
+      },
+    }),
+    "GET /api/v1/jobs/stats": () => ({ status: 200, body: { days: 30, time_zone: zone, items: [] } }),
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([
+        summary("backups.daily", { next: onServer("2026-11-29T03:00:00").toISOString() }),
+        summary("live.guide", { next: onServer("2026-11-28T06:00:00").toISOString() }),
+      ]),
+    }),
+  });
+  start("/activity/tasks");
+  const coming = await screen.findByRole("region", { name: "Coming up" });
+  await waitFor(() => expect(within(coming).getAllByRole("listitem")).toHaveLength(3));
+  expect(
+    within(coming)
+      .getAllByRole("listitem")
+      .map((li) => li.querySelector("span")?.textContent),
+  ).toEqual(["The Live TV guide updates", expect.stringMatching(/^Quiet hours end\./), "The nightly backup"]);
+});
