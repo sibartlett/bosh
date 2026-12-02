@@ -214,11 +214,12 @@ function focusFirst(tries = 0, waited = 0) {
   // sight, below the top bar.
   const inSight = () => {
     const top = document.querySelector("[data-tv=bar]")?.getBoundingClientRect().bottom ?? 0;
-    return candidates(null).find((el) => {
-      if (!el.closest("main")) return false;
-      const r = el.getBoundingClientRect();
-      return r.top >= top && r.bottom <= window.innerHeight;
-    });
+    const page = candidates(null).filter((el) => el.closest("main"));
+    const box = (el: HTMLElement) => el.getBoundingClientRect();
+    return (
+      page.find((el) => box(el).top >= top && box(el).bottom <= window.innerHeight) ??
+      page.find((el) => box(el).bottom > top && box(el).top < window.innerHeight)
+    );
   };
   ((window.scrollY > 0 ? inSight() : undefined) ?? first ?? candidates(null).find((el) => el.closest("main")))?.focus({
     preventScroll: true,

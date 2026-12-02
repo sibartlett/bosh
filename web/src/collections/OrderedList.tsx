@@ -93,6 +93,14 @@ export function OrderedList(props: {
   const focusNext = useRef<string | null>(null);
   const [shown, setShown] = useState<string | null>(null);
   const [drag, setDrag] = useState<{ key: string; order: string[] } | null>(null);
+  // A drag ends wherever it does, its row still drawn or not.
+  const dragging = drag !== null;
+  useEffect(() => {
+    if (!dragging) return;
+    const end = () => setDrag(null);
+    window.addEventListener("dragend", end);
+    return () => window.removeEventListener("dragend", end);
+  }, [dragging]);
   const busy = useRef(false);
   const draggable = !props.fixed && !onTv();
 

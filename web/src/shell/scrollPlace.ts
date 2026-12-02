@@ -12,6 +12,8 @@ interface Place {
   y: number;
   /** What focus was on in the page, so a remote comes back to it. */
   focus?: string;
+  /** Where in the window it was, to tell it from others named alike. */
+  focusTop?: number;
 }
 
 /** How many places are kept: the most recent, enough for any Back. */
@@ -70,10 +72,12 @@ function nameOf(el: Element): string {
   return `${el.localName} ${name}`;
 }
 
-/** What focus is on in the page, if it's on something there. */
-function focusedName(): string | undefined {
+/** What focus is on in the page, and where, if it's on something there. */
+function focused(): Pick<Place, "focus" | "focusTop"> | undefined {
   const el = document.activeElement;
-  return el?.matches(focusable) ? nameOf(el) : undefined;
+  return el?.matches(focusable)
+    ? { focus: nameOf(el), focusTop: Math.round(el.getBoundingClientRect().top) }
+    : undefined;
 }
 
 /** A history entry's place: by its key and address, as every entry the router didn't make has the same key. */
@@ -126,7 +130,10 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     let frame = 0;
     const note = () => {
       if (current === key)
-        remember(key, { y: Math.round(window.scrollY), focus: focusedName() ?? places.get(key)?.focus });
+        remember(key, {
+          y: Math.round(window.scrollY),
+          ...(focused() ?? { focus: places.get(key)?.focus, focusTop: places.get(key)?.focusTop }),
+        });
     };
     const keep = () => {
       cancelAnimationFrame(frame);
@@ -193,7 +200,7 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     };
     // What focus was on is drawn a frame or so after the page gets there.
     const focusAgain = (waited: number) => {
-      if (refocus(place.focus) || waited >= 10) stop();
+      if (refocus(place) || waited >= 10) stop();
       else frame = requestAnimationFrame(() => focusAgain(waited + 1));
     };
     // After the page's drawn, and the shell's put focus on it.
@@ -203,19 +210,17 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
 }
 
 /** Focus back on what it was on, where it's drawn and nothing else took it; says whether that's settled. */
-function refocus(name: string | undefined): boolean {
-  if (!name) return true;
+function refocus({ focus, focusTop }: Place): boolean {
+  if (!focus) return true;
   const here = document.activeElement;
   if (here && here !== document.body && !here.matches("main, h1")) return true;
-  // Of those named alike, the one nearest the middle of the window.
-  const middle = window.innerHeight / 2;
-  const distance = (el: HTMLElement) => {
-    const r = el.getBoundingClientRect();
-    return Math.abs(r.top + r.height / 2 - middle);
-  };
-  const found = [...document.querySelectorAll<HTMLElement>(focusable)]
-    .filter((el) => nameOf(el) === name)
-    .sort((a, b) => distance(a) - distance(b))[0];
+  // Of those named alike, the one where it was in the window.
+  const at = focusTop ?? window.innerHeight / 2;
+  const distance = (el: HTMLElement) => Math.abs(el.getBoundingClientRect().top - at);
+  const named = [...document.querySelectorAll<HTMLElement>(focusable)].filter((el) => nameOf(el) === focus);
+  // One hidden can't take focus: those shown first.
+  const shown = named.filter((el) => el.getClientRects().length > 0);
+  const found = (shown.length ? shown : named).sort((a, b) => distance(a) - distance(b))[0];
   found?.focus({ preventScroll: true });
-  return !!found;
+  return !!found && document.activeElement === found;
 }

@@ -122,8 +122,9 @@ export function VirtualList<T>({
     const style = getComputedStyle(el);
     const rect = box.getBoundingClientRect();
     // offsetWidth is whole pixels: a ratio a hair from 1 is none.
-    const ratio = box.offsetWidth > 0 && rect.width > 0 ? rect.width / box.offsetWidth : 1;
-    const zoom = Math.abs(ratio - 1) < 0.02 ? 1 : Math.round(ratio * 100) / 100;
+    const width = parseFloat(getComputedStyle(box).width);
+    const ratio = width > 0 && rect.width > 0 ? rect.width / width : 1;
+    const zoom = Math.abs(ratio - 1) < 0.001 ? 1 : ratio;
     const next: Layout = {
       columns: columnsOf(style),
       zoom,
@@ -171,7 +172,9 @@ export function VirtualList<T>({
     const near = (row: number) => row >= from - KEEP_NEAR && row <= to + KEEP_NEAR;
     const held = [
       ...(focusRow >= 0 && near(Math.floor(focusRow / columns)) ? [Math.floor(focusRow / columns)] : []),
-      ...(keepRow >= 0 && Math.abs(Math.floor(keepRow / columns) - from) <= KEEP_DRAGGED
+      ...(keepRow >= 0 &&
+      Math.floor(keepRow / columns) >= from - KEEP_DRAGGED &&
+      Math.floor(keepRow / columns) <= to + KEEP_DRAGGED
         ? [Math.floor(keepRow / columns)]
         : []),
     ];
@@ -218,10 +221,14 @@ export function VirtualList<T>({
     const el = list.current;
     if (!el) return;
     if (!on) {
-      for (const cell of el.children)
-        for (const name of ["data-index", "aria-posinset", "aria-setsize"]) cell.removeAttribute(name);
+      // Drawn whole now: what the cells said of where they were is gone.
+      if (numbered.current)
+        for (const cell of el.children)
+          for (const name of ["data-index", "aria-posinset", "aria-setsize"]) cell.removeAttribute(name);
+      numbered.current = false;
       return;
     }
+    numbered.current = true;
     const listed = List !== "div";
     [...el.children].forEach((cell, i) => {
       const index = offset + i;
@@ -234,6 +241,7 @@ export function VirtualList<T>({
     });
   });
   // What the rows measured, for the next time the list is shown.
+  const numbered = useRef(false);
   const keepSizes = useRef<() => void>(() => undefined);
   keepSizes.current = () => {
     if (!sizeKey) return;

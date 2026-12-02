@@ -308,7 +308,7 @@ test("Back returns to where the page was scrolled, and to the title focus was on
   }
 });
 
-test("Skip to content and Back from it, a fragment of the same page, leave the scrolling to the browser", async () => {
+test("Skip to content and Back from it, a fragment of the same page, leave the page where the fragment put it", async () => {
   signedIn();
   let y = 0;
   vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);

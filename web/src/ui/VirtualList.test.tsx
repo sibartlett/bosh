@@ -132,11 +132,11 @@ test("on a TV, Down past the rows drawn draws the next and moves focus to it", (
   }
 });
 
-test("a list kept drawing what's dragged, wherever the page scrolls", () => {
+test("a row being dragged stays drawn as the page scrolls away, up to a couple of hundred rows", () => {
   function Dragging() {
     const [keep] = useState("2");
     return (
-      <VirtualList className="grid" items={many(600)} itemKey={String} estimate={ROW} keep={keep}>
+      <VirtualList className="grid" items={many(1500)} itemKey={String} estimate={ROW} keep={keep}>
         {(i) => <li data-i={i}>Title {i}</li>}
       </VirtualList>
     );
@@ -145,4 +145,7 @@ test("a list kept drawing what's dragged, wherever the page scrolls", () => {
   scrollTo(rowTop(60));
   expect(drawn()).toContain(2);
   expect(drawn()).toContain(60);
+  // Past that, the list would be drawn whole: it's let go.
+  scrollTo(rowTop(3 * 300));
+  expect(drawn()).not.toContain(2);
 });
