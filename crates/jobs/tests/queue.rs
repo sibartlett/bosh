@@ -388,6 +388,7 @@ async fn a_schedule_missed_while_off_runs_a_minute_after_start() {
         kind: "test.step",
         subject: "scheduled".into(),
         class: Class::Upkeep,
+        check: false,
     };
     let jobs = s.builder().schedule(schedule).build();
     let running = Running::start(&jobs);

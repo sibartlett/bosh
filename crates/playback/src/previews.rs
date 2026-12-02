@@ -283,6 +283,7 @@ impl Previews {
             kind: PREVIEWS,
             subject: EVERY_LOCATION.to_owned(),
             class: Class::Upkeep,
+            check: true,
         }
     }
 

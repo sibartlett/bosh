@@ -312,7 +312,14 @@ impl Handler for Watcher {
 
 /// The schedule that runs [`WALKS`].
 pub fn walks_schedule() -> jobs::Schedule {
-    jobs::Schedule { name: WALKS.into(), every: WALKS_EVERY, kind: WALKS, subject: String::new(), class: Class::Upkeep }
+    jobs::Schedule {
+        name: WALKS.into(),
+        every: WALKS_EVERY,
+        kind: WALKS,
+        subject: String::new(),
+        class: Class::Upkeep,
+        check: true,
+    }
 }
 
 #[cfg(test)]

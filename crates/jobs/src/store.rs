@@ -416,6 +416,13 @@ pub(crate) async fn waiting_counts(db: &Db, now: i64) -> Result<Vec<WaitingCount
         .collect())
 }
 
+/// The kinds with jobs waiting out a failure.
+pub(crate) async fn retrying_kinds(db: &Db) -> Result<Vec<String>, DbError> {
+    Ok(sqlx::query_scalar!("SELECT DISTINCT kind FROM jobs WHERE running = 0 AND attempts > 0 ORDER BY kind")
+        .fetch_all(db.read())
+        .await?)
+}
+
 /// Jobs waiting out a failure, the soonest try first, at most `limit`; and
 /// how many there are. A paused kind's are left out: they're with its
 /// row ([`waiting_counts`], [`of_kind`]), where it's resumed.

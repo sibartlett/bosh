@@ -668,6 +668,7 @@ impl Ranks {
                 kind: RANKS,
                 subject: RANK_CHANGED.to_owned(),
                 class: Class::Upkeep,
+                check: true,
             },
             Schedule {
                 name: format!("{RANKS}.{RANK_ALL}"),
@@ -675,6 +676,7 @@ impl Ranks {
                 kind: RANKS,
                 subject: RANK_ALL.to_owned(),
                 class: Class::Upkeep,
+                check: false,
             },
         ]
     }

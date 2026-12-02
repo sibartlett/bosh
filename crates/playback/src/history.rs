@@ -576,7 +576,14 @@ impl Playback {
 
     /// The pruning job's daily schedule, the first run a minute after start.
     pub fn prune_schedule() -> Schedule {
-        Schedule { name: PRUNE.into(), every: PRUNE_EVERY, kind: PRUNE, subject: String::new(), class: Class::Upkeep }
+        Schedule {
+            name: PRUNE.into(),
+            every: PRUNE_EVERY,
+            kind: PRUNE,
+            subject: String::new(),
+            class: Class::Upkeep,
+            check: false,
+        }
     }
 
     /// The pruning job's handler.

@@ -15,7 +15,14 @@ pub const NOW: &str = "backups.now";
 /// The daily backup's look, every hour, the first a minute after start: a
 /// backup missed while the server was off is made then.
 pub fn schedule() -> Schedule {
-    Schedule { name: DAILY.into(), every: DAILY_CHECK_EVERY, kind: DAILY, subject: String::new(), class: Class::Live }
+    Schedule {
+        name: DAILY.into(),
+        every: DAILY_CHECK_EVERY,
+        kind: DAILY,
+        subject: String::new(),
+        class: Class::Live,
+        check: true,
+    }
 }
 
 /// The handlers for both jobs.

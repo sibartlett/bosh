@@ -12,6 +12,7 @@
 
 pub mod cpu;
 mod pick;
+pub mod runs;
 pub mod schedule;
 mod store;
 
@@ -19,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -33,6 +34,8 @@ use uuid::Uuid;
 
 pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
+use runs::Report;
+pub use runs::{Bucket, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
 use schedule::{Plan, ms};
 pub use store::{JobInfo, Paused};
@@ -170,6 +173,16 @@ pub trait Handler: Send + Sync + 'static {
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>>;
 
+    /// When this kind next does something worth saying, where that isn't
+    /// a schedule's next run: the daily backup's time, quiet hours' start
+    /// for a backlog that waits for them, a guide's next refresh
+    /// (milliseconds since 1970). `None` when it isn't known, or its
+    /// schedules say.
+    fn next_time<'a>(&'a self, now: i64) -> BoxFuture<'a, Option<i64>> {
+        let _ = now;
+        Box::pin(std::future::ready(None))
+    }
+
     /// The job failed for good: record it on its subject (a file with
     /// problems, a connection unhealthy).
     fn gave_up<'a>(&'a self, subject: &'a str, error: &'a str) -> BoxFuture<'a, ()> {
@@ -186,7 +199,10 @@ pub struct JobCx {
     pub checkpoint: Option<Vec<u8>>,
     /// Failures before this run.
     pub attempts: u32,
-    stop: Arc<AtomicBool>,
+    /// Why it's asked to stop ([`StopWhy::code`]); 0 while it isn't.
+    stop: Arc<AtomicU8>,
+    /// What it says of its run, recorded when it ends.
+    report: Arc<Mutex<Report>>,
     db: Db,
     cpu: CpuPool,
     context: Context,
@@ -197,7 +213,54 @@ impl JobCx {
     /// Whether the job should stop at its next checkpoint: what it holds is
     /// wanted by a job that goes first, or the server is stopping.
     pub fn should_stop(&self) -> bool {
-        self.stop.load(Ordering::Relaxed)
+        self.stop.load(Ordering::Relaxed) != 0
+    }
+
+    fn report(&self) -> MutexGuard<'_, Report> {
+        self.report.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Counts `n` items done in this run (files probed, sets of seek
+    /// previews made), for its record ([`runs`]).
+    pub fn done(&self, n: u64) {
+        let mut report = self.report();
+        report.done = report.done.saturating_add(n);
+    }
+
+    /// Counts `n` items that failed in this run.
+    pub fn failed(&self, n: u64) {
+        let mut report = self.report();
+        report.failed = report.failed.saturating_add(n);
+    }
+
+    /// Counts `n` items left for later in this run (offline, busy).
+    pub fn skipped(&self, n: u64) {
+        let mut report = self.report();
+        report.skipped = report.skipped.saturating_add(n);
+    }
+
+    /// Says what this run did, in a short line (200 characters at most):
+    /// "Made yesterday's backup", "3 lineups refreshed".
+    pub fn summary(&self, text: impl AsRef<str>) {
+        self.report().summary = runs::bounded_summary(text.as_ref());
+    }
+
+    /// Says why the run is stopping, when it stops of its own accord:
+    /// quiet hours ended. Otherwise the queue's reason is kept.
+    pub fn stopped_for(&self, why: StopWhy) {
+        self.report().stopped_for = Some(why);
+    }
+
+    /// Says the run found nothing to do: unless it counted something or
+    /// said what it did, it isn't kept as a run, only as its kind's last
+    /// check.
+    pub fn nothing_to_do(&self) {
+        self.report().nothing = true;
+    }
+
+    /// The queue it runs in.
+    pub fn jobs(&self) -> &Jobs {
+        &self.jobs
     }
 
     /// Saves where the job has got to, so a stop or a restart goes on from
@@ -324,7 +387,15 @@ struct Running {
     subject: String,
     class: Class,
     claims: Vec<Claim>,
-    stop: Arc<AtomicBool>,
+    stop: Arc<AtomicU8>,
+    /// When it started (milliseconds since 1970).
+    started: i64,
+    report: Arc<Mutex<Report>>,
+}
+
+/// Asks a running job to stop, for `why`: the first reason asked stays.
+fn ask_stop(stop: &AtomicU8, why: StopWhy) {
+    let _ = stop.compare_exchange(0, why.code(), Ordering::Relaxed, Ordering::Relaxed);
 }
 
 /// A run's end, as the runner learns it.
@@ -414,7 +485,7 @@ impl Jobs {
         let found = store::remove(&self.inner.db, id).await?;
         let mut state = self.state();
         if let Some(running) = state.running.get(&id) {
-            running.stop.store(true, Ordering::Relaxed);
+            ask_stop(&running.stop, StopWhy::Asked);
         }
         // Also for one about to start, which then doesn't.
         if found {
@@ -478,6 +549,58 @@ impl Jobs {
     /// With `class`, only that class's jobs of the kind.
     pub async fn of_kind(&self, kind: &str, class: Option<Class>, limit: u32) -> Result<(Vec<JobInfo>, u64), DbError> {
         store::of_kind(&self.inner.db, kind, class, self.now(), i64::from(limit)).await
+    }
+
+    /// Keeps a record of a run ([`runs`]). A run that finished having
+    /// found nothing to do (it said so, or it's a schedule's check and
+    /// said nothing) is kept only as its kind's last check.
+    async fn record(&self, ended: &Ended, running: &Running, cancelled: bool, now: i64) {
+        let report = running.report.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let (outcome, error) = if cancelled {
+            (Outcome::Cancelled, None)
+        } else {
+            match &ended.result {
+                Ok(Done::Finished | Done::After(_)) => (Outcome::Finished, None),
+                Ok(Done::Stopped) => (Outcome::Stopped, None),
+                Ok(Done::Held(_)) => (Outcome::Waiting, None),
+                Err(err) if err.retry && ended.attempts.saturating_add(1) < ATTEMPTS => {
+                    (Outcome::Failed, Some(err.message.clone()))
+                }
+                Err(err) => (Outcome::GaveUp, Some(err.message.clone())),
+            }
+        };
+        let db = &self.inner.db;
+        let check = self.inner.schedules.iter().any(|s| s.check && s.kind == ended.kind && s.subject == ended.subject);
+        let written = if outcome == Outcome::Finished && report.is_empty() && (report.nothing || check) {
+            runs::checked(db, &ended.kind, now).await
+        } else {
+            let stopped_for = (outcome == Outcome::Stopped).then(|| {
+                report
+                    .stopped_for
+                    .or_else(|| StopWhy::of_code(running.stop.load(Ordering::Relaxed)))
+                    .unwrap_or(StopWhy::Asked)
+            });
+            let run = Run {
+                id: self.inner.context.new_id(),
+                job: ended.id,
+                kind: ended.kind.clone(),
+                subject: ended.subject.clone(),
+                class: running.class,
+                started: running.started,
+                ended: now,
+                outcome,
+                stopped_for,
+                done: report.done,
+                failed: report.failed,
+                skipped: report.skipped,
+                summary: report.summary,
+                error,
+            };
+            runs::insert(db, &run).await
+        };
+        if let Err(err) = written {
+            tracing::warn!(kind = %ended.kind, "can't record a job's run: {err}");
+        }
     }
 
     /// The queue as Activity → Tasks shows it (web.md#activity): what runs
@@ -557,18 +680,148 @@ impl Jobs {
             })
             .collect();
         drop(state);
-        let missed = now.saturating_add(ms(MISSED_RUN_DELAY));
         let mut coming: Vec<Coming> = self
             .inner
             .schedules
             .iter()
-            .map(|s| {
-                let at = last_runs.get(&s.name).map_or(missed, |last| last.saturating_add(ms(s.every)).max(now));
-                Coming { name: s.name.clone(), kind: s.kind, subject: s.subject.clone(), at }
+            .map(|s| Coming {
+                name: s.name.clone(),
+                kind: s.kind,
+                subject: s.subject.clone(),
+                at: schedule_next(s, &last_runs, now),
+                check: s.check,
             })
             .collect();
-        coming.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.name.cmp(&b.name)));
+        for (kind, at) in self.next_times(now).await {
+            // Named as the kind's check is, where it has one.
+            let subject = self
+                .inner
+                .schedules
+                .iter()
+                .find(|s| s.kind == kind)
+                .map(|s| s.subject.clone())
+                .unwrap_or_default();
+            coming.push(Coming { name: kind.to_owned(), kind, subject, at, check: false });
+        }
+        coming.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.check.cmp(&b.check)).then_with(|| a.name.cmp(&b.name)));
         Ok(Overview { running, waiting, retrying, retrying_total, coming })
+    }
+
+    /// The handlers' own next times ([`Handler::next_time`]), by kind.
+    async fn next_times(&self, now: i64) -> Vec<(&'static str, i64)> {
+        let mut times = Vec::new();
+        for (kind, handler) in &self.inner.handlers {
+            if let Some(at) = handler.next_time(now).await {
+                times.push((*kind, at.max(now)));
+            }
+        }
+        times.sort();
+        times
+    }
+
+    /// Every kind this server runs, by name.
+    pub fn kinds(&self) -> Vec<&'static str> {
+        let mut kinds: Vec<&'static str> = self.inner.handlers.keys().copied().collect();
+        kinds.sort_unstable();
+        kinds
+    }
+
+    /// Runs kept ([`runs`]), the newest first, as `filter` says: at most
+    /// `limit`.
+    pub async fn runs(&self, filter: &RunFilter, limit: u32) -> Result<Vec<Run>, DbError> {
+        runs::page(&self.inner.db, filter, i64::from(limit)).await
+    }
+
+    /// Removes runs that ended longer ago than [`RUNS_KEPT`]: how many
+    /// went. History's daily prune does it.
+    pub async fn prune_runs(&self) -> Result<u64, DbError> {
+        runs::prune(&self.inner.db, self.now().saturating_sub(ms(RUNS_KEPT))).await
+    }
+
+    /// What each kind did over the last `days` days (today the last, in
+    /// the server's time zone), and for work that waits for quiet hours,
+    /// over the last [`runs::NIGHTS`] nights. Kinds with no runs in them
+    /// aren't there.
+    pub async fn stats(&self, days: u32) -> Result<Vec<KindStats>, DbError> {
+        let now = self.now();
+        let zone = self.inner.context.zone();
+        let days = runs::day_starts(&zone, now, days.max(1));
+        let nights = runs::night_starts(&zone, now);
+        let from = days.first().copied().unwrap_or(now).min(nights.first().copied().unwrap_or(now));
+        let kept = runs::between(&self.inner.db, from, now).await?;
+        Ok(runs::stats(&kept, &days, &nights, now))
+    }
+
+    /// The minutes in which background work was going, in each bucket
+    /// starting at `starts` (the last up to now): the runs kept, and those
+    /// running now.
+    pub async fn busy_minutes(&self, starts: &[i64]) -> Result<Vec<u32>, DbError> {
+        let now = self.now();
+        let from = starts.first().copied().unwrap_or(now);
+        let mut spans: Vec<(i64, i64)> =
+            runs::between(&self.inner.db, from, now).await?.iter().map(|r| (r.started, r.ended)).collect();
+        spans.extend(self.state().running.values().map(|r| (r.started, now)));
+        Ok(runs::busy_minutes(starts, now, &spans))
+    }
+
+    /// Each kind as Tasks sums it up: what it's doing, its last run, its
+    /// last check that found nothing, and when it next does something
+    /// worth saying. Every kind this server runs, and any other with runs
+    /// kept, by name.
+    pub async fn kind_summaries(&self) -> Result<Vec<KindSummary>, DbError> {
+        let now = self.now();
+        let db = &self.inner.db;
+        let last: HashMap<String, Run> =
+            runs::last_of_each_kind(db).await?.into_iter().map(|r| (r.kind.clone(), r)).collect();
+        let checks = runs::checks(db).await?;
+        let paused: HashSet<String> = store::paused(db).await?.into_iter().collect();
+        let retrying: HashSet<String> = store::retrying_kinds(db).await?.into_iter().collect();
+        let waiting: HashSet<String> = store::waiting_counts(db, now).await?.into_iter().map(|c| c.kind).collect();
+        let mut last_runs = HashMap::new();
+        for s in &self.inner.schedules {
+            if let Some(at) = store::last_run(db, &s.name).await? {
+                last_runs.insert(s.name.clone(), at);
+            }
+        }
+        let next_times: HashMap<&str, i64> = self.next_times(now).await.into_iter().collect();
+        let running: HashSet<String> = self.state().running.values().map(|r| r.kind.clone()).collect();
+        let mut kinds: Vec<String> = self.inner.handlers.keys().map(|k| (*k).to_owned()).collect();
+        kinds.extend(last.keys().filter(|k| !self.inner.handlers.contains_key(k.as_str())).cloned());
+        kinds.sort();
+        Ok(kinds
+            .into_iter()
+            .map(|kind| {
+                let state = if running.contains(&kind) {
+                    KindState::Running
+                } else if paused.contains(&kind) {
+                    KindState::Paused
+                } else if retrying.contains(&kind) {
+                    KindState::Retrying
+                } else if waiting.contains(&kind) {
+                    KindState::Waiting
+                } else {
+                    KindState::Idle
+                };
+                let schedules = self.inner.schedules.iter().filter(|s| s.kind == kind);
+                let (mut next, mut next_check) = (None::<i64>, None::<i64>);
+                for s in schedules {
+                    let at = schedule_next(s, &last_runs, now);
+                    let slot = if s.check { &mut next_check } else { &mut next };
+                    *slot = Some(slot.map_or(at, |t| t.min(at)));
+                }
+                if let Some(&at) = next_times.get(kind.as_str()) {
+                    next = Some(next.map_or(at, |t| t.min(at)));
+                }
+                KindSummary {
+                    last_run: last.get(&kind).cloned(),
+                    last_checked: checks.get(&kind).copied(),
+                    state,
+                    next,
+                    next_check,
+                    kind,
+                }
+            })
+            .collect())
     }
 
     /// Playback says whether anything plays. Idle work stops at its next
@@ -583,7 +836,7 @@ impl Jobs {
         state.playing = playing;
         if playing {
             for running in state.running.values().filter(|r| r.class == Class::Idle) {
-                running.stop.store(true, Ordering::Relaxed);
+                ask_stop(&running.stop, StopWhy::Playback);
             }
         }
         drop(state);
@@ -663,7 +916,7 @@ impl Jobs {
         }
 
         for running in self.state().running.values() {
-            running.stop.store(true, Ordering::Relaxed);
+            ask_stop(&running.stop, StopWhy::Asked);
         }
         let deadline = tokio::time::sleep(STOP_WAIT);
         tokio::pin!(deadline);
@@ -765,7 +1018,7 @@ impl Jobs {
                         .iter()
                         .any(|c| picked.wanted.get(&c.resource).is_some_and(|&w| w < running.class));
                     if wanted {
-                        running.stop.store(true, Ordering::Relaxed);
+                        ask_stop(&running.stop, StopWhy::Asked);
                     }
                 }
                 break picked;
@@ -790,7 +1043,8 @@ impl Jobs {
                 continue;
             }
             let Some(handler) = self.inner.handlers.get(job.kind.as_str()).cloned() else { continue };
-            let stop = Arc::new(AtomicBool::new(false));
+            let stop = Arc::new(AtomicU8::new(0));
+            let report = Arc::new(Mutex::new(Report::default()));
             let claims = candidate.claims.clone().unwrap_or_default();
             let running = Running {
                 kind: job.kind.clone(),
@@ -801,6 +1055,8 @@ impl Jobs {
                     .map(|c| Claim::new(c.resource.clone(), c.units.min(capacity(&c.resource))))
                     .collect(),
                 stop: stop.clone(),
+                started: now,
+                report: report.clone(),
             };
             state.running.insert(job.id, running);
             let cx = JobCx {
@@ -809,6 +1065,7 @@ impl Jobs {
                 checkpoint: checkpoints.remove(&job.id).flatten(),
                 attempts: job.attempts,
                 stop,
+                report,
                 db: self.inner.db.clone(),
                 cpu: self.inner.cpu.clone(),
                 context: self.inner.context.clone(),
@@ -843,16 +1100,18 @@ impl Jobs {
 
     /// A run ended: the job goes, waits to go on, or waits out a failure.
     async fn ended(&self, ended: Ended) {
-        let cancelled = {
+        let (running, cancelled) = {
             let mut state = self.state();
-            state.running.remove(&ended.id);
-            state.cancelled.remove(&ended.id)
+            (state.running.remove(&ended.id), state.cancelled.remove(&ended.id))
         };
         self.inner.wake.notify_one();
+        let now = self.now();
+        if let Some(running) = running {
+            self.record(&ended, &running, cancelled, now).await;
+        }
         if cancelled {
             return;
         }
-        let now = self.now();
         let db = &self.inner.db;
         let written = match &ended.result {
             Ok(Done::Finished) => store::finished(db, ended.id, now).await,
@@ -938,7 +1197,8 @@ pub enum Why {
     Ready,
 }
 
-/// One of the scheduler's next runs.
+/// One of the scheduler's next runs, or a kind's own next time
+/// ([`Handler::next_time`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Coming {
     pub name: String,
@@ -946,6 +1206,47 @@ pub struct Coming {
     pub subject: String,
     /// When (milliseconds since 1970).
     pub at: i64,
+    /// A frequent check ([`Schedule::check`]), not something worth saying.
+    pub check: bool,
+}
+
+/// A schedule's next run at `now`, from its last runs: a minute after
+/// start for one never made, never before now.
+fn schedule_next(s: &Schedule, last_runs: &HashMap<String, i64>, now: i64) -> i64 {
+    let missed = now.saturating_add(ms(MISSED_RUN_DELAY));
+    last_runs.get(&s.name).map_or(missed, |last| last.saturating_add(ms(s.every)).max(now))
+}
+
+/// What a kind is doing, as Tasks sums it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KindState {
+    /// A job of it runs.
+    Running,
+    /// Someone paused it.
+    Paused,
+    /// A job of it waits out a failure.
+    Retrying,
+    /// Jobs of it wait their turn, or a later time.
+    Waiting,
+    /// Nothing of it is in the queue.
+    Idle,
+}
+
+/// A kind, as Tasks sums it up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KindSummary {
+    pub kind: String,
+    pub state: KindState,
+    /// Its last run kept.
+    pub last_run: Option<Run>,
+    /// Its last check that found nothing to do (milliseconds since 1970).
+    pub last_checked: Option<i64>,
+    /// When it next does something worth saying: a schedule's run that
+    /// isn't a check, or its own next time (quiet hours' start for seek
+    /// previews).
+    pub next: Option<i64>,
+    /// Its next check, where a schedule checks for it.
+    pub next_check: Option<i64>,
 }
 
 /// The delay before the next try after `attempts` failures: a minute,

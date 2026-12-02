@@ -45,7 +45,14 @@ impl Live {
 
     /// The schedule that finds what's due.
     pub fn schedule() -> Schedule {
-        Schedule { name: DUE.into(), every: DUE_EVERY, kind: DUE, subject: String::new(), class: Class::Upkeep }
+        Schedule {
+            name: DUE.into(),
+            every: DUE_EVERY,
+            kind: DUE,
+            subject: String::new(),
+            class: Class::Upkeep,
+            check: true,
+        }
     }
 
     /// The providers and guides whose refreshes are due now.

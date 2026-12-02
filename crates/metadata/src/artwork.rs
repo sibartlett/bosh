@@ -147,6 +147,7 @@ impl Fetcher {
             kind: FETCH,
             subject: String::new(),
             class: Class::Upkeep,
+            check: true,
         }
     }
 

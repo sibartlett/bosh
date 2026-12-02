@@ -227,6 +227,7 @@ impl Matcher {
             kind: MATCH,
             subject: String::new(),
             class: Class::Upkeep,
+            check: true,
         }
     }
 

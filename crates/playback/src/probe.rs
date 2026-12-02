@@ -98,6 +98,7 @@ impl Prober {
             kind: PROBE,
             subject: EVERY_LOCATION.to_owned(),
             class: Class::Upkeep,
+            check: true,
         }
     }
 
