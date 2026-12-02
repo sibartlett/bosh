@@ -1055,12 +1055,12 @@ and Upkeep (Automation, Notifications, Backups, Logs).
   list ([DESIGN.md](../DESIGN.md#the-candidate-list)), with the works
   named alike in its folder ticked to go with a choice; a choice is said
   where the work was. Its search, look-up and choice are Fix the match's
-  routes. Not yet: Background work, which waits for the
-  server's ([scanning.md](scanning.md#background-work)) and is designed
-  in [DESIGN.md](../DESIGN.md#background-work): each kind's files done,
-  what it's doing or why it waits, its space, the libraries it's off for
-  and the files that failed, with quiet hours, Make them now, and each
-  library's kinds on its Edit page; and Undo after a choice.
+  routes. Seek previews' progress is one line under Libraries' tabs
+  ("Seek previews: 941 of 7,162 made, about 47 nights to go." with See
+  Tasks); how the work goes is Activity → Tasks', quiet hours are
+  Settings → Server's, and each library's kinds are on its Edit page
+  ([DESIGN.md](../DESIGN.md#background-work)). Not yet: Undo after a
+  choice.
 
 ## Activity
 
@@ -1148,39 +1148,51 @@ as an unknown one does.
   below its threshold ([ops.md](ops.md#disk-space)). A transcoder on
   another computer adds its own processor and memory. With Live TV, its
   connections in use against each provider's limit, a row a provider.
-- **Tasks**: the server's queue
-  ([overview.md](overview.md#work-and-the-scheduler)):
-  - **Running now**: each job, its subject, its progress where it has one,
-    and what it holds (a disk, a transcoder slot, its turn with a
-    service); Cancel, which asks again first when the job is partway
-    ("Yes, cancel": it starts over next time).
-  - **In line**, by class in order (Waiting, Live, New, Upkeep, Idle),
-    each class with its kinds; classes with nothing in them fold into one
-    line at the end. For each kind, how many wait and why ("waiting its
-    turn with TMDB, which limits how fast Bosh asks", "waiting for the
-    disk /volume2", "giving way to playback",
-    "waiting for quiet: quiet hours start at 2:00 AM"). **Pause** and
-    **Resume** a kind (who paused it and when is said; a pause is kept in
-    the database, so it holds across restarts until someone resumes it); **Jobs** lists
-    its next few, each with **Run now** (it moves to the front, with what someone is
-    waiting on) and
-    **Cancel**, and how many more.
-  - **Trying again later**: failed jobs with the reason, the try and the
-    next time; Try now and Cancel.
-  - **Coming up**: what next does something worth saying (the daily
-    backup, quiet hours' start for seek previews, guide refreshes, the
-    daily ranking); the frequent checks for work are left out
+- **Tasks**: what the server is doing, by kind of work, never as its
+  queue ([DESIGN.md](../DESIGN.md#a-card-per-kind-of-work)):
+  - **A card per kind of work**: Seek previews, Scans, Reading files,
+    Identifying, Artwork, Backups, the Live TV guide (once the server has
+    one), and Moving in from Plex while a move runs, each made of the
+    queue's kinds that do it. Ordering background work has no card: its
+    runs show only in Past runs. Each says its state in plain words (Up to
+    date; Next tonight, 3:00 AM; Waits for quiet hours, 3–7 AM; Working on
+    …; Giving way: something's playing; Paused, by whom and when; Can't run
+    without the transcoder; Nothing to do yet on a new server), a
+    backlog's progress with the nights left at the last week's pace, what
+    its last run did, its failures with Try them again (seek previews'
+    files, or the jobs waiting to try again) and See which, and its
+    actions: Make them now and Back to quiet hours for seek previews,
+    Back up now, Update now, Pause or Resume (only while it has work going
+    or waiting; a pause is kept in the database, so it holds across
+    restarts), and Past runs (seek previews': See the last 7 nights), which
+    filters Past runs to the kind and moves focus there.
+  - **A card's place follows its state**: what's working, waiting,
+    paused, can't run or has failures comes first, in full; what's up to
+    date or next at a time after, small. On phones the small ones fold to
+    a line each (the kind, its state, Past runs), and the kind's name opens
+    the whole card in place.
+  - **Coming up**: quiet hours' start and what runs then, the nightly
+    backup and the next guide update; in quiet hours, when they end. The
+    frequent checks for work never show
     ([overview.md](overview.md#work-and-the-scheduler)).
-  - The data for a page of what background work did (its web build is to
-    come): each kind summed up (what it's doing, its last run and what it
-    did, its last check that found nothing, its next time); the runs of
-    the last 30 days, newest first, by kind or failures only (runs that
-    failed, or whose items did); each kind's numbers over 1 to 30 days (runs, failures, items a day, the time an
-    item takes, and for seek previews' backlog the last 7 nights); and
-    the last 24 hours by hour, the minutes background work ran against
-    the minutes something played.
-  - A canceled job is queued again when it's next needed; canceling one
-    that hasn't started asks nothing.
+  - **The last 24 hours**: by hour, the minutes background work ran
+    against the minutes something played, quiet hours behind, with a
+    table.
+  - **Past runs**: a row per finished run from the job record (30 days),
+    newest first by day, filtered by kind and by Everything or Failed (the
+    address keeps both: `?kind=previews&show=failed`). A night of a
+    backlog's runs is one row, Which opening its parts; a run that failed
+    shows its subject's path and why, with Try again while its job waits
+    to try again; seek previews that couldn't be made show as rows of
+    their own, each with Try again. With one kind chosen, its last week's
+    numbers (a night or a day, the time each takes, failures over 30
+    days) and, for seek previews, the last 7 nights: quiet hours, when
+    previews were made, playback over them, and how many each night made.
+  - The data: each kind summed up (what it's doing, its last run, its
+    last check that found nothing, its next time); the runs of the last
+    30 days, newest first, by kind or failures only; each kind's numbers
+    over 1 to 30 days; the last 24 hours by hour; and the queue's running
+    jobs, jobs trying again and pauses.
 - **The dashboard**, over the last 24 hours (by hour), 7 days or 30 days
   (by day): sessions by how they play; the transcoder's video conversions
   against its limit, with the share converted by hardware; what the network

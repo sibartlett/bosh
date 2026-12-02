@@ -47,7 +47,7 @@ import {
 } from "./common";
 import { countryChoices, countryName, followsServer, languageChoices, languageName, withServers } from "./places";
 import { LibraryTabs } from "./attention";
-import { BackgroundSection, BackgroundSummary, LibraryBackground } from "./BackgroundWork";
+import { LibraryBackground, PreviewsLine } from "./BackgroundWork";
 import { serverSettingsQuery } from "./ServerArea";
 
 type Detail = components["schemas"]["LibraryDetailInfo"];
@@ -134,7 +134,7 @@ export function LibrariesArea() {
         }
       />
       <LibraryTabs />
-      {items.length > 0 && <BackgroundSummary />}
+      {items.length > 0 && <PreviewsLine />}
       {flash && <Notice tone="good" title={flash} />}
       {libraries.error && <Problem error={libraries.error} retry={() => void libraries.refetch()} />}
       {order.error && <Problem error={asError(order.error)} />}
@@ -170,7 +170,6 @@ export function LibrariesArea() {
           </ol>
         </div>
       )}
-      {libraries.data && items.length > 0 && <BackgroundSection />}
     </div>
   );
 }

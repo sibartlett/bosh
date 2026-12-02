@@ -1,0 +1,290 @@
+// Activity → Tasks' data (specs/web.md#activity, DESIGN.md#a-card-per-kind-of-work):
+// the kinds of work as the owner knows them, each a card made of one or
+// more of the queue's job kinds; what each kind is doing, its runs and
+// numbers from the job record, and the last 24 hours. Times of day are
+// the viewer's; quiet hours are hours on the server's clock.
+import { keepPreviousData } from "@tanstack/react-query";
+import { api, call, Failure } from "../api";
+import { count, date } from "../format";
+import { i18n, locale, t } from "../i18n";
+import type { components } from "../schema";
+import { timeOf } from "./data";
+
+export type KindSummary = components["schemas"]["KindSummaryView"];
+export type Run = components["schemas"]["RunView"];
+export type RunsPage = components["schemas"]["RunsView"];
+export type KindStats = components["schemas"]["KindStatsView"];
+export type StatsBucket = components["schemas"]["StatsBucketView"];
+export type Stats = components["schemas"]["JobStatsView"];
+export type Busy = components["schemas"]["BusyView"];
+
+/** A kind of work with a card, or with a place in History's choice. */
+export type WorkId =
+  "previews" | "scans" | "reading" | "identifying" | "artwork" | "backups" | "guide" | "moving" | "ordering";
+
+/**
+ * The kinds, in the order the way a new file goes, then the server's own
+ * upkeep; each with the queue's kinds it's made of. Ordering background
+ * work has no card: it decides nothing the owner does, so it's only a
+ * choice in History.
+ */
+export const WORK: readonly { id: WorkId; jobs: readonly string[]; card: boolean }[] = [
+  { id: "moving", jobs: ["moving_in.plex"], card: true },
+  { id: "previews", jobs: ["playback.previews"], card: true },
+  { id: "scans", jobs: ["scan.location", "scan.walks"], card: true },
+  { id: "reading", jobs: ["playback.probe"], card: true },
+  { id: "identifying", jobs: ["metadata.match", "metadata.refresh"], card: true },
+  { id: "artwork", jobs: ["metadata.artwork"], card: true },
+  { id: "backups", jobs: ["backups.daily", "backups.now"], card: true },
+  { id: "guide", jobs: ["live.guide", "live.refresh", "live.due"], card: true },
+  { id: "ordering", jobs: ["background.rank"], card: false },
+];
+
+/** Kinds that work through what arrives, and so are up to date or not; the rest run at a time. */
+export const BACKLOG: ReadonlySet<WorkId> = new Set(["previews", "scans", "reading", "identifying", "artwork"]);
+
+export function isWorkId(id: string | null): id is WorkId {
+  return WORK.some((w) => w.id === id);
+}
+
+/** The kind a job kind belongs to; none for a kind with no card or choice (connections, pruning). */
+export function workOf(jobKind: string): WorkId | null {
+  return WORK.find((w) => w.jobs.includes(jobKind))?.id ?? null;
+}
+
+export function jobsOf(id: WorkId): readonly string[] {
+  return WORK.find((w) => w.id === id)?.jobs ?? [];
+}
+
+/** A kind's name: "Seek previews"; for a job kind with none, the queue's name for it. */
+export function workName(id: WorkId): string {
+  return t(`activity:tasks.work.${id}`);
+}
+
+/** A run's kind as History names it. */
+export function runKindName(jobKind: string): string {
+  const work = workOf(jobKind);
+  if (work) return workName(work);
+  const key = `activity:tasks.kinds.${jobKind.replaceAll(".", "_")}`;
+  return t(
+    (/^[a-z_.]+$/.test(jobKind) && i18n.exists(key)
+      ? key
+      : "activity:tasks.kinds.unknown") as "activity:tasks.kinds.unknown",
+  );
+}
+
+/** How often the cards ask again: work moves, and the queue has no events. */
+export const TASKS_AGAIN_MS = 5_000;
+/** The record's numbers move slowly. */
+const NUMBERS_AGAIN_MS = 60_000;
+
+export const kindsQuery = {
+  queryKey: ["activity", "kinds"],
+  queryFn: () => call(api.GET("/api/v1/jobs/kinds")),
+  refetchInterval: TASKS_AGAIN_MS,
+} as const;
+
+/** The last 30 days by kind: its last 7 make the stat strip; the 30 count the failures History offers. */
+export const STATS_DAYS = 30;
+export const statsQuery = {
+  queryKey: ["activity", "stats", STATS_DAYS],
+  queryFn: () => call(api.GET("/api/v1/jobs/stats", { params: { query: { days: STATS_DAYS } } })),
+  refetchInterval: NUMBERS_AGAIN_MS,
+} as const;
+
+export const busyQuery = {
+  queryKey: ["activity", "busy"],
+  queryFn: () => call(api.GET("/api/v1/jobs/busy")),
+  refetchInterval: NUMBERS_AGAIN_MS,
+} as const;
+
+/** A page of runs: of one job kind, or all; failures only, or everything. */
+export function runsQuery(kind: string | null, failures: boolean) {
+  return {
+    queryKey: ["activity", "runs", kind, failures],
+    queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
+      call(
+        api.GET("/api/v1/jobs/runs", {
+          params: { query: { kind: kind ?? undefined, failures: failures || undefined, after: pageParam } },
+        }),
+      ),
+    initialPageParam: undefined as string | undefined,
+    getNextPageParam: (last: RunsPage) => last.next ?? undefined,
+    placeholderData: keepPreviousData,
+    refetchInterval: NUMBERS_AGAIN_MS,
+  };
+}
+
+/** Seek previews' runs over the last 7 nights and more, for when each night's were made. */
+export const previewRunsQuery = {
+  queryKey: ["activity", "runs", "playback.previews", "nights"],
+  queryFn: () => call(api.GET("/api/v1/jobs/runs", { params: { query: { kind: "playback.previews", limit: 200 } } })),
+  refetchInterval: NUMBERS_AGAIN_MS,
+} as const;
+
+/** The seek previews that couldn't be made, by file. */
+export const previewFailuresQuery = {
+  queryKey: ["settings", "background", "previews", "failed"],
+  queryFn: () =>
+    call(api.GET("/api/v1/libraries/background/{kind}/failed", { params: { path: { kind: "previews" } } })),
+} as const;
+
+const DAY_MS = 86_400_000;
+
+function dayStart(d: Date): number {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+}
+
+/** Days from `then`'s to `now`'s, in the viewer's calendar: 0 today, 1 yesterday. */
+export function daysAgo(then: Date, now: Date): number {
+  return Math.round((dayStart(now) - dayStart(then)) / DAY_MS);
+}
+
+/**
+ * When a kind next runs: "Next at 6:00 AM" later today, "Next tonight,
+ * 3:00 AM" for this evening or the small hours after it, "Next tomorrow,
+ * 6:00 AM", or "Next on Dec 3".
+ */
+export function nextWords(at: Date, now = new Date()): string {
+  const time = timeOf(at);
+  const days = -daysAgo(at, now);
+  if (days === 0)
+    return at.getHours() >= 18 ? t("activity:tasks.next.tonight", { time }) : t("activity:tasks.next.at", { time });
+  if (days === 1) {
+    return at.getHours() < 6 && now.getHours() >= 12
+      ? t("activity:tasks.next.tonight", { time })
+      : t("activity:tasks.next.tomorrow", { time });
+  }
+  return t("activity:tasks.next.on", { day: date(at, { month: "short", day: "numeric" }) });
+}
+
+/** When something ran, with its day where it isn't plain: "8:31 PM", "this morning, 3:00 AM", "last night, 3:00 AM", "Nov 22, 3:00 AM". */
+export function ranAt(at: Date, now = new Date()): string {
+  const time = timeOf(at);
+  const days = daysAgo(at, now);
+  if (days === 0) return at.getHours() < 12 && now.getHours() >= 12 ? t("activity:tasks.ran.morning", { time }) : time;
+  if (days === 1)
+    return at.getHours() >= 18
+      ? t("activity:tasks.ran.lastNight", { time })
+      : t("activity:tasks.ran.yesterday", { time });
+  return t("activity:tasks.ran.on", { day: date(at, { month: "short", day: "numeric" }), time });
+}
+
+/** What a run did, in a few words, by its kind's way of counting. */
+export function runWords(run: Run): string {
+  if (run.outcome === "failed" || run.outcome === "gave_up") return t("activity:tasks.did.failed");
+  if (run.outcome === "canceled") return t("activity:tasks.did.canceled");
+  const work = workOf(run.kind);
+  const done = run.done;
+  const shown = count(done);
+  if (work === "previews" && done > 0) return t("activity:tasks.did.previews", { count: done, shown });
+  if (work === "reading" && done > 0) return t("activity:tasks.did.reading", { count: done, shown });
+  if (work === "identifying" && done > 0) return t("activity:tasks.did.identifying", { count: done, shown });
+  if (work === "artwork" && done > 0) return t("activity:tasks.did.artwork", { count: done, shown });
+  if (run.summary) return run.summary;
+  if (done > 0) return t("activity:tasks.did.done", { count: done, shown });
+  return run.outcome === "stopped" ? t("activity:tasks.did.stopped") : t("activity:tasks.did.finished");
+}
+
+/** An hour on the server's clock, short: "3 AM". */
+export function hourName(hour: number): string {
+  return date(new Date(2000, 0, 1, ((hour % 24) + 24) % 24), { hour: "numeric" });
+}
+
+/** Quiet hours, short: "3–7 AM", or "11 PM–4 AM" across noon or midnight. */
+export function quietShort(from: number, to: number): string {
+  if (to <= from) return `${hourName(from)}–${hourName(to)}`;
+  try {
+    const format = new Intl.DateTimeFormat(locale(), { hour: "numeric" });
+    return format.formatRange(new Date(2000, 0, 1, from), new Date(2000, 0, 1, to)).replace(/\s*[–-]\s*/u, "–");
+  } catch {
+    return `${hourName(from)}–${hourName(to)}`;
+  }
+}
+
+/** The hour of the day `at` is, on `zone`'s clock, with its minutes as a fraction: 3:30 AM is 3.5. */
+export function zonedHour(at: Date, zone: string): number {
+  try {
+    const parts = new Intl.DateTimeFormat("en-US", {
+      timeZone: zone,
+      hour: "numeric",
+      minute: "numeric",
+      hourCycle: "h23",
+    }).formatToParts(at);
+    const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+    const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+    return (hour % 24) + minute / 60;
+  } catch {
+    return at.getHours() + at.getMinutes() / 60;
+  }
+}
+
+/** Whether an hour on the server's clock is in quiet hours. */
+export function inQuiet(hour: number, from: number, to: number): boolean {
+  const len = (to - from + 24) % 24 || 24;
+  return (((hour - from) % 24) + 24) % 24 < len;
+}
+
+/** Minutes as History's figures say them: "1 min 47 s", "4 s", "3 h 30 min". */
+export function spanWords(ms: number): string {
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 1) return t("activity:tasks.took.underASecond");
+  if (seconds < 60) return t("activity:tasks.took.seconds", { s: seconds });
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 10) return t("activity:tasks.took.minutesSeconds", { m: minutes, s: seconds % 60 });
+  if (minutes < 60) return t("activity:tasks.took.minutes", { m: minutes });
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? t("activity:tasks.took.hoursMinutes", { h, m }) : t("activity:tasks.took.hours", { h });
+}
+
+/** A time in Coming up: the time, for today and tonight; "Tomorrow, 6:00 AM"; "Dec 3, 3:00 AM". */
+export function comingTime(at: Date, now: Date): string {
+  const time = timeOf(at);
+  const days = -daysAgo(at, now);
+  if (days <= 0 || (days === 1 && at.getHours() < 6 && now.getHours() >= 12)) return time;
+  if (days === 1) return t("activity:tasks.coming.tomorrow", { time });
+  return t("activity:tasks.coming.on", { day: date(at, { month: "short", day: "numeric" }), time });
+}
+
+/**
+ * Where a night of the record is, against quiet hours on the server's
+ * clock: `start` is its noon. "done" once its quiet hours have ended,
+ * "now" while they run, "later" before they start.
+ */
+export function nightState(start: Date, from: number, to: number, now: Date): "done" | "now" | "later" {
+  const len = (to - from + 24) % 24 || 24;
+  const quietStart = start.getTime() + ((((from - 12) % 24) + 24) % 24) * 3_600_000;
+  const quietEnd = quietStart + len * 3_600_000;
+  if (now.getTime() >= quietEnd) return "done";
+  return now.getTime() >= quietStart ? "now" : "later";
+}
+
+/** A night's day as the server's calendar has it: its noon's date. */
+export function nightKey(at: Date, zone: string | undefined): string {
+  const noonBefore = new Date(at.getTime() - 12 * 3_600_000);
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: zone,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(noonBefore);
+  } catch {
+    return noonBefore.toDateString();
+  }
+}
+
+/**
+ * Runs several requests, all of them whatever any answers: how many there were; the first
+ * failure if any failed. A 404 isn't one: what it was for finished or went meanwhile.
+ */
+export async function settle(requests: Promise<unknown>[]): Promise<number> {
+  const results = await Promise.allSettled(requests);
+  const failed = results.find(
+    (r): r is PromiseRejectedResult =>
+      r.status === "rejected" && !(r.reason instanceof Failure && r.reason.status === 404),
+  );
+  if (failed) throw failed.reason;
+  return results.length;
+}

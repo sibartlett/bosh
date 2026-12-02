@@ -1829,7 +1829,7 @@ to play.
 - **States**: nothing playing is an empty state (the film icon, "Nothing's
   playing", what shows here, and See what was watched) while The server
   stays beside it; on Tasks, a new server's cards say "Nothing to do yet"
-  (a dash) and "Hasn't run yet", Backups its first time, the charts and History "Nothing yet"; no plays, and no plays for these filters with Clear filters; the
+  (a dash) and "Hasn't run yet", Backups its first time, the charts and Past runs "Nothing yet"; no plays, and no plays for these filters with Clear filters; the
   dashboard's lines say "Nothing yet" over empty axes. Lost updates keep
   everything under a trouble notice with Try now. A profile that isn't an
   administrator reaching the address reads what Activity is and who it's
@@ -1991,14 +1991,14 @@ Activity → Tasks (`index.html#activity/tasks`): one card for each kind of
 work the server does, so the owner reads what each is doing, not how the
 queue holds it. The mock's **Activity** group has a **Tasks** switch for
 each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
-`notranscoder` in the address; `?kind=previews` opens History on a kind).
+`notranscoder` in the address; `?kind=previews` opens Past runs on a kind).
 
 - **The kinds**, each an equal card: **Seek previews**, **Scans**,
   **Reading files**, **Identifying**, **Artwork**, **Backups**, **Live TV
   guide**, and **Moving in from Plex** while a move runs. Kinds built
   later (intro and credits markers, chapter pictures, subtitles) join as
   cards. Ordering background work has no card: it decides nothing the
-  owner does, so its runs show only in History.
+  owner does, so its runs show only in Past runs.
 - **Place follows state, not kind**: what's working, waiting, paused,
   can't run or has failures comes first, in full, in a grid
   (`minmax(320px, 1fr)`); what's up to date or next at a time comes
@@ -2006,7 +2006,7 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   kinds keep the order above (the way a new file goes), so on a night
   artwork is busy, Artwork leads. On phones the small ones fold into one
   `raised` box, a hairline row each: the kind, its state with its icon,
-  and History. The kind's name is a button (48px tall, a chevron that
+  and Past runs. The kind's name is a button (48px tall, a chevron that
   turns, `aria-expanded`): a tap opens the whole card in place, in the
   box, with its last run and every action (Back up now, Update now), and
   another tap folds it again. More than one can be open. Wider screens
@@ -2021,7 +2021,7 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   pace of the last week's); **what happened last**, `ink-soft` `text-sm`:
   "Last ran 8:31 PM: matched 2 episodes of The X-Files"; failures; and
   its **actions** at the foot as small quiet buttons, the one to act on
-  as secondary, **History** last (it filters History to the kind and
+  as secondary, **Past runs** last (it filters Past runs to the kind and
   moves focus there; Seek previews' says **See the last 7 nights**, as
   that's where its chart is). **Pause** shows only while a kind has work
   going or waiting: a kind that's up to date has nothing to pause. A
@@ -2064,21 +2064,21 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     1 file"), as that's why it's in front; then a `caution-soft` box under
     what happened last, a
     `caution` alert and "3 videos couldn't be made", **Try them again**
-    and **See which** (History, the kind and Failed chosen). Never
+    and **See which** (Past runs, the kind and Failed chosen). Never
     `danger`: they still play, so nothing is added to the attention
     badge. Trying again tries all; those that fail the same way stay,
     and a polite line says how many.
 - **The last 7 nights** isn't on the card: it's part of Seek previews'
-  numbers in History (see Activity → History on Tasks), under its stat
+  numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
   matters ("Fewest on **Friday**, when something played from 3:50 AM.";
   "**None** last night: the transcoder was missing."), a legend (Quiet
   hours, Making them, Something playing), then a row a night: the day in
-  `text-xs`, a strip from two hours before quiet hours to an hour after
+  `text-xs`, a strip over quiet hours, widened only to show work that ran outside them
   (quiet hours a band of `chart-1` at 28%, when previews were made as a
   `chart-2` bar, playback as a thin `chart-3` bar above it), and how many
   were made as a short `chart-2` bar with the figure, tabular. Its ticks
-  are the strip's start and quiet hours' start and end. It has an
+  are quiet hours' start and end, and the strip's ends when wider. It has an
   accessible name with each night's count, and **Show as a table**
   (night, made, what played when).
 - **The order**: one `muted` line under the cards, with a list icon:
