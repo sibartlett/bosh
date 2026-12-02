@@ -64,6 +64,12 @@ const PICK_SCAN_MOST: usize = 8192;
 /// How often the queue looks again when nothing tells it to: ageing, and a
 /// safety net.
 const LOOK_EVERY: Duration = Duration::from_secs(60);
+/// Each kind's own next time (milliseconds since 1970).
+type NextTimes = Vec<(&'static str, i64)>;
+
+/// How long the handlers' next times ([`Handler::next_time`]) are kept
+/// before they're asked again: Tasks asks every few seconds.
+const NEXT_TIMES_KEPT: Duration = Duration::from_secs(60);
 
 /// A job's class: what it's for, which decides what goes first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -338,6 +344,7 @@ impl Builder {
                 wake: Notify::new(),
                 stopping: watch::Sender::new(false),
                 state: Mutex::new(State::default()),
+                next_times: Mutex::new(None),
             }),
         }
     }
@@ -364,6 +371,8 @@ struct Inner {
     wake: Notify,
     stopping: watch::Sender<bool>,
     state: Mutex<State>,
+    /// The handlers' next times, and when they were asked.
+    next_times: Mutex<Option<(i64, NextTimes)>>,
 }
 
 struct State {
@@ -703,16 +712,25 @@ impl Jobs {
         Ok(Overview { running, waiting, retrying, retrying_total, coming })
     }
 
-    /// The handlers' own next times ([`Handler::next_time`]), by kind.
-    async fn next_times(&self, now: i64) -> Vec<(&'static str, i64)> {
-        let mut times = Vec::new();
-        for (kind, handler) in &self.inner.handlers {
-            if let Some(at) = handler.next_time(now).await {
-                times.push((*kind, at.max(now)));
+    /// The handlers' own next times ([`Handler::next_time`]), by kind:
+    /// asked at most once in [`NEXT_TIMES_KEPT`], and never before now.
+    async fn next_times(&self, now: i64) -> NextTimes {
+        let kept = self.inner.next_times.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let times = match kept {
+            Some((asked, times)) if (0..ms(NEXT_TIMES_KEPT)).contains(&now.saturating_sub(asked)) => times,
+            _ => {
+                let mut times = Vec::new();
+                for (kind, handler) in &self.inner.handlers {
+                    if let Some(at) = handler.next_time(now).await {
+                        times.push((*kind, at));
+                    }
+                }
+                times.sort();
+                *self.inner.next_times.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, times.clone()));
+                times
             }
-        }
-        times.sort();
-        times
+        };
+        times.into_iter().map(|(kind, at)| (kind, at.max(now))).collect()
     }
 
     /// Every kind this server runs, by name.
@@ -771,7 +789,7 @@ impl Jobs {
             runs::last_of_each_kind(db).await?.into_iter().map(|r| (r.kind.clone(), r)).collect();
         let checks = runs::checks(db).await?;
         let paused: HashSet<String> = store::paused(db).await?.into_iter().collect();
-        let retrying: HashSet<String> = store::retrying_kinds(db).await?.into_iter().collect();
+        let retrying: HashSet<String> = store::retrying_kinds(db, now).await?.into_iter().collect();
         let waiting: HashSet<String> = store::waiting_counts(db, now).await?.into_iter().map(|c| c.kind).collect();
         let mut last_runs = HashMap::new();
         for s in &self.inner.schedules {

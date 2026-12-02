@@ -85,21 +85,21 @@ impl Live {
         Ok((providers, guides))
     }
 
-    /// When the next lineup or guide refresh is due: `None` with none
-    /// to refresh. One due already, or failing, is due at the next look.
+    /// When the next lineup or guide refresh is due, as [`Live::due`]
+    /// finds it: on its schedule, but not before a failed one's wait is
+    /// out. `None` with none to refresh.
     pub async fn next_refresh(&self) -> Result<Option<i64>, LiveError> {
-        let provider = sqlx::query_scalar!(
-            r#"SELECT min(coalesce(refreshed + refresh_hours * 3600000, 0)) AS "at: i64" FROM live_providers"#
-        )
-        .fetch_one(self.0.db.read())
-        .await?;
-        let guide = sqlx::query_scalar!(
-            r#"SELECT min(coalesce(refreshed + ?1, 0)) AS "at: i64" FROM live_guides"#,
-            GUIDE_EVERY
-        )
-        .fetch_one(self.0.db.read())
-        .await?;
-        Ok([provider, guide].into_iter().flatten().min())
+        let providers = sqlx::query!(r#"SELECT refreshed, refresh_hours, failures, failed FROM live_providers"#)
+            .fetch_all(self.0.db.read())
+            .await?
+            .into_iter()
+            .map(|p| next_try(p.refreshed.map_or(0, |r| r + p.refresh_hours * 3_600_000), p.failures, p.failed));
+        let guides = sqlx::query!(r#"SELECT refreshed, failures, failed FROM live_guides"#)
+            .fetch_all(self.0.db.read())
+            .await?
+            .into_iter()
+            .map(|g| next_try(g.refreshed.map_or(0, |r| r + GUIDE_EVERY), g.failures, g.failed));
+        Ok(providers.chain(guides).min())
     }
 
     /// Every guide.
@@ -118,6 +118,15 @@ impl Live {
         )
         .fetch_all(self.0.db.read())
         .await?)
+    }
+}
+
+/// When a refresh due at `due` is next tried: not before a failed one's
+/// wait is out ([`again`]).
+fn next_try(due: i64, failures: i64, failed: Option<i64>) -> i64 {
+    match failed {
+        Some(failed) if failures > 0 => due.max(failed + backoff(failures, AGAIN, AGAIN_AT_MOST)),
+        _ => due,
     }
 }
 
@@ -178,7 +187,7 @@ impl Handler for Refresh {
                 Err(LiveError::Provider(key)) => {
                     tracing::info!(provider = %id, "a lineup couldn't be read: {key}");
                     job.failed(1);
-                    job.summary(format!("The lineup couldn't be read: {key}"));
+                    job.summary("The lineup couldn't be read");
                     return Ok(Done::Finished);
                 }
                 Err(LiveError::NotFound(_)) => return Ok(Done::Finished),
@@ -217,7 +226,7 @@ impl Handler for Guide {
                 Err(LiveError::Provider(key)) => {
                     tracing::info!(guide = %id, "a guide couldn't be read: {key}");
                     job.failed(1);
-                    job.summary(format!("The guide couldn't be read: {key}"));
+                    job.summary("The guide couldn't be read");
                     Ok(Done::Finished)
                 }
                 Err(err) => Err(JobError::retry(err.to_string())),
@@ -239,5 +248,8 @@ mod tests {
         assert!(again(0, None, 0), "never failed");
         assert!(!again(3, Some(1_000), 1_000 + 59 * 60_000));
         assert!(again(3, Some(1_000), 1_000 + 60 * 60_000));
+        assert_eq!(next_try(500, 0, None), 500);
+        assert_eq!(next_try(0, 3, Some(1_000)), 1_000 + 60 * 60_000, "its wait, not now");
+        assert_eq!(next_try(9_000_000_000, 1, Some(1_000)), 9_000_000_000, "its schedule, when later");
     }
 }

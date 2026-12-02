@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT refreshed, refresh_hours, failures, failed FROM live_providers",
+  "describe": {
+    "columns": [
+      {
+        "name": "refreshed",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "refreshed"
+          }
+        }
+      },
+      {
+        "name": "refresh_hours",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "refresh_hours"
+          }
+        }
+      },
+      {
+        "name": "failures",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "name": "failed",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_providers",
+            "name": "failed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e152e3b3272fed552ba0c588067e409319998fa0625943fc56921b69db7134d5"
+}

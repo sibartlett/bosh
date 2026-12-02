@@ -1001,11 +1001,11 @@ impl Scanner {
     }
 }
 
-/// A scan's line for its record.
-fn scan_summary(s: &Scanned) -> String {
-    if s.offline {
-        return "The location couldn't be read: nothing was changed".to_owned();
-    }
+/// Says what a scan did, for its record. One that changed nothing (a
+/// walk that found the folder as it was, a location offline, files still
+/// being written) found nothing to do: re-scans every few minutes aren't
+/// kept as runs.
+fn report_scan(job: &JobCx, s: &Scanned) {
     let parts = [
         (s.added, "added"),
         (s.changed, "changed"),
@@ -1013,11 +1013,20 @@ fn scan_summary(s: &Scanned) -> String {
         (s.returned, "back"),
         (usize::try_from(s.removed).unwrap_or(usize::MAX), "removed"),
         (s.missing, "missing"),
-        (s.settling, "still being written"),
+        (s.nfos, "NFOs read"),
+        (s.artwork, "pictures"),
+        (s.subtitles, "subtitles"),
         (s.unreadable, "folders unreadable"),
     ];
     let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
-    if said.is_empty() { "No changes".to_owned() } else { format!("Files: {}", said.join(", ")) }
+    if said.is_empty() {
+        job.nothing_to_do();
+        return;
+    }
+    job.done((s.added + s.changed + s.moved + s.returned) as u64);
+    job.skipped((s.settling + s.unreadable) as u64);
+    let settling = if s.settling > 0 { format!("; {} still being written", s.settling) } else { String::new() };
+    job.summary(format!("Files: {}{settling}", said.join(", ")));
 }
 
 impl Handler for Scanner {
@@ -1032,6 +1041,8 @@ impl Handler for Scanner {
             };
             let mut scanned = Scanned::default();
             let result = self.scan_into(location, || job.should_stop(), &mut scanned).await;
+            // What it wrote stands, even when it then failed.
+            report_scan(&job, &scanned);
             if result.is_err() && scanned.added > 0 {
                 // Batches put files in copies before it failed: a retry
                 // finds them known, so their works are followed up now.
@@ -1047,9 +1058,6 @@ impl Handler for Scanner {
                 ) => return Err(JobError::give_up(err.to_string())),
                 Err(err) => return Err(JobError::retry(err.to_string())),
             }
-            job.done((scanned.added + scanned.changed + scanned.moved + scanned.returned) as u64);
-            job.skipped((scanned.settling + scanned.unreadable) as u64);
-            job.summary(scan_summary(&scanned));
             tracing::info!(
                 %location,
                 added = scanned.added,

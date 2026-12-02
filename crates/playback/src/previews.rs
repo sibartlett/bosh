@@ -653,12 +653,14 @@ impl Previews {
     ) -> Result<(), PreviewsError> {
         let Some(input) = self.input(file).await else {
             run.skipped += 1;
+            job.skipped(1);
             return Ok(());
         };
         // Another job is making the set its fingerprint shares.
         let key = file.key();
         if !self.keys.lock().unwrap_or_else(PoisonError::into_inner).insert(key.clone()) {
             run.skipped += 1;
+            job.skipped(1);
             run.busy = true;
             return Ok(());
         }
@@ -674,20 +676,24 @@ impl Previews {
             Ok(Outcome::Made) => {
                 *trouble = 0;
                 run.made += 1;
+                job.done(1);
             }
             Ok(Outcome::Failed) => {
                 *trouble = 0;
                 run.failed += 1;
+                job.failed(1);
             }
             Ok(Outcome::Skipped) => {
                 *trouble = 0;
                 run.skipped += 1;
+                job.skipped(1);
             }
             Ok(Outcome::Stopped) => run.stopped = true,
             Err(err) => {
                 // The transcoder in trouble (it went, it's busy): the file
                 // waits, and a few in a row end the pass.
                 run.skipped += 1;
+                job.skipped(1);
                 *trouble += 1;
                 tracing::warn!(file = %file.id, "seek previews can't be made now: {err}");
                 if *trouble >= TROUBLE_IN_A_ROW || self.transcoders.current().is_none() {
@@ -1069,11 +1075,20 @@ impl Handler for Previews {
         }
     }
 
-    /// The backlog waits for quiet hours: their next start.
+    /// The backlog waits for quiet hours: their next start, or now while
+    /// they last (or it was asked for now). None with no backlog, or no
+    /// transcoder making previews.
     fn next_time<'a>(&'a self, now: i64) -> BoxFuture<'a, Option<i64>> {
         Box::pin(async move {
+            let version = self.version()?;
             let zone = self.context.zone();
-            let (_, (from, to)) = self.in_quiet_hours(now, &zone).await.ok()?;
+            let (quiet, (from, to)) = self.in_quiet_hours(now, &zone).await.ok()?;
+            if self.catalog.locations_to_preview(version).await.ok()?.is_empty() {
+                return None;
+            }
+            if quiet || self.asked_now() {
+                return Some(now);
+            }
             (from != to).then(|| next_hour(now, from, &zone))
         })
     }
@@ -1098,9 +1113,8 @@ impl Handler for Previews {
                 }
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
-            job.done(u64::try_from(run.made).unwrap_or(u64::MAX));
-            job.failed(u64::try_from(run.failed).unwrap_or(u64::MAX));
-            job.skipped(u64::try_from(run.skipped).unwrap_or(u64::MAX));
+            // Each file was counted as it was done, so a run that ends in
+            // an error keeps what it did.
             if run.made + run.failed + run.skipped == 0 && !run.stopped {
                 job.nothing_to_do();
             }

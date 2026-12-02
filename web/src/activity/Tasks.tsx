@@ -453,15 +453,18 @@ function Coming({ data }: { data: Jobs }) {
     <section className="tasks-sec" aria-labelledby="t-coming">
       <h2 id="t-coming">{t("tasks.coming")}</h2>
       <ul className="coming">
-        {data.coming.map((c) => {
-          const what = subjectWords(c.subject);
-          return (
-            <li key={`${c.kind}-${c.at}-${what}`}>
-              <time dateTime={c.at}>{comingAt(new Date(c.at))}</time>
-              <span>{what ? `${kindName(c.kind)}: ${what}` : kindName(c.kind)}</span>
-            </li>
-          );
-        })}
+        {/* Frequent checks for work aren't worth saying: each kind's next real time is. */}
+        {data.coming
+          .filter((c) => !c.check)
+          .map((c) => {
+            const what = subjectWords(c.subject);
+            return (
+              <li key={`${c.kind}-${c.at}-${what}`}>
+                <time dateTime={c.at}>{comingAt(new Date(c.at))}</time>
+                <span>{what ? `${kindName(c.kind)}: ${what}` : kindName(c.kind)}</span>
+              </li>
+            );
+          })}
       </ul>
     </section>
   );

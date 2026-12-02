@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT DISTINCT kind FROM jobs WHERE running = 0 AND attempts > 0 ORDER BY kind",
+  "query": "SELECT DISTINCT kind FROM jobs WHERE running = 0 AND attempts > 0 AND not_before > ?1 ORDER BY kind",
   "describe": {
     "columns": [
       {
@@ -16,11 +16,11 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false
     ]
   },
-  "hash": "9017c78620404991e98ce5a6aa8e0e0418b69ade66cc62c8fade88c76cb7cb2e"
+  "hash": "f7bcb10db692f42513c526215986df93c650c4c92b9164d711c2d16adfa22a16"
 }

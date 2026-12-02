@@ -50,9 +50,16 @@ impl Handler for Daily {
         })
     }
 
-    /// The daily backup's time, rather than the hourly look.
+    /// The daily backup's time, rather than the hourly look; now, while
+    /// one is due (missed while the server was off, or failed), as the
+    /// next look makes it.
     fn next_time<'a>(&'a self, now: i64) -> BoxFuture<'a, Option<i64>> {
-        Box::pin(async move { self.0.next_daily_at(now).await.ok() })
+        Box::pin(async move {
+            if self.0.daily_due().await.unwrap_or(false) {
+                return Some(now);
+            }
+            self.0.next_daily_at(now).await.ok()
+        })
     }
 }
 

@@ -74,6 +74,13 @@ impl Outcome {
     }
 }
 
+impl Run {
+    /// It failed, or items in it did: what Tasks lists as failures.
+    pub fn has_failures(&self) -> bool {
+        self.outcome.is_failure() || self.failed > 0
+    }
+}
+
 /// Why a run stopped to go on later.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StopWhy {
@@ -170,7 +177,8 @@ pub struct Run {
 pub struct RunFilter {
     /// Only this kind's.
     pub kind: Option<String>,
-    /// Only those that failed, once or for good.
+    /// Only those that failed (once or for good), or had items that
+    /// failed.
     pub failures: bool,
     /// Only those before this place (when it ended, and its id), newest
     /// first: the page after one that ended there.
@@ -312,7 +320,7 @@ pub(crate) async fn page(db: &Db, filter: &RunFilter, limit: i64) -> Result<Vec<
             r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
                       stopped_for, done, failed, skipped, summary, error
                FROM job_runs
-               WHERE outcome IN ('failed', 'gave_up') AND (?1 IS NULL OR kind = ?1)
+               WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND (?1 IS NULL OR kind = ?1)
                  AND (?2 IS NULL OR ended < ?2 OR (ended = ?2 AND id < ?3))
                ORDER BY ended DESC, id DESC LIMIT ?4"#,
             kind,
@@ -407,7 +415,8 @@ impl Bucket {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KindStats {
     pub kind: String,
-    /// Runs, and of them those that failed (once or for good).
+    /// Runs, and of them those that failed (once or for good) or had
+    /// items that failed.
     pub runs: u64,
     pub failed_runs: u64,
     /// Items done, failed and left for later.
@@ -486,7 +495,7 @@ pub(crate) fn stats(runs: &[Run], days: &[i64], nights: &[i64], now: i64) -> Vec
         }
         let took = run.ended.saturating_sub(run.started).max(0);
         stats.runs += 1;
-        stats.failed_runs += u64::from(run.outcome.is_failure());
+        stats.failed_runs += u64::from(run.has_failures());
         stats.done += run.done;
         stats.failed += run.failed;
         stats.skipped += run.skipped;

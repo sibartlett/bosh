@@ -222,7 +222,7 @@ pub(crate) async fn kinds(State(state): State<AppState>, headers: HeaderMap) -> 
 pub(crate) struct RunsQuery {
     /// Only this kind's runs.
     kind: Option<String>,
-    /// Only runs that failed, once or for good.
+    /// Only runs that failed (once or for good), or had items that failed.
     failures: Option<bool>,
     /// 1 to 200; 50 unless asked.
     limit: Option<i64>,
@@ -332,7 +332,8 @@ impl From<&Bucket> for StatsBucketView {
 #[derive(Serialize, ToSchema)]
 pub(crate) struct KindStatsView {
     kind: String,
-    /// Runs, and of them those that failed (once or for good).
+    /// Runs, and of them those that failed (once or for good) or had
+    /// items that failed.
     runs: u64,
     failed_runs: u64,
     /// Items done, failed and left for later.

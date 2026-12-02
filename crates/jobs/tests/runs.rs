@@ -205,11 +205,11 @@ async fn each_run_is_kept_with_how_it_ended_and_what_it_counted() {
     let silent = run_of(&jobs, "silent").await.unwrap();
     assert_eq!((silent.outcome, silent.done, silent.summary), (Outcome::Finished, 0, None));
 
-    // Failures only, and one kind's.
+    // Failures only: runs that failed, and the run with an item that did.
     let failures = RunFilter { failures: true, ..RunFilter::default() };
-    let failed: Vec<String> = jobs.runs(&failures, 10).await.unwrap().into_iter().map(|r| r.subject).collect();
-    assert_eq!(failed.len(), 2);
-    assert!(failed.contains(&"flaky".to_owned()) && failed.contains(&"fatal".to_owned()));
+    let mut failed: Vec<String> = jobs.runs(&failures, 10).await.unwrap().into_iter().map(|r| r.subject).collect();
+    failed.sort();
+    assert_eq!(failed, ["counts", "fatal", "flaky"]);
     let other = RunFilter { kind: Some("test.other".into()), ..RunFilter::default() };
     assert!(jobs.runs(&other, 10).await.unwrap().is_empty());
     running.stop().await;
@@ -368,7 +368,8 @@ async fn kinds_are_summed_up_with_their_last_run_and_next_time() {
     let stats = jobs.stats(7).await.unwrap();
     assert_eq!(stats.len(), 1);
     let work = &stats[0];
-    assert_eq!((work.runs, work.failed_runs, work.done, work.failed), (2, 1, 3, 1));
+    // Both runs had failures: the flaky one's, and an item of the other's.
+    assert_eq!((work.runs, work.failed_runs, work.done, work.failed), (2, 2, 3, 1));
     assert_eq!(work.days.len(), 7);
     assert_eq!(work.days[6].done, 3, "today");
     assert!(work.nights.is_none(), "no backlog in quiet hours");

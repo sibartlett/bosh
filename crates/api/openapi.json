@@ -5509,7 +5509,7 @@
           {
             "name": "failures",
             "in": "query",
-            "description": "Only runs that failed, once or for good.",
+            "description": "Only runs that failed (once or for good), or had items that failed.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -26927,7 +26927,7 @@
           "runs": {
             "type": "integer",
             "format": "int64",
-            "description": "Runs, and of them those that failed (once or for good).",
+            "description": "Runs, and of them those that failed (once or for good) or had\nitems that failed.",
             "minimum": 0
           },
           "skipped": {
@@ -28887,7 +28887,7 @@
           "waiting",
           "failed",
           "gave_up",
-          "cancelled"
+          "canceled"
         ]
       },
       "OutputAnswer": {

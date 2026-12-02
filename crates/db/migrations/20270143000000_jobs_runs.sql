@@ -34,8 +34,9 @@ CREATE TABLE job_runs (
 -- History, newest first, and by kind; pruning by when runs ended.
 CREATE INDEX job_runs_by_end ON job_runs (ended, id);
 CREATE INDEX job_runs_by_kind ON job_runs (kind, ended, id);
--- Failures only.
-CREATE INDEX job_runs_failures ON job_runs (ended, id) WHERE outcome IN ('failed', 'gave_up');
+-- Failures only: runs that failed, and runs with items that failed (a
+-- backup that couldn't be made, a set of seek previews).
+CREATE INDEX job_runs_failures ON job_runs (ended, id) WHERE outcome IN ('failed', 'gave_up') OR failed > 0;
 
 -- Runs that found nothing to do (a frequent check with no work) aren't
 -- kept as runs: each kind's last such check is.

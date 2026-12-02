@@ -236,7 +236,10 @@ const queue = {
     },
   ],
   retrying_total: 1,
-  coming: [{ kind: "backups.daily", at: "2026-11-25T03:00:00Z", subject: null }],
+  coming: [
+    { kind: "backups.daily", at: "2026-11-25T03:00:00Z", subject: null, check: false },
+    { kind: "backups.daily", at: "2026-11-24T15:00:00Z", subject: null, check: true },
+  ],
 };
 
 test("Tasks says which classes are empty as the mockup does, and a time tomorrow as tomorrow", () => {

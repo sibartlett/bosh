@@ -129,8 +129,17 @@ fn write_keys(data: &Path, keys: &KeyPair) {
 
 /// Every table's rows, as text, but those a backup or a restart changes.
 async fn everything(db: &db::Db) -> BTreeMap<String, Vec<String>> {
-    const CHANGING: [&str; 6] =
-        ["sessions", "jellyfin_tokens", "backup_runs", "jobs", "schedule_runs", "_sqlx_migrations"];
+    // A backup job's run is kept as it ends, after the backup was made.
+    const CHANGING: [&str; 8] = [
+        "sessions",
+        "jellyfin_tokens",
+        "backup_runs",
+        "jobs",
+        "schedule_runs",
+        "job_runs",
+        "job_kind_checks",
+        "_sqlx_migrations",
+    ];
     let tables: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
     )
