@@ -11,6 +11,14 @@
 //! until every sheet has been fetched (the server keeps its own copy), or for
 //! a day (see `cache.rs`).
 //!
+//! Where the transcoder's own VAAPI pipeline passed its start-up test for
+//! the video's codec (Linux, Intel's and AMD's GPUs), the keyframes are
+//! decoded and made small on the GPU, and only the thumbnails come down to
+//! memory: on a NAS's Celeron, a quarter of the time. HDR, which is tone
+//! mapped on the CPU or by libplacebo, and turned video stay in software,
+//! and a set the GPU fails to make is made again in software. Pley makes
+//! its previews in software alone: this differs from its file.
+//!
 //! Up to `--max-previews` sets are made at once ([`default_runs`]): a title
 //! someone opened beside the libraries' backlog, which the server
 //! spreads over disks. Where runs can't be paused (macOS), one at a time: a
@@ -25,10 +33,11 @@ use parking_lot::Mutex;
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio::task::JoinError;
-use transcoder_api::{Tonemapper, TrickplayInfo, TrickplayRequest};
+use transcoder_api::{Capabilities, HwAccel, MediaStream, Tonemapper, TrickplayInfo, TrickplayRequest, decode_key};
 
 use crate::background::Background;
 use crate::cpuload::CpuMeter;
+use crate::devices::vaapi_device;
 use crate::error::{ApiError, ApiResult};
 use crate::extract::{KEEP_FRESH, Lock, Locks, kept_fresh, pass_timeout};
 use crate::ffmpeg::Ffmpeg;
@@ -80,6 +89,71 @@ pub struct Trickplay {
     /// How busy the processors are: a CPU limit it finds sizes FFmpeg's
     /// threads.
     cpu: Arc<CpuMeter>,
+}
+
+/// What decodes a set's keyframes and makes them small.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Decoder {
+    Software,
+    /// VAAPI's decoder and scaler, the thumbnails brought down to memory.
+    Vaapi,
+}
+
+impl Decoder {
+    /// The decoder for `video`: VAAPI where the transcoder's VAAPI pipeline
+    /// passed its start-up test for the video's codec, as transcodes take
+    /// it, and the video is SDR (HDR is tone mapped on the CPU or by
+    /// libplacebo) and not turned (FFmpeg turns frames in memory).
+    fn for_video(caps: &Capabilities, video: &MediaStream) -> Self {
+        let key = decode_key(&video.codec, video.bit_depth, video.pix_fmt.as_deref());
+        let vaapi = cfg!(target_os = "linux")
+            && !video.dynamic_range().is_hdr()
+            && video.rotation_degrees() == 0
+            && caps.gpu_pipelines.iter().any(|p| p.accel == HwAccel::Vaapi && p.codecs.contains(&key));
+        if vaapi { Self::Vaapi } else { Self::Software }
+    }
+
+    /// As the log names it.
+    fn name(self) -> &'static str {
+        match self {
+            Self::Software => "software",
+            Self::Vaapi => "VAAPI",
+        }
+    }
+}
+
+/// The filter that makes `video`'s frames thumbnails `width` × `height`
+/// with `decoder`, and whether it is libplacebo's (on Vulkan).
+fn picture(caps: &Capabilities, video: &MediaStream, width: u32, height: u32, decoder: Decoder) -> (String, bool) {
+    if decoder == Decoder::Vaapi {
+        // Scaled on the GPU, only the thumbnails brought down: decoded on
+        // the GPU but scaled on the CPU took four times software's time.
+        return (format!("scale_vaapi=w={width}:h={height}:format=nv12,hwdownload,format=nv12"), false);
+    }
+    let range = video.dynamic_range();
+    if range.is_hdr() && caps.tonemappers.contains(&Tonemapper::Libplacebo) {
+        // Handles Dolby Vision profile 5 too (its RPU is on every keyframe).
+        // Tone mapped as the video is, by the stream's metadata.
+        let fallback = if caps.placebo_fallback_peak { format!(":{PLACEBO_FALLBACK_PEAK}") } else { String::new() };
+        let still = placebo_still_options(Some(video));
+        let filter = format!(
+            "libplacebo=w={width}:h={height}:format=yuv420p:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:{PLACEBO_CURVE}:{PLACEBO_STATIC_PEAK}{fallback}{still}"
+        );
+        (filter, true)
+    } else if range.is_hdr() && caps.tonemappers.contains(&Tonemapper::Zscale) {
+        // zimg needs colors: Dolby Vision profile 5 frames have none.
+        let tags = untagged_hdr_fix(video).map(|f| format!("{f},")).unwrap_or_default();
+        (format!("{tags}scale={width}:{height}:flags=bilinear,{ZSCALE_TONEMAP}"), false)
+    } else {
+        (format!("scale={width}:{height}:flags=bilinear"), false)
+    }
+}
+
+/// Whether a set `decoder` failed to make (FFmpeg failed, or made no
+/// sheet) is made again in software: one the GPU failed. Not one that took
+/// too long, which software would take longer over.
+fn again_in_software(decoder: Decoder, result: &ApiResult<u32>) -> bool {
+    decoder == Decoder::Vaapi && matches!(result, Err(ApiError::Failed(_)) | Ok(0))
 }
 
 /// Thumbnails every 2–10 s: about 360 for a film, more density for short clips.
@@ -257,25 +331,12 @@ impl Trickplay {
         }
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
 
-        let range = video.dynamic_range();
         let caps = &self.ff.caps;
-        let placebo = range.is_hdr() && caps.tonemappers.contains(&Tonemapper::Libplacebo);
-        let picture = if placebo {
-            // Handles Dolby Vision profile 5 too (its RPU is on every keyframe).
-            // Tone mapped as the video is, by the stream's metadata.
-            let fallback = if caps.placebo_fallback_peak { format!(":{PLACEBO_FALLBACK_PEAK}") } else { String::new() };
-            let still = placebo_still_options(Some(video));
-            format!(
-                "libplacebo=w={width}:h={height}:format=yuv420p:colorspace=bt709:color_primaries=bt709:color_trc=bt709:range=tv:{PLACEBO_CURVE}:{PLACEBO_STATIC_PEAK}{fallback}{still}"
-            )
-        } else if range.is_hdr() && caps.tonemappers.contains(&Tonemapper::Zscale) {
-            // zimg needs colors: Dolby Vision profile 5 frames have none.
-            let tags = untagged_hdr_fix(video).map(|f| format!("{f},")).unwrap_or_default();
-            format!("{tags}scale={width}:{height}:flags=bilinear,{ZSCALE_TONEMAP}")
-        } else {
-            format!("scale={width}:{height}:flags=bilinear")
+        let mut decoder = Decoder::for_video(caps, video);
+        let filter = |decoder| {
+            let (picture, placebo) = picture(caps, video, width, height, decoder);
+            (format!("fps=1000/{interval},{picture},tile={COLUMNS}x{ROWS}"), placebo)
         };
-        let filter = format!("fps=1000/{interval},{picture},tile={COLUMNS}x{ROWS}");
 
         // The set's folder is made once the run may start: made before
         // waiting out a transcode, which may last hours, it would look
@@ -285,20 +346,42 @@ impl Trickplay {
         let _ = tokio::fs::remove_dir_all(&part).await;
         tokio::fs::create_dir_all(&part).await?;
         let threads = threads(self.cpu.quota());
-        let cmd = self.command(path, video.index, &filter, placebo, threads.as_deref(), &part);
         let started = std::time::Instant::now();
-        // The run writes nothing while it is paused (a transcode may last
-        // hours): its folder is marked as being written meanwhile.
-        let result = kept_fresh(self.background.run(cmd, run_limit(size)), KEEP_FRESH, || freshen(&part)).await;
-        let sheets = count_sheets(&part);
-        if let Err(err) = result {
-            let _ = tokio::fs::remove_dir_all(&part).await;
-            return Err(err);
-        }
-        if sheets == 0 {
-            let _ = tokio::fs::remove_dir_all(&part).await;
-            return Err(ApiError::Failed("no thumbnails could be made".into()));
-        }
+        let mut fell_back = false;
+        let sheets = loop {
+            let (filter, placebo) = filter(decoder);
+            let cmd = self.command(path, video.index, &filter, placebo, decoder, threads.as_deref(), &part);
+            // The run writes nothing while it is paused (a transcode may last
+            // hours): its folder is marked as being written meanwhile.
+            let result = kept_fresh(self.background.run(cmd, run_limit(size)), KEEP_FRESH, || freshen(&part)).await;
+            let result = result.map(|_| count_sheets(&part));
+            if again_in_software(decoder, &result) {
+                let said = match &result {
+                    Err(ApiError::Failed(said)) => said.as_str(),
+                    _ => "no sheets",
+                };
+                tracing::warn!(
+                    "seek previews for {} failed on {}, made in software instead: {said}",
+                    path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
+                    decoder.name()
+                );
+                let _ = tokio::fs::remove_dir_all(&part).await;
+                tokio::fs::create_dir_all(&part).await?;
+                (decoder, fell_back) = (Decoder::Software, true);
+                continue;
+            }
+            match result {
+                Ok(0) => {
+                    let _ = tokio::fs::remove_dir_all(&part).await;
+                    return Err(ApiError::Failed("no thumbnails could be made".into()));
+                }
+                Ok(sheets) => break sheets,
+                Err(err) => {
+                    let _ = tokio::fs::remove_dir_all(&part).await;
+                    return Err(err);
+                }
+            }
+        };
         let per_sheet = COLUMNS * ROWS;
         let count = ((duration + interval - 1) / interval) as u32;
         let info = TrickplayInfo {
@@ -316,23 +399,27 @@ impl Trickplay {
         let _ = tokio::fs::remove_dir_all(&dir).await;
         tokio::fs::rename(&part, &dir).await?;
         tracing::info!(
-            "seek previews for {} ({} thumbnails) made in {:.1}s",
+            "seek previews for {} ({} thumbnails, {}{}) made in {:.1}s",
             path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default(),
             info.count,
+            decoder.name(),
+            if fell_back { " after VAAPI failed" } else { "" },
             started.elapsed().as_secs_f32()
         );
         Ok(info)
     }
 
     /// FFmpeg's command for a set: `filter` over the video stream `stream` of
-    /// `path`, its sheets written into `part`. Under a CPU limit, its decoder
-    /// and filters take `threads`.
+    /// `path`, decoded by `decoder`, its sheets written into `part`. Under a
+    /// CPU limit, its decoder and filters take `threads`.
+    #[allow(clippy::too_many_arguments)]
     fn command(
         &self,
         path: &Path,
         stream: i64,
         filter: &str,
         placebo: bool,
+        decoder: Decoder,
         threads: Option<&str>,
         part: &Path,
     ) -> Command {
@@ -347,6 +434,10 @@ impl Trickplay {
         if let Some(threads) = threads {
             // Before the input: the decoder's.
             cmd.args(["-threads", threads]);
+        }
+        if decoder == Decoder::Vaapi {
+            // Frames kept on the GPU for its scaler, as transcodes' are.
+            cmd.args(["-hwaccel", "vaapi", "-hwaccel_device", vaapi_device(), "-hwaccel_output_format", "vaapi"]);
         }
         // Decoding keyframes only is what makes this cheap.
         cmd.args(["-skip_frame", "nokey"]).args(MEDIA_INPUT_OPTIONS).arg("-i").arg(input_arg(path));
@@ -426,7 +517,15 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (trickplay, _, _) = without_ffmpeg(dir.path());
         let args = |threads| {
-            let cmd = trickplay.command(Path::new("movie.mkv"), 0, "fps=1", false, threads, Path::new("set.part"));
+            let cmd = trickplay.command(
+                Path::new("movie.mkv"),
+                0,
+                "fps=1",
+                false,
+                Decoder::Software,
+                threads,
+                Path::new("set.part"),
+            );
             cmd.as_std().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
         };
         let limited = args(Some("2"));
@@ -437,6 +536,87 @@ mod tests {
         assert!(limited.contains(" -threads 2 -skip_frame nokey -format_whitelist "), "{limited}");
         let free = args(None);
         assert!(!free.contains("threads"), "{free}");
+    }
+
+    /// Capabilities whose VAAPI pipeline passed its start-up test for `codecs`.
+    fn vaapi_for(codecs: &[&str]) -> Capabilities {
+        Capabilities {
+            gpu_pipelines: vec![transcoder_api::GpuPipeline {
+                accel: HwAccel::Vaapi,
+                codecs: codecs.iter().map(|&c| c.to_owned()).collect(),
+                ..Default::default()
+            }],
+            tonemappers: vec![Tonemapper::Zscale],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn vaapi_decodes_what_its_pipeline_passed_for() {
+        let h264 = crate::matroska::tests::stream(0, StreamKind::Video, "h264");
+        let vaapi = vaapi_for(&["h264"]);
+        let gpu = if cfg!(target_os = "linux") { Decoder::Vaapi } else { Decoder::Software };
+        assert_eq!(Decoder::for_video(&vaapi, &h264), gpu);
+        // Not a codec its test didn't pass for, nor without a pipeline.
+        let hevc = crate::matroska::tests::stream(0, StreamKind::Video, "hevc");
+        assert_eq!(Decoder::for_video(&vaapi, &hevc), Decoder::Software);
+        assert_eq!(Decoder::for_video(&Capabilities::default(), &h264), Decoder::Software);
+        // Nor another accelerator's pipeline.
+        let mut cuda = vaapi_for(&["h264"]);
+        cuda.gpu_pipelines[0].accel = HwAccel::Nvenc;
+        assert_eq!(Decoder::for_video(&cuda, &h264), Decoder::Software);
+        // HDR is tone mapped in software, and turned video turned there.
+        let hdr = MediaStream { dynamic_range: Some(transcoder_api::DynamicRange::Hdr10), ..h264.clone() };
+        assert_eq!(Decoder::for_video(&vaapi, &hdr), Decoder::Software);
+        let turned = MediaStream { rotation: Some(90), ..h264.clone() };
+        assert_eq!(Decoder::for_video(&vaapi, &turned), Decoder::Software);
+        // 4:2:2 is another key, which the pipeline's test didn't try.
+        let camera = MediaStream { pix_fmt: Some("yuv422p".into()), ..h264 };
+        assert_eq!(Decoder::for_video(&vaapi, &camera), Decoder::Software);
+    }
+
+    #[test]
+    fn vaapi_scales_on_the_gpu_and_brings_down_only_thumbnails() {
+        let h264 = crate::matroska::tests::stream(0, StreamKind::Video, "h264");
+        let caps = vaapi_for(&["h264"]);
+        let (gpu, placebo) = picture(&caps, &h264, 320, 180, Decoder::Vaapi);
+        assert_eq!(gpu, "scale_vaapi=w=320:h=180:format=nv12,hwdownload,format=nv12");
+        assert!(!placebo);
+        assert_eq!(picture(&caps, &h264, 320, 180, Decoder::Software).0, "scale=320:180:flags=bilinear");
+        // HDR keeps its tone mapper.
+        let hdr = MediaStream { dynamic_range: Some(transcoder_api::DynamicRange::Hdr10), ..h264 };
+        assert!(picture(&caps, &hdr, 320, 180, Decoder::Software).0.contains("zscale"));
+
+        let dir = tempfile::tempdir().unwrap();
+        let (trickplay, _, _) = without_ffmpeg(dir.path());
+        let args = |decoder| {
+            let cmd =
+                trickplay.command(Path::new("movie.mkv"), 0, "fps=1", false, decoder, None, Path::new("set.part"));
+            cmd.as_std().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
+        };
+        let vaapi = args(Decoder::Vaapi);
+        let device = vaapi_device();
+        assert!(
+            vaapi.contains(&format!(
+                "-hwaccel vaapi -hwaccel_device {device} -hwaccel_output_format vaapi -skip_frame nokey "
+            )),
+            "{vaapi}"
+        );
+        let software = args(Decoder::Software);
+        assert!(!software.contains("hwaccel"), "{software}");
+        assert!(software.contains("-loglevel error -skip_frame nokey "), "{software}");
+    }
+
+    #[test]
+    fn what_the_gpu_fails_is_made_again_in_software() {
+        let failed = || Err(ApiError::Failed("Failed to initialise VAAPI connection".into()));
+        assert!(again_in_software(Decoder::Vaapi, &failed()));
+        assert!(again_in_software(Decoder::Vaapi, &Ok(0)), "no sheets");
+        assert!(!again_in_software(Decoder::Vaapi, &Ok(3)));
+        // Not what took too long, nor what software failed.
+        assert!(!again_in_software(Decoder::Vaapi, &Err(ApiError::Timeout("ffmpeg took too long".into()))));
+        assert!(!again_in_software(Decoder::Software, &failed()));
+        assert!(!again_in_software(Decoder::Software, &Ok(0)));
     }
 
     #[tokio::test]
