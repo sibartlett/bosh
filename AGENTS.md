@@ -18,7 +18,7 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
   `optimization`, `experiment`, `deployment`), the name #426 gives. One batch, one branch, one pull request.
 - **Migrations** take the next number after the newest in `crates/db/migrations/`. Two branches in flight must not
   pick the same one.
-- **Specs** change in the same pull request as the behaviour they describe.
+- **Specs** change in the same pull request as the behavior they describe.
 - **Checks** before review, all passing:
   - `cargo fmt --all`
   - `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features -- -D warnings`
