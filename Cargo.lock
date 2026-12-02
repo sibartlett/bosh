@@ -3665,6 +3665,7 @@ dependencies = [
  "catalog",
  "context",
  "db",
+ "disks",
  "futures-util",
  "hmac",
  "i18n",

@@ -318,6 +318,12 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
 - Only keyframes are decoded, but the whole file is read: a set takes as
   long as its disk or share takes to give it. HDR and Dolby Vision are tone
   mapped with libplacebo when available.
+- Where the VAAPI pipeline passed its start-up test for the video's codec
+  (Linux, Intel's and AMD's GPUs), SDR keyframes are decoded and scaled on
+  the GPU, and only the thumbnails come down to memory (`scale_vaapi`,
+  `hwdownload`). HDR, turned video and other GPUs decode in software. A
+  set the GPU fails to make is made again in software, once, and isn't the
+  file's failure. The log's line for each set says which it took.
 - Up to `trickplay_runs` sets are made at once (`--max-previews`); further
   requests wait their turn. Like other background work, sets wait for and
   pause through playback starts, transcodes and reads of a player's

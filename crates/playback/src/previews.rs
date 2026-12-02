@@ -18,10 +18,15 @@
 //! - `{location}/{file}`: one file, as someone opened its title, in the
 //!   Waiting class, so it's made at once whatever the hour.
 //!
-//! Every job holds its location's disk, so a hard disk is read for one set
-//! at a time, and one of the transcoder's slots for previews. A set takes as
-//! long as its file takes to read; the job stops when asked, and ends the
-//! one under way, so the transcoder's slot is free for what stopped it.
+//! Every job holds its location's storage, the disk, array, pool or server
+//! its folder is on (the `disks` crate tells), so a hard disk or an array
+//! of them is read for one set at a time, whichever libraries' folders are
+//! on it, and a solid-state disk for up to four; and one of the
+//! transcoder's slots for previews. A set takes as long as its file takes
+//! to read; the job stops when asked, and ends the one under way, so the
+//! transcoder's slot is free for what stopped it. A location's storage is
+//! looked for as its backlog is queued, from one of its files; until it's
+//! known, its jobs hold the location's own.
 //!
 //! A file the transcoder can't make them for (it answers `failed`, or won't
 //! for want of a video) is marked with its reason and the transcoder's own
@@ -39,10 +44,11 @@ use catalog::{
     Catalog, CatalogError, PreviewFailure, PreviewKey, PreviewSet, PreviewsMade, RankCursor, RankFilter, ToPreview,
 };
 use db::{Db, DbError};
+use disks::{Disk, Disks, Source};
 use integrations::Connections;
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
-use tokio::sync::broadcast;
+use tokio::sync::{Semaphore, broadcast};
 use transcoder_api::TrickplayInfo;
 use uuid::Uuid;
 
@@ -79,6 +85,12 @@ const STOP_LOOK: Duration = Duration::from_millis(500);
 /// Files that get previews made at once are told about in at most this
 /// many changes before a slow listener misses some.
 const MADE_KEPT: usize = 64;
+/// How long a location's storage is looked for: a share whose disks sleep
+/// answers within it.
+const STORAGE_LOOK: Duration = Duration::from_secs(60);
+/// Locations' storage looked for at once at most: a share that doesn't
+/// answer holds a blocking thread for each, and no more than these.
+const STORAGE_LOOKS: usize = 2;
 
 /// Makes seek previews, runs [`PREVIEWS`] jobs, and keeps their sheets.
 pub struct Previews {
@@ -106,6 +118,12 @@ pub struct Previews {
     last_look: Mutex<Option<(u64, i64)>>,
     /// Files that have previews now, made a moment ago.
     made: broadcast::Sender<Vec<Uuid>>,
+    /// Which storage files are read from.
+    disks: Arc<Disks>,
+    /// Each location's storage, as last found: its jobs hold it.
+    storages: Mutex<HashMap<Uuid, Disk>>,
+    /// Looks for locations' storage ([`STORAGE_LOOKS`]).
+    looks: Arc<Semaphore>,
 }
 
 /// A file being made now.
@@ -182,7 +200,8 @@ pub fn file_subject(location: Uuid, file: Uuid) -> String {
 }
 
 impl Previews {
-    /// Previews kept in `dir` (`generated/`).
+    /// Previews kept in `dir` (`generated/`), made by the transcoder Bosh
+    /// starts: it reads files through this computer's disks.
     pub fn new(
         context: context::Context,
         db: Db,
@@ -190,6 +209,19 @@ impl Previews {
         connections: Connections,
         transcoders: Transcoders,
         dir: PathBuf,
+    ) -> Arc<Self> {
+        Self::with_disks(context, db, catalog, connections, transcoders, dir, Disks::new(Source::System, false))
+    }
+
+    /// As [`Previews::new`], files read from the storage `disks` tells.
+    pub fn with_disks(
+        context: context::Context,
+        db: Db,
+        catalog: Catalog,
+        connections: Connections,
+        transcoders: Transcoders,
+        dir: PathBuf,
+        disks: Disks,
     ) -> Arc<Self> {
         Arc::new(Self {
             context,
@@ -205,6 +237,9 @@ impl Previews {
             sets_made: AtomicU64::new(0),
             last_look: Mutex::new(None),
             made: broadcast::channel(MADE_KEPT).0,
+            disks: Arc::new(disks),
+            storages: Mutex::new(HashMap::new()),
+            looks: Arc::new(Semaphore::new(STORAGE_LOOKS)),
         })
     }
 
@@ -324,13 +359,59 @@ impl Previews {
         Ok(true)
     }
 
-    /// Queues the backlog of `locations`, as their files are probed.
+    /// Queues the backlog of `locations`, as their files are probed, each
+    /// holding its storage, looked for first.
     pub async fn queue_locations(&self, jobs: &Jobs, locations: &[Uuid]) -> Result<(), DbError> {
         let soon = self.asked_now();
-        for location in locations {
+        for &location in locations {
+            self.find_storage(jobs, location).await;
             jobs.queue(PREVIEWS, &location.to_string(), Class::Idle, soon).await?;
         }
         Ok(())
+    }
+
+    /// The storage `location`'s jobs hold, as last found.
+    pub fn storage(&self, location: Uuid) -> Option<Disk> {
+        self.storages.lock().unwrap_or_else(PoisonError::into_inner).get(&location).cloned()
+    }
+
+    /// Looks for the storage `location`'s folder is on, from the first file
+    /// of its backlog, and keeps it with its width as the queue's capacity.
+    /// Where it can't be found now (no file to make, offline, no answer in
+    /// [`STORAGE_LOOK`]), what was found before stays.
+    async fn find_storage(&self, jobs: &Jobs, location: Uuid) {
+        let Some(root) = self.location_root(location).await else { return };
+        let (disks, now) = (self.disks.clone(), self.context.clock().now());
+        let look = async {
+            let permit = self.looks.clone().acquire_owned().await.ok()?;
+            tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                // A name in the root folder: the folder's storage, not one
+                // file's (a union's file is on one of its disks, its folder
+                // on any).
+                disks.of(&root.join("_"), now)
+            })
+            .await
+            .ok()
+        };
+        let Ok(Some(disk)) = tokio::time::timeout(STORAGE_LOOK, look).await else {
+            tracing::debug!(%location, "the storage of a location's folder can't be found now");
+            return;
+        };
+        jobs.set_capacity(&storage_resource(&disk), u32::from(disk.width));
+        self.storages.lock().unwrap_or_else(PoisonError::into_inner).insert(location, disk);
+    }
+
+    /// Where the transcoder reads `location`'s folder: its first file to
+    /// make previews for, less that file's own path in it.
+    async fn location_root(&self, location: Uuid) -> Option<PathBuf> {
+        let version = self.version()?;
+        let filter = RankFilter::Previews { version };
+        let first = self.catalog.files_by_rank(location, filter, None, 1).await.ok()?.into_iter().next()?;
+        let file = self.catalog.file_to_preview(first.file, version).await.ok()??;
+        let input = PathBuf::from(self.input(&file).await?);
+        let depth = file.path.split('/').filter(|name| !name.is_empty()).count();
+        input.ancestors().nth(depth).map(PathBuf::from)
     }
 
     /// Removes the previews made for `library`'s files, but those another
@@ -862,6 +943,27 @@ fn opened_now(job: &JobCx) -> bool {
     matches!(Subject::parse(&job.subject), Some(Subject::File { .. }))
 }
 
+/// The queue's resource for storage `disk`: as many units as files it
+/// gives at once, one where it's read alone.
+fn storage_resource(disk: &Disk) -> String {
+    format!("disk.{}", disk.key)
+}
+
+/// What a job making `location`'s previews holds: its storage, where it's
+/// known (`disk.{key}`, of the width the storage takes), else the location's
+/// own (`disk.{location}`), and a transcoder slot. A file read alone (its
+/// storage can't be told, as a union's folder) holds every slot, so that
+/// nothing is read beside it.
+fn storage_claims(location: Uuid, storage: Option<&Disk>) -> Vec<Claim> {
+    match storage {
+        Some(disk) if disk.width == 0 => {
+            vec![Claim::new(storage_resource(disk), 1), Claim::new(TRANSCODER_SLOT, TRANSCODER_SLOTS)]
+        }
+        Some(disk) => vec![Claim::new(storage_resource(disk), 1), Claim::new(TRANSCODER_SLOT, 1)],
+        None => vec![Claim::new(format!("disk.{location}"), 1), Claim::new(TRANSCODER_SLOT, 1)],
+    }
+}
+
 fn db_error(err: DbError) -> PreviewsError {
     PreviewsError::Catalog(CatalogError::Write(err))
 }
@@ -871,13 +973,13 @@ impl Handler for Previews {
         PREVIEWS
     }
 
-    /// A location's backlog and a file's hold the location's disk, so a
+    /// A location's backlog and a file's hold the location's storage, so a
     /// hard disk is read for one set at once, and one of the transcoder's
     /// slots; looking through every location holds only itself.
     fn claims(&self, subject: &str) -> Vec<Claim> {
         match Subject::parse(subject) {
             Some(Subject::Location(location) | Subject::File { location, .. }) => {
-                vec![Claim::new(format!("disk.{location}"), 1), Claim::new(TRANSCODER_SLOT, 1)]
+                storage_claims(location, self.storage(location).as_ref())
             }
             Some(Subject::Every) | None => vec![Claim::new(PREVIEWS, 1)],
         }
@@ -938,6 +1040,24 @@ mod tests {
         assert_eq!(Subject::parse(&file_subject(location, file)), Some(Subject::File { location, file }));
         assert_eq!(Subject::parse("nonsense"), None);
         assert_eq!(Subject::parse("a/b"), None);
+    }
+
+    #[test]
+    fn jobs_hold_their_storage_and_one_read_alone_every_slot() {
+        let location = Uuid::from_u128(1);
+        let slot = |units| Claim::new(TRANSCODER_SLOT, units);
+        let unknown = storage_claims(location, None);
+        assert_eq!(unknown, [Claim::new(format!("disk.{location}"), 1), slot(1)], "the location's own");
+        let array = Disk { key: "disk:md2".into(), width: 1 };
+        assert_eq!(storage_claims(location, Some(&array)), [Claim::new("disk.disk:md2", 1), slot(1)]);
+        let solid = Disk { key: "disk:nvme0n1".into(), width: 4 };
+        assert_eq!(storage_claims(location, Some(&solid)), [Claim::new("disk.disk:nvme0n1", 1), slot(1)]);
+        let union = Disk { key: "shfs:/mnt/user".into(), width: 0 };
+        assert_eq!(
+            storage_claims(location, Some(&union)),
+            [Claim::new("disk.shfs:/mnt/user", 1), slot(TRANSCODER_SLOTS)],
+            "nothing beside it"
+        );
     }
 
     #[test]

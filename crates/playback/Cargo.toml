@@ -12,6 +12,7 @@ bytes.workspace = true
 catalog.workspace = true
 context.workspace = true
 db.workspace = true
+disks.workspace = true
 futures-util.workspace = true
 hmac = { version = "0.13.0", default-features = false }
 i18n.workspace = true
@@ -43,6 +44,7 @@ rustix.workspace = true
 sysinfo = { version = "0.40.4", default-features = false, features = ["system", "disk"] }
 
 [dev-dependencies]
+disks.workspace = true
 axum.workspace = true
 context = { workspace = true, features = ["test-util"] }
 scan.workspace = true

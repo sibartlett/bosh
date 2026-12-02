@@ -12,7 +12,8 @@ use std::time::{Duration, UNIX_EPOCH};
 use catalog::{BackgroundChange, Catalog, NewLibrary, NewLocation};
 use common::Fake;
 use context::{Context, ManualClock, SeededRandom};
-use jobs::Jobs;
+use disks::{Disk, Disks, Source};
+use jobs::{Claim, Handler, Jobs};
 use playback::profile::{DeviceProfile, Hls, Segments, VideoDecoder};
 use playback::{PlayRequest, Playback, Previews, Prober, StreamAnswer, SubtitlesAsked, Transcoder, Transcoders, Who};
 use reqwest::Url;
@@ -31,6 +32,7 @@ struct Setup {
     jobs: Jobs,
     fake: Fake,
     library: Uuid,
+    location: Uuid,
     /// The files, as named.
     files: Vec<(String, Uuid)>,
 }
@@ -85,13 +87,20 @@ async fn setup(names: &[&str]) -> Setup {
     assert_eq!(prober.probe(None, || false).await.unwrap().probed, names.len());
     prober.recount_durations().await.unwrap();
 
-    let previews = Previews::new(
+    // The library's folder is on an array, as a NAS's are; a film's own
+    // folder, were it looked at rather than the library's, elsewhere.
+    let array = Disk { key: Arc::from("disk:md2"), width: 1 };
+    let film = Disk { key: Arc::from("a film's folder"), width: 1 };
+    let fixed = vec![("Film 0".to_owned(), film), (media.path().to_str().unwrap().to_owned(), array)];
+    let disks = Disks::new(Source::Fixed(fixed), false);
+    let previews = Previews::with_disks(
         context.clone(),
         db.clone(),
         catalog.clone(),
         connections.clone(),
         transcoders.clone(),
         dir.path().join("generated"),
+        disks,
     );
     let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections, transcoders);
     playback.set_previews(previews.clone());
@@ -124,6 +133,7 @@ async fn setup(names: &[&str]) -> Setup {
         jobs,
         fake,
         library: added.library.id,
+        location: added.locations[0].id,
         files,
     }
 }
@@ -413,4 +423,21 @@ async fn sets_whose_sheets_went_are_made_again_and_a_librarys_are_removed() {
     s.previews.opened(work).await.unwrap();
     tokio::time::sleep(Duration::from_millis(200)).await;
     assert!(!s.made(file).await);
+}
+
+#[tokio::test]
+async fn a_backlog_holds_its_folders_storage_found_as_it_is_queued() {
+    let s = setup(&["Alpha"]).await;
+    let subject = s.location.to_string();
+    // Until it's found, the location's own.
+    let slot = Claim::new(playback::previews::TRANSCODER_SLOT, 1);
+    assert_eq!(s.previews.claims(&subject), [Claim::new(format!("disk.{}", s.location), 1), slot.clone()]);
+    s.previews.queue_locations(&s.jobs, &[s.location]).await.unwrap();
+    let array = Disk { key: Arc::from("disk:md2"), width: 1 };
+    assert_eq!(s.previews.storage(s.location), Some(array));
+    // The backlog and a file of the folder hold the array: another
+    // library's folder on it waits for them.
+    assert_eq!(s.previews.claims(&subject), [Claim::new("disk.disk:md2", 1), slot.clone()]);
+    let file = playback::previews::file_subject(s.location, s.file("Alpha"));
+    assert_eq!(s.previews.claims(&file), [Claim::new("disk.disk:md2", 1), slot]);
 }
