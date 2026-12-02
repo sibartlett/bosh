@@ -116,6 +116,17 @@ test("on a TV, a last page with nothing new gives focus back to the last title",
   await vi.waitFor(() => expect(document.activeElement?.textContent).toBe("Title 9"));
 });
 
+test("Show more left before the page comes leaves focus where it went", async () => {
+  const { rerender } = render(<List items={many(10)} list={paged()} />);
+  const more = screen.getByRole("button", { name: "Show more" });
+  act(() => more.focus());
+  rerender(<List items={many(10)} list={paged({ isFetchingNextPage: true })} />);
+  await act(async () => more.blur());
+  rerender(<List items={many(20)} list={paged()} />);
+  await new Promise((done) => requestAnimationFrame(done));
+  expect(document.activeElement).toBe(document.body);
+});
+
 test("a page that fails leaves focus on Show more", () => {
   const error = new Error("The server didn't answer.");
   const { rerender } = render(<List items={many(10)} list={paged()} />);

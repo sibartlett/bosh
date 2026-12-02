@@ -20,6 +20,9 @@ export interface Paged {
   fetchNextPage: () => Promise<unknown>;
 }
 
+/** How many frames a page that came is waited for to be drawn. */
+const FRAMES = 10;
+
 /** How near the end of a list the next page starts loading. */
 const ahead = "800px 0px";
 
@@ -80,8 +83,8 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
       // That entry gone (drawn no longer), what's after it can't be told.
       const next = from.last && at < 0 ? undefined : now.slice(at + 1).find(shown);
       if (next && to(next)) return true;
-      // Show more gone with focus: back to the entry above it.
-      if (!settled || more.current) return false;
+      // Nothing new, and Show more gone with focus: back to the entry above it.
+      if (!settled || onMore()) return false;
       return !!from.last?.isConnected && shown(from.last) && to(from.last);
     };
     // Still on Show more, what's there now is where the next page starts.
@@ -90,11 +93,17 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
       if (onMore()) noteReached();
     };
     if (handOn(false)) return done();
-    // A long list draws what came near the window a moment later.
-    const frame = requestAnimationFrame(() => {
-      if (onMore() || lost()) handOn(true);
-      done();
-    });
+    // A long list draws what came near the window a few frames later.
+    let frame = 0;
+    const retry = (tries: number) => {
+      frame = requestAnimationFrame(() => {
+        if (!onMore() && !lost()) return done();
+        if (handOn(tries === 0)) return done();
+        if (tries > 0) retry(tries - 1);
+        else done();
+      });
+    };
+    retry(FRAMES);
     return () => cancelAnimationFrame(frame);
   }, [isFetchingNextPage, isFetchNextPageError, noteReached]);
   useEffect(() => {
@@ -118,6 +127,7 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
           {/* Busy, it's aria-disabled, not disabled, which would let focus go. */}
           <Button
             ref={more}
+            data-load-more
             aria-disabled={isFetchingNextPage || undefined}
             aria-busy={isFetchingNextPage || undefined}
             onFocus={noteReached}

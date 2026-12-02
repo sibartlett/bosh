@@ -264,7 +264,7 @@ function focusFirst(tries = 0, waited = 0) {
     "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action",
   );
   // What's loading (not a list's next page, under it).
-  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not(button)")) {
+  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not([data-load-more])")) {
     waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
     return;
   }
