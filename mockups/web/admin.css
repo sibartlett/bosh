@@ -744,54 +744,14 @@ header.area-head {
 .adm .row-actions .btn {
   margin-top: 0;
 }
-.bg-work {
-  margin-top: var(--space-section);
-  padding-top: 24px;
-  border-top: 1px solid var(--color-line);
-}
-.bg-work h2,
+
 .pb-head h2,
 .files-head h2,
 .danger-zone h2 {
   font: var(--font-display-weight) var(--text-subheading)/var(--text-subheading--line-height) var(--font-display);
   letter-spacing: calc(-0.02em * var(--font-display-tracking));
 }
-/* Background work: quiet hours, then a hairline row per kind: what it is,
-   what it's doing or why it waits, how far it's got, and its one action. */
-.bg-hours {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  margin-top: 16px;
-  font-size: var(--text-base);
-}
-.bg-hours > p {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  flex: 1 1 32ch;
-  color: var(--color-ink-soft);
-}
-.bg-hours > p strong {
-  font-weight: 600;
-  color: var(--color-ink);
-  font-variant-numeric: tabular-nums;
-}
-.bg-hours .adm-icon {
-  flex: none;
-  margin-top: 2px;
-  color: var(--color-muted);
-}
-.bg-hours-form {
-  margin: 8px 0 0 30px;
-  max-width: 62ch;
-}
-.bg-hours-form legend {
-  font-size: var(--text-sm);
-  font-weight: 600;
-  color: var(--color-ink-soft);
-}
+
 .bg-times {
   display: flex;
   align-items: center;
@@ -812,118 +772,14 @@ header.area-head {
 .bg-times select:disabled {
   opacity: 0.55;
 }
-.bg-list {
-  list-style: none;
-  margin: 20px 0 0;
-  padding: 0;
-  border-bottom: 1px solid var(--color-line);
-}
-.bg-kind {
-  display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) minmax(156px, auto);
-  gap: 8px 32px;
-  align-items: start;
-  padding: 20px 0;
-  border-top: 1px solid var(--color-line);
-}
-.bg-name h3 {
-  font: 600 var(--text-base)/1.35 var(--font-sans);
-}
-.bg-name p {
-  margin-top: 2px;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-  max-width: 32ch;
-}
-.bg-now {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  font-size: var(--text-base);
-  line-height: 1.45;
-  max-width: 64ch;
-}
-.bg-now > .adm-icon {
-  flex: none;
-  margin-top: 2px;
-  color: var(--color-ink-soft);
-}
-.bg-now.is-done > .adm-icon {
-  color: var(--color-primary);
-}
-.bg-now small {
-  display: block;
-  margin-top: 2px;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-}
-.adm .bg-now a {
-  display: inline-block;
-  color: var(--color-primary-strong);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-.bg-kind .scan-bar {
-  margin: 12px 0 6px;
-  max-width: 520px;
-}
+
 .adm .is-done progress.scan-bar::-webkit-progress-value {
   background: var(--color-primary);
 }
 .adm .is-done progress.scan-bar::-moz-progress-bar {
   background: var(--color-primary);
 }
-.bg-count {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  max-width: 520px;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-}
-.bg-off {
-  margin-top: 6px;
-  font-size: var(--text-sm);
-  color: var(--color-ink-soft);
-}
-.bg-act {
-  display: flex;
-  justify-content: flex-end;
-}
-.is-off .bg-name h3,
-.is-off .bg-now {
-  color: var(--color-muted);
-}
-.bg-failed {
-  margin-top: 12px;
-  max-width: 640px;
-}
-.bg-failed summary {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 40px;
-  font-size: var(--text-base);
-  font-weight: 500;
-  color: var(--color-ink-soft);
-  cursor: pointer;
-  list-style: none;
-  border-radius: var(--radius-xs);
-}
-.bg-failed summary::-webkit-details-marker {
-  display: none;
-}
-.bg-failed summary > .adm-icon:first-child {
-  color: var(--color-caution);
-}
-.bg-said {
-  display: block;
-  margin-top: 2px;
-  font-family: var(--font-mono);
-  font-size: var(--text-xs);
-  color: var(--color-muted);
-}
+
 .bg-summary {
   position: relative;
   margin: 16px 0 4px;
@@ -940,8 +796,11 @@ header.area-head {
   height: 16px;
   color: var(--color-muted);
 }
-.bg-summary .link-btn {
+.adm .bg-summary a {
   margin-left: 6px;
+  color: var(--color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .adm .link-btn {
   padding: 0;
@@ -954,49 +813,14 @@ header.area-head {
   cursor: pointer;
   min-height: 24px;
 }
-.bg-failed summary .chev {
-  width: 16px;
-  height: 16px;
-  color: var(--color-ink-soft);
-}
-.bg-failed-line {
-  margin: 2px 0 8px 30px;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-}
-.bg-failed ul {
-  list-style: none;
-  margin: 0 0 0 30px;
-  padding: 0;
-}
-.bg-failed li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 2px 12px;
-  align-items: center;
-  padding: 10px 0;
-  border-top: 1px solid var(--color-line);
-}
-.bg-failed .path {
-  grid-column: 1;
-  font-size: var(--text-sm);
-  overflow-wrap: anywhere;
-}
-.bg-why {
-  grid-column: 1;
-  font-size: var(--text-sm);
-  color: var(--color-muted);
-}
-.bg-failed .btn {
-  grid-column: 2;
-  grid-row: 1/3;
-}
+
 .bg-lib {
   margin-top: var(--space-section);
   padding-top: 24px;
   border-top: 1px solid var(--color-line);
 }
-.adm .bg-lib .area-sub a {
+.adm .bg-lib .area-sub a,
+.adm .pb-section .area-sub a {
   color: var(--color-primary-strong);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -2008,46 +1832,11 @@ dialog.adm-dialog.wide {
     grid-template-columns: 1fr;
     gap: 2px;
   }
-  .bg-kind {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
-    padding: 16px 0;
-  }
-  .bg-name p {
-    max-width: none;
-  }
-  .bg-act {
-    justify-content: flex-start;
-  }
-  .bg-act:empty {
-    display: none;
-  }
-  .bg-hours-form {
-    margin-left: 0;
-  }
-  .bg-hours > .btn {
-    margin-left: 18px;
-  }
+
   .bg-lib-row {
     padding: 4px 0;
   }
-  .bg-name p {
-    max-width: none;
-    text-wrap: pretty;
-  }
-  .bg-failed ul,
-  .bg-failed-line {
-    margin-left: 0;
-  }
-  .bg-failed li {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .bg-failed .btn {
-    grid-column: 1;
-    grid-row: auto;
-    justify-self: start;
-    margin-left: -12px;
-  }
+
   .at-index {
     display: flex;
     flex-direction: column;
