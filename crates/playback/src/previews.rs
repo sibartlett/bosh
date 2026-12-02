@@ -49,7 +49,7 @@ use catalog::{
 use db::{Db, DbError};
 use disks::{Disk, Disks, Source};
 use integrations::Connections;
-use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule};
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule, StopWhy};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
 use tokio::sync::{Semaphore, broadcast};
 use transcoder_api::TrickplayInfo;
@@ -608,6 +608,9 @@ impl Previews {
                     }
                     for ranked in files {
                         if job.should_stop() || self.out_of_hours() {
+                            if !job.should_stop() {
+                                job.stopped_for(StopWhy::QuietHours);
+                            }
                             run.stopped = true;
                             return Ok((run, after));
                         }
@@ -712,7 +715,11 @@ impl Previews {
             tokio::select! {
                 answer = &mut making => break answer,
                 () = tokio::time::sleep(STOP_LOOK) => {
-                    if job.should_stop() || (!opened_now(job) && self.out_of_hours()) {
+                    if job.should_stop() {
+                        return Ok(Outcome::Stopped);
+                    }
+                    if !opened_now(job) && self.out_of_hours() {
+                        job.stopped_for(StopWhy::QuietHours);
                         return Ok(Outcome::Stopped);
                     }
                 }
@@ -969,6 +976,16 @@ pub fn hour_at(ms: i64, zone: &context::Zone) -> Option<u8> {
     u8::try_from(at.to_zoned_datetime(zone.tz().clone()).hour()).ok()
 }
 
+/// The next time after `now` it's `hour` o'clock on `zone`'s clock.
+pub fn next_hour(now: i64, hour: u8, zone: &context::Zone) -> i64 {
+    let today = zone.date_at(now);
+    let minutes = u32::from(hour % 24) * 60;
+    match zone.at(today, minutes) {
+        at if at > now => at,
+        at => today.tomorrow().map_or(at + 24 * 3_600_000, |day| zone.at(day, minutes)),
+    }
+}
+
 /// Whether `hour` is from `from` until `to` (not included), across
 /// midnight if `to` comes first.
 pub fn within(hour: u8, (from, to): (u8, u8)) -> bool {
@@ -1052,6 +1069,15 @@ impl Handler for Previews {
         }
     }
 
+    /// The backlog waits for quiet hours: their next start.
+    fn next_time<'a>(&'a self, now: i64) -> BoxFuture<'a, Option<i64>> {
+        Box::pin(async move {
+            let zone = self.context.zone();
+            let (_, (from, to)) = self.in_quiet_hours(now, &zone).await.ok()?;
+            (from != to).then(|| next_hour(now, from, &zone))
+        })
+    }
+
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let Some(subject) = Subject::parse(&job.subject) else {
@@ -1072,6 +1098,12 @@ impl Handler for Previews {
                 }
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
+            job.done(u64::try_from(run.made).unwrap_or(u64::MAX));
+            job.failed(u64::try_from(run.failed).unwrap_or(u64::MAX));
+            job.skipped(u64::try_from(run.skipped).unwrap_or(u64::MAX));
+            if run.made + run.failed + run.skipped == 0 && !run.stopped {
+                job.nothing_to_do();
+            }
             if run.made + run.failed > 0 {
                 tracing::info!(
                     subject = %job.subject,
@@ -1142,6 +1174,15 @@ mod tests {
             [union_claim.clone(), slot.clone(), backlog(TRANSCODER_SLOTS)]
         );
         assert_eq!(storage_claims(location, Some(&union), false), [union_claim, slot]);
+    }
+
+    #[test]
+    fn the_next_start_of_an_hour_is_today_or_tomorrow() {
+        let utc = context::Zone::utc();
+        let midnight = 20_000 * 24 * 3_600_000;
+        assert_eq!(next_hour(midnight + 3_600_000, 2, &utc), midnight + 2 * 3_600_000);
+        assert_eq!(next_hour(midnight + 2 * 3_600_000, 2, &utc), midnight + 26 * 3_600_000, "on the hour: the next");
+        assert_eq!(next_hour(midnight + 5 * 3_600_000, 2, &utc), midnight + 26 * 3_600_000);
     }
 
     #[test]

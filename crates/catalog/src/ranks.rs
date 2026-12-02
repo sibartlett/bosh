@@ -704,7 +704,9 @@ impl Handler for Ranks {
                 _ => return Err(JobError::give_up("the subject isn't changed or all")),
             }
             .map_err(|err| JobError::retry(err.to_string()))?;
+            job.done(done.files);
             if done.files > 0 {
+                job.summary(format!("{} files of {} titles ranked", done.files, done.titles));
                 tracing::debug!(titles = done.titles, files = done.files, "files were ranked for background work");
             }
             if done.stopped {

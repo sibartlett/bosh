@@ -405,6 +405,12 @@ impl Handler for Prober {
                 }
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
+            job.done(run.probed as u64);
+            job.failed(run.failed as u64);
+            job.skipped(run.skipped as u64);
+            if run.probed + run.failed + run.skipped == 0 && !run.stopped {
+                job.nothing_to_do();
+            }
             if run.probed + run.failed + run.skipped > 0 {
                 tracing::info!(
                     subject = %job.subject,

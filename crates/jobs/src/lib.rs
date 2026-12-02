@@ -619,6 +619,7 @@ impl Jobs {
                 last_runs.insert(s.name.clone(), last);
             }
         }
+        let next_times = self.next_times(now).await;
         let capacities = self.inner.capacities.read().unwrap_or_else(PoisonError::into_inner).clone();
         let capacity = |resource: &str| capacities.get(resource).copied().unwrap_or(1);
         let state = self.state();
@@ -692,7 +693,7 @@ impl Jobs {
                 check: s.check,
             })
             .collect();
-        for (kind, at) in self.next_times(now).await {
+        for (kind, at) in next_times {
             // Named as the kind's check is, where it has one.
             let subject = self
                 .inner

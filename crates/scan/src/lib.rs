@@ -1001,6 +1001,25 @@ impl Scanner {
     }
 }
 
+/// A scan's line for its record.
+fn scan_summary(s: &Scanned) -> String {
+    if s.offline {
+        return "The location couldn't be read: nothing was changed".to_owned();
+    }
+    let parts = [
+        (s.added, "added"),
+        (s.changed, "changed"),
+        (s.moved, "moved"),
+        (s.returned, "back"),
+        (usize::try_from(s.removed).unwrap_or(usize::MAX), "removed"),
+        (s.missing, "missing"),
+        (s.settling, "still being written"),
+        (s.unreadable, "folders unreadable"),
+    ];
+    let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+    if said.is_empty() { "No changes".to_owned() } else { format!("Files: {}", said.join(", ")) }
+}
+
 impl Handler for Scanner {
     fn kind(&self) -> &'static str {
         SCAN_LOCATION
@@ -1028,6 +1047,9 @@ impl Handler for Scanner {
                 ) => return Err(JobError::give_up(err.to_string())),
                 Err(err) => return Err(JobError::retry(err.to_string())),
             }
+            job.done((scanned.added + scanned.changed + scanned.moved + scanned.returned) as u64);
+            job.skipped((scanned.settling + scanned.unreadable) as u64);
+            job.summary(scan_summary(&scanned));
             tracing::info!(
                 %location,
                 added = scanned.added,

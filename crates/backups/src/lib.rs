@@ -902,6 +902,12 @@ impl Backups {
         Ok(daily_due(self.now(), settings.daily_at, last, &self.inner.context.zone()))
     }
 
+    /// When the daily backup is next due after `now`, at the time set.
+    pub async fn next_daily_at(&self, now: i64) -> Result<i64, BackupError> {
+        let settings = self.settings().await?;
+        Ok(next_daily(now, settings.daily_at, &self.inner.context.zone()))
+    }
+
     /// The backups in the folder, newest first, each with why it's kept.
     pub async fn list(&self) -> Result<Vec<Listed>, BackupError> {
         let folder = self.folder().await?;

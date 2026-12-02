@@ -85,6 +85,23 @@ impl Live {
         Ok((providers, guides))
     }
 
+    /// When the next lineup or guide refresh is due: `None` with none
+    /// to refresh. One due already, or failing, is due at the next look.
+    pub async fn next_refresh(&self) -> Result<Option<i64>, LiveError> {
+        let provider = sqlx::query_scalar!(
+            r#"SELECT min(coalesce(refreshed + refresh_hours * 3600000, 0)) AS "at: i64" FROM live_providers"#
+        )
+        .fetch_one(self.0.db.read())
+        .await?;
+        let guide = sqlx::query_scalar!(
+            r#"SELECT min(coalesce(refreshed + ?1, 0)) AS "at: i64" FROM live_guides"#,
+            GUIDE_EVERY
+        )
+        .fetch_one(self.0.db.read())
+        .await?;
+        Ok([provider, guide].into_iter().flatten().min())
+    }
+
     /// Every guide.
     pub async fn all_guides(&self) -> Result<Vec<Uuid>, LiveError> {
         Ok(sqlx::query_scalar!(r#"SELECT connection_id AS "id: Uuid" FROM live_guides ORDER BY position"#)
@@ -118,6 +135,11 @@ impl Handler for Due {
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let (providers, guides) = self.0.due().await.map_err(|err| JobError::retry(err.to_string()))?;
+            if providers.is_empty() && guides.is_empty() {
+                job.nothing_to_do();
+            } else {
+                job.summary(format!("{} lineups and {} guides to refresh", providers.len(), guides.len()));
+            }
             for id in providers {
                 job.queue(REFRESH, &id.to_string(), Class::Live)
                     .await
@@ -128,6 +150,12 @@ impl Handler for Due {
             }
             Ok(Done::Finished)
         })
+    }
+
+    /// The next lineup or guide refresh due, rather than the look every
+    /// 15 minutes.
+    fn next_time<'a>(&'a self, _now: i64) -> BoxFuture<'a, Option<i64>> {
+        Box::pin(async move { self.0.next_refresh().await.ok().flatten() })
     }
 }
 
@@ -142,10 +170,15 @@ impl Handler for Refresh {
         Box::pin(async move {
             let id = subject_id(&job)?;
             let first = match self.0.refresh(id).await {
-                Ok(refreshed) => refreshed.first,
+                Ok(refreshed) => {
+                    job.done(1);
+                    refreshed.first
+                }
                 // Kept on the provider; the next due check tries again.
                 Err(LiveError::Provider(key)) => {
                     tracing::info!(provider = %id, "a lineup couldn't be read: {key}");
+                    job.failed(1);
+                    job.summary(format!("The lineup couldn't be read: {key}"));
                     return Ok(Done::Finished);
                 }
                 Err(LiveError::NotFound(_)) => return Ok(Done::Finished),
@@ -176,9 +209,15 @@ impl Handler for Guide {
         Box::pin(async move {
             let id = subject_id(&job)?;
             match self.0.refresh_guide(id).await {
-                Ok(_) | Err(LiveError::NotFound(_)) => Ok(Done::Finished),
+                Ok(_) => {
+                    job.done(1);
+                    Ok(Done::Finished)
+                }
+                Err(LiveError::NotFound(_)) => Ok(Done::Finished),
                 Err(LiveError::Provider(key)) => {
                     tracing::info!(guide = %id, "a guide couldn't be read: {key}");
+                    job.failed(1);
+                    job.summary(format!("The guide couldn't be read: {key}"));
                     Ok(Done::Finished)
                 }
                 Err(err) => Err(JobError::retry(err.to_string())),

@@ -855,6 +855,22 @@ pub async fn queue_all(jobs: &jobs::Jobs, class: Class) -> Result<(), db::DbErro
     Ok(())
 }
 
+/// A match run's line for its record: what changed besides the works
+/// matched, which it counts.
+fn match_summary(m: &Matched) -> String {
+    let parts = [
+        (m.matched, "matched"),
+        (m.merged, "merged"),
+        (m.waiting, "waiting for a provider"),
+        (m.held, "held for a look"),
+        (m.credited, "credited"),
+        (m.revisited, "looked at again"),
+        (m.box_sets, "in box sets"),
+    ];
+    let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+    format!("Works: {}", said.join(", "))
+}
+
 impl Handler for Matcher {
     fn kind(&self) -> &'static str {
         MATCH
@@ -880,7 +896,12 @@ impl Handler for Matcher {
                 Ok(matched) => matched,
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
+            job.done((matched.matched + matched.merged) as u64);
+            if matched.changes() == 0 && !matched.stopped {
+                job.nothing_to_do();
+            }
             if matched.changes() > 0 {
+                job.summary(match_summary(&matched));
                 tracing::info!(
                     subject = job.subject,
                     matched = matched.matched,
