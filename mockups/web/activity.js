@@ -656,6 +656,7 @@
     failedOnly: false,
     more: false,
     open: {}, // History's folded runs, opened
+    unfold: {}, // small cards opened on a phone
   };
   const num = (n) => n.toLocaleString("en-US");
   const quiet = () => A.quietHours?.() || { from: "3:00 AM", to: "7:00 AM" };
@@ -927,7 +928,14 @@
       }</div>`;
     // What has nothing going on and nothing wrong folds small, after the rest.
     const compact = s.tone === "done" || s.tone === "idle" ? (fails.length ? "" : " is-compact") : "";
-    return `<article class="wk is-${s.tone}${compact}" aria-labelledby="wk-${k.id}"><h3 id="wk-${k.id}">${esc(k.name)}</h3>${body}</article>`;
+    if (!compact)
+      return `<article class="wk is-${s.tone}" aria-labelledby="wk-${k.id}"><h3 id="wk-${k.id}">${esc(k.name)}</h3>${body}</article>`;
+    // On phones a small card folds to one line; its name is a button that opens
+    // it in place (the rest of the card), so its actions stay a tap away.
+    const open = !!TK.unfold[k.id];
+    return `<article class="wk is-${s.tone} is-compact${open ? " is-open" : ""}" aria-labelledby="wk-${k.id}">
+      <h3 id="wk-${k.id}"><span class="wk-name">${esc(k.name)}</span><button type="button" class="wk-unfold" data-tk-unfold="${k.id}" aria-expanded="${open}" aria-controls="wk-${k.id}-more">${esc(k.name)}${svg("chevdown", "chev")}</button></h3>
+      <div class="wk-more" id="wk-${k.id}-more">${body}</div></article>`;
   }
 
   // A move from Plex runs as its own kind while it's under way (moving-in.js); it's stopped where it's run.
@@ -2041,6 +2049,14 @@
       }, 1400);
       return true;
     }
+    const unfold = t.closest("[data-tk-unfold]");
+    if (unfold) {
+      const id = unfold.dataset.tkUnfold;
+      TK.unfold[id] = !TK.unfold[id];
+      unfold.setAttribute("aria-expanded", TK.unfold[id]);
+      unfold.closest(".wk").classList.toggle("is-open", TK.unfold[id]);
+      return true;
+    }
     const open = t.closest("[data-tk-open]");
     if (open) {
       const id = open.dataset.tkOpen;
@@ -2267,6 +2283,9 @@
   if (askedScene) setScene(askedScene);
   // ?kind=previews opens Tasks with History filtered to that kind.
   const askedKind = new URLSearchParams(location.search).get("kind");
+  // ?unfold=backup opens that small card, as a tap on its name does on a phone.
+  const askedUnfold = new URLSearchParams(location.search).get("unfold");
+  if (askedUnfold) TK.unfold[askedUnfold] = true;
   if (askedKind && KINDS.some((k) => k.id === askedKind)) TK.kind = askedKind;
   if (new URLSearchParams(location.search).get("activity") === "empty") {
     ACT.state = "empty";

@@ -2006,7 +2006,12 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   kinds keep the order above (the way a new file goes), so on a night
   artwork is busy, Artwork leads. On phones the small ones fold into one
   `raised` box, a hairline row each: the kind, its state with its icon,
-  and History.
+  and History. The kind's name is a button (48px tall, a chevron that
+  turns, `aria-expanded`): a tap opens the whole card in place, in the
+  box, with its last run and every action (Back up now, Update now), and
+  another tap folds it again. More than one can be open. Wider screens
+  show small cards whole, so the name is plain text there (`?unfold=backup`
+  opens one in the mock).
 - **The card**: `raised`, a `line` edge, `radius-lg`, each its own
   height. Its name in
   semibold `text-md`; its **state** with an icon, in `ink` at weight 500,

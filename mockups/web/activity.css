@@ -377,7 +377,8 @@ span.live.is-stale:before {
   transform: rotate(180deg);
 }
 @media (prefers-reduced-motion: reduce) {
-  .sess-foot .chev {
+  .sess-foot .chev,
+  .wk-unfold .chev {
     transition: none;
   }
 }
@@ -713,6 +714,12 @@ span.live.is-stale:before {
 }
 .wk.is-compact h3 {
   font-size: var(--text-base);
+}
+.wk-unfold {
+  display: none;
+}
+.wk.is-compact .wk-more {
+  display: contents;
 }
 .wk.is-compact .wk-state strong {
   font-size: var(--text-sm);
@@ -1530,10 +1537,11 @@ span.live.is-stale:before {
     border-radius: var(--radius-lg);
   }
   .wk.is-compact {
-    flex-direction: row;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 8px;
-    padding: 4px 6px 4px 16px;
+    gap: 0 8px;
+    padding: 0 6px 0 4px;
     background: none;
     border: 0;
     border-radius: 0;
@@ -1542,29 +1550,73 @@ span.live.is-stale:before {
     border-top: 1px solid var(--color-line);
   }
   .wk.is-compact h3 {
-    flex: 1 1 auto;
     min-width: 0;
     font-weight: 500;
   }
-  .wk.is-compact .wk-state {
+  .wk.is-compact .wk-name {
+    display: none;
+  }
+  /* The name opens the card in place: a full-row-height target, a chevron that turns. */
+  .wk-unfold {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    min-height: 48px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-sm);
+    background: none;
+    color: var(--color-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .wk-unfold .chev {
     flex: none;
+    width: 16px;
+    height: 16px;
+    color: var(--color-muted);
+    transition: transform 0.2s ease-out;
+  }
+  .wk-unfold[aria-expanded="true"] .chev {
+    transform: rotate(180deg);
+  }
+  .wk.is-compact .wk-more {
+    display: contents;
+  }
+  /* Folded: the name, then its state and History at the right. */
+  .wk.is-compact:not(.is-open) .wk-more > :not(.wk-state):not(.wk-act),
+  .wk.is-compact:not(.is-open) .wk-state span,
+  .wk.is-compact:not(.is-open) .wk-act .btn:not([data-tk-history]) {
+    display: none;
+  }
+  .wk.is-compact:not(.is-open) {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .wk.is-compact:not(.is-open) .wk-state {
     align-items: center;
     gap: 6px;
   }
-  .wk.is-compact .wk-state > .adm-icon {
+  .wk.is-compact:not(.is-open) .wk-state > .adm-icon {
     margin-top: 0;
   }
-  .wk.is-compact .wk-state span,
-  .wk.is-compact .wk-last {
-    display: none;
-  }
-  .wk.is-compact .wk-act {
-    flex: none;
+  .wk.is-compact:not(.is-open) .wk-act {
     margin: 0;
     padding: 0;
   }
-  .wk.is-compact .wk-act .btn:not([data-tk-history]) {
-    display: none;
+  /* Opened: the whole card under its name, as on wider screens. */
+  .wk.is-compact.is-open {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding-bottom: 8px;
+  }
+  .wk.is-compact.is-open .wk-more > * {
+    margin-left: 16px;
+    margin-right: 10px;
+  }
+  .wk.is-compact.is-open .wk-act {
+    margin-left: 10px;
   }
   .nt-row,
   .nt-ticks {
