@@ -16,9 +16,11 @@
 //! Who sees what: the account's main profile sees and ends everything of
 //! the account; another profile, its own alone.
 
+use std::net::IpAddr;
+
 use uuid::Uuid;
 
-use crate::jellyfin::{JELLYFIN_IDLE, MadeBy};
+use crate::jellyfin::{AppDevice, JELLYFIN_IDLE, MadeBy};
 use crate::{
     Accounts, AccountsError, CODE_ALPHABET, CheckedProfile, Clash, Forbid, Role, SessionViewer, check_name, hash_token,
     household, ms,
@@ -284,6 +286,7 @@ impl Accounts {
         mine_to_end(viewer, profile)?;
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         Ok(())
     }
 
@@ -305,6 +308,7 @@ impl Accounts {
         sqlx::query!("DELETE FROM jellyfin_tokens WHERE app_password_id = ?1", id).execute(&mut *tx).await?;
         sqlx::query!("DELETE FROM app_passwords WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         tracing::info!(account = %viewer.account, app_password = %id, "an app password was ended");
         Ok(())
     }
@@ -342,18 +346,22 @@ impl Accounts {
         }))
     }
 
-    /// Notes the app password `id`, of `profile`, signing in `device_id`
-    /// now, within `tx`: what that device signed in to with it before ends,
-    /// as Jellyfin keeps one sign-in for each device, so an app that signs
-    /// in at each start (Home Assistant) doesn't fill the list. None when
+    /// Notes the app password `id`, of `profile`, signing in `app` from
+    /// `address` now, within `tx`: what that device signed in to with it
+    /// before ends, as Jellyfin keeps one sign-in for each device, so an
+    /// app that signs in at each start (Home Assistant) doesn't fill the
+    /// list. The device is the one its `DeviceId` names; an app that sends
+    /// none is the same device when it gives the same app and device names
+    /// from the same address. With how many sign-ins it replaced; none when
     /// it was ended meanwhile.
     pub(crate) async fn app_password_signs_in(
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
         id: Uuid,
         profile: Uuid,
-        device_id: &str,
-    ) -> Result<Option<MadeBy>, AccountsError> {
+        app: &AppDevice,
+        address: Option<IpAddr>,
+    ) -> Result<Option<(MadeBy, u64)>, AccountsError> {
         let now = self.now();
         let still =
             sqlx::query!("UPDATE app_passwords SET last_used = ?3 WHERE id = ?1 AND profile_id = ?2", id, profile, now)
@@ -362,18 +370,33 @@ impl Accounts {
         if still.rows_affected() == 0 {
             return Ok(None);
         }
-        // As the token keeps it, so it matches.
-        let device_id = crate::jellyfin::clean_device_id(device_id);
-        if !device_id.is_empty() {
+        // As the token keeps them, so they match.
+        let device_id = crate::jellyfin::clean_device_id(&app.device_id);
+        let replaced = if device_id.is_empty() {
+            let (app_name, device) = (crate::jellyfin::clean(&app.app), crate::jellyfin::clean(&app.device));
+            let address = address.map(|a| a.to_string()).unwrap_or_default();
+            sqlx::query!(
+                "DELETE FROM jellyfin_tokens
+                 WHERE app_password_id = ?1 AND device_id = '' AND app = ?2 AND device = ?3 AND address = ?4",
+                id,
+                app_name,
+                device,
+                address
+            )
+            .execute(&mut **tx)
+            .await?
+            .rows_affected()
+        } else {
             sqlx::query!(
                 "DELETE FROM jellyfin_tokens WHERE app_password_id = ?1 AND device_id = ?2 COLLATE NOCASE",
                 id,
                 device_id
             )
             .execute(&mut **tx)
-            .await?;
-        }
-        Ok(Some(MadeBy::AppPassword { id }))
+            .await?
+            .rows_affected()
+        };
+        Ok(Some((MadeBy::AppPassword { id }, replaced)))
     }
 }
 

@@ -636,9 +636,11 @@ Three kinds of token besides sessions, and app passwords:
   without its dashes, and is kept as a SHA-256 hash (it's 120 random
   bits, so a slow hash adds nothing); it works nowhere else, not in the
   web client's sign-in nor where the password is asked again. Signing in
-  again with it from the same device (its `DeviceId`) ends that device's
-  earlier token, as Jellyfin keeps one sign-in for each device, so an app
-  that signs in at each start (Home Assistant) doesn't fill the list.
+  again with it from the same device (its `DeviceId`; for an app that
+  sends none, the same app and device names from the same address) ends
+  that device's earlier token, as Jellyfin keeps one sign-in for each
+  device, so an app that signs in at each start (Home Assistant) doesn't
+  fill the list.
   App passwords are kept in backups, as passwords are; the tokens they
   signed in to aren't ([ops.md](ops.md#backups)).
 - A token never gains scopes: not by being refreshed, not when its profile
@@ -708,6 +710,13 @@ The web client's side of Jellyfin's Quick Connect
   approved by the session's profile. Any profile approves, for any of the
   account's profiles. Confirming for administration doesn't apply: a
   Jellyfin token administers nothing.
+- `POST /api/v1/quick-connect/undo` with the request approved (its `id`)
+  undoes the approval, straight after it: not used yet (nor ended), the
+  app never signs in with it; used, within 10 minutes of signing in, the app it
+  signed in ends (its token has the request's id), and later it's ended
+  in Apps and devices, by its rules. Only the profile that approved it,
+  or the account's main profile, undoes it; anything else answers `404`
+  (`quickConnect.nothingToUndo`).
 - Signing out everywhere, or a password change that signs out elsewhere,
   ends codes approved and not used yet too.
 - 10 wrong codes in a minute per account locks lookups and approvals for
@@ -734,10 +743,10 @@ its own app passwords), and nothing of the others'. Built so far
 signed in (the password, Quick Connect and which profile approved it, or
 which app password), and app passwords, with how many apps each has
 signed in now; app grants and tool tokens join as they come. Sessions
-stay on their own page, the main profile's. An app ended here is refused
-whatever it asks next; one holding Jellyfin's `/socket` open stops being
-a remote-control target when the socket next checks its token, within 30
-seconds.
+stay on their own page, the main profile's. An app ended here, or
+however its sign-in ends, is refused whatever it asks next, and one
+holding Jellyfin's `/socket` open stops being a remote-control target at
+once: the socket checks its token again as the sign-in ends.
 
 Administrators see members' accounts' in the account's settings, and end
 them there; the owner's and administrators' accounts' are the owner's

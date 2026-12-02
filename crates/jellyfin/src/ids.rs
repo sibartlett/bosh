@@ -66,11 +66,11 @@ impl Keys {
         self.id(&[b"name", kind.as_bytes(), name.as_bytes()])
     }
 
-    /// The tag of `profile`'s picture set at `updated`: keyed, so only who
-    /// was given it (a token of the profile's account) can load the picture
-    /// without a token.
-    pub(crate) fn picture_tag(&self, profile: Uuid, updated: i64) -> Uuid {
-        self.id(&[b"profile picture", profile.as_bytes(), &updated.to_be_bytes()])
+    /// The tag of `profile`'s picture set at `updated`, as given to the
+    /// Jellyfin token `token`: keyed, so only who was given it can load the
+    /// picture without a token, and only while that token holds.
+    pub(crate) fn picture_tag(&self, profile: Uuid, updated: i64, token: Uuid) -> Uuid {
+        self.id(&[b"profile picture", profile.as_bytes(), &updated.to_be_bytes(), token.as_bytes()])
     }
 
     /// The Live TV view's id.

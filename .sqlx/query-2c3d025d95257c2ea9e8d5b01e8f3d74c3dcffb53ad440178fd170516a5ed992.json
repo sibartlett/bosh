@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT COUNT(*) FROM quick_connect_requests",
+  "query": "SELECT COUNT(*) FROM quick_connect_requests WHERE network = ?1",
   "describe": {
     "columns": [
       {
@@ -11,11 +11,11 @@
       }
     ],
     "parameters": {
-      "Right": 0
+      "Right": 1
     },
     "nullable": [
       false
     ]
   },
-  "hash": "6f33a8441811d3a62023d3b873a5e98ef02f9ab64926a4704c8a8ce9f5d84cad"
+  "hash": "2c3d025d95257c2ea9e8d5b01e8f3d74c3dcffb53ad440178fd170516a5ed992"
 }

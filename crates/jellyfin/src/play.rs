@@ -112,6 +112,10 @@ fn stream_routes() -> Router<Jellyfin> {
 #[derive(Debug, Clone)]
 pub(crate) struct Play {
     id: String,
+    /// The order it was started in among plays, or last started again
+    /// ([`Plays::insert`]): a report naming an older one than the app last
+    /// started came late.
+    number: u64,
     token: Uuid,
     profile: Uuid,
     work: Uuid,
@@ -152,14 +156,21 @@ pub(crate) struct Plays {
     order: VecDeque<String>,
     sources: HashMap<String, Given>,
     sources_order: VecDeque<String>,
+    /// The number the next new play is given.
+    next: u64,
 }
 
 impl Plays {
-    /// Remembers a play, as the newest: one played on goes to the back.
-    fn insert(&mut self, play: Play) {
+    /// Remembers a play, as the newest, numbered after every other: one
+    /// played on goes to the back, and is numbered again, as the app went
+    /// back to it. Answers its number.
+    fn insert(&mut self, mut play: Play) -> u64 {
         if self.plays.contains_key(&play.id) {
             self.order.retain(|id| *id != play.id);
         }
+        self.next += 1;
+        play.number = self.next;
+        let number = play.number;
         self.order.push_back(play.id.clone());
         self.plays.insert(play.id.clone(), play);
         while self.order.len() > PLAYS_AT_MOST {
@@ -167,6 +178,7 @@ impl Plays {
                 self.plays.remove(&old);
             }
         }
+        number
     }
 
     /// The token whose play is playback's session `session`.
@@ -296,6 +308,8 @@ async fn start(
     jellyfin.end_live_on(token.profile, device);
     let play = Play {
         id: continues.map_or_else(|| new_play_id(jellyfin), |p| p.id.clone()),
+        // Given as it's remembered.
+        number: 0,
         token: token.id,
         profile: token.profile,
         work,
@@ -312,7 +326,8 @@ async fn start(
         unreported: continues.is_none(),
         watched: continues.is_some_and(|p| p.watched),
     };
-    jellyfin.plays().insert(play.clone());
+    let mut play = play;
+    play.number = jellyfin.plays().insert(play.clone());
     Ok((play, played))
 }
 
@@ -967,6 +982,9 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     let token = &caller.token;
     let work = body.str("ItemId").and_then(parse);
     let named = body.str("PlaySessionId").and_then(|id| jellyfin.plays().named(id, token.id, work));
+    // Only a play it named orders its report: the latest of a work may be
+    // another viewing.
+    let order = named.as_ref().map(|p| p.number);
     let play = match (named, work) {
         (Some(play), _) => Some(play),
         (None, Some(work)) => jellyfin.plays().latest(token.id, work, false),
@@ -977,7 +995,7 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
     let Some(work) = work.or(play.as_ref().map(|p| p.work)) else { return Ok(StatusCode::NO_CONTENT) };
     // A stop needs no place for the app's state as a target.
     if reported == Reported::Stopped && given.is_none() && play.is_none() {
-        jellyfin.app_reported(caller, None, AppReported::Stopped(work, None)).await;
+        jellyfin.app_reported(caller, None, order, AppReported::Stopped(work, None)).await;
         return Ok(StatusCode::NO_CONTENT);
     }
     let position = match (&play, given) {
@@ -1005,7 +1023,7 @@ async fn report(jellyfin: &Jellyfin, caller: &Caller, body: &Body, reported: Rep
             Reported::Started => AppReported::Started(AppReport::of(body, work, position, paused)),
             _ => AppReported::Progress(AppReport::of(body, work, position, paused)),
         };
-        jellyfin.app_reported(caller, copy, app).await;
+        jellyfin.app_reported(caller, copy, order, app).await;
     }
     let report = Report { position_ms: position, state, measures: playback::Measures::default(), touched: false };
     // Only the play named (or, unnamed, the latest): a report for an old
@@ -1476,6 +1494,7 @@ mod tests {
     fn play(id: &str, token: u128, work: u128, direct: bool) -> Play {
         Play {
             id: id.into(),
+            number: 0,
             token: Uuid::from_u128(token),
             profile: Uuid::from_u128(9),
             work: Uuid::from_u128(work),
@@ -1492,6 +1511,18 @@ mod tests {
             unreported: true,
             watched: false,
         }
+    }
+
+    #[test]
+    fn plays_are_numbered_as_given_out() {
+        let mut plays = Plays::default();
+        plays.insert(play("a", 1, 2, true));
+        plays.insert(play("b", 1, 3, true));
+        let number = |plays: &Plays, id: &str| plays.named(id, Uuid::from_u128(1), None).map(|p| p.number);
+        assert!(number(&plays, "a") < number(&plays, "b"));
+        // Played on, as an app going back to it does, it's the latest.
+        plays.insert(play("a", 1, 2, true));
+        assert!(number(&plays, "a") > number(&plays, "b"));
     }
 
     #[test]

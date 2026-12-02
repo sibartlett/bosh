@@ -345,3 +345,21 @@ async fn a_long_device_id_signing_in_again_still_replaces_its_sign_in() {
     s.accounts.jellyfin_sign_in("sam", made.password.expose(), &other, &device()).await.unwrap();
     assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 2);
 }
+
+#[tokio::test]
+async fn an_app_sending_no_device_id_signing_in_again_replaces_its_sign_in() {
+    let s = setup().await;
+    let sam = owner(&s).await;
+    let made = s.accounts.make_app_password(&sam, "Home Assistant").await.unwrap();
+    let app = AppDevice { device_id: String::new(), ..home_assistant() };
+    for _ in 0..3 {
+        s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &device()).await.unwrap();
+    }
+    assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 1, "the same names from the same address");
+    // Another app, or the same from elsewhere, is another device.
+    let kodi = AppDevice { app: "Kodi".into(), ..app.clone() };
+    s.accounts.jellyfin_sign_in("sam", made.password.expose(), &kodi, &device()).await.unwrap();
+    let away = Device { address: Some("192.168.1.10".parse::<IpAddr>().unwrap()), ..device() };
+    s.accounts.jellyfin_sign_in("sam", made.password.expose(), &app, &away).await.unwrap();
+    assert_eq!(s.accounts.apps(&sam).await.unwrap().jellyfin.len(), 3);
+}

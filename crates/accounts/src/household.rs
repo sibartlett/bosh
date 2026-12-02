@@ -663,6 +663,9 @@ impl Accounts {
             _ => {}
         }
         tx.commit().await?;
+        if change.disabled == Some(true) {
+            self.sign_ins_may_have_ended();
+        }
         let mut account = self.account_row(id).await?;
         hide_sessions_use(viewer, &mut account);
         Ok(account)
@@ -685,6 +688,7 @@ impl Accounts {
         // in the other parts goes by the database's trigger.
         sqlx::query!("DELETE FROM accounts WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         tracing::info!(account = %id, by = %viewer.account, "an account was deleted");
         Ok(())
     }
@@ -706,6 +710,7 @@ impl Accounts {
             .await?;
         end_everything(&mut tx, id, None, None).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         tracing::info!(account = %id, by = %viewer.account, "an administrator set an account's password");
         Ok(())
     }
@@ -948,6 +953,7 @@ impl Accounts {
         sqlx::query!("DELETE FROM sessions WHERE profile_id = ?1", id).execute(&mut *tx).await?;
         sqlx::query!("DELETE FROM profiles WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         Ok(())
     }
 
@@ -1078,6 +1084,7 @@ impl Accounts {
         let mut tx = self.inner.db.write().await?;
         end_everything(&mut tx, account, keep, None).await?;
         tx.commit().await?;
+        self.sign_ins_may_have_ended();
         Ok(())
     }
 
@@ -1137,6 +1144,9 @@ impl Accounts {
             .await?;
         }
         tx.commit().await?;
+        if sign_out_elsewhere {
+            self.sign_ins_may_have_ended();
+        }
         Ok(())
     }
 }

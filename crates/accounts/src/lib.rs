@@ -443,6 +443,12 @@ struct Inner {
     /// Told when the owner changes: the first account is made, or
     /// ownership is handed over.
     owner_changed: tokio::sync::watch::Sender<()>,
+    /// Told when Jellyfin sign-ins may have ended: whenever a Jellyfin
+    /// token is deleted (signed out, ended in Apps and devices, signed out
+    /// everywhere, an account disabled or deleted, a Quick Connect approval
+    /// undone, a device's sign-in replaced, a profile's least recently
+    /// used past the most it holds).
+    sign_ins_ended: tokio::sync::watch::Sender<()>,
 }
 
 /// The accounts. Cheap to clone.
@@ -508,6 +514,7 @@ impl Accounts {
                 limits: OnceLock::new(),
                 discovery_changed: tokio::sync::watch::Sender::new(()),
                 owner_changed: tokio::sync::watch::Sender::new(()),
+                sign_ins_ended: tokio::sync::watch::Sender::new(()),
             }),
         }
     }
@@ -532,6 +539,20 @@ impl Accounts {
 
     fn owner_changed(&self) {
         self.inner.owner_changed.send_replace(());
+    }
+
+    /// Each time Jellyfin sign-ins may have ended from now on, once it's
+    /// saved: what holds one open (an app's socket) checks it again at
+    /// once, rather than at its next timed check. It doesn't say whose, so
+    /// every one checks; sign-ins end seldom.
+    pub fn sign_ins_ended(&self) -> tokio::sync::watch::Receiver<()> {
+        self.inner.sign_ins_ended.subscribe()
+    }
+
+    /// Tells [`Accounts::sign_ins_ended`]'s listeners: called after the
+    /// write commits, so a check made then sees it.
+    pub(crate) fn sign_ins_may_have_ended(&self) {
+        self.inner.sign_ins_ended.send_replace(());
     }
 
     fn limits(&self) -> &dyn ProfileLimitsSink {

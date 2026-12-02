@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM quick_connect_requests\n             WHERE id = ?1 AND account_id = ?2 AND approved IS NOT NULL AND (approved_by = ?3 OR ?4) AND expires > ?5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "fe86c592ff7ba4cae73dfd6076c7734048ff47f690ac80eada0b4a1a75acdeac"
+}

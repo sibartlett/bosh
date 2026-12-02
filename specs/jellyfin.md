@@ -154,10 +154,16 @@ Rules:
 - Codes are 6 digits, so approving is limited: 10 wrong codes in a
   minute for a person locks Quick Connect for them for 10 minutes. Starting
   codes is limited per address (an IPv6 address's /64 counted as one):
-  20 in 10 minutes. At most 1000 wait at
-  once.
+  20 in 10 minutes. At most 100 wait at once from one network (an IPv4
+  address's /24, an IPv6 address's /48), and at most 10,000 from away
+  from home in all; codes asked from a local network don't count toward
+  the second bound, so the household's own apps get theirs whatever floods
+  in from outside.
 - The token remembers it came by Quick Connect and which profile
   approved it, for [Apps and devices](accounts.md#apps-and-devices).
+  Straight after approving, the approval can be undone
+  ([accounts.md](accounts.md#quick-connect-approval)): before the app
+  signs in it never does; after, the app it signed in ends.
 - A code can only be approved by someone signed in, so guessing one gets
   nothing; the risk is someone being talked into approving another's code,
   which the page's warning and the device's details are there to stop.
@@ -188,8 +194,9 @@ Jellyfin user to the apps:
   in a path (`/Users/{id}/Items`) must be the token's.
 - **The profile's picture** is its user's (`PrimaryImageTag`; `/UserImage?userId=` and `/Users/{id}/Images/Primary`). With a
   token, any profile of its account's shows. Apps' image loaders send no
-  token, so without one it loads with its `tag`, which is keyed and given
-  only to the account's tokens: a profile's id alone opens nothing.
+  token, so without one it loads with its `tag`, which is keyed for the
+  token it was given to: a profile's id alone opens nothing, and a tag
+  opens nothing once its token ends.
 - **Changing the password** (`POST /Users/Password`, `{"CurrentPw",
   "NewPw"}`): the password is the account's, not a profile's, so only a
   token for the account's main profile changes it, with the current one,
@@ -876,17 +883,22 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   opens, answers every `KeepAlive` (Swiftfin drops a socket whose
   keep-alives go unanswered), says `ForceKeepAlive` again to a socket
   silent for 45 seconds and closes one silent for 60 (4408). It checks the
-  token every 30 seconds, without counting as using it, and closes (4401)
-  when the sign-in ended, or when it couldn't be checked for 5 minutes, as
-  the server's own sockets do; signing out in the app (`/Sessions/Logout`)
-  takes the app off the targets at once. An app may send 5 messages a
+  token every 30 seconds, and at once when sign-ins may have ended (an
+  app ended in Apps and devices, signed out everywhere, an account
+  disabled or deleted, a password changed or set), without counting as
+  using it, and closes (4401) when the sign-in ended, or when it couldn't
+  be checked for 5 minutes, as the server's own sockets do; an app whose
+  sign-in ended is no target from then on, as signing out in the app
+  (`/Sessions/Logout`) takes it off the targets at once. An app may send 5 messages a
   second (bursts of 20), and is closed (1008) past 100 refused.
 - **What an app can do** is what it last said in `/Sessions/Capabilities`
   (query, lists repeated or joined; Swiftfin) or
   `/Sessions/Capabilities/Full` (body; Moonfin): `SupportsMediaControl`,
-  `SupportedCommands` and `PlayableMediaTypes`, kept in memory for its
-  sign-in as Jellyfin keeps them for its session (the apps say them again
-  as they connect).
+  `SupportedCommands` and `PlayableMediaTypes`, kept for its sign-in as
+  Jellyfin keeps them for its session, in memory and with the sign-in
+  itself, so a restart, or an app forgotten from memory (past 4096, the
+  longest unseen without a socket open), is a target again as its socket
+  opens, before it says them again.
 - **The web client controls Jellyfin apps**: an app that said
   `SupportsMediaControl`, while its socket is open, is a target
   ([api.md](api.md#remote-control)) of kind `jellyfin_app`, a player of
@@ -896,7 +908,10 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   several sockets open, commands go to the newest; one closing leaves the
   others. Its state is its reports' (`/Sessions/Playing`, `/Progress`,
   `/Stopped`: the title, place, paused, volume, tracks; the tracks to
-  choose from are its copy's). Reports carry no order, so a late one is
+  choose from are its copy's). Reports carry no order of their own, but
+  most name their play (`PlaySessionId`), which the server gave out in
+  order: a report, a start too, of a play older than the latest one
+  started came late, and changes nothing. One naming no play known is
   judged: progress for a title it moved on from by starting another, or
   from before where it stopped a title, changes nothing, nor does a stop
   for a title other than the one playing. It takes `pause`, `resume`,

@@ -628,6 +628,23 @@ test("Quick Connect looks a code up, says where it came from, and approves it as
   expect((screen.getByLabelText("Code from the app") as HTMLInputElement).value).toBe("");
 });
 
+test("an approval is undone straight after", async () => {
+  const sent = signedIn({
+    "POST /api/v1/quick-connect/lookup": () => ({ status: 200, body: waiting }),
+    "POST /api/v1/quick-connect/approve": () => ({ status: 200, body: { profile: { id: KIDS, name: "Kids" } } }),
+    "POST /api/v1/quick-connect/undo": () => ({ status: 204 }),
+  });
+  start("/account/quick-connect");
+  await userEvent.type(await screen.findByLabelText("Code from the app"), "482913");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  await userEvent.click(await screen.findByRole("button", { name: /Approve as/ }));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Undone: Swiftfin on Living Room Apple TV isn't signed in.")).toBeTruthy();
+  expect(sentTo(sent, "POST /api/v1/quick-connect/undo")[0]?.body).toEqual({ request: waiting.id });
+  await userEvent.click(screen.getByRole("button", { name: "Enter another code" }));
+  expect((screen.getByLabelText("Code from the app") as HTMLInputElement).value).toBe("");
+});
+
 test("too many wrong codes lock Quick Connect for a while", async () => {
   signedIn({
     "POST /api/v1/quick-connect/lookup": () => ({

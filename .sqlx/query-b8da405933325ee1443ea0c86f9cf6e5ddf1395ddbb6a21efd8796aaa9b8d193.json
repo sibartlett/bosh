@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens\n             WHERE id = ?1 AND account_id = ?2 AND made_by = 'quick_connect' AND (approved_by = ?3 OR ?4)\n                   AND created >= ?5",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "b8da405933325ee1443ea0c86f9cf6e5ddf1395ddbb6a21efd8796aaa9b8d193"
+}

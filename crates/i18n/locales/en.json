@@ -633,6 +633,8 @@
   "quickConnect": {
     "notACode": "Send the code the app shows.",
     "notAnApproval": "Send the code, the profile, and its PIN where it needs one.",
+    "notARequest": "Send the request approved.",
+    "nothingToUndo": "There's nothing left to undo: the app was ended, or it signed in too long ago. End it in Apps and devices.",
     "notWaiting": "No app is waiting with that code. Check it, or get a new one from the app: a code lasts 10 minutes and is used once.",
     "locked": "Too many wrong codes. Try again in a few minutes.",
     "off": "An administrator turned Quick Connect off."

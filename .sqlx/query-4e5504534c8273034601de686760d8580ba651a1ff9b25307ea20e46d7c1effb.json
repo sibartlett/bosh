@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT t.id AS \"id: Uuid\", t.account_id AS \"account: Uuid\", t.profile_id AS \"profile: Uuid\",\n                      t.device_id, t.app, t.version, t.device, t.last_used, p.role, a.disabled AS \"disabled: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\"\n               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id\n               WHERE t.id = ?1",
+  "query": "SELECT t.id AS \"id: Uuid\", t.account_id AS \"account: Uuid\", t.profile_id AS \"profile: Uuid\",\n                      t.device_id, t.app, t.version, t.device, t.capabilities, t.last_used, p.role, a.disabled AS \"disabled: bool\",\n                      a.password_change_needed AS \"password_change_needed: bool\"\n               FROM jellyfin_tokens t JOIN accounts a ON a.id = t.account_id JOIN profiles p ON p.id = t.profile_id\n               WHERE t.token_hash = ?1",
   "describe": {
     "columns": [
       {
@@ -81,8 +81,19 @@
         }
       },
       {
-        "name": "last_used",
+        "name": "capabilities",
         "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jellyfin_tokens",
+            "name": "capabilities"
+          }
+        }
+      },
+      {
+        "name": "last_used",
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +104,7 @@
       },
       {
         "name": "role",
-        "ordinal": 8,
+        "ordinal": 9,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -104,7 +115,7 @@
       },
       {
         "name": "disabled: bool",
-        "ordinal": 9,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -115,7 +126,7 @@
       },
       {
         "name": "password_change_needed: bool",
-        "ordinal": 10,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -136,11 +147,12 @@
       false,
       false,
       false,
+      true,
       false,
       false,
       false,
       false
     ]
   },
-  "hash": "5151422fb2780f9ada68068751b853a0942c6a8bd04ccf5a95701aa8255aa92c"
+  "hash": "4e5504534c8273034601de686760d8580ba651a1ff9b25307ea20e46d7c1effb"
 }

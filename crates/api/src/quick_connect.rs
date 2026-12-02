@@ -175,6 +175,52 @@ pub(crate) async fn approve(
     }
 }
 
+/// The approval to undo.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct QuickConnectUndo {
+    /// The request approved (its `id`).
+    request: Uuid,
+}
+
+/// Undoes an approval made from this account: before the app signs in, it
+/// never does; after, the app it signed in is ended. Only the profile that
+/// approved it, or the account's main profile, undoes it.
+#[utoipa::path(
+    post,
+    path = "/quick-connect/undo",
+    operation_id = "undo_quick_connect",
+    tag = "account",
+    request_body = QuickConnectUndo,
+    responses(
+        (status = 204, description = "Undone"),
+        (status = 400, description = "The body isn't a request", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "Nothing of this profile's to undo: never approved, ended before the app signed in, undone already, the app ended, or signed in more than 10 minutes ago", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn undo(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    request: Result<Json<QuickConnectUndo>, JsonRejection>,
+) -> Response {
+    let viewer = match session(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "quickConnect.notARequest").into_response();
+    };
+    match state.accounts.undo_quick_connect(&viewer, request.request).await {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(accounts::AccountsError::NotFound) => {
+            ApiError::new(ErrorCode::NotFound, "quickConnect.nothingToUndo").into_response()
+        }
+        Err(err) => error(err),
+    }
+}
+
 /// Settings → Other apps: the Jellyfin-compatible API's settings.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct OtherAppsSettings {

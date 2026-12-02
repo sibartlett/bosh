@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM jellyfin_tokens\n                 WHERE app_password_id = ?1 AND device_id = '' AND app = ?2 AND device = ?3 AND address = ?4",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "959a3a794e5e28ee24a7414b9c9d5daf0d2a7ada899a51ff49831e5ceef09f39"
+}

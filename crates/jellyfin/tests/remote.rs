@@ -55,6 +55,11 @@ struct Server {
 /// A server with two accounts and one movie, whose app sockets check their
 /// sign-in every second, serving on a port of its own.
 async fn server() -> Server {
+    server_checking_every(Duration::from_secs(1)).await
+}
+
+/// The server, its sockets checking their sign-ins every `check`.
+async fn server_checking_every(check: Duration) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     let kept_db = db.clone();
@@ -138,7 +143,7 @@ async fn server() -> Server {
         Arc::new(SessionAuth::new(accounts.clone())),
     )
     .with_playback(playback.clone())
-    .with_session_check(Duration::from_secs(1));
+    .with_session_check(check);
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
@@ -150,7 +155,7 @@ async fn server() -> Server {
         api.server_language(),
     )
     .with_targets(api.targets().clone())
-    .with_session_check(Duration::from_secs(1));
+    .with_session_check(check);
     // Stops from Activity reach the apps playing (web.md#activity).
     tokio::spawn(jellyfin.clone().tell_stops(playback_changes));
     let api = api.with_front(Arc::new({
@@ -415,6 +420,35 @@ async fn an_apps_socket_closes_when_its_sign_in_ends() {
         }
     }
     until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
+}
+
+#[tokio::test]
+async fn an_app_ended_elsewhere_is_no_target_at_once() {
+    // Sockets check their sign-ins only hourly here: what ends one is told.
+    let s = server_checking_every(Duration::from_secs(3600)).await;
+    let (_token, mut socket, id) = moonfin(&s).await;
+    let mut web = web_socket(&s, &s.sam).await;
+    assert_eq!(target(&mut web, &id).await["kind"], "jellyfin_app");
+    let main = s.accounts.session(s.sam.split_once('=').unwrap().1).await.unwrap().unwrap();
+    s.accounts.sign_out_everywhere(&main, main.account).await.unwrap();
+    loop {
+        let message = next(&mut socket).await;
+        if let Some(code) = message.get("closed") {
+            assert_eq!(code, jellyfin::CLOSE_SIGNED_OUT);
+            break;
+        }
+    }
+    until(&mut web, |m| m["type"] == "target_gone" && m["id"] == id).await;
+}
+
+#[tokio::test]
+async fn what_an_app_can_do_is_kept_with_its_sign_in() {
+    let s = server().await;
+    let (token, _socket, _id) = moonfin(&s).await;
+    let kept = s.accounts.jellyfin_token(&token).await.unwrap().unwrap().capabilities.unwrap();
+    let kept: Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept["media_control"], true);
+    assert!(kept["commands"].as_array().unwrap().iter().any(|c| c == "SetVolume"), "{kept}");
 }
 
 #[tokio::test]

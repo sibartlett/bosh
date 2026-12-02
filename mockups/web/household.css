@@ -2845,6 +2845,11 @@ body.is-restoring {
   max-width: 44rem;
   margin-top: var(--space-stack);
 }
+.qc-done-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
 @media (max-width: 680px) {
   .qc-check {
     padding: 16px;

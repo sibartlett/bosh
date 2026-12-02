@@ -167,6 +167,9 @@ struct Inner {
     /// The apps heard from: what each can do, its socket, and its place
     /// among the targets.
     apps: Mutex<sessions::Apps>,
+    /// Held while what an app can do is written with its sign-in, so the
+    /// writes go one at a time, each of what memory holds then.
+    capabilities_written: tokio::sync::Mutex<()>,
     /// Libraries whose titles changed ([`Jellyfin::library_changed`]).
     library_changes: tokio::sync::broadcast::Sender<uuid::Uuid>,
     /// How often a socket checks its sign-in: set by
@@ -220,6 +223,7 @@ impl Jellyfin {
                 server_language,
                 targets: OnceLock::new(),
                 apps: Mutex::default(),
+                capabilities_written: tokio::sync::Mutex::const_new(()),
                 library_changes: tokio::sync::broadcast::Sender::new(LIBRARY_CHANGES_KEPT),
                 session_check: OnceLock::new(),
                 stopping: tokio::sync::watch::Sender::new(false),

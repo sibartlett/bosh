@@ -1331,6 +1331,8 @@ async fn swiftfin_changes_the_password_and_reads_the_rest_of_its_settings() {
     tx.commit().await.unwrap();
     let me = s.get(&token, "/Users/Me").await;
     let tag = me["PrimaryImageTag"].as_str().unwrap();
+    let others = s.get(&other, "/Users/Me").await["PrimaryImageTag"].as_str().unwrap().to_owned();
+    assert_ne!(tag, others, "each sign-in is given its own tag");
     let picture = s.send(Method::GET, &format!("/UserImage?userId={user}&tag={tag}"), None, Some(&token)).await;
     assert_eq!(picture.status(), StatusCode::OK);
     assert_eq!(bytes(picture).await, face);
@@ -1363,6 +1365,11 @@ async fn swiftfin_changes_the_password_and_reads_the_rest_of_its_settings() {
     // This app stays signed in; every other ends.
     assert_eq!(s.send(Method::GET, "/Users/Me", None, Some(&token)).await.status(), StatusCode::OK);
     assert_eq!(s.send(Method::GET, "/Users/Me", None, Some(&other)).await.status(), StatusCode::UNAUTHORIZED);
+    // The tag given to the sign-in that ended opens nothing now; this one's still does.
+    let ended = s.send(Method::GET, &format!("/UserImage?userId={user}&tag={others}"), None, None).await;
+    assert_eq!(ended.status(), StatusCode::NOT_FOUND);
+    let kept = s.send(Method::GET, &format!("/UserImage?userId={user}&tag={tag}"), None, None).await;
+    assert_eq!(kept.status(), StatusCode::OK);
     let old = json!({ "Username": "sam", "Pw": PASSWORD });
     let signed = s.send(Method::POST, "/Users/AuthenticateByName", Some(old), None).await;
     assert_eq!(signed.status(), StatusCode::UNAUTHORIZED);

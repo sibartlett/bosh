@@ -24,7 +24,8 @@ type Waiting = components["schemas"]["QuickConnectRequestView"];
 type Stage =
   | { kind: "enter" }
   | { kind: "check"; code: string; request: Waiting; endsAt: number }
-  | { kind: "done"; request: Waiting; as: string };
+  | { kind: "done"; request: Waiting; as: string }
+  | { kind: "undone"; request: Waiting };
 
 /** "482913" as people read it: "482 913". */
 function spaced(code: string): string {
@@ -139,25 +140,35 @@ export function QuickConnectArea({ me }: { me: Me }) {
     );
   }
   if (stage.kind === "done") {
+    return (
+      <div className="flex flex-col gap-6">
+        {head}
+        <Done
+          me={me}
+          request={stage.request}
+          as={stage.as}
+          onAnother={() => back()}
+          onUndone={() => setStage({ kind: "undone", request: stage.request })}
+        />
+      </div>
+    );
+  }
+  if (stage.kind === "undone") {
     const { request } = stage;
     return (
       <div className="flex flex-col gap-6">
         {head}
         <div role="status" className="max-w-[44rem]">
           <Notice
-            tone="good"
+            tone="trouble"
+            icon="undo"
             live={false}
-            title={t("quickConnect.doneTitle", {
+            title={t("quickConnect.undoneTitle", {
               app: request.app || t("quickConnect.anApp"),
               device: request.device || t("quickConnect.aDevice"),
-              name: stage.as,
             })}
             action={<Button onClick={() => back()}>{t("quickConnect.another")}</Button>}
-          >
-            <p className="text-pretty">
-              {me.profile.main ? t("quickConnect.doneLine") : t("quickConnect.doneLineMain")}
-            </p>
-          </Notice>
+          />
         </div>
       </div>
     );
@@ -228,6 +239,44 @@ export function QuickConnectArea({ me }: { me: Me }) {
         )}
         {other && <Problem error={asError(lookup.error)} />}
       </form>
+    </div>
+  );
+}
+
+/** Approved: who the app signs in as, with Undo straight after, before or after the app signs in. */
+function Done(props: { me: Me; request: Waiting; as: string; onAnother: () => void; onUndone: () => void }) {
+  const { t } = useTranslation("account");
+  const { request } = props;
+  const undo = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/quick-connect/undo", { body: { request: request.id } })),
+    onSuccess: props.onUndone,
+  });
+  return (
+    <div role="status" className="flex max-w-[44rem] flex-col gap-4">
+      <Notice
+        tone="good"
+        live={false}
+        title={t("quickConnect.doneTitle", {
+          app: request.app || t("quickConnect.anApp"),
+          device: request.device || t("quickConnect.aDevice"),
+          name: props.as,
+        })}
+        action={
+          <div className="flex flex-wrap gap-3">
+            <Button onClick={props.onAnother} disabled={undo.isPending}>
+              {t("quickConnect.another")}
+            </Button>
+            <Button kind="quiet" onClick={() => undo.mutate()} busy={undo.isPending && t("quickConnect.undoing")}>
+              {t("quickConnect.undo")}
+            </Button>
+          </div>
+        }
+      >
+        <p className="text-pretty">
+          {props.me.profile.main ? t("quickConnect.doneLine") : t("quickConnect.doneLineMain")}
+        </p>
+      </Notice>
+      {undo.error && <Problem error={asError(undo.error)} />}
     </div>
   );
 }

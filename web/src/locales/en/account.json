@@ -326,7 +326,10 @@
     "doneTitle": "{{app}} on {{device}} is signing in as {{name}}.",
     "doneLine": "It shows in Apps and devices, where it can be ended.",
     "doneLineMain": "It shows in the account's Apps and devices, where its main profile can end it.",
-    "another": "Enter another code"
+    "another": "Enter another code",
+    "undo": "Undo",
+    "undoing": "Undoing…",
+    "undoneTitle": "Undone: {{app}} on {{device}} isn't signed in."
   },
   "look": {
     "title": "Appearance",

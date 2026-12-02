@@ -17100,6 +17100,61 @@
         "x-access": "session"
       }
     },
+    "/api/v1/quick-connect/undo": {
+      "post": {
+        "tags": [
+          "account"
+        ],
+        "summary": "Undoes an approval made from this account: before the app signs in, it\nnever does; after, the app it signed in is ended. Only the profile that\napproved it, or the account's main profile, undoes it.",
+        "operationId": "undo_quick_connect",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuickConnectUndo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Undone"
+          },
+          "400": {
+            "description": "The body isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Nothing of this profile's to undo: never approved, ended before the app signed in, undone already, the app ended, or signed in more than 10 minutes ago",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/remote": {
       "get": {
         "tags": [
@@ -31998,6 +32053,21 @@
             "description": "The app's version, as it says."
           }
         }
+      },
+      "QuickConnectUndo": {
+        "type": "object",
+        "description": "The approval to undo.",
+        "required": [
+          "request"
+        ],
+        "properties": {
+          "request": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The request approved (its `id`)."
+          }
+        },
+        "additionalProperties": false
       },
       "QuietHoursRequest": {
         "type": "object",

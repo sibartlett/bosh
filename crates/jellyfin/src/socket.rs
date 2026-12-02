@@ -12,10 +12,11 @@
 //! answer), says `ForceKeepAlive` again to a socket silent for 45 seconds,
 //! and closes one silent for 60.
 //!
-//! The sign-in is checked every [`SESSION_CHECKED_EVERY`]: the socket
-//! closes with [`CLOSE_SIGNED_OUT`] when it ended, or when it couldn't be
-//! checked for [`UNCHECKED_AT_MOST`], as the server's own events stream
-//! does. The check doesn't count as using the sign-in, so an app left open
+//! The sign-in is checked every [`SESSION_CHECKED_EVERY`], and at once
+//! when the accounts say a Jellyfin token was deleted: the socket closes
+//! with [`CLOSE_SIGNED_OUT`] when it ended, and the app is no target from
+//! then; or when it couldn't be checked for [`UNCHECKED_AT_MOST`], as the
+//! server's own events stream does. The check doesn't count as using the sign-in, so an app left open
 //! doesn't keep it from ending when idle.
 
 use std::collections::HashMap;
@@ -87,6 +88,9 @@ async fn socket(
     let client = Client::of(&headers);
     let raw = client.token.clone().or_else(|| query_value(uri.query(), &["api_key", "apikey"]));
     let Some(raw) = raw else { return JfError::Unauthorized.into_response() };
+    // Told from before the token's checked: a sign-in ending meanwhile
+    // isn't missed.
+    let ended = jellyfin.inner.accounts.sign_ins_ended();
     let token = match jellyfin.inner.accounts.jellyfin_token(&raw).await {
         Ok(Some(token)) => token,
         Ok(None) => return JfError::Unauthorized.into_response(),
@@ -106,6 +110,7 @@ async fn socket(
         limits,
         client,
         language,
+        ended,
         unchecked: None,
         feed: None,
         pace: Pace { tokens: BURST, at: Duration::ZERO, refused: 0 },
@@ -124,6 +129,8 @@ struct Socket {
     limits: limits::Effective,
     client: Client,
     language: &'static str,
+    /// Told when sign-ins may have ended.
+    ended: tokio::sync::watch::Receiver<()>,
     /// Since when its sign-in couldn't be checked, on the server's clock.
     unchecked: Option<Duration>,
     /// The sessions feed it asked for.
@@ -285,6 +292,7 @@ impl Socket {
                     Err(broadcast::error::RecvError::Closed) => return,
                 },
                 _ = check.tick() => self.checked().await,
+                Ok(()) = self.ended.changed() => self.checked().await,
                 _ = alive.tick() => match silence(self.now().saturating_sub(heard), reminded) {
                     Silence::Fine => Next::Carry,
                     Silence::Remind => {
@@ -492,10 +500,16 @@ impl Socket {
                 self.token = token;
                 Next::Carry
             }
-            Ok(_) => Next::Close(CLOSE_SIGNED_OUT, "Signed out."),
+            Ok(_) => {
+                // No target from now, whichever of its sockets sees it first.
+                self.jellyfin.forget_app(self.token.id);
+                Next::Close(CLOSE_SIGNED_OUT, "Signed out.")
+            }
             Err(err) => {
                 let since = *self.unchecked.get_or_insert(now);
                 if now.saturating_sub(since) >= UNCHECKED_AT_MOST {
+                    // Only this socket: another of the app's may yet be
+                    // checked.
                     return Next::Close(CLOSE_SIGNED_OUT, "The sign-in can't be checked.");
                 }
                 tracing::warn!("a Jellyfin app's sign-in can't be checked now, so it's taken as holding: {err}");
