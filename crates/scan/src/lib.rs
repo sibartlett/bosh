@@ -1003,8 +1003,10 @@ impl Scanner {
 
 /// Says what a scan did, for its record. One that changed nothing (a
 /// walk that found the folder as it was, a location offline, files still
-/// being written) found nothing to do: re-scans every few minutes aren't
-/// kept as runs.
+/// being written, folders that can't be read) found nothing to do:
+/// re-scans every few minutes aren't kept as runs. So a folder that has
+/// just become unreadable isn't kept either, as a scan doesn't know which
+/// it couldn't read before.
 fn report_scan(job: &JobCx, s: &Scanned) {
     let parts = [
         (s.added, "added"),

@@ -20,7 +20,7 @@ use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::pin::Pin;
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -66,6 +66,8 @@ const PICK_SCAN_MOST: usize = 8192;
 const LOOK_EVERY: Duration = Duration::from_secs(60);
 /// Each kind's own next time (milliseconds since 1970).
 type NextTimes = Vec<(&'static str, i64)>;
+/// A run's end forgets next times asked longer ago than this.
+const FORGET_NEXT_TIMES_AFTER_MS: i64 = 5_000;
 
 /// How long the handlers' next times ([`Handler::next_time`]) are kept
 /// before they're asked again: Tasks asks every few seconds.
@@ -345,6 +347,7 @@ impl Builder {
                 stopping: watch::Sender::new(false),
                 state: Mutex::new(State::default()),
                 next_times: Mutex::new(None),
+                next_times_generation: AtomicU64::new(0),
             }),
         }
     }
@@ -373,6 +376,9 @@ struct Inner {
     state: Mutex<State>,
     /// The handlers' next times, and when they were asked.
     next_times: Mutex<Option<(i64, NextTimes)>>,
+    /// Raised as they're forgotten, so an asking that began before isn't
+    /// kept.
+    next_times_generation: AtomicU64,
 }
 
 struct State {
@@ -611,7 +617,7 @@ impl Jobs {
         if let Err(err) = written {
             tracing::warn!(kind = %ended.kind, "can't record a job's run: {err}");
         }
-        self.forget_next_times();
+        self.forget_next_times_after_a_run(now);
     }
 
     /// The queue as Activity → Tasks shows it (web.md#activity): what runs
@@ -721,6 +727,7 @@ impl Jobs {
         let times = match kept {
             Some((asked, times)) if (0..ms(NEXT_TIMES_KEPT)).contains(&now.saturating_sub(asked)) => times,
             _ => {
+                let generation = self.inner.next_times_generation.load(Ordering::SeqCst);
                 let mut times = Vec::new();
                 for (kind, handler) in &self.inner.handlers {
                     if let Some(at) = handler.next_time(now).await {
@@ -728,19 +735,31 @@ impl Jobs {
                     }
                 }
                 times.sort();
-                *self.inner.next_times.lock().unwrap_or_else(PoisonError::into_inner) = Some((now, times.clone()));
+                let mut kept = self.inner.next_times.lock().unwrap_or_else(PoisonError::into_inner);
+                if self.inner.next_times_generation.load(Ordering::SeqCst) == generation {
+                    *kept = Some((now, times.clone()));
+                }
                 times
             }
         };
+        let running: HashSet<String> = self.state().running.values().map(|r| r.kind.clone()).collect();
         // Due now, it's done at the kind's next check, where one looks
-        // for it (the hourly look for a backup that's due).
+        // for it (the hourly look for a backup that's due), unless one of
+        // the kind runs now.
         let mut said = Vec::with_capacity(times.len());
         for (kind, at) in times {
             let mut at = at.max(now);
-            if at == now {
+            if at == now && !running.contains(kind) {
                 let mut check = None::<i64>;
                 for s in self.inner.schedules.iter().filter(|s| s.check && s.kind == kind) {
-                    let last = store::last_run(&self.inner.db, &s.name).await.ok().flatten();
+                    let last = match store::last_run(&self.inner.db, &s.name).await {
+                        Ok(last) => last,
+                        Err(err) => {
+                            tracing::warn!(kind, "a schedule's last run can't be read: {err}");
+                            check = None;
+                            break;
+                        }
+                    };
                     let next = schedule_next(s, &last.map(|l| (s.name.clone(), l)).into_iter().collect(), now);
                     check = Some(check.map_or(next, |c| c.min(next)));
                 }
@@ -753,7 +772,24 @@ impl Jobs {
 
     /// Forgets the handlers' next times, as what they say may have changed.
     fn forget_next_times(&self) {
-        *self.inner.next_times.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        let mut kept = self.inner.next_times.lock().unwrap_or_else(PoisonError::into_inner);
+        self.inner.next_times_generation.fetch_add(1, Ordering::SeqCst);
+        *kept = None;
+    }
+
+    /// Forgets the handlers' next times as a job ends, unless they were
+    /// asked within the last few seconds: a backlog ends many a minute.
+    fn forget_next_times_after_a_run(&self, now: i64) {
+        let fresh = self
+            .inner
+            .next_times
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .as_ref()
+            .is_some_and(|(asked, _)| (0..FORGET_NEXT_TIMES_AFTER_MS).contains(&now.saturating_sub(*asked)));
+        if !fresh {
+            self.forget_next_times();
+        }
     }
 
     /// Every kind this server runs, by name.
@@ -1284,7 +1320,8 @@ pub struct KindSummary {
     pub last_checked: Option<i64>,
     /// When it next does something worth saying: a schedule's run that
     /// isn't a check, or its own next time (quiet hours' start for seek
-    /// previews).
+    /// previews). Its own time due now is said as its next check's, which
+    /// does it, unless one of the kind runs now.
     pub next: Option<i64>,
     /// Its next check, where a schedule checks for it.
     pub next_check: Option<i64>,
