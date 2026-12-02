@@ -25,7 +25,8 @@
 //! transcoder's slots for previews. A set takes as long as its file takes
 //! to read; the job stops when asked, and ends the one under way, so the
 //! transcoder's slot is free for what stopped it. A location's storage is
-//! looked for at start and by the hourly look, again after a day; until
+//! looked for once a transcoder is up at start and by the hourly look, for
+//! the folders with previews to make, again after a day; until
 //! it's known, its jobs hold the location's own. A location whose storage
 //! can't be told (a union's folder) is read alone: its backlog runs beside
 //! no other, though an opened title still runs beside it.
@@ -97,8 +98,6 @@ const STORAGE_LOOKS: usize = 2;
 /// How long a location's storage, once found, holds before it's looked for
 /// again: disks are rarely moved, and a look may wake a sleeping one.
 const STORAGE_KEPT: Duration = Duration::from_secs(24 * 60 * 60);
-/// The libraries whose files get previews.
-const VIDEO_KINDS: [&str; 3] = ["movies", "shows", "videos"];
 /// The resource every backlog holds one of, and a backlog read alone all
 /// of ([`storage_claims`]); opened titles hold none.
 pub const READ_ALONE: &str = "disk.alone";
@@ -136,6 +135,10 @@ pub struct Previews {
     storages: Mutex<HashMap<Uuid, (Vec<Disk>, std::time::SystemTime)>>,
     /// Looks for locations' storage ([`STORAGE_LOOKS`]).
     looks: Arc<Semaphore>,
+    /// Held by the look at every location's storage under way.
+    finding: tokio::sync::Mutex<()>,
+    /// Locations whose storage didn't answer at the last look.
+    stuck: Mutex<HashSet<Uuid>>,
 }
 
 /// A file being made now.
@@ -252,6 +255,8 @@ impl Previews {
             disks: Arc::new(disks),
             storages: Mutex::new(HashMap::new()),
             looks: Arc::new(Semaphore::new(STORAGE_LOOKS)),
+            finding: tokio::sync::Mutex::new(()),
+            stuck: Mutex::new(HashSet::new()),
         })
     }
 
@@ -387,28 +392,50 @@ impl Previews {
         self.storages.lock().unwrap_or_else(PoisonError::into_inner).get(&location).map(|(disks, _)| disks.clone())
     }
 
-    /// Looks for the storage of every video library's folder the transcoder
-    /// reads by path, not found in the last [`STORAGE_KEPT`]: at start, and
-    /// by the hourly look. A share that doesn't answer ends it.
+    /// Looks for the storage of the folders with previews to make that the
+    /// transcoder reads by path, not found in the last [`STORAGE_KEPT`]: by
+    /// the hourly look, and once a transcoder is up at start. Those that
+    /// didn't answer last time go last, and as many not answering as there
+    /// are looks ([`STORAGE_LOOKS`]) end it. One at a time: another meanwhile
+    /// does nothing.
     pub async fn find_storages(&self) {
-        let Some(jobs) = self.jobs.get() else { return };
+        let (Some(jobs), Some(version)) = (self.jobs.get(), self.version()) else { return };
+        let Ok(_one) = self.finding.try_lock() else { return };
+        let Ok(mut locations) = self.catalog.locations_to_preview(version).await else { return };
+        let mut stuck = std::mem::take(&mut *self.stuck.lock().unwrap_or_else(PoisonError::into_inner));
+        locations.sort_by_key(|location| stuck.contains(location));
         let now = self.context.clock().now();
-        for kind in VIDEO_KINDS {
-            let Ok(targets) = self.catalog.locations_of_kind(kind).await else { continue };
-            for target in targets.into_iter().filter(|t| t.reachable) {
-                let found =
-                    self.storages.lock().unwrap_or_else(PoisonError::into_inner).get(&target.location).map(|f| f.1);
-                if found.is_some_and(|at| now.duration_since(at).is_ok_and(|age| age < STORAGE_KEPT)) {
-                    continue;
-                }
-                if !self.read_by_path(target.connection, &target.root) {
-                    continue;
-                }
-                if !self.find_storage(jobs, target.location, PathBuf::from(target.root), now).await {
-                    tracing::debug!(location = %target.location, "a location's storage can't be found now");
-                    return;
-                }
+        let mut unanswered = 0;
+        for location in locations {
+            let found = self.storages.lock().unwrap_or_else(PoisonError::into_inner).get(&location).map(|f| f.1);
+            if found.is_some_and(|at| now.duration_since(at).is_ok_and(|age| age < STORAGE_KEPT)) {
+                continue;
             }
+            let Ok(Some(target)) = self.catalog.scan_target(location).await else { continue };
+            if !target.reachable || !self.read_by_path(target.connection, &target.root) {
+                continue;
+            }
+            if self.find_storage(jobs, location, PathBuf::from(target.root), now).await {
+                stuck.remove(&location);
+                continue;
+            }
+            tracing::debug!(%location, "a location's storage can't be found now");
+            stuck.insert(location);
+            unanswered += 1;
+            if unanswered >= STORAGE_LOOKS {
+                break;
+            }
+        }
+        self.stuck.lock().unwrap_or_else(PoisonError::into_inner).extend(stuck);
+    }
+
+    /// [`Previews::find_storages`] once a transcoder that makes previews is
+    /// up: at start, as the hourly look may be an hour away.
+    pub async fn find_storages_once_up(self: Arc<Self>) {
+        let mut changes = self.transcoders.changes();
+        let up = changes.wait_for(|t| t.as_ref().is_some_and(|t| t.trickplay_version() > 0)).await.is_ok();
+        if up {
+            self.find_storages().await;
         }
     }
 

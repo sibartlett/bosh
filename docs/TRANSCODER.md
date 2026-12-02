@@ -323,7 +323,8 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   the GPU, and only the thumbnails come down to memory (`scale_vaapi`,
   `hwdownload`). HDR, turned video and other GPUs decode in software. A
   set the GPU fails to make is made again in software, once, and isn't the
-  file's failure; that codec's sets are made in software until a restart.
+  file's failure; where software makes it, that codec's sets are made in
+  software until a restart.
   The log's line for each set says which it took.
 - Up to `trickplay_runs` sets are made at once (`--max-previews`); further
   requests wait their turn. Like other background work, sets wait for and

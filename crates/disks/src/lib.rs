@@ -44,8 +44,9 @@
 //! hold them all. Bosh asks for folders, as its previews take turns by
 //! library folder; Pley asks for files.
 //!
-//! The mount at `/` joins no others: a NAS's system array (Synology's md0)
-//! is on every disk, and would join all its volumes into one. Pley joins it.
+//! A system array at `/` (an md array, as Synology's and QNAP's md0) joins
+//! no other mount: it is on every disk, and would join all a NAS's volumes
+//! into one. It is a storage of its own (`system:sata1`). Pley joins it.
 //!
 //! Files aren't read, and their folders are looked at once: each folder's
 //! storage is remembered, and a file of a union costs one attribute's lookup.
@@ -517,14 +518,15 @@ mod mounts {
         /// What a mount is, before the mounts sharing a disk are joined.
         enum Found {
             Storage(Storage),
-            /// On a block device, over these disks.
-            Disks(Under),
+            /// On a block device, over these disks; whether it is a system
+            /// array at `/`, which joins none.
+            Disks(Under, bool),
             /// On a block device whose disks `/sys` doesn't show, by its
             /// numbers or its source.
             Unknown(String),
         }
         // Mounts of one device (bind mounts, subvolumes) follow it once.
-        let mut devices: HashMap<String, Option<Under>> = HashMap::new();
+        let mut devices: HashMap<String, Option<(Under, bool)>> = HashMap::new();
         let found: Vec<Found> = mounts
             .iter()
             .map(|mount| {
@@ -550,10 +552,15 @@ mod mounts {
                     };
                     let under = devices
                         .entry(id.clone())
-                        .or_insert_with(|| whole_disks(&sys.device(mount)?, &|name| sys.device_info(name)))
+                        .or_insert_with(|| {
+                            let name = sys.device(mount)?;
+                            Some((whole_disks(&name, &|name| sys.device_info(name))?, name.starts_with("md")))
+                        })
                         .clone();
                     match under {
-                        Some(under) if !under.0.is_empty() => Found::Disks(under),
+                        Some((under, md)) if !under.0.is_empty() => {
+                            Found::Disks(under, md && mount.point == Path::new("/"))
+                        }
                         _ => Found::Unknown(id),
                     }
                 } else {
@@ -568,30 +575,29 @@ mod mounts {
             .collect();
 
         // Mounts that share a disk are one storage, keyed by the first of the
-        // disks under any of them, and solid-state where all of those are.
-        // The mount at `/` joins none (the module's documentation says why):
-        // it is a group of its own.
-        let on_disks: Vec<(usize, &Under)> = found
+        // disks under any of them, and solid-state where all of those are. A
+        // system array at `/` joins none (the module's documentation says
+        // why): it is a group of its own, keyed apart.
+        let on_disks: Vec<(usize, &Under, bool)> = found
             .iter()
             .enumerate()
             .filter_map(|(i, found)| match found {
-                Found::Disks(under) => Some((i, under)),
+                Found::Disks(under, system) => Some((i, under, *system)),
                 _ => None,
             })
             .collect();
-        let root = |i: usize| mounts[i].point == Path::new("/");
         let none = BTreeSet::new();
         let joining: Vec<&BTreeSet<String>> =
-            on_disks.iter().map(|(i, under)| if root(*i) { &none } else { &under.0 }).collect();
+            on_disks.iter().map(|(_, under, system)| if *system { &none } else { &under.0 }).collect();
         let mut group = groups(&joining);
         // Its own group, numbered past the others.
-        for (g, (i, _)) in group.iter_mut().zip(&on_disks) {
-            if root(*i) {
+        for (g, (_, _, system)) in group.iter_mut().zip(&on_disks) {
+            if *system {
                 *g = usize::MAX;
             }
         }
         let mut joined: HashMap<usize, (&str, bool)> = HashMap::new();
-        for ((_, (disks, solid)), &g) in on_disks.iter().zip(&group) {
+        for ((_, (disks, solid), _), &g) in on_disks.iter().zip(&group) {
             let first = disks.first().map_or("", String::as_str);
             let both = joined.entry(g).or_insert((first, true));
             both.0 = both.0.min(first);
@@ -599,10 +605,13 @@ mod mounts {
         }
         let keys: HashMap<usize, Disk> = joined
             .into_iter()
-            .map(|(g, (first, solid))| (g, Disk::new(format!("disk:{first}"), if solid { SOLID } else { 1 })))
+            .map(|(g, (first, solid))| {
+                let kind = if g == usize::MAX { "system" } else { "disk" };
+                (g, Disk::new(format!("{kind}:{first}"), if solid { SOLID } else { 1 }))
+            })
             .collect();
         let mut storage: HashMap<usize, Disk> =
-            on_disks.iter().zip(&group).map(|((i, _), g)| (*i, keys[g].clone())).collect();
+            on_disks.iter().zip(&group).map(|((i, ..), g)| (*i, keys[g].clone())).collect();
         // Devices whose disks are unknown are one storage: partitions or
         // mappings of one disk couldn't be told apart.
         let unknown = found
@@ -619,7 +628,7 @@ mod mounts {
             .enumerate()
             .map(|(i, found)| match found {
                 Found::Storage(storage) => storage,
-                Found::Disks(_) => Storage::Disk(storage.remove(&i).unwrap_or_else(|| Disk::new(UNKNOWN, 1))),
+                Found::Disks(..) => Storage::Disk(storage.remove(&i).unwrap_or_else(|| Disk::new(UNKNOWN, 1))),
                 Found::Unknown(_) => Storage::Disk(unknown.clone().unwrap_or_else(|| Disk::new(UNKNOWN, 1))),
             })
             .collect()
@@ -721,9 +730,16 @@ mod mounts {
         }
     }
 
-    /// File systems below a library's folder that hold no media.
-    const NOT_MEDIA: &[&str] =
-        &["proc", "sysfs", "tmpfs", "devtmpfs", "devpts", "mqueue", "cgroup", "cgroup2", "autofs", "securityfs"];
+    /// Whether `mount`, below a library's folder, may hold its media: a
+    /// share, a pool, a union or a file system on a block device, not one
+    /// the system makes (`proc`, `tmpfs`, an overlay).
+    fn may_hold_media(mount: &Mount) -> bool {
+        NETWORK.contains(&mount.fstype.as_str())
+            || mount.fstype == "zfs"
+            || Union::of(&mount.fstype).is_some()
+            || mount.dev.0 != 0
+            || mount.source.starts_with("/dev/")
+    }
 
     /// Where the files of folder `dir` may be read from ([`super::Disks::under`]):
     /// that of `inside`, a name in it, a union's whole, and every mount
@@ -743,7 +759,7 @@ mod mounts {
         let real = sys.canonicalize(dir).unwrap_or_else(|| dir.to_path_buf());
         let table = table.lock();
         for (mount, storage) in table.mounts.iter().zip(&table.storage) {
-            if mount.point != real && mount.point.starts_with(&real) && !NOT_MEDIA.contains(&mount.fstype.as_str()) {
+            if mount.point != real && mount.point.starts_with(&real) && may_hold_media(mount) {
                 found.push(whole(storage));
             }
         }
@@ -1800,7 +1816,25 @@ not a mount line
         let table = Mutex::default();
         assert_eq!(linux_of(&table, &sys, "/volume1/Movies/a.mkv"), disk("disk:sata1", 1));
         assert_eq!(linux_of(&table, &sys, "/volume2/TV/a.mkv"), disk("disk:sata5", SOLID));
-        assert_eq!(linux_of(&table, &sys, "/etc/x"), disk("disk:sata1", 1));
+        assert_eq!(linux_of(&table, &sys, "/etc/x"), disk("system:sata1", 1), "keyed apart");
+        // A root that isn't an md array still joins: an LVM volume over two
+        // disks shares sdb with /srv/media.
+        let sys = FakeLinux::with(
+            "\
+1 0 253:0 / / rw - ext4 /dev/mapper/vg-root rw
+2 1 8:17 / /srv/media rw - xfs /dev/sdb1 rw
+",
+        )
+        .device("253:0", "dm-0")
+        .device("8:17", "sdb1")
+        .made_of("dm-0", &["sda", "sdb2"], None)
+        .partition("sdb1", "sdb")
+        .partition("sdb2", "sdb")
+        .disk("sda", Some(true))
+        .disk("sdb", Some(true));
+        let table = Mutex::default();
+        assert_eq!(linux_of(&table, &sys, "/home/me/Videos/a.mkv"), disk("disk:sda", 1));
+        assert_eq!(linux_of(&table, &sys, "/srv/media/a.mkv"), disk("disk:sda", 1));
     }
 
     #[test]
@@ -1811,6 +1845,7 @@ not a mount line
 2 1 8:17 / /srv/media/disk1 rw - xfs /dev/sdb1 rw
 3 1 8:33 / /srv/media/disk2 rw - xfs /dev/sdc1 rw
 4 1 0:50 / /srv/media/tmp rw - tmpfs tmpfs rw
+6 1 0:51 / /srv/media/layer rw - overlay overlay rw
 5 1 0:44 / /mnt/user rw - fuse.shfs shfs rw
 ",
         )
@@ -1829,7 +1864,7 @@ not a mount line
         assert_eq!(
             under("/srv/media"),
             [disk("disk:nvme0n1", SOLID), disk("disk:sdb", 1), disk("disk:sdc", 1)],
-            "not the tmpfs"
+            "not the tmpfs nor the overlay"
         );
         assert_eq!(under("/srv/media/disk1"), [disk("disk:sdb", 1)]);
         // A union's folder is its whole, whatever a name in it says.

@@ -16,8 +16,8 @@
 //! decoded and made small on the GPU, and only the thumbnails come down to
 //! memory: on a NAS's Celeron, a quarter of the time. HDR, which is tone
 //! mapped on the CPU or by libplacebo, and turned video stay in software,
-//! and a set the GPU fails to make is made again in software, as every set
-//! of that codec is after it, until a restart. Pley makes
+//! and a set the GPU fails to make is made again in software; where that
+//! works, every set of that codec is, until a restart. Pley makes
 //! its previews in software alone: this differs from its file.
 //!
 //! Up to `--max-previews` sets are made at once ([`default_runs`]): a title
@@ -90,8 +90,8 @@ pub struct Trickplay {
     /// How busy the processors are: a CPU limit it finds sizes FFmpeg's
     /// threads.
     cpu: Arc<CpuMeter>,
-    /// The codecs ([`decode_key`]) VAAPI failed or timed out on: their sets
-    /// are made in software until a restart.
+    /// The codecs ([`decode_key`]) VAAPI failed on where software then
+    /// succeeded: their sets are made in software until a restart.
     vaapi_failed: Mutex<HashSet<String>>,
 }
 
@@ -364,9 +364,6 @@ impl Trickplay {
             // hours): its folder is marked as being written meanwhile.
             let result = kept_fresh(self.background.run(cmd, run_limit(size)), KEEP_FRESH, || freshen(&part)).await;
             let result = result.map(|_| count_sheets(&part));
-            if decoder == Decoder::Vaapi && matches!(result, Err(ApiError::Failed(_) | ApiError::Timeout(_)) | Ok(0)) {
-                self.vaapi_failed.lock().insert(key.clone());
-            }
             if again_in_software(decoder, &result) {
                 let said = match &result {
                     Err(ApiError::Failed(said)) => said.as_str(),
@@ -387,7 +384,14 @@ impl Trickplay {
                     let _ = tokio::fs::remove_dir_all(&part).await;
                     return Err(ApiError::Failed("no thumbnails could be made".into()));
                 }
-                Ok(sheets) => break sheets,
+                Ok(sheets) => {
+                    // Software made what VAAPI couldn't: the GPU's failure,
+                    // not the file's.
+                    if fell_back {
+                        self.vaapi_failed.lock().insert(key);
+                    }
+                    break sheets;
+                }
                 Err(err) => {
                     let _ = tokio::fs::remove_dir_all(&part).await;
                     return Err(err);
