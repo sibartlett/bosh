@@ -624,7 +624,8 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   Coming up leaves checks out, and shows instead when the kind next does
   something worth saying: the daily backup's time, quiet hours' start for
   seek previews, Live TV's next lineup or guide refresh, a schedule that
-  isn't a check.
+  isn't a check. Work that's due now is said at the next check, which
+  does it, unless that kind is running.
 - **Kept 30 days**, removed by History's daily prune
   ([ops.md](ops.md#history-and-the-dashboards-numbers)).
 

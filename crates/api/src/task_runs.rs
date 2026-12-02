@@ -166,6 +166,7 @@ pub(crate) struct KindSummaryView {
     /// When it next does something worth saying (RFC 3339): a scheduled
     /// run that isn't a check, or its own next time (the daily backup's,
     /// quiet hours' start for seek previews, the next guide refresh).
+    /// Due now, it's the next check, which does it, unless the kind runs.
     next: Option<String>,
     /// Its next check for work, where a schedule checks (RFC 3339).
     next_check: Option<String>,

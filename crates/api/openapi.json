@@ -26987,7 +26987,7 @@
               "string",
               "null"
             ],
-            "description": "When it next does something worth saying (RFC 3339): a scheduled\nrun that isn't a check, or its own next time (the daily backup's,\nquiet hours' start for seek previews, the next guide refresh)."
+            "description": "When it next does something worth saying (RFC 3339): a scheduled\nrun that isn't a check, or its own next time (the daily backup's,\nquiet hours' start for seek previews, the next guide refresh).\nDue now, it's the next check, which does it, unless the kind runs."
           },
           "next_check": {
             "type": [
