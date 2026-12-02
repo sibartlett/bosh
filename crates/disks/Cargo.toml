@@ -1,0 +1,30 @@
+[package]
+name = "disks"
+description = "Which storage a media file is read from: the disk, array, pool or server behind its path, and how many files it gives at once"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+parking_lot = "0.13"
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Ioctl"] }
+
+# The workspace's lints, but for `unsafe_code`: denied, not forbidden, so
+# that the Windows part, on Windows alone, may ask Windows for its volumes'
+# disks. src/lib.rs forbids it again elsewhere. The rest are the
+# workspace's, as scripts/check-boundaries.mjs checks.
+[lints.rust]
+unsafe_code = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+disallowed_methods = "deny"

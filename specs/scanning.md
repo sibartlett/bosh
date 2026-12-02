@@ -811,8 +811,7 @@ existed before, so nothing moved). What isn't built yet of what's below:
   [the order](#the-order), but all of it in quiet hours;
 - it doesn't wait for other programs keeping the processors busy, nor
   for first scans or a move from Plex;
-- one file at a time per location stands in for per disk, and two at
-  once in all for the transcoder's cores;
+- two at once in all stands in for the transcoder's cores and memory;
 - `.strm` copies, and copies whose locations aren't paths the transcoder
   reads (network servers' and buckets' too), get none, whatever their
   switch: the transcoder reads local paths only.
@@ -839,7 +838,15 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   sets.
 - **How many at once**: one file at a time per hard disk, array or network
   server, up to four from a solid-state disk, and only while the
-  transcoder has cores and memory free, as Pley's rules say.
+  transcoder has cores and memory free, as Pley's rules say. Library
+  folders on the same disk or array share its turn: a NAS's Movies and TV
+  Shows on one array are read one file at a time between them. A folder's
+  storage is found from its mount, and those below it, at start and again
+  daily: partitions, LVM and md arrays come down to their disks, a share
+  is its server, a ZFS dataset its pool, and an Unraid or mergerfs union's
+  folder is read beside no other library's; on Windows, a volume is its
+  disks; elsewhere, each file system is one. Where it can't tell, it
+  counts them as one.
 - **What plays comes first**: a title someone opens gets its previews,
   and a season being watched its markers, at once, whatever the hour.
 - **Metered locations** (buckets, debrid) get no background work unless
@@ -941,7 +948,9 @@ its first episode.
   wide with the height from the picture's shape (rounded to even, the
   pixels' aspect applied), 10 by 10 to a JPEG sheet at FFmpeg's quality 7,
   HDR and Dolby Vision tone-mapped as playback's picture is. The
-  transcoder makes them (`POST /v1/trickplay`); the server fetches each
+  transcoder makes them (`POST /v1/trickplay`), on the GPU where it
+  decodes the video for transcodes with VAAPI
+  ([TRANSCODER.md](../docs/TRANSCODER.md#media)); the server fetches each
   sheet and keeps it in `generated/` by fingerprint
   ([catalog.md](catalog.md#artwork), [ops.md](ops.md#the-data-folder)),
   with the set's interval, size, count and the transcoder's

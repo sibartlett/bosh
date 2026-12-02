@@ -432,6 +432,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)
             .build();
         previews.set_jobs(jobs.clone());
+        // Which disks the libraries' folders are on, for previews' turns;
+        // off the start, as a share may be slow to answer.
+        tokio::spawn(previews.clone().find_storages_once_up());
         moving_in.set_jobs(jobs.clone());
         if let Err(err) = previews.forget_now(&jobs).await {
             tracing::error!("seek previews asked for now can't be put back to quiet hours: {err}");
