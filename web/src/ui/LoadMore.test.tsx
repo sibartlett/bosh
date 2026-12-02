@@ -37,11 +37,11 @@ afterEach(() => {
 
 const many = (n: number) => Array.from({ length: n }, (_, i) => i);
 
-function List({ items, list }: { items: number[]; list: Paged }) {
+function List({ items, list, drawn = 0 }: { items: number[]; list: Paged; drawn?: number }) {
   count = items.length;
   return (
     <main>
-      <VirtualList items={items} itemKey={String} estimate={ROW}>
+      <VirtualList items={items} itemKey={(i) => `${drawn}:${i}`} estimate={ROW}>
         {(i) => (
           <li data-i={i}>
             <a href={`/works/${i}`}>Title {i}</a>
@@ -85,6 +85,17 @@ test("on a TV, Down onto Show more keeps focus while the next page loads, then m
   expect(document.activeElement?.textContent).toBe("Title 10");
   down();
   expect(document.activeElement?.textContent).toBe("Title 11");
+});
+
+test("on a TV, entries drawn again while the page loads still hand focus on to the first that came", () => {
+  // A long list redraws its entries as the window scrolls to Show more:
+  // what was there is other elements by the time the page comes.
+  const { rerender } = render(<List items={many(10)} list={paged()} />);
+  act(() => screen.getByRole("link", { name: "Title 9" }).focus());
+  down();
+  rerender(<List items={many(10)} list={paged({ isFetchingNextPage: true })} drawn={1} />);
+  rerender(<List items={many(20)} list={paged()} drawn={1} />);
+  expect(document.activeElement?.textContent).toBe("Title 10");
 });
 
 test("on a TV, focus on the last title stays there as the next page comes", () => {

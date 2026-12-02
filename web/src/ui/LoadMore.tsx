@@ -4,7 +4,7 @@
 // Show more keeps focus while it loads (a remote held Down reaches it),
 // and gives it to the first of what came, or back to the entry above.
 import type { InfiniteData } from "@tanstack/react-query";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { Component, useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Problem } from "./Notice";
@@ -45,6 +45,22 @@ interface Reached {
   was: Set<HTMLElement>;
 }
 
+/**
+ * Reads the page just before a page that came is drawn: a long list
+ * redraws its entries as the window moves, so what was there is read as
+ * late as can be.
+ */
+class BeforeDrawn extends Component<{ loading: boolean; read: () => void }> {
+  getSnapshotBeforeUpdate(was: { loading: boolean }) {
+    if (was.loading && !this.props.loading) this.props.read();
+    return null;
+  }
+  componentDidUpdate() {}
+  render() {
+    return null;
+  }
+}
+
 /** The end of a list: the next page loads as it comes near; Show more (or `label`) asks for it too. */
 export function LoadMore({ list, className, label }: { list: Paged; className?: string; label?: string }) {
   const { t } = useTranslation("ui");
@@ -52,8 +68,8 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
   const more = useRef<HTMLButtonElement>(null);
   const { hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage } = list;
   // While Show more has focus (it's gone once the last page has come):
-  // what was there, read as it took focus, when the window was at the
-  // list's end and its last entries drawn.
+  // what was there, read as it takes focus and again just before what
+  // came is drawn.
   const reached = useRef<Reached | null>(null);
   const noteReached = useCallback(() => {
     const marker = end.current;
@@ -61,6 +77,9 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
     const all = before(marker);
     reached.current = { last: all[all.length - 1], was: new Set(all) };
   }, []);
+  const readAgain = useCallback(() => {
+    if (reached.current) noteReached();
+  }, [noteReached]);
   useLayoutEffect(() => {
     const from = reached.current;
     const marker = end.current;
@@ -120,6 +139,7 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
   }, [hasNextPage, isFetchingNextPage, isFetchNextPageError, fetchNextPage]);
   return (
     <>
+      <BeforeDrawn loading={isFetchingNextPage} read={readAgain} />
       {isFetchNextPageError && list.error && <Problem error={list.error} />}
       <div ref={end} />
       {hasNextPage && (
