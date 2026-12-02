@@ -35,6 +35,7 @@ mod probed;
 mod profile_libraries;
 mod queried;
 mod queued;
+mod ranks;
 pub mod ratings;
 mod rules;
 mod scanned;
@@ -109,6 +110,10 @@ pub use queried::{
     WorksSort,
 };
 pub use queued::{ListItems, ListKind, QUEUED_AT_MOST, QueueTitle};
+pub use ranks::{
+    RANK_ALL, RANK_ALL_EVERY, RANK_CHANGED, RANK_CHANGED_EVERY, RANKS, RankCursor, RankFilter, Ranked, Ranking, Ranks,
+    TIER_ADDED, TIER_MY_LIST, TIER_NEXT_UP, TIER_PLAYED, TIER_REST,
+};
 pub use rules::{
     CONDITIONS_AT_MOST, DEPTH_AT_MOST, RULE_KINDS, RULE_LIMIT_AT_MOST, RULE_SORTS, RULE_VERSION, RuleFound, RulePage,
     RulePlace, RuleProblem, RuleScope, SmartRule, UNITS, rule_fields,

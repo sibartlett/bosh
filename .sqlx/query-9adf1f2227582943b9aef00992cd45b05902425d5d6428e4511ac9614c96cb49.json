@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT w.root_id AS \"id!: Uuid\" FROM works w\n               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1))\n                 AND (EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.updated >= ?2)\n                   OR EXISTS (SELECT 1 FROM history h WHERE h.work_id = w.id AND h.started >= ?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9adf1f2227582943b9aef00992cd45b05902425d5d6428e4511ac9614c96cb49"
+}

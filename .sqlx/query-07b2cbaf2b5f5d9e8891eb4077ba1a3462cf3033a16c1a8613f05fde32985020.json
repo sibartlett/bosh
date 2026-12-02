@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"file!: Uuid\", f.location_id AS \"location!: Uuid\", f.path,\n                      MIN(COALESCE(f.modified, f.added), f.added) AS \"appeared!: i64\"\n               FROM files f WHERE NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.file_id = f.id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "appeared!: i64",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "07b2cbaf2b5f5d9e8891eb4077ba1a3462cf3033a16c1a8613f05fde32985020"
+}

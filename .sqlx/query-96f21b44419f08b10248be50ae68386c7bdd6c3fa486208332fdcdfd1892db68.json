@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.profile_id AS \"profile!: Uuid\", w.root_id AS \"show!: Uuid\" FROM works w\n                   JOIN work_states s ON s.work_id = w.id\n               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode'\n                 AND s.last_watched IS NOT NULL\n                 AND COALESCE((SELECT h.hidden FROM work_states h\n                               WHERE h.profile_id = s.profile_id AND h.work_id = w.root_id), 0) = 0\n               UNION\n               SELECT p.profile_id, w.root_id FROM works w JOIN progress p ON p.work_id = w.id\n               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode'\n                 AND COALESCE((SELECT h.hidden FROM work_states h\n                               WHERE h.profile_id = p.profile_id AND h.work_id = w.root_id), 0) = 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_states",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "show!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "96f21b44419f08b10248be50ae68386c7bdd6c3fa486208332fdcdfd1892db68"
+}

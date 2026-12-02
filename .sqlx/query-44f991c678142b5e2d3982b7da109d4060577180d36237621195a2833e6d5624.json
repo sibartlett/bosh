@@ -1,0 +1,153 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"file!: Uuid\", f.location_id AS \"location!: Uuid\",\n                      MIN(COALESCE(f.modified, f.added), f.added) AS \"appeared!: i64\",\n                      w.id AS \"work!: Uuid\", w.kind, w.\"index\" AS \"number?: i64\", w.disc AS \"disc?: i64\",\n                      s.id AS \"parent?: Uuid\", s.\"index\" AS \"season?: i64\",\n                      cp.position AS \"part!: i64\", w.root_id AS \"root!: Uuid\", r.sort_title AS \"title!\"\n               FROM works w JOIN works r ON r.id = w.root_id\n                   JOIN copies c ON c.work_id = w.id JOIN copy_parts cp ON cp.copy_id = c.id\n                   JOIN files f ON f.id = cp.file_id\n                   LEFT JOIN works s ON s.id = w.parent_id AND w.parent_id != w.root_id\n               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "appeared!: i64",
+        "ordinal": 2,
+        "type_info": "Null",
+        "origin": "Expression"
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "number?: i64",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "index"
+          }
+        }
+      },
+      {
+        "name": "disc?: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "disc"
+          }
+        }
+      },
+      {
+        "name": "parent?: Uuid",
+        "ordinal": 7,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "season?: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "index"
+          }
+        }
+      },
+      {
+        "name": "part!: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "copy_parts",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "root!: Uuid",
+        "ordinal": 10,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "title!",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "sort_title"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      null,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "44f991c678142b5e2d3982b7da109d4060577180d36237621195a2833e6d5624"
+}

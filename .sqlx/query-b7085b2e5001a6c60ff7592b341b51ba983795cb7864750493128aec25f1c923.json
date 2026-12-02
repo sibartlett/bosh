@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT o.root_id AS \"root!: Uuid\"\n               FROM works w JOIN copies c ON c.work_id = w.id JOIN copy_parts cp ON cp.copy_id = c.id\n                   JOIN copy_parts op ON op.file_id = cp.file_id JOIN copies oc ON oc.id = op.copy_id\n                   JOIN works o ON o.id = oc.work_id\n               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "root!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b7085b2e5001a6c60ff7592b341b51ba983795cb7864750493128aec25f1c923"
+}

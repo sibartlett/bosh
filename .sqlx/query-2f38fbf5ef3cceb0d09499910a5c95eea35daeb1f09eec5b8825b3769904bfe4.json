@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT OR IGNORE INTO ranks_changed (root_id)\n                 SELECT unhex(value) FROM json_each(?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "2f38fbf5ef3cceb0d09499910a5c95eea35daeb1f09eec5b8825b3769904bfe4"
+}

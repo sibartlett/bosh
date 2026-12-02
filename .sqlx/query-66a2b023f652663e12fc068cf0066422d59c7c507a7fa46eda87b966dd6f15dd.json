@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT root_id AS \"root!: Uuid\" FROM ranks_changed LIMIT ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "root!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "ranks_changed",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "66a2b023f652663e12fc068cf0066422d59c7c507a7fa46eda87b966dd6f15dd"
+}

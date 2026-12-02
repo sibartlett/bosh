@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT w.root_id AS \"root!: Uuid\" FROM copy_parts p JOIN copies c ON c.id = p.copy_id\n                   JOIN works w ON w.id = c.work_id WHERE w.root_id >= ?1 ORDER BY w.root_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "root!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "06280cb8d8fbc61f055a91886dfe5d3f095a85aac86c664a63e4ff2652e8d047"
+}

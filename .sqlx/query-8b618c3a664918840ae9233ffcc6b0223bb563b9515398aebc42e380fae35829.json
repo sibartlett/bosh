@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.file_id AS \"file!: Uuid\", r.tier, r.key FROM file_ranks r JOIN files f ON f.id = r.file_id\n                   WHERE r.location_id = ?1 AND r.key > ?2 AND f.missing_since IS NULL\n                   ORDER BY r.key LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "file_ranks",
+            "name": "file_id"
+          }
+        }
+      },
+      {
+        "name": "tier",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "file_ranks",
+            "name": "tier"
+          }
+        }
+      },
+      {
+        "name": "key",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "file_ranks",
+            "name": "key"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "8b618c3a664918840ae9233ffcc6b0223bb563b9515398aebc42e380fae35829"
+}

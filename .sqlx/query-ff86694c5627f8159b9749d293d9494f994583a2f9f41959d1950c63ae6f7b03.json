@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO file_ranks (file_id, location_id, root_id, tier, key)\n                 SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM files WHERE id = ?1)\n                 ON CONFLICT (file_id) DO UPDATE SET location_id = excluded.location_id,\n                     root_id = excluded.root_id, tier = excluded.tier, key = excluded.key\n                 WHERE file_ranks.key IS NOT excluded.key OR file_ranks.tier IS NOT excluded.tier\n                     OR file_ranks.location_id IS NOT excluded.location_id\n                     OR file_ranks.root_id IS NOT excluded.root_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "ff86694c5627f8159b9749d293d9494f994583a2f9f41959d1950c63ae6f7b03"
+}
