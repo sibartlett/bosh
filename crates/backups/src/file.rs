@@ -55,6 +55,12 @@ const ENDED_SESSIONS: &str = "CREATE TABLE IF NOT EXISTS ended_sessions (
     created INTEGER NOT NULL,
     last_used INTEGER NOT NULL
 ) WITHOUT ROWID";
+/// The backups a database was restored from, as its migration makes it:
+/// noted as a backup is put in place, before it's migrated.
+const RESTORED_BACKUPS: &str = "CREATE TABLE IF NOT EXISTS restored_backups (
+    made INTEGER NOT NULL,
+    kind TEXT
+)";
 /// How long opening a backup waits on a lock: no one else should hold one.
 const BUSY_WAIT: Duration = Duration::from_secs(5);
 
@@ -725,7 +731,8 @@ async fn read_bundle(conn: &mut SqliteConnection) -> Result<Option<Bundle>, sqlx
 
 /// What a backup's database holds once it's in place: the backup's own
 /// tables taken out, and the sessions and tokens with them (a backup made
-/// before this version may hold them).
+/// before this version may hold them); and, noted in it, that it was
+/// restored from this backup (`restored_backups`).
 pub(crate) async fn strip(path: &Path) -> Result<(), FileError> {
     let mut conn = open_write(path, SqliteJournalMode::Delete).await?;
     let fail = sql(path);
@@ -736,6 +743,12 @@ pub(crate) async fn strip(path: &Path) -> Result<(), FileError> {
             if has_table(&mut tx, table).await? {
                 sqlx::query(delete).execute(&mut *tx).await?;
             }
+        }
+        if has_table(&mut tx, "bosh_backup").await? {
+            sqlx::query(RESTORED_BACKUPS).execute(&mut *tx).await?;
+            sqlx::query("INSERT INTO restored_backups (made, kind) SELECT made, kind FROM bosh_backup WHERE id = 1")
+                .execute(&mut *tx)
+                .await?;
         }
         sqlx::query("DROP TABLE IF EXISTS bosh_backup_files").execute(&mut *tx).await?;
         sqlx::query("DROP TABLE IF EXISTS bosh_backup").execute(&mut *tx).await?;
@@ -999,6 +1012,24 @@ mod tests {
             schema_of(&carried, "ended_sessions").await,
             schema_of(&migrated, "ended_sessions").await,
             "`ENDED_SESSIONS` and the migration that makes `ended_sessions` differ: change both"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_restored_backups_table_is_made_as_its_migration_makes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let migrated = dir.path().join("migrated.db");
+        let db = Db::open(&migrated).await.unwrap();
+        db.migrate().await.unwrap();
+        db.close().await;
+        let noted = dir.path().join("noted.db");
+        let mut conn = SqliteConnectOptions::new().filename(&noted).create_if_missing(true).connect().await.unwrap();
+        sqlx::query(RESTORED_BACKUPS).execute(&mut conn).await.unwrap();
+        conn.close().await.unwrap();
+        assert_eq!(
+            schema_of(&noted, "restored_backups").await,
+            schema_of(&migrated, "restored_backups").await,
+            "`RESTORED_BACKUPS` and the migration that makes `restored_backups` differ: change both"
         );
     }
 }

@@ -843,6 +843,9 @@ impl MovingIn {
                 let mut progress = latest.progress.clone();
                 progress.backing_up = None;
                 progress.waiting = None;
+                // Pictures Plex didn't give are looked for again.
+                progress.pictures_again =
+                    progress.people.iter().any(|p| p.not_kept.iter().any(|n| n == "picture_unread"));
                 let mut choices = latest.choices.clone();
                 let mut step = latest.step.clone();
                 for (plex_user, hash) in pins {

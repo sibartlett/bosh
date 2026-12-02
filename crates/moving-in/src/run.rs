@@ -37,9 +37,6 @@ const LOOK_AGAIN: Duration = Duration::from_secs(30);
 const FILES_AT_MOST_MS: i64 = 12 * 60 * 60 * 1000;
 /// Titles found, or states brought, at a time.
 const BATCH: i64 = 500;
-/// Plays read again at the start of each page of Plex's history, so one
-/// gone from it while it's read shifts none past.
-const PLAYS_OVERLAP: u32 = 50;
 /// Titles not found listed in the report at most.
 const NOT_FOUND_LISTED: i64 = 5000;
 /// The jobs that mean a library's files are still being read, and
@@ -117,7 +114,9 @@ impl MovingIn {
                 return Err(JobError::give_up(format!("moving in from Plex: no step {}", run.step)));
             };
             started(&mut run, self.now());
+            let waits = if run.progress.pictures_again { self.pictures_again(&mut run).await? } else { None };
             let step = match run.step.as_str() {
+                _ if let Some(step) = waits => step,
                 "backup" => self.backup(&mut run).await?,
                 "libraries" => self.libraries(&mut run).await?,
                 "people" => self.people(&mut run).await?,
@@ -189,9 +188,12 @@ impl MovingIn {
         let kind = if run.kind == "first" { Kind::BeforeMovingIn } else { Kind::BeforeCatchingUp };
         if let Some(since) = run.progress.backing_up {
             // The run was at its backup when the server last ran: the backup
-            // was made and then restored (Undo, which backs up the server
-            // first), or the server stopped while making it, before or after
-            // the file was done.
+            // was made and then restored (Undo), or the server stopped while
+            // making it, before or after the file was done. A restore notes
+            // the backup it came from in the database it puts in place.
+            if self.inner.backups.restored_from_since(since).await.map_err(failed)? {
+                return self.undone(run).await;
+            }
             let listed = self.inner.backups.list().await.map_err(failed)?;
             let made_since = |k: Kind, after: i64| {
                 listed
@@ -202,16 +204,11 @@ impl MovingIn {
                     .min()
             };
             let ours = made_since(kind, since);
+            // A restore from before restores were noted backed up first.
             if let Some(ours) = ours
                 && made_since(Kind::BeforeRestore, ours).is_some()
             {
-                // Undone: it holds the run as it was then, and doesn't
-                // start over.
-                tracing::info!(run = %run.id, "a move undone by restoring its backup stays stopped");
-                self.inner.store.set_state(run.id, store::STOPPED, Some("undone"), self.now()).await.map_err(failed)?;
-                self.forget();
-                self.changed(MoveStateName::Stopped, Some("backup"));
-                return Ok(Step::Stopped);
+                return self.undone(run).await;
             }
             if let Some(ours) = ours
                 && let Some(made) =
@@ -255,6 +252,16 @@ impl MovingIn {
                 Ok(Step::Stopped)
             }
         }
+    }
+
+    /// Undone: the database restored holds the run as it was at its
+    /// backup, and it stays stopped rather than start over.
+    async fn undone(&self, run: &Run) -> Result<Step, JobError> {
+        tracing::info!(run = %run.id, "a move undone by restoring its backup stays stopped");
+        self.inner.store.set_state(run.id, store::STOPPED, Some("undone"), self.now()).await.map_err(failed)?;
+        self.forget();
+        self.changed(MoveStateName::Stopped, Some("backup"));
+        Ok(Step::Stopped)
     }
 
     // libraries -----------------------------------------------------------------
@@ -378,30 +385,10 @@ impl MovingIn {
             (session.token.clone(), session.account.clone())
         };
         let pictures = if needs_pictures {
-            let Some(token) = token else { return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))) };
-            let tv = self.tv().map_err(failed)?;
-            // Resolve avatar URLs here so a resumed move has fresh URLs
-            // and the saved run never contains them.
-            let mut thumbs = HashMap::new();
-            if let Some(account) = account
-                && let Some(thumb) = account.thumb.filter(|thumb| !thumb.trim().is_empty())
-            {
-                thumbs.insert(account.id.to_string(), thumb);
+            match self.thumbs(token, account).await? {
+                Ok(pictures) => Some(pictures),
+                Err(wait) => return Ok(wait),
             }
-            match tv.home_users(&token).await {
-                Ok(users) => {
-                    thumbs.extend(users.into_iter().filter_map(|user| {
-                        Some((user.id.to_string(), user.thumb.filter(|thumb| !thumb.trim().is_empty())?))
-                    }));
-                }
-                Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
-                Err(err @ PlexError::Unreachable(_)) => {
-                    tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
-                    return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
-                }
-                Err(err) => tracing::warn!("Plex Home's profile pictures couldn't be listed: {err}"),
-            }
-            Some((tv, token, thumbs))
         } else {
             None
         };
@@ -541,6 +528,73 @@ impl MovingIn {
         let profiles = run.progress.people.iter().filter(|p| p.profile.is_some()).count() as u64;
         brought(run, "people", profiles);
         Ok(Step::Next)
+    }
+
+    /// The Home's profile pictures on Plex, by Plex user: their addresses,
+    /// read now so a move picked up has fresh ones and the run saved never
+    /// holds them. Or how the step waits.
+    async fn thumbs(
+        &self,
+        token: Option<Secret>,
+        account: Option<plex::Account>,
+    ) -> Result<Result<(plex::PlexTv, Secret, HashMap<String, String>), Step>, JobError> {
+        let Some(token) = token else { return Ok(Err(Step::Wait(ASK_AGAIN, Some("sign_in")))) };
+        let tv = self.tv().map_err(failed)?;
+        let mut thumbs = HashMap::new();
+        if let Some(account) = account
+            && let Some(thumb) = account.thumb.filter(|thumb| !thumb.trim().is_empty())
+        {
+            thumbs.insert(account.id.to_string(), thumb);
+        }
+        match tv.home_users(&token).await {
+            Ok(users) => {
+                thumbs.extend(users.into_iter().filter_map(|user| {
+                    Some((user.id.to_string(), user.thumb.filter(|thumb| !thumb.trim().is_empty())?))
+                }));
+            }
+            Err(PlexError::Refused) => return Ok(Err(Step::Wait(ASK_AGAIN, Some("sign_in")))),
+            Err(err @ PlexError::Unreachable(_)) => {
+                tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                return Ok(Err(Step::Wait(ASK_AGAIN, Some("plex"))));
+            }
+            Err(err) => tracing::warn!("Plex Home's profile pictures couldn't be listed: {err}"),
+        }
+        Ok(Ok((tv, token, thumbs)))
+    }
+
+    /// Picked up, a move looks again for the profile pictures Plex didn't
+    /// give before it stopped (people done aren't made again): how the
+    /// step waits, if it must.
+    async fn pictures_again(&self, run: &mut Run) -> Result<Option<Step>, JobError> {
+        let again: Vec<usize> = (0..run.progress.people.len())
+            .filter(|i| {
+                let person = &run.progress.people[*i];
+                person.profile.is_some() && person.not_kept.iter().any(|n| n == "picture_unread")
+            })
+            .collect();
+        if !again.is_empty() {
+            let (token, account) = {
+                let session = self.session();
+                (session.token.clone(), session.account.clone())
+            };
+            let (tv, token, thumbs) = match self.thumbs(token, account).await? {
+                Ok(pictures) => pictures,
+                Err(wait) => return Ok(Some(wait)),
+            };
+            for index in again {
+                let mut person = run.progress.people[index].clone();
+                let Some(profile) = person.profile else { continue };
+                person.not_kept.retain(|n| n != "picture_unread");
+                if let Some(thumb) = thumbs.get(&person.plex_user) {
+                    let plex_user = person.plex_user.clone();
+                    self.bring_profile_picture(run, (&tv, &token, thumb), &plex_user, profile, &mut person).await?;
+                }
+                run.progress.people[index] = person;
+            }
+        }
+        run.progress.pictures_again = false;
+        self.save(run).await?;
+        Ok(None)
     }
 
     /// Gives `profile` the Plex picture at `thumb`, once: not over a
@@ -694,7 +748,9 @@ impl MovingIn {
         let resources = if resources.is_empty() {
             match self.tv().map_err(failed)?.servers(&token).await {
                 Ok(resources) => resources,
-                Err(PlexError::Refused) => return Ok(Reached::NeedsSignIn),
+                // plex.tv won't list the account's servers: signed in
+                // again, perhaps as another account.
+                Err(PlexError::Refused | PlexError::Forbidden) => return Ok(Reached::NeedsSignIn),
                 Err(_) => return Ok(Reached::Unreachable),
             }
         } else {
@@ -740,10 +796,10 @@ impl MovingIn {
             let (titles, states) = match read {
                 Ok(read) => read,
                 Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
-                // Gone from Plex since the plan, or an answer that can't be
-                // read: the library stays behind, saying so, and the rest
-                // comes.
-                Err(err @ (PlexError::NotFound | PlexError::Unreadable(_))) => {
+                // Gone from Plex since the plan, refused (a 403), or an
+                // answer that can't be read: the library stays behind,
+                // saying so, and the rest comes.
+                Err(err @ (PlexError::NotFound | PlexError::Forbidden | PlexError::Unreadable(_))) => {
                     tracing::warn!("a Plex library can't be read while moving in, and stays behind: {err}");
                     if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == choice.section) {
                         l.problem = Some("plex_unreadable".to_owned());
@@ -847,7 +903,7 @@ impl MovingIn {
                     }
                     // A library Plex won't open for them: the rest comes,
                     // and the report says some didn't.
-                    Err(PlexError::Refused | PlexError::NotFound) => {
+                    Err(PlexError::Refused | PlexError::Forbidden | PlexError::NotFound) => {
                         let person = &mut run.progress.people[index];
                         if !person.not_kept.iter().any(|n| n == "history_unread") {
                             person.not_kept.push("history_unread".to_owned());
@@ -1211,30 +1267,31 @@ impl MovingIn {
             let (mut there, mut not_found) = (0u64, 0u64);
             let mut seen = HashSet::new();
             if let Some(account) = account {
-                let mut start = 0u32;
+                // Paged by when they were watched, each page at or before
+                // the oldest the last one held: a play gone from Plex
+                // meanwhile shifts none past. Those of that oldest second
+                // are read again, and counted once (`seen`).
+                let since = cutoff.map(|c| c.div_euclid(1000));
+                let (mut before, mut start, mut read) = (None::<i64>, 0u32, 0u32);
                 loop {
-                    // Each page from a little before the last one's end:
-                    // a play gone from Plex meanwhile shifts the rest back,
-                    // and what's read twice is counted once (`seen`).
-                    let asked = start.saturating_sub(PLAYS_OVERLAP);
-                    let (page, total) =
-                        match server.plays(&token, account, cutoff.map(|c| c.div_euclid(1000)), asked).await {
-                            Ok(page) => page,
-                            Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
-                            Err(err @ (PlexError::NotFound | PlexError::Unreadable(_) | PlexError::Forbidden)) => {
-                                tracing::warn!("Plex's history can't be read while moving in, and stays behind: {err}");
-                                let person = &mut run.progress.people[index];
-                                if !person.not_kept.iter().any(|n| n == "plays_unread") {
-                                    person.not_kept.push("plays_unread".to_owned());
-                                }
-                                break;
+                    let (page, total) = match server.plays(&token, account, since, before, start).await {
+                        Ok(page) => page,
+                        Err(PlexError::Refused) => return Ok(Step::Wait(ASK_AGAIN, Some("sign_in"))),
+                        Err(err @ (PlexError::NotFound | PlexError::Unreadable(_) | PlexError::Forbidden)) => {
+                            tracing::warn!("Plex's history can't be read while moving in, and stays behind: {err}");
+                            let person = &mut run.progress.people[index];
+                            if !person.not_kept.iter().any(|n| n == "plays_unread") {
+                                person.not_kept.push("plays_unread".to_owned());
                             }
-                            Err(err) => {
-                                tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
-                                return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
-                            }
-                        };
+                            break;
+                        }
+                        Err(err) => {
+                            tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+                            return Ok(Step::Wait(ASK_AGAIN, Some("plex")));
+                        }
+                    };
                     let got = page.len() as u32;
+                    read = read.saturating_add(got);
                     let keys: Vec<&str> = page.iter().filter_map(|p| p.rating_key.as_deref()).collect();
                     let titles = self.inner.store.titles(run.id, &keys).await.map_err(failed)?;
                     // Newest first: past the oldest kept, the rest are older.
@@ -1258,8 +1315,7 @@ impl MovingIn {
                             // Without one, by whose, what and when.
                             None => format!("{}:{account}:{rating_key}:{at}", run.server_id),
                         };
-                        // Plex's history moving on as it's read repeats one
-                        // at a page's edge: each is counted once.
+                        // Read again at a page's edge: each is counted once.
                         if !seen.insert(plex_play.clone()) {
                             continue;
                         }
@@ -1285,11 +1341,17 @@ impl MovingIn {
                         });
                     }
                     there += self.inner.catalog.bring_plays(profile, &bring).await.map_err(failed)?;
-                    let next = asked.saturating_add(got);
-                    if got == 0 || past || next <= start || next >= total || next >= plex::ITEMS_AT_MOST {
-                        break;
+                    // The next page: at or before this one's oldest, those
+                    // of that second read again; or, a page all of one
+                    // second, further into it.
+                    let oldest = page.iter().filter_map(|p| p.viewed_at).filter(|at| *at > 0).min();
+                    let last = got == 0 || past || start.saturating_add(got) >= total || read >= plex::ITEMS_AT_MOST;
+                    let Some(oldest) = oldest.filter(|_| !last) else { break };
+                    if before == Some(oldest) {
+                        start = start.saturating_add(got);
+                    } else {
+                        (before, start) = (Some(oldest), 0);
                     }
-                    start = next;
                     // A stop goes on from this person's first play, and
                     // what came is found brought.
                     if job.should_stop() || self.stopped(run).await? {
@@ -1319,6 +1381,7 @@ impl MovingIn {
     /// forgotten as the move ends.
     async fn write_report(&self, run: &mut Run) -> Result<(), JobError> {
         ended(run, self.now());
+        self.inner.store.prune_brought(&run.server_id).await.map_err(failed)?;
         let counts = self.inner.store.section_counts(run.id).await.map_err(failed)?;
         let not_found = self.inner.store.not_found(run.id, NOT_FOUND_LISTED).await.map_err(failed)?;
         let libraries: Vec<serde_json::Value> = run

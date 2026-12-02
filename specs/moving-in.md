@@ -121,7 +121,8 @@ Docker with `/data/media`, this server with `/media`):
   `/share`, the home folder, the folders mounted into its container and
   the folders inside these, by every end of Plex's path, most specific
   first (`data/media/movies`, `media/movies`, then `movies`; never a
-  Windows drive's letter), and takes a folder only when one of Plex's
+  Windows drive's letter), with a fixed limit on how much of the disk is
+  read for each folder however deep Plex's path, and takes a folder only when one of Plex's
   files is there with the same size: the one with most of them; of those
   with as many, one in a library here, then the most specific. Names compare after
   Unicode normalization and case folding ([scanning.md](scanning.md#paths)).
@@ -174,7 +175,9 @@ each Plex title among the server's works:
   anything else is brought, each with Plex's name and picture, once: not
   over a picture of the profile's own, and an initial-only picture isn't
   brought (the profile shows its own initial). A picture that can't be
-  read or kept is in the report. A new profile opens the
+  read or kept is in the report, and is marked brought only once kept: a
+  stopped move picked up looks again for those Plex didn't give, and
+  Move in again for the rest. A new profile opens the
   libraries they could open on Plex; a library here that holds more than
   Plex shared with them stays closed, and the report says so. One Plex
   shared every library with opens every library brought from Plex, not
@@ -264,7 +267,8 @@ each Plex title among the server's works:
 - **History**: each Home user's plays, with when and on which device.
   Friends' plays in the server's history are left out. They're read from
   the server's history (`/status/sessions/history/all`, newest first, a
-  page at a time) as its administrator, asked for by the server's own
+  page at a time, each at or before the oldest the last one held, so a
+  play deleted on Plex as it's read shifts none past) as its administrator, asked for by the server's own
   account id for each Home user brought (1 for its owner, the plex.tv id
   for anyone else), so a friend's are never asked for, and any other
   person's play in an answer is left out. Each becomes a finished play in
@@ -349,8 +353,9 @@ finds Plex's shows and seasons through their episodes found.
   library's home, *Home* (the owner's or shared) on Home, after the rows
   there, within the 50 rows a place holds. A collection a tool keeps on
   Plex (Kometa marks its own with a label) is a collection like any; the
-  report marks it as kept by a tool, never naming the tool, and the
-  tool's token marks it once the tool is pointed at this server
+  report marks it as kept by a tool, never naming the tool, and so does
+  the collection ("Kept by another tool"): the tool's token takes it over
+  at its first change, once the tool is pointed at this server
   ([plex.md](plex.md#kometa)). A Plex collection that is one of TMDB's
   film series comes as its box set instead
   ([plex.md](plex.md#plex-collections-that-are-box-sets)).
@@ -440,7 +445,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   as ordinary collections, with why; matches and edits brought; recording
   rules; how long each step took. A step stopped partway through a
   library goes on from that library's start, finding what it made
-  there as made, so nothing is counted twice.
+  there as made, so nothing is counted twice: a collection or playlist
+  is noted as being made before it is, so one halted as it was made is
+  found by its title and finished, not taken for one found again.
 - The move runs as Upkeep jobs in the server's queue
   ([overview.md](overview.md#work-and-the-scheduler)), listed in Activity →
   Tasks as one job that opens Moving in: after a restart it is kept, and
@@ -461,7 +468,10 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   ([below](#moving-in-again)), Undo restores the catch-up's own backup
   instead, and says so: it undoes that catch-up and everything since,
   and what came over before it stays. An earlier run is undone by
-  restoring its backup in Backups.
+  restoring its backup in Backups. A move restored to its own backup
+  stays stopped rather than start over: the restore notes the backup it
+  came from in the database ([ops.md](ops.md#backups)), so the move tells
+  a restore from a stop while it backed up, however the restore was made.
 
 ## Moving in again
 
@@ -479,6 +489,9 @@ anything away:
 - An edit, a picture or a marker brought before and changed here since
   stays as it was changed; one taken back here since isn't brought again.
 - A recording rule made before is found again.
+- What a move keeps of what it brought is what moving in again needs: as
+  a move ends, what only it needed (the works it labeled) is forgotten,
+  as is what was brought to works gone since.
 - Profiles made by an earlier move are found again; they keep the limits
   set here, gaining Plex's new labels, and the PIN they have.
 - Each move starts by signing in to Plex again: the sign-in is kept in
@@ -539,6 +552,11 @@ In the API's shape ([api.md](api.md#errors)):
 |---|---|
 | `plex_signed_out` | Not signed in to Plex, or the sign-in was forgotten (`409`) |
 | `plex_refused` | Plex refused the token (`422`) |
+
+While the move runs, Plex refusing the sign-in (a `401`) waits for one;
+Plex refusing one thing to a sign-in it takes (a `403`: a library, a
+collection list, the DVR, a picture) leaves that thing behind, saying
+so, and the move goes on.
 | `plex_not_owned` | The server chosen isn't the account's own (`422`) |
 | `plex_unreachable` | Plex can't be reached at any address (`503`) |
 | `move_running` | A move is already running (`409`) |

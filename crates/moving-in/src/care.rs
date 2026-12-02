@@ -234,6 +234,26 @@ impl MovingIn {
         Ok(())
     }
 
+    /// Keeps, before Plex's `key` is made in `container`, that this move is
+    /// making it: halted between making it and keeping what it became, the
+    /// move finds it by its title and finishes it, rather than taking it
+    /// for one found again.
+    async fn set_making<T: serde::Serialize>(
+        &self,
+        run: &Run,
+        kind: &str,
+        key: &str,
+        container: Uuid,
+        outcome: &T,
+    ) -> Result<(), Halt> {
+        let value = json!({
+            "run": run.id.to_string(), "container": container.to_string(), "outcome": outcome, "done": false,
+        })
+        .to_string();
+        self.inner.store.set_brought(&run.server_id, kind, key, None, Some(&value)).await?;
+        Ok(())
+    }
+
     /// The library or profile an earlier move made Plex's `key` in.
     fn container_of(thing: &store::BroughtThing) -> Option<Uuid> {
         let value: Value = serde_json::from_str(thing.value.as_deref()?).ok()?;
@@ -534,15 +554,30 @@ impl MovingIn {
         }
         // Made by this move before it halted: as it was, finished if it
         // wasn't.
-        if let Some((made, done)) =
+        if let Some((mut made, done)) =
             self.made_by_this_move::<CollectionBrought>(run, "collection", &item.rating_key).await?
         {
             if done {
                 return Ok(made);
             }
-            if let Some(id) = made.collection
-                && let Some(collection) = catalog.collection(id).await?
-            {
+            let collection = match made.collection {
+                Some(id) => catalog.collection(id).await?,
+                // Halted as it was made: the one with its title, if it was.
+                None => {
+                    let lower = title.to_lowercase();
+                    catalog
+                        .library_collections(here.library)
+                        .await?
+                        .into_iter()
+                        .find(|c| c.title.to_lowercase() == lower)
+                }
+            };
+            if let Some(collection) = collection {
+                if made.how == BroughtAs::Smart && collection.rule.is_none() {
+                    made.how = BroughtAs::AsListed;
+                }
+                made.collection = Some(collection.id);
+                self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
                 return self.finish_collection(run, here, item, &works, &collection, made).await;
             }
         }
@@ -585,6 +620,7 @@ impl MovingIn {
         }
         let summary =
             item.summary.as_deref().map(|s| plex::trimmed_to(s, catalog::SUMMARY_AT_MOST)).filter(|s| !s.is_empty());
+        let by_a_tool = outcome.by_a_tool;
         let new = |rule: Option<SmartRule>| NewCollection {
             library: here.library,
             title: title.clone(),
@@ -596,8 +632,16 @@ impl MovingIn {
             },
             rule,
             builtin: None,
-            kept_by: None,
+            // A tool's: the tool's token takes it over at its first change
+            // (plex.md#kometa), unnamed until then.
+            kept_by: by_a_tool.then(|| (Uuid::nil(), String::new())),
         };
+        if item.thumb.is_some() && locked(item).contains("thumb") {
+            // A poster chosen on Plex stays behind: collections show their
+            // first title's poster here.
+            outcome.not_kept.push(not_kept("thumb", "poster", "Collections show their first title's poster here"));
+        }
+        self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
         let made = match catalog.add_collection(new(rule.clone())).await {
             Ok(made) => Ok(made),
             // The rule refused as a whole (its kind for this library): the
@@ -619,11 +663,6 @@ impl MovingIn {
             Err(err) => return Err(err.into()),
         };
         outcome.collection = Some(made.id);
-        if item.thumb.is_some() && locked(item).contains("thumb") {
-            // A poster chosen on Plex stays behind: collections show their
-            // first title's poster here.
-            outcome.not_kept.push(not_kept("thumb", "poster", "Collections show their first title's poster here"));
-        }
         self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, false).await?;
         self.finish_collection(run, here, item, &works, &made, outcome).await
     }
@@ -872,13 +911,21 @@ impl MovingIn {
         let everything = Access::everything();
         // Made by this move before it halted: as it was, finished if it
         // wasn't.
-        if let Some((made, done)) = self.made_by_this_move::<PlaylistBrought>(run, "playlist", &key).await? {
+        if let Some((mut made, done)) = self.made_by_this_move::<PlaylistBrought>(run, "playlist", &key).await? {
             if done {
                 return Ok(made);
             }
-            if let Some(id) = made.playlist
-                && let Some(playlist) = catalog.playlist(profile, id).await?
-            {
+            let playlist = match made.playlist {
+                Some(id) => catalog.playlist(profile, id).await?,
+                // Halted as it was made: the one with its title, if it was.
+                None => {
+                    let lower = title.to_lowercase();
+                    catalog.playlists(profile).await?.into_iter().find(|p| p.title.to_lowercase() == lower)
+                }
+            };
+            if let Some(playlist) = playlist {
+                let id = playlist.id;
+                made.playlist = Some(id);
                 // On from the entries added before the halt, repeats kept.
                 if playlist.rule.is_none() {
                     let held = catalog.playlist_entries(&everything, &playlist).await?.len();
@@ -929,6 +976,7 @@ impl MovingIn {
         }
         let first: Vec<Uuid> =
             if rule.is_some() { Vec::new() } else { works.iter().take(catalog::ADDED_AT_MOST).copied().collect() };
+        self.set_making(run, "playlist", &key, profile, &outcome).await?;
         let made = match catalog.add_playlist(&everything, profile, &title, rule.as_ref(), &first).await {
             Ok(made) => made,
             Err(CatalogError::Invalid { why, .. }) => {

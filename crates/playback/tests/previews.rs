@@ -443,3 +443,57 @@ async fn a_backlog_holds_its_folders_storage_once_found() {
     let file = playback::previews::file_subject(s.location, s.file("Alpha"));
     assert_eq!(s.previews.claims(&file), [Claim::new("disk.disk:md2", 1), slot]);
 }
+
+/// Plays brought from Plex's history (moving-in.md#watch-state-and-history)
+/// count for quiet hours learned from when things play, as any play does,
+/// and are on a device of their own kind.
+#[tokio::test]
+async fn plays_brought_from_plex_count_for_learned_quiet_hours() {
+    let s = setup(&["Heat"]).await;
+    let work = s.work_of(s.file("Heat")).await;
+    let (account, profile) = (Uuid::from_u128(801), Uuid::from_u128(901));
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO accounts (id, name, created) VALUES (?1, 'Alex', 0)")
+        .bind(account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?2, 'Alex', 1, 1, 0)")
+        .bind(profile)
+        .bind(account)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let zone = context::Zone::utc();
+    let now = 1_795_000_000_000;
+    assert_eq!(s.previews.learned_quiet_hours(now, &zone).await.unwrap(), (2, 6), "nothing has played");
+
+    // Plays two days ago at every hour but four in the afternoon.
+    const HOUR: i64 = 3_600_000;
+    let day = (now / (24 * HOUR) - 2) * 24 * HOUR;
+    let plays: Vec<catalog::BroughtPlay> = (0..24)
+        .filter(|hour| !(12..16).contains(hour))
+        .map(|hour| catalog::BroughtPlay {
+            plex_play: format!("machine:{hour}"),
+            work,
+            copy: None,
+            library: Some(s.library),
+            at: day + hour * HOUR + HOUR / 2,
+            device: "Living Room TV".into(),
+        })
+        .collect();
+    assert_eq!(s.catalog.bring_plays(profile, &plays).await.unwrap(), 20);
+    let started: Vec<i64> = sqlx::query_scalar("SELECT started FROM history").fetch_all(s.db.read()).await.unwrap();
+    let mut by_hour = [0u64; 24];
+    for at in started {
+        by_hour[usize::try_from(at.rem_euclid(24 * HOUR) / HOUR).unwrap()] += 1;
+    }
+    let learned = s.previews.learned_quiet_hours(now, &zone).await.unwrap();
+    assert_eq!(learned, playback::previews::quietest(&by_hour));
+    assert_ne!(learned, (2, 6), "the plays brought moved them");
+
+    let page = s.playback.history(profile, &playback::HistoryFilter::default()).await.unwrap();
+    assert_eq!(page.plays.len(), 20);
+    assert!(page.plays.iter().all(|p| playback::DeviceKind::of(&p.device_kind) == Some(playback::DeviceKind::Plex)));
+}

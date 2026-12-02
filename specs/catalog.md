@@ -620,6 +620,8 @@ Kept per profile, on works, never on copies or files:
 - **Kept by a tool**: a collection made through the Jellyfin-compatible
   API remembers the token that made it and the token's name; it stays
   editable, and the editor says the tool puts it back at its next run.
+  One a move from Plex brought that a tool kept there is kept by a tool
+  not yet named, until a tool's token first changes it and takes it over.
 - **Box sets** aren't collections ([Box sets](#box-sets)): no work's
   collections, the Collections tab or a row lists one.
 - **No categories**: a library's collections were once grouped in

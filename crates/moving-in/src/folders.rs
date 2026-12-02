@@ -1,9 +1,10 @@
 //! Finding Plex's folders on this server (moving-in.md#finding-plexs-folders):
 //! Plex and this server often see the same files at different paths. A
 //! folder is taken only when one of Plex's files is there with the same
-//! size; names compare after Unicode normalization.
+//! size; names compare after Unicode normalization and case folding.
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use unicode_normalization::UnicodeNormalization;
@@ -14,6 +15,97 @@ pub const SAMPLES_AT_MOST: usize = 20;
 /// of Plex's, each by every end of its path; the bases themselves always
 /// are.
 const CANDIDATES_AT_MOST: usize = 400;
+/// What looking for one of Plex's folders asks of the disk at most: each
+/// path checked and each folder listed counts, however deep Plex's path.
+const WORK_AT_MOST: usize = 20_000;
+/// Names of a folder read at most, to find one whose case or form
+/// differs.
+const LISTED_AT_MOST: usize = 2_000;
+/// Folders mounted into the server's container looked under at most.
+const MOUNTS_AT_MOST: usize = 64;
+
+/// `name` as names compare: Unicode NFC, then in lower case a character
+/// at a time.
+pub fn fold(name: &str) -> String {
+    name.nfc().flat_map(char::to_lowercase).collect()
+}
+
+/// The disk asked, up to [`WORK_AT_MOST`], with each folder's names kept
+/// once read.
+struct Disk {
+    left: usize,
+    listed: HashMap<PathBuf, Vec<(String, OsString)>>,
+}
+
+impl Disk {
+    fn new(at_most: usize) -> Self {
+        Self { left: at_most, listed: HashMap::new() }
+    }
+
+    fn spend(&mut self) -> bool {
+        if self.left == 0 {
+            return false;
+        }
+        self.left -= 1;
+        true
+    }
+
+    /// `name` in `dir`: as written, else the one whose name folds the same.
+    async fn child(&mut self, dir: &Path, name: &str) -> Option<PathBuf> {
+        if !self.spend() {
+            return None;
+        }
+        let exact = dir.join(name);
+        if tokio::fs::metadata(&exact).await.is_ok() {
+            return Some(exact);
+        }
+        if !self.listed.contains_key(dir) {
+            if !self.spend() {
+                return None;
+            }
+            let mut names = Vec::new();
+            if let Ok(mut read) = tokio::fs::read_dir(dir).await {
+                while let Ok(Some(entry)) = read.next_entry().await {
+                    if names.len() >= LISTED_AT_MOST {
+                        break;
+                    }
+                    let name = entry.file_name();
+                    if let Some(text) = name.to_str() {
+                        names.push((fold(text), name));
+                    }
+                }
+            }
+            self.listed.insert(dir.to_owned(), names);
+        }
+        let wanted = fold(name);
+        let found = self.listed.get(dir)?.iter().find(|(folded, _)| *folded == wanted)?;
+        Some(dir.join(&found.1))
+    }
+
+    /// `names` under `base`, each found as [`Disk::child`] finds it.
+    async fn resolve(&mut self, base: &Path, names: &[String]) -> Option<PathBuf> {
+        let mut path = base.to_owned();
+        for name in names {
+            path = self.child(&path, name).await?;
+        }
+        Some(path)
+    }
+
+    /// How many of `samples` are under `folder` with their sizes.
+    async fn check(&mut self, folder: &Path, samples: &[Sample]) -> usize {
+        let mut found = 0;
+        for sample in samples.iter().take(SAMPLES_AT_MOST) {
+            let Some(path) = self.resolve(folder, &sample.under).await else { continue };
+            if let Ok(meta) = tokio::fs::metadata(&path).await
+                && meta.is_file()
+                && i64::try_from(meta.len()).is_ok_and(|len| len == sample.size)
+            {
+                found += 1;
+            }
+        }
+        found
+    }
+}
 
 /// One of Plex's files in a folder: its path under the folder (names
 /// joined by `/`), and its size.
@@ -35,7 +127,7 @@ pub fn under(folder: &str, file: &str) -> Option<Vec<String>> {
     if file.len() <= folder.len() {
         return None;
     }
-    let same = folder.iter().zip(&file).all(|(a, b)| a == b || a.to_lowercase() == b.to_lowercase());
+    let same = folder.iter().zip(&file).all(|(a, b)| a == b || fold(a) == fold(b));
     same.then(|| file[folder.len()..].to_vec())
 }
 
@@ -50,19 +142,10 @@ pub fn mapped(file: &str, folders: &[(String, String)]) -> Option<PathBuf> {
         .map(|(_, here, rest)| rest.iter().fold(PathBuf::from(here), |path, name| path.join(name)))
 }
 
-/// How many of `samples` are under `folder` here with their sizes.
+/// How many of `samples` are under `folder` here with their sizes, their
+/// names compared as [`fold`] does.
 pub async fn check(folder: &Path, samples: &[Sample]) -> usize {
-    let mut found = 0;
-    for sample in samples.iter().take(SAMPLES_AT_MOST) {
-        let path = sample.under.iter().fold(folder.to_path_buf(), |path, name| path.join(name));
-        if let Ok(meta) = tokio::fs::metadata(&path).await
-            && meta.is_file()
-            && i64::try_from(meta.len()).is_ok_and(|len| len == sample.size)
-        {
-            found += 1;
-        }
-    }
-    found
+    Disk::new(WORK_AT_MOST).check(folder, samples).await
 }
 
 /// Where this server sees Plex's `plex_path`, given the folders a
@@ -81,12 +164,12 @@ pub fn derived(plex_path: &str, known: &[(String, String)]) -> Vec<PathBuf> {
         let mut shared = 0;
         while shared < plex.len()
             && shared < here_names.len()
-            && plex[plex.len() - 1 - shared] == here_names[here_names.len() - 1 - shared]
+            && fold(&plex[plex.len() - 1 - shared]) == fold(&here_names[here_names.len() - 1 - shared])
         {
             shared += 1;
         }
         let plex_start = &plex[..plex.len() - shared];
-        if target.len() < plex_start.len() || target[..plex_start.len()] != *plex_start {
+        if target.len() < plex_start.len() || !target.iter().zip(plex_start).all(|(a, b)| fold(a) == fold(b)) {
             continue;
         }
         let mut base = here.clone();
@@ -103,8 +186,8 @@ pub fn derived(plex_path: &str, known: &[(String, String)]) -> Vec<PathBuf> {
 
 /// The folders to look under for one of Plex's: a Synology's volumes
 /// (`/volume1`, `/volumeUSB1`, …), those this server's libraries are in,
-/// the usual places media is kept and the home folder; and the folders
-/// inside them.
+/// the usual places media is kept, the home folder and the folders
+/// mounted into the server's container; and the folders inside them.
 pub async fn bases(libraries: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf> {
     let mut bases: Vec<PathBuf> = Vec::new();
     let mut add = |path: PathBuf| {
@@ -127,7 +210,91 @@ pub async fn bases(libraries: &[PathBuf], home: Option<PathBuf>) -> Vec<PathBuf>
     if let Some(home) = home {
         add(home);
     }
+    if let Ok(table) = tokio::fs::read_to_string("/proc/self/mountinfo").await {
+        for mount in mount_points(&table) {
+            if tokio::fs::metadata(&mount).await.is_ok_and(|m| m.is_dir()) {
+                add(mount);
+            }
+        }
+    }
     bases
+}
+
+/// The folders mounted on Linux (`/proc/self/mountinfo`'s lines) that may
+/// hold media: neither the system's own (`/proc`, `/etc/hosts`…) nor of a
+/// kind that holds no files of its own; at most [`MOUNTS_AT_MOST`].
+fn mount_points(table: &str) -> Vec<PathBuf> {
+    const KINDS: &[&str] = &[
+        "proc",
+        "sysfs",
+        "tmpfs",
+        "devtmpfs",
+        "devpts",
+        "cgroup",
+        "cgroup2",
+        "mqueue",
+        "overlay",
+        "securityfs",
+        "debugfs",
+        "tracefs",
+        "pstore",
+        "bpf",
+        "autofs",
+        "hugetlbfs",
+        "fusectl",
+        "configfs",
+        "binfmt_misc",
+        "nsfs",
+        "ramfs",
+        "rpc_pipefs",
+        "efivarfs",
+        "selinuxfs",
+        "squashfs",
+    ];
+    const SYSTEM: &[&str] =
+        &["/proc", "/sys", "/dev", "/run", "/boot", "/etc", "/usr", "/lib", "/bin", "/sbin", "/snap"];
+    let mut points: Vec<PathBuf> = Vec::new();
+    for line in table.lines() {
+        // id parent major:minor root mount-point options [optional…] - kind source options
+        let (before, after) = line.split_once(" - ").unwrap_or((line, ""));
+        let Some(point) = before.split(' ').nth(4) else { continue };
+        let kind = after.split(' ').next().unwrap_or("");
+        if KINDS.contains(&kind) || point == "/" {
+            continue;
+        }
+        let point = unescape(point);
+        if SYSTEM.iter().any(|s| point == *s || point.starts_with(&format!("{s}/"))) {
+            continue;
+        }
+        let point = PathBuf::from(point);
+        if !points.contains(&point) {
+            points.push(point);
+        }
+        if points.len() >= MOUNTS_AT_MOST {
+            break;
+        }
+    }
+    points
+}
+
+/// A mount point as `mountinfo` writes it: a space, tab, newline or
+/// backslash as `\` and its three octal digits.
+fn unescape(point: &str) -> String {
+    let bytes = point.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\'
+            && let Some(code) = point.get(i + 1..i + 4).and_then(|d| u8::from_str_radix(d, 8).ok())
+        {
+            out.push(code);
+            i += 4;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// A Synology's volumes in `root`: its folders named `volume`,
@@ -192,7 +359,7 @@ pub async fn look_for(
     bases: &[PathBuf],
     held: &[PathBuf],
 ) -> Option<(PathBuf, usize)> {
-    look_for_within(plex_path, samples, bases, held, CANDIDATES_AT_MOST).await
+    look_for_within(plex_path, samples, bases, held, CANDIDATES_AT_MOST, WORK_AT_MOST).await
 }
 
 async fn look_for_within(
@@ -201,7 +368,9 @@ async fn look_for_within(
     bases: &[PathBuf],
     held: &[PathBuf],
     at_most: usize,
+    work: usize,
 ) -> Option<(PathBuf, usize)> {
+    let mut disk = Disk::new(work);
     let ends = ends(plex_path);
     // The folders to look under: every base, then at most `at_most`
     // inside them.
@@ -242,7 +411,7 @@ async fn look_for_within(
     let mut seen: HashMap<PathBuf, usize> = HashMap::new();
     for folder in &folders {
         for end in &ends {
-            let path = end.iter().fold(folder.clone(), |path, name| path.join(name));
+            let Some(path) = disk.resolve(folder, end).await else { continue };
             match seen.get(&path) {
                 Some(&i) => candidates[i].1 = candidates[i].1.max(end.len()),
                 None => {
@@ -257,7 +426,7 @@ async fn look_for_within(
         if !tokio::fs::metadata(&candidate).await.is_ok_and(|m| m.is_dir()) {
             continue;
         }
-        let found = check(&candidate, samples).await;
+        let found = disk.check(&candidate, samples).await;
         let rank = (found, held.iter().any(|root| candidate.starts_with(root)), depth);
         if found > 0 && best.as_ref().is_none_or(|(_, best)| rank > *best) {
             best = Some((candidate, rank));
@@ -373,14 +542,14 @@ mod tests {
         // A base is always looked under; a folder inside one only within
         // the cap.
         let bases = [outer.clone()];
-        assert_eq!(look_for_within("/data/media/movies", &heat(), &bases, &[], 0).await, None);
+        assert_eq!(look_for_within("/data/media/movies", &heat(), &bases, &[], 0, WORK_AT_MOST).await, None);
         assert_eq!(
-            look_for_within("/data/media/movies", &heat(), &bases, &[], 1).await,
+            look_for_within("/data/media/movies", &heat(), &bases, &[], 1, WORK_AT_MOST).await,
             Some((outer.join("sub").join("movies"), 1))
         );
         let bases = [outer, inner.clone()];
         assert_eq!(
-            look_for_within("/data/media/movies", &heat(), &bases, &[], 0).await,
+            look_for_within("/data/media/movies", &heat(), &bases, &[], 0, WORK_AT_MOST).await,
             Some((inner.join("movies"), 1))
         );
     }
@@ -396,6 +565,47 @@ mod tests {
         assert_eq!(look_for("/data/media/movies", &heat(), &bases, &[]).await, Some((elsewhere, 1)));
         let held = [dir.path().join("media")];
         assert_eq!(look_for("/data/media/movies", &heat(), &bases, &held).await, Some((library, 1)));
+    }
+
+    #[tokio::test]
+    async fn names_compare_after_normalization_and_case_folding() {
+        let dir = tempfile::tempdir().unwrap();
+        // Decomposed, as macOS writes it; Plex's path composed, in another case.
+        let movies = dir.path().join("Media").join("Ame\u{301}lie");
+        std::fs::create_dir_all(&movies).unwrap();
+        std::fs::write(movies.join("Heat (1995).MKV"), b"heat").unwrap();
+        let samples = vec![Sample { under: vec!["heat (1995).mkv".into()], size: 4 }];
+        let found = look_for("/data/media/AM\u{c9}LIE", &samples, &[dir.path().to_owned()], &[]).await;
+        let (found, n) = found.expect("found whatever the case and form");
+        assert_eq!(n, 1);
+        assert_eq!(fold(found.file_name().unwrap().to_str().unwrap()), fold("am\u{e9}lie"));
+        assert_eq!(check(&movies, &samples).await, 1);
+        assert_eq!(derived("/DATA/media/tv", &[("/data/Media/movies".into(), "/srv/media/movies".into())]).len(), 1);
+    }
+
+    #[tokio::test]
+    async fn the_work_is_capped_however_deep_plexs_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let movies = dir.path().join("a").join("b").join("c").join("d").join("movies");
+        put_heat(&movies);
+        let deep = "/a/b/c/d/movies";
+        let bases = [dir.path().to_owned()];
+        assert_eq!(look_for_within(deep, &heat(), &bases, &[], 0, WORK_AT_MOST).await, Some((movies, 1)));
+        assert_eq!(look_for_within(deep, &heat(), &bases, &[], 0, 3).await, None, "it stops at the cap");
+    }
+
+    #[test]
+    fn mounted_folders_are_read_from_the_mount_table() {
+        let table = "\
+22 1 0:21 / /proc rw,nosuid - proc proc rw
+23 1 0:22 / / rw,relatime - overlay overlay rw
+24 23 8:1 /srv/films /media/films rw,relatime - ext4 /dev/sda1 rw
+25 23 8:1 /etc/hosts /etc/hosts rw - ext4 /dev/sda1 rw
+26 23 0:44 / /mnt/My\\040Shows rw shared:4 - fuse.shfs shfs rw
+27 23 0:45 / /dev/shm rw - tmpfs shm rw
+28 23 8:1 /srv/films /media/films rw,relatime - ext4 /dev/sda1 rw
+";
+        assert_eq!(mount_points(table), [PathBuf::from("/media/films"), PathBuf::from("/mnt/My Shows")]);
     }
 
     /// Elsewhere a colon is a letter of a name; on Windows it never is.

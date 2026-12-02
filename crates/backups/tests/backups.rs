@@ -432,6 +432,8 @@ async fn a_backup_copied_into_place_waits_for_its_keys() {
     assert_eq!(db.schema().await.unwrap(), db::Schema::Current);
     let name: Option<String> = sqlx::query_scalar("SELECT name FROM server_name").fetch_one(db.read()).await.unwrap();
     assert_eq!(name.as_deref(), Some("Copied"));
+    let noted: i64 = sqlx::query_scalar("SELECT made FROM restored_backups").fetch_one(db.read()).await.unwrap();
+    assert_eq!(noted, checked.info.made, "a backup copied into place is noted as restored too");
     db.close().await;
 
     // With the keys there, or the choice to go on without: no wait.
@@ -512,6 +514,9 @@ async fn a_restore_backs_up_first_and_is_put_in_place_at_the_next_start() {
         [(vec![4, 4], why.clone(), 1, 7), (vec![5, 5], why, 2, 3)],
         "their sign-in pages can say why, and those an earlier restore ended still do"
     );
+    let noted: Vec<(i64, Option<String>)> =
+        sqlx::query_as("SELECT made, kind FROM restored_backups").fetch_all(db.read()).await.unwrap();
+    assert_eq!(noted, [(checked.info.made, Some("daily".to_owned()))], "the restore is noted in it");
     db.close().await;
 }
 

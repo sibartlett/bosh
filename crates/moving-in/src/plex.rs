@@ -72,7 +72,7 @@ pub fn limits() -> Limits {
 /// said by their host only.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PlexError {
-    /// Plex refused the token (or the PIN, switching to a Home user).
+    /// Plex refused the token (a 401): the sign-in is needed again.
     #[error("Plex refused the sign-in")]
     Refused,
     /// Plex can't be reached, or it's having trouble (a 5xx).
@@ -84,11 +84,11 @@ pub enum PlexError {
     /// Plex's answer can't be read.
     #[error("Plex's answer can't be read: {0}")]
     Unreadable(String),
-    /// Plex won't give this one thing (a 403) to a token it takes for the
-    /// rest: a DVR that needs a Plex Pass the account hasn't. Only a part's
-    /// own reads ([`PlexServer::subscriptions`], [`PlexServer::metadata`],
-    /// [`PlexServer::picture`]) say so; elsewhere a 403 is
-    /// [`PlexError::Refused`].
+    /// Plex won't give this (a 403) to a token it may take for the rest: a
+    /// DVR that needs a Plex Pass the account hasn't, a library not shared,
+    /// a wrong PIN switching to a Home user. Each caller says whether that
+    /// stops the step (as a refused sign-in) or leaves the one thing
+    /// behind.
     #[error("Plex won't give this")]
     Forbidden,
 }
@@ -829,7 +829,7 @@ impl PlexTv {
             // Sent on to the initial-only picture: nothing to bring, however
             // it answers.
             Ok(answer) if self.initial_only(&answer.url) => Ok(None),
-            Ok(answer) => Ok(Some(checked(part(answer)?)?.body)),
+            Ok(answer) => Ok(Some(checked(answer)?.body)),
             // Not Plex being away: too large, or an address the server
             // may not ask.
             Err(
@@ -1047,7 +1047,7 @@ impl PlexServer {
     /// One item, whole: every genre and label, its locked fields.
     pub async fn metadata(&self, token: &Secret, key: &str) -> Result<Option<Item>, PlexError> {
         let path = format!("library/metadata/{}", encode(key));
-        let page: Container<Page> = read_json(part(self.http.send(self.call(&path, token)?).await?)?)?;
+        let page: Container<Page> = read_json(self.http.send(self.call(&path, token)?).await?)?;
         Ok(page.media_container.metadata.into_iter().next())
     }
 
@@ -1062,25 +1062,30 @@ impl PlexServer {
     }
 
     /// A page of `account`'s plays in the server's history, newest first,
-    /// those watched after `since` (seconds since 1970) where there's one:
-    /// up to [`PAGE`] from `start`, with how many there are.
+    /// those watched after `since` and at or before `before` (seconds
+    /// since 1970) where there are those: up to [`PAGE`] from `start`,
+    /// with how many there are.
     pub async fn plays(
         &self,
         token: &Secret,
         account: i64,
         since: Option<i64>,
+        before: Option<i64>,
         start: u32,
     ) -> Result<(Vec<Play>, u32), PlexError> {
-        // As python-plexapi asks: `viewedAt>` is watched after.
+        // As python-plexapi asks: `viewedAt>` is watched after, and
+        // `viewedAt<` at or before.
         let mut path = format!("status/sessions/history/all?sort=viewedAt%3Adesc&accountID={account}");
         if let Some(since) = since {
             path.push_str(&format!("&viewedAt%3E={since}"));
         }
+        if let Some(before) = before {
+            path.push_str(&format!("&viewedAt%3C={before}"));
+        }
         let mut call = self.call(&path, token)?;
         call.headers.insert("X-Plex-Container-Start", start.into());
         call.headers.insert("X-Plex-Container-Size", PAGE.into());
-        // A 403 is the history refused, not the token.
-        let page: Container<Plays> = read_json(part(self.http.send(call).await?)?)?;
+        let page: Container<Plays> = read_json(self.http.send(call).await?)?;
         let mut page = page.media_container;
         page.metadata.truncate(PAGE as usize);
         let got = page.metadata.len() as u32;
@@ -1091,7 +1096,7 @@ impl PlexServer {
 
     /// The server's devices, which plays name by id.
     pub async fn devices(&self, token: &Secret) -> Result<Vec<Device>, PlexError> {
-        let devices: Container<Devices> = read_json(part(self.http.send(self.call("devices", token)?).await?)?)?;
+        let devices: Container<Devices> = read_json(self.http.send(self.call("devices", token)?).await?)?;
         let mut devices = devices.media_container.device;
         devices.truncate(ITEMS_AT_MOST as usize);
         Ok(devices)
@@ -1100,7 +1105,7 @@ impl PlexServer {
     /// The DVR's recording rules.
     pub async fn subscriptions(&self, token: &Secret) -> Result<Vec<Subscription>, PlexError> {
         let call = self.call("media/subscriptions", token)?;
-        let subscriptions: Container<Subscriptions> = read_json(part(self.http.send(call).await?)?)?;
+        let subscriptions: Container<Subscriptions> = read_json(self.http.send(call).await?)?;
         let mut rules = subscriptions.media_container.media_subscription;
         rules.truncate(PAGE as usize);
         Ok(rules)
@@ -1121,7 +1126,7 @@ impl PlexServer {
         let mut call = Call::get(url).timeout(CALL_TIMEOUT).at_most(PICTURE_AT_MOST);
         headers(&mut call, &self.client_id, Some(token), "image/*");
         match self.http.send(call).await {
-            Ok(answer) => Ok(checked(part(answer)?)?.body),
+            Ok(answer) => Ok(checked(answer)?.body),
             Err(err @ OutsideError::TooLarge { .. }) => Err(PlexError::Unreadable(err.to_string())),
             Err(err) => Err(err.into()),
         }
@@ -1157,21 +1162,14 @@ pub(crate) fn encode(text: &str) -> String {
 fn checked(answer: integrations::Answer) -> Result<integrations::Answer, PlexError> {
     match answer.status {
         s if s.is_success() => Ok(answer),
-        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => Err(PlexError::Refused),
+        StatusCode::UNAUTHORIZED => Err(PlexError::Refused),
+        StatusCode::FORBIDDEN => Err(PlexError::Forbidden),
         StatusCode::NOT_FOUND => Err(PlexError::NotFound),
         s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => {
             Err(PlexError::Unreachable(format!("Plex answered {}", s.as_u16())))
         }
         s => Err(PlexError::Unreadable(format!("Plex answered {}", s.as_u16()))),
     }
-}
-
-/// A part's own answer: a 403 is that part refused, not the token.
-fn part(answer: integrations::Answer) -> Result<integrations::Answer, PlexError> {
-    if answer.status == StatusCode::FORBIDDEN {
-        return Err(PlexError::Forbidden);
-    }
-    Ok(answer)
 }
 
 fn read_json<T: DeserializeOwned>(answer: integrations::Answer) -> Result<T, PlexError> {
