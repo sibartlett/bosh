@@ -1,0 +1,660 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import { useState } from "react";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { commandFor } from "../player/keys";
+import { REPEAT_AFTER_MS, REPEAT_MS, startGamepad, stopGamepad } from "./gamepad";
+import { useSidebarCollapsed } from "./sidebar";
+import { stopTv, useTvMode } from "./tv";
+
+// A controller with the standard layout, held as the test says.
+interface Pad {
+  index: number;
+  connected: boolean;
+  mapping: string;
+  buttons: { pressed: boolean; value: number }[];
+  axes: number[];
+}
+const BUTTON = { a: 0, b: 1, y: 3, lb: 4, rb: 5, lt: 6, rt: 7, start: 9, up: 12, down: 13, left: 14, right: 15 };
+
+let pads = 0;
+function makePad(): Pad {
+  return {
+    index: pads++,
+    connected: true,
+    mapping: "standard",
+    buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    axes: [0, 0, 0, 0],
+  };
+}
+
+let connected: Pad[] = [];
+let frames: FrameRequestCallback[] = [];
+let now = 0;
+
+function hold(pad: Pad, name: keyof typeof BUTTON, on = true) {
+  pad.buttons[BUTTON[name]] = { pressed: on, value: on ? 1 : 0 };
+}
+
+/** Runs the frames asked for, `ms` after the last. */
+function frame(ms = 16) {
+  now += ms;
+  const due = frames;
+  frames = [];
+  act(() => due.forEach((run) => run(now)));
+}
+
+function plug(pad: Pad) {
+  pad.connected = true;
+  connected.push(pad);
+  const event = Object.assign(new Event("gamepadconnected"), { gamepad: pad });
+  act(() => void window.dispatchEvent(event));
+}
+
+function unplug(pad: Pad) {
+  pad.connected = false;
+  connected = connected.filter((p) => p !== pad);
+  act(() => void window.dispatchEvent(new Event("gamepaddisconnected")));
+}
+
+/** A press and its release, a frame each. */
+function press(pad: Pad, name: keyof typeof BUTTON) {
+  hold(pad, name);
+  frame();
+  hold(pad, name, false);
+  frame();
+}
+
+// Buttons in a grid, three across, 100 pixels apart: jsdom lays nothing out.
+function Grid({ onPress }: { onPress?: (n: number) => void }) {
+  return (
+    <main>
+      {Array.from({ length: 9 }, (_, n) => (
+        <button key={n} type="button" data-n={n} onClick={() => onPress?.(n)}>
+          Title {n}
+        </button>
+      ))}
+    </main>
+  );
+}
+
+beforeEach(() => {
+  connected = [];
+  frames = [];
+  now = 0;
+  Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [...connected, null] });
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+  vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => (frames = []));
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    const n = Number(this.dataset.n ?? -1);
+    if (n < 0) return new DOMRect(0, 0, 0, 0);
+    return new DOMRect((n % 3) * 100, Math.floor(n / 3) * 100, 80, 80);
+  });
+  startGamepad();
+});
+
+afterEach(() => {
+  stopGamepad();
+  stopTv();
+  cleanup();
+  sessionStorage.clear();
+  vi.restoreAllMocks();
+  // @ts-expect-error -- the fake, gone again.
+  delete navigator.getGamepads;
+});
+
+const focused = () => (document.activeElement as HTMLElement | null)?.dataset.n;
+
+test("reads nothing while no controller is connected", () => {
+  render(<Grid />);
+  expect(frames).toHaveLength(0);
+  expect(document.documentElement.classList.contains("tv")).toBe(false);
+});
+
+test("a connected controller turns TV mode on for the tab and focus to the page", () => {
+  render(<Grid />);
+  plug(makePad());
+  expect(document.documentElement.classList.contains("tv")).toBe(true);
+  expect(sessionStorage.getItem("bosh-tv")).toBe("1");
+  // Once the page has drawn again.
+  frame();
+  expect(focused()).toBe("0");
+  expect(frames).toHaveLength(1);
+});
+
+test("the D-pad and the left stick move focus as the arrows do", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  expect(focused()).toBe("1");
+  press(pad, "down");
+  expect(focused()).toBe("4");
+  // The stick, past its deadzone; a lean within it does nothing.
+  pad.axes = [0.3, 0.2];
+  frame();
+  expect(focused()).toBe("4");
+  pad.axes = [0.9, 0.2];
+  frame();
+  expect(focused()).toBe("5");
+  pad.axes = [0, 0];
+  frame();
+  pad.axes = [-0.1, -0.8];
+  frame();
+  expect(focused()).toBe("2");
+});
+
+test("a held direction repeats after a pause, then steadily", () => {
+  render(
+    <main>
+      {Array.from({ length: 9 }, (_, n) => (
+        <button key={n} type="button" data-n={n * 3}>
+          {n}
+        </button>
+      ))}
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  hold(pad, "down");
+  frame();
+  expect(focused()).toBe("3");
+  // Held, nothing more until the pause is over.
+  frame(REPEAT_AFTER_MS - 50);
+  expect(focused()).toBe("3");
+  frame(50);
+  expect(focused()).toBe("6");
+  frame(REPEAT_MS);
+  expect(focused()).toBe("9");
+  frame(REPEAT_MS / 2);
+  expect(focused()).toBe("9");
+  frame(REPEAT_MS / 2);
+  expect(focused()).toBe("12");
+  // Let go and pressed again: at once.
+  hold(pad, "down", false);
+  frame();
+  hold(pad, "down");
+  frame();
+  expect(focused()).toBe("15");
+});
+
+test("A presses what has focus; B goes back", () => {
+  const pressed = vi.fn();
+  render(<Grid onPress={pressed} />);
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  press(pad, "a");
+  expect(pressed).toHaveBeenCalledWith(1);
+  // A held doesn't press again.
+  hold(pad, "a");
+  frame();
+  frame(1000);
+  expect(pressed).toHaveBeenCalledTimes(2);
+  hold(pad, "a", false);
+  frame();
+  const back = vi.spyOn(history, "back").mockImplementation(() => {});
+  press(pad, "b");
+  expect(back).toHaveBeenCalledOnce();
+});
+
+test("the press that connects a controller isn't acted on", () => {
+  const pressed = vi.fn();
+  render(<Grid onPress={pressed} />);
+  const pad = makePad();
+  hold(pad, "a");
+  plug(pad);
+  frame();
+  frame();
+  expect(pressed).not.toHaveBeenCalled();
+  hold(pad, "a", false);
+  frame();
+  press(pad, "a");
+  expect(pressed).toHaveBeenCalledOnce();
+});
+
+test("B closes a dialog before going back", () => {
+  render(
+    <main>
+      <button type="button" data-n={0}>
+        Open
+      </button>
+      <div role="dialog">
+        <button type="button" data-n={1}>
+          Inside
+        </button>
+      </div>
+    </main>,
+  );
+  const escapes = vi.fn();
+  const listener = (e: KeyboardEvent) => e.key === "Escape" && escapes();
+  document.addEventListener("keydown", listener);
+  try {
+    const back = vi.spyOn(history, "back").mockImplementation(() => {});
+    const pad = makePad();
+    plug(pad);
+    press(pad, "b");
+    expect(escapes).toHaveBeenCalledOnce();
+    expect(back).not.toHaveBeenCalled();
+  } finally {
+    document.removeEventListener("keydown", listener);
+  }
+});
+
+test("Left and Right change a select's choice", () => {
+  const changed = vi.fn();
+  render(
+    <main>
+      <select data-n={0} defaultValue="b" onChange={(e) => changed(e.target.value)}>
+        <option value="a">A</option>
+        <option value="b">B</option>
+      </select>
+      <button type="button" data-n={1}>
+        Next
+      </button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  frame();
+  expect(focused()).toBe("0");
+  press(pad, "left");
+  expect(changed).toHaveBeenCalledWith("a");
+  expect(focused()).toBe("0");
+  // At its end, Left leaves it; Right, past the end, moves on.
+  press(pad, "right");
+  expect(changed).toHaveBeenLastCalledWith("b");
+  press(pad, "right");
+  expect(focused()).toBe("1");
+});
+
+// The player, as far as its keys go: it listens on the document, as
+// Player.tsx does, and plays the keys through player/keys.ts.
+function Player({ heard }: { heard: (command: unknown) => void }) {
+  return (
+    <section className="player">
+      <button type="button" className="p-play" data-n={0}>
+        Play
+      </button>
+      <button type="button" data-n={1} onClick={() => heard("clicked")}>
+        Subtitles
+      </button>
+      <div className="p-bar" role="slider" tabIndex={0} data-n={3} aria-valuenow={0} />
+    </section>
+  );
+}
+
+function playerHears() {
+  const heard = vi.fn();
+  const listener = (e: KeyboardEvent) => {
+    const command = commandFor(e.key, { inField: false, onButton: false, inPanel: false });
+    if (command !== null) heard(command);
+  };
+  document.addEventListener("keydown", listener);
+  render(<Player heard={heard} />);
+  return { heard, done: () => document.removeEventListener("keydown", listener) };
+}
+
+test("in the player: A plays and pauses with nothing focused, the shoulders seek, the triggers skip, Y skips the intro", () => {
+  const { heard, done } = playerHears();
+  try {
+    const pad = makePad();
+    plug(pad);
+    // Focus stays out of the player as it starts (the player gives it to Play itself).
+    expect(document.activeElement).toBe(document.body);
+    press(pad, "a");
+    expect(heard).toHaveBeenLastCalledWith("toggle");
+    press(pad, "lb");
+    expect(heard).toHaveBeenLastCalledWith("back10");
+    press(pad, "rb");
+    expect(heard).toHaveBeenLastCalledWith("forward10");
+    press(pad, "lt");
+    expect(heard).toHaveBeenLastCalledWith("previous");
+    press(pad, "rt");
+    expect(heard).toHaveBeenLastCalledWith("next");
+    press(pad, "y");
+    expect(heard).toHaveBeenLastCalledWith("skipIntro");
+    // On a button, A presses it.
+    act(() => (document.querySelector("[data-n='1']") as HTMLElement).focus());
+    press(pad, "a");
+    expect(heard).toHaveBeenLastCalledWith("clicked");
+    // On the seek bar, A plays and pauses.
+    act(() => (document.querySelector(".p-bar") as HTMLElement).focus());
+    press(pad, "a");
+    expect(heard).toHaveBeenLastCalledWith("toggle");
+  } finally {
+    done();
+  }
+});
+
+test("in the player, Start shows the controls with focus on Play", () => {
+  const { done } = playerHears();
+  try {
+    const shown = vi.fn();
+    document.querySelector(".player")?.addEventListener("pointermove", shown);
+    const pad = makePad();
+    plug(pad);
+    press(pad, "start");
+    expect(shown).toHaveBeenCalledOnce();
+    expect(document.activeElement?.className).toBe("p-play");
+    // From Play, the D-pad moves between the player's buttons.
+    press(pad, "right");
+    expect(focused()).toBe("1");
+  } finally {
+    done();
+  }
+});
+
+test("outside the player, its buttons do nothing", () => {
+  const heard = vi.fn();
+  document.addEventListener("keydown", heard);
+  try {
+    render(<Grid />);
+    const pad = makePad();
+    plug(pad);
+    for (const name of ["lb", "rb", "lt", "rt", "y", "start"] as const) press(pad, name);
+    expect(heard).not.toHaveBeenCalled();
+  } finally {
+    document.removeEventListener("keydown", heard);
+  }
+});
+
+test("reading stops when the last controller goes, and while the tab is hidden", () => {
+  render(<Grid />);
+  const one = makePad();
+  const two = makePad();
+  plug(one);
+  plug(two);
+  // Past the frame focus waits for as TV mode turns on.
+  frame();
+  expect(frames).toHaveLength(1);
+  unplug(one);
+  frame();
+  expect(frames).toHaveLength(1);
+  unplug(two);
+  expect(frames).toHaveLength(0);
+  frame();
+  expect(frames).toHaveLength(0);
+
+  plug(one);
+  expect(frames).toHaveLength(1);
+  const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(frames).toHaveLength(0);
+  hidden.mockReturnValue(false);
+  act(() => void document.dispatchEvent(new Event("visibilitychange")));
+  expect(frames).toHaveLength(1);
+  press(one, "right");
+  expect(focused()).toBe("1");
+});
+
+test("a controller of another layout is left alone", () => {
+  render(<Grid />);
+  plug({ ...makePad(), mapping: "" });
+  expect(frames).toHaveLength(0);
+  expect(document.documentElement.classList.contains("tv")).toBe(false);
+});
+
+test("after ?tv=0, a controller moves focus but leaves the layout off", () => {
+  window.history.replaceState(null, "", "/?tv=0");
+  try {
+    render(<Grid />);
+    const pad = makePad();
+    plug(pad);
+    expect(document.documentElement.classList.contains("tv")).toBe(false);
+    act(() => (document.querySelector("[data-n='0']") as HTMLElement).focus());
+    press(pad, "right");
+    expect(focused()).toBe("1");
+    // A keyboard's arrows stay the page's.
+    act(
+      () =>
+        void document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })),
+    );
+    expect(focused()).toBe("1");
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
+});
+
+test("the press that connects a second controller isn't acted on", () => {
+  const pressed = vi.fn();
+  render(<Grid onPress={pressed} />);
+  plug(makePad());
+  frame();
+  const two = makePad();
+  hold(two, "a");
+  plug(two);
+  frame();
+  expect(pressed).not.toHaveBeenCalled();
+});
+
+test("a stick wavering at the deadzone presses once", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  for (const x of [0.51, 0.45, 0.52, 0.4, 0.55]) {
+    pad.axes = [x, 0];
+    frame();
+  }
+  expect(focused()).toBe("1");
+  pad.axes = [0.2, 0];
+  frame();
+  pad.axes = [0.6, 0];
+  frame();
+  expect(focused()).toBe("2");
+});
+
+test("Left and Right skip a select's choices that can't be chosen", () => {
+  const changed = vi.fn();
+  render(
+    <main>
+      <select data-n={0} defaultValue="a" onChange={(e) => changed(e.target.value)}>
+        <option value="a">A</option>
+        <option value="b" disabled>
+          B
+        </option>
+        <option value="c">C</option>
+        <option value="d" disabled>
+          D
+        </option>
+      </select>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  expect(changed).toHaveBeenLastCalledWith("c");
+  press(pad, "right");
+  expect(changed).toHaveBeenCalledOnce();
+});
+
+test("a control of our own takes a controller's Left and Right once", () => {
+  const stepped = vi.fn();
+  render(
+    <main>
+      <div
+        role="slider"
+        tabIndex={0}
+        data-n={0}
+        aria-valuenow={0}
+        onKeyDown={(e) => {
+          stepped(e.key);
+          e.preventDefault();
+        }}
+      />
+      <button type="button" data-n={1}>
+        Next
+      </button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  expect(stepped.mock.calls).toEqual([["ArrowRight"]]);
+  expect(focused()).toBe("0");
+});
+
+test("A on a text field gives it Enter, then submits its form", () => {
+  const entered = vi.fn();
+  const submitted = vi.fn((e: { preventDefault(): void }) => e.preventDefault());
+  render(
+    <main>
+      <form onSubmit={submitted}>
+        <input data-n={0} aria-label="Name" onKeyDown={(e) => entered(e.key)} />
+      </form>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  press(pad, "a");
+  expect(entered).toHaveBeenCalledWith("Enter");
+  expect(submitted).toHaveBeenCalledOnce();
+});
+
+test("in the live player, the triggers change channel", () => {
+  const keys: string[] = [];
+  const listener = (e: KeyboardEvent) => void keys.push(e.key);
+  document.addEventListener("keydown", listener);
+  try {
+    render(<section className="player lv-player" />);
+    const pad = makePad();
+    plug(pad);
+    press(pad, "lt");
+    press(pad, "rt");
+    press(pad, "y");
+    expect(keys).toEqual(["ChannelDown", "ChannelUp"]);
+  } finally {
+    document.removeEventListener("keydown", listener);
+  }
+});
+
+test("pages drawn before a controller connects draw again in TV mode", () => {
+  localStorage.setItem("bosh-sidebar", "collapsed");
+  function Page() {
+    const [, setN] = useState(0);
+    useTvMode();
+    const collapsed = useSidebarCollapsed();
+    return (
+      <main>
+        <button type="button" data-n={0} onClick={() => setN((n) => n + 1)}>
+          {document.documentElement.classList.contains("tv") ? "TV" : "Desk"} {collapsed ? "collapsed" : "open"}
+        </button>
+      </main>
+    );
+  }
+  try {
+    render(<Page />);
+    expect(screen.getByRole("button").textContent).toBe("Desk collapsed");
+    plug(makePad());
+    expect(screen.getByRole("button").textContent).toBe("TV open");
+  } finally {
+    localStorage.clear();
+  }
+});
+
+test("a slider at its end lets a controller leave it", () => {
+  render(
+    <main>
+      <div
+        role="slider"
+        tabIndex={0}
+        data-n={0}
+        aria-valuemin={0}
+        aria-valuemax={10}
+        aria-valuenow={10}
+        onKeyDown={(e) => e.preventDefault()}
+      />
+      <button type="button" data-n={1}>
+        Next
+      </button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  expect(focused()).toBe("1");
+});
+
+test("a widget that moves its own focus still hears a controller's arrows", () => {
+  const heard = vi.fn();
+  render(
+    <main>
+      <div role="grid" onKeyDown={(e) => heard(e.key)}>
+        <button type="button" data-n={0}>
+          Now
+        </button>
+      </div>
+      <button type="button" data-n={1}>
+        Outside
+      </button>
+    </main>,
+  );
+  const pad = makePad();
+  plug(pad);
+  press(pad, "right");
+  expect(heard).toHaveBeenCalledWith("ArrowRight");
+});
+
+test("a direction let go on the D-pad isn't kept by a stick resting short of the deadzone", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  pad.axes = [0.4, 0];
+  hold(pad, "right");
+  frame();
+  expect(focused()).toBe("1");
+  hold(pad, "right", false);
+  frame();
+  frame(1000);
+  expect(focused()).toBe("1");
+});
+
+test("a stick rolled from one way to another turns", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  frame();
+  act(() => (document.querySelector("[data-n='3']") as HTMLElement).focus());
+  pad.axes = [0.9, 0];
+  frame();
+  expect(focused()).toBe("4");
+  pad.axes = [0.4, -0.95];
+  frame();
+  expect(focused()).toBe("1");
+});
+
+test("a stick held at a diagonal keeps its way", () => {
+  render(<Grid />);
+  const pad = makePad();
+  plug(pad);
+  frame();
+  pad.axes = [0.7, 0.6];
+  frame();
+  expect(focused()).toBe("1");
+  for (const axes of [
+    [0.6, 0.62],
+    [0.62, 0.6],
+    [0.59, 0.63],
+  ]) {
+    pad.axes = axes;
+    frame();
+  }
+  expect(focused()).toBe("1");
+});
+
+test("each controller's stick lets go on its own", () => {
+  render(<Grid />);
+  const one = makePad();
+  const two = makePad();
+  plug(one);
+  plug(two);
+  frame();
+  one.axes = [0.9, 0];
+  frame();
+  expect(focused()).toBe("1");
+  // Short of the deadzone but past letting go: still held, so no second press.
+  one.axes = [0.4, 0];
+  frame();
+  one.axes = [0.9, 0];
+  frame();
+  expect(focused()).toBe("1");
+});

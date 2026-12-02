@@ -3,8 +3,9 @@
 // the <head> of both pages, so the layout is right before the page draws.
 // On: a TV's browser, or the mockup's "TV browser" switch (or ?tv in the
 // address). Styles are tv.css.
-// A game controller drives the same navigation in any browser: the D-pad or
-// left stick are the arrows, A is OK, B is Back (see the end of this file).
+// A game controller drives the same navigation in any browser, and turns the
+// TV layout on: the D-pad or left stick are the arrows, A is OK, B is Back
+// (see the end of this file).
 (() => {
   let on = /SMART-TV|Tizen|Web0S|webOS|NetCast|HbbTV/i.test(navigator.userAgent);
   try {
@@ -275,7 +276,8 @@
 
   /* ---------- Game controllers ---------- */
   // The standard layout: the D-pad is buttons 12 to 15, A is 0, B is 1,
-  // the shoulders 4 and 5, Start 9; the left stick is axes 0 and 1.
+  // Y 3, the shoulders 4 and 5, the triggers 6 and 7, Start 9; the left
+  // stick is axes 0 and 1.
   const buttons = [
     [12, "ArrowUp"],
     [13, "ArrowDown"],
@@ -283,8 +285,11 @@
     [15, "ArrowRight"],
     [0, "A"],
     [1, "B"],
+    [3, "Y"],
     [4, "LB"],
     [5, "RB"],
+    [6, "LT"],
+    [7, "RT"],
     [9, "Start"],
   ];
   const held = new Map();
@@ -298,17 +303,26 @@
   // A is OK: it presses what has focus, or plays and pauses in the player.
   function confirm() {
     const here = document.activeElement;
-    if (!here || here === document.body || here.matches("main")) {
-      focusFirst();
-      return;
-    }
-    if (playerOpen() && (here.matches("section.player, .p-bar") || !here.closest("section.player"))) {
+    const nowhere = !here || here === document.body || here.matches("main");
+    if (playerOpen() && (nowhere || here.matches("section.player, .p-bar") || !here.closest("section.player"))) {
       send("k");
       return;
     }
+    if (nowhere) {
+      focusFirst();
+      return;
+    }
     if (here.matches("select, input[type=range]")) return;
-    if (here.matches("textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])")) {
-      here.form?.requestSubmit();
+    if (here.matches("textarea")) return;
+    // A field's own Enter first, then its form, as a keyboard's Enter would.
+    if (
+      here.matches(
+        "input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file])",
+      )
+    ) {
+      const enter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true });
+      fromPad.add(enter);
+      if (here.dispatchEvent(enter)) here.form?.requestSubmit();
       return;
     }
     here.click();
@@ -323,7 +337,21 @@
     if (name.startsWith("Arrow")) send(name);
     else if (name === "A") confirm();
     else if (name === "B") send("GoBack");
-    else if (playerOpen()) send({ LB: "j", RB: "l", Start: "k" }[name]);
+    else if (name === "Start") {
+      // Start shows the player's controls, with focus on Play if it was nowhere.
+      const player = playerOpen();
+      if (!player) return;
+      player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
+      const here = document.activeElement;
+      if (!here || here === document.body || here === player) player.querySelector(".p-play")?.focus();
+    } else if (playerOpen()) {
+      // The live player's triggers change channel.
+      const live = playerOpen().classList.contains("lv-player");
+      const key = (
+        live ? { LB: "j", RB: "l", LT: "ChannelDown", RT: "ChannelUp" } : { LB: "j", RB: "l", LT: "N", RT: "n", Y: "s" }
+      )[name];
+      if (key) send(key);
+    }
   }
   function poll(time) {
     const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
@@ -345,10 +373,10 @@
     for (const name of now) {
       const t = held.get(name);
       if (t === undefined) {
-        held.set(name, time + 450);
+        held.set(name, time + 400);
         act(name);
       } else if (name.startsWith("Arrow") && time >= t) {
-        held.set(name, time + 130);
+        held.set(name, time + 120);
         act(name);
       }
     }
@@ -356,6 +384,17 @@
     requestAnimationFrame(poll);
   }
   addEventListener("gamepadconnected", () => {
+    // A controller turns the TV layout on for the tab, as ?tv does, unless
+    // the tab turned it off.
+    let off = false;
+    try {
+      off = sessionStorage.getItem("bosh-tv") === "0" || new URLSearchParams(location.search).get("tv") === "0";
+      if (!on && !off) sessionStorage.setItem("bosh-tv", "1");
+    } catch {}
+    if (!on && !off) {
+      on = true;
+      document.documentElement.classList.add("tv");
+    }
     if (!polling) {
       polling = true;
       requestAnimationFrame(poll);

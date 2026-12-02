@@ -9,6 +9,7 @@
 // holds at every width. It applies from 681px: phones have the bottom bar,
 // and TV browsers keep their sidebar as it is, with no control.
 import { useSyncExternalStore } from "react";
+import { watchTv } from "./tv";
 
 export type SidebarChoice = "expanded" | "collapsed";
 
@@ -48,9 +49,12 @@ function watch(changed: () => void) {
   watchers.add(changed);
   const query = globalThis.matchMedia?.(narrowQuery);
   query?.addEventListener?.("change", changed);
+  // A controller connecting turns TV mode on, whose sidebar keeps to its icons.
+  const unwatchTv = watchTv(changed);
   return () => {
     watchers.delete(changed);
     query?.removeEventListener?.("change", changed);
+    unwatchTv();
   };
 }
 

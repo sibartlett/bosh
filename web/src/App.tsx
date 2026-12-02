@@ -24,7 +24,7 @@ import { SearchPage } from "./search";
 import { ResumeSetup } from "./setup/progress";
 import { Shell } from "./shell";
 import { Events } from "./shell/events";
-import { useTvFocus } from "./shell/tv";
+import { useTvFocus, useTvMode } from "./shell/tv";
 import { useBeforeProfile, useProfileLook } from "./shell/look";
 import { endedState, meQuery, setupQuery, signedOut } from "./signin/session";
 import { ChoosePasswordPage } from "./signin/ChoosePassword";
@@ -63,6 +63,8 @@ const InvitePage = lazy(() => withWords(import("./signin/InvitePage"), ["setup"]
 
 export function App() {
   useTvFocus();
+  // Drawn again when a controller turns TV mode on: pages read it as they draw.
+  useTvMode();
   return (
     <>
       <Pages />
