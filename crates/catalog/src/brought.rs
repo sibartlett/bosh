@@ -88,6 +88,27 @@ impl Catalog {
         Ok(row.map(|r| FoundWork { work: r.work, copy: Some(r.copy), duration: r.duration }))
     }
 
+    /// The files in `location` with `size` bytes, still there, by their
+    /// paths (relative to its root), with the work and copy each is in: at
+    /// most 50, for a file whose path's case or form differs from the one
+    /// asked ([`Catalog::work_of_file`]).
+    pub async fn works_of_size(&self, location: Uuid, size: i64) -> Result<Vec<(String, FoundWork)>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT f.path, c.work_id AS "work!: Uuid", c.id AS "copy!: Uuid", c.duration
+               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+               WHERE f.location_id = ?1 AND f.size = ?2 AND f.missing_since IS NULL
+               ORDER BY f.id, p.position LIMIT 50"#,
+            location,
+            size
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| (r.path, FoundWork { work: r.work, copy: Some(r.copy), duration: r.duration }))
+            .collect())
+    }
+
     /// The work of `kind` with `provider`'s id `value` (catalog.md#identity-and-ids),
     /// with its newest copy.
     pub async fn work_by_id(&self, kind: &str, provider: &str, value: &str) -> Result<Option<FoundWork>, CatalogError> {

@@ -22567,7 +22567,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Whole parts Plex wouldn't give, as codes: `recording_rules_unread`\n(Plex refused its DVR rules, or they couldn't be read).",
+            "description": "Whole parts Plex wouldn't give, as codes: `recording_rules_unread`\n(Plex refused its DVR rules, or they couldn't be read), and for a\nlibrary's lists `collections_unread`, `edits_unread`,\n`labels_unread`, `artwork_unread` and `markers_unread`.",
             "default": []
           },
           "recording_rules": {
@@ -23342,7 +23342,7 @@
               "string",
               "null"
             ],
-            "description": "Why it couldn't be made, as the catalog's reason."
+            "description": "Why it couldn't be made, as the catalog's reason, or\n`plex_unreadable` when Plex wouldn't give what it holds."
           },
           "rows": {
             "type": "array",

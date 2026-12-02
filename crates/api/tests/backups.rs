@@ -129,8 +129,10 @@ fn write_keys(data: &Path, keys: &KeyPair) {
 
 /// Every table's rows, as text, but those a backup or a restart changes.
 async fn everything(db: &db::Db) -> BTreeMap<String, Vec<String>> {
-    // A backup job's run is kept as it ends, after the backup was made.
-    const CHANGING: [&str; 8] = [
+    // A backup job's run is kept as it ends, after the backup was made;
+    // a restore notes the backup it came from.
+    const CHANGING: [&str; 9] = [
+        "restored_backups",
         "sessions",
         "jellyfin_tokens",
         "backup_runs",
@@ -345,6 +347,9 @@ async fn a_new_server_restores_a_backup_whole() {
     assert_eq!(std::fs::read(new_dir.path().join("blobs").join(&hash[..2]).join(&hash)).unwrap(), poster);
     let back = node(new_dir.path(), &old_keys, &fake, None).await;
     assert_eq!(everything(&back.db).await, before, "the same data, every table");
+    let noted: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM restored_backups").fetch_one(back.db.read()).await.unwrap();
+    assert_eq!(noted, 1, "the restore is noted");
     let sessions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sessions").fetch_one(back.db.read()).await.unwrap();
     assert_eq!(sessions, 0);
     let me = back.send(Method::GET, "/api/v1/me", cookie, None).await;

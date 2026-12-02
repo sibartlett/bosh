@@ -516,6 +516,11 @@ pub struct Progress {
     /// What's being made, kept before it is, so a retry finds it made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub making: Option<Making>,
+    /// Picked up: the profile pictures Plex didn't give are looked for
+    /// again before the step it stopped at goes on.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[schema(ignore)]
+    pub pictures_again: bool,
     /// What the library's care brought: collections, playlists, edits,
     /// artwork, markers and recording rules.
     #[serde(default)]
@@ -537,7 +542,9 @@ pub struct Care {
     pub markers: MarkerCounts,
     pub recording_rules: Vec<RuleBrought>,
     /// Whole parts Plex wouldn't give, as codes: `recording_rules_unread`
-    /// (Plex refused its DVR rules, or they couldn't be read).
+    /// (Plex refused its DVR rules, or they couldn't be read), and for a
+    /// library's lists `collections_unread`, `edits_unread`,
+    /// `labels_unread`, `artwork_unread` and `markers_unread`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
 }
@@ -617,7 +624,8 @@ pub struct CollectionBrought {
     /// The rows it's on, as it was promoted on Plex: `home`, `library`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<String>,
-    /// Why it couldn't be made, as the catalog's reason.
+    /// Why it couldn't be made, as the catalog's reason, or
+    /// `plex_unreadable` when Plex wouldn't give what it holds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub problem: Option<String>,
 }

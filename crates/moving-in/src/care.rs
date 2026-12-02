@@ -90,6 +90,19 @@ fn plex_ok<T>(answer: Result<T, PlexError>, refused_waits: bool) -> Result<Optio
     }
 }
 
+/// Notes a whole part Plex wouldn't give (`collections_unread`), once.
+fn unread<T>(run: &mut Run, code: &str, answer: Option<T>) -> T
+where
+    T: Default,
+{
+    answer.unwrap_or_else(|| {
+        if !run.progress.care.problems.iter().any(|p| p == code) {
+            run.progress.care.problems.push(code.to_owned());
+        }
+        T::default()
+    })
+}
+
 /// A step's outcome from a part's. A library (or person) halted partway
 /// is done again from its start, so what it counted so far is put back
 /// as it was (`$before`): nothing is counted twice, and what it made is
@@ -231,6 +244,26 @@ impl MovingIn {
         })
         .to_string();
         self.inner.store.set_brought(&run.server_id, kind, key, Some(target), Some(&value)).await?;
+        Ok(())
+    }
+
+    /// Keeps, before Plex's `key` is made in `container`, that this move is
+    /// making it: halted between making it and keeping what it became, the
+    /// move finds it by its title and finishes it, rather than taking it
+    /// for one found again.
+    async fn set_making<T: serde::Serialize>(
+        &self,
+        run: &Run,
+        kind: &str,
+        key: &str,
+        container: Uuid,
+        outcome: &T,
+    ) -> Result<(), Halt> {
+        let value = json!({
+            "run": run.id.to_string(), "container": container.to_string(), "outcome": outcome, "done": false,
+        })
+        .to_string();
+        self.inner.store.set_brought(&run.server_id, kind, key, None, Some(&value)).await?;
         Ok(())
     }
 
@@ -387,8 +420,8 @@ impl MovingIn {
             let before = run.progress.clone();
             // Collections here hold movies and shows.
             if here.kind == "movies" || here.kind == "shows" {
-                let listed = halted!(run, before, plex_ok(server.collections(&token, &here.section).await, true))
-                    .unwrap_or_default();
+                let listed = halted!(run, before, plex_ok(server.collections(&token, &here.section).await, true));
+                let listed = unread(run, "collections_unread", listed);
                 let mut listed: Vec<&Item> = listed.iter().take(catalog::COLLECTIONS_AT_MOST).collect();
                 // Ordinary ones first: a smart one may name them.
                 listed.sort_by_key(|c| c.smart);
@@ -507,8 +540,11 @@ impl MovingIn {
             outcome.problem = Some("catalog.collections.titleEmpty".to_owned());
             return Ok(outcome);
         }
-        // What it holds on Plex now, in its order, as found here.
-        let items = plex_ok(server.collection_items(token, &item.rating_key).await, true)?.unwrap_or_default();
+        // What it holds on Plex now, in its order, as found here. Plex
+        // refusing it leaves a new one unmade, not made empty.
+        let items = plex_ok(server.collection_items(token, &item.rating_key).await, true)?;
+        let unread = items.is_none();
+        let items = items.unwrap_or_default();
         let (works, not_found) = self.works_of(found, &items, Some(here.library), true).await?;
         let works: Vec<Uuid> = works.into_iter().take(catalog::COLLECTION_WORKS_AT_MOST).collect();
         outcome.works = works.len() as u64;
@@ -523,6 +559,7 @@ impl MovingIn {
         // of it comes (plex.md#plex-collections-that-are-box-sets). Never a
         // smart one or a tool's, nor one holding anything else.
         if !item.smart
+            && !unread
             && !outcome.by_a_tool
             && not_found == 0
             && seasons == 0
@@ -534,15 +571,35 @@ impl MovingIn {
         }
         // Made by this move before it halted: as it was, finished if it
         // wasn't.
-        if let Some((made, done)) =
+        if let Some((mut made, done)) =
             self.made_by_this_move::<CollectionBrought>(run, "collection", &item.rating_key).await?
         {
             if done {
                 return Ok(made);
             }
-            if let Some(id) = made.collection
-                && let Some(collection) = catalog.collection(id).await?
-            {
+            let collection = match made.collection {
+                Some(id) => catalog.collection(id).await?,
+                // Halted as it was made: the one with its title, if it was.
+                None => {
+                    let lower = title.to_lowercase();
+                    catalog
+                        .library_collections(here.library)
+                        .await?
+                        .into_iter()
+                        .find(|c| c.title.to_lowercase() == lower)
+                }
+            };
+            if let Some(collection) = collection {
+                if made.how == BroughtAs::Smart && collection.rule.is_none() {
+                    made.how = BroughtAs::AsListed;
+                }
+                made.collection = Some(collection.id);
+                self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
+                if unread {
+                    // Finished once Plex gives its titles: moving in again.
+                    made.problem = Some("plex_unreadable".to_owned());
+                    return Ok(made);
+                }
                 return self.finish_collection(run, here, item, &works, &collection, made).await;
             }
         }
@@ -552,7 +609,9 @@ impl MovingIn {
                 // else changes.
                 outcome.collection = Some(earlier.id);
                 outcome.how = BroughtAs::FoundAgain;
-                if earlier.kind == CollectionKind::Manual {
+                if unread {
+                    outcome.problem = Some("plex_unreadable".to_owned());
+                } else if earlier.kind == CollectionKind::Manual {
                     self.add_works(earlier.id, &works, &mut outcome).await?;
                 }
                 self.set_made(run, "collection", &item.rating_key, earlier.id, here.library, &outcome, true).await?;
@@ -563,6 +622,11 @@ impl MovingIn {
                 return Ok(outcome);
             }
             Here::None => {}
+        }
+        if unread {
+            outcome.how = BroughtAs::NotMade;
+            outcome.problem = Some("plex_unreadable".to_owned());
+            return Ok(outcome);
         }
         let mut rule = None;
         if item.smart {
@@ -585,6 +649,7 @@ impl MovingIn {
         }
         let summary =
             item.summary.as_deref().map(|s| plex::trimmed_to(s, catalog::SUMMARY_AT_MOST)).filter(|s| !s.is_empty());
+        let by_a_tool = outcome.by_a_tool;
         let new = |rule: Option<SmartRule>| NewCollection {
             library: here.library,
             title: title.clone(),
@@ -596,8 +661,16 @@ impl MovingIn {
             },
             rule,
             builtin: None,
-            kept_by: None,
+            // A tool's: the tool's token takes it over at its first change
+            // (plex.md#kometa), unnamed until then.
+            kept_by: by_a_tool.then(|| (Uuid::nil(), String::new())),
         };
+        if item.thumb.is_some() && locked(item).contains("thumb") {
+            // A poster chosen on Plex stays behind: collections show their
+            // first title's poster here.
+            outcome.not_kept.push(not_kept("thumb", "poster", "Collections show their first title's poster here"));
+        }
+        self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
         let made = match catalog.add_collection(new(rule.clone())).await {
             Ok(made) => Ok(made),
             // The rule refused as a whole (its kind for this library): the
@@ -605,6 +678,7 @@ impl MovingIn {
             Err(CatalogError::Rule(problem)) if rule.is_some() => {
                 outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
                 outcome.how = BroughtAs::AsListed;
+                self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
                 catalog.add_collection(new(None)).await
             }
             Err(err) => Err(err),
@@ -614,16 +688,13 @@ impl MovingIn {
             Err(CatalogError::Invalid { why, .. }) => {
                 outcome.how = BroughtAs::NotMade;
                 outcome.problem = Some(why.to_owned());
+                // Nothing made: no poster of its to stay behind.
+                outcome.not_kept.retain(|n| n.why != "poster");
                 return Ok(outcome);
             }
             Err(err) => return Err(err.into()),
         };
         outcome.collection = Some(made.id);
-        if item.thumb.is_some() && locked(item).contains("thumb") {
-            // A poster chosen on Plex stays behind: collections show their
-            // first title's poster here.
-            outcome.not_kept.push(not_kept("thumb", "poster", "Collections show their first title's poster here"));
-        }
         self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, false).await?;
         self.finish_collection(run, here, item, &works, &made, outcome).await
     }
@@ -872,13 +943,21 @@ impl MovingIn {
         let everything = Access::everything();
         // Made by this move before it halted: as it was, finished if it
         // wasn't.
-        if let Some((made, done)) = self.made_by_this_move::<PlaylistBrought>(run, "playlist", &key).await? {
+        if let Some((mut made, done)) = self.made_by_this_move::<PlaylistBrought>(run, "playlist", &key).await? {
             if done {
                 return Ok(made);
             }
-            if let Some(id) = made.playlist
-                && let Some(playlist) = catalog.playlist(profile, id).await?
-            {
+            let playlist = match made.playlist {
+                Some(id) => catalog.playlist(profile, id).await?,
+                // Halted as it was made: the one with its title, if it was.
+                None => {
+                    let lower = title.to_lowercase();
+                    catalog.playlists(profile).await?.into_iter().find(|p| p.title.to_lowercase() == lower)
+                }
+            };
+            if let Some(playlist) = playlist {
+                let id = playlist.id;
+                made.playlist = Some(id);
                 // On from the entries added before the halt, repeats kept.
                 if playlist.rule.is_none() {
                     let held = catalog.playlist_entries(&everything, &playlist).await?.len();
@@ -929,6 +1008,7 @@ impl MovingIn {
         }
         let first: Vec<Uuid> =
             if rule.is_some() { Vec::new() } else { works.iter().take(catalog::ADDED_AT_MOST).copied().collect() };
+        self.set_making(run, "playlist", &key, profile, &outcome).await?;
         let made = match catalog.add_playlist(&everything, profile, &title, rule.as_ref(), &first).await {
             Ok(made) => made,
             Err(CatalogError::Invalid { why, .. }) => {
@@ -1048,8 +1128,8 @@ impl MovingIn {
                             run,
                             before,
                             plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true)
-                        )
-                        .unwrap_or_default();
+                        );
+                        let items = unread(run, "edits_unread", items);
                         for item in items.iter().filter(|i| i.fields.iter().any(|f| f.locked)) {
                             let Some(work) = found.work(&item.rating_key) else { continue };
                             if halted!(run, before, self.bring_edits(run, &server, &token, work, item).await) {
@@ -1236,7 +1316,8 @@ impl MovingIn {
         kind: u8,
     ) -> Result<Vec<Uuid>, Halt> {
         let catalog = &self.inner.catalog;
-        let tags = plex_ok(server.tags(token, section, "label", kind).await, true)?.unwrap_or_default();
+        let tags = plex_ok(server.tags(token, section, "label", kind).await, true)?;
+        let tags = unread(run, "labels_unread", tags);
         let mut labels: HashMap<Uuid, Vec<String>> = HashMap::new();
         for tag in tags {
             let name = plex::trimmed(&tag.title);
@@ -1247,9 +1328,8 @@ impl MovingIn {
                 continue;
             }
             let filter = format!("label={}", plex::encode(&tag.key));
-            let items =
-                plex_ok(all_items(server, token, section, kind, Some(&filter)).await, true)?.unwrap_or_default();
-            for item in items {
+            let items = plex_ok(all_items(server, token, section, kind, Some(&filter)).await, true)?;
+            for item in unread(run, "labels_unread", items) {
                 if let Some(work) = found.work(&item.rating_key) {
                     labels.entry(work).or_default().push(name.clone());
                 }
@@ -1319,8 +1399,8 @@ impl MovingIn {
             let mut pictures = 0;
             for kind in types {
                 let items =
-                    halted!(run, before, plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true))
-                        .unwrap_or_default();
+                    halted!(run, before, plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true));
+                let items = unread(run, "artwork_unread", items);
                 for item in &items {
                     let locked = locked(item);
                     let Some(work) = found.work(&item.rating_key) else { continue };
@@ -1444,8 +1524,8 @@ impl MovingIn {
                     run,
                     before,
                     plex_ok(all_items(&server, &token, &here.section, kind, Some("includeMarkers=1")).await, true)
-                )
-                .unwrap_or_default();
+                );
+                let items = unread(run, "markers_unread", items);
                 for item in items.iter().filter(|i| !i.markers.is_empty()) {
                     let Some(copy) = found.copies.get(&item.rating_key) else { continue };
                     let markers: Vec<(String, i64, i64)> =

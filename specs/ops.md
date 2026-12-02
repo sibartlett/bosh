@@ -237,7 +237,12 @@ Two places, each for its own kind of setting:
   do (only their hashes), so an app that signs in with one (Home
   Assistant) signs in again on its own. A restore notes the running server's sessions
   in the restored database as ended by it, so their sign-in pages say the
-  server was restored ([accounts.md](accounts.md#sessions)).
+  server was restored ([accounts.md](accounts.md#sessions)). Every
+  restore of a backup that says when it was made (any but a plain
+  before-upgrade copy), one copied into place by hand too, notes in the
+  restored database the backup it came from (when it was made, and why), so work
+  that was under way as it was made (a move from Plex at its backup)
+  can tell it was restored rather than stopped.
 - **Before an upgrade** that changes the schema: a checked before-upgrade
   backup; if it can't be made (a full disk, say), the server doesn't start
   and says why. Kept until the next upgrade's.

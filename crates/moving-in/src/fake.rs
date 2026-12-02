@@ -19,7 +19,10 @@
 //! DVR rules ([`FakePlex::add_subscription`]); and the server's history,
 //! plays by the server's account ids (1 for Alex, the owner; a plex.tv
 //! id for anyone else, Pat's 4 among them: [`FakePlex::add_play`]), read
-//! only by its owner, with the devices they name. A title's edits, labels,
+//! only by its owner, with the devices they name. A test may hold PIN
+//! checks ([`FakePlex::hold_pins`]), give Alex's profile a PIN, have Plex
+//! refuse a library or answer an avatar otherwise ([`FakeAvatar`]), or
+//! forget plays as its history is read. A title's edits, labels,
 //! markers and pictures are in its [`FakeTitle::extra`], as Plex gives
 //! them; a library's tags are those its titles carry, with their ids.
 
@@ -150,6 +153,14 @@ struct Store {
     pictures: BTreeMap<String, Vec<u8>>,
     /// Home users' avatars Plex sends elsewhere, by uuid: where to.
     avatar_redirects: BTreeMap<String, String>,
+    /// Home users' avatars Plex won't give, by uuid: how it answers.
+    avatar_answers: BTreeMap<String, FakeAvatar>,
+    /// The newest plays forgotten once the next page of history is given.
+    forget_plays: usize,
+    /// Libraries whose titles, and libraries whose collections, Plex won't
+    /// give (a 403), by key.
+    refused_sections: Vec<String>,
+    refused_collections: Vec<String>,
     plays: Vec<FakePlay>,
     /// Home users' filters for movies and TV, by id, as Plex writes them.
     filters: BTreeMap<String, (String, String)>,
@@ -157,15 +168,32 @@ struct Store {
     requests: Vec<String>,
 }
 
+/// How a Home user's avatar is given instead of a picture.
+#[derive(Debug, Clone)]
+pub enum FakeAvatar {
+    /// Answered with this status.
+    Status(u16),
+    /// Plex says the picture is at this address.
+    At(String),
+}
+
 struct Inner {
     addr: SocketAddr,
     store: Mutex<Store>,
     /// Whether the PIN's been allowed on plex.tv's page.
     allowed: AtomicBool,
+    /// Whether asking about a PIN waits ([`FakePlex::hold_pins`]).
+    pins_held: tokio::sync::watch::Sender<bool>,
+    /// How many have asked about a PIN while held.
+    pins_waiting: AtomicU32,
+    /// Whether Alex's own Plex profile has a PIN.
+    owner_protected: AtomicBool,
     /// Whether the server answers.
     down: AtomicBool,
     /// Whether it refuses its history (a 403).
     history_refused: AtomicBool,
+    /// Whether its history ignores `viewedAt<`, as an older Plex might.
+    history_unbounded: AtomicBool,
     pins: AtomicU32,
 }
 
@@ -193,8 +221,12 @@ impl FakePlex {
                 addr,
                 store: Mutex::new(Store::default()),
                 allowed: AtomicBool::new(false),
+                pins_held: tokio::sync::watch::Sender::new(false),
+                pins_waiting: AtomicU32::new(0),
+                owner_protected: AtomicBool::new(false),
                 down: AtomicBool::new(false),
                 history_refused: AtomicBool::new(false),
+                history_unbounded: AtomicBool::new(false),
                 pins: AtomicU32::new(0),
             }),
         };
@@ -222,6 +254,50 @@ impl FakePlex {
     /// Allows the sign-in, as the administrator does on plex.tv's page.
     pub fn allow(&self) {
         self.inner.allowed.store(true, Ordering::SeqCst);
+    }
+
+    /// Holds plex.tv's answers about a PIN until let go (`false`), so a
+    /// test says when a check gets its answer.
+    pub fn hold_pins(&self, held: bool) {
+        self.inner.pins_held.send_replace(held);
+    }
+
+    /// How many asked about a PIN while it was held.
+    pub fn pins_waiting(&self) -> u32 {
+        self.inner.pins_waiting.load(Ordering::SeqCst)
+    }
+
+    /// Gives Alex's own Plex profile a PIN (Plex's `protected`).
+    pub fn protect_owner(&self) {
+        self.inner.owner_protected.store(true, Ordering::SeqCst);
+    }
+
+    /// Has Plex answer a Home user's avatar so rather than with a picture.
+    pub fn answer_avatar(&self, uuid: &str, answer: FakeAvatar) {
+        self.inner.store.lock().unwrap().avatar_answers.insert(uuid.to_owned(), answer);
+    }
+
+    /// Has Plex give a Home user's avatar as a picture again.
+    pub fn give_avatar(&self, uuid: &str) {
+        self.inner.store.lock().unwrap().avatar_answers.remove(uuid);
+    }
+
+    /// Forgets the `n` newest plays once the next page of history is
+    /// given, as plays deleted on Plex while it's read.
+    pub fn forget_plays_after_a_page(&self, n: usize) {
+        self.inner.store.lock().unwrap().forget_plays = n;
+    }
+
+    /// Has Plex refuse a library's titles (a 403), as to a token it
+    /// takes for the rest.
+    pub fn refuse_section(&self, key: &str) {
+        self.inner.store.lock().unwrap().refused_sections.push(key.to_owned());
+    }
+
+    /// Has Plex refuse a library's collections, or one collection's
+    /// titles, by key (a 403).
+    pub fn refuse_collections(&self, key: &str) {
+        self.inner.store.lock().unwrap().refused_collections.push(key.to_owned());
     }
 
     /// Takes the server down, or brings it back.
@@ -296,6 +372,11 @@ impl FakePlex {
         self.inner.history_refused.store(true, Ordering::SeqCst);
     }
 
+    /// Has the server's history ignore `viewedAt<`.
+    pub fn ignore_viewed_before(&self) {
+        self.inner.history_unbounded.store(true, Ordering::SeqCst);
+    }
+
     /// A play in the server's history.
     pub fn add_play(&self, play: FakePlay) {
         self.inner.store.lock().unwrap().plays.push(play);
@@ -352,6 +433,11 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             json_answer(json!({ "id": id, "code": format!("code{id}"), "authToken": null }))
         }
         (Method::GET, ["api", "v2", "pins", id]) => {
+            let mut held = fake.inner.pins_held.subscribe();
+            if *held.borrow() {
+                fake.inner.pins_waiting.fetch_add(1, Ordering::SeqCst);
+                let _ = held.wait_for(|held| !held).await;
+            }
             let token = fake.inner.allowed.load(Ordering::SeqCst).then_some(FakePlex::OWNER_TOKEN);
             json_answer(json!({ "id": id.parse::<u32>().unwrap_or(0), "code": "code", "authToken": token }))
         }
@@ -360,8 +446,13 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                 let h = HOME.iter().find(|h| h.0 == id).unwrap();
                 let thumb = format!("/users/{}/avatar", h.1);
                 let store = fake.inner.store.lock().unwrap();
-                let thumb = (store.pictures.contains_key(&thumb) || store.avatar_redirects.contains_key(h.1))
-                    .then(|| format!("{}{}", fake.url(), &thumb[1..]));
+                let thumb = match store.avatar_answers.get(h.1) {
+                    Some(FakeAvatar::At(address)) => Some(address.clone()),
+                    answer => (answer.is_some()
+                        || store.pictures.contains_key(&thumb)
+                        || store.avatar_redirects.contains_key(h.1))
+                    .then(|| format!("{}{}", fake.url(), &thumb[1..])),
+                };
                 json_answer(
                     json!({ "id": id.parse::<i64>().unwrap(), "uuid": h.1, "username": h.3, "title": h.2, "thumb": thumb }),
                 )
@@ -385,13 +476,20 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
                 let users: Vec<Value> = HOME
                     .iter()
                     .map(|h| {
-                        let thumb = format!("/users/{}/avatar", h.1);
-                        let has = store.pictures.contains_key(&thumb) || store.avatar_redirects.contains_key(h.1);
-                        let thumb = (h.0 != "1" && has).then_some(thumb);
+                        let path = format!("/users/{}/avatar", h.1);
+                        let thumb = match store.avatar_answers.get(h.1) {
+                            Some(FakeAvatar::At(address)) => Some(address.clone()),
+                            answer => (answer.is_some()
+                                || store.pictures.contains_key(&path)
+                                || store.avatar_redirects.contains_key(h.1))
+                            .then_some(path),
+                        };
+                        let thumb = thumb.filter(|_| h.0 != "1");
+                        let protected = if h.0 == "1" { fake.inner.owner_protected.load(Ordering::SeqCst) } else { h.5 };
                         json!({
                             "id": h.0.parse::<i64>().unwrap(), "uuid": h.1, "title": h.2, "username": h.3,
                             "admin": h.0 == "1", "guest": false, "restricted": h.4,
-                            "restrictionProfile": if h.4 { "little_kid" } else { "" }, "protected": h.5, "thumb": thumb,
+                            "restrictionProfile": if h.4 { "little_kid" } else { "" }, "protected": protected, "thumb": thumb,
                         })
                     })
                     .collect();
@@ -416,13 +514,17 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             if !matches!(&who, Some((id, false)) if id == "1") {
                 return status(StatusCode::UNAUTHORIZED);
             }
-            let (picture, redirect) = {
+            let (picture, redirect, answer) = {
                 let store = fake.inner.store.lock().unwrap();
                 (
                     store.pictures.get(&format!("/users/{uuid}/avatar")).cloned(),
                     store.avatar_redirects.get(*uuid).cloned(),
+                    store.avatar_answers.get(*uuid).cloned(),
                 )
             };
+            if let Some(FakeAvatar::Status(code)) = answer {
+                return status(StatusCode::from_u16(code).unwrap());
+            }
             if let (None, Some(to)) = (&picture, redirect) {
                 return (StatusCode::FOUND, [(header::LOCATION, format!("{}{}", fake.url(), &to[1..]))])
                     .into_response();
@@ -494,6 +596,9 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         }
         (Method::GET, ["library", "sections", key, "all"]) => {
             let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
+            if fake.inner.store.lock().unwrap().refused_sections.iter().any(|k| k == key) {
+                return status(StatusCode::FORBIDDEN);
+            }
             let markers = query.get("includeMarkers").is_some_and(|v| v == "1");
             let label = query.get("label").cloned();
             let kind: u8 = query.get("type").and_then(|t| t.parse().ok()).unwrap_or(1);
@@ -524,6 +629,9 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         (Method::GET, ["library", "sections", key, "collections"]) => {
             let Some((_, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
             let store = fake.inner.store.lock().unwrap();
+            if store.refused_collections.iter().any(|k| k == key) {
+                return status(StatusCode::FORBIDDEN);
+            }
             let all: Vec<Value> = store
                 .collections
                 .iter()
@@ -565,6 +673,9 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
         (Method::GET, ["library", "collections", key, "children"]) => {
             let Some((person, true)) = who else { return status(StatusCode::UNAUTHORIZED) };
             let store = fake.inner.store.lock().unwrap();
+            if store.refused_collections.iter().any(|k| k == key) {
+                return status(StatusCode::FORBIDDEN);
+            }
             let Some(collection) = store.collections.iter().find(|c| c.rating_key == *key) else {
                 return status(StatusCode::NOT_FOUND);
             };
@@ -625,9 +736,28 @@ async fn answer(Shared(fake): Shared<FakePlex>, method: Method, uri: Uri, header
             }
             let account: Option<i64> = query.get("accountID").and_then(|a| a.parse().ok());
             let after: Option<i64> = query.get("viewedAt>").and_then(|a| a.parse().ok());
-            let mut plays = fake.inner.store.lock().unwrap().plays.clone();
-            plays.retain(|p| account.is_none_or(|a| p.account == a) && after.is_none_or(|a| p.viewed_at > a));
-            plays.sort_by_key(|p| std::cmp::Reverse(p.viewed_at));
+            let before: Option<i64> = query
+                .get("viewedAt<")
+                .and_then(|a| a.parse().ok())
+                .filter(|_| !fake.inner.history_unbounded.load(Ordering::SeqCst));
+            let mut plays = {
+                let mut store = fake.inner.store.lock().unwrap();
+                let plays = store.plays.clone();
+                // Deleted on Plex just after this page is given.
+                let forget = std::mem::take(&mut store.forget_plays);
+                if forget > 0 {
+                    store.plays.sort_by_key(|p| std::cmp::Reverse(p.viewed_at));
+                    let forget = forget.min(store.plays.len());
+                    store.plays.drain(..forget);
+                }
+                plays
+            };
+            plays.retain(|p| {
+                account.is_none_or(|a| p.account == a)
+                    && after.is_none_or(|a| p.viewed_at > a)
+                    && before.is_none_or(|b| p.viewed_at <= b)
+            });
+            plays.sort_by_key(|p| (std::cmp::Reverse(p.viewed_at), p.id));
             let all: Vec<Value> = plays
                 .iter()
                 .map(|p| {

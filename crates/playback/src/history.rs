@@ -48,6 +48,9 @@ pub enum DeviceKind {
     Cast,
     /// An AirPlay device, cast to.
     Airplay,
+    /// A play brought from Plex's history by moving in, on the device Plex
+    /// named (catalog's `bring_plays` writes it).
+    Plex,
 }
 
 impl DeviceKind {
@@ -57,6 +60,7 @@ impl DeviceKind {
             Self::Jellyfin => "jellyfin",
             Self::Cast => "cast",
             Self::Airplay => "airplay",
+            Self::Plex => "plex",
         }
     }
 
@@ -66,6 +70,7 @@ impl DeviceKind {
             "jellyfin" => Self::Jellyfin,
             "cast" => Self::Cast,
             "airplay" => Self::Airplay,
+            "plex" => Self::Plex,
             _ => return None,
         })
     }

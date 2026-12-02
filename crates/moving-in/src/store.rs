@@ -779,6 +779,26 @@ impl Store {
         Ok(())
     }
 
+    /// Forgets, as a move ends, what only that move needed (the works it
+    /// labeled, to count them again after a halt) and what was brought to
+    /// works gone since (their edits and pictures): what stays is what
+    /// moving in again needs. How many records went.
+    pub async fn prune_brought(&self, server: &str) -> Result<u64, db::DbError> {
+        let mut tx = self.db.write().await?;
+        let pruned = sqlx::query!(
+            "DELETE FROM moving_in_brought WHERE server_id = ?1
+               AND (kind = 'labels'
+                    OR (kind IN ('edit', 'picture') AND target IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM works w WHERE w.id = moving_in_brought.target)))",
+            server
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        tx.commit().await?;
+        Ok(pruned)
+    }
+
     pub async fn library(&self, server: &str, section: &str) -> Result<Option<Uuid>, db::DbError> {
         Ok(sqlx::query_scalar!(
             r#"SELECT library_id AS "library!: Uuid" FROM moving_in_libraries WHERE server_id = ?1 AND section = ?2"#,

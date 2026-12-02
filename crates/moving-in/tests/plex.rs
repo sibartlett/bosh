@@ -16,7 +16,9 @@ use std::time::Duration;
 use backups::{Backups, KeyPair};
 use catalog::{NewLibrary, NewLocation};
 use context::{Context, ManualClock, SeededRandom};
-use moving_in::fake::{FakeCollection, FakePlay, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN};
+use moving_in::fake::{
+    FakeAvatar, FakeCollection, FakePlay, FakePlaylist, FakePlex, FakeState, FakeTitle, MACHINE, SAM_PIN,
+};
 use moving_in::{Becomes, LibraryRequest, MoveStateName, MovingIn, PersonRequest, StartRequest};
 use sqlx::Row;
 use tokio::sync::Semaphore;
@@ -583,12 +585,20 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     assert_eq!(saved_picture(sam_profile).await, Some((sam_picture, "image/png".to_owned())), "chosen on Plex since");
 
     // Undo: the database restored is as the catch-up's backup began, the
-    // run in it at the backup, with its job queued, and the restore backed
-    // the server up first. It doesn't start over.
+    // run in it at the backup, with its job queued, and the restore noted
+    // in it. It doesn't start over.
     let run = again.run.unwrap().id;
     s.clock.advance(Duration::from_secs(60));
-    s.backups.back_up(backups::Kind::BeforeRestore).await.unwrap();
     let mut tx = s.db.write().await.unwrap();
+    // The restore notes the backup it came from, made as the run began
+    // its backup; it made none of its own first (as at setup, or by hand).
+    sqlx::query(
+        "INSERT INTO restored_backups (made, kind) SELECT started, 'before_catching_up' FROM moving_in_runs WHERE id = ?1",
+    )
+    .bind(run)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     sqlx::query(
         "UPDATE moving_in_runs SET state = 'running', step = 'backup', backup = NULL, report = NULL, ended = NULL,
              progress = json_set(progress, '$.backing_up', started) WHERE id = ?1",
@@ -601,6 +611,22 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
     let undone = s.until(MoveStateName::Stopped).await;
     assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"));
+
+    // Restored with nothing noted, the older way tells: the restore backed
+    // the server up first, after the move's own backup.
+    s.clock.advance(Duration::from_secs(60));
+    s.backups.back_up(backups::Kind::BeforeRestore).await.unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("DELETE FROM restored_backups").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE moving_in_runs SET state = 'running', step = 'backup', why = NULL WHERE id = ?1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
+    let undone = s.until(MoveStateName::Stopped).await;
+    assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"), "by the before-restore backup");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1177,6 +1203,10 @@ async fn a_move_brings_the_librarys_care_once() {
     let brought = report["care"]["collections"].as_array().unwrap();
     let outcome = |key: &str| brought.iter().find(|c| c["plex_key"] == key).unwrap().clone();
     assert_eq!(outcome("501")["by_a_tool"], true);
+    // Kept by a tool not yet named: the tool's token takes it over at its
+    // first change, as one it made does.
+    assert_eq!((favorites.kept_by, favorites.kept_by_name.as_deref()), (Some(Uuid::nil()), Some("")));
+    assert_eq!(collections[1].kept_by, None);
     assert_eq!(outcome("501")["not_found"], 1);
     assert_eq!(outcome("501")["not_kept"][0]["why"], "poster");
     assert_eq!(outcome("502")["how"], "smart");
@@ -1219,6 +1249,10 @@ async fn a_move_brings_the_librarys_care_once() {
     assert_eq!(s.field(s.arrival, "content_rating").await.0, serde_json::json!("12A"));
     assert_eq!(s.catalog.work_labels(s.arrival).await.unwrap(), ["Kids"]);
     assert_eq!(report["care"]["edits"]["not_kept"]["studio"], 1);
+    // What only the move needed is forgotten as it ends; what moving in
+    // again needs stays.
+    assert_eq!(s.count("SELECT COUNT(*) FROM moving_in_brought WHERE kind = 'labels'").await, 0);
+    assert!(s.count("SELECT COUNT(*) FROM moving_in_brought WHERE kind = 'edit'").await > 0);
 
     // Pictures: Arrival's poster, the show's logo, the season's background.
     assert!(s.catalog.owner_picture(s.arrival, "poster").await.unwrap().flatten().is_some());
@@ -1265,6 +1299,17 @@ async fn a_move_brings_the_librarys_care_once() {
     // And Robin's playlist, removed.
     let (cartoons, _) = s.playlist(robin, "Cartoons").await;
     s.catalog.remove_playlist(robin, cartoons.id).await.unwrap();
+    // An edit brought to a work gone since.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO moving_in_brought (server_id, kind, plex_key, target, value) VALUES (?1, 'edit', 'gone:summary', ?2, '{}')",
+    )
+    .bind(MACHINE)
+    .bind(Uuid::from_u128(404))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 
     // Move in again: nothing twice, and what changed here stays.
     s.signed_in(&fake).await;
@@ -1289,4 +1334,425 @@ async fn a_move_brings_the_librarys_care_once() {
     );
     assert_eq!(again["care"]["artwork"]["pictures"], 0, "the same pictures aren't brought again");
     assert_eq!(again["care"]["edits"]["kept_here"], 1);
+    assert_eq!(
+        s.count("SELECT COUNT(*) FROM moving_in_brought WHERE plex_key = 'gone:summary'").await,
+        0,
+        "what was brought to a work gone is forgotten"
+    );
+}
+
+/// A move halted between making a collection or playlist and keeping what
+/// it became (moving-in.md#the-librarys-care) finds it by its title and
+/// finishes it, rather than taking it for one found again.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_collection_made_as_the_move_halted_is_finished() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let run = s.until(MoveStateName::Finished).await.run.unwrap().id;
+    let films = s.library_named("Films").await;
+    let favorites = s.collections(films).await.into_iter().find(|c| c.title == "Favorites").unwrap();
+
+    // As it was had the move halted just after making Favorites and
+    // Evening: kept as being made, with nothing done after.
+    let mut tx = s.db.write().await.unwrap();
+    for (kind, key, made) in
+        [("collection", "501", "$.outcome.collection"), ("playlist", "1:601", "$.outcome.playlist")]
+    {
+        sqlx::query(
+            "UPDATE moving_in_brought SET target = NULL, value = json_set(value, '$.done', json('false'), ?3, NULL)
+             WHERE kind = ?1 AND plex_key = ?2",
+        )
+        .bind(kind)
+        .bind(key)
+        .bind(made)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    sqlx::query("UPDATE collections SET sort_title = 'favorites' WHERE id = ?1")
+        .bind(favorites.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE moving_in_runs SET state = 'running', step = 'collections', report = NULL, ended = NULL,
+             progress = json_set(progress, '$.care.done', json('[]'), '$.care.collections', json('[]'),
+                                 '$.care.playlists', json('[]'))
+         WHERE id = ?1",
+    )
+    .bind(run)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    s.signed_in(&fake).await;
+    s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+
+    let report = s.moving_in.report().await.unwrap().expect("the report");
+    let collections = report["care"]["collections"].as_array().unwrap();
+    let favorites_brought = collections.iter().find(|c| c["plex_key"] == "501").unwrap();
+    assert_eq!(favorites_brought["how"], "manual", "made by this move, not found again: {favorites_brought}");
+    assert_eq!(favorites_brought["collection"], favorites.id.to_string());
+    let sort_title: String = sqlx::query_scalar("SELECT sort_title FROM collections WHERE id = ?1")
+        .bind(favorites.id)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(sort_title, "faves", "finished: its sort title set");
+    assert_eq!(s.collections(films).await.len(), 3, "none made twice");
+    let playlists = report["care"]["playlists"].as_array().unwrap();
+    let evening = playlists.iter().find(|p| p["plex_key"] == "601").unwrap();
+    assert_eq!(evening["how"], "manual", "{evening}");
+    let evenings = s.catalog.playlists(s.profile).await.unwrap().into_iter().filter(|p| p.title == "Evening").count();
+    assert_eq!(evenings, 1);
+}
+
+/// What Plex refuses (a 403) to a token it takes for the rest stays
+/// behind, saying so, and the move goes on: only a refused sign-in (a
+/// 401) waits for one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_plex_refuses_stays_behind_without_a_sign_in() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.refuse_collections("1");
+    fake.refuse_section("2");
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let tv = done.progress.libraries.iter().find(|l| l.section == "2").unwrap();
+    assert_eq!(tv.problem.as_deref(), Some("plex_unreadable"));
+    assert!(s.collections(s.library_named("Films").await).await.is_empty(), "Films' collections stay behind");
+    assert_eq!(done.progress.care.problems, ["collections_unread"], "and it's said");
+    assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)), "the rest came");
+}
+
+/// A collection whose titles Plex refuses isn't made empty: it stays
+/// behind, saying so. One already here is found again all the same.
+#[tokio::test]
+async fn a_collection_plex_wont_list_stays_behind() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    care(&fake);
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    fake.refuse_collections("502");
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let science = done.progress.care.collections.iter().find(|c| c.plex_key == "502").unwrap();
+    assert_eq!(science.how, moving_in::BroughtAs::NotMade);
+    assert_eq!(science.problem.as_deref(), Some("plex_unreadable"));
+    let titles = async || -> Vec<String> {
+        s.collections(s.library_named("Films").await).await.into_iter().map(|c| c.title).collect()
+    };
+    let made = titles().await;
+    assert!(!made.iter().any(|t| t == "Science fiction"), "{made:?}");
+    assert!(made.iter().any(|t| t == "Favorites"), "{made:?}");
+
+    // Moving in again with Favorites' titles refused: found again.
+    fake.refuse_collections("501");
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let again = s.until(MoveStateName::Finished).await.run.unwrap();
+    let favorites = again.progress.care.collections.iter().find(|c| c.plex_key == "501").unwrap();
+    assert_eq!(favorites.how, moving_in::BroughtAs::FoundAgain, "{favorites:?}");
+    assert_eq!(favorites.problem.as_deref(), Some("plex_unreadable"), "its titles unchecked");
+}
+
+/// A stopped move picked up with a protected Home user's PIN typed again
+/// goes back to reading for their history, from any later step: here
+/// finding, stopped while it waited for a scan.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_pin_typed_again_reads_their_history_from_a_later_step() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let hold = Arc::new(Hold { gate: Semaphore::new(0), entered: AtomicBool::new(false) });
+    let looked: moving_in::OnLooked = Arc::new(|| Box::pin(async {}));
+    let s = server_with(&fake, Some((hold.clone(), looked))).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let sam = |pin: Option<&str>| StartRequest {
+        again: pin.is_some(),
+        people: vec![PersonRequest {
+            plex_user: "3".into(),
+            becomes: Becomes::Profile,
+            profile: None,
+            pin: pin.map(str::to_owned),
+        }],
+        ..StartRequest::default()
+    };
+    let id = s.moving_in.start(s.account, s.profile, sam(None)).await.unwrap();
+    // At finding, waiting for the TV library's scan, held.
+    let mut at = None;
+    for _ in 0..400 {
+        at = s.moving_in.state().await.unwrap().run.map(|r| r.step);
+        if at.as_deref() == Some("finding") {
+            break;
+        }
+        // Plex is asked at most so often, by the clock; finding waits for
+        // the scan far longer than this moves it.
+        s.clock.advance(Duration::from_secs(1));
+        s.jobs.wake();
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert_eq!(at.as_deref(), Some("finding"));
+    s.moving_in.stop_run(id).await.unwrap();
+    let stopped = s.until(MoveStateName::Stopped).await.run.unwrap();
+    let person = |progress: &moving_in::Progress| progress.people.iter().find(|p| p.plex_user == "3").unwrap().clone();
+    assert_eq!(person(&stopped.progress).why.as_deref(), Some("needs_pin"));
+    let (sam_profile, _) = s.profile_named("Sam").await.unwrap();
+
+    s.signed_in(&fake).await;
+    // Back to reading: their history, read only there, comes.
+    assert_eq!(s.moving_in.start(s.account, s.profile, sam(Some(SAM_PIN))).await.unwrap(), id, "picked up");
+    hold.gate.add_permits(100);
+    let picked_up = s.until(MoveStateName::Finished).await.run.unwrap();
+    let sam_now = person(&picked_up.progress);
+    assert!(sam_now.why.is_none(), "{sam_now:?}");
+    assert_eq!(sam_now.pin, Some(moving_in::PinOutcome::Kept));
+    assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)), "their history came");
+}
+
+/// The owner's own Plex profile with a PIN (moving-in.md#people-and-limits):
+/// the plan says so, so one is offered for their profile here, and their
+/// history is read with their own sign-in, never asking Plex for it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_owner_whose_plex_profile_has_a_pin_moves_in_without_it() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.protect_owner();
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let plan = s.plan().await;
+    let you = plan.people.iter().find(|p| p.kind == moving_in::PersonKind::You).unwrap();
+    assert!(you.protected, "a PIN is offered for their profile");
+    assert!(you.counts.is_some(), "what they watched is counted");
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        pin: Some("4321".into()),
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let alex = done.progress.people.iter().find(|p| p.name == "Alex").unwrap();
+    assert!(alex.why.is_none() && alex.pin.is_none(), "{alex:?}");
+    assert_eq!(s.watched(s.profile, s.arrival).await, Some((true, 1)));
+    assert!(s.has_pin(s.profile).await, "the PIN typed for them");
+    assert!(!fake.requests().iter().any(|r| r.contains("uuid-alex/switch")), "never switched to");
+}
+
+/// A new sign-in started while a poll checks the one before drops that
+/// one, under the session's lock (moving-in.md#signing-in); two polls of
+/// one PIN take it once.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_sign_in_started_while_one_is_checked_drops_the_one_checked() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let s = server(&fake).await;
+    s.clock.advance(Duration::from_secs(1));
+    let waiting_for = async |n: u32| {
+        for _ in 0..200 {
+            if fake.pins_waiting() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("no PIN check came");
+    };
+    let first = s.moving_in.start_sign_in().await.unwrap();
+    fake.allow();
+    fake.hold_pins(true);
+    let poll = tokio::spawn({
+        let mi = s.moving_in.clone();
+        async move { mi.sign_in_state().await }
+    });
+    waiting_for(1).await;
+    let second = s.moving_in.start_sign_in().await.unwrap();
+    assert_ne!(first.code, second.code);
+    fake.hold_pins(false);
+    let dropped = poll.await.unwrap().unwrap();
+    assert!(!dropped.signed_in && dropped.waiting, "the PIN checked was replaced meanwhile: {dropped:?}");
+    assert!(!s.moving_in.sign_in_state().await.unwrap().waiting, "the new one, allowed, signs in");
+
+    s.moving_in.start_sign_in().await.unwrap();
+    fake.hold_pins(true);
+    let polls: Vec<_> = (0..2)
+        .map(|_| {
+            let mi = s.moving_in.clone();
+            tokio::spawn(async move { mi.sign_in_state().await })
+        })
+        .collect();
+    waiting_for(3).await;
+    fake.hold_pins(false);
+    for poll in polls {
+        let state = poll.await.unwrap().unwrap();
+        assert!(state.signed_in && !state.waiting, "{state:?}");
+    }
+}
+
+/// Profile pictures Plex won't give (moving-in.md#people-and-limits): a
+/// 5xx or a 404 is said as unread, one too large or at an address the
+/// server may not ask as unsupported; none is marked brought until kept,
+/// a picked-up move looks again for those unread, and moving in again
+/// for the rest.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn profile_pictures_plex_wont_give_are_said_and_looked_for_again() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.add_picture("/users/uuid-alex/avatar", vec![0; 2 * 1024 * 1024]);
+    fake.answer_avatar("uuid-robin", FakeAvatar::Status(500));
+    fake.answer_avatar("uuid-sam", FakeAvatar::Status(404));
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let sam = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::Profile, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    let id = s.moving_in.start(s.account, s.profile, sam).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let not_kept = |progress: &moving_in::Progress, name: &str| {
+        progress.people.iter().find(|p| p.name == name).unwrap().not_kept.clone()
+    };
+    assert!(not_kept(&done.progress, "Alex").contains(&"picture_unsupported".to_owned()), "too large");
+    assert!(not_kept(&done.progress, "Robin").contains(&"picture_unread".to_owned()), "a 5xx");
+    assert!(not_kept(&done.progress, "Sam").contains(&"picture_unread".to_owned()), "a 404");
+    assert_eq!(s.count("SELECT COUNT(*) FROM profile_pictures").await, 0);
+    assert_eq!(s.count("SELECT COUNT(*) FROM moving_in_brought WHERE kind = 'profile_picture'").await, 0);
+
+    // Picked up at its report with no sign-in: it doesn't wait for one
+    // just to look again, and what's unread stays said.
+    let stop_at = async |step: &str| {
+        let mut tx = s.db.write().await.unwrap();
+        sqlx::query(
+            "UPDATE moving_in_runs SET state = 'stopped', step = ?2, why = 'asked', report = NULL WHERE id = ?1",
+        )
+        .bind(id)
+        .bind(step)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    stop_at("report").await;
+    s.moving_in.forget();
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let unsigned = s.until(MoveStateName::Finished).await.run.unwrap();
+    assert_eq!(unsigned.id, id);
+    assert!(not_kept(&unsigned.progress, "Robin").contains(&"picture_unread".to_owned()), "still unread");
+
+    // Picked up as if stopped at its markers, Robin's picture given now.
+    stop_at("markers").await;
+    fake.give_avatar("uuid-robin");
+    fake.add_picture("/users/uuid-robin/avatar", profile_picture(20));
+    s.signed_in(&fake).await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let picked_up = s.until(MoveStateName::Finished).await.run.unwrap();
+    assert_eq!(picked_up.id, id);
+    assert!(!not_kept(&picked_up.progress, "Robin").iter().any(|n| n.starts_with("picture")), "kept now");
+    assert!(not_kept(&picked_up.progress, "Sam").contains(&"picture_unread".to_owned()), "still a 404");
+    let (robin, _) = s.profile_named("Robin").await.unwrap();
+    let kept: Option<Uuid> = sqlx::query_scalar("SELECT target FROM moving_in_brought WHERE kind = 'profile_picture'")
+        .fetch_optional(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(kept, Some(robin), "marked brought once kept");
+
+    // Moving in again: Sam's picture at an address the server may not ask.
+    fake.answer_avatar("uuid-sam", FakeAvatar::At("http://example.invalid/sam.png".into()));
+    s.signed_in(&fake).await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let caught_up = s.until(MoveStateName::Finished).await.run.unwrap();
+    assert_eq!(caught_up.kind, "catch_up");
+    assert!(not_kept(&caught_up.progress, "Sam").contains(&"picture_unsupported".to_owned()));
+    assert!(!not_kept(&caught_up.progress, "Robin").iter().any(|n| n.starts_with("picture")), "not asked again");
+}
+
+/// Plays deleted on Plex while its history is read shift none past
+/// (moving-in.md#watch-state-and-history): pages go by when the plays
+/// were watched, not by how many came before.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn plays_deleted_on_plex_as_its_history_is_read_shift_none_past() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    // More than two pages of Alex's plays, two to a second.
+    for i in 0..2_500_i64 {
+        fake.add_play(FakePlay {
+            id: 10_000 + i,
+            account: 1,
+            rating_key: "101".into(),
+            section: "1".into(),
+            viewed_at: 1_790_000_000 + i / 2,
+            device: 1,
+        });
+    }
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        libraries: vec![LibraryRequest { section: "2".into(), bring: false, into: None, new: false, name: None }],
+        ..StartRequest::default()
+    };
+    // The 100 newest, read on the first page, deleted just after it.
+    fake.forget_plays_after_a_page(100);
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let alex = done.progress.people.iter().find(|p| p.name == "Alex").unwrap();
+    assert_eq!(alex.plays, 2_500, "{alex:?}");
+    assert_eq!(s.count("SELECT COUNT(*) FROM history").await, 2_500);
+    assert!(fake.requests().iter().any(|r| r.contains("viewedAt%3C=")), "paged by when they were watched");
+}
+
+#[tokio::test]
+async fn a_plex_whose_history_ignores_when_is_read_by_place() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.ignore_viewed_before();
+    for i in 0..2_500_i64 {
+        fake.add_play(FakePlay {
+            id: 10_000 + i,
+            account: 1,
+            rating_key: "101".into(),
+            section: "1".into(),
+            viewed_at: 1_790_000_000 + i,
+            device: 1,
+        });
+    }
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        libraries: vec![LibraryRequest { section: "2".into(), bring: false, into: None, new: false, name: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let alex = done.progress.people.iter().find(|p| p.name == "Alex").unwrap();
+    assert_eq!(alex.plays, 2_500, "{alex:?}");
+    let history = fake.requests().iter().filter(|r| r.contains("/status/sessions/history/all")).count();
+    assert!(history <= 5, "read {history} pages");
 }

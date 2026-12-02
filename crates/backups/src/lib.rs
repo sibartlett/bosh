@@ -883,6 +883,18 @@ impl Backups {
             .collect())
     }
 
+    /// Whether this database was restored from a backup made at `since`
+    /// or after (milliseconds since 1970): one that holds what the server
+    /// was doing then, brought back.
+    pub async fn restored_from_since(&self, since: i64) -> Result<bool, BackupError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT EXISTS (SELECT 1 FROM restored_backups WHERE made >= ?1) AS "found!: bool""#,
+            since
+        )
+        .fetch_one(self.inner.db.read())
+        .await?)
+    }
+
     /// When the last good backup was made, of any kind.
     pub async fn last_good(&self) -> Result<Option<i64>, BackupError> {
         Ok(sqlx::query_scalar!(r#"SELECT MAX(at) AS "at: i64" FROM backup_runs WHERE ok = 1"#)
