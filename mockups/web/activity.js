@@ -752,12 +752,19 @@
     // A kind with a backlog says it's up to date; a scheduled one says when it's next.
     // Either way it has nothing to pause, so its card keeps only History.
     const done = (last) => ({ icon: "check", tone: "done", state: "Up to date", last: `Last ran ${last}` });
-    const next = (at, last) => ({ icon: "clock", tone: "done", state: `Next at ${at}`, last });
-    if (fresh() && id !== "backup")
+    const next = (at, last) => ({
+      icon: "clock",
+      tone: "done",
+      state: /^\d/.test(at) ? `Next at ${at}` : `Next ${at}`,
+      last,
+    });
+    if (fresh() && id !== "backup" && id !== "guide")
       return { icon: "minus", tone: "idle", state: "Nothing to do yet", last: "Hasn’t run yet" };
     if (id === "previews") {
       const progress = { done: prevDone(), total: PREV.total, unit: "videos" };
       const lastNight = `Last ran last night, ${quietShort()}: made ${PREV.perNight - 2}`;
+      // While it's working, "Last ran" would read as stale: just say what last night made.
+      const madeLastNight = `Last night, ${quietShort()}: made ${PREV.perNight - 2}`;
       if (TK.scene === "notranscoder")
         return {
           icon: "alert",
@@ -793,7 +800,7 @@
           state: "Making them now, as you asked",
           line: "Working on The X-Files S06E14. It still gives way when something plays.",
           progress,
-          last: lastNight,
+          last: madeLastNight,
           actions: `<button type="button" class="btn quiet small" data-tk-quiet>Back to quiet hours</button>${pauseBtn(id)}`,
         };
       if (TK.scene === "quiet")
@@ -803,12 +810,12 @@
           state: "Working on The X-Files S06E14",
           line: `In quiet hours, until ${quiet().to}. ${PREV.tonight} made tonight.`,
           progress,
-          last: lastNight,
+          last: madeLastNight,
           actions: pauseBtn(id),
         };
       if (TK.scene === "yield")
         return {
-          icon: "pause",
+          icon: "wait",
           tone: "waiting",
           state: "Giving way: something’s playing",
           line: "It picks up a minute after playback stops.",
@@ -867,11 +874,17 @@
         };
       case "backup":
         return fresh()
-          ? { ...next("3:00\u00a0AM", "Hasn’t run yet"), actions: backupBtn() }
-          : { ...next("3:00\u00a0AM", "Last ran 3:00 AM: 418 MB, checked"), actions: backupBtn() };
+          ? { ...next("tonight, 3:00\u00a0AM", "Hasn’t run yet"), actions: backupBtn() }
+          : {
+              ...next(
+                "tonight, 3:00\u00a0AM",
+                `Last ran ${night ? "" : "this morning, "}3:00 AM: 418\u00a0MB, checked`,
+              ),
+              actions: backupBtn(),
+            };
       case "guide":
         return {
-          ...next("6:00\u00a0AM", "Last ran 6:00 PM: 412 channels, to Dec 1"),
+          ...next(night ? "6:00\u00a0AM" : "tomorrow, 6:00\u00a0AM", "Last ran 6:00 PM: 412 channels, to Dec 1"),
           actions: `<button type="button" class="btn quiet small" data-tk-guide>Update now</button>`,
         };
     }
@@ -900,7 +913,10 @@
         <button type="button" class="btn quiet small" data-tk-retry-all="${k.id}">Try ${fails.length === 1 ? "it" : "them"} again</button>
         <button type="button" class="btn quiet small" data-tk-history="${k.id}" data-tk-failed>See which</button></div>`
       : "";
-    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(s.state)}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}${s.link ? `<span>${s.link}</span>` : ""}</p></div>
+    // An up-to-date kind with failures says so in its state, as that's why it's in front.
+    const stateWords =
+      fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, "file")}` : s.state;
+    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(stateWords)}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}${s.link ? `<span>${s.link}</span>` : ""}</p></div>
       ${s.progress ? progressOf(s.progress) : ""}
       ${s.last ? `<p class="wk-last">${esc(s.last)}</p>` : ""}
       ${failLine}
@@ -989,7 +1005,7 @@
           ${d.play.map(([p, q]) => `<rect class="nt-play" x="${x(Math.max(a, p))}" y="1" width="${(x(Math.min(b, q)) - x(Math.max(a, p))).toFixed(2)}" height="3"/>`).join("")}
           ${d.work.map(([p, q]) => `<rect class="nt-work" x="${x(p)}" y="6" width="${(x(q) - x(p)).toFixed(2)}" height="7"/>`).join("")}
         </svg>
-        <span class="nt-made"><span class="nt-bar" style="width:${max ? (d.n / max) * 100 : 0}%"></span><b>${d.n}</b></span>
+        <span class="nt-made"><span class="nt-bar" style="--r:${max ? (d.n / max).toFixed(3) : 0}"></span><b>${d.n}</b></span>
       </li>`,
       )
       .join("");

@@ -912,7 +912,7 @@ span.live.is-stale:before {
 }
 .nt-bar {
   flex: none;
-  max-width: 56px;
+  width: calc(var(--r) * 56px);
   height: 10px;
   border-radius: 0 3px 3px 0;
   background: var(--color-chart-2);
@@ -1572,7 +1572,11 @@ span.live.is-stale:before {
     gap: 8px;
   }
   .nt-bar {
-    max-width: 28px;
+    width: calc(var(--r) * 28px);
+  }
+  /* The strip's start tick crowds quiet hours' start on a phone. */
+  .nt-axis span:first-child {
+    display: none;
   }
   .ds-plot {
     grid-template-columns: minmax(0, 1fr);

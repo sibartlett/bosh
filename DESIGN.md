@@ -2025,18 +2025,23 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
 - **States, in words** (each with its icon; color never alone):
   - *Working*: a small spinner and what it's on: "Working on The X-Files
     S06E14", with "In quiet hours, until 7:00 AM. 38 made tonight." under
-    it for a backlog.
+    it for a backlog. Its last line drops "Last ran", which would read as
+    stale: "Last night, 3–7 AM: made 132".
   - *Up to date*: a `primary` check, for kinds that work through what
     arrives (seek previews, scans, reading files, identifying, artwork).
     For seek previews once all are made, "All 7,162 videos have them."
     and no bar.
-  - *Next at a time*: a `primary` clock, "Next at 3:00 AM" (or "Next on
-    Dec 3"), for kinds that run on a schedule (backups, the Live TV
-    guide). Either way "Last ran …" sits under it.
+  - *Next at a time*: a `primary` clock, with the day when it isn't
+    plain: "Next tonight, 3:00 AM", "Next tomorrow, 6:00 AM", "Next on
+    Dec 3", or "Next at 6:00 AM" when that's later today. It's for kinds
+    that run on a schedule (backups, the Live TV guide), on a new server
+    too. Either way "Last ran …" sits under it, with its day too ("Last
+    ran this morning, 3:00 AM: 418 MB, checked").
   - *Waiting for quiet hours*: a clock, "Waits for quiet hours, 3–7 AM",
     and under it **Change quiet hours** (underlined, to Settings →
     Server), with **Make them now** (secondary) and **Pause**.
-  - *Giving way*: pause, "Giving way: something's playing", and "It picks
+  - *Giving way*: a clock (pause is Paused's alone), "Giving way:
+    something's playing", and "It picks
     up a minute after playback stops." No action: making it go would
     wait just the same.
   - *Made now, as asked*: a spinner, "Making them now, as you asked",
@@ -2050,7 +2055,9 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     "Bosh can't find FFmpeg on this server.", the bar kept without
     nights, and **Transcoder settings** (to Settings → Playback).
     Coming up says seek previews need the transcoder first.
-  - *Failures*: a `caution-soft` box under what happened last, a
+  - *Failures*: an up-to-date kind's state says it ("Up to date, but for
+    1 file"), as that's why it's in front; then a `caution-soft` box under
+    what happened last, a
     `caution` alert and "3 videos couldn't be made", **Try them again**
     and **See which** (History, the kind and Failed chosen). Never
     `danger`: they still play, so nothing is added to the attention
