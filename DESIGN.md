@@ -437,7 +437,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | 681 to 1023px | With a mouse or trackpad, the sidebar starts collapsed until someone chooses ([Collapsing the sidebar](#the-shell)) |
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
-| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser with a game controller connected: text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
 | Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
 ### The player
@@ -2957,18 +2957,19 @@ What the mockup uses, and the rules for the client:
   does what Escape does, and from any of the player's buttons the arrows
   move between them (Left and Right on the seek bar still seek). A page
   opens with focus on its first action.
-- **A game controller**, in any browser (the Gamepad API's standard
-  layout): the D-pad or left stick are the remote's arrows, repeating
-  when held; A is OK (presses what has focus; plays and pauses in the
-  player); B is Back; in the player, LB and RB are −10 s and +10 s and
-  Start plays and pauses. The first press only brings focus into view.
-  Left and Right change a select's choice and move a text field's caret;
-  a radio is chosen with A. While a controller is in use (`html.pad`,
-  until the mouse moves), focus looks as it does on a TV: the 4px ring
-  and the lifted card.
   The focus ring is 4px with 4px offset; a focused poster or card also
   lifts (scale 1.06, none with reduced motion) and its title turns
   `primary-strong`.
+- **A game controller**, in any browser (the Gamepad API's standard
+  layout): connecting one turns the TV layout on for the tab, as `?tv`
+  does, and focus goes to the page's first action. The D-pad or left
+  stick are the remote's arrows, repeating when held, as a remote's do;
+  A is OK (presses what has focus); B is Back. Left and Right change a
+  select's choice and move a text field's caret; a radio is chosen with
+  A. In the player: A plays and pauses with nothing focused (or on the
+  seek bar), LB and RB are −10 s and +10 s, LT and RT the previous and
+  next item, Y Skip intro while one plays (as S), and Start shows the
+  controls with focus on Play.
 - **The player's keys**, listed with `?`: space or K pause, J and L ±10 s,
   arrows seek 5 s and change volume 5 %, Page Up and Page Down seek a
   minute on the bar, F full screen, M mute, C subtitles, Q the queue, S

@@ -1348,8 +1348,17 @@ confirmed web-client session:
   ([jellyfin.md](jellyfin.md)). Samsung's and LG's built-in browsers,
   the stopgap until their native apps in phase 6b, get a layout that fits
   the screen and works with the remote's arrows, but no tuning beyond
-  that. A game controller works the same way in any supported browser:
-  the D-pad moves focus, A presses, B goes back.
+  that.
+- **A game controller** works in any supported browser, read with the
+  Gamepad API's standard layout only while one is connected and the tab
+  shows. Connecting one turns the TV layout on for the tab, as `?tv`
+  does. The D-pad and the left stick are the remote's arrows, repeating
+  when held (after 0.4 s, then every 0.12 s); A is OK, B is Back. In the
+  player, A plays and pauses with nothing focused, LB and RB go back and
+  forward 10 seconds, LT and RT go to the previous and next item, Y skips
+  an intro, and Start shows the controls. The press that connects a
+  controller does nothing else
+  ([DESIGN.md](../DESIGN.md#focus-and-keyboard)).
 - What a browser plays differs (HEVC, HDR, Dolby Vision, audio passthrough
   are rare in browsers); the device profile and the server's decision
   handle it, so the web client keeps no list of "good" browsers beyond

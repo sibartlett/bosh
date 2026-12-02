@@ -1,8 +1,9 @@
 // TV browsers (Samsung's and LG's): a remote's arrows move focus to the
 // nearest control that way, and Back closes a menu or goes back a page
 // (DESIGN.md#focus-and-keyboard, "A TV's remote"; mockups/web/tv.js).
-// On: a TV's browser, or `?tv` in the address (kept for the tab). Styles
-// are tv.css, under `html.tv`.
+// On: a TV's browser, `?tv` in the address, or a game controller
+// connecting (gamepad.ts); kept for the tab. Styles are tv.css, under
+// `html.tv`.
 import { useEffect } from "react";
 import { useLocation } from "react-router";
 import { isRestoring } from "./scrollPlace";
@@ -166,11 +167,15 @@ function move(el: HTMLElement, key: string) {
 /**
  * Keys a control keeps for itself: choices in a row take Left and Right;
  * a text field moves its caret until it reaches the end it's moving to; a
- * closed select keeps none (OK opens it).
+ * closed select keeps none (OK opens it). A controller's keys are made up
+ * (`padPress`), so the browser does nothing with them by itself: a radio
+ * leaves with them like a button (A chooses it), and a text field's caret,
+ * a select's choice and a range's value are moved here (`padAdjusts`).
  */
-function owns(el: Element | null, key: string): boolean {
+function owns(el: Element | null, key: string, pad = false): boolean {
   if (!el || el === document.body) return false;
   const across = key === "ArrowLeft" || key === "ArrowRight";
+  if (pad) return across && padAdjusts(el, key === "ArrowRight" ? 1 : -1);
   if (el.matches("textarea")) return true;
   if (el.matches("[role=slider], input[type=range], input[type=radio]")) return across;
   if (el instanceof HTMLInputElement && !["checkbox", "button", "submit"].includes(el.type) && across) {
@@ -182,6 +187,50 @@ function owns(el: Element | null, key: string): boolean {
     }
   }
   if (el.closest("[role=tablist], [role=radiogroup]") && across) return true;
+  return false;
+}
+
+const typed = "textarea, input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])";
+
+/** A controller's Left or Right, done to a control that takes it: whether it did. */
+function padAdjusts(el: Element, step: 1 | -1): boolean {
+  // A slider of our own (the seek bar, a rating's stars) and tabs take
+  // the arrows as keys: theirs are handlers of ours, which made-up keys reach.
+  if (el.matches("[role=slider]:not(input)") || (el.closest("[role=tablist]") && !el.matches("input"))) {
+    const before = [document.activeElement, el.getAttribute("aria-valuenow")];
+    el.dispatchEvent(
+      new KeyboardEvent("keydown", { key: step > 0 ? "ArrowRight" : "ArrowLeft", bubbles: true, cancelable: true }),
+    );
+    return document.activeElement !== before[0] || el.getAttribute("aria-valuenow") !== before[1];
+  }
+  if (el instanceof HTMLSelectElement) {
+    const i = el.selectedIndex + step;
+    if (i < 0 || i >= el.options.length) return false;
+    el.selectedIndex = i;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+  if (el instanceof HTMLInputElement && el.type === "range") {
+    const before = el.value;
+    if (step > 0) el.stepUp();
+    else el.stepDown();
+    if (el.value === before) return false;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    return true;
+  }
+  if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.matches(typed)) {
+    let at: number | null;
+    try {
+      at = step > 0 ? el.selectionEnd : el.selectionStart;
+    } catch {
+      return false;
+    }
+    if (at === null || (step < 0 && at === 0) || (step > 0 && at === el.value.length)) return false;
+    el.setSelectionRange(at + step, at + step);
+    return true;
+  }
   return false;
 }
 
@@ -231,6 +280,7 @@ const arrows = new Set(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
 
 function onKey(e: KeyboardEvent) {
   if (e.altKey || e.ctrlKey || e.metaKey) return;
+  const pad = fromPad.has(e);
   const here = document.activeElement;
   // Samsung's Back is 10009; LG's 461.
   const back = backKeys.has(e.key) || e.keyCode === 10009 || e.keyCode === 461;
@@ -254,7 +304,10 @@ function onKey(e: KeyboardEvent) {
     e.stopImmediatePropagation();
     // Moving shows the controls, as the pointer does.
     player.dispatchEvent(new PointerEvent("pointermove", { bubbles: true }));
-    if (owns(here, e.key)) return;
+    if (owns(here, e.key, pad)) {
+      if (pad) e.preventDefault();
+      return;
+    }
     const next = nearest(here, e.key);
     e.preventDefault();
     if (next) move(next, e.key);
@@ -273,7 +326,10 @@ function onKey(e: KeyboardEvent) {
     return;
   }
   if (!arrows.has(e.key)) return;
-  if (owns(here, e.key)) return;
+  if (owns(here, e.key, pad)) {
+    if (pad) e.preventDefault();
+    return;
+  }
   const next = here && !nowhere(here) ? nearest(here, e.key) : candidates(null).find((el) => el.closest("main"));
   if (!next) return;
   e.preventDefault();
@@ -282,11 +338,8 @@ function onKey(e: KeyboardEvent) {
 
 let started = false;
 
-/** Turns TV mode on, where this is a TV's browser: before the page draws. */
-export function startTv() {
-  const on = isTv();
-  document.documentElement.classList.toggle("tv", on);
-  if (!on || started) return;
+function listen() {
+  if (started) return;
   started = true;
   // Before the page's own listeners, React's among them, so the player's
   // keys (the seek bar's Up and Down) are kept from it where the arrows
@@ -294,11 +347,60 @@ export function startTv() {
   document.addEventListener("keydown", onKey, true);
 }
 
+/** Turns TV mode on, where this is a TV's browser: before the page draws. */
+export function startTv() {
+  const on = isTv();
+  document.documentElement.classList.toggle("tv", on);
+  if (on) listen();
+}
+
+/**
+ * Turns TV mode on for the tab, as `?tv` does: a game controller's
+ * (gamepad.ts). Focus goes to the page's first action, if it's nowhere.
+ */
+export function turnOnTv() {
+  try {
+    sessionStorage.setItem(TV_KEY, "1");
+  } catch {
+    // Storage refused: this page only.
+  }
+  const was = document.documentElement.classList.contains("tv");
+  document.documentElement.classList.add("tv");
+  listen();
+  if (!was && !document.querySelector("section.player:not(.mini)")) focusFirst();
+}
+
 /** Stops TV mode: for tests. */
 export function stopTv() {
   document.removeEventListener("keydown", onKey, true);
   document.documentElement.classList.remove("tv");
+  clearTimeout(waiting);
   started = false;
+}
+
+// Keys a game controller made up (gamepad.ts): see `owns`.
+const fromPad = new WeakSet<Event>();
+
+/**
+ * A controller's press, as the key it stands for, sent to what has focus:
+ * the arrows move as a remote's do, `GoBack` is Back, and the player's
+ * letters reach the player's keys.
+ */
+export function padPress(key: string, repeat = false): KeyboardEvent {
+  const e = new KeyboardEvent("keydown", { key, repeat, bubbles: true, cancelable: true });
+  fromPad.add(e);
+  (document.activeElement ?? document.body).dispatchEvent(e);
+  return e;
+}
+
+/** Whether focus is nowhere in particular (gamepad.ts's A). */
+export function focusIsNowhere(): boolean {
+  return nowhere(document.activeElement);
+}
+
+/** Focus to the page's first action, if it's nowhere (gamepad.ts's A). */
+export function focusPageStart() {
+  focusFirst();
 }
 
 /** On a TV, a page opens with focus on its first action. */

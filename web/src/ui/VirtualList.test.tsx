@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { startGamepad, stopGamepad } from "../shell/gamepad";
 import { startTv, stopTv } from "../shell/tv";
 import { forgetListSizes, VirtualList } from "./VirtualList";
 
@@ -129,6 +130,41 @@ test("on a TV, Down past the rows drawn draws the next and moves focus to it", (
     stopTv();
     sessionStorage.clear();
     window.history.replaceState(null, "", "/");
+  }
+});
+
+test("a controller's Down, held, draws the rows past those drawn and moves focus to them", () => {
+  const frames: FrameRequestCallback[] = [];
+  vi.spyOn(window, "requestAnimationFrame").mockImplementation((run) => frames.push(run));
+  const buttons = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 }));
+  const pad = { connected: true, mapping: "standard", buttons, axes: [0, 0, 0, 0] };
+  Object.defineProperty(navigator, "getGamepads", { configurable: true, value: () => [pad] });
+  let now = 0;
+  const frame = (ms: number) => {
+    now += ms;
+    act(() => frames.splice(0).forEach((run) => run(now)));
+  };
+  try {
+    render(<Grid items={many(600)} />);
+    const last = Math.max(...drawn());
+    const from = last - (last % COLUMNS);
+    act(() => screen.getByRole("link", { name: `Title ${from}` }).focus());
+    startGamepad();
+    // The D-pad's Down, held: once, then repeating.
+    buttons[13] = { pressed: true, value: 1 };
+    frame(16);
+    expect(document.activeElement?.textContent).toBe(`Title ${from + COLUMNS}`);
+    frame(400);
+    frame(120);
+    frame(120);
+    expect(document.activeElement?.textContent).toBe(`Title ${from + 4 * COLUMNS}`);
+    expect(drawn()).toContain(from + 5 * COLUMNS);
+  } finally {
+    stopGamepad();
+    stopTv();
+    sessionStorage.clear();
+    // @ts-expect-error -- the fake, gone again.
+    delete navigator.getGamepads;
   }
 });
 
