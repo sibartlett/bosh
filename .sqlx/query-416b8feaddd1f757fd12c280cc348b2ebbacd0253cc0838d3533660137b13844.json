@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE files SET probe_version = NULL, probe_error = NULL, probe_error_code = NULL\n               WHERE id = ?1 AND probe_error_code IS NOT NULL AND missing_since IS NULL\n               RETURNING location_id AS \"location!: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "location!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "416b8feaddd1f757fd12c280cc348b2ebbacd0253cc0838d3533660137b13844"
+}

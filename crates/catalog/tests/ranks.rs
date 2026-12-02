@@ -141,7 +141,7 @@ impl Setup {
     /// The order, once the titles marked as changed are ranked again, as
     /// the job does.
     async fn ranked(&self) -> Vec<Ranked> {
-        self.catalog.rank_changed(&|| false).await.unwrap();
+        self.catalog.rank_changed(&catalog::SeesEverything, &|| false).await.unwrap();
         self.catalog.files_by_rank(LOCATION, RankFilter::Present, None, 100).await.unwrap()
     }
 
@@ -266,7 +266,7 @@ async fn plays_my_list_and_new_files_move_titles_up_in_tiers() {
 
     // The daily rebuild agrees with what was kept as things changed.
     let kept = s.ranked().await;
-    s.catalog.rank_all(None, &|| false).await.unwrap();
+    s.catalog.rank_all(&catalog::SeesEverything, None, &|| false).await.unwrap();
     assert_eq!(s.ranked().await, kept);
 
     // Heat finished: no longer part way, played lately, as History has it.
@@ -297,7 +297,7 @@ async fn plays_my_list_and_new_files_move_titles_up_in_tiers() {
 
     // A month on, what was played and added then is ranked as the rest.
     s.clock.advance(Duration::from_secs(31 * 24 * 60 * 60));
-    s.catalog.rank_all(None, &|| false).await.unwrap();
+    s.catalog.rank_all(&catalog::SeesEverything, None, &|| false).await.unwrap();
     assert_eq!(s.tier("Cars").await, 5);
     assert_eq!(s.tier("Dune").await, 5);
     // Next up stays, however long ago.
@@ -353,7 +353,7 @@ async fn a_file_that_leaves_its_title_is_ranked_on_its_own() {
     assert_eq!(s.tier("Cars").await, 5);
     // As the daily ranking has them.
     let kept = s.ranked().await;
-    s.catalog.rank_all(None, &|| false).await.unwrap();
+    s.catalog.rank_all(&catalog::SeesEverything, None, &|| false).await.unwrap();
     assert_eq!(s.ranked().await, kept);
 }
 
@@ -376,17 +376,17 @@ async fn a_new_file_is_ranked_by_its_path_until_its_title_is() {
     let before = s.ranked().await;
     assert_eq!(s.tier("Élan").await, 5);
     // The daily ranking gives it the key the trigger did.
-    s.catalog.rank_all(None, &|| false).await.unwrap();
+    s.catalog.rank_all(&catalog::SeesEverything, None, &|| false).await.unwrap();
     assert_eq!(s.ranked().await, before);
 }
 
 #[tokio::test]
 async fn a_ranking_asked_to_stop_leaves_the_rest_marked() {
     let s = setup().await;
-    let done = s.catalog.rank_changed(&|| true).await.unwrap();
+    let done = s.catalog.rank_changed(&catalog::SeesEverything, &|| true).await.unwrap();
     assert!(done.stopped);
     assert_eq!(done.titles, 0);
-    let done = s.catalog.rank_changed(&|| false).await.unwrap();
+    let done = s.catalog.rank_changed(&catalog::SeesEverything, &|| false).await.unwrap();
     assert_eq!(done.titles, 5);
     assert!(!done.stopped);
 }
@@ -416,7 +416,7 @@ async fn a_file_in_two_titles_takes_the_better_rank() {
     // Heat's title ranked again alone keeps it.
     s.run("INSERT INTO ranks_changed (root_id) VALUES (?1)", s.work("Heat")).await;
     assert_eq!(s.tier("Heat").await, 2);
-    s.catalog.rank_all(None, &|| false).await.unwrap();
+    s.catalog.rank_all(&catalog::SeesEverything, None, &|| false).await.unwrap();
     assert_eq!(s.tier("Heat").await, 2);
 }
 
@@ -441,10 +441,10 @@ async fn ranking_every_file_goes_on_from_where_it_stopped() {
     let s = setup().await;
     s.catalog.set_listed(SAM, s.work("Heat"), true).await.unwrap();
     // Stopped at once, it names the first title left.
-    let done = s.catalog.rank_all(None, &|| true).await.unwrap();
+    let done = s.catalog.rank_all(&catalog::SeesEverything, None, &|| true).await.unwrap();
     assert!(done.stopped);
     let from = done.go_on_from.unwrap();
-    let done = s.catalog.rank_all(Some(from), &|| false).await.unwrap();
+    let done = s.catalog.rank_all(&catalog::SeesEverything, Some(from), &|| false).await.unwrap();
     assert!(!done.stopped);
     assert_eq!(done.titles, 5);
     assert_eq!(s.tier("Heat").await, 2);

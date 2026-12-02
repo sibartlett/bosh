@@ -461,6 +461,66 @@ impl Catalog {
         Ok(())
     }
 
+    /// Writes the content rating each NFO gives on the work of its new
+    /// file in `location` (by path), at `local` rank, ahead of the rest of
+    /// what NFOs say ([`Catalog::set_nfo`], at the end of the scan), so a
+    /// title isn't shown unrated before then: the rating for the library's
+    /// country, else the United States', else the first. Only where the
+    /// file's copy is its work's only one; with others, their NFOs may say
+    /// otherwise, and the end settles it. One transaction for them all.
+    pub async fn set_nfo_ratings(&self, location: Uuid, rated: &[(&str, &LocalFields)]) -> Result<(), CatalogError> {
+        if rated.is_empty() {
+            return Ok(());
+        }
+        let mut tx = self.db.write().await?;
+        let seq = next_seq(&mut tx).await?;
+        for (path, fields) in rated {
+            let row = sqlx::query!(
+                r#"SELECT c.work_id AS "work!: Uuid", b.country,
+                          (SELECT COUNT(*) FROM copies o WHERE o.work_id = c.work_id) AS "copies!: i64"
+                   FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id
+                   JOIN locations l ON l.id = f.location_id JOIN libraries b ON b.id = l.library_id
+                   WHERE f.location_id = ?1 AND f.path = ?2 AND c.origin = 'scanned' AND c.part_of IS NULL
+                   ORDER BY c.id LIMIT 1"#,
+                location,
+                path
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            let Some(row) = row.filter(|r| r.copies == 1) else { continue };
+            let of = |c: &str| fields.content_ratings.iter().find(|(country, _)| country.as_deref() == Some(c));
+            let Some((country, rating)) = of(&row.country).or_else(|| of("US")).or(fields.content_ratings.first())
+            else {
+                continue;
+            };
+            let current = sqlx::query_scalar!("SELECT field_sources FROM works WHERE id = ?1", row.work)
+                .fetch_one(&mut *tx)
+                .await?;
+            let mut sources = sources_of(&current);
+            let source = sources.get("content_rating").and_then(Value::as_str).unwrap_or("provider");
+            if rank(source) < rank("local") {
+                continue;
+            }
+            sources.insert("content_rating".into(), "local".into());
+            let field_sources = Value::Object(sources).to_string();
+            sqlx::query!(
+                "UPDATE works SET content_rating = ?2, rating_country = ?3, field_sources = ?4,
+                     revision = revision + 1, seq = ?5
+                 WHERE id = ?1",
+                row.work,
+                rating,
+                country,
+                field_sources,
+                seq
+            )
+            .execute(&mut *tx)
+            .await?;
+            crate::labels::rate(&mut tx, row.work).await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Gives `at.work` the ids `nfo` names, or moves `at.copy` to the work
     /// that has them: the work they name is found, or made when `at.work`
     /// has another id of the same provider. The work the copy is in after;
@@ -1208,8 +1268,12 @@ async fn own_artwork(
             let id = context.new_id();
             let blob = blob(picture);
             sqlx::query!(
-                "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, rank, chosen)
-                 VALUES (?1, ?2, ?3, 'local', ?4, ?5, ?6, 0, 0)",
+                "INSERT INTO artwork (id, work_id, kind, source, blob, width, height, rank, chosen, fetch_tier)
+                 VALUES (?1, ?2, ?3, 'local', ?4, ?5, ?6, 0, 0, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0
+                                     WHEN w.parent_id IS NULL THEN 1
+                                     WHEN w.kind IN ('season', 'album', 'video_group') AND ?3 IN ('poster', 'square') THEN 2
+                                     WHEN w.kind IN ('season', 'album', 'video_group') THEN 3 ELSE 4 END
+                           FROM works w WHERE w.id = ?2), 4))",
                 id,
                 work,
                 picture.kind,

@@ -1095,6 +1095,36 @@ pub(crate) async fn refresh_guide(
     }
 }
 
+/// Refreshes every guide now, in the background, as each one's Refresh
+/// does: Activity → Tasks' Update now. One waiting already stays as it
+/// is; one being refreshed runs once more after, as what it reads may
+/// have changed since it began.
+#[utoipa::path(
+    post, path = "/live/guides/refresh", operation_id = "refresh_live_guides", tag = "live",
+    responses(
+        (status = 202, description = "Queued"),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 503, description = "The server has no Live TV", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn refresh_guides(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    let live = take!(admin_live(&state, &headers).await);
+    let guides = match live.guides().await {
+        Ok(guides) => guides,
+        Err(err) => return failed(err),
+    };
+    for guide in guides {
+        let subject = guide.id.to_string();
+        if let Err(err) = state.jobs.queue(live::GUIDE, &subject, jobs::Class::Waiting, true).await {
+            tracing::error!("a guide's refresh can't be queued: {err}");
+            return ApiError::new(ErrorCode::Internal, "liveTv.unreadable").into_response();
+        }
+    }
+    StatusCode::ACCEPTED.into_response()
+}
+
 /// Live TV's settings.
 #[utoipa::path(
     get, path = "/live/settings", operation_id = "get_live_settings", tag = "live",

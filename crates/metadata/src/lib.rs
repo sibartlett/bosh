@@ -58,7 +58,9 @@ use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
 use metadata_api::{MetadataProvider, Movie, MovieCandidate, MovieSearch, ProviderError, provider_of};
 use uuid::Uuid;
 
-pub use crate::artwork::{FETCH, FetchError, Fetched, Fetcher, keep_picture, picture_client};
+pub use crate::artwork::{
+    FETCH, FetchError, Fetched, Fetcher, OUTAGE_IN_A_ROW, OUTAGE_WAIT, keep_picture, picture_client,
+};
 pub use crate::blobs::Blobs;
 pub use crate::refresh::{REFRESH, Refreshed, Refresher};
 pub use crate::resize::{Ask, Made, Resizer, Want, unchanged};

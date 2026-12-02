@@ -301,8 +301,8 @@ async fn kinds_stats_and_busy_minutes() {
     tx.commit().await.unwrap();
     let (status, busy) = call(&s, "/api/v1/jobs/busy", Some(&sam)).await;
     assert_eq!(status, StatusCode::OK, "{busy}");
-    let hours = busy["hours"].as_array().unwrap();
-    assert_eq!(hours.len(), 24);
+    let hours = busy["half_hours"].as_array().unwrap();
+    assert_eq!(hours.len(), 48);
     let playing: u64 = hours.iter().map(|h| h["playing_minutes"].as_u64().unwrap()).sum();
     // Ten minutes, over as many minutes of the clock as they touch.
     assert!((10..=11).contains(&playing), "{playing}");

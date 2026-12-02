@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", kind, subject, class, soon, queued, attempts, last_error, running, not_before\n           FROM jobs WHERE kind = ?1 AND running = 0 AND (?4 IS NULL OR class = ?4)\n             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))\n           ORDER BY not_before > ?3, class, soon DESC, queued, id LIMIT ?2",
+  "query": "SELECT id AS \"id: Uuid\", kind, subject, class, soon, queued, attempts, last_error, running, not_before\n           FROM jobs WHERE kind = ?1 AND running = 0 AND (?4 IS NULL OR class = ?4)\n             AND (attempts = 0 OR not_before <= ?3 OR kind IN (SELECT kind FROM job_kinds_paused))\n           ORDER BY not_before > ?3, class, soon DESC, queued, id LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -130,5 +130,5 @@
       false
     ]
   },
-  "hash": "3588ab92db49c1ec53df6b5c8ed6bcd50038b1ba21ec639e452938a0ee384bb4"
+  "hash": "605b84c65ee5108b3920a64faeab972c9672208b1c5dcd72905f0c16f75d197e"
 }

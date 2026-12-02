@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO job_run_items (run_id, item, n, error) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT (run_id, item) DO UPDATE SET error = excluded.error",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "c23346b129b9e31b64174fc78fa7fa359eb7a135bc721cd0a23b97f45f6d4e1b"
+}

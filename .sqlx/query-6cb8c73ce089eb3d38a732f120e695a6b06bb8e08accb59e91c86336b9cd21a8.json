@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT lw.work_id AS \"work!: Uuid\", lw.library_id AS \"library!: Uuid\" FROM library_works lw\n                   JOIN works w ON w.id = lw.work_id\n               WHERE w.root_id = ?1 AND w.kind = 'episode' AND lw.copies > 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "6cb8c73ce089eb3d38a732f120e695a6b06bb8e08accb59e91c86336b9cd21a8"
+}

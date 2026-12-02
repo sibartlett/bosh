@@ -106,6 +106,11 @@ pub(crate) struct RunningView {
     /// What it holds: its turn with a service, a disk's slot, the
     /// processor (`cpu`), named by resource.
     holds: Vec<String>,
+    /// When it started (RFC 3339).
+    started: String,
+    /// Items it has done so far, and that failed, as its kind counts them.
+    done: u64,
+    failed: u64,
 }
 
 /// Why a kind's jobs wait.
@@ -275,7 +280,7 @@ pub(crate) fn internal(err: db::DbError) -> Response {
 
 /// Checks the caller is an administrator with administration confirmed,
 /// for a change, which is use and extends it; gives their profile.
-async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Uuid, Box<Response>> {
+pub(crate) async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Uuid, Box<Response>> {
     let viewer = session(state, headers).await?;
     match state.accounts.administration(&viewer).await {
         Ok(()) => Ok(viewer.profile),
@@ -351,6 +356,9 @@ pub(crate) async fn list(
                 kind: r.kind,
                 class: r.class.into(),
                 holds: r.holds,
+                started: rfc3339(r.started),
+                done: r.done,
+                failed: r.failed,
             })
             .collect(),
         waiting: overview

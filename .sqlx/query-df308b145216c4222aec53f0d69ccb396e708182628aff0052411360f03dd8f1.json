@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT count(*) AS \"n!: i64\" FROM jobs\n           WHERE running = 0 AND attempts > 0 AND not_before > ?1\n             AND kind NOT IN (SELECT kind FROM job_kinds_paused)",
+  "describe": {
+    "columns": [
+      {
+        "name": "n!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "df308b145216c4222aec53f0d69ccb396e708182628aff0052411360f03dd8f1"
+}

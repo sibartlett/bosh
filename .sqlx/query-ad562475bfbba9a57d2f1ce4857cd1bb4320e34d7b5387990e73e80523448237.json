@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT unreadable FROM locations WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "unreadable",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "unreadable"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ad562475bfbba9a57d2f1ce4857cd1bb4320e34d7b5387990e73e80523448237"
+}

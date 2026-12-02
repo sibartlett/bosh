@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use catalog::{Catalog, CatalogError, MediaSummary, PROBE_AT_MOST, ProbeFailure, Probed, ToProbe, Track, TrackKind};
 use integrations::Connections;
-use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
@@ -70,6 +70,10 @@ pub struct ProbeRun {
     pub skipped: usize,
     /// It stopped early, as asked.
     pub stopped: bool,
+    /// The files probed, and those that failed with why (as its code), in
+    /// order: [`jobs::ITEMS_KEPT`] of each at most.
+    pub probed_files: Vec<Uuid>,
+    pub failed_files: Vec<(Uuid, &'static str)>,
 }
 
 /// Why a pass stopped before its end.
@@ -196,6 +200,9 @@ impl Prober {
                     Probed { probe: String::from_utf8_lossy(&body).into_owned(), version, media: summary(&info) };
                 if self.catalog.probed(file, &probed).await? {
                     pass.run.probed += 1;
+                    if pass.run.probed_files.len() < jobs::ITEMS_KEPT {
+                        pass.run.probed_files.push(file.id);
+                    }
                 } else {
                     pass.run.skipped += 1;
                 }
@@ -256,6 +263,9 @@ impl Prober {
         tracing::warn!(file = %file.id, path = %file.path, code = why.code(), "a file can't be probed: {said}");
         if self.catalog.probe_failed(file, version, why, said).await? {
             pass.run.failed += 1;
+            if pass.run.failed_files.len() < jobs::ITEMS_KEPT {
+                pass.run.failed_files.push((file.id, why.code()));
+            }
         } else {
             pass.run.skipped += 1;
         }
@@ -373,6 +383,22 @@ impl Handler for Prober {
         PROBE
     }
 
+    fn retries_items(&self) -> bool {
+        true
+    }
+
+    /// A file that couldn't be read is read again by its location's next
+    /// pass, queued at once.
+    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move {
+            let Some(location) = self.catalog.forget_probe_failure(item).await.map_err(|err| err.to_string())? else {
+                return Ok(false);
+            };
+            jobs.queue(PROBE, &location.to_string(), Class::Waiting, true).await.map_err(|err| err.to_string())?;
+            Ok(true)
+        })
+    }
+
     /// Probe jobs run one at a time: a location's and the schedule's would
     /// otherwise read the same files at once.
     fn claims(&self, _subject: &str) -> Vec<Claim> {
@@ -405,8 +431,15 @@ impl Handler for Prober {
                 }
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
-            job.done(run.probed as u64);
-            job.failed(run.failed as u64);
+            for file in &run.probed_files {
+                job.item_done(*file);
+            }
+            for (file, why) in &run.failed_files {
+                job.item_failed(*file, why);
+            }
+            // Past the items kept, counted only.
+            job.done(run.probed.saturating_sub(run.probed_files.len()) as u64);
+            job.failed(run.failed.saturating_sub(run.failed_files.len()) as u64);
             job.skipped(run.skipped as u64);
             if run.probed + run.failed + run.skipped == 0 && !run.stopped {
                 job.nothing_to_do();

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT class AS \"class!: i64\", kind AS \"kind!: String\", count(*) AS \"count!: i64\",\n                  sum(CASE WHEN not_before > ?1 THEN 1 ELSE 0 END) AS \"later!: i64\",\n                  sum(soon) AS \"soon!: i64\",\n                  min(CASE WHEN not_before > ?1 THEN not_before END) AS \"next: i64\"\n           FROM jobs WHERE running = 0\n             AND (attempts = 0 OR kind IN (SELECT kind FROM job_kinds_paused))\n           GROUP BY class, kind ORDER BY class, kind",
+  "query": "SELECT class AS \"class!: i64\", kind AS \"kind!: String\", count(*) AS \"count!: i64\",\n                  sum(CASE WHEN not_before > ?1 THEN 1 ELSE 0 END) AS \"later!: i64\",\n                  sum(soon) AS \"soon!: i64\",\n                  min(CASE WHEN not_before > ?1 THEN not_before END) AS \"next: i64\"\n           FROM jobs WHERE running = 0\n             AND (attempts = 0 OR not_before <= ?1 OR kind IN (SELECT kind FROM job_kinds_paused))\n           GROUP BY class, kind ORDER BY class, kind",
   "describe": {
     "columns": [
       {
@@ -62,5 +62,5 @@
       true
     ]
   },
-  "hash": "4166e886215025e29c00d668e05789e48cdb610b02f0d8866fb1df139d7996b7"
+  "hash": "c6637cea10aa7f021883f9d8c212f977ad34a31ea16b1560bdc1147e89d02d46"
 }

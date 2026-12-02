@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO job_kind_check_days (kind, day, checks) VALUES (?1, ?2, 1)\n         ON CONFLICT (kind, day) DO UPDATE SET checks = checks + 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "a4dcc9afcacffc8d31d0f58382beee1318cab85ce8262913e38e24e9826fa068"
+}

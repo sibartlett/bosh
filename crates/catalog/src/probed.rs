@@ -292,6 +292,23 @@ impl Catalog {
         Ok(true)
     }
 
+    /// Forgets that `file` couldn't be probed, so the next pass of its
+    /// location probes it again: Tasks' Try again. Its location; `None`
+    /// when it isn't a file that failed (probed since, or gone).
+    pub async fn forget_probe_failure(&self, file: Uuid) -> Result<Option<Uuid>, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let location = sqlx::query_scalar!(
+            r#"UPDATE files SET probe_version = NULL, probe_error = NULL, probe_error_code = NULL
+               WHERE id = ?1 AND probe_error_code IS NOT NULL AND missing_since IS NULL
+               RETURNING location_id AS "location!: Uuid""#,
+            file
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(location)
+    }
+
     /// A file couldn't be probed now (gone, a share asleep, the transcoder
     /// upset): it isn't tried again for a minute, then twice as long each
     /// time up to a day, unless it changes first. Returns how many times

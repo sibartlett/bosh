@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT field_sources FROM works WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "field_sources",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "field_sources"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "91d8eec5f7f9902b7281b1fb5f92e3dad8c5ce64f6a53ad7960fb21d0f425ad0"
+}

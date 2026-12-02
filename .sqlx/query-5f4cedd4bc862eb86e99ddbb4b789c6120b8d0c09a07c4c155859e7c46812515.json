@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE job_run_items SET retried = 1 WHERE run_id = ?1 AND item = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5f4cedd4bc862eb86e99ddbb4b789c6120b8d0c09a07c4c155859e7c46812515"
+}

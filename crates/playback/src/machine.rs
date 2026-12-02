@@ -81,6 +81,9 @@ pub struct SystemMeasure {
     said: bool,
 }
 
+/// Half an hour, in milliseconds.
+const HALF_HOUR_MS: i64 = 30 * 60_000;
+
 impl SystemMeasure {
     pub fn new() -> Self {
         Self { system: None, pid: sysinfo::Pid::from_u32(std::process::id()), read_before: false, said: false }
@@ -600,13 +603,24 @@ impl Machine {
         Ok(dashboard)
     }
 
-    /// The last 24 hours by hour, as the dashboard's: each hour's start,
-    /// and the minutes in it something played, whoever's (Activity →
-    /// Tasks sets them against the minutes background work ran).
-    pub async fn playing_by_hour(&self) -> Result<(Vec<i64>, Vec<u32>), db::DbError> {
+    /// The last 24 hours by half hour, the dashboard's hours halved: each
+    /// half hour's start, and the minutes in it something played,
+    /// whoever's (Activity → Tasks sets them against the minutes
+    /// background work ran).
+    pub async fn playing_by_half_hour(&self) -> Result<(Vec<i64>, Vec<u32>), db::DbError> {
         let playback = &self.inner.playback;
         let now = playback.wall_ms();
-        let starts = bucket_starts(&playback.context().zone(), now, Range::Day);
+        // Each hour's start, and half past, from the half hour before the
+        // first: the 48 up to now, the last being this one.
+        let hours = bucket_starts(&playback.context().zone(), now, Range::Day);
+        let before = hours.first().map(|first| first - HALF_HOUR_MS);
+        let mut starts: Vec<i64> = before
+            .into_iter()
+            .chain(hours.into_iter().flat_map(|hour| [hour, hour + HALF_HOUR_MS]))
+            .filter(|&start| start <= now)
+            .collect();
+        let extra = starts.len().saturating_sub(48);
+        starts.drain(..extra);
         let from = starts.first().copied().unwrap_or(now);
         let spans: Vec<(i64, i64)> =
             self.plays_between(from, now).await?.into_iter().map(|p| (p.started, p.ended.unwrap_or(now))).collect();

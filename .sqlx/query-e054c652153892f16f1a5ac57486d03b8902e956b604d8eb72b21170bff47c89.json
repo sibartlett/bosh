@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT item AS \"item: Uuid\", error, retried AS \"retried: bool\" FROM job_run_items\n           WHERE run_id = ?1 ORDER BY n",
+  "describe": {
+    "columns": [
+      {
+        "name": "item: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_run_items",
+            "name": "item"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_run_items",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "retried: bool",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_run_items",
+            "name": "retried"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "e054c652153892f16f1a5ac57486d03b8902e956b604d8eb72b21170bff47c89"
+}

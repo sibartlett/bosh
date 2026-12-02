@@ -92,7 +92,8 @@ async fn scanned_files_are_probed_once_with_their_paths() {
     let prober = s.prober(transcoders);
 
     let run = prober.probe(None, || false).await.unwrap();
-    assert_eq!(run, ProbeRun { probed: 2, ..ProbeRun::default() });
+    assert_eq!((run.probed, run.failed, run.skipped), (2, 0, 0));
+    assert_eq!(run.probed_files.len(), 2, "each file probed is named");
     let mut asked = fake.asked();
     asked.sort();
     let root = std::fs::canonicalize(s.media.path()).unwrap();
@@ -142,21 +143,22 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
     let prober = s.prober(transcoders);
 
     let run = prober.probe(Some(s.location), || false).await.unwrap();
-    assert_eq!(run, ProbeRun { probed: 1, failed: 1, skipped: 1, stopped: false });
-    let (error, code): (Option<String>, Option<String>) =
-        sqlx::query_as("SELECT probe_error, probe_error_code FROM files WHERE path LIKE 'broken%'")
+    assert_eq!((run.probed, run.failed, run.skipped, run.stopped), (1, 1, 1, false));
+    let (broken, error, code): (Uuid, Option<String>, Option<String>) =
+        sqlx::query_as("SELECT id, probe_error, probe_error_code FROM files WHERE path LIKE 'broken%'")
             .fetch_one(s.db.read())
             .await
             .unwrap();
     assert_eq!(error.as_deref(), Some("ffmpeg_failed!"), "FFprobe's own words");
     assert_eq!(code.as_deref(), Some("ffprobe"));
+    assert_eq!(run.failed_files, [(broken, "ffprobe")], "the file that failed is named, with why");
 
     // Neither is asked about again at once; the one asleep is, after a
     // wait, and then waits twice as long.
     assert_eq!(prober.probe(Some(s.location), || false).await.unwrap(), ProbeRun::default());
     s.clock.advance(catalog::PROBE_AGAIN_FIRST);
     let run = prober.probe(Some(s.location), || false).await.unwrap();
-    assert_eq!(run, ProbeRun { skipped: 1, ..ProbeRun::default() });
+    assert_eq!((run.probed, run.failed, run.skipped), (0, 0, 1));
     s.clock.advance(catalog::PROBE_AGAIN_FIRST);
     assert_eq!(prober.probe(Some(s.location), || false).await.unwrap(), ProbeRun::default());
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 1);
@@ -167,6 +169,12 @@ async fn a_file_ffprobe_rejects_is_recorded_and_left_and_one_that_times_out_wait
     let run = prober.probe(Some(s.location), || false).await.unwrap();
     assert_eq!(run.failed, 1);
     assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 2);
+
+    // Tasks' Try again on the one file: its location's next pass reads it.
+    assert_eq!(s.catalog.forget_probe_failure(broken).await.unwrap(), Some(s.location));
+    assert_eq!(s.catalog.forget_probe_failure(broken).await.unwrap(), None, "it no longer waits on its failure");
+    assert_eq!(prober.probe(Some(s.location), || false).await.unwrap().failed, 1);
+    assert_eq!(fake.asked().iter().filter(|p| p.contains("broken")).count(), 3);
 }
 
 #[tokio::test]

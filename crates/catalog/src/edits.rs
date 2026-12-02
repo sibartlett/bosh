@@ -283,8 +283,12 @@ impl Catalog {
                 .await?;
             let id = self.context.new_id();
             sqlx::query!(
-                "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, rank, chosen)
-                 VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, ?7, ?8, 0, 1)",
+                "INSERT INTO artwork (id, work_id, kind, source, language, blob, url, width, height, rank, chosen, fetch_tier)
+                 VALUES (?1, ?2, ?3, 'owner', ?4, ?5, ?6, ?7, ?8, 0, 1, coalesce((SELECT CASE WHEN w.parent_id IS NULL AND ?3 IN ('poster', 'square') THEN 0
+                                     WHEN w.parent_id IS NULL THEN 1
+                                     WHEN w.kind IN ('season', 'album', 'video_group') AND ?3 IN ('poster', 'square') THEN 2
+                                     WHEN w.kind IN ('season', 'album', 'video_group') THEN 3 ELSE 4 END
+                           FROM works w WHERE w.id = ?2), 4))",
                 id,
                 work,
                 kind,

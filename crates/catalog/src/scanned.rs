@@ -260,6 +260,29 @@ impl Catalog {
         Ok(())
     }
 
+    /// Keeps the folders in `location` a scan couldn't read (1,000 at
+    /// most), and says which of them its last scan could: those just
+    /// become unreadable. A location's first scan finds none just become
+    /// so, as nothing was known of it before.
+    pub async fn set_unreadable(&self, location: Uuid, folders: &[String]) -> Result<Vec<String>, CatalogError> {
+        const KEPT: usize = 1000;
+        let kept = &folders[..folders.len().min(KEPT)];
+        let json = serde_json::to_string(kept).unwrap_or_else(|_| "[]".to_owned());
+        let mut tx = self.db.write().await?;
+        let before: Option<Option<String>> =
+            sqlx::query_scalar!(r#"SELECT unreadable FROM locations WHERE id = ?1"#, location)
+                .fetch_optional(&mut *tx)
+                .await?;
+        sqlx::query!("UPDATE locations SET unreadable = ?2 WHERE id = ?1", location, json).execute(&mut *tx).await?;
+        tx.commit().await?;
+        // NULL: never scanned to here, so nothing was readable before.
+        let Some(Some(before)) = before else { return Ok(Vec::new()) };
+        let before: Vec<String> = serde_json::from_str(&before).unwrap_or_default();
+        // Past the kept ones, it can't be told: taken as known.
+        let full = before.len() >= KEPT;
+        Ok(kept.iter().filter(|f| !full && !before.contains(f)).cloned().collect())
+    }
+
     /// Whether a location's files can be read now. Its works' availability
     /// follows.
     pub async fn set_reachable(&self, location: Uuid, reachable: bool) -> Result<(), CatalogError> {
@@ -675,6 +698,11 @@ impl Catalog {
             }
             // A double episode's other episodes have copies of their own.
             works.extend(self.follow_episodes(&mut tx, &library, copy, &group.guess, seq, now).await?);
+            // A work found or made for the name is in its library now, so
+            // a later group of the same name finds it.
+            if kept.is_none() {
+                availability(&mut tx, work, now).await?;
+            }
         }
         works.sort_unstable();
         works.dedup();

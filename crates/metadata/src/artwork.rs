@@ -18,14 +18,21 @@
 //! ([`Catalog::fetch_later`]).
 //!
 //! A blob that can't be written ends the run after its page, and a server
-//! that asks to slow down leaves the rest for the next run.
+//! that asks to slow down leaves the rest for the next run. A picture
+//! server that fails [`OUTAGE_IN_A_ROW`] times in a row, for now, is taken
+//! as down for [`OUTAGE_WAIT`]: its pictures are passed over, not tried
+//! and put off one by one, by this run and those after it, however they
+//! were queued, while other servers' are fetched. A run that fetched
+//! nothing, every server it needed down, waits as long before the next.
 //!
 //! The job is queued after a run of matching that matched something, and
 //! on a schedule; it finds its own work in the catalog. Pictures are kept
 //! as the provider gives them: resizing to the widths clients ask for
 //! comes later.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -55,6 +62,15 @@ const AT_ONCE: usize = 4;
 /// Pictures a run tries and leaves, before it ends for the next run to
 /// start afresh: each page reads past them.
 const TRIED_AT_MOST: usize = 1024;
+/// Pictures of servers taken as down that a run passes over, before it
+/// ends: each page reads past them too.
+const PASSED_AT_MOST: usize = 4096;
+/// A picture server whose pictures fail this many times in a row, for
+/// now, is taken as down for the rest of the run.
+pub const OUTAGE_IN_A_ROW: usize = 16;
+/// How long a run that found every picture's server down waits before
+/// the next.
+pub const OUTAGE_WAIT: Duration = Duration::from_secs(30 * 60);
 
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
@@ -77,6 +93,9 @@ pub struct Fetched {
     pub stale: usize,
     /// A server asked to slow down: the rest wait for the next run.
     pub slowed: bool,
+    /// Pictures passed over, their server taken as down: they wait
+    /// [`OUTAGE_WAIT`], for the next run.
+    pub down: usize,
     /// It stopped early, as asked.
     pub stopped: bool,
 }
@@ -112,6 +131,8 @@ enum Outcome {
     Later,
     /// Not asked for: the blob store couldn't take one before it.
     Skipped,
+    /// Not asked for: its server is down.
+    Down,
 }
 
 /// Fetches pictures, and runs [`FETCH`] jobs.
@@ -120,6 +141,9 @@ pub struct Fetcher {
     blobs: Blobs,
     http: OutsideClient,
     announcer: Announcer,
+    /// Servers taken as down, until when (on the clock's elapsed time):
+    /// passed over until then.
+    down_until: std::sync::Mutex<HashMap<String, Duration>>,
 }
 
 /// A client for pictures: the public internet only, with a budget of its
@@ -131,7 +155,16 @@ pub fn picture_client(context: Context) -> Result<OutsideClient, OutsideError> {
 
 impl Fetcher {
     pub fn new(catalog: Catalog, blobs: Blobs, http: OutsideClient) -> Arc<Self> {
-        Arc::new(Self { catalog, blobs, http, announcer: Announcer::default() })
+        Arc::new(Self { catalog, blobs, http, announcer: Announcer::default(), down_until: Default::default() })
+    }
+
+    /// The servers taken as down that still are; those whose time is up
+    /// are tried again.
+    fn still_down(&self) -> HashSet<String> {
+        let now = self.http.context().clock().elapsed();
+        let mut until = self.down_until.lock().unwrap_or_else(PoisonError::into_inner);
+        until.retain(|_, at| *at > now);
+        until.keys().cloned().collect()
     }
 
     /// Each run that fetched works' pictures, from now on.
@@ -162,7 +195,8 @@ impl Fetcher {
             self.announcer.send(WorksChange::Pictures);
         }
         works?;
-        if fetched.stopped || fetched.slowed {
+        // People's photos come from the same servers as works' pictures.
+        if fetched.stopped || fetched.slowed || fetched.down > 0 {
             return Ok(fetched);
         }
         self.fetch_photos(&stop, &mut fetched).await?;
@@ -175,7 +209,7 @@ impl Fetcher {
         match self.fetch(url).await {
             Outcome::Kept { hash, width, height } => Ok((hash, width, height)),
             Outcome::Failed(failure) => Err(failure.why),
-            Outcome::Later | Outcome::Skipped => Err("the server asked to slow down".into()),
+            Outcome::Later | Outcome::Skipped | Outcome::Down => Err("the server asked to slow down".into()),
         }
     }
 
@@ -249,7 +283,7 @@ impl Fetcher {
                 }
             }
             Outcome::Later => fetched.slowed = true,
-            Outcome::Skipped => {}
+            Outcome::Skipped | Outcome::Down => {}
         }
         Ok(())
     }
@@ -260,24 +294,33 @@ impl Fetcher {
         // meanwhile) isn't read again this run; what waits a week leaves
         // the list by its wait.
         let mut tried = Vec::new();
+        // Each server's failures for now in a row, and those taken as down.
+        let mut in_a_row: HashMap<String, usize> = HashMap::new();
+        let mut down: HashSet<String> = self.still_down();
+        // Read past: tried and left, or passed over.
+        let mut passed = Vec::new();
         loop {
             if stop() {
                 fetched.stopped = true;
                 return Ok(());
             }
-            let page = self.catalog.artwork_to_fetch(&tried, PAGE).await?;
+            let except: Vec<_> = tried.iter().chain(&passed).copied().collect();
+            let page = self.catalog.artwork_to_fetch(&except, PAGE).await?;
             if page.is_empty() {
                 return Ok(());
             }
+            let hosts: Vec<String> = page.iter().map(|p| host_of(&p.url)).collect();
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
             let page = &page;
+            let (hosts, down_now) = (&hosts, &down);
             // Once the blob store can't take one, no more are fetched.
             let full = &AtomicBool::new(false);
             let outcomes: Vec<(usize, Outcome)> = stream::iter(0..page.len())
                 .map(|n| async move {
                     let outcome = match page.get(n) {
                         Some(_) if full.load(Ordering::Relaxed) => Outcome::Skipped,
+                        Some(_) if hosts.get(n).is_some_and(|h| down_now.contains(h)) => Outcome::Down,
                         Some(picture) => self.fetch(&picture.url).await,
                         None => Outcome::Skipped,
                     };
@@ -297,6 +340,30 @@ impl Fetcher {
                 if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
                     store = store.or_else(|| Some(why.clone()));
                 }
+                if let Some(host) = hosts.get(n) {
+                    match &outcome {
+                        Outcome::Failed(Failure { for_good: false, store: false, .. }) => {
+                            let failed = in_a_row.entry(host.clone()).or_default();
+                            *failed += 1;
+                            if *failed >= OUTAGE_IN_A_ROW && down.insert(host.clone()) {
+                                tracing::warn!(%host, "a picture server is taken as down for half an hour");
+                                self.down_until
+                                    .lock()
+                                    .unwrap_or_else(PoisonError::into_inner)
+                                    .insert(host.clone(), self.http.context().clock().elapsed() + OUTAGE_WAIT);
+                            }
+                        }
+                        Outcome::Kept { .. } => {
+                            in_a_row.remove(host);
+                        }
+                        _ => {}
+                    }
+                }
+                if matches!(outcome, Outcome::Down) {
+                    fetched.down += 1;
+                    passed.push(picture.id);
+                    continue;
+                }
                 if self.write(picture, outcome, fetched).await? {
                     tried.push(picture.id);
                 }
@@ -305,7 +372,7 @@ impl Fetcher {
                 tracing::warn!("pictures can't be fetched until the blob store can be written: {why}");
                 return Err(FetchError::Blobs(why));
             }
-            if fetched.slowed || tried.len() >= TRIED_AT_MOST {
+            if fetched.slowed || tried.len() >= TRIED_AT_MOST || passed.len() >= PASSED_AT_MOST {
                 return Ok(());
             }
         }
@@ -340,10 +407,15 @@ impl Fetcher {
                 fetched.slowed = true;
                 return Ok(false);
             }
-            Outcome::Skipped => return Ok(false),
+            Outcome::Skipped | Outcome::Down => return Ok(false),
         }
         Ok(true)
     }
+}
+
+/// The server a picture's address names, as down servers are known by.
+fn host_of(url: &str) -> String {
+    url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default()
 }
 
 /// Fetches the picture at `url` into `blobs`.
@@ -410,7 +482,7 @@ pub async fn keep_picture(http: &OutsideClient, blobs: &Blobs, url: &str) -> Res
     match fetch_into(http, blobs, url).await {
         Outcome::Kept { hash, .. } => Ok(hash),
         Outcome::Failed(failure) => Err(failure.why),
-        Outcome::Later | Outcome::Skipped => Err("the picture's server asked to slow down".to_owned()),
+        Outcome::Later | Outcome::Skipped | Outcome::Down => Err("the picture's server asked to slow down".to_owned()),
     }
 }
 
@@ -445,7 +517,7 @@ impl Handler for Fetcher {
             };
             job.done(fetched.fetched as u64);
             job.failed(fetched.failed as u64);
-            if fetched.fetched + fetched.failed == 0 && !fetched.stopped {
+            if fetched.fetched + fetched.failed == 0 && !fetched.stopped && fetched.down == 0 {
                 job.nothing_to_do();
             }
             if fetched.fetched + fetched.failed > 0 {
@@ -461,6 +533,14 @@ impl Handler for Fetcher {
                 // way of the next run.
                 job.checkpoint(b"").await?;
                 return Ok(Done::Stopped);
+            }
+            if fetched.down > 0 {
+                // Fetched and failed say what it did; the rest wait for
+                // their servers. With nothing else to do, so does the job.
+                job.skipped(fetched.down as u64);
+                if fetched.fetched + fetched.failed == 0 {
+                    return Ok(Done::Held(OUTAGE_WAIT));
+                }
             }
             Ok(Done::Finished)
         })

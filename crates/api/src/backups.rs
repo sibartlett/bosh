@@ -465,7 +465,8 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
 }
 
 /// Backs up now, in the background: `running` in the list, and
-/// `backups_changed` events, follow it.
+/// `backups_changed` events, follow it. Asked while a backup is being
+/// made, it does nothing more: that one is the backup now.
 #[utoipa::path(
     post,
     path = "/server/backups",
@@ -484,6 +485,12 @@ pub(crate) async fn back_up_now(State(state): State<AppState>, headers: HeaderMa
     }
     if let Err(response) = backups(&state) {
         return *response;
+    }
+    // A backup being made now is the one asked for: another after it
+    // would add nothing. (The daily kind is an hourly check of whether one
+    // is due, so it running says nothing.)
+    if state.jobs.is_running(backups::jobs::NOW, None) {
+        return StatusCode::ACCEPTED.into_response();
     }
     match state.jobs.queue(backups::jobs::NOW, "", jobs::Class::Waiting, true).await {
         Ok(()) => StatusCode::ACCEPTED.into_response(),

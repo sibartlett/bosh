@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT p.profile_id AS \"profile!: Uuid\", p.work_id AS \"work!: Uuid\", p.position, p.duration,\n                      p.updated\n               FROM progress p JOIN works w ON w.id = p.work_id\n               WHERE w.root_id = ?1 AND w.kind = 'episode'\n                 AND p.profile_id IN (SELECT unhex(value) FROM json_each(?2))\n               ORDER BY p.updated",
+  "describe": {
+    "columns": [
+      {
+        "name": "profile!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "name": "duration",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "duration"
+          }
+        }
+      },
+      {
+        "name": "updated",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "updated"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "e86e82b445be2189f1974a9621df732ada5c311ae573818f387d50881185509b"
+}

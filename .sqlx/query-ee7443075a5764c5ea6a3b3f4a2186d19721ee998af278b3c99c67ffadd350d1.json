@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT t.work_id AS \"work!: Uuid\", t.value FROM work_tags t JOIN works w ON w.id = t.work_id\n               WHERE w.root_id = ?1 AND t.kind = 'label'",
+  "describe": {
+    "columns": [
+      {
+        "name": "work!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "value",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "work_tags",
+            "name": "value"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "ee7443075a5764c5ea6a3b3f4a2186d19721ee998af278b3c99c67ffadd350d1"
+}

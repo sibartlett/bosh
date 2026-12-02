@@ -424,7 +424,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .handler(live_refresh)
             .handler(live_guide)
             .schedule(live::Live::schedule())
-            .handler(catalog::Ranks::new(catalog.clone()))
+            .handler(catalog::Ranks::new(catalog.clone(), Arc::new(limits_sink::RankAccess(seer.clone()))))
             .schedule(rank_changed)
             .schedule(rank_all)
             .handler(previews.clone())

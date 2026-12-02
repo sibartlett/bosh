@@ -35,7 +35,7 @@ use uuid::Uuid;
 pub use cpu::{CpuError, CpuPool};
 use pick::{Candidate, Gates, pick};
 use runs::Report;
-pub use runs::{Bucket, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
+pub use runs::{Bucket, ITEMS_KEPT, Item, KindStats, Outcome, RUNS_KEPT, Run, RunFilter, StopWhy};
 pub use schedule::{MISSED_RUN_DELAY, Schedule};
 use schedule::{Plan, ms};
 pub use store::{JobInfo, Paused};
@@ -197,6 +197,20 @@ pub trait Handler: Send + Sync + 'static {
         let _ = (subject, error);
         Box::pin(std::future::ready(()))
     }
+
+    /// Whether an item its runs couldn't do ([`JobCx::item_failed`]) can be
+    /// tried again ([`Handler::retry_item`]).
+    fn retries_items(&self) -> bool {
+        false
+    }
+
+    /// Tries an item a run couldn't do again, at once: forgets that it
+    /// failed and queues what does it. `Ok(false)` when it no longer
+    /// waits on its failure (done since, or gone).
+    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<bool, String>> {
+        let _ = (jobs, item);
+        Box::pin(std::future::ready(Ok(false)))
+    }
 }
 
 /// What a running job is given.
@@ -245,6 +259,23 @@ impl JobCx {
     pub fn skipped(&self, n: u64) {
         let mut report = self.report();
         report.skipped = report.skipped.saturating_add(n);
+    }
+
+    /// Counts an item done, as [`JobCx::done`] does, and names it (a
+    /// file's id): kept with the run, [`ITEMS_KEPT`] at most.
+    pub fn item_done(&self, item: Uuid) {
+        let mut report = self.report();
+        report.done = report.done.saturating_add(1);
+        report.keep(Item { id: item, error: None, retried: false });
+    }
+
+    /// Counts an item that failed, as [`JobCx::failed`] does, and names it
+    /// with why: kept with the run, [`ITEMS_KEPT`] at most, for Tasks to
+    /// try again where the handler can ([`Handler::retry_item`]).
+    pub fn item_failed(&self, item: Uuid, why: impl AsRef<str>) {
+        let mut report = self.report();
+        report.failed = report.failed.saturating_add(1);
+        report.keep(Item { id: item, error: Some(why.as_ref().to_owned()), retried: false });
     }
 
     /// Says what this run did, in a short line (200 characters at most):
@@ -588,7 +619,9 @@ impl Jobs {
         let db = &self.inner.db;
         let check = self.inner.schedules.iter().any(|s| s.check && s.kind == ended.kind && s.subject == ended.subject);
         let written = if outcome == Outcome::Finished && report.is_empty() && (report.nothing || check) {
-            runs::checked(db, &ended.kind, now).await
+            let zone = self.inner.context.zone();
+            let day = runs::day_starts(&zone, now, 1).first().copied().unwrap_or(now);
+            runs::checked(db, &ended.kind, now, day).await
         } else {
             let stopped_for = (outcome == Outcome::Stopped).then(|| {
                 report
@@ -612,7 +645,7 @@ impl Jobs {
                 summary: report.summary,
                 error,
             };
-            runs::insert(db, &run).await
+            runs::insert(db, &run, &report.items).await
         };
         if let Err(err) = written {
             tracing::warn!(kind = %ended.kind, "can't record a job's run: {err}");
@@ -629,7 +662,7 @@ impl Jobs {
         let db = &self.inner.db;
         let counts = store::waiting_counts(db, now).await?;
         let paused = store::paused_kinds(db).await?;
-        let (retrying, retrying_total) = store::retrying(db, i64::from(retrying_at_most)).await?;
+        let (retrying, retrying_total) = store::retrying(db, now, i64::from(retrying_at_most)).await?;
         let mut last_runs = HashMap::new();
         for s in &self.inner.schedules {
             if let Some(last) = store::last_run(db, &s.name).await? {
@@ -649,12 +682,18 @@ impl Jobs {
         let mut running: Vec<RunningJob> = state
             .running
             .iter()
-            .map(|(id, r)| RunningJob {
-                id: *id,
-                kind: r.kind.clone(),
-                subject: r.subject.clone(),
-                class: r.class,
-                holds: r.claims.iter().map(|c| c.resource.clone()).collect(),
+            .map(|(id, r)| {
+                let report = r.report.lock().unwrap_or_else(PoisonError::into_inner);
+                RunningJob {
+                    id: *id,
+                    kind: r.kind.clone(),
+                    subject: r.subject.clone(),
+                    class: r.class,
+                    holds: r.claims.iter().map(|c| c.resource.clone()).collect(),
+                    started: r.started,
+                    done: report.done,
+                    failed: report.failed,
+                }
             })
             .collect();
         // Oldest first: ids are UUIDv7.
@@ -792,6 +831,11 @@ impl Jobs {
         }
     }
 
+    /// Whether a job of `kind` runs now: for `subject`, or for any.
+    pub fn is_running(&self, kind: &str, subject: Option<&str>) -> bool {
+        self.state().running.values().any(|r| r.kind == kind && subject.is_none_or(|s| r.subject == s))
+    }
+
     /// Every kind this server runs, by name.
     pub fn kinds(&self) -> Vec<&'static str> {
         let mut kinds: Vec<&'static str> = self.inner.handlers.keys().copied().collect();
@@ -813,16 +857,93 @@ impl Jobs {
 
     /// What each kind did over the last `days` days (today the last, in
     /// the server's time zone), and for work that waits for quiet hours,
-    /// over the last [`runs::NIGHTS`] nights. Kinds with no runs in them
-    /// aren't there.
+    /// over the last [`runs::NIGHTS`] nights: the runs kept, and those
+    /// running now as far as they've got, so tonight's count moves as it
+    /// goes. Kinds with no runs or checks in them aren't there.
     pub async fn stats(&self, days: u32) -> Result<Vec<KindStats>, DbError> {
         let now = self.now();
         let zone = self.inner.context.zone();
         let days = runs::day_starts(&zone, now, days.max(1));
         let nights = runs::night_starts(&zone, now);
         let from = days.first().copied().unwrap_or(now).min(nights.first().copied().unwrap_or(now));
-        let kept = runs::between(&self.inner.db, from, now).await?;
-        Ok(runs::stats(&kept, &days, &nights, now))
+        let mut kept = runs::between(&self.inner.db, from, now).await?;
+        // Running ones count once they've done something: a check may yet
+        // find nothing, and isn't a run then.
+        kept.extend(self.running_runs(now).into_iter().filter(|r| r.done + r.failed + r.skipped > 0));
+        let checks = runs::check_days(&self.inner.db, days.first().copied().unwrap_or(now)).await?;
+        Ok(runs::stats(&kept, &checks, &days, &nights, now))
+    }
+
+    /// The jobs running now, as runs that end now: what each has counted
+    /// so far.
+    fn running_runs(&self, now: i64) -> Vec<Run> {
+        self.state()
+            .running
+            .iter()
+            .map(|(id, r)| {
+                let report = r.report.lock().unwrap_or_else(PoisonError::into_inner);
+                Run {
+                    id: *id,
+                    job: *id,
+                    kind: r.kind.clone(),
+                    subject: r.subject.clone(),
+                    class: r.class,
+                    started: r.started,
+                    ended: now,
+                    outcome: Outcome::Finished,
+                    stopped_for: None,
+                    done: report.done,
+                    failed: report.failed,
+                    skipped: report.skipped,
+                    summary: None,
+                    error: None,
+                }
+            })
+            .collect()
+    }
+
+    /// A run kept, with the items it named; `None` if it isn't kept.
+    pub async fn run_items(&self, run: Uuid) -> Result<Option<(Run, Vec<Item>)>, DbError> {
+        runs::items(&self.inner.db, run).await
+    }
+
+    /// Whether `kind`'s items that failed can be tried again.
+    pub fn retries_items(&self, kind: &str) -> bool {
+        self.inner.handlers.get(kind).is_some_and(|h| h.retries_items())
+    }
+
+    /// Tries a run's items that failed again, at once: `item`, or every
+    /// one not tried again yet. How many were; `None` if there's no such
+    /// run, or no such failed item in it.
+    pub async fn retry_items(&self, run: Uuid, item: Option<Uuid>) -> Result<Option<u64>, RetryError> {
+        let Some((kept, items)) = runs::items(&self.inner.db, run).await? else { return Ok(None) };
+        let Some(handler) = self.inner.handlers.get(kept.kind.as_str()).filter(|h| h.retries_items()) else {
+            return Err(RetryError::Not);
+        };
+        let failed: Vec<&Item> =
+            items.iter().filter(|i| i.error.is_some() && item.map_or(!i.retried, |one| i.id == one)).collect();
+        if failed.is_empty() {
+            return Ok(None);
+        }
+        // Each one asked is marked, those done since or gone too (they're
+        // done with), so it isn't offered again; only those queued count.
+        let mut asked = Vec::with_capacity(failed.len());
+        let mut queued = 0u64;
+        for i in failed {
+            match handler.retry_item(self, i.id).await {
+                Ok(again) => {
+                    asked.push(i.id);
+                    queued += u64::from(again);
+                }
+                Err(err) => {
+                    // What was queued before it stays marked.
+                    runs::retried(&self.inner.db, run, &asked).await?;
+                    return Err(RetryError::Handler(err));
+                }
+            }
+        }
+        runs::retried(&self.inner.db, run, &asked).await?;
+        Ok(Some(queued))
     }
 
     /// The minutes in which background work was going, in each bucket
@@ -833,7 +954,7 @@ impl Jobs {
         let from = starts.first().copied().unwrap_or(now);
         let mut spans: Vec<(i64, i64)> =
             runs::between(&self.inner.db, from, now).await?.iter().map(|r| (r.started, r.ended)).collect();
-        spans.extend(self.state().running.values().map(|r| (r.started, now)));
+        spans.extend(self.running_runs(now).iter().map(|r| (r.started, r.ended)));
         Ok(runs::busy_minutes(starts, now, &spans))
     }
 
@@ -850,9 +971,9 @@ impl Jobs {
         let paused: HashSet<String> = store::paused(db).await?.into_iter().collect();
         let failed = store::retrying_kinds(db, now).await?;
         let retrying: HashSet<String> = failed.iter().filter(|(_, delayed)| *delayed).map(|(k, _)| k.clone()).collect();
-        let mut waiting: HashSet<String> = store::waiting_counts(db, now).await?.into_iter().map(|c| c.kind).collect();
-        // A failed job whose delay is over waits its turn.
-        waiting.extend(failed.into_iter().filter(|(_, delayed)| !delayed).map(|(k, _)| k));
+        // A failed job whose delay is over waits its turn, as the overview
+        // counts it.
+        let waiting: HashSet<String> = store::waiting_counts(db, now).await?.into_iter().map(|c| c.kind).collect();
         let mut last_runs = HashMap::new();
         for s in &self.inner.schedules {
             if let Some(at) = store::last_run(db, &s.name).await? {
@@ -1234,6 +1355,17 @@ pub struct Overview {
     pub coming: Vec<Coming>,
 }
 
+/// Why a run's items can't be tried again.
+#[derive(Debug, thiserror::Error)]
+pub enum RetryError {
+    #[error("its kind can't try items again")]
+    Not,
+    #[error("the database: {0}")]
+    Db(#[from] DbError),
+    #[error("{0}")]
+    Handler(String),
+}
+
 /// A job running.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunningJob {
@@ -1243,6 +1375,11 @@ pub struct RunningJob {
     pub class: Class,
     /// The resources it holds.
     pub holds: Vec<String>,
+    /// When it started (milliseconds since 1970).
+    pub started: i64,
+    /// Items it has done, and that failed, so far.
+    pub done: u64,
+    pub failed: u64,
 }
 
 /// A kind's jobs waiting in a class.

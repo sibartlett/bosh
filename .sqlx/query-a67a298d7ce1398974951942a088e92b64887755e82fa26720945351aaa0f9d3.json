@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM job_kind_check_days WHERE day < ?1 - 86400000",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "a67a298d7ce1398974951942a088e92b64887755e82fa26720945351aaa0f9d3"
+}

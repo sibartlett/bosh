@@ -193,7 +193,8 @@ enum Look {
 /// What became of one file.
 enum Outcome {
     Made,
-    Failed,
+    /// With why, as its code.
+    Failed(PreviewFailure),
     Skipped,
     Stopped,
 }
@@ -676,12 +677,12 @@ impl Previews {
             Ok(Outcome::Made) => {
                 *trouble = 0;
                 run.made += 1;
-                job.done(1);
+                job.item_done(file.id);
             }
-            Ok(Outcome::Failed) => {
+            Ok(Outcome::Failed(why)) => {
                 *trouble = 0;
                 run.failed += 1;
-                job.failed(1);
+                job.item_failed(file.id, why.code());
             }
             Ok(Outcome::Skipped) => {
                 *trouble = 0;
@@ -852,7 +853,7 @@ impl Previews {
         self.catalog.previews_failed(&file.key(), file.id, version, why, said).await?;
         // An older transcoder's set, if there was one, goes with it.
         self.remove_sheets(&file.key()).await;
-        Ok(Outcome::Failed)
+        Ok(Outcome::Failed(why))
     }
 
     /// Where the transcoder reads a file: its path on disk. The transcoder
@@ -1092,6 +1093,16 @@ impl Handler for Previews {
             }
             (from != to).then(|| next_hour(now, from, &zone))
         })
+    }
+
+    fn retries_items(&self) -> bool {
+        true
+    }
+
+    /// A file whose set couldn't be made is made again at once, as
+    /// Settings' Try again does.
+    fn retry_item<'a>(&'a self, jobs: &'a Jobs, item: Uuid) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move { self.try_again(jobs, item).await.map_err(|err| err.to_string()) })
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {

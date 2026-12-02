@@ -756,3 +756,57 @@ async fn what_fails_in_a_run_isnt_asked_again_in_it() {
     assert_eq!(asked.iter().filter(|p| *p == "/a/poster.png").count(), 1, "once, though its wait ended: {asked:?}");
     assert_eq!(s.next_paths(&[], 1).await, ["/a/poster.png"], "the next run tries it first");
 }
+
+#[tokio::test]
+async fn a_server_down_for_long_is_passed_over_and_the_others_fetched() {
+    let s = setup().await;
+    let ids = Recorded::new();
+    s.show(&ids, "a", 100).await;
+    // Another server's still, last in the order.
+    let work = s.work(&ids, "movie", None, None).await;
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO artwork (id, work_id, kind, source, url, chosen)
+         VALUES (?1, ?2, 'thumb', 'provider', 'http://up.test/still.png', 1)",
+    )
+    .bind(ids.id())
+    .bind(work)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    // pictures.test fails every picture, for now; up.test answers.
+    let asked = Arc::new(Mutex::new(0_usize));
+    let seen = asked.clone();
+    let down = axum::Router::new().fallback(move || {
+        let seen = seen.clone();
+        async move {
+            *seen.lock().unwrap() += 1;
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let down_at = listener.local_addr().unwrap();
+    tokio::spawn(async move { axum::serve(listener, down).await.unwrap() });
+    s.pictures.set("/still.png", StatusCode::OK, png(10, 10));
+    let up_at = s.pictures.clone().serve().await;
+    let system = Context::system();
+    let http = OutsideClient::pinned(
+        system.clone(),
+        Reach::Public,
+        Budget::new(system, Limits::default()),
+        Redactor::default(),
+        &[("pictures.test", down_at), ("up.test", up_at)],
+    )
+    .unwrap();
+    let fetcher = Fetcher::new(s.catalog.clone(), Blobs::new(s.dir.path().join("blobs")), http);
+    let fetched = fetcher.fetch_all(|| false).await.unwrap();
+    let tried = *asked.lock().unwrap();
+    assert!(
+        (metadata::OUTAGE_IN_A_ROW..=metadata::OUTAGE_IN_A_ROW + 32).contains(&tried),
+        "the down server is asked until it's taken as down, a page at most past it: {tried}"
+    );
+    assert_eq!(fetched.failed, tried, "{fetched:?}");
+    assert_eq!(fetched.down, 104 - tried, "the rest are passed over, not put off: {fetched:?}");
+    assert_eq!(fetched.fetched, 1, "the other server's picture is fetched");
+}

@@ -1,15 +1,16 @@
 //! What background work did, for Activity → Tasks (web.md#activity): each
 //! kind summed up, the runs kept (overview.md#work-and-the-scheduler), a
-//! page at a time, each kind's numbers over a window, and the minutes
-//! background work ran against the minutes something played. For
-//! confirmed administrators' web-client sessions only, as the queue is.
+//! page at a time, a run's items and trying those that failed again, each
+//! kind's numbers over a window, and the minutes background work ran
+//! against the minutes something played. For confirmed administrators'
+//! web-client sessions only, as the queue is.
 
 use axum::Json;
-use axum::extract::rejection::QueryRejection;
-use axum::extract::{Query, State};
-use axum::http::HeaderMap;
+use axum::extract::rejection::{PathRejection, QueryRejection};
+use axum::extract::{Path, Query, State};
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use jobs::{Bucket, KindState, KindStats, Outcome, Run, RunFilter, StopWhy};
+use jobs::{Bucket, KindState, KindStats, Outcome, RetryError, Run, RunFilter, StopWhy};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -17,7 +18,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::paging;
-use crate::tasks::{ClassName, KIND_NAME_AT_MOST, SubjectView, Subjects, internal, watching};
+use crate::tasks::{ClassName, KIND_NAME_AT_MOST, SubjectView, Subjects, admin, internal, watching};
 use crate::time::rfc3339;
 
 /// Days the stats cover unless asked.
@@ -314,6 +315,9 @@ pub(crate) struct StatsBucketView {
     skipped: u64,
     /// How long its runs took, added up, in milliseconds.
     busy_ms: i64,
+    /// Checks for work that found nothing to do, which aren't runs: a
+    /// day's; 0 for a night.
+    checks: u64,
 }
 
 impl From<&Bucket> for StatsBucketView {
@@ -325,6 +329,7 @@ impl From<&Bucket> for StatsBucketView {
             failed: b.failed,
             skipped: b.skipped,
             busy_ms: b.busy_ms,
+            checks: b.checks,
         }
     }
 }
@@ -343,6 +348,8 @@ pub(crate) struct KindStatsView {
     skipped: u64,
     /// How long its runs took, added up, in milliseconds.
     busy_ms: i64,
+    /// Checks for work that found nothing to do, which aren't runs.
+    checks: u64,
     /// The time an item took, on average, in milliseconds: the runs that
     /// did items over the items done. Null with none done.
     per_item_ms: Option<i64>,
@@ -365,6 +372,7 @@ impl From<&KindStats> for KindStatsView {
             failed: k.failed,
             skipped: k.skipped,
             busy_ms: k.busy_ms,
+            checks: k.checks,
             per_item_ms: k.per_item_ms,
             days: k.days.iter().map(StatsBucketView::from).collect(),
             nights: k.nights.as_ref().map(|n| n.iter().map(StatsBucketView::from).collect()),
@@ -385,9 +393,10 @@ pub(crate) struct JobStatsView {
 }
 
 /// What each kind of background work did over the last few days, in the
-/// server's time zone: runs and failures, items done a day, the time an
-/// item takes on average, and for seek previews' backlog, what each of the
-/// last 7 nights did.
+/// server's time zone: runs and failures, items done a day, checks that
+/// found nothing, the time an item takes on average, and for seek
+/// previews' backlog, what each of the last 7 nights did. Runs going now
+/// count as far as they've got.
 #[utoipa::path(
     get,
     path = "/jobs/stats",
@@ -432,29 +441,29 @@ pub(crate) async fn stats(
     .into_response()
 }
 
-/// An hour's minutes.
+/// A half hour's minutes.
 #[derive(Serialize, ToSchema)]
-pub(crate) struct BusyHourView {
+pub(crate) struct BusySlotView {
     /// Its start (RFC 3339).
     start: String,
-    /// Minutes in which background work ran.
+    /// Minutes in which background work ran: 30 at most.
     busy_minutes: u32,
-    /// Minutes in which something played.
+    /// Minutes in which something played: 30 at most.
     playing_minutes: u32,
 }
 
-/// The last 24 hours by hour.
+/// The last 24 hours by half hour.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct BusyView {
-    /// The server's time zone, whose hours these are.
+    /// The server's time zone, whose clock these are on.
     time_zone: String,
-    /// The oldest first, the last being this hour.
-    hours: Vec<BusyHourView>,
+    /// The oldest first, the last being this half hour.
+    half_hours: Vec<BusySlotView>,
 }
 
-/// The last 24 hours by hour, as the dashboard's: the minutes in each that
-/// background work ran (any job, a check that found nothing too short to
-/// count) against the minutes something played, whoever's.
+/// The last 24 hours by half hour: the minutes in each that background
+/// work ran (any job, a check that found nothing too short to count)
+/// against the minutes something played, whoever's.
 #[utoipa::path(
     get,
     path = "/jobs/busy",
@@ -475,7 +484,7 @@ pub(crate) async fn busy(State(state): State<AppState>, headers: HeaderMap) -> R
     let Some(machine) = state.machine.get() else {
         return ApiError::new(ErrorCode::Unavailable, "activity.noNumbers").into_response();
     };
-    let (starts, playing) = match machine.playing_by_hour().await {
+    let (starts, playing) = match machine.playing_by_half_hour().await {
         Ok(read) => read,
         Err(err) => return internal(err),
     };
@@ -483,14 +492,156 @@ pub(crate) async fn busy(State(state): State<AppState>, headers: HeaderMap) -> R
         Ok(busy) => busy,
         Err(err) => return internal(err),
     };
-    let hours = starts
+    let half_hours = starts
         .iter()
         .zip(busy.iter().zip(&playing))
-        .map(|(&start, (&busy, &playing))| BusyHourView {
+        .map(|(&start, (&busy, &playing))| BusySlotView {
             start: rfc3339(start),
             busy_minutes: busy,
             playing_minutes: playing,
         })
         .collect();
-    Json(BusyView { time_zone: state.context.zone().name().to_owned(), hours }).into_response()
+    Json(BusyView { time_zone: state.context.zone().name().to_owned(), half_hours }).into_response()
+}
+
+/// An item a run named.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RunItemView {
+    /// What it was: a file's id.
+    item: Uuid,
+    /// The file's title (its work's, with its show's or year), where it's
+    /// matched.
+    title: Option<String>,
+    /// Its library, and its path; null for a file gone since.
+    library: Option<String>,
+    path: Option<String>,
+    /// Why it couldn't be done; null for one done.
+    error: Option<String>,
+    /// It was asked to be tried again since.
+    retried: bool,
+}
+
+/// A run's items.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RunItemsView {
+    run: RunView,
+    /// Whether its kind tries items that failed again (`POST
+    /// /jobs/runs/{id}/retry`).
+    retries: bool,
+    /// In the order the run named them: 500 of those done and 500 of
+    /// those that failed at most. Empty for a kind that names none.
+    items: Vec<RunItemView>,
+}
+
+/// A run's items: what it did, file by file (the videos it made seek
+/// previews for, the files it read), and what it couldn't do, with why.
+#[utoipa::path(
+    get,
+    path = "/jobs/runs/{id}/items",
+    operation_id = "list_job_run_items",
+    tag = "activity",
+    params(("id" = Uuid, Path, description = "The run")),
+    responses(
+        (status = 200, description = "Its items", body = RunItemsView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such run kept", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn items(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    if let Err(response) = watching(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let (run, items) = match state.jobs.run_items(id).await {
+        Ok(Some(found)) => found,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(err),
+    };
+    let ids: Vec<Uuid> = items.iter().map(|i| i.id).collect();
+    let named = match state.catalog.files_named(&ids).await {
+        Ok(named) => named,
+        Err(err) => {
+            tracing::error!("Tasks can't name a run's files: {err}");
+            return ApiError::new(ErrorCode::Internal, "errors.catalogUnreadable").into_response();
+        }
+    };
+    let subjects = Subjects::read(&state).await;
+    let retries = state.jobs.retries_items(&run.kind);
+    let items = items
+        .into_iter()
+        .map(|i| {
+            let file = named.get(&i.id);
+            RunItemView {
+                item: i.id,
+                title: file.and_then(|f| f.title.clone()),
+                library: file.map(|f| f.library.clone()),
+                path: file.map(|f| f.path.clone()),
+                error: i.error,
+                retried: i.retried,
+            }
+        })
+        .collect();
+    Json(RunItemsView { run: run_view(run, &subjects), retries, items }).into_response()
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct RetryQuery {
+    /// Only this item; every one not yet tried again without it.
+    item: Option<Uuid>,
+}
+
+/// How many items are tried again.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RetriedView {
+    retried: u64,
+}
+
+/// Tries a run's items that failed again, at once: one, or every one not
+/// yet tried again. What comes of it shows in the kind's next run.
+#[utoipa::path(
+    post,
+    path = "/jobs/runs/{id}/retry",
+    operation_id = "retry_job_run_items",
+    tag = "activity",
+    params(("id" = Uuid, Path, description = "The run"), RetryQuery),
+    responses(
+        (status = 202, description = "Trying again", body = RetriedView),
+        (status = 400, description = "The query can't be read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 404, description = "No such run kept, or no such item that failed in it", body = ApiError),
+        (status = 409, description = "Its kind can't try items again", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn retry(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    query: Result<Query<RetryQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = admin(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "activity.notAQuery").into_response();
+    };
+    match state.jobs.retry_items(id, query.item).await {
+        Ok(Some(retried)) => (StatusCode::ACCEPTED, Json(RetriedView { retried })).into_response(),
+        Ok(None) => ApiError::not_found().into_response(),
+        Err(RetryError::Not) => ApiError::new(ErrorCode::Conflict, "activity.noRetries").into_response(),
+        Err(RetryError::Db(err)) => internal(err),
+        Err(RetryError::Handler(err)) => {
+            tracing::error!(run = %id, "a run's items can't be tried again: {err}");
+            ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
+        }
+    }
 }
