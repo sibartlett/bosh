@@ -725,12 +725,13 @@
   // The kinds, in the order work flows: found, read, identified, given
   // artwork; then what waits for quiet hours; then the server's own upkeep.
   const KINDS = [
-    { id: "previews", name: "Seek previews", quiet: true },
+    { id: "previews", name: "Seek previews" },
     { id: "scan", name: "Scans" },
     { id: "read", name: "Reading files" },
     { id: "identify", name: "Identifying" },
     { id: "artwork", name: "Artwork" },
-    { id: "order", name: "Ordering background work" },
+    // Ordering has no card (its runs show in History): it decides nothing the owner does.
+    { id: "order", name: "Ordering background work", noCard: true },
     { id: "backup", name: "Backups" },
     { id: "guide", name: "Live TV guide" },
   ];
@@ -748,8 +749,10 @@
   function kindState(id) {
     const paused = isPaused(id);
     const pausedBy = TK.paused[id] || `By Simon, today at 7:12 PM. Nothing more is made until it’s resumed.`;
-    const done = (last) => ({ icon: "check", tone: "done", state: "Done for now", last: `Last ran ${last}` });
-    // A kind that's done has nothing to pause: its card keeps only History.
+    // A kind with a backlog says it's up to date; a scheduled one says when it's next.
+    // Either way it has nothing to pause, so its card keeps only History.
+    const done = (last) => ({ icon: "check", tone: "done", state: "Up to date", last: `Last ran ${last}` });
+    const next = (at, last) => ({ icon: "clock", tone: "done", state: `Next at ${at}`, last });
     if (fresh() && id !== "backup")
       return { icon: "minus", tone: "idle", state: "Nothing to do yet", last: "Hasn’t run yet" };
     if (id === "previews") {
@@ -769,7 +772,7 @@
         return {
           icon: "check",
           tone: "done",
-          state: "Done for now",
+          state: "Up to date",
           line: `All ${num(PREV.total)} videos have them.`,
           last: `Last ran Nov 22, ${quiet().from}–5:12\u00a0AM: made the last 214`,
         };
@@ -864,11 +867,11 @@
         };
       case "backup":
         return fresh()
-          ? { icon: "clock", tone: "waiting", state: `Next at 3:00 AM`, last: "Hasn’t run yet", actions: backupBtn() }
-          : { ...done("3:00 AM: 418 MB, checked"), actions: backupBtn() };
+          ? { ...next("3:00\u00a0AM", "Hasn’t run yet"), actions: backupBtn() }
+          : { ...next("3:00\u00a0AM", "Last ran 3:00 AM: 418 MB, checked"), actions: backupBtn() };
       case "guide":
         return {
-          ...done("6:00 PM: 412 channels, to Dec 1"),
+          ...next("6:00\u00a0AM", "Last ran 6:00 PM: 412 channels, to Dec 1"),
           actions: `<button type="button" class="btn quiet small" data-tk-guide>Update now</button>`,
         };
     }
@@ -901,14 +904,14 @@
       ${s.progress ? progressOf(s.progress) : ""}
       ${s.last ? `<p class="wk-last">${esc(s.last)}</p>` : ""}
       ${failLine}
-      <div class="wk-act">${s.actions || ""}${historyBtn(k.id)}</div>`;
-    if (k.quiet) {
-      return `<article class="wk wk-wide is-${s.tone}" aria-labelledby="wk-${k.id}">
-        <div class="wk-main"><h3 id="wk-${k.id}">${esc(k.name)}</h3>${body}</div>
-        ${nightsChart()}
-      </article>`;
-    }
-    return `<article class="wk is-${s.tone}" aria-labelledby="wk-${k.id}"><h3 id="wk-${k.id}">${esc(k.name)}</h3>${body}</article>`;
+      <div class="wk-act">${s.actions || ""}${
+        k.id === "previews" && !fresh()
+          ? `<button type="button" class="btn quiet small" data-tk-history="previews">See the last 7 nights</button>`
+          : historyBtn(k.id)
+      }</div>`;
+    // What has nothing going on and nothing wrong folds small, after the rest.
+    const compact = s.tone === "done" || s.tone === "idle" ? (fails.length ? "" : " is-compact") : "";
+    return `<article class="wk is-${s.tone}${compact}" aria-labelledby="wk-${k.id}"><h3 id="wk-${k.id}">${esc(k.name)}</h3>${body}</article>`;
   }
 
   // A move from Plex runs as its own kind while it's under way (moving-in.js); it's stopped where it's run.
@@ -973,8 +976,10 @@
     const low = data.reduce((m, d) => (d.n < m.n ? d : m), data[0]);
     const gave = low.play.find(([p]) => p >= 0);
     const line = !low.n
-      ? `About <b>${Math.round(data.reduce((t, d) => t + d.n, 0) / (data.length - 1))}</b> a night, and <b>none</b> last night: the transcoder was missing.`
-      : `About <b>${avg}</b> a night.${gave ? ` Fewest on <b>${low.day === "Last night" ? "last night" : fullDay[low.day]}</b>, when something played from ${clockAt(from + gave[0])}.` : ""}`;
+      ? `<b>None</b> last night: the transcoder was missing.`
+      : gave
+        ? `Fewest on <b>${low.day === "Last night" ? "last night" : fullDay[low.day]}</b>, when something played from ${clockAt(from + gave[0])}.`
+        : `About <b>${avg}</b> a night.`;
     const rows = data
       .map(
         (d) => `<li class="nt-row">
@@ -989,11 +994,11 @@
       )
       .join("");
     const ticks = [a, 0, len].map((h) => `<span style="left:${x(h)}%">${hourName(from + h)}</span>`).join("");
-    return `<div class="wk-chart">
-      <h4 id="nt-h">The last 7 nights</h4>
+    return `<div class="chart nt-chart">
+      <h3 id="nt-h">The last 7 nights</h3>
       <p class="chart-line">${line}</p>
       <ul class="legend" aria-hidden="true"><li class="key k-quiet">Quiet hours</li><li class="key k-2">Making them</li><li class="key k-3">Something playing</li></ul>
-      <ol class="nt" aria-labelledby="nt-h" role="img" aria-label="Seek previews made each of the last 7 nights: ${data.map((d) => `${d.day} ${d.n}`).join(", ")}.">${rows}</ol>
+      <ol class="nt" role="img" aria-label="Seek previews made each of the last 7 nights: ${data.map((d) => `${d.day} ${d.n}`).join(", ")}.">${rows}</ol>
       <div class="nt-ticks" aria-hidden="true"><span class="nt-day"></span><span class="nt-axis">${ticks}</span><span class="nt-made-h">Made</span></div>
       <details><summary>Show as a table</summary><div class="tbl-wrap"><table><thead><tr><th scope="col">Night</th><th scope="col">Made</th><th scope="col">Something played</th></tr></thead>
         <tbody>${data.map((d) => `<tr><th scope="row">${esc(d.day)}</th><td>${d.n}</td><td>${d.play.length ? d.play.map(([p, q]) => `${clockAt(from + p)}–${clockAt(from + q)}`).join(", ") : "–"}</td></tr>`).join("")}</tbody></table></div></details>
@@ -1242,7 +1247,7 @@
       TK.kind !== "all" && !fresh()
         ? `<dl class="stat-strip tk-stats" aria-label="${esc(kindName(TK.kind))}, the last week">${STATS[TK.kind]()
             .map(([t, v]) => `<div><dt>${t}</dt><dd><span class="num">${esc(v)}</span></dd></div>`)
-            .join("")}</dl>`
+            .join("")}</dl>${TK.kind === "previews" ? nightsChart() : ""}`
         : "";
     const shown = TK.more ? list : list.slice(0, 12);
     const days = [...new Set(shown.map((r) => r.at.slice(0, 10)))];
@@ -1288,11 +1293,16 @@
   }
 
   function tasksPage() {
-    const kinds = KINDS.map(kindCard);
+    // A card's place follows its state, not its kind: what's working, waiting,
+    // paused or failing comes first, in full; what's up to date after, small.
+    const cards = KINDS.filter((k) => !k.noCard).map(kindCard);
+    const active = cards.filter((c) => !c.includes(" is-compact")),
+      quietOnes = cards.filter((c) => c.includes(" is-compact"));
     return frame(
       "tasks",
       `<h2 class="adm-sr">What the server is doing</h2>
-      <div class="wk-grid">${kinds[0]}${movingCard()}${kinds.slice(1).join("")}</div>
+      <div class="wk-grid">${movingCard()}${active.join("")}</div>
+      ${quietOnes.length ? `<div class="wk-grid wk-quiet">${quietOnes.join("")}</div>` : ""}
       <p class="wk-order">${svg("list")}<span>Work goes in one order: what someone opened first, then new files, then what’s likely to be watched next. Playback always comes first.</span></p>
       <div class="tk-pair">${comingUp()}${dayStrip()}</div>
       ${historySection()}`,
@@ -2239,6 +2249,9 @@
   // ?tasks=quiet (or another scene) opens Tasks in that state, for review tools.
   const askedScene = new URLSearchParams(location.search).get("tasks");
   if (askedScene) setScene(askedScene);
+  // ?kind=previews opens Tasks with History filtered to that kind.
+  const askedKind = new URLSearchParams(location.search).get("kind");
+  if (askedKind && KINDS.some((k) => k.id === askedKind)) TK.kind = askedKind;
   if (new URLSearchParams(location.search).get("activity") === "empty") {
     ACT.state = "empty";
     group.querySelector("#mock-act-state").value = "empty";

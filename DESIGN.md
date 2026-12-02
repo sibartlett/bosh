@@ -1789,7 +1789,8 @@ to play.
   finished job. **Kind** (a select: All kinds, then each kind) and a
   segmented choice, **Everything** or **Failed** with its count, in a
   row. With one kind chosen, [the stat strip](#the-stat-strip) of its
-  last week sits above the rows: seek previews say **A night** (about
+  last week sits above the rows (and for seek previews, The last 7
+  nights under it): seek previews say **A night** (about
   134), **Each video** (about 1 min 47 s), **Failed, 7 days**; the others
   their own pair and failures ("A day", "Each file", "Runs a day",
   "Size"). Then days (Today, Yesterday, the date) at semibold
@@ -1836,11 +1837,11 @@ to play.
 - **Phones**: the tabs scroll sideways if they must; the stat strip is
   three short columns, their second lines under them; cards one to a row,
   their picture a little shorter; The server after the cards; Tasks' cards
-  one to a row, Seek previews' chart under its state, Coming up above The
+  one to a row, those up to date folded to a line each, Coming up above The
   last 24 hours.
 - **TV**: two cards to a row, The server after them, the card holding focus
-  ringed as a poster is; Tasks' cards three to a row, Seek previews' chart
-  beside its state, a card holding focus ringed the same way; text at the
+  ringed as a poster is; Tasks' cards three to a row, the small ones
+  four, a card holding focus ringed the same way; text at the
   TV's sizes.
 - Owner or not: Jordan's view (the mock's switch) simply has fewer cards,
   totals and history rows, with nothing marking what's left out. The
@@ -1990,17 +1991,24 @@ Activity → Tasks (`index.html#activity/tasks`): one card for each kind of
 work the server does, so the owner reads what each is doing, not how the
 queue holds it. The mock's **Activity** group has a **Tasks** switch for
 each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
-`notranscoder` in the address).
+`notranscoder` in the address; `?kind=previews` opens History on a kind).
 
-- **The kinds**, always in this order, so a card stays where it was
-  learned: **Seek previews**, then **Scans**, **Reading files**,
-  **Identifying**, **Artwork** (the way a new file goes), **Ordering
-  background work**, **Backups**, **Live TV guide**. A move from Plex adds
-  **Moving in from Plex** after Seek previews while it runs. Kinds built
+- **The kinds**, each an equal card: **Seek previews**, **Scans**,
+  **Reading files**, **Identifying**, **Artwork**, **Backups**, **Live TV
+  guide**, and **Moving in from Plex** while a move runs. Kinds built
   later (intro and credits markers, chapter pictures, subtitles) join as
-  cards; those that wait for quiet hours get the wide card.
-- **The card**: `raised`, a `line` edge, `radius-lg`, in a grid
-  (`minmax(240px, 1fr)`, rows the height of their tallest). Its name in
+  cards. Ordering background work has no card: it decides nothing the
+  owner does, so its runs show only in History.
+- **Place follows state, not kind**: what's working, waiting, paused,
+  can't run or has failures comes first, in full, in a grid
+  (`minmax(320px, 1fr)`); what's up to date or next at a time comes
+  after, small, in its own grid (`minmax(240px, 1fr)`). Within each, the
+  kinds keep the order above (the way a new file goes), so on a night
+  artwork is busy, Artwork leads. On phones the small ones fold into one
+  `raised` box, a hairline row each: the kind, its state with its icon,
+  and History.
+- **The card**: `raised`, a `line` edge, `radius-lg`, each its own
+  height. Its name in
   semibold `text-md`; its **state** with an icon, in `ink` at weight 500,
   with a `muted` line under it only when it adds something; **progress**
   where there's a backlog: the scan bar, then "**941** of 7,162 videos" and
@@ -2009,15 +2017,22 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   "Last ran 8:31 PM: matched 2 episodes of The X-Files"; failures; and
   its **actions** at the foot as small quiet buttons, the one to act on
   as secondary, **History** last (it filters History to the kind and
-  moves focus there). **Pause** shows only while a kind has work going or
-  waiting: a kind that's done has nothing to pause, so its card is its
-  state, its last run and History. Cards keep their own height.
+  moves focus there; Seek previews' says **See the last 7 nights**, as
+  that's where its chart is). **Pause** shows only while a kind has work
+  going or waiting: a kind that's up to date has nothing to pause. A
+  small card is its name at `text-base`, its state in `ink-soft`
+  `text-sm`, its last run in `muted` `text-xs`, and its actions.
 - **States, in words** (each with its icon; color never alone):
   - *Working*: a small spinner and what it's on: "Working on The X-Files
     S06E14", with "In quiet hours, until 7:00 AM. 38 made tonight." under
     it for a backlog.
-  - *Done for now*: a `primary` check. For seek previews once all are
-    made, "All 7,162 videos have them." and no bar.
+  - *Up to date*: a `primary` check, for kinds that work through what
+    arrives (seek previews, scans, reading files, identifying, artwork).
+    For seek previews once all are made, "All 7,162 videos have them."
+    and no bar.
+  - *Next at a time*: a `primary` clock, "Next at 3:00 AM" (or "Next on
+    Dec 3"), for kinds that run on a schedule (backups, the Live TV
+    guide). Either way "Last ran …" sits under it.
   - *Waiting for quiet hours*: a clock, "Waits for quiet hours, 3–7 AM",
     and under it **Change quiet hours** (underlined, to Settings →
     Server), with **Make them now** (secondary) and **Pause**.
@@ -2041,22 +2056,19 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     `danger`: they still play, so nothing is added to the attention
     badge. Trying again tries all; those that fail the same way stay,
     and a polite line says how many.
-- **The wide card**: a kind that waits for quiet hours spans the grid,
-  its name at `subheading` in the display face, the card in two columns
-  from 980px (its state, progress, last run, failures and actions; then
-  its chart), stacked under that. **The last 7 nights** (semibold
-  `text-base`), a `muted` line with the figures that matter ("About
-  **134** a night. Fewest on **Friday**, when something played from 3:50
-  AM."), a legend (Quiet hours, Making them, Something playing), then a
-  row a night: the day in `text-xs`, a strip from two hours before quiet
-  hours to an hour after (quiet hours a band of `chart-1` at 28%, when previews
-  were made as a `chart-2` bar, playback as a thin `chart-3` bar above
-  it), and how many were made as a short `chart-2` bar with the figure,
-  tabular. Its ticks are the strip's start and quiet hours' start and end.
-  A night with none made says why in the line ("…and **none** last
-  night: the transcoder was missing."). It has an accessible
-  name with each night's count, and **Show as a table** (night, made,
-  what played when).
+- **The last 7 nights** isn't on the card: it's part of Seek previews'
+  numbers in History (see Activity → History on Tasks), under its stat
+  strip, as a chart card: **The last 7 nights**, a `muted` line on what
+  matters ("Fewest on **Friday**, when something played from 3:50 AM.";
+  "**None** last night: the transcoder was missing."), a legend (Quiet
+  hours, Making them, Something playing), then a row a night: the day in
+  `text-xs`, a strip from two hours before quiet hours to an hour after
+  (quiet hours a band of `chart-1` at 28%, when previews were made as a
+  `chart-2` bar, playback as a thin `chart-3` bar above it), and how many
+  were made as a short `chart-2` bar with the figure, tabular. Its ticks
+  are the strip's start and quiet hours' start and end. It has an
+  accessible name with each night's count, and **Show as a table**
+  (night, made, what played when).
 - **The order**: one `muted` line under the cards, with a list icon:
   "Work goes in one order: what someone opened first, then new files, then
   what's likely to be watched next. Playback always comes first." That's
@@ -2204,7 +2216,7 @@ every state below.
   reason and the action), and a profile whose history is coming one quiet
   line ("What you watched on Plex is on its way."); the indicator lists
   the move (and whether it waits); Activity → Tasks gives it a card of its
-  own while it runs, after Seek previews, with **Open** in place of Pause,
+  own while it runs, first, with **Open** in place of Pause,
   since it's stopped where it's run.
 - **When it ends** (`#settings/moving-in`): a `tint-soft` banner with a
   `primary` tick ("Moved in from Plex", when, **See everything that came
