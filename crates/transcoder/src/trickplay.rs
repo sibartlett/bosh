@@ -16,7 +16,8 @@
 //! decoded and made small on the GPU, and only the thumbnails come down to
 //! memory: on a NAS's Celeron, a quarter of the time. HDR, which is tone
 //! mapped on the CPU or by libplacebo, and turned video stay in software,
-//! and a set the GPU fails to make is made again in software. Pley makes
+//! and a set the GPU fails to make is made again in software, as every set
+//! of that codec is after it, until a restart. Pley makes
 //! its previews in software alone: this differs from its file.
 //!
 //! Up to `--max-previews` sets are made at once ([`default_runs`]): a title
@@ -89,6 +90,9 @@ pub struct Trickplay {
     /// How busy the processors are: a CPU limit it finds sizes FFmpeg's
     /// threads.
     cpu: Arc<CpuMeter>,
+    /// The codecs ([`decode_key`]) VAAPI failed or timed out on: their sets
+    /// are made in software until a restart.
+    vaapi_failed: Mutex<HashSet<String>>,
 }
 
 /// What decodes a set's keyframes and makes them small.
@@ -248,6 +252,7 @@ impl Trickplay {
             locks: Mutex::default(),
             served: Mutex::default(),
             cpu,
+            vaapi_failed: Mutex::default(),
         }
     }
 
@@ -332,7 +337,11 @@ impl Trickplay {
         let _permit = self.limiter.acquire().await.map_err(|e| ApiError::Internal(e.into()))?;
 
         let caps = &self.ff.caps;
-        let mut decoder = Decoder::for_video(caps, video);
+        let key = decode_key(&video.codec, video.bit_depth, video.pix_fmt.as_deref());
+        let mut decoder = match Decoder::for_video(caps, video) {
+            Decoder::Vaapi if self.vaapi_failed.lock().contains(&key) => Decoder::Software,
+            decoder => decoder,
+        };
         let filter = |decoder| {
             let (picture, placebo) = picture(caps, video, width, height, decoder);
             (format!("fps=1000/{interval},{picture},tile={COLUMNS}x{ROWS}"), placebo)
@@ -355,6 +364,9 @@ impl Trickplay {
             // hours): its folder is marked as being written meanwhile.
             let result = kept_fresh(self.background.run(cmd, run_limit(size)), KEEP_FRESH, || freshen(&part)).await;
             let result = result.map(|_| count_sheets(&part));
+            if decoder == Decoder::Vaapi && matches!(result, Err(ApiError::Failed(_) | ApiError::Timeout(_)) | Ok(0)) {
+                self.vaapi_failed.lock().insert(key.clone());
+            }
             if again_in_software(decoder, &result) {
                 let said = match &result {
                     Err(ApiError::Failed(said)) => said.as_str(),

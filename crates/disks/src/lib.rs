@@ -39,6 +39,14 @@
 //! seek penalty): md and dm devices and ZFS volumes needn't say what their
 //! disks are (Unraid's md driver).
 //!
+//! A library's folder may span storages: [`Disks::under`] gives its own and
+//! that of every mount below it, so that work reading any of its files can
+//! hold them all. Bosh asks for folders, as its previews take turns by
+//! library folder; Pley asks for files.
+//!
+//! The mount at `/` joins no others: a NAS's system array (Synology's md0)
+//! is on every disk, and would join all its volumes into one. Pley joins it.
+//!
 //! Files aren't read, and their folders are looked at once: each folder's
 //! storage is remembered, and a file of a union costs one attribute's lookup.
 //! The mounts are read again after a minute and Windows' volumes after ten,
@@ -123,6 +131,19 @@ impl Disks {
             Source::Fixed(fixed) => fixed_disk(fixed, path),
             Source::System if self.external => Disk::new("transcoder", 1),
             Source::System => os::of(&self.table, path, now),
+        }
+    }
+
+    /// Where the files of the folder `dir` may be read from, at `now`: its
+    /// own storage, a union's whole (not one member's), and that of every
+    /// mount below it, each once, by key. It blocks, as [`Disks::of`] does.
+    pub fn under(&self, dir: &Path, now: SystemTime) -> Vec<Disk> {
+        // A name in the folder: lookups take a file's folder.
+        let inside = dir.join("_");
+        match &self.source {
+            Source::Fixed(fixed) => vec![fixed_disk(fixed, &inside)],
+            Source::System if self.external => vec![Disk::new("transcoder", 1)],
+            Source::System => os::under(&self.table, dir, &inside, now),
         }
     }
 }
@@ -548,6 +569,8 @@ mod mounts {
 
         // Mounts that share a disk are one storage, keyed by the first of the
         // disks under any of them, and solid-state where all of those are.
+        // The mount at `/` joins none (the module's documentation says why):
+        // it is a group of its own.
         let on_disks: Vec<(usize, &Under)> = found
             .iter()
             .enumerate()
@@ -556,7 +579,17 @@ mod mounts {
                 _ => None,
             })
             .collect();
-        let group = groups(&on_disks.iter().map(|(_, under)| &under.0).collect::<Vec<_>>());
+        let root = |i: usize| mounts[i].point == Path::new("/");
+        let none = BTreeSet::new();
+        let joining: Vec<&BTreeSet<String>> =
+            on_disks.iter().map(|(i, under)| if root(*i) { &none } else { &under.0 }).collect();
+        let mut group = groups(&joining);
+        // Its own group, numbered past the others.
+        for (g, (i, _)) in group.iter_mut().zip(&on_disks) {
+            if root(*i) {
+                *g = usize::MAX;
+            }
+        }
         let mut joined: HashMap<usize, (&str, bool)> = HashMap::new();
         for ((_, (disks, solid)), &g) in on_disks.iter().zip(&group) {
             let first = disks.first().map_or("", String::as_str);
@@ -682,6 +715,46 @@ mod mounts {
     /// the lock, so that every lookup sees the mounts as last read: `/proc`
     /// and `/sys` answer at once, and nothing a mount names is followed.
     pub(super) fn disk_of(table: &Mutex<Table>, path: &Path, sys: &impl Linux, now: SystemTime) -> Disk {
+        match storage_at(table, path, sys, now) {
+            Storage::Disk(disk) => disk,
+            Storage::Union(union, whole) => member_disk(table, path, union, whole, sys),
+        }
+    }
+
+    /// File systems below a library's folder that hold no media.
+    const NOT_MEDIA: &[&str] =
+        &["proc", "sysfs", "tmpfs", "devtmpfs", "devpts", "mqueue", "cgroup", "cgroup2", "autofs", "securityfs"];
+
+    /// Where the files of folder `dir` may be read from ([`super::Disks::under`]):
+    /// that of `inside`, a name in it, a union's whole, and every mount
+    /// below it, each once, by key.
+    pub(super) fn disks_under(
+        table: &Mutex<Table>,
+        dir: &Path,
+        inside: &Path,
+        sys: &impl Linux,
+        now: SystemTime,
+    ) -> Vec<Disk> {
+        let whole = |storage: &Storage| match storage {
+            Storage::Disk(disk) | Storage::Union(_, disk) => disk.clone(),
+        };
+        let mut found = vec![whole(&storage_at(table, inside, sys, now))];
+        // Outside the lock: a share's folder may be slow to answer.
+        let real = sys.canonicalize(dir).unwrap_or_else(|| dir.to_path_buf());
+        let table = table.lock();
+        for (mount, storage) in table.mounts.iter().zip(&table.storage) {
+            if mount.point != real && mount.point.starts_with(&real) && !NOT_MEDIA.contains(&mount.fstype.as_str()) {
+                found.push(whole(storage));
+            }
+        }
+        let mut seen = std::collections::HashSet::new();
+        found.retain(|disk| seen.insert(disk.key.clone()));
+        found
+    }
+
+    /// Where the files of `path`'s folder are read from, a union's to be
+    /// asked further.
+    fn storage_at(table: &Mutex<Table>, path: &Path, sys: &impl Linux, now: SystemTime) -> Storage {
         let dir = folder(path);
         let known = {
             let mut table = table.lock();
@@ -690,7 +763,7 @@ mod mounts {
             }
             table.folders.get(dir).cloned()
         };
-        let storage = known.unwrap_or_else(|| {
+        known.unwrap_or_else(|| {
             // Outside the lock: a share's folder may be slow to answer.
             let real = sys.canonicalize(dir).unwrap_or_else(|| dir.to_path_buf());
             let mut table = table.lock();
@@ -704,11 +777,7 @@ mod mounts {
             };
             remember(&mut table.folders, dir, storage.clone());
             storage
-        });
-        match storage {
-            Storage::Disk(disk) => disk,
-            Storage::Union(union, whole) => member_disk(table, path, union, whole, sys),
-        }
+        })
     }
 
     /// Where `file`, in `union`, is read from: the member that holds it as
@@ -974,13 +1043,17 @@ mod os {
 
     use super::Disk;
     pub(super) use super::mounts::Table;
-    use super::mounts::{DevInfo, Linux, Mount, Union, dev_link_target, disk_of};
+    use super::mounts::{DevInfo, Linux, Mount, Union, dev_link_target, disk_of, disks_under};
 
     /// `/proc/self/mountinfo` read at most: thousands of mounts.
     const MOST_MOUNTINFO: u64 = 16 << 20;
 
     pub fn of(table: &Mutex<Table>, path: &Path, now: SystemTime) -> Disk {
         disk_of(table, path, &System, now)
+    }
+
+    pub fn under(table: &Mutex<Table>, dir: &Path, inside: &Path, now: SystemTime) -> Vec<Disk> {
+        disks_under(table, dir, inside, &System, now)
     }
 
     struct System;
@@ -1126,6 +1199,12 @@ mod os {
 
     pub fn of(table: &Mutex<Table>, path: &Path, now: SystemTime) -> Disk {
         disk_of(table, path, &System, now)
+    }
+
+    /// A folder's own volume: volumes mounted in folders below it aren't
+    /// looked for.
+    pub fn under(table: &Mutex<Table>, _dir: &Path, inside: &Path, now: SystemTime) -> Vec<Disk> {
+        vec![of(table, inside, now)]
     }
 
     struct System;
@@ -1330,6 +1409,11 @@ mod os {
         remember(&mut table.lock().folders, dir, disk.clone());
         disk
     }
+
+    /// A folder's own file system: those mounted below it aren't looked for.
+    pub fn under(table: &Mutex<Table>, _dir: &Path, inside: &Path, now: SystemTime) -> Vec<Disk> {
+        vec![of(table, inside, now)]
+    }
 }
 
 #[cfg(not(any(unix, windows)))]
@@ -1346,6 +1430,10 @@ mod os {
 
     pub fn of(_table: &Mutex<Table>, _path: &Path, _now: SystemTime) -> Disk {
         Disk::new(UNKNOWN, 1)
+    }
+
+    pub fn under(_table: &Mutex<Table>, _dir: &Path, _inside: &Path, _now: SystemTime) -> Vec<Disk> {
+        vec![Disk::new(UNKNOWN, 1)]
     }
 }
 
@@ -1683,6 +1771,73 @@ not a mount line
         let table = Mutex::default();
         assert_eq!(linux_of(&table, &sys, "/movies/Alpha (2001)/Alpha (2001).mkv"), disk("disk:sata1", 1));
         assert_eq!(linux_of(&table, &sys, "/tv/Show/Season 01/Show S01E01.mkv"), disk("disk:sata1", 1));
+    }
+
+    /// Synology's own system: its system array (md0) is on every disk and
+    /// mounted at `/`, and joins neither volume.
+    #[test]
+    fn a_nas_s_system_array_joins_none_of_its_volumes() {
+        let mut sys = FakeLinux::with(
+            "\
+1 0 9:0 / / rw - ext4 /dev/md0 rw
+2 1 9:2 / /volume1 rw - btrfs /dev/md2 rw
+3 1 9:3 / /volume2 rw - btrfs /dev/md3 rw
+",
+        )
+        .device("9:0", "md0")
+        .device("9:2", "md2")
+        .device("9:3", "md3");
+        let all: Vec<String> = (1..=8).map(|n| format!("sata{n}p1")).collect();
+        sys = sys.made_of("md0", &all.iter().map(String::as_str).collect::<Vec<_>>(), None);
+        sys = sys.made_of("md2", &["sata1p5", "sata2p5", "sata3p5", "sata4p5"], None);
+        sys = sys.made_of("md3", &["sata5p5", "sata6p5", "sata7p5", "sata8p5"], None);
+        for n in 1..=8 {
+            for p in [1, 5] {
+                sys = sys.partition(&format!("sata{n}p{p}"), &format!("sata{n}"));
+            }
+            sys = sys.disk(&format!("sata{n}"), Some(n <= 4));
+        }
+        let table = Mutex::default();
+        assert_eq!(linux_of(&table, &sys, "/volume1/Movies/a.mkv"), disk("disk:sata1", 1));
+        assert_eq!(linux_of(&table, &sys, "/volume2/TV/a.mkv"), disk("disk:sata5", SOLID));
+        assert_eq!(linux_of(&table, &sys, "/etc/x"), disk("disk:sata1", 1));
+    }
+
+    #[test]
+    fn a_folder_is_read_from_its_own_storage_and_the_mounts_below_it() {
+        let mut sys = FakeLinux::with(
+            "\
+1 0 259:2 / / rw - ext4 /dev/nvme0n1p2 rw
+2 1 8:17 / /srv/media/disk1 rw - xfs /dev/sdb1 rw
+3 1 8:33 / /srv/media/disk2 rw - xfs /dev/sdc1 rw
+4 1 0:50 / /srv/media/tmp rw - tmpfs tmpfs rw
+5 1 0:44 / /mnt/user rw - fuse.shfs shfs rw
+",
+        )
+        .device("259:2", "nvme0n1p2")
+        .device("8:17", "sdb1")
+        .device("8:33", "sdc1")
+        .partition("nvme0n1p2", "nvme0n1")
+        .partition("sdb1", "sdb")
+        .partition("sdc1", "sdc")
+        .disk("nvme0n1", Some(false))
+        .disk("sdb", Some(true))
+        .disk("sdc", Some(true));
+        sys.members.insert("/mnt/user/movies/_".into(), "disk3".into());
+        let table = Mutex::default();
+        let under = |dir: &str| mounts::disks_under(&table, Path::new(dir), &Path::new(dir).join("_"), &sys, at());
+        assert_eq!(
+            under("/srv/media"),
+            [disk("disk:nvme0n1", SOLID), disk("disk:sdb", 1), disk("disk:sdc", 1)],
+            "not the tmpfs"
+        );
+        assert_eq!(under("/srv/media/disk1"), [disk("disk:sdb", 1)]);
+        // A union's folder is its whole, whatever a name in it says.
+        assert_eq!(under("/mnt/user/movies"), [disk("shfs:/mnt/user", 0)]);
+        let fixed = Disks::new(Source::Fixed(vec![("/srv/media/".into(), disk("disk1", 1))]), false);
+        assert_eq!(fixed.under(Path::new("/srv/media"), at()), [disk("disk1", 1)]);
+        let external = Disks::new(Source::System, true);
+        assert_eq!(external.under(Path::new("/srv/media"), at()), [disk("transcoder", 1)]);
     }
 
     #[test]

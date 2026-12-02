@@ -841,9 +841,10 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   transcoder has cores and memory free, as Pley's rules say. Library
   folders on the same disk or array share its turn: a NAS's Movies and TV
   Shows on one array are read one file at a time between them. A folder's
-  storage is found from its mount: partitions, LVM and md arrays come down
-  to their disks, a share is its server, a ZFS dataset its pool, and an
-  Unraid or mergerfs union is read alone; on Windows, a volume is its
+  storage is found from its mount, and those below it, at start and again
+  daily: partitions, LVM and md arrays come down to their disks, a share
+  is its server, a ZFS dataset its pool, and an Unraid or mergerfs union's
+  folder is read beside no other library's; on Windows, a volume is its
   disks; elsewhere, each file system is one. Where it can't tell, it
   counts them as one.
 - **What plays comes first**: a title someone opens gets its previews,

@@ -426,18 +426,20 @@ async fn sets_whose_sheets_went_are_made_again_and_a_librarys_are_removed() {
 }
 
 #[tokio::test]
-async fn a_backlog_holds_its_folders_storage_found_as_it_is_queued() {
+async fn a_backlog_holds_its_folders_storage_once_found() {
     let s = setup(&["Alpha"]).await;
     let subject = s.location.to_string();
-    // Until it's found, the location's own.
     let slot = Claim::new(playback::previews::TRANSCODER_SLOT, 1);
-    assert_eq!(s.previews.claims(&subject), [Claim::new(format!("disk.{}", s.location), 1), slot.clone()]);
-    s.previews.queue_locations(&s.jobs, &[s.location]).await.unwrap();
+    let backlog = Claim::new(playback::previews::READ_ALONE, 1);
+    // Until it's found, the location's own.
+    let own = Claim::new(format!("disk.{}", s.location), 1);
+    assert_eq!(s.previews.claims(&subject), [own, slot.clone(), backlog.clone()]);
+    s.previews.find_storages().await;
     let array = Disk { key: Arc::from("disk:md2"), width: 1 };
-    assert_eq!(s.previews.storage(s.location), Some(array));
+    assert_eq!(s.previews.storage(s.location), Some(vec![array]), "the library's folder, not a film's");
     // The backlog and a file of the folder hold the array: another
     // library's folder on it waits for them.
-    assert_eq!(s.previews.claims(&subject), [Claim::new("disk.disk:md2", 1), slot.clone()]);
+    assert_eq!(s.previews.claims(&subject), [Claim::new("disk.disk:md2", 1), slot.clone(), backlog]);
     let file = playback::previews::file_subject(s.location, s.file("Alpha"));
     assert_eq!(s.previews.claims(&file), [Claim::new("disk.disk:md2", 1), slot]);
 }
