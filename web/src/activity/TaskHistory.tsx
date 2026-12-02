@@ -492,7 +492,8 @@ function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failur
   // A file named by more than one of the runs (made again, or failed again) is listed once, as the latest run had it.
   const named = [...new Map(listed.map((i) => [i.item, i])).values()];
   const items = failures ? named : named.slice(0, VIDEOS_SHOWN);
-  const more = Math.max(0, done - (listed.length - named.length) - items.length);
+  // Counted as the row counts them, each time made, so the two agree.
+  const more = Math.max(0, done - items.length);
   const canRetry = failures && answers.some((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
   return (
     <>

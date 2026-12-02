@@ -401,7 +401,7 @@ test("History: a row per run by day, a night of seek previews as one row, failur
     within(list)
       .getAllByRole("listitem")
       .map((li) => li.textContent),
-  ).toEqual(["Video 1", "Video 2", "Video 3", "And 128 more"]);
+  ).toEqual(["Video 1", "Video 2", "Video 3", "And 129 more"]);
   expect(within(history).getByText("The disk reported an error while reading it.")).toBeTruthy();
   expect(within(history).getByText("/media/Movies/Fall 2.mkv")).toBeTruthy();
 
