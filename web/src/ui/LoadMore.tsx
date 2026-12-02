@@ -4,7 +4,7 @@
 // Show more keeps focus while it loads (a remote held Down reaches it),
 // and gives it to the first of what came, or back to the entry above.
 import type { InfiniteData } from "@tanstack/react-query";
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Button } from "./Button";
 import { Problem } from "./Notice";
@@ -52,12 +52,12 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
   // what was there, read as it took focus, when the window was at the
   // list's end and its last entries drawn.
   const reached = useRef<Reached | null>(null);
-  const noteReached = () => {
+  const noteReached = useCallback(() => {
     const marker = end.current;
     if (!marker) return;
     const all = before(marker);
     reached.current = { last: all[all.length - 1], was: new Set(all) };
-  };
+  }, []);
   useLayoutEffect(() => {
     const from = reached.current;
     const marker = end.current;
@@ -80,20 +80,23 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
       // That entry gone (drawn no longer), what's after it can't be told.
       const next = from.last && at < 0 ? undefined : now.slice(at + 1).find(shown);
       if (next && to(next)) return true;
-      if (!settled) return false;
+      // Show more gone with focus: back to the entry above it.
+      if (!settled || more.current) return false;
       return !!from.last?.isConnected && shown(from.last) && to(from.last);
     };
-    if (handOn(false)) {
+    // Still on Show more, what's there now is where the next page starts.
+    const done = () => {
       reached.current = null;
-      return;
-    }
+      if (onMore()) noteReached();
+    };
+    if (handOn(false)) return done();
     // A long list draws what came near the window a moment later.
     const frame = requestAnimationFrame(() => {
       if (onMore() || lost()) handOn(true);
-      reached.current = null;
+      done();
     });
     return () => cancelAnimationFrame(frame);
-  }, [isFetchingNextPage, isFetchNextPageError]);
+  }, [isFetchingNextPage, isFetchNextPageError, noteReached]);
   useEffect(() => {
     const marker = end.current;
     if (!marker || !hasNextPage || isFetchNextPageError || typeof IntersectionObserver === "undefined") return;
@@ -118,9 +121,11 @@ export function LoadMore({ list, className, label }: { list: Paged; className?: 
             aria-disabled={isFetchingNextPage || undefined}
             aria-busy={isFetchingNextPage || undefined}
             onFocus={noteReached}
-            onBlur={(event) => {
-              // Gone elsewhere; not lost as the button goes.
-              if (event.relatedTarget) reached.current = null;
+            onBlur={() => {
+              // Left, it forgets; not as it goes with the last page.
+              queueMicrotask(() => {
+                if (more.current && document.activeElement !== more.current) reached.current = null;
+              });
             }}
             onClick={() => {
               if (!isFetchingNextPage) void fetchNextPage();

@@ -263,7 +263,8 @@ function focusFirst(tries = 0, waited = 0) {
   const first = document.querySelector<HTMLElement>(
     "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action",
   );
-  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
+  // What's loading (not a list's next page, under it).
+  if (!first && tries < 20 && document.querySelector("main [aria-busy=true]:not(button)")) {
     waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
     return;
   }
@@ -282,8 +283,9 @@ function focusFirst(tries = 0, waited = 0) {
   if (start) return start.focus({ preventScroll: true });
   const to = first ?? candidates(null).find((el) => el.closest("main"));
   to?.focus({ preventScroll: true });
-  // Play may sit below a tall title: in sight, without the page jumping.
-  to?.scrollIntoView?.({ block: "nearest" });
+  // Play may sit below a tall title: brought into sight from the top.
+  if (to && to === first && window.scrollY === 0 && document.activeElement === to)
+    to.scrollIntoView?.({ block: "nearest" });
 }
 
 const backKeys = new Set(["GoBack", "BrowserBack"]);
