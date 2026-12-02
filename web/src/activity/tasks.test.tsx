@@ -136,10 +136,16 @@ test("a night is tonight until its quiet hours end, across midnight too", () => 
   expect(nightState(start, 22, 6, h(2, 6))).toBe("done");
 });
 
-test("several requests all go, and fail only when none went through", async () => {
-  const no = Promise.reject(new Error("no"));
-  await expect(settle([Promise.resolve(1), Promise.reject(new Error("one"))])).resolves.toBe(1);
-  await expect(settle([no, Promise.reject(new Error("two"))])).rejects.toThrow("no");
+test("several requests all go, and any failure shows", async () => {
+  const asked: string[] = [];
+  const go = (name: string, ok: boolean) =>
+    Promise.resolve().then(() => {
+      asked.push(name);
+      if (!ok) throw new Error(name);
+    });
+  await expect(settle([go("a", true), go("b", true)])).resolves.toBe(2);
+  await expect(settle([go("c", false), go("d", true)])).rejects.toThrow("c");
+  expect(asked).toEqual(["a", "b", "c", "d"]);
   await expect(settle([])).resolves.toBe(0);
 });
 

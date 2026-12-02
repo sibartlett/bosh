@@ -15,7 +15,7 @@ import type { components } from "../schema";
 import { useSay } from "../settings/common";
 import { buttonClass, Button, cx, Icon, Problem, Spinner, type IconName } from "../ui";
 import { jobsQuery, subjectWords, type Jobs } from "./data";
-import { hourOf } from "./background";
+import { backgroundQuery, hourOf } from "./background";
 import {
   BACKLOG,
   comingTime,
@@ -228,10 +228,12 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       actions: extra,
     };
   }
+  // Files that failed leave the kind up to date; a run that failed doesn't.
+  const upToDate = !fails || fails.of === "files";
   return {
     id,
-    tone: "done",
-    icon: "check",
+    tone: upToDate ? "done" : "problem",
+    icon: upToDate ? "check" : "alert",
     state: !fails
       ? tr("tasks.state.upToDate")
       : fails.of === "files"
@@ -450,7 +452,7 @@ export function TaskCard(props: {
   }
   return (
     <article className={cx(`wk is-${card.tone} is-compact`, open && "is-open")} aria-labelledby={headId}>
-      <h3 id={headId}>
+      <h3 id={headId} tabIndex={-1}>
         <span className="wk-name">{name}</span>
         <button
           type="button"
@@ -479,10 +481,12 @@ export function TaskCard(props: {
 function focusAfter(id: WorkId, action: Action) {
   setTimeout(() => {
     const card = document.getElementById(`wk-${id}`)?.closest("article");
-    const target = card?.querySelector<HTMLElement>(`[data-action="${action}"]`);
-    target?.focus();
-    if (target && document.activeElement === target) return;
-    card?.querySelector<HTMLElement>("h3 button, h3")?.focus();
+    // The button, if it shows; else a folded card's unfold button, if it shows; else the name.
+    for (const selector of [`[data-action="${action}"]`, ".wk-unfold", "h3"]) {
+      const target = card?.querySelector<HTMLElement>(selector);
+      target?.focus();
+      if (target && document.activeElement === target) return;
+    }
   }, 0);
 }
 
@@ -578,6 +582,8 @@ function Fails({
       const mine = jobs.retrying.filter((j) => jobsOf(card.id).includes(j.kind));
       return settle(mine.map((j) => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: j.id } } }))));
     },
+    // Some may have gone through when one didn't.
+    onError: () => changed(),
     onSuccess: (n) => {
       say(t("tasks.fails.tryingSaid", { count: n, shown: count(n) }));
       changed();
@@ -636,9 +642,13 @@ function Actions({
           ),
         ),
       );
-      // The button that takes this one's place comes with the kinds' new state.
-      await client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true });
+      // The button that takes this one's place comes with the new state, which seek previews keep apart too.
+      await Promise.all([
+        client.refetchQueries({ queryKey: kindsQuery.queryKey, exact: true }),
+        card.id === "previews" && client.refetchQueries({ queryKey: backgroundQuery.queryKey, exact: true }),
+      ]);
     },
+    onError: () => changed(),
     onSuccess: (_, paused) => {
       say(paused ? t("tasks.resumedSaid", { kind: name }) : t("tasks.pausedSaid", { kind: name }));
       focusAfter(card.id, paused ? "pause" : "resume");
@@ -673,6 +683,7 @@ function Actions({
         guides.items.map((g) => call(api.POST("/api/v1/live/guides/{id}/refresh", { params: { path: { id: g.id } } }))),
       );
     },
+    onError: () => changed(),
     onSuccess: () => {
       say(t("tasks.guideSaid"));
       changed();

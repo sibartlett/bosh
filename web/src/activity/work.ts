@@ -275,11 +275,10 @@ export function nightKey(at: Date, zone: string | undefined): string {
   }
 }
 
-/** Runs several requests, all of them whatever any answers: how many went through; the first failure if none did. */
+/** Runs several requests, all of them whatever any answers: how many there were; the first failure if any failed. */
 export async function settle(requests: Promise<unknown>[]): Promise<number> {
   const results = await Promise.allSettled(requests);
-  const ok = results.filter((r) => r.status === "fulfilled").length;
   const failed = results.find((r): r is PromiseRejectedResult => r.status === "rejected");
-  if (ok === 0 && failed) throw failed.reason;
-  return ok;
+  if (failed) throw failed.reason;
+  return results.length;
 }

@@ -344,7 +344,7 @@
       "pausedSince": "Since {{when}}. Nothing more runs until it's resumed.",
       "workingOn": "Working on {{what}}",
       "working": "Working",
-      "retryingAt": "Trying again {{time}}",
+      "retryingAt": "Trying again: {{time}}",
       "retrying": "Trying again soon",
       "waiting": "Waiting its turn",
       "starting": "Starting in a moment",
