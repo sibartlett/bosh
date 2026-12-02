@@ -1449,8 +1449,13 @@
   font-size: var(--text-sm);
   color: var(--color-muted);
 }
-.tk-items {
+.tk-which {
   grid-column: 2 / -1;
+}
+.tk-which[hidden] {
+  display: none;
+}
+.tk-items {
   margin: 4px 0 2px;
   padding: 0;
   list-style: none;
@@ -1462,6 +1467,13 @@
 .tk-items li {
   padding: 3px 0;
 }
+.tk-items .tk-items-more {
+  color: var(--color-muted);
+}
+.tk-items-act {
+  margin: 2px 0 4px -8px;
+}
+.tk-folded,
 .tk-none {
   margin-top: 10px;
   font-size: var(--text-sm);
@@ -1669,7 +1681,7 @@
     grid-row: 1 / 4;
     align-self: center;
   }
-  .tk-items {
+  .tk-which {
     grid-column: 1 / -1;
   }
   .tk-filters .tk-kind {

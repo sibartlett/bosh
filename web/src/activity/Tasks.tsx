@@ -79,6 +79,7 @@ export function Tasks() {
     background: backgroundData,
     previewStats: stats.data?.items.find((k) => k.kind === "playback.previews"),
     now: new Date(),
+    zone: stats.data?.time_zone,
   });
   const full = cards.filter((c) => !isSmall(c));
   const small = cards.filter(isSmall);
@@ -108,7 +109,7 @@ export function Tasks() {
         <span>{t("tasks.order")}</span>
       </p>
       <div className="tk-pair">
-        <Coming kinds={kinds.data?.items ?? []} background={backgroundData} />
+        <Coming kinds={kinds.data?.items ?? []} background={backgroundData} zone={stats.data?.time_zone} />
         <DayStrip />
       </div>
       <TaskHistory headRef={historyHead} />
@@ -121,7 +122,15 @@ export function Tasks() {
  * runs then, the nightly backup, the next guide update; in quiet hours,
  * when they end. Checks that repeat every few minutes never show.
  */
-function Coming({ kinds, background }: { kinds: KindSummary[]; background: Background | null | undefined }) {
+function Coming({
+  kinds,
+  background,
+  zone,
+}: {
+  kinds: KindSummary[];
+  background: Background | null | undefined;
+  zone: string | undefined;
+}) {
   const { t } = useTranslation("activity");
   const now = new Date();
   const rows: { at: Date | null; time: string; what: string }[] = [];
@@ -168,7 +177,7 @@ function Coming({ kinds, background }: { kinds: KindSummary[]; background: Backg
           {rows.map((row) => (
             <li key={row.what}>
               {row.at ? (
-                <time dateTime={row.at.toISOString()}>{comingTime(row.at, now)}</time>
+                <time dateTime={row.at.toISOString()}>{comingTime(row.at, now, zone)}</time>
               ) : (
                 <time>{row.time}</time>
               )}
@@ -181,7 +190,7 @@ function Coming({ kinds, background }: { kinds: KindSummary[]; background: Backg
   );
 }
 
-/** The last 24 hours, by hour: watching against background work, quiet hours behind both. */
+/** The last 24 hours, by half hour: watching against background work, quiet hours behind both. */
 function DayStrip() {
   const { t } = useTranslation("activity");
   const busy = useQuery(busyQuery);
@@ -201,23 +210,27 @@ function DayStrip() {
   );
 }
 
+/** A slot's minutes: half an hour. */
+const SLOT = 30;
+
 function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number } | null }) {
   const { t } = useTranslation("activity");
-  const slots = busy.hours.map((h) => {
+  const zone = busy.time_zone;
+  const slots = busy.half_hours.map((h) => {
     const start = new Date(h.start);
-    const hour = Math.floor(zonedHour(start, busy.time_zone));
+    const hour = Math.floor(zonedHour(start, zone));
     return {
       start,
       hour,
       quiet: quiet ? inQuiet(hour, quiet.from, quiet.to) : false,
-      busy: Math.min(60, h.busy_minutes),
-      playing: Math.min(60, h.playing_minutes),
+      busy: Math.min(SLOT, h.busy_minutes),
+      playing: Math.min(SLOT, h.playing_minutes),
     };
   });
   const n = slots.length || 1;
   const x = (i: number) => (i / n) * 100;
   const quietBusy = slots.filter((s) => s.quiet).reduce((m, s) => m + s.busy, 0);
-  const gaveWay = slots.find((s) => s.quiet && s.playing > 0 && s.busy < 60);
+  const gaveWay = slots.find((s) => s.quiet && s.playing > 0 && s.busy < SLOT);
   const nothing = slots.every((s) => s.busy === 0 && s.playing === 0);
   const line = nothing ? (
     t("tasks.day.nothing")
@@ -225,7 +238,7 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
     <Trans
       t={t}
       i18nKey={quietBusy === 0 ? "tasks.day.noneQuiet" : gaveWay ? "tasks.day.gaveWay" : "tasks.day.busyQuiet"}
-      values={{ busy: duration(quietBusy * 60_000), at: gaveWay ? timeOf(gaveWay.start) : "" }}
+      values={{ busy: duration(quietBusy * 60_000), at: gaveWay ? timeOf(gaveWay.start, zone) : "" }}
       components={{ b: <b /> }}
     />
   );
@@ -233,7 +246,7 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
     ? t("tasks.day.nothing")
     : t(quietBusy === 0 ? "tasks.day.noneQuiet" : gaveWay ? "tasks.day.gaveWay" : "tasks.day.busyQuiet", {
         busy: duration(quietBusy * 60_000),
-        at: gaveWay ? timeOf(gaveWay.start) : "",
+        at: gaveWay ? timeOf(gaveWay.start, zone) : "",
       }).replace(/<\/?b>/g, "");
   const bands: [number, number][] = [];
   slots.forEach((s, i) => {
@@ -242,7 +255,8 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
     if (last && last[1] === i) last[1] = i + 1;
     else bands.push([i, i + 1]);
   });
-  const ticks = [0, 6, 12, 18].filter((i) => i < slots.length);
+  // Every six hours.
+  const ticks = [0, 12, 24, 36].filter((i) => i < slots.length);
   return (
     <>
       <p className="chart-line">{line}</p>
@@ -261,16 +275,16 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
               <rect
                 key={`w${i}`}
                 className="ds-watch"
-                x={x(i) + 0.3}
-                y={26 - (s.playing / 60) * 24}
-                width={100 / n - 0.6}
-                height={(s.playing / 60) * 24}
+                x={x(i) + 0.15}
+                y={26 - (s.playing / SLOT) * 24}
+                width={100 / n - 0.3}
+                height={(s.playing / SLOT) * 24}
               />
             ) : null,
           )}
           {slots.map((s, i) =>
             s.busy ? (
-              <rect key={`b${i}`} className="ds-work" x={x(i)} y={34} width={(100 / n) * (s.busy / 60)} height={24} />
+              <rect key={`b${i}`} className="ds-work" x={x(i)} y={34} width={(100 / n) * (s.busy / SLOT)} height={24} />
             ) : null,
           )}
           <line className="ds-base" x1={0} x2={100} y1={58} y2={58} />
@@ -278,7 +292,7 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
         <span className="ds-ticks" aria-hidden="true">
           {ticks.map((i) => (
             <span key={i} style={{ left: `${x(i)}%` }}>
-              {hourName(slots[i]!.start.getHours())}
+              {hourName(slots[i]!.hour)}
             </span>
           ))}
           <span style={{ left: "100%" }}>{t("tasks.day.now")}</span>
@@ -298,7 +312,9 @@ function Strip({ busy, quiet }: { busy: Busy; quiet: { from: number; to: number 
             <tbody>
               {slots.map((s) => (
                 <tr key={s.start.toISOString()}>
-                  <th scope="row">{s.quiet ? t("tasks.day.fromQuiet", { time: timeOf(s.start) }) : timeOf(s.start)}</th>
+                  <th scope="row">
+                    {s.quiet ? t("tasks.day.fromQuiet", { time: timeOf(s.start, zone) }) : timeOf(s.start, zone)}
+                  </th>
                   <td>{s.playing ? t("tasks.day.minutes", { count: s.playing }) : "–"}</td>
                   <td>{s.busy ? t("tasks.day.minutes", { count: s.busy }) : "–"}</td>
                 </tr>

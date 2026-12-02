@@ -3,7 +3,7 @@
 // Everything or Failed filter it; with one kind chosen, its last week's
 // numbers sit above the rows, and for seek previews the last 7 nights.
 // A night's seek previews are one row; failures never fold.
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type Ref } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
@@ -17,6 +17,7 @@ import { Button, controlClass, Field, Icon, Problem, Skeleton } from "../ui";
 import { jobsQuery, subjectWords, timeOf } from "./data";
 import { backgroundQuery } from "./background";
 import {
+  dayKey,
   daysAgo,
   nightKey,
   nightState,
@@ -25,6 +26,7 @@ import {
   jobsOf,
   previewFailuresQuery,
   previewRunsQuery,
+  runItemsQuery,
   runKindName,
   runWords,
   spanWords,
@@ -34,9 +36,13 @@ import {
   zonedHour,
   type KindStats,
   type Run,
+  type RunItems,
   type RunsPage,
   type WorkId,
 } from "./work";
+
+/** Kinds whose runs name the files they did and failed. */
+const NAMES_ITEMS: ReadonlySet<string> = new Set(["playback.previews", "playback.probe"]);
 
 type FailedFile = components["schemas"]["BackgroundFailedFile"];
 
@@ -135,12 +141,12 @@ export function rowsOf(runs: Run[], zone?: string): Row[] {
   return rows.sort((a, b) => b.ended.getTime() - a.ended.getTime());
 }
 
-/** A day's heading: Today, Yesterday, or the date. */
-function dayName(at: Date, now: Date): string {
-  const days = daysAgo(at, now);
+/** A day's heading: Today, Yesterday, or the date, on the server's calendar. */
+function dayName(at: Date, now: Date, zone?: string): string {
+  const days = daysAgo(at, now, zone);
   if (days === 0) return t("activity:tasks.history.today");
   if (days === 1) return t("activity:tasks.history.yesterday");
-  return date(at, { weekday: "long", month: "long", day: "numeric" });
+  return date(at, { weekday: "long", month: "long", day: "numeric", timeZone: zone });
 }
 
 export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
@@ -200,9 +206,22 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
     : (stats.data?.items ?? []).reduce((n, k) => n + k.failed_runs, 0);
   const retrying = new Set((jobs.data?.retrying ?? []).map((j) => j.id));
   const now = new Date();
+  const zone = stats.data?.time_zone;
+  // Checks that found nothing, by day: a line at each day's foot, not with failures only.
+  const checks = new Map<string, number>();
+  if (!failed) {
+    for (const k of stats.data?.items ?? []) {
+      if (kind && !jobsOf(kind).includes(k.kind)) continue;
+      for (const d of k.days) {
+        if (!d.checks) continue;
+        const key = dayKey(new Date(d.start), zone);
+        checks.set(key, (checks.get(key) ?? 0) + d.checks);
+      }
+    }
+  }
   const days: { day: string; at: Date; rows: Row[] }[] = [];
   for (const row of rows) {
-    const day = row.ended.toDateString();
+    const day = dayKey(row.ended, zone);
     const last = days[days.length - 1];
     if (last?.day === day) last.rows.push(row);
     else days.push({ day, at: row.ended, rows: [row] });
@@ -265,21 +284,28 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
         </p>
       ) : (
         <div aria-busy={runs.isPlaceholderData || undefined}>
-          {days.map((day) => (
-            <section key={day.day} className="tk-day" aria-label={dayName(day.at, now)}>
-              <h3>{dayName(day.at, now)}</h3>
-              <ul className="tk-list">
-                {day.rows.map((row) => (
-                  <HistoryRow
-                    key={row.key}
-                    row={row}
-                    tried={tried}
-                    retryable={row.type === "run" && (retrying.has(row.run.job) || triedJobs.has(row.run.id))}
-                  />
-                ))}
-              </ul>
-            </section>
-          ))}
+          {days.map((day) => {
+            const found = checks.get(day.day) ?? 0;
+            return (
+              <section key={day.day} className="tk-day" aria-label={dayName(day.at, now, zone)}>
+                <h3>{dayName(day.at, now, zone)}</h3>
+                <ul className="tk-list">
+                  {day.rows.map((row) => (
+                    <HistoryRow
+                      key={row.key}
+                      row={row}
+                      zone={zone}
+                      tried={tried}
+                      retryable={row.type === "run" && (retrying.has(row.run.job) || triedJobs.has(row.run.id))}
+                    />
+                  ))}
+                </ul>
+                {found > 0 && (
+                  <p className="tk-folded">{t("tasks.history.checks", { count: found, shown: count(found) })}</p>
+                )}
+              </section>
+            );
+          })}
         </div>
       )}
       {runs.hasNextPage && (
@@ -298,9 +324,9 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
 }
 
 /** A run's time: a span for one that took a minute or more. */
-function timeWords(row: Row): string {
-  if (row.ended.getTime() - row.started.getTime() < 60_000) return timeOf(row.ended);
-  return t("activity:tasks.history.span", { from: timeOf(row.started), to: timeOf(row.ended) });
+function timeWords(row: Row, zone?: string): string {
+  if (row.ended.getTime() - row.started.getTime() < 60_000) return timeOf(row.ended, zone);
+  return t("activity:tasks.history.span", { from: timeOf(row.started, zone), to: timeOf(row.ended, zone) });
 }
 
 /** Who keeps what was asked to try again. */
@@ -313,10 +339,10 @@ type Tried = {
   onRun: (run: string) => void;
 };
 
-function HistoryRow({ row, retryable, tried }: { row: Row; retryable: boolean; tried: Tried }) {
+function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: boolean; tried: Tried; zone?: string }) {
   const { t } = useTranslation("activity");
   const [open, setOpen] = useState(false);
-  if (row.type === "file") return <FileRow row={row} tried={tried} />;
+  if (row.type === "file") return <FileRow row={row} tried={tried} zone={zone} />;
   if (row.type === "night") {
     const done = row.runs.reduce((n, r) => n + r.done, 0);
     const fails = row.runs.reduce((n, r) => n + r.failed, 0);
@@ -325,12 +351,12 @@ function HistoryRow({ row, retryable, tried }: { row: Row; retryable: boolean; t
       gave.length === 0
         ? t("tasks.history.nightMade")
         : gave.length === 1
-          ? t("tasks.history.nightGaveOnce", { time: timeOf(new Date(gave[0]!.ended)) })
+          ? t("tasks.history.nightGaveOnce", { time: timeOf(new Date(gave[0]!.ended), zone) })
           : t("tasks.history.nightGave", { count: gave.length });
     const listId = `tk-${row.key.replace(/\W/g, "-")}`;
     return (
       <li className="tk-row">
-        <time dateTime={row.started.toISOString()}>{timeWords(row)}</time>
+        <time dateTime={row.started.toISOString()}>{timeWords(row, zone)}</time>
         <span className="tk-what">
           <strong>{workName("previews")}</strong>
           <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>
@@ -340,7 +366,7 @@ function HistoryRow({ row, retryable, tried }: { row: Row; retryable: boolean; t
           <span>{fails ? t("tasks.history.nightFails", { made, count: fails, shown: count(fails) }) : made}</span>
         </span>
         <span className="tk-act">
-          {row.runs.length > 1 && (
+          {done > 0 && (
             <Button
               kind="quiet"
               className="act-small"
@@ -353,21 +379,10 @@ function HistoryRow({ row, retryable, tried }: { row: Row; retryable: boolean; t
             </Button>
           )}
         </span>
-        {row.runs.length > 1 && (
-          <ul className="tk-items" id={listId} hidden={!open}>
-            {row.runs
-              .slice()
-              .sort((a, b) => a.started.localeCompare(b.started))
-              .map((r) => (
-                <li key={r.id}>
-                  {t("tasks.history.part", {
-                    span: t("tasks.history.span", { from: timeOf(new Date(r.started)), to: timeOf(new Date(r.ended)) }),
-                    what: runWords(r),
-                  })}
-                  {r.stopped_for === "playback" && ` ${t("tasks.history.gaveWay")}`}
-                </li>
-              ))}
-          </ul>
+        {done > 0 && (
+          <div className="tk-which" id={listId} hidden={!open}>
+            {open && <ItemsList runs={row.runs} done={done} failures={false} />}
+          </div>
         )}
       </li>
     );
@@ -375,9 +390,12 @@ function HistoryRow({ row, retryable, tried }: { row: Row; retryable: boolean; t
   const run = row.run;
   const failed = run.outcome === "failed" || run.outcome === "gave_up";
   const subject = subjectWords(run.subject);
+  // A run whose files failed opens to them, and can try them again.
+  const which = !failed && run.failed > 0 && NAMES_ITEMS.has(run.kind);
+  const listId = `tk-${run.id}-items`;
   return (
     <li className={failed ? "tk-row is-failed" : "tk-row"}>
-      <time dateTime={row.started.toISOString()}>{timeWords(row)}</time>
+      <time dateTime={row.started.toISOString()}>{timeWords(row, zone)}</time>
       <span className="tk-what">
         <strong>{runKindName(run.kind)}</strong>
         {failed && run.subject?.path ? (
@@ -404,8 +422,105 @@ function HistoryRow({ row, retryable, tried }: { row: Row; retryable: boolean; t
       </span>
       <span className="tk-act">
         {failed && retryable && <RetryJob job={run.job} run={run.id} what={runKindName(run.kind)} tried={tried} />}
+        {which && (
+          <Button
+            kind="quiet"
+            className="act-small"
+            aria-expanded={open}
+            aria-controls={listId}
+            onClick={() => setOpen(!open)}
+          >
+            {t("tasks.history.which")}
+            <Icon name="down" className="chev" />
+          </Button>
+        )}
       </span>
+      {which && (
+        <div className="tk-which" id={listId} hidden={!open}>
+          {open && <ItemsList runs={[run]} done={run.failed} failures />}
+        </div>
+      )}
     </li>
+  );
+}
+
+/** How many of a night's videos Which shows; the rest are counted. */
+const VIDEOS_SHOWN = 10;
+
+/** What an item is, in a few words: its title, else its path. */
+function itemName(item: RunItems["items"][number]): string {
+  return item.title ?? item.path ?? t("activity:tasks.previews.aVideo");
+}
+
+/**
+ * The files some runs named: the videos a night made, or the files a run
+ * couldn't do, with why and Try them again. Only so many are kept; the
+ * rest are counted.
+ */
+function ItemsList({ runs, done, failures }: { runs: Run[]; done: number; failures: boolean }) {
+  const { t } = useTranslation("activity");
+  const say = useSay();
+  const client = useQueryClient();
+  const answers = useQueries({
+    queries: runs
+      .slice()
+      .sort((a, b) => a.started.localeCompare(b.started))
+      .map((r) => runItemsQuery(r.id)),
+  });
+  const retry = useMutation({
+    mutationFn: async () => {
+      const asked = answers.filter((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
+      const counts = await Promise.all(
+        asked.map((a) =>
+          call(api.POST("/api/v1/jobs/runs/{id}/retry", { params: { path: { id: a.data!.run.id } } })).then(
+            (r) => r.retried,
+          ),
+        ),
+      );
+      return counts.reduce((n, c) => n + c, 0);
+    },
+    onSuccess: (n) => {
+      say(t("tasks.history.tryingItemsSaid", { count: n, shown: count(n) }));
+      void client.invalidateQueries({ queryKey: ["activity"] });
+    },
+    onError: (error) => say(error.message),
+  });
+  if (answers.some((a) => a.isPending)) return <Skeleton className="h-16 rounded-md" />;
+  if (answers.some((a) => a.error)) return <p className="tk-folded">{t("tasks.history.whichUnread")}</p>;
+  // Failures never fold; the videos made show the first few.
+  const named = answers.flatMap((a) => a.data?.items ?? []).filter((i) => (failures ? !!i.error : !i.error));
+  const items = failures ? named : named.slice(0, VIDEOS_SHOWN);
+  const more = Math.max(0, done - items.length);
+  const canRetry = failures && answers.some((a) => a.data?.retries && a.data.items.some((i) => i.error && !i.retried));
+  return (
+    <>
+      <ul className="tk-items">
+        {items.length === 0 && <li className="tk-items-more">{t("tasks.history.whichNone")}</li>}
+        {items.map((item) => (
+          <li key={item.item}>
+            {item.error
+              ? item.retried
+                ? t("tasks.history.itemTried", { what: itemName(item) })
+                : t("tasks.history.itemFailed", { what: itemName(item), why: reasonWords(item.error) })
+              : itemName(item)}
+          </li>
+        ))}
+        {more > 0 && items.length > 0 && (
+          <li className="tk-items-more">{t("tasks.history.whichMore", { n: count(more) })}</li>
+        )}
+      </ul>
+      {canRetry && (
+        <Button
+          kind="quiet"
+          className="act-small tk-items-act"
+          aria-label={t("tasks.history.tryThemAgainLabel", { what: runKindName(runs[0]!.kind) })}
+          busy={retry.isPending && t("tasks.history.trying")}
+          onClick={() => retry.mutate()}
+        >
+          {t("tasks.history.tryThemAgain")}
+        </Button>
+      )}
+    </>
   );
 }
 
@@ -446,12 +561,18 @@ function reasonWords(reason: string): string {
       return t("activity:tasks.reasons.refused");
     case "answer_unreadable":
       return t("activity:tasks.reasons.answerUnreadable");
+    case "ffprobe":
+      return t("activity:tasks.reasons.notRead");
+    case "probe_too_long":
+      return t("activity:tasks.reasons.tooLong");
+    case "transcoder_refused":
+      return t("activity:tasks.reasons.transcoderRefused");
     default:
       return t("activity:tasks.reasons.other");
   }
 }
 
-function FileRow({ row, tried }: { row: Extract<Row, { type: "file" }>; tried: Tried }) {
+function FileRow({ row, tried, zone }: { row: Extract<Row, { type: "file" }>; tried: Tried; zone?: string }) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const client = useQueryClient();
@@ -472,7 +593,7 @@ function FileRow({ row, tried }: { row: Extract<Row, { type: "file" }>; tried: T
   });
   return (
     <li className="tk-row is-failed">
-      <time dateTime={row.ended.toISOString()}>{timeOf(row.ended)}</time>
+      <time dateTime={row.ended.toISOString()}>{timeOf(row.ended, zone)}</time>
       <span className="tk-what">
         <strong>{workName("previews")}</strong>
         <span>{file.library.name}</span>
@@ -510,6 +631,7 @@ function statsOf(items: KindStats[], kind: WorkId): KindStats | null {
     failed: mine.reduce((n, k) => n + (k.days[i]?.failed ?? 0), 0),
     skipped: mine.reduce((n, k) => n + (k.days[i]?.skipped ?? 0), 0),
     busy_ms: mine.reduce((n, k) => n + (k.days[i]?.busy_ms ?? 0), 0),
+    checks: mine.reduce((n, k) => n + (k.days[i]?.checks ?? 0), 0),
   }));
   return {
     kind: mine[0]!.kind,
@@ -519,6 +641,7 @@ function statsOf(items: KindStats[], kind: WorkId): KindStats | null {
     failed: mine.reduce((n, k) => n + k.failed, 0),
     skipped: mine.reduce((n, k) => n + k.skipped, 0),
     busy_ms: mine.reduce((n, k) => n + k.busy_ms, 0),
+    checks: mine.reduce((n, k) => n + k.checks, 0),
     per_item_ms: null,
     days,
     nights: mine.find((k) => k.nights)?.nights ?? null,

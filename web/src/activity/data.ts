@@ -96,8 +96,8 @@ export function mbpsOf(kbps: number): string {
 }
 
 /** A time of day as the language writes it: "10:42 PM". */
-export function timeOf(at: Date | number): string {
-  return date(at, { hour: "numeric", minute: "2-digit" });
+export function timeOf(at: Date | number, zone?: string): string {
+  return date(at, { hour: "numeric", minute: "2-digit", timeZone: zone });
 }
 
 /**
