@@ -13,7 +13,8 @@
 //  - `scan` and `backups` copy the workspace's lints rather than taking
 //    them, so scan's test build's counting allocator, and backups' Windows
 //    access lists, may use `unsafe`: each copy is the workspace's, but for
-//    `unsafe_code` denied rather than forbidden.
+//    `unsafe_code` denied rather than forbidden. So does `disks`, for
+//    Windows' volumes' disks.
 //
 // Licenses are cargo deny's (deny.toml). Development dependencies don't
 // count: tests may reach across.
@@ -136,7 +137,7 @@ if (unsafe?.level === "forbid") copyShould.set("rust.unsafe_code", { ...unsafe, 
 const shown = (lint) => (lint ? `${lint.level}${lint.priority ? ` (priority ${lint.priority})` : ""}` : "missing");
 if (!workspaceLints.size)
   found.push("the workspace's lints weren't found in Cargo.toml: update scripts/check-boundaries.mjs");
-for (const crate of ["scan", "backups"]) {
+for (const crate of ["scan", "backups", "disks"]) {
   const copied = lints(`crates/${crate}/Cargo.toml`, "lints");
   for (const [lint, should] of copyShould) {
     const is = copied.get(lint);

@@ -21,6 +21,7 @@ cast = { path = "crates/cast" }
 catalog = { path = "crates/catalog" }
 context = { path = "crates/context" }
 db = { path = "crates/db" }
+disks = { path = "crates/disks" }
 i18n = { path = "crates/i18n" }
 integrations = { path = "crates/integrations" }
 jellyfin = { path = "crates/jellyfin" }

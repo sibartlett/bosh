@@ -1114,6 +1114,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "disks"
+version = "0.0.0"
+dependencies = [
+ "parking_lot 0.13.0",
+ "rustix",
+ "tracing",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "dispatch2"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
