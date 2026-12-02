@@ -31,7 +31,7 @@ const RETRYING_AT_MOST: u32 = 50;
 /// A kind's jobs listed at most.
 const KIND_AT_MOST: u32 = 20;
 /// The longest kind named in a path.
-const KIND_NAME_AT_MOST: usize = 64;
+pub(crate) const KIND_NAME_AT_MOST: usize = 64;
 
 /// The queue, as Tasks shows it.
 #[derive(Serialize, ToSchema)]
@@ -172,7 +172,9 @@ pub(crate) struct JobView {
     next: Option<String>,
 }
 
-/// One of the scheduler's next runs.
+/// One of the scheduler's next runs, or a kind's own next time (the
+/// daily backup's, quiet hours' start for seek previews, a guide's next
+/// refresh).
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ComingView {
     /// The job it queues.
@@ -180,6 +182,9 @@ pub(crate) struct ComingView {
     subject: Option<SubjectView>,
     /// When (RFC 3339).
     at: String,
+    /// A frequent check for work (every few minutes, every hour), not
+    /// something worth saying: Coming up leaves it out.
+    check: bool,
 }
 
 /// A kind's jobs waiting, in the order they'll run.
@@ -204,13 +209,13 @@ pub(crate) struct JobsQuery {
 }
 
 /// Libraries and locations by id, to say what a job is for.
-struct Subjects {
+pub(crate) struct Subjects {
     libraries: HashMap<Uuid, String>,
     locations: HashMap<Uuid, (String, String)>,
 }
 
 impl Subjects {
-    async fn read(state: &AppState) -> Self {
+    pub(crate) async fn read(state: &AppState) -> Self {
         let mut libraries = HashMap::new();
         let mut locations = HashMap::new();
         match state.catalog.libraries().await {
@@ -232,7 +237,7 @@ impl Subjects {
     /// What a job of `kind` for `subject` is for: a library, or a
     /// location's folder in one; none for a job of the whole server's, or
     /// one whose subject is gone.
-    fn of(&self, _kind: &str, subject: &str) -> Option<SubjectView> {
+    pub(crate) fn of(&self, _kind: &str, subject: &str) -> Option<SubjectView> {
         let id = subject.parse::<Uuid>().ok()?;
         if let Some((library, path)) = self.locations.get(&id) {
             return Some(SubjectView { library: Some(library.clone()), path: Some(path.clone()) });
@@ -263,7 +268,7 @@ fn job_view(job: JobInfo, subjects: &Subjects) -> JobView {
     }
 }
 
-fn internal(err: db::DbError) -> Response {
+pub(crate) fn internal(err: db::DbError) -> Response {
     tracing::error!("Tasks can't read or write the queue: {err}");
     ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
 }
@@ -282,7 +287,7 @@ async fn admin(state: &AppState, headers: &HeaderMap) -> Result<Uuid, Box<Respon
 /// without extending it, and gives every profile's name by id, not only
 /// those whose sessions the caller sees, as who paused a kind is said to
 /// every administrator.
-async fn watching(state: &AppState, headers: &HeaderMap) -> Result<HashMap<Uuid, String>, Box<Response>> {
+pub(crate) async fn watching(state: &AppState, headers: &HeaderMap) -> Result<HashMap<Uuid, String>, Box<Response>> {
     let viewer = session(state, headers).await?;
     match state.accounts.profile_names(&viewer).await {
         Ok(names) => Ok(names.into_iter().collect()),
@@ -384,6 +389,7 @@ pub(crate) async fn list(
                 subject: subjects.of(c.kind, &c.subject),
                 kind: c.kind.to_owned(),
                 at: rfc3339(c.at),
+                check: c.check,
             })
             .collect(),
         kind,

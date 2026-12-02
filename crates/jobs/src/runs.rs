@@ -510,8 +510,9 @@ pub(crate) fn stats(runs: &[Run], days: &[i64], nights: &[i64], now: i64) -> Vec
 }
 
 /// For each bucket starting at `starts` (the last ending at `now`), the
-/// minutes in which any of `spans` (start, end) was going.
-pub(crate) fn busy_minutes(starts: &[i64], now: i64, spans: &[(i64, i64)]) -> Vec<u32> {
+/// minutes in which any of `spans` (start, end) was going: a minute with
+/// two going at once counts once.
+pub fn busy_minutes(starts: &[i64], now: i64, spans: &[(i64, i64)]) -> Vec<u32> {
     let Some(&from) = starts.first() else { return Vec::new() };
     let minutes = usize::try_from(now.saturating_sub(from) / MINUTE_MS + 1).unwrap_or(0);
     let mut busy = vec![false; minutes];

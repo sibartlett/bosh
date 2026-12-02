@@ -645,7 +645,8 @@
     "unreadable": "History and the server's numbers couldn't be read.",
     "notAStop": "The body isn't a stop: send an optional message.",
     "messageTooLong": "A message is 200 characters at most.",
-    "notAQuery": "The query can't be read."
+    "notAQuery": "The query can't be read.",
+    "notADays": "Background work's numbers cover 1 to 30 days."
   },
   "liveTv": {
     "unavailable": "This server has no Live TV.",
