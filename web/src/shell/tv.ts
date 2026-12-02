@@ -268,7 +268,10 @@ function focusFirst(tries = 0, waited = 0) {
     waiting = setTimeout(() => focusFirst(tries, waited + 1), 100);
     return;
   }
-  const first = document.querySelector<HTMLElement>("main .who-choice, main input.pin-input, main .p-action");
+  // A title's sheet starts on Play (or Resume), not the link back above it.
+  const first = document.querySelector<HTMLElement>(
+    "main .who-choice, main input.pin-input, main .p-action, main .sheet-actions .action",
+  );
   if (!first && tries < 20 && document.querySelector("main [aria-busy=true]")) {
     waiting = setTimeout(() => focusFirst(tries + 1, waited), 100);
     return;
