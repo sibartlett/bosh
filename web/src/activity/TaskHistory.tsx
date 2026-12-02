@@ -198,16 +198,14 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
           file,
         }))
     : [];
-  const rows = [...rowsOf(shownRuns, stats.data?.time_zone), ...fileRows].sort(
-    (a, b) => b.ended.getTime() - a.ended.getTime(),
-  );
+  const zone = knownZone(stats.data?.time_zone);
+  const rows = [...rowsOf(shownRuns, zone), ...fileRows].sort((a, b) => b.ended.getTime() - a.ended.getTime());
   const chosenStats = kind ? statsOf(stats.data?.items ?? [], kind) : null;
   const failedCount = kind
     ? (chosenStats?.failed_runs ?? 0)
     : (stats.data?.items ?? []).reduce((n, k) => n + k.failed_runs, 0);
   const retrying = new Set((jobs.data?.retrying ?? []).map((j) => j.id));
   const now = new Date();
-  const zone = knownZone(stats.data?.time_zone);
   // Checks that found nothing, by day: a line at each day's foot, not with failures only.
   const checks = new Map<string, number>();
   if (!failed) {

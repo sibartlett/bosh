@@ -14,6 +14,7 @@ import { andList, count, date, decimal, duration, size } from "../format";
 import { locale, t as word } from "../i18n";
 import { Icon, LaterBox, Notice, Problem, Skeleton } from "../ui";
 import { ChartCard, type Series } from "./Chart";
+import { knownZone } from "./work";
 import {
   dashboardQuery,
   deviceWords,
@@ -62,16 +63,6 @@ function sent(bytes: number): string {
 function average(values: (number | null | undefined)[]): number | null {
   const known = values.filter((v): v is number => v != null);
   return known.length ? known.reduce((sum, v) => sum + v, 0) / known.length : null;
-}
-
-/** A zone `Intl` knows, else the browser's own (undefined). */
-function zoneOrNone(zone: string): string | undefined {
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone: zone });
-    return zone;
-  } catch {
-    return undefined;
-  }
 }
 
 /** Each bucket's label on the axis, and its name in the tip and the table. */
@@ -156,7 +147,7 @@ function Charts({
   const buckets = data.buckets;
   const by = range === "24h" ? "hour" : "day";
   // The buckets are the server's hours and days, so they're named in its zone.
-  const timeZone = zoneOrNone(data.time_zone);
+  const timeZone = knownZone(data.time_zone);
   const { labels, heads } = labelsOf(buckets, range, t("dashboard.now"), t("dashboard.thisHour"), timeZone);
   const spokenRange = t(`dashboard.spoken.${range}`);
   const counted = (v: number) => decimal(v, 0);
