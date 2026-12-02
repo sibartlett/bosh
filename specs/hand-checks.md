@@ -569,7 +569,7 @@ Against the Synology unless the results say otherwise.
   playing in Swiftfin on the Apple TV; a second administrator account.
 - Do: as the owner, open Activity's Now playing, then stop the Apple
   TV's session with a message. Sign in as the other administrator. Pause
-  a kind in Tasks, and restart the server.
+  a kind in Tasks while it has work waiting, and restart the server.
 - Pass: the owner sees both sessions, each with its play mode; Swiftfin
   stops and shows the message; the other administrator doesn't see the
   owner's session; the paused kind is still paused after the restart.
@@ -620,7 +620,8 @@ Against the Synology unless the results say otherwise.
 **CLI-16 · Seek previews in Swiftfin and Infuse**
 - Set up: a movie library on the Synology with seek previews on (Edit
   library → Background work) and quiet hours set to the hour now
-  (`PUT /api/v1/libraries/background/hours`), or Make them now; Swiftfin
+  (Settings → Server → Quiet hours), or Make them now in Activity →
+  Tasks; Swiftfin
   and Infuse on the Apple TV and the iPhone, signed in. Note the time
   the first film's set took, and the sheets' size on disk under
   `generated/` for a two-hour film and a 45-minute episode, to correct

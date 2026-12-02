@@ -800,9 +800,10 @@ For an identified work, in the library's language and country
 ## Background work
 
 Seek previews are built: the job, the routes below, the play answer's
-previews and Jellyfin's `Trickplay` on the server; Settings' Background
-work section, the library Edit page's switch and the web player's
-previews in the web.
+previews and Jellyfin's `Trickplay` on the server; in the web, Activity →
+Tasks' Seek previews card and History, Settings → Libraries' line,
+Settings → Server's quiet hours, the library Edit page's switch and the
+web player's previews.
 Markers, chapter pictures and subtitle extraction follow, each adding its
 row; each library's subtitle switch is kept for that (no setting for it
 existed before, so nothing moved). What isn't built yet of what's below:
@@ -883,7 +884,8 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   nights made (noon to noon, counting only the backlog's Idle runs). The
   hourly look for a backlog is a check: it's kept only as a time, and the
   kind's next time is quiet hours' start.
-- **What Settings shows** for each kind: the files done of those it
+- **What Activity → Tasks shows** for each kind (Settings keeps the
+  settings, and Settings → Libraries a line on how it's going): the files done of those it
   applies to (videos in the libraries that have it on, without `.strm`
   copies unless turned on, and without metered locations unless allowed),
   what it's doing now or why it waits (playing, the processors busy, a
@@ -1042,7 +1044,7 @@ its first episode.
   probe has read it or failed again, and can't while its location is
   offline.
 - Background work shows what it is doing and why the rest waits
-  ("Waiting for quiet hours, from 02:00").
+  ("Waits for quiet hours, 2–6 AM"), in Activity → Tasks.
 
 ## Speed
 

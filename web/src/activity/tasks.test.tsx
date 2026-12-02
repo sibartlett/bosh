@@ -1,0 +1,358 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { components } from "../schema";
+import { forgetShellShown } from "../shell/Shell";
+import { at, me, serve, start, type Handler } from "../testing";
+import { comingTime } from "./Tasks";
+import { nextWords, quietShort, ranAt, spanWords } from "./work";
+
+type Kind = components["schemas"]["BackgroundKind"];
+type Summary = components["schemas"]["KindSummaryView"];
+type Run = components["schemas"]["RunView"];
+
+const HOUR = 3_600_000;
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+const soon = (ms: number) => new Date(Date.now() + ms).toISOString();
+
+const hours = { learned: true, from: 3, to: 7, zone: "America/New_York", now: false };
+const previews = (more: Partial<Kind> = {}): Kind => ({
+  kind: "previews",
+  files: 7162,
+  done: 941,
+  to_go: 6221,
+  failed: 0,
+  bytes: 7e9,
+  done_last_week: 900,
+  nights_left: 47,
+  off_for: [],
+  state: "waiting",
+  making: [],
+  waiting: "quiet_hours",
+  asked_now: false,
+  can_make_now: true,
+  ...more,
+});
+const run = (kind: string, more: Partial<Run> = {}): Run => ({
+  id: `${kind}-run`,
+  job: `${kind}-job`,
+  kind,
+  class: "new",
+  subject: null,
+  started: ago(2 * HOUR + 4000),
+  ended: ago(2 * HOUR),
+  outcome: "finished",
+  stopped_for: null,
+  done: 0,
+  failed: 0,
+  skipped: 0,
+  summary: null,
+  error: null,
+  ...more,
+});
+const summary = (kind: string, more: Partial<Summary> = {}): Summary => ({
+  kind,
+  state: "idle",
+  last_run: null,
+  last_checked: ago(60_000),
+  next: null,
+  next_check: soon(60_000),
+  ...more,
+});
+const kinds = (more: Summary[] = []) => {
+  const base = [
+    summary("playback.previews", { state: "waiting", next: soon(5 * HOUR) }),
+    summary("scan.location", { last_run: run("scan.location", { done: 2, summary: "Found 2 new files" }) }),
+    summary("playback.probe", { last_run: run("playback.probe", { done: 2 }) }),
+    summary("metadata.match"),
+    summary("metadata.artwork"),
+    summary("backups.daily", { next: soon(8 * HOUR), last_run: run("backups.daily", { summary: "418 MB, checked" }) }),
+    summary("live.guide", { next: soon(3 * HOUR) }),
+    summary("background.rank"),
+  ];
+  return { items: base.map((k) => more.find((m) => m.kind === k.kind) ?? k) };
+};
+const queue = { running: [], waiting: [], kind: null, retrying: [], retrying_total: 0, coming: [] };
+
+function signedIn(more: Record<string, Handler> = {}) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/activity/sessions": () => ({
+      status: 200,
+      body: { items: [], totals: { playing: 0, paused: 0, kbps: 0, away_kbps: 0, transcoder: 0, converting_video: 0 } },
+    }),
+    "GET /api/v1/jobs/kinds": () => ({ status: 200, body: kinds() }),
+    "GET /api/v1/jobs": () => ({ status: 200, body: queue }),
+    "GET /api/v1/jobs/stats": () => ({ status: 200, body: { days: 30, time_zone: "America/New_York", items: [] } }),
+    "GET /api/v1/jobs/busy": () => ({ status: 200, body: { time_zone: "America/New_York", hours: [] } }),
+    "GET /api/v1/jobs/runs": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews()] },
+    }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({ status: 200, body: { items: [], total: 0 } }),
+    ...more,
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+const card = async (name: string) =>
+  (await screen.findByRole("article", { name: new RegExp(`^${name}`) })) as HTMLElement;
+
+test("times say their day where it isn't plain", () => {
+  const evening = new Date(2026, 10, 26, 20, 0);
+  expect(nextWords(new Date(2026, 10, 27, 3, 0), evening)).toMatch(/^Next tonight, 3:00\sAM$/);
+  expect(nextWords(new Date(2026, 10, 27, 6, 0), evening)).toMatch(/^Next tomorrow, 6:00\sAM$/);
+  expect(nextWords(new Date(2026, 10, 26, 21, 0), new Date(2026, 10, 26, 8, 0))).toMatch(/^Next tonight/);
+  expect(nextWords(new Date(2026, 10, 26, 11, 0), new Date(2026, 10, 26, 8, 0))).toMatch(/^Next at 11:00\sAM$/);
+  expect(nextWords(new Date(2026, 11, 3, 3, 0), evening)).toBe("Next on Dec 3");
+  expect(ranAt(new Date(2026, 10, 26, 3, 0), evening)).toMatch(/^this morning, 3:00\sAM$/);
+  expect(ranAt(new Date(2026, 10, 25, 20, 31), evening)).toMatch(/^last night, 8:31\sPM$/);
+  expect(comingTime(new Date(2026, 10, 27, 3, 0), evening)).toMatch(/^3:00\sAM$/);
+  expect(comingTime(new Date(2026, 10, 27, 13, 0), evening)).toMatch(/^Tomorrow, 1:00\sPM$/);
+  expect(quietShort(3, 7)).toMatch(/^3–7\sAM$/);
+  expect(quietShort(23, 4)).toMatch(/^11\sPM–4\sAM$/);
+  expect(spanWords(107_000)).toMatch(/^1\smin 47\ss$/);
+});
+
+test("a card per kind: seek previews waiting comes first in full, the rest small; Ordering has none", async () => {
+  signedIn();
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(within(seek).getByText(/^Waits for quiet hours, 3–7/)).toBeTruthy();
+  expect(within(seek).getByRole("link", { name: "Change quiet hours" }).getAttribute("href")).toBe(
+    "/settings/server#quiet-hours",
+  );
+  expect(within(seek).getByText("941")).toBeTruthy();
+  expect(within(seek).getByText("6,221 to go, about 47 nights")).toBeTruthy();
+  expect(within(seek).getByRole("button", { name: "Make them now" })).toBeTruthy();
+  expect(within(seek).getByRole("button", { name: "Pause Seek previews" })).toBeTruthy();
+  expect(within(seek).getByRole("button", { name: "See the last 7 nights" })).toBeTruthy();
+  expect(seek.classList.contains("is-compact")).toBe(false);
+
+  const scans = await card("Scans");
+  expect(scans.classList.contains("is-compact")).toBe(true);
+  expect(within(scans).getByText("Up to date")).toBeTruthy();
+  expect(within(scans).getByText(/^Last ran .*: Found 2 new files$/)).toBeTruthy();
+  // Nothing to pause when it's up to date.
+  expect(within(scans).queryByRole("button", { name: /^Pause/ })).toBeNull();
+  const backups = await card("Backups");
+  expect(within(backups).getByText(/^Next/)).toBeTruthy();
+  expect(within(backups).getByRole("button", { name: "Back up now" })).toBeTruthy();
+  expect(screen.queryByRole("article", { name: /Ordering/ })).toBeNull();
+  // The order line, and Coming up without frequent checks.
+  expect(screen.getByText(/^Work goes in one order/)).toBeTruthy();
+  const coming = screen.getByRole("region", { name: "Coming up" });
+  expect(within(coming).getByText("Quiet hours start: seek previews carry on, 6,221 to go")).toBeTruthy();
+  expect(within(coming).getByText("The nightly backup")).toBeTruthy();
+  expect(within(coming).getByText("The Live TV guide updates")).toBeTruthy();
+});
+
+test("a small card's name opens it in place, and folds it again", async () => {
+  signedIn();
+  start("/activity/tasks");
+  const backups = await card("Backups");
+  const name = within(backups).getByRole("button", { name: /^Open or fold\s*Backups$/ });
+  expect(name.getAttribute("aria-expanded")).toBe("false");
+  await userEvent.click(name);
+  expect(name.getAttribute("aria-expanded")).toBe("true");
+  expect(backups.classList.contains("is-open")).toBe(true);
+  await userEvent.click(name);
+  expect(backups.classList.contains("is-open")).toBe(false);
+});
+
+test("Make them now asks, and Back to quiet hours takes its place with focus; Pause pauses only that kind", async () => {
+  let answer = previews();
+  const sent = signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "POST /api/v1/libraries/background/previews/now": () => {
+      answer = previews({ asked_now: true, can_make_now: false, state: "making", waiting: null });
+      return { status: 204 };
+    },
+    "POST /api/v1/jobs/kinds/playback.previews/pause": () => ({ status: 204 }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  await userEvent.click(within(seek).getByRole("button", { name: "Make them now" }));
+  const back = await within(seek).findByRole("button", { name: "Back to quiet hours" });
+  await waitFor(() => expect(document.activeElement).toBe(back));
+  expect(within(seek).getByText("Making them now, as you asked")).toBeTruthy();
+  await userEvent.click(within(seek).getByRole("button", { name: "Pause Seek previews" }));
+  await waitFor(() =>
+    expect(sent.some((s) => s.route === "POST /api/v1/jobs/kinds/playback.previews/pause")).toBe(true),
+  );
+  expect(sent.some((s) => s.route.includes("/pause") && !s.route.includes("playback.previews"))).toBe(false);
+});
+
+test("states in words: giving way, paused, no transcoder, and working in quiet hours", async () => {
+  let answer = previews({ waiting: "playback", can_make_now: false });
+  let list = kinds();
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+    "GET /api/v1/jobs/kinds": () => ({ status: 200, body: list }),
+  });
+  start("/activity/tasks");
+  let seek = await card("Seek previews");
+  expect(within(seek).getByText("Giving way: something's playing")).toBeTruthy();
+  expect(within(seek).getByText("It picks up a minute after playback stops.")).toBeTruthy();
+  expect(within(seek).queryByRole("button", { name: "Make them now" })).toBeNull();
+  cleanup();
+
+  answer = previews({ state: "paused", waiting: null, paused: { by: "Simon", since: ago(60_000) } });
+  list = kinds([summary("playback.previews", { state: "paused" })]);
+  start("/activity/tasks");
+  seek = await card("Seek previews");
+  expect(within(seek).getByText("Paused")).toBeTruthy();
+  expect(within(seek).getByText(/^By Simon, today at .*Nothing more runs until it's resumed\.$/)).toBeTruthy();
+  expect(within(seek).getByRole("button", { name: "Resume Seek previews" })).toBeTruthy();
+  cleanup();
+
+  answer = previews({ waiting: "transcoder", can_make_now: false });
+  list = kinds();
+  start("/activity/tasks");
+  seek = await card("Seek previews");
+  expect(within(seek).getByText("Can't run without the transcoder")).toBeTruthy();
+  expect(within(seek).getByRole("link", { name: "Transcoder settings" }).getAttribute("href")).toBe(
+    "/settings/playback",
+  );
+  cleanup();
+
+  answer = previews({
+    state: "making",
+    waiting: null,
+    can_make_now: false,
+    making: [{ file: "f", since: ago(1000), title: "The X-Files S06E14", why: "quiet_hours" }],
+  });
+  start("/activity/tasks");
+  seek = await card("Seek previews");
+  expect(within(seek).getByText("Working on The X-Files S06E14")).toBeTruthy();
+  expect(within(seek).getByText(/^In quiet hours, until 7:00\sAM\./)).toBeTruthy();
+});
+
+test("failures put an up-to-date kind in front, with Try them again and See which", async () => {
+  const sent = signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162, failed: 2 })] },
+    }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: {
+        total: 2,
+        items: ["a", "b"].map((file) => ({
+          file,
+          failed: ago(HOUR),
+          library: { id: "l", name: "Movies" },
+          path: `/media/Movies/${file}.mkv`,
+          reason: "unreadable",
+          root: "/media/Movies",
+          said: "",
+        })),
+      },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/a/retry": () => ({ status: 204 }),
+    "POST /api/v1/libraries/background/previews/failed/b/retry": () => ({ status: 204 }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(seek.classList.contains("is-compact")).toBe(false);
+  expect(within(seek).getByText("Up to date, but for 2 files")).toBeTruthy();
+  expect(within(seek).getByText("2 videos couldn't be made")).toBeTruthy();
+  await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: try the failures again" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route.endsWith("/retry")).map((s) => s.route)).toEqual([
+      "POST /api/v1/libraries/background/previews/failed/a/retry",
+      "POST /api/v1/libraries/background/previews/failed/b/retry",
+    ]),
+  );
+  await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: see which failed" }));
+  await waitFor(() => expect(at.current).toBe("/activity/tasks?kind=previews&show=failed"));
+  const history = screen.getByRole("heading", { name: "History", level: 2 });
+  await waitFor(() => expect(document.activeElement).toBe(history));
+  // The files that failed are History's rows, each with Try again.
+  expect(await screen.findByRole("button", { name: "Try again: /media/Movies/a.mkv" })).toBeTruthy();
+});
+
+test("a new server's cards say there's nothing to do yet, with no Add a library", async () => {
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: {
+        items: kinds().items.map((k) => ({ ...k, last_run: null, last_checked: null, state: "idle" })),
+      },
+    }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ files: 0, done: 0, to_go: 0, state: "never_run" })] },
+    }),
+  });
+  start("/activity/tasks");
+  const scans = await card("Scans");
+  expect(within(scans).getByText("Nothing to do yet")).toBeTruthy();
+  expect(within(scans).getByText("Hasn't run yet")).toBeTruthy();
+  const backups = await card("Backups");
+  expect(within(backups).getByText(/^Next/)).toBeTruthy();
+  expect(screen.queryByRole("link", { name: /Add a library/ })).toBeNull();
+  expect(screen.getByText("Nothing has finished yet. Each job shows here as it ends.")).toBeTruthy();
+});
+
+test("History: a row per run by day, a night of seek previews as one row, failures with their reason", async () => {
+  const night = (id: string, started: number, ended: number, done: number, stopped: "playback" | "quiet_hours") =>
+    run("playback.previews", {
+      id,
+      job: "backlog",
+      started: ago(started),
+      ended: ago(ended),
+      done,
+      outcome: "stopped",
+      stopped_for: stopped,
+    });
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/jobs/runs": (_, url) => {
+      asked.push(url.search);
+      return {
+        status: 200,
+        body: {
+          items: [
+            run("playback.probe", {
+              id: "bad",
+              outcome: "gave_up",
+              error: "The disk reported an error while reading it.",
+              subject: { library: "Movies", path: "/media/Movies/Fall 2.mkv" },
+              ended: ago(HOUR),
+            }),
+            night("n2", 2.5 * HOUR, 2 * HOUR, 92, "quiet_hours"),
+            night("n1", 4 * HOUR, 3 * HOUR, 40, "playback"),
+          ],
+        },
+      };
+    },
+  });
+  start("/activity/tasks");
+  const history = (await screen.findByRole("heading", { name: "History", level: 2 })).closest("section") as HTMLElement;
+  expect(await within(history).findByText("132 videos")).toBeTruthy();
+  expect(within(history).getByText(/^Made, giving way once at/)).toBeTruthy();
+  const which = within(history).getByRole("button", { name: "Which" });
+  await userEvent.click(which);
+  expect(which.getAttribute("aria-expanded")).toBe("true");
+  expect(within(history).getByText("The disk reported an error while reading it.")).toBeTruthy();
+  expect(within(history).getByText("/media/Movies/Fall 2.mkv")).toBeTruthy();
+
+  await userEvent.selectOptions(within(history).getByRole("combobox", { name: "Kind" }), "scans");
+  await waitFor(() => expect(asked).toContain("?kind=scan.location"));
+  expect(asked).toContain("?kind=scan.walks");
+  await userEvent.click(within(history).getByRole("radio", { name: /^Failed/ }));
+  await waitFor(() => expect(asked).toContain("?kind=scan.location&failures=true"));
+});

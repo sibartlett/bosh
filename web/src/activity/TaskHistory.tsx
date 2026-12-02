@@ -1,0 +1,705 @@
+// Activity → Tasks → History (DESIGN.md#activity): a row per finished
+// job from the server's job record, newest first, by day. Kind and
+// Everything or Failed filter it; with one kind chosen, its last week's
+// numbers sit above the rows, and for seek previews the last 7 nights.
+// A night's seek previews are one row; failures never fold.
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState, type Ref } from "react";
+import { Trans, useTranslation } from "react-i18next";
+import { useSearchParams } from "react-router";
+import { Segmented } from "../account/parts";
+import { api, call } from "../api";
+import { count, date } from "../format";
+import { t } from "../i18n";
+import type { components } from "../schema";
+import { useSay } from "../settings/common";
+import { Button, controlClass, Field, Icon, Problem, Skeleton } from "../ui";
+import { jobsQuery, subjectWords, timeOf } from "./data";
+import { backgroundQuery } from "./background";
+import {
+  daysAgo,
+  hourName,
+  isWorkId,
+  jobsOf,
+  previewFailuresQuery,
+  previewRunsQuery,
+  runKindName,
+  runWords,
+  spanWords,
+  statsQuery,
+  WORK,
+  workName,
+  zonedHour,
+  type KindStats,
+  type Run,
+  type RunsPage,
+  type WorkId,
+} from "./work";
+
+type FailedFile = components["schemas"]["BackgroundFailedFile"];
+
+/** Where each job kind's pages have got to: the next page's start, or done. */
+type Cursors = Record<string, string | null>;
+type MergedPage = { items: Run[]; next: Cursors };
+
+/** All kinds, as one query with no kind. */
+const ALL = "";
+
+/**
+ * Runs of some job kinds, merged newest first: a page of each at a time.
+ * Only what's newer than every kind's furthest loaded run is shown, so
+ * nothing from a kind not yet read can come between.
+ */
+function useRuns(kinds: readonly string[], failures: boolean) {
+  const first: Cursors = Object.fromEntries(kinds.map((k) => [k, ""]));
+  return useInfiniteQuery({
+    queryKey: ["activity", "runs", [...kinds], failures],
+    queryFn: async ({ pageParam }: { pageParam: Cursors }): Promise<MergedPage> => {
+      const wanted = Object.entries(pageParam).filter(([, after]) => after !== null);
+      const pages = await Promise.all(
+        wanted.map(([kind, after]) =>
+          call(
+            api.GET("/api/v1/jobs/runs", {
+              params: {
+                query: {
+                  kind: kind === ALL ? undefined : kind,
+                  failures: failures || undefined,
+                  after: after || undefined,
+                },
+              },
+            }),
+          ).then((page: RunsPage) => [kind, page] as const),
+        ),
+      );
+      const next: Cursors = { ...pageParam };
+      for (const [kind, page] of pages) next[kind] = page.next ?? null;
+      return { items: pages.flatMap(([, page]) => page.items), next };
+    },
+    initialPageParam: first,
+    getNextPageParam: (last: MergedPage) => (Object.values(last.next).some((v) => v !== null) ? last.next : undefined),
+    placeholderData: (previous) => previous,
+    refetchInterval: 60_000,
+  });
+}
+
+/** History's kind and choice, as the address keeps them. */
+function useFilters() {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("kind");
+  const kind: WorkId | null = isWorkId(asked) ? asked : null;
+  const failed = params.get("show") === "failed";
+  const set = (changes: { kind?: WorkId | null; failed?: boolean }) => {
+    const next = new URLSearchParams(params);
+    const k = changes.kind === undefined ? kind : changes.kind;
+    const f = changes.failed === undefined ? failed : changes.failed;
+    if (k) next.set("kind", k);
+    else next.delete("kind");
+    if (f) next.set("show", "failed");
+    else next.delete("show");
+    setParams(next, { replace: true, preventScrollReset: true });
+  };
+  return { kind, failed, set };
+}
+
+/** A row: a run, a night of seek previews, or a file that couldn't be made. */
+type Row =
+  | { type: "run"; key: string; started: Date; ended: Date; run: Run }
+  | { type: "night"; key: string; started: Date; ended: Date; runs: Run[] }
+  | { type: "file"; key: string; started: Date; ended: Date; file: FailedFile };
+
+/** The night a time belongs to: the date its evening is on. */
+function nightOf(at: Date): string {
+  return new Date(at.getTime() - 12 * 3_600_000).toDateString();
+}
+
+/** Runs as rows: a backlog's runs of one night are one. */
+export function rowsOf(runs: Run[]): Row[] {
+  const rows: Row[] = [];
+  const nights = new Map<string, Run[]>();
+  for (const run of runs) {
+    const started = new Date(run.started);
+    if (run.kind === "playback.previews" && run.outcome !== "failed" && run.outcome !== "gave_up") {
+      const key = `${run.job} ${nightOf(started)}`;
+      const night = nights.get(key);
+      if (night) {
+        night.push(run);
+        continue;
+      }
+      nights.set(key, [run]);
+      continue;
+    }
+    rows.push({ type: "run", key: run.id, started, ended: new Date(run.ended), run });
+  }
+  for (const [key, list] of nights) {
+    const started = new Date(Math.min(...list.map((r) => new Date(r.started).getTime())));
+    const ended = new Date(Math.max(...list.map((r) => new Date(r.ended).getTime())));
+    rows.push({ type: "night", key, started, ended, runs: list });
+  }
+  return rows.sort((a, b) => b.ended.getTime() - a.ended.getTime());
+}
+
+/** A day's heading: Today, Yesterday, or the date. */
+function dayName(at: Date, now: Date): string {
+  const days = daysAgo(at, now);
+  if (days === 0) return t("activity:tasks.history.today");
+  if (days === 1) return t("activity:tasks.history.yesterday");
+  return date(at, { weekday: "long", month: "long", day: "numeric" });
+}
+
+export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
+  const { t } = useTranslation("activity");
+  const { kind, failed, set } = useFilters();
+  const kinds = kind ? jobsOf(kind) : [ALL];
+  const runs = useRuns(kinds, failed);
+  const stats = useQuery(statsQuery);
+  const withFiles = kind === null || kind === "previews";
+  const files = useQuery({ ...previewFailuresQuery, enabled: withFiles, refetchInterval: 60_000 });
+  const jobs = useQuery(jobsQuery);
+  const pages = runs.data?.pages ?? [];
+  const loaded = pages.flatMap((p) => p.items);
+  // Shown down to the furthest any kind with more has reached.
+  const lastPage = pages[pages.length - 1];
+  const open = lastPage ? Object.entries(lastPage.next).filter(([, v]) => v !== null) : [];
+  const frontier = open.length
+    ? Math.max(
+        ...open.map(([k]) =>
+          Math.min(
+            ...loaded.filter((r) => k === ALL || r.kind === k).map((r) => new Date(r.ended).getTime()),
+            Number.MAX_SAFE_INTEGER,
+          ),
+        ),
+      )
+    : 0;
+  const shownRuns = loaded.filter((r) => new Date(r.ended).getTime() >= frontier);
+  const fileRows: Row[] = withFiles
+    ? (files.data?.items ?? [])
+        .filter((f) => new Date(f.failed).getTime() >= frontier)
+        .map((file) => ({
+          type: "file" as const,
+          key: `file-${file.file}`,
+          started: new Date(file.failed),
+          ended: new Date(file.failed),
+          file,
+        }))
+    : [];
+  const rows = [...rowsOf(shownRuns), ...fileRows].sort((a, b) => b.ended.getTime() - a.ended.getTime());
+  const chosenStats = kind ? statsOf(stats.data?.items ?? [], kind) : null;
+  const failedCount = kind
+    ? (chosenStats?.failed_runs ?? 0)
+    : (stats.data?.items ?? []).reduce((n, k) => n + k.failed_runs, 0);
+  const retrying = new Set((jobs.data?.retrying ?? []).map((j) => j.id));
+  const now = new Date();
+  const days: { day: string; at: Date; rows: Row[] }[] = [];
+  for (const row of rows) {
+    const day = row.ended.toDateString();
+    const last = days[days.length - 1];
+    if (last?.day === day) last.rows.push(row);
+    else days.push({ day, at: row.ended, rows: [row] });
+  }
+  return (
+    <section className="tasks-sec tk-hist" aria-labelledby="tk-hist-h" id="tk-history">
+      <h2 id="tk-hist-h" ref={headRef} tabIndex={-1}>
+        {t("tasks.history.title")}
+      </h2>
+      <form
+        className="tk-filters"
+        role="search"
+        aria-label={t("tasks.history.filters")}
+        onSubmit={(event) => event.preventDefault()}
+      >
+        <Field label={t("tasks.history.kind")} required={false} className="tk-kind">
+          {(control) => (
+            <select
+              {...control}
+              className={controlClass}
+              value={kind ?? ""}
+              onChange={(event) => set({ kind: isWorkId(event.target.value) ? event.target.value : null })}
+            >
+              <option value="">{t("tasks.history.allKinds")}</option>
+              {WORK.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {workName(w.id)}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+        <Segmented
+          legend={t("tasks.history.show")}
+          quietLegend
+          value={failed ? "failed" : "all"}
+          choices={[
+            { value: "all", label: t("tasks.history.everything") },
+            {
+              value: "failed",
+              label: failedCount
+                ? t("tasks.history.failedCount", { n: count(failedCount) })
+                : t("tasks.history.failed"),
+            },
+          ]}
+          onChange={(value) => set({ failed: value === "failed" })}
+        />
+      </form>
+      {kind && chosenStats && <StatStrip kind={kind} stats={chosenStats} />}
+      {kind === "previews" && <Nights />}
+      <p className="sr-only" role="status">
+        {runs.isPlaceholderData ? "" : t("tasks.history.count", { count: rows.length })}
+      </p>
+      {runs.error && !runs.isFetchNextPageError && <Problem error={runs.error} retry={() => void runs.refetch()} />}
+      {runs.isPending ? (
+        <Skeleton className="h-48 rounded-lg" />
+      ) : rows.length === 0 ? (
+        <p className="tk-none">
+          {failed ? t("tasks.history.noneFailed") : kind ? t("tasks.history.noneKind") : t("tasks.history.none")}
+        </p>
+      ) : (
+        <div aria-busy={runs.isPlaceholderData || undefined}>
+          {days.map((day) => (
+            <section key={day.day} className="tk-day" aria-label={dayName(day.at, now)}>
+              <h3>{dayName(day.at, now)}</h3>
+              <ul className="tk-list">
+                {day.rows.map((row) => (
+                  <HistoryRow key={row.key} row={row} retryable={row.type === "run" && retrying.has(row.run.job)} />
+                ))}
+              </ul>
+            </section>
+          ))}
+        </div>
+      )}
+      {runs.hasNextPage && (
+        <Button
+          kind="secondary"
+          className="hist-more"
+          busy={runs.isFetchingNextPage && t("tasks.history.loading")}
+          onClick={() => void runs.fetchNextPage()}
+        >
+          {t("tasks.history.earlier")}
+        </Button>
+      )}
+      {runs.isFetchNextPageError && <Problem error={runs.error} retry={() => void runs.fetchNextPage()} />}
+    </section>
+  );
+}
+
+/** A run's time: a span for one that took a minute or more. */
+function timeWords(row: Row): string {
+  if (row.ended.getTime() - row.started.getTime() < 60_000) return timeOf(row.ended);
+  return t("activity:tasks.history.span", { from: timeOf(row.started), to: timeOf(row.ended) });
+}
+
+function HistoryRow({ row, retryable }: { row: Row; retryable: boolean }) {
+  const { t } = useTranslation("activity");
+  const [open, setOpen] = useState(false);
+  if (row.type === "file") return <FileRow row={row} />;
+  if (row.type === "night") {
+    const done = row.runs.reduce((n, r) => n + r.done, 0);
+    const fails = row.runs.reduce((n, r) => n + r.failed, 0);
+    const gave = row.runs.filter((r) => r.stopped_for === "playback").sort((a, b) => a.ended.localeCompare(b.ended));
+    const made =
+      gave.length === 0
+        ? t("tasks.history.nightMade")
+        : gave.length === 1
+          ? t("tasks.history.nightGaveOnce", { time: timeOf(new Date(gave[0]!.ended)) })
+          : t("tasks.history.nightGave", { count: gave.length });
+    const listId = `tk-${row.key.replace(/\W/g, "-")}`;
+    return (
+      <li className="tk-row">
+        <time dateTime={row.started.toISOString()}>{timeWords(row)}</time>
+        <span className="tk-what">
+          <strong>{workName("previews")}</strong>
+          <span>{t("tasks.history.videos", { count: done, shown: count(done) })}</span>
+        </span>
+        <span className="tk-out">
+          <Icon name={fails ? "alert" : "check"} className={fails ? "tk-caution" : undefined} />
+          <span>{fails ? t("tasks.history.nightFails", { made, count: fails, shown: count(fails) }) : made}</span>
+        </span>
+        <span className="tk-act">
+          {row.runs.length > 1 && (
+            <Button
+              kind="quiet"
+              className="act-small"
+              aria-expanded={open}
+              aria-controls={listId}
+              onClick={() => setOpen(!open)}
+            >
+              {t("tasks.history.which")}
+              <Icon name="down" className="chev" />
+            </Button>
+          )}
+        </span>
+        {row.runs.length > 1 && (
+          <ul className="tk-items" id={listId} hidden={!open}>
+            {row.runs
+              .slice()
+              .sort((a, b) => a.started.localeCompare(b.started))
+              .map((r) => (
+                <li key={r.id}>
+                  {t("tasks.history.part", {
+                    span: t("tasks.history.span", { from: timeOf(new Date(r.started)), to: timeOf(new Date(r.ended)) }),
+                    what: runWords(r),
+                  })}
+                  {r.stopped_for === "playback" && ` ${t("tasks.history.gaveWay")}`}
+                </li>
+              ))}
+          </ul>
+        )}
+      </li>
+    );
+  }
+  const run = row.run;
+  const failed = run.outcome === "failed" || run.outcome === "gave_up";
+  const subject = subjectWords(run.subject);
+  return (
+    <li className={failed ? "tk-row is-failed" : "tk-row"}>
+      <time dateTime={row.started.toISOString()}>{timeWords(row)}</time>
+      <span className="tk-what">
+        <strong>{runKindName(run.kind)}</strong>
+        {failed && run.subject?.path ? (
+          <>
+            {run.subject.library && <span>{run.subject.library}</span>}
+            <small className="path">{run.subject.path}</small>
+          </>
+        ) : (
+          subject && <span>{subject}</span>
+        )}
+      </span>
+      <span className="tk-out">
+        <Icon
+          name={failed || run.failed ? "alert" : "check"}
+          className={failed || run.failed ? "tk-caution" : undefined}
+        />
+        <span>
+          {failed
+            ? (run.error ?? t("tasks.history.failedPlain"))
+            : run.failed
+              ? t("tasks.history.someFailed", { what: runWords(run), count: run.failed, shown: count(run.failed) })
+              : runWords(run)}
+        </span>
+      </span>
+      <span className="tk-act">{failed && retryable && <RetryJob job={run.job} what={runKindName(run.kind)} />}</span>
+    </li>
+  );
+}
+
+/** Try again on a run whose job waits to try again: it runs next. */
+function RetryJob({ job, what }: { job: string; what: string }) {
+  const { t } = useTranslation("activity");
+  const say = useSay();
+  const client = useQueryClient();
+  const retry = useMutation({
+    mutationFn: () => call(api.POST("/api/v1/jobs/{id}/run-now", { params: { path: { id: job } } })),
+    onSuccess: () => {
+      say(t("tasks.history.tryingSaid"));
+      void client.invalidateQueries({ queryKey: ["activity"] });
+    },
+    onError: (error) => say(error.message),
+  });
+  if (retry.isSuccess) return <span className="tk-tried">{t("tasks.history.trying")}</span>;
+  return (
+    <Button
+      kind="quiet"
+      className="act-small"
+      aria-label={t("tasks.history.tryAgainLabel", { what })}
+      busy={retry.isPending && t("tasks.history.trying")}
+      onClick={() => retry.mutate()}
+    >
+      {t("tasks.history.tryAgain")}
+    </Button>
+  );
+}
+
+/** Why a seek preview couldn't be made, in plain words. */
+function reasonWords(reason: string): string {
+  switch (reason) {
+    case "unreadable":
+      return t("activity:tasks.reasons.unreadable");
+    case "refused":
+      return t("activity:tasks.reasons.refused");
+    case "answer_unreadable":
+      return t("activity:tasks.reasons.answerUnreadable");
+    default:
+      return t("activity:tasks.reasons.other");
+  }
+}
+
+function FileRow({ row }: { row: Extract<Row, { type: "file" }> }) {
+  const { t } = useTranslation("activity");
+  const say = useSay();
+  const client = useQueryClient();
+  const file = row.file;
+  const retry = useMutation({
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
+          params: { path: { kind: "previews", file: file.file } },
+        }),
+      ),
+    onSuccess: () => {
+      say(t("tasks.history.tryingFileSaid"));
+      void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
+    },
+    onError: (error) => say(error.message),
+  });
+  return (
+    <li className="tk-row is-failed">
+      <time dateTime={row.ended.toISOString()}>{timeOf(row.ended)}</time>
+      <span className="tk-what">
+        <strong>{workName("previews")}</strong>
+        <span>{file.library.name}</span>
+        <small className="path">{file.path}</small>
+      </span>
+      <span className="tk-out">
+        <Icon name="alert" className="tk-caution" />
+        <span>{retry.isSuccess ? t("tasks.history.triedFile") : reasonWords(file.reason)}</span>
+      </span>
+      <span className="tk-act">
+        {!retry.isSuccess && (
+          <Button
+            kind="quiet"
+            className="act-small"
+            aria-label={t("tasks.history.tryAgainLabel", { what: file.path })}
+            busy={retry.isPending && t("tasks.history.trying")}
+            onClick={() => retry.mutate()}
+          >
+            {t("tasks.history.tryAgain")}
+          </Button>
+        )}
+      </span>
+    </li>
+  );
+}
+
+/** A kind's numbers, its job kinds' added up. */
+function statsOf(items: KindStats[], kind: WorkId): KindStats | null {
+  const mine = items.filter((k) => jobsOf(kind).includes(k.kind));
+  if (!mine.length) return null;
+  const days = mine[0]!.days.map((d, i) => ({
+    ...d,
+    runs: mine.reduce((n, k) => n + (k.days[i]?.runs ?? 0), 0),
+    done: mine.reduce((n, k) => n + (k.days[i]?.done ?? 0), 0),
+    failed: mine.reduce((n, k) => n + (k.days[i]?.failed ?? 0), 0),
+    skipped: mine.reduce((n, k) => n + (k.days[i]?.skipped ?? 0), 0),
+    busy_ms: mine.reduce((n, k) => n + (k.days[i]?.busy_ms ?? 0), 0),
+  }));
+  return {
+    kind: mine[0]!.kind,
+    runs: mine.reduce((n, k) => n + k.runs, 0),
+    failed_runs: mine.reduce((n, k) => n + k.failed_runs, 0),
+    done: mine.reduce((n, k) => n + k.done, 0),
+    failed: mine.reduce((n, k) => n + k.failed, 0),
+    skipped: mine.reduce((n, k) => n + k.skipped, 0),
+    busy_ms: mine.reduce((n, k) => n + k.busy_ms, 0),
+    per_item_ms: null,
+    days,
+    nights: mine.find((k) => k.nights)?.nights ?? null,
+  };
+}
+
+/** The stat strip of a kind's last week: what a day or night does, how long each takes, and failures. */
+function StatStrip({ kind, stats }: { kind: WorkId; stats: KindStats }) {
+  const { t } = useTranslation("activity");
+  const week = stats.days.slice(-7);
+  const done = week.reduce((n, d) => n + d.done, 0);
+  const runs = week.reduce((n, d) => n + d.runs, 0);
+  const busy = week.reduce((n, d) => n + d.busy_ms, 0);
+  const fails = stats.failed_runs;
+  const failsWords = fails ? count(fails) : t("tasks.stats.none");
+  const cells: [string, string][] = [];
+  if (kind === "previews") {
+    const nights = (stats.nights ?? []).filter((n) => n.done > 0);
+    const avg = nights.length ? Math.round(nights.reduce((n, d) => n + d.done, 0) / nights.length) : 0;
+    cells.push([t("tasks.stats.night"), avg ? t("tasks.stats.about", { n: count(avg) }) : t("tasks.stats.none")]);
+    cells.push([t("tasks.stats.eachVideo"), done ? t("tasks.stats.about", { n: spanWords(busy / done) }) : "–"]);
+  } else if (kind === "backups" || kind === "guide" || kind === "ordering") {
+    cells.push([t("tasks.stats.runs"), count(runs)]);
+    cells.push([t("tasks.stats.eachRun"), runs ? t("tasks.stats.about", { n: spanWords(busy / runs) }) : "–"]);
+  } else {
+    const perDay = Math.round(done / 7);
+    cells.push([
+      t("tasks.stats.day"),
+      done ? t("tasks.stats.about", { n: count(Math.max(1, perDay)) }) : t("tasks.stats.none"),
+    ]);
+    cells.push([t("tasks.stats.each"), done ? t("tasks.stats.about", { n: spanWords(busy / done) }) : "–"]);
+  }
+  cells.push([t("tasks.stats.failed"), failsWords]);
+  return (
+    <dl className="stat-strip tk-stats" aria-label={t("tasks.stats.label", { kind: workName(kind) })}>
+      {cells.map(([term, value]) => (
+        <div key={term}>
+          <dt>{term}</dt>
+          <dd>
+            <span className="num">{value}</span>
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/** Seek previews over the last 7 nights: a row a night, quiet hours behind, when they were made, playback over them, and how many. */
+function Nights() {
+  const { t } = useTranslation("activity");
+  const stats = useQuery(statsQuery);
+  const runs = useQuery(previewRunsQuery);
+  const background = useQuery(backgroundQuery);
+  const hours = background.data?.quiet_hours;
+  const nights = stats.data?.items.find((k) => k.kind === "playback.previews")?.nights ?? [];
+  if (!hours || !stats.data || nights.length === 0) return null;
+  const zone = stats.data.time_zone;
+  const from = hours.from;
+  const len = (hours.to - from + 24) % 24 || 24;
+  const a = -2;
+  const b = len + 1;
+  const x = (h: number) => ((h - a) / (b - a)) * 100;
+  const rel = (at: Date) => {
+    const r = (((zonedHour(at, zone) - from) % 24) + 24) % 24;
+    return r > 12 + len / 2 ? r - 24 : r;
+  };
+  const now = new Date();
+  const list = runs.data?.items ?? [];
+  const data = nights.map((n) => {
+    const start = new Date(n.start).getTime();
+    const mine = list
+      .filter((r) => {
+        const s = new Date(r.started).getTime();
+        return s >= start && s < start + 86_400_000;
+      })
+      .sort((p, q) => p.started.localeCompare(q.started));
+    const work = mine.map((r) => [rel(new Date(r.started)), rel(new Date(r.ended))] as [number, number]);
+    const play: [number, number][] = [];
+    mine.forEach((r, j) => {
+      if (r.stopped_for !== "playback") return;
+      const after = mine[j + 1];
+      play.push([rel(new Date(r.ended)), after ? rel(new Date(after.started)) : len]);
+    });
+    // A night is the evening of the day its record starts at noon.
+    const ago = daysAgo(new Date(start), now);
+    const label =
+      ago === 0
+        ? t("tasks.nights.tonight")
+        : ago === 1
+          ? t("tasks.nights.lastNight")
+          : date(new Date(start), { weekday: "short" });
+    return { key: n.start, label, long: date(new Date(start), { weekday: "long" }), made: n.done, work, play, start };
+  });
+  const max = Math.max(1, ...data.map((d) => d.made));
+  const made = data.filter((d) => d.made > 0);
+  const avg = made.length ? Math.round(made.reduce((n, d) => n + d.made, 0) / made.length) : 0;
+  const low = made.reduce<(typeof data)[number] | null>((m, d) => (!m || d.made < m.made ? d : m), null);
+  const lowPlay = low?.play.find(([p]) => p >= 0);
+  const transcoder = background.data?.kinds.some((k) => k.waiting === "transcoder");
+  const lastDone = data[data.length - 1];
+  const line =
+    lastDone && lastDone.made === 0 && transcoder ? (
+      <Trans t={t} i18nKey="tasks.nights.noneTranscoder" components={{ b: <b /> }} />
+    ) : low && lowPlay ? (
+      <Trans
+        t={t}
+        i18nKey="tasks.nights.fewest"
+        values={{ day: low.long, time: hourAt(from + lowPlay[0]) }}
+        components={{ b: <b /> }}
+      />
+    ) : avg ? (
+      <Trans t={t} i18nKey="tasks.nights.about" values={{ n: count(avg) }} components={{ b: <b /> }} />
+    ) : (
+      t("tasks.nights.nothing")
+    );
+  const clip = ([p, q]: [number, number]): [number, number] => [Math.max(a, p), Math.min(b, q)];
+  return (
+    <div className="chart nt-chart">
+      <h3 id="nt-h">{t("tasks.nights.title")}</h3>
+      <p className="chart-line">{line}</p>
+      <ul className="legend" aria-hidden="true">
+        <li className="key k-quiet">{t("tasks.nights.quiet")}</li>
+        <li className="key k-2">{t("tasks.nights.making")}</li>
+        <li className="key k-3">{t("tasks.nights.playing")}</li>
+      </ul>
+      <ol
+        className="nt"
+        role="img"
+        aria-label={t("tasks.nights.label", {
+          nights: data.map((d) => t("tasks.nights.labelNight", { night: d.label, count: d.made })).join(", "),
+        })}
+      >
+        {data.map((d) => (
+          <li key={d.key} className="nt-row">
+            <span className="nt-day">{d.label}</span>
+            <svg className="nt-strip" viewBox="0 0 100 14" preserveAspectRatio="none" aria-hidden="true">
+              <rect className="nt-quiet" x={x(0)} y={0} width={x(len) - x(0)} height={14} />
+              {d.play
+                .map(clip)
+                .filter(([p, q]) => q > p)
+                .map(([p, q]) => (
+                  <rect key={`p${p}`} className="nt-play" x={x(p)} y={1} width={x(q) - x(p)} height={3} />
+                ))}
+              {d.work
+                .map(clip)
+                .filter(([p, q]) => q > p)
+                .map(([p, q]) => (
+                  <rect
+                    key={`w${p}`}
+                    className="nt-work"
+                    x={x(p)}
+                    y={6}
+                    width={Math.max(0.4, x(q) - x(p))}
+                    height={7}
+                  />
+                ))}
+            </svg>
+            <span className="nt-made">
+              <span className="nt-bar" style={{ "--r": (d.made / max).toFixed(3) } as React.CSSProperties} />
+              <b>{count(d.made)}</b>
+            </span>
+          </li>
+        ))}
+      </ol>
+      <div className="nt-ticks" aria-hidden="true">
+        <span className="nt-day" />
+        <span className="nt-axis">
+          {[a, 0, len].map((h) => (
+            <span key={h} style={{ left: `${x(h)}%` }}>
+              {hourName(from + h)}
+            </span>
+          ))}
+        </span>
+        <span className="nt-made-h">{t("tasks.nights.made")}</span>
+      </div>
+      <details>
+        <summary>{t("tasks.table.show")}</summary>
+        <div className="tbl-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">{t("tasks.nights.night")}</th>
+                <th scope="col">{t("tasks.nights.made")}</th>
+                <th scope="col">{t("tasks.nights.played")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {data.map((d) => (
+                <tr key={d.key}>
+                  <th scope="row">{d.label}</th>
+                  <td>{count(d.made)}</td>
+                  <td>
+                    {d.play.length
+                      ? d.play
+                          .map(([p, q]) => t("tasks.history.span", { from: hourAt(from + p), to: hourAt(from + q) }))
+                          .join(", ")
+                      : "–"}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </details>
+    </div>
+  );
+}
+
+/** A time on the server's clock from its hour, fractions as minutes: 3.83 is "3:50 AM". */
+function hourAt(h: number): string {
+  const hour = ((h % 24) + 24) % 24;
+  const whole = Math.floor(hour);
+  return timeOf(new Date(2000, 0, 1, whole, Math.round((hour - whole) * 60)));
+}

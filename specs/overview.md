@@ -587,10 +587,12 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   ([federation.md](federation.md#on-the-home-server)), while an identify
   job waited on a provider, stays.
 - **Seen and controlled** in the web client's Activity → Tasks
-  ([web.md](web.md#activity)): what's running, what waits, by class and
-  kind, and why ("waiting for the disk", "waiting for quiet hours, from
-  02:00"); an administrator can pause a kind, run one now (it becomes
-  Waiting) or cancel a job.
+  ([web.md](web.md#activity)): a card per kind of work, saying what it's
+  doing or why it waits ("Waits for quiet hours, 2–6 AM", "Giving way:
+  something's playing"), never the classes or job counts; an
+  administrator can pause a kind, start seek previews now, or try
+  failures again. The routes still run one job now (it becomes Waiting)
+  or cancel one.
 - **What it did is kept.** A finished job's row leaves the queue, but each
   *run* is recorded: one handler's go at a job, from its start to its end,
   so a backlog that stops at quiet hours' end and goes on the next night

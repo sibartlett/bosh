@@ -69,13 +69,7 @@ export function historyQuery(filter: HistoryFilter) {
 export type Session = components["schemas"]["ActivitySession"];
 export type Sessions = components["schemas"]["ActivitySessions"];
 export type Jobs = components["schemas"]["JobsAnswer"];
-export type Job = components["schemas"]["JobView"];
-export type KindWaiting = components["schemas"]["KindView"];
-export type ClassName = components["schemas"]["ClassName"];
 type Subject = components["schemas"]["SubjectView"];
-
-/** The classes, in the order the queue runs them (specs/ops.md#jobs). */
-export const CLASSES: readonly ClassName[] = ["waiting", "live", "new", "upkeep", "idle"];
 
 /** How often the pages ask again, besides the events: positions drift, the queue has no events. */
 export const SESSIONS_AGAIN_MS = 15_000;
@@ -87,20 +81,12 @@ export const sessionsQuery = {
   refetchInterval: SESSIONS_AGAIN_MS,
 } as const;
 
-/**
- * The queue; with `shown`, the next few of that kind's jobs in that class
- * too (a kind may wait in two classes, each its own row).
- */
-export function jobsQuery(shown: { kind: string; class: ClassName } | null) {
-  return {
-    queryKey: ["activity", "jobs", shown?.kind ?? null, shown?.class ?? null],
-    queryFn: () =>
-      call(api.GET("/api/v1/jobs", { params: { query: shown ? { kind: shown.kind, class: shown.class } : {} } })),
-    refetchInterval: JOBS_AGAIN_MS,
-    // Opening a kind's jobs keeps the queue shown while they come.
-    placeholderData: (previous: Jobs | undefined) => previous,
-  } as const;
-}
+/** The queue: what runs, what waits to try again, and what's coming. */
+export const jobsQuery = {
+  queryKey: ["activity", "jobs"],
+  queryFn: () => call(api.GET("/api/v1/jobs")),
+  refetchInterval: JOBS_AGAIN_MS,
+} as const;
 
 /** Kilobits a second as Activity says them: "9.6", "54", "0". */
 export function mbpsOf(kbps: number): string {
@@ -338,34 +324,8 @@ export function reasonWords(reason: string): string {
   return i18n.exists(key) ? t(key as "activity:reasons.container") : reason;
 }
 
-/** A job kind's name; a kind this client doesn't know, by its id. */
-export function kindName(kind: string): string {
-  // Kinds are dotted ("scan.location"); their words' keys can't be.
-  const key = `activity:tasks.kinds.${kind.replaceAll(".", "_")}`;
-  // A kind with no words yet reads as background work, never as its id.
-  return t(
-    (/^[a-z_.]+$/.test(kind) && i18n.exists(key)
-      ? key
-      : "activity:tasks.kinds.unknown") as "activity:tasks.kinds.scan_location",
-  );
-}
-
 /** What a job is for: its library and folder, as far as they're known. */
 export function subjectWords(subject: Subject | null | undefined): string {
   if (!subject) return "";
   return [subject.library, subject.path].filter(Boolean).join(", ");
-}
-
-/** What a job holds, or waits for: "the processor", "the disk /volume2". */
-export function resourceWords(resource: string): string {
-  if (resource === "cpu") return t("activity:tasks.resources.cpu");
-  if (resource.startsWith("disk:")) return t("activity:tasks.resources.disk", { path: resource.slice(5) });
-  // A library folder's disk, by the storage it's on ("disk.disk:sdb",
-  // "disk.net:nas") or the folder's id ("disk.<id>"): which disk is the
-  // job's subject's to say.
-  if (resource.startsWith("disk.")) return t("activity:tasks.resources.libraryDisk");
-  // The transcoder's turns for one kind of work ("transcoder.previews").
-  if (resource.startsWith("transcoder.")) return t("activity:tasks.resources.transcoder");
-  // Its turn with a service, a kind of its own: by the kind's name.
-  return kindName(resource);
 }

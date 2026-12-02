@@ -512,22 +512,16 @@ test("who Bosh is sending to stays under an as-of line when a later ask fails", 
   }
 });
 
-test("every job has a name, and one without words reads as background work", async () => {
-  const { kindName } = await import("./data");
+test("every run has a name: its kind's card, else the queue's words, else background work", async () => {
+  const { runKindName } = await import("./work");
   for (const [kind, name] of [
     ["playback.prune_history", "Clearing old play history"],
-    ["live.due", "Checking Live TV for updates"],
-    ["live.refresh", "Updating a Live TV lineup"],
-    ["live.guide", "Updating a TV guide"],
+    ["live.due", "Live TV guide"],
+    ["scan.walks", "Scans"],
+    ["background.rank", "Ordering background work"],
+    ["integrations.health", "Checking connections"],
     ["something.new", "Background work"],
   ]) {
-    expect(kindName(kind!)).toBe(name);
+    expect(runKindName(kind!)).toBe(name);
   }
-});
-
-test("what a job holds reads in words, not ids", async () => {
-  const { resourceWords } = await import("./data");
-  expect(resourceWords("disk.01a228b9-5f73-769a-a81f-5fdef6f82988")).toBe("the library's disk");
-  expect(resourceWords("transcoder.previews")).toBe("the transcoder");
-  expect(resourceWords("cpu")).toBe("the processor");
 });

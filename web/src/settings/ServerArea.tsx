@@ -12,6 +12,7 @@ import type { components } from "../schema";
 import { librariesQuery } from "../shell";
 import { Field, Notice, Problem, Skeleton } from "../ui";
 import { aboutFields, AreaHead, asError, Choose, fieldError, LaterNote, Section, useEdited, useSay } from "./common";
+import { QuietHoursSection } from "./BackgroundWork";
 import { HistoryKept } from "./HistoryKept";
 import {
   countryChoices,
@@ -40,6 +41,7 @@ export function ServerArea() {
       {settings.isPending && <Skeleton className="h-40 w-full max-w-[44rem]" />}
       {settings.data && <ServerForm {...settings.data} name={settings.data.name ?? ""} />}
       <HistoryKept />
+      <QuietHoursSection />
       <LaterNote>{t("server.later")}</LaterNote>
     </div>
   );
