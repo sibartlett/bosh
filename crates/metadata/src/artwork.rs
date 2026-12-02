@@ -195,11 +195,13 @@ impl Fetcher {
             self.announcer.send(WorksChange::Pictures);
         }
         works?;
-        // People's photos come from the same servers as works' pictures.
-        if fetched.stopped || fetched.slowed || fetched.down > 0 {
+        if fetched.stopped || fetched.slowed {
             return Ok(fetched);
         }
-        self.fetch_photos(&stop, &mut fetched).await?;
+        // People's photos come from the same servers: a down one's are
+        // passed over too.
+        let down = self.still_down();
+        self.fetch_photos(&stop, &down, &mut fetched).await?;
         Ok(fetched)
     }
 
@@ -213,7 +215,12 @@ impl Fetcher {
         }
     }
 
-    async fn fetch_photos(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
+    async fn fetch_photos(
+        &self,
+        stop: &impl Fn() -> bool,
+        down: &HashSet<String>,
+        fetched: &mut Fetched,
+    ) -> Result<(), FetchError> {
         let mut after = None;
         loop {
             if stop() {
@@ -231,6 +238,7 @@ impl Fetcher {
                 .map(|n| async move {
                     let outcome = match page.get(n) {
                         Some(_) if full.load(Ordering::Relaxed) => Outcome::Skipped,
+                        Some(photo) if down.contains(&host_of(&photo.url)) => Outcome::Down,
                         Some(photo) => self.fetch(&photo.url).await,
                         None => Outcome::Skipped,
                     };
@@ -247,6 +255,10 @@ impl Fetcher {
                 let Some(photo) = page.get(n) else { continue };
                 if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
                     store = store.or_else(|| Some(why.clone()));
+                }
+                if matches!(outcome, Outcome::Down) {
+                    fetched.down += 1;
+                    continue;
                 }
                 self.write_photo(photo, outcome, fetched).await?;
             }
@@ -305,7 +317,10 @@ impl Fetcher {
                 return Ok(());
             }
             let except: Vec<_> = tried.iter().chain(&passed).copied().collect();
-            let page = self.catalog.artwork_to_fetch(&except, PAGE).await?;
+            // Down servers' pictures aren't read at all: they'd stand in
+            // front of the others', page after page.
+            let past: Vec<String> = down.iter().cloned().collect();
+            let page = self.catalog.artwork_to_fetch_past(&except, &past, PAGE).await?;
             if page.is_empty() {
                 return Ok(());
             }
@@ -340,7 +355,7 @@ impl Fetcher {
                 if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
                     store = store.or_else(|| Some(why.clone()));
                 }
-                if let Some(host) = hosts.get(n) {
+                if let Some(host) = hosts.get(n).filter(|h| !h.is_empty()) {
                     match &outcome {
                         Outcome::Failed(Failure { for_good: false, store: false, .. }) => {
                             let failed = in_a_row.entry(host.clone()).or_default();

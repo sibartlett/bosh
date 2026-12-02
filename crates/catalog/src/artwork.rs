@@ -102,12 +102,25 @@ impl Catalog {
     /// read and didn't fetch (it failed, or changed meanwhile), so none is
     /// read twice in it.
     pub async fn artwork_to_fetch(&self, except: &[Uuid], limit: u32) -> Result<Vec<ToFetch>, CatalogError> {
+        self.artwork_to_fetch_past(except, &[], limit).await
+    }
+
+    /// [`Catalog::artwork_to_fetch`], passing over pictures on the servers
+    /// `hosts` names (those taken as down), so the others' come.
+    pub async fn artwork_to_fetch_past(
+        &self,
+        except: &[Uuid],
+        hosts: &[String],
+        limit: u32,
+    ) -> Result<Vec<ToFetch>, CatalogError> {
         let now = now_ms(&self.context);
         // The longest wait, and a day for the clock's corrections.
         let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
         let limit = i64::from(limit);
         // The ids as a JSON array of hex, for one query for all of them.
         let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        // The hosts, as a JSON array: a picture's address starts with one.
+        let hosts = Value::Array(hosts.iter().map(|h| Value::String(h.clone())).collect()).to_string();
         // The chosen, read in order by their own index (`artwork_to_fetch`),
         // passing over those waiting in the index alone; and the
         // provider's best where one of its others is chosen and shown, or
@@ -124,6 +137,11 @@ impl Catalog {
                        WHERE chosen = 1 AND blob IS NULL AND url IS NOT NULL
                          AND (fetch_retry_at IS NULL OR fetch_retry_at <= ?1 OR fetch_retry_at > ?1 + ?4)
                          AND id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                         AND NOT EXISTS (SELECT 1 FROM json_each(?6) h
+                                         WHERE url LIKE 'http://' || h.value || '/%'
+                                            OR url LIKE 'https://' || h.value || '/%'
+                                            OR url LIKE 'http://' || h.value || ':%'
+                                            OR url LIKE 'https://' || h.value || ':%')
                        ORDER BY fetch_tier, id LIMIT ?3)
                    UNION ALL
                    SELECT * FROM (
@@ -138,13 +156,19 @@ impl Catalog {
                          AND b.chosen = 0 AND b.blob IS NULL AND b.url IS NOT NULL
                          AND (b.fetch_retry_at IS NULL OR b.fetch_retry_at <= ?1 OR b.fetch_retry_at > ?1 + ?4)
                          AND b.id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                         AND NOT EXISTS (SELECT 1 FROM json_each(?6) h
+                                         WHERE b.url LIKE 'http://' || h.value || '/%'
+                                            OR b.url LIKE 'https://' || h.value || '/%'
+                                            OR b.url LIKE 'http://' || h.value || ':%'
+                                            OR b.url LIKE 'https://' || h.value || ':%')
                        ORDER BY b.fetch_tier, b.id LIMIT ?3))
                ORDER BY fetch_tier, id LIMIT ?3"#,
             now,
             except,
             limit,
             longest,
-            UNLISTED
+            UNLISTED,
+            hosts
         )
         .fetch_all(self.db.read())
         .await?;
