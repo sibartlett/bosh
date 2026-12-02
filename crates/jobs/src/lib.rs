@@ -475,6 +475,7 @@ impl Jobs {
     /// changed.
     pub async fn set_soon(&self, kind: &str, soon: bool) -> Result<u64, DbError> {
         let changed = store::set_soon(&self.inner.db, kind, soon).await?;
+        self.forget_next_times();
         self.inner.wake.notify_one();
         Ok(changed)
     }
@@ -610,6 +611,7 @@ impl Jobs {
         if let Err(err) = written {
             tracing::warn!(kind = %ended.kind, "can't record a job's run: {err}");
         }
+        self.forget_next_times();
     }
 
     /// The queue as Activity → Tasks shows it (web.md#activity): what runs
@@ -730,7 +732,28 @@ impl Jobs {
                 times
             }
         };
-        times.into_iter().map(|(kind, at)| (kind, at.max(now))).collect()
+        // Due now, it's done at the kind's next check, where one looks
+        // for it (the hourly look for a backup that's due).
+        let mut said = Vec::with_capacity(times.len());
+        for (kind, at) in times {
+            let mut at = at.max(now);
+            if at == now {
+                let mut check = None::<i64>;
+                for s in self.inner.schedules.iter().filter(|s| s.check && s.kind == kind) {
+                    let last = store::last_run(&self.inner.db, &s.name).await.ok().flatten();
+                    let next = schedule_next(s, &last.map(|l| (s.name.clone(), l)).into_iter().collect(), now);
+                    check = Some(check.map_or(next, |c| c.min(next)));
+                }
+                at = check.unwrap_or(now);
+            }
+            said.push((kind, at));
+        }
+        said
+    }
+
+    /// Forgets the handlers' next times, as what they say may have changed.
+    fn forget_next_times(&self) {
+        *self.inner.next_times.lock().unwrap_or_else(PoisonError::into_inner) = None;
     }
 
     /// Every kind this server runs, by name.
@@ -789,8 +812,11 @@ impl Jobs {
             runs::last_of_each_kind(db).await?.into_iter().map(|r| (r.kind.clone(), r)).collect();
         let checks = runs::checks(db).await?;
         let paused: HashSet<String> = store::paused(db).await?.into_iter().collect();
-        let retrying: HashSet<String> = store::retrying_kinds(db, now).await?.into_iter().collect();
-        let waiting: HashSet<String> = store::waiting_counts(db, now).await?.into_iter().map(|c| c.kind).collect();
+        let failed = store::retrying_kinds(db, now).await?;
+        let retrying: HashSet<String> = failed.iter().filter(|(_, delayed)| *delayed).map(|(k, _)| k.clone()).collect();
+        let mut waiting: HashSet<String> = store::waiting_counts(db, now).await?.into_iter().map(|c| c.kind).collect();
+        // A failed job whose delay is over waits its turn.
+        waiting.extend(failed.into_iter().filter(|(_, delayed)| !delayed).map(|(k, _)| k));
         let mut last_runs = HashMap::new();
         for s in &self.inner.schedules {
             if let Some(at) = store::last_run(db, &s.name).await? {
@@ -1069,7 +1095,8 @@ impl Jobs {
                     .map(|c| Claim::new(c.resource.clone(), c.units.min(capacity(&c.resource))))
                     .collect(),
                 stop: stop.clone(),
-                started: now,
+                // Read now, not when the queue began to look.
+                started: self.now(),
                 report: report.clone(),
             };
             state.running.insert(job.id, running);

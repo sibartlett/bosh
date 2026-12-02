@@ -1175,8 +1175,7 @@ as an unknown one does.
     come): each kind summed up (what it's doing, its last run and what it
     did, its last check that found nothing, its next time); the runs of
     the last 30 days, newest first, by kind or failures only (runs that
-  failed, or whose items did); each kind's
-    numbers over 1 to 30 days (runs, failures, items a day, the time an
+    failed, or whose items did); each kind's numbers over 1 to 30 days (runs, failures, items a day, the time an
     item takes, and for seek previews' backlog the last 7 nights); and
     the last 24 hours by hour, the minutes background work ran against
     the minutes something played.

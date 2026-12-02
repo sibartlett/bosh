@@ -243,8 +243,9 @@ async fn a_backlog_stopped_at_quiet_hours_end_is_one_run_and_the_next_night_anot
     jobs.queue("test.work", "backlog", Class::Idle, false).await.unwrap();
     until("the backlog is under way", async || handler.made.load(Ordering::Relaxed) >= 5).await;
     // Quiet hours end: it stops of its own accord.
-    handler.quiet.store(false, Ordering::Relaxed);
+    // The queue first, so it doesn't start the backlog again meanwhile.
     jobs.quiet_hours(false);
+    handler.quiet.store(false, Ordering::Relaxed);
     until("the night's run is kept", async || all_runs(&jobs).await.len() == 1).await;
     let night = all_runs(&jobs).await.remove(0);
     assert_eq!((night.outcome, night.stopped_for), (Outcome::Stopped, Some(StopWhy::QuietHours)));

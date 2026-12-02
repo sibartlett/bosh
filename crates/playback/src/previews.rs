@@ -1076,8 +1076,9 @@ impl Handler for Previews {
     }
 
     /// The backlog waits for quiet hours: their next start, or now while
-    /// they last (or it was asked for now). None with no backlog, or no
-    /// transcoder making previews.
+    /// they last (or it was asked for now), which the queue says as the
+    /// hourly look's time. None with no backlog, or no transcoder making
+    /// previews.
     fn next_time<'a>(&'a self, now: i64) -> BoxFuture<'a, Option<i64>> {
         Box::pin(async move {
             let version = self.version()?;

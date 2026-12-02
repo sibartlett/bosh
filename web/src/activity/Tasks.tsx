@@ -60,7 +60,7 @@ export function Tasks() {
           {data.retrying_total > 0 && <Retrying data={data} />}
         </>
       )}
-      {data.coming.length > 0 && <Coming data={data} />}
+      {data.coming.some((c) => !c.check) && <Coming data={data} />}
     </>
   );
 }

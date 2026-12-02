@@ -1016,17 +1016,24 @@ fn report_scan(job: &JobCx, s: &Scanned) {
         (s.nfos, "NFOs read"),
         (s.artwork, "pictures"),
         (s.subtitles, "subtitles"),
-        (s.unreadable, "folders unreadable"),
     ];
     let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+    // Files still being written, and folders that stay unreadable, are
+    // found again by every re-scan: on their own they're nothing new.
     if said.is_empty() {
         job.nothing_to_do();
         return;
     }
     job.done((s.added + s.changed + s.moved + s.returned) as u64);
     job.skipped((s.settling + s.unreadable) as u64);
-    let settling = if s.settling > 0 { format!("; {} still being written", s.settling) } else { String::new() };
-    job.summary(format!("Files: {}{settling}", said.join(", ")));
+    let mut also = String::new();
+    if s.settling > 0 {
+        also.push_str(&format!("; {} still being written", s.settling));
+    }
+    if s.unreadable > 0 {
+        also.push_str(&format!("; {} folders unreadable", s.unreadable));
+    }
+    job.summary(format!("Files: {}{also}", said.join(", ")));
 }
 
 impl Handler for Scanner {
