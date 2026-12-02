@@ -39,8 +39,8 @@ pub(crate) enum OutcomeName {
     Failed,
     /// It failed for good.
     GaveUp,
-    /// Someone cancelled it.
-    Cancelled,
+    /// Someone canceled it.
+    Canceled,
 }
 
 impl From<Outcome> for OutcomeName {
@@ -51,7 +51,7 @@ impl From<Outcome> for OutcomeName {
             Outcome::Waiting => Self::Waiting,
             Outcome::Failed => Self::Failed,
             Outcome::GaveUp => Self::GaveUp,
-            Outcome::Cancelled => Self::Cancelled,
+            Outcome::Canceled => Self::Canceled,
         }
     }
 }

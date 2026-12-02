@@ -68,7 +68,8 @@ a show or a season watched (`/api/v1/shows/{id}/watched`,
 (`/api/v1/playback/{session}/queue`, with shuffle and moves); Activity's
 sessions, stopping one, the server's numbers, the dashboard and history
 (`/api/v1/activity/…`), the job queue's routes (`/api/v1/jobs`, pausing
-and resuming a kind, run now, cancel) and how long plays are kept
+and resuming a kind, run now, cancel; what background work did:
+`/api/v1/jobs/kinds`, `/runs`, `/stats` and `/busy`) and how long plays are kept
 (`/api/v1/server/history`); app passwords and the apps signed in
 (`/api/v1/account/…`), Quick Connect's approval (`/api/v1/quick-connect/…`)
 and Settings → Other apps (`/api/v1/other-apps/settings`); and Live TV

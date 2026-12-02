@@ -872,6 +872,17 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   again until the file changes or an administrator says Try again. A
   timeout, a transcoder that's away or a file that's offline is the
   queue's retry instead, and isn't the file's failure.
+- **What Activity keeps**: each night's run of a kind's backlog is a run
+  of its own in Activity → Tasks' history
+  ([overview.md](overview.md#work-and-the-scheduler)), with the files it
+  made, failed and skipped, and why it ended (quiet hours ended,
+  something started playing, the queue asked, or done); a file made at
+  once for a title someone opened is a run too, in the Waiting class.
+  Tasks' numbers for a kind are its items a day, the time an item takes
+  on average, its failures, and for the backlog what each of the last 7
+  nights made (noon to noon, counting only the backlog's Idle runs). The
+  hourly look for a backlog is a check: it's kept only as a time, and the
+  kind's next time is quiet hours' start.
 - **What Settings shows** for each kind: the files done of those it
   applies to (videos in the libraries that have it on, without `.strm`
   copies unless turned on, and without metered locations unless allowed),

@@ -557,7 +557,7 @@ impl Jobs {
     async fn record(&self, ended: &Ended, running: &Running, cancelled: bool, now: i64) {
         let report = running.report.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (outcome, error) = if cancelled {
-            (Outcome::Cancelled, None)
+            (Outcome::Canceled, None)
         } else {
             match &ended.result {
                 Ok(Done::Finished | Done::After(_)) => (Outcome::Finished, None),
@@ -695,13 +695,8 @@ impl Jobs {
             .collect();
         for (kind, at) in next_times {
             // Named as the kind's check is, where it has one.
-            let subject = self
-                .inner
-                .schedules
-                .iter()
-                .find(|s| s.kind == kind)
-                .map(|s| s.subject.clone())
-                .unwrap_or_default();
+            let subject =
+                self.inner.schedules.iter().find(|s| s.kind == kind).map(|s| s.subject.clone()).unwrap_or_default();
             coming.push(Coming { name: kind.to_owned(), kind, subject, at, check: false });
         }
         coming.sort_by(|a, b| a.at.cmp(&b.at).then_with(|| a.check.cmp(&b.check)).then_with(|| a.name.cmp(&b.name)));

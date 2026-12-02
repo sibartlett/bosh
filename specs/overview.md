@@ -591,6 +591,35 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   kind, and why ("waiting for the disk", "waiting for quiet hours, from
   02:00"); an administrator can pause a kind, run one now (it becomes
   Waiting) or cancel a job.
+- **What it did is kept.** A finished job's row leaves the queue, but each
+  *run* is recorded: one handler's go at a job, from its start to its end,
+  so a backlog that stops at quiet hours' end and goes on the next night
+  is two runs of the one job. A run keeps its kind, subject and class,
+  when it started and ended, and how it ended: **finished**; **stopped**
+  to go on later, with why (quiet hours ended, something started
+  playing, or the queue asked: a job that goes first wanted what it held,
+  or the server was stopping); **waiting** for what it needs (a provider
+  to ask); **failed**, to try again, with the error; **gave up**, with the
+  error; or **canceled**. Kinds that count say how many items the run
+  did, failed and left for later (sets of seek previews made, failed and
+  skipped; files probed; works matched; pictures fetched; files a scan
+  added or changed; backups made; lineups and guides refreshed; files
+  ranked) and a short line on what it did; a kind that doesn't count
+  still has its run, with its timing and outcome.
+- **Checks aren't runs.** A schedule is either something worth saying
+  when it next runs (the daily prune, ranking every file daily) or a
+  frequent **check** for work (every minute to every hour: probing,
+  matching, fetching pictures, walks, Live TV's due refreshes, whether the
+  daily backup is due, whether seek previews have a backlog). A run that
+  finds nothing to do, because it says so or because it's a check's run
+  and counted nothing, isn't kept: its kind's last check time is, so
+  checks every few minutes never crowd out what did something. Tasks'
+  Coming up leaves checks out, and shows instead when the kind next does
+  something worth saying: the daily backup's time, quiet hours' start for
+  seek previews, Live TV's next lineup or guide refresh, a schedule that
+  isn't a check.
+- **Kept 30 days**, removed by History's daily prune
+  ([ops.md](ops.md#history-and-the-dashboards-numbers)).
 
 ### Clients
 

@@ -262,7 +262,10 @@ async fn kinds_stats_and_busy_minutes() {
     assert_eq!(status, StatusCode::OK, "{stats}");
     assert_eq!(stats["days"], 3);
     let work = &stats["items"][0];
-    assert_eq!((work["runs"].as_u64(), work["failed_runs"].as_u64(), work["done"].as_u64()), (Some(2), Some(1), Some(4)));
+    assert_eq!(
+        (work["runs"].as_u64(), work["failed_runs"].as_u64(), work["done"].as_u64()),
+        (Some(2), Some(1), Some(4))
+    );
     assert_eq!(work["days"].as_array().unwrap().len(), 3);
     assert_eq!(work["days"][2]["done"], 4, "today");
     assert!(work["nights"].is_null(), "nothing waits for quiet hours");

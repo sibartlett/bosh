@@ -40,8 +40,8 @@ pub enum Outcome {
     Failed,
     /// It failed for good.
     GaveUp,
-    /// Someone cancelled it.
-    Cancelled,
+    /// Someone canceled it.
+    Canceled,
 }
 
 impl Outcome {
@@ -52,7 +52,7 @@ impl Outcome {
             Self::Waiting => "waiting",
             Self::Failed => "failed",
             Self::GaveUp => "gave_up",
-            Self::Cancelled => "cancelled",
+            Self::Canceled => "canceled",
         }
     }
 
@@ -63,7 +63,7 @@ impl Outcome {
             "waiting" => Self::Waiting,
             "failed" => Self::Failed,
             "gave_up" => Self::GaveUp,
-            "cancelled" => Self::Cancelled,
+            "canceled" => Self::Canceled,
             _ => return None,
         })
     }

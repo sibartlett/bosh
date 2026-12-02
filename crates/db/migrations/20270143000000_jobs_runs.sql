@@ -13,9 +13,9 @@ CREATE TABLE job_runs (
     ended INTEGER NOT NULL,
     -- finished; stopped (to go on later, `stopped_for` says why); waiting
     -- (it can't go on until what it needs comes); failed (to try again);
-    -- gave_up (failed for good); cancelled.
+    -- gave_up (failed for good); canceled.
     outcome TEXT NOT NULL
-        CHECK (outcome IN ('finished', 'stopped', 'waiting', 'failed', 'gave_up', 'cancelled')),
+        CHECK (outcome IN ('finished', 'stopped', 'waiting', 'failed', 'gave_up', 'canceled')),
     -- For `stopped`: quiet_hours (they ended), playback (something
     -- started playing) or asked (by the queue, for a job that goes first,
     -- or as the server stopped).

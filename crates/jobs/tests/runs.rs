@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use context::{Context, ManualClock, SeededRandom};
 use jobs::{
-    ATTEMPTS, BoxFuture, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, KindState, Outcome, RunFilter,
-    Schedule, StopWhy,
+    ATTEMPTS, BoxFuture, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, KindState, Outcome, RunFilter, Schedule,
+    StopWhy,
 };
 
 /// A backlog of `items`, done one at a time while it's quiet, going on
@@ -282,13 +282,13 @@ async fn a_run_stopped_for_playback_or_by_the_queue_says_so() {
     assert_eq!((idle.outcome, idle.stopped_for), (Outcome::Stopped, Some(StopWhy::Playback)));
     jobs.playing(false);
 
-    // Cancelled while it runs.
+    // Canceled while it runs.
     jobs.queue("test.work", "end", Class::New, false).await.unwrap();
     until("end runs", async || jobs.overview(0).await.unwrap().running.iter().any(|r| r.subject == "end")).await;
     let id = jobs.overview(0).await.unwrap().running.into_iter().find(|r| r.subject == "end").unwrap().id;
     jobs.cancel(id).await.unwrap();
-    until("cancelled", async || run_of(&jobs, "end").await.is_some()).await;
-    assert_eq!(run_of(&jobs, "end").await.unwrap().outcome, Outcome::Cancelled);
+    until("canceled", async || run_of(&jobs, "end").await.is_some()).await;
+    assert_eq!(run_of(&jobs, "end").await.unwrap().outcome, Outcome::Canceled);
     running.stop().await;
 }
 

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT min(coalesce(refreshed + refresh_hours * 3600000, 0)) AS \"at: i64\" FROM live_providers",
+  "describe": {
+    "columns": [
+      {
+        "name": "at: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a60a5fa487fc6b8d60d09966197ba2d99e8481d45895b4b89c72f5d8f7de3793"
+}

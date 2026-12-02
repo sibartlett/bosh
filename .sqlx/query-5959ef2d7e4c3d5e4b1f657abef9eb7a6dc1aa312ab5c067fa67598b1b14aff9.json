@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM job_kind_checks WHERE last_checked < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "5959ef2d7e4c3d5e4b1f657abef9eb7a6dc1aa312ab5c067fa67598b1b14aff9"
+}
