@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.path, c.work_id AS \"work!: Uuid\", c.id AS \"copy!: Uuid\", c.duration\n               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n               WHERE f.location_id = ?1 AND f.size = ?2 AND f.missing_since IS NULL\n               ORDER BY f.path, p.position LIMIT 50",
+  "query": "SELECT f.path, c.work_id AS \"work!: Uuid\", c.id AS \"copy!: Uuid\", c.duration\n               FROM files f JOIN copy_parts p ON p.file_id = f.id JOIN copies c ON c.id = p.copy_id\n               WHERE f.location_id = ?1 AND f.size = ?2 AND f.missing_since IS NULL\n               LIMIT 50",
   "describe": {
     "columns": [
       {
@@ -58,5 +58,5 @@
       true
     ]
   },
-  "hash": "f1e6752a9f8875251ad1fda35a1beb418d70e2a9b58bae1b7d732ce0f54734f9"
+  "hash": "802738ae2dccb00b12b15bae4e83d7c1f619b18cb32a9d66c770e28981df1d93"
 }

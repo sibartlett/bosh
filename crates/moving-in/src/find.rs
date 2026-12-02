@@ -249,9 +249,10 @@ pub(crate) async fn find(mi: &MovingIn, generation: u64) -> Result<Looked, MoveE
             if same.is_absolute() {
                 let n = folders::check(&same, &samples, &mut listed).await;
                 if n > 0 {
-                    (folder.path, folder.checked, folder.how) =
-                        (Some(folder.plex_path.clone()), n as u32, FolderHow::Known);
-                    known.push((folder.plex_path.clone(), folder.plex_path.clone()));
+                    // As the disk spells it, where it ignores case.
+                    let spelled = folders::spelled(&same, &mut listed).await.to_string_lossy().into_owned();
+                    known.push((folder.plex_path.clone(), spelled.clone()));
+                    (folder.path, folder.checked, folder.how) = (Some(spelled), n as u32, FolderHow::Known);
                     continue;
                 }
             }

@@ -20,7 +20,9 @@ const CANDIDATES_AT_MOST: usize = 400;
 /// listed by its size, however deep Plex's path.
 const WORK_AT_MOST: usize = 20_000;
 /// Names of a folder listed that count as one path checked.
-const NAMES_A_UNIT: usize = 64;
+const NAMES_A_UNIT: usize = 256;
+/// Names kept, of all the folders read while a plan looks.
+const LISTED_KEPT_AT_MOST: usize = 200_000;
 /// Names of a folder read at most, to find one whose case or form
 /// differs.
 const LISTED_AT_MOST: usize = 2_000;
@@ -34,9 +36,24 @@ pub fn fold(name: &str) -> String {
 }
 
 /// Folders' names, each folder read once while a plan looks for Plex's
-/// folders.
+/// folders; at most [`LISTED_KEPT_AT_MOST`] names in all, the rest read
+/// again.
 #[derive(Debug, Default)]
-pub struct Listed(HashMap<PathBuf, Vec<(String, OsString)>>);
+pub struct Listed {
+    names: HashMap<PathBuf, Vec<(String, OsString)>>,
+    kept: usize,
+}
+
+impl Listed {
+    fn keep(&mut self, dir: &Path, names: Vec<(String, OsString)>) {
+        if self.kept + names.len() > LISTED_KEPT_AT_MOST {
+            self.names.clear();
+            self.kept = 0;
+        }
+        self.kept += names.len();
+        self.names.insert(dir.to_owned(), names);
+    }
+}
 
 /// The disk asked, up to a budget ([`WORK_AT_MOST`]).
 struct Disk<'a> {
@@ -59,28 +76,27 @@ impl<'a> Disk<'a> {
     }
 
     /// `name` in `dir`: as written, else the one whose name folds the
-    /// same; as the disk spells it, where the disk's case differs but
-    /// opens it (macOS, a share) all the same.
+    /// same.
     async fn child(&mut self, dir: &Path, name: &str) -> Option<PathBuf> {
         if !self.spend(1) {
             return None;
         }
         let exact = dir.join(name);
-        let there = tokio::fs::metadata(&exact).await.is_ok();
-        let listed = self.list(dir).await;
-        let wanted = fold(name);
-        let names = self.listed.0.get(dir).filter(|_| listed);
-        if there && names.is_none_or(|names| names.iter().any(|(_, n)| n.to_str() == Some(name))) {
+        if tokio::fs::metadata(&exact).await.is_ok() {
             return Some(exact);
         }
-        let found = names?.iter().find(|(folded, _)| *folded == wanted).map(|(_, n)| dir.join(n));
-        found.or(there.then_some(exact))
+        if !self.list(dir).await {
+            return None;
+        }
+        let wanted = fold(name);
+        let found = self.listed.names.get(dir)?.iter().find(|(folded, _)| *folded == wanted)?;
+        Some(dir.join(&found.1))
     }
 
     /// Reads `dir`'s names once, if the budget allows: whether they're
     /// read.
     async fn list(&mut self, dir: &Path) -> bool {
-        if self.listed.0.contains_key(dir) {
+        if self.listed.names.contains_key(dir) {
             return true;
         }
         let mut names = Vec::new();
@@ -96,8 +112,37 @@ impl<'a> Disk<'a> {
             }
         }
         let units = 1 + names.len() / NAMES_A_UNIT;
-        self.listed.0.insert(dir.to_owned(), names);
+        self.listed.keep(dir, names);
         self.spend(units)
+    }
+
+    /// `path`, found, as the disk spells it: where a disk that ignores case
+    /// (macOS, a share) opened Plex's spelling, each name as listed. A name
+    /// listed as written, or a folder whose names weren't all read, keeps
+    /// its own.
+    async fn spelled(&mut self, path: &Path) -> PathBuf {
+        let mut out = PathBuf::new();
+        for part in path.components() {
+            let std::path::Component::Normal(name) = part else {
+                out.push(part);
+                continue;
+            };
+            let Some(text) = name.to_str() else {
+                out.push(name);
+                continue;
+            };
+            let _ = self.list(&out).await;
+            let listed = self.listed.names.get(&out).filter(|names| names.len() < LISTED_AT_MOST);
+            let disk = listed.and_then(|names| {
+                if names.iter().any(|(_, n)| n == name) {
+                    return None;
+                }
+                let wanted = fold(text);
+                names.iter().find(|(folded, _)| *folded == wanted).map(|(_, n)| n.clone())
+            });
+            out.push(disk.unwrap_or_else(|| name.to_owned()));
+        }
+        out
     }
 
     /// `names` under `base`, each found as [`Disk::child`] finds it.
@@ -167,9 +212,16 @@ pub async fn check(folder: &Path, samples: &[Sample], listed: &mut Listed) -> us
 }
 
 /// `names` under `base` here, each the one as written or whose name
-/// folds the same ([`derived`]'s folders).
+/// folds the same ([`derived`]'s folders), as the disk spells them.
 pub async fn resolve(base: &Path, names: &[String], listed: &mut Listed) -> Option<PathBuf> {
-    Disk::new(WORK_AT_MOST, listed).resolve(base, names).await
+    let mut disk = Disk::new(WORK_AT_MOST, listed);
+    let path = disk.resolve(base, names).await?;
+    Some(disk.spelled(&path).await)
+}
+
+/// `path` as the disk spells it ([`Disk::spelled`]).
+pub async fn spelled(path: &Path, listed: &mut Listed) -> PathBuf {
+    Disk::new(WORK_AT_MOST, listed).spelled(path).await
 }
 
 /// Where this server sees Plex's `plex_path`, given the folders a
@@ -455,8 +507,13 @@ async fn look_for_within(
             continue;
         }
         let found = disk.check(&candidate, samples).await;
+        if found == 0 {
+            continue;
+        }
+        // As the disk spells it, to tell whether a library here holds it.
+        let candidate = disk.spelled(&candidate).await;
         let rank = (found, held.iter().any(|root| candidate.starts_with(root)), depth);
-        if found > 0 && best.as_ref().is_none_or(|(_, best)| rank > *best) {
+        if best.as_ref().is_none_or(|(_, best)| rank > *best) {
             best = Some((candidate, rank));
         }
     }

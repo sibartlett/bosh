@@ -1444,7 +1444,7 @@ async fn what_plex_refuses_stays_behind_without_a_sign_in() {
 }
 
 /// A collection whose titles Plex refuses isn't made empty: it stays
-/// behind, saying so.
+/// behind, saying so. One already here is found again all the same.
 #[tokio::test]
 async fn a_collection_plex_wont_list_stays_behind() {
     let fake = FakePlex::start().await;
@@ -1453,20 +1453,31 @@ async fn a_collection_plex_wont_list_stays_behind() {
     let s = server(&fake).await;
     s.signed_in(&fake).await;
     let _ = s.plan().await;
-    fake.refuse_collections("501");
+    fake.refuse_collections("502");
     let request = StartRequest {
         people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
         ..StartRequest::default()
     };
     s.moving_in.start(s.account, s.profile, request).await.unwrap();
     let done = s.until(MoveStateName::Finished).await.run.unwrap();
-    let favorites = done.progress.care.collections.iter().find(|c| c.plex_key == "501").unwrap();
-    assert_eq!(favorites.how, moving_in::BroughtAs::NotMade);
-    assert_eq!(favorites.problem.as_deref(), Some("plex_unreadable"));
-    let titles: Vec<String> =
-        s.collections(s.library_named("Films").await).await.into_iter().map(|c| c.title).collect();
-    assert!(!titles.iter().any(|t| t == "Favorites"), "{titles:?}");
-    assert!(titles.iter().any(|t| t == "Science fiction"), "{titles:?}");
+    let science = done.progress.care.collections.iter().find(|c| c.plex_key == "502").unwrap();
+    assert_eq!(science.how, moving_in::BroughtAs::NotMade);
+    assert_eq!(science.problem.as_deref(), Some("plex_unreadable"));
+    let titles = async || -> Vec<String> {
+        s.collections(s.library_named("Films").await).await.into_iter().map(|c| c.title).collect()
+    };
+    let made = titles().await;
+    assert!(!made.iter().any(|t| t == "Science fiction"), "{made:?}");
+    assert!(made.iter().any(|t| t == "Favorites"), "{made:?}");
+
+    // Moving in again with Favorites' titles refused: found again.
+    fake.refuse_collections("501");
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in.start(s.account, s.profile, StartRequest { again: true, ..StartRequest::default() }).await.unwrap();
+    let again = s.until(MoveStateName::Finished).await.run.unwrap();
+    let favorites = again.progress.care.collections.iter().find(|c| c.plex_key == "501").unwrap();
+    assert_eq!(favorites.how, moving_in::BroughtAs::FoundAgain, "{favorites:?}");
 }
 
 /// A stopped move picked up with a protected Home user's PIN typed again
@@ -1742,5 +1753,5 @@ async fn a_plex_whose_history_ignores_when_is_read_by_place() {
     let alex = done.progress.people.iter().find(|p| p.name == "Alex").unwrap();
     assert_eq!(alex.plays, 2_500, "{alex:?}");
     let history = fake.requests().iter().filter(|r| r.contains("/status/sessions/history/all")).count();
-    assert!(history < 10, "read {history} pages");
+    assert!(history <= 5, "read {history} pages");
 }

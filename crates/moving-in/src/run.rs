@@ -1362,13 +1362,14 @@ impl MovingIn {
                     // of that second read again; or, a page all of one
                     // second, further into it.
                     let oldest = page.iter().filter_map(|p| p.viewed_at).filter(|at| *at > 0).min();
+                    let newest = page.iter().filter_map(|p| p.viewed_at).max();
                     let last = got == 0 || past || start.saturating_add(got) >= total || read >= plex::ITEMS_AT_MOST;
                     let Some(oldest) = oldest.filter(|_| !last) else { break };
-                    if by_place || before == Some(oldest) {
-                        start = start.saturating_add(got);
-                    } else if before.is_some_and(|before| oldest > before) {
+                    if !by_place && before.is_some_and(|before| newest > Some(before)) {
                         tracing::warn!("Plex's history isn't paged by when, read by place instead");
                         (by_place, before, start) = (true, None, start.saturating_add(got));
+                    } else if by_place || before == Some(oldest) {
+                        start = start.saturating_add(got);
                     } else {
                         (before, start) = (Some(oldest), 0);
                     }

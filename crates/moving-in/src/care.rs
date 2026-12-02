@@ -540,12 +540,11 @@ impl MovingIn {
             outcome.problem = Some("catalog.collections.titleEmpty".to_owned());
             return Ok(outcome);
         }
-        // What it holds on Plex now, in its order, as found here.
-        let Some(items) = plex_ok(server.collection_items(token, &item.rating_key).await, true)? else {
-            outcome.how = BroughtAs::NotMade;
-            outcome.problem = Some("plex_unreadable".to_owned());
-            return Ok(outcome);
-        };
+        // What it holds on Plex now, in its order, as found here. Plex
+        // refusing it leaves a new one unmade, not made empty.
+        let items = plex_ok(server.collection_items(token, &item.rating_key).await, true)?;
+        let unread = items.is_none();
+        let items = items.unwrap_or_default();
         let (works, not_found) = self.works_of(found, &items, Some(here.library), true).await?;
         let works: Vec<Uuid> = works.into_iter().take(catalog::COLLECTION_WORKS_AT_MOST).collect();
         outcome.works = works.len() as u64;
@@ -560,6 +559,7 @@ impl MovingIn {
         // of it comes (plex.md#plex-collections-that-are-box-sets). Never a
         // smart one or a tool's, nor one holding anything else.
         if !item.smart
+            && !unread
             && !outcome.by_a_tool
             && not_found == 0
             && seasons == 0
@@ -615,6 +615,11 @@ impl MovingIn {
                 return Ok(outcome);
             }
             Here::None => {}
+        }
+        if unread {
+            outcome.how = BroughtAs::NotMade;
+            outcome.problem = Some("plex_unreadable".to_owned());
+            return Ok(outcome);
         }
         let mut rule = None;
         if item.smart {
