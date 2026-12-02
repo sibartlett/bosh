@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT p.work_id AS \"id!: Uuid\" FROM works w JOIN progress p ON p.work_id = w.id\n                   LEFT JOIN work_states s ON s.profile_id = p.profile_id AND s.work_id = p.work_id\n               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind <> 'episode'\n                 AND COALESCE(s.hidden, 0) = 0\n                 AND NOT (COALESCE(s.watched, 0) = 1 AND p.updated <= COALESCE(s.last_watched, p.updated))",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "progress",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a4f38ce774b3d37c64cb20bcd5d32eba0c3627803f74148aa8758c8af78747d8"
+}

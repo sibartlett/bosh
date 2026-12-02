@@ -398,6 +398,8 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         );
         // Pictures chosen on Plex are kept in `blobs/`.
         moving_in.set_blobs(blobs.clone());
+        // The order per-file background work goes in (scanning.md#the-order).
+        let [rank_changed, rank_all] = catalog::Ranks::schedules();
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
             .cpu(cpu)
             .handler(moving_in.handler())
@@ -422,6 +424,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
             .handler(live_refresh)
             .handler(live_guide)
             .schedule(live::Live::schedule())
+            .handler(catalog::Ranks::new(catalog.clone()))
+            .schedule(rank_changed)
+            .schedule(rank_all)
             .handler(previews.clone())
             .schedule(playback::Previews::schedule())
             .capacity(playback::previews::TRANSCODER_SLOT, playback::previews::TRANSCODER_SLOTS)

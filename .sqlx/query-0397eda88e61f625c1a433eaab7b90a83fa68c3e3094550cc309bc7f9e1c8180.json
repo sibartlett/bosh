@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM ranks_changed WHERE root_id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "0397eda88e61f625c1a433eaab7b90a83fa68c3e3094550cc309bc7f9e1c8180"
+}

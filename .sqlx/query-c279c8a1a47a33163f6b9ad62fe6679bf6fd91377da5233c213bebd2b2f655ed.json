@@ -1,0 +1,57 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"file!: Uuid\", f.location_id AS \"location!: Uuid\", f.path,\n                      MIN(COALESCE(f.modified, f.added), f.added) AS \"appeared!: i64\"\n               FROM file_ranks k JOIN files f ON f.id = k.file_id\n               WHERE (k.root_id IN (SELECT unhex(value) FROM json_each(?1))\n                      OR k.file_id IN (SELECT unhex(value) FROM json_each(?1)))\n                 AND NOT EXISTS (SELECT 1 FROM copy_parts p WHERE p.file_id = f.id)",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "appeared!: i64",
+        "ordinal": 3,
+        "type_info": "Null",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "c279c8a1a47a33163f6b9ad62fe6679bf6fd91377da5233c213bebd2b2f655ed"
+}

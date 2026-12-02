@@ -806,8 +806,9 @@ previews in the web.
 Markers, chapter pictures and subtitle extraction follow, each adding its
 row; each library's subtitle switch is kept for that (no setting for it
 existed before, so nothing moved). What isn't built yet of what's below:
-- what's likely to be watched soon goes first only as titles are opened
-  (in Waiting); the rest of the backlog goes newest file first;
+- what's likely to be watched soon goes ahead of quiet hours only as
+  titles are opened (in Waiting); the backlog goes in
+  [the order](#the-order), but all of it in quiet hours;
 - it doesn't wait for other programs keeping the processors busy, nor
   for first scans or a move from Plex;
 - one file at a time per location stands in for per disk, and two at
@@ -881,6 +882,56 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   /api/v1/libraries/{id}/background/{kind}` removes what was made for a
   library with the kind off.
 
+### The order
+
+Every per-file job's backlog (seek previews now; markers, chapter
+pictures, subtitle extraction and artwork fetched for files as they're
+built) goes in one order: the files most likely to be played next first.
+Best first:
+
+1. **Next up and Continue Watching**, across every profile, none
+   weighted over another: each show's place (its episode part way, else
+   its next one), and anything else part way through.
+2. **My List**, any profile's: the whole title.
+3. **Played in the last 30 days** (History, or a place kept; marking
+   watched by hand isn't a play): the rest of that show, or the film.
+4. **Recently added**: files that appeared in the last 30 days, by the
+   file's own date (its modified time, or when a scan found it if that's
+   earlier, never the order a scan found them in), the title with the
+   newest file first.
+5. **Everything else.**
+
+Within a tier titles go by their sort title, then id; a title's files go
+from its start: seasons (or albums) in order, then episodes (or tracks),
+specials after, extras last, a copy's parts in order. So a big import that arrives in one scan goes by title, a show from
+its first episode.
+
+- **Kept, not worked out per page**: the catalog keeps a key per file
+  (`file_ranks`) that sorts as the order goes. Triggers mark a title as
+  it changes: a play or a place kept (History and resume), a watched
+  mark, My List, files added or gone, its episodes renumbered. A job
+  (`background.rank`, Upkeep, one at a time) ranks marked titles again
+  every quarter hour, and everything once a day, as the 30 days move on
+  (stopped, the daily one goes on from the title it got to). A new file
+  is ranked by its path, in the last tier, until then.
+- **Next up here sees every episode**: each profile's limits aren't the
+  catalog's to read, so a profile's place is worked out as one that sees
+  everything would; an episode hidden from it may rank in its place.
+- **One way to read it**: `Catalog::files_by_rank(location, filter,
+  after, limit)` gives a location's files in the order, past a cursor
+  (keyset, as [api.md](api.md#listings) pages). Each kind of work brings
+  its own filter, what it still has to do, so files done aren't read.
+- **Stopping and going on**: a job keeps the cursor of the last file it
+  finished as its checkpoint, and goes on past it, so the file it was
+  making is made again; but when a file still to do now ranks before the
+  cursor (begun, put in My List or added since, or passed over as it
+  couldn't be read), it starts from the top again, where what's done is
+  left out. A file whose rank changes while a pass goes on is found by
+  the next pass, which starts from the top, so nothing is passed over for
+  good.
+- **Opened titles** still go first, at once, in Waiting (above), whatever
+  their place.
+
 ### Seek previews
 
 - **What's made**: for each video file, a thumbnail every 2 to 10
@@ -895,7 +946,7 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   ([catalog.md](catalog.md#artwork), [ops.md](ops.md#the-data-folder)),
   with the set's interval, size, count and the transcoder's
   `trickplay_version`. A newer version makes them again, in quiet hours,
-  what's likely to be watched first.
+  what's likely to be watched first ([the order](#the-order)).
 - **One width** for every client: 320 is what Jellyfin's apps and the web
   player show, and a second width would double the space for little.
 - **Space**: about 0.4 to 0.5 MB a sheet, so about 3 to 4 MB for a

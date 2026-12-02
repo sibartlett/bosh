@@ -156,6 +156,18 @@ impl Setup {
         self.catalog.previews_of_file(file).await.unwrap().is_some()
     }
 
+    /// Whether a location's backlog job kept where it stopped.
+    async fn stopped_at(&self, location: Uuid) -> bool {
+        let checkpoint: Option<Vec<u8>> =
+            sqlx::query_scalar("SELECT checkpoint FROM jobs WHERE kind = 'playback.previews' AND subject = ?1")
+                .bind(location.to_string())
+                .fetch_optional(self.db.read())
+                .await
+                .unwrap()
+                .flatten();
+        checkpoint.is_some_and(|c| !c.is_empty())
+    }
+
     async fn failed(&self) -> u64 {
         self.catalog.failed_previews(10).await.unwrap().1
     }
@@ -297,8 +309,10 @@ async fn make_them_now_makes_the_backlog_outside_quiet_hours_but_not_while_anyon
 }
 
 #[tokio::test]
-async fn the_backlog_is_made_in_quiet_hours_newest_first() {
-    let s = setup(&["Heat", "Ronin"]).await;
+async fn the_backlog_is_made_in_quiet_hours_in_the_shared_order() {
+    // Found in one scan, Skyfall last: the newest file, which the backlog
+    // once made first, so a big import went backwards by title.
+    let s = setup(&["Heat", "Ronin", "Skyfall"]).await;
     s.jobs.quiet_hours(false);
     let version = s.previews.version().unwrap();
     let locations = s.catalog.locations_to_preview(version).await.unwrap();
@@ -306,14 +320,66 @@ async fn the_backlog_is_made_in_quiet_hours_newest_first() {
     // Outside quiet hours, it waits.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(s.fake.trickplays.lock().unwrap().is_empty());
+    // Ronin in someone's My List goes first; the rest by title.
+    let ronin = s.work_of(s.file("Ronin")).await;
+    s.catalog.set_listed(Uuid::from_u128(1), ronin, true).await.unwrap();
+    // As the ranking job does, every quarter hour.
+    s.catalog.rank_changed(&|| false).await.unwrap();
     s.jobs.quiet_hours(true);
-    s.until(|| async { s.made(s.file("Heat")).await && s.made(s.file("Ronin")).await }).await;
-    // The newest file first.
-    let asked = s.fake.trickplays.lock().unwrap().clone();
-    assert!(asked[0].path.contains("Ronin"), "{asked:?}");
+    s.until(|| async { s.fake.trickplays.lock().unwrap().len() == 3 }).await;
+    let asked: Vec<String> = s.fake.trickplays.lock().unwrap().iter().map(|r| r.path.clone()).collect();
+    for (at, name) in ["Ronin", "Heat", "Skyfall"].iter().enumerate() {
+        assert!(asked[at].contains(name), "{asked:?}");
+    }
+    s.until(|| async { s.made(s.file("Skyfall")).await }).await;
     let counts = s.catalog.preview_counts(version).await.unwrap();
-    assert_eq!((counts.files, counts.made, counts.to_go), (2, 2, 0));
+    assert_eq!((counts.files, counts.made, counts.to_go), (3, 3, 0));
     assert!(s.catalog.locations_to_preview(version).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn a_backlog_stopped_as_quiet_hours_end_goes_on_from_where_it_was() {
+    let s = setup(&["Heat", "slow", "Skyfall"]).await;
+    let version = s.previews.version().unwrap();
+    let locations = s.catalog.locations_to_preview(version).await.unwrap();
+    s.previews.queue_locations(&s.jobs, &locations).await.unwrap();
+    // Quiet hours end while the second is being made.
+    s.until(|| async { s.fake.trickplays.lock().unwrap().len() == 2 }).await;
+    s.jobs.quiet_hours(false);
+    s.until(|| s.stopped_at(locations[0])).await;
+    assert!(s.made(s.file("Heat")).await);
+    assert!(!s.made(s.file("slow")).await);
+    // The next night, it goes on with the one it stopped at.
+    s.jobs.quiet_hours(true);
+    s.until(|| async { s.made(s.file("Skyfall")).await }).await;
+    assert!(s.made(s.file("slow")).await);
+    let asked: Vec<String> = s.fake.trickplays.lock().unwrap().iter().map(|r| r.path.clone()).collect();
+    assert_eq!(asked.len(), 4, "{asked:?}");
+    for (at, name) in ["Heat", "slow", "slow", "Skyfall"].iter().enumerate() {
+        assert!(asked[at].contains(name), "{asked:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_title_ranked_ahead_of_where_the_backlog_stopped_goes_first_when_it_goes_on() {
+    let s = setup(&["Heat", "slow", "Skyfall"]).await;
+    let version = s.previews.version().unwrap();
+    let locations = s.catalog.locations_to_preview(version).await.unwrap();
+    s.previews.queue_locations(&s.jobs, &locations).await.unwrap();
+    s.until(|| async { s.fake.trickplays.lock().unwrap().len() == 2 }).await;
+    s.jobs.quiet_hours(false);
+    s.until(|| s.stopped_at(locations[0])).await;
+    // Skyfall put in My List meanwhile: past where it stopped, but in a
+    // better tier.
+    let skyfall = s.work_of(s.file("Skyfall")).await;
+    s.catalog.set_listed(Uuid::from_u128(1), skyfall, true).await.unwrap();
+    s.catalog.rank_changed(&|| false).await.unwrap();
+    s.jobs.quiet_hours(true);
+    s.until(|| async { s.made(s.file("slow")).await && s.made(s.file("Skyfall")).await }).await;
+    let asked: Vec<String> = s.fake.trickplays.lock().unwrap().iter().map(|r| r.path.clone()).collect();
+    for (at, name) in ["Heat", "slow", "Skyfall", "slow"].iter().enumerate() {
+        assert!(asked[at].contains(name), "{asked:?}");
+    }
 }
 
 #[tokio::test]
