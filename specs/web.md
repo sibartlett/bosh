@@ -1167,8 +1167,18 @@ as an unknown one does.
     **Cancel**, and how many more.
   - **Trying again later**: failed jobs with the reason, the try and the
     next time; Try now and Cancel.
-  - **Coming up**: the scheduler's next runs (the daily backup, refreshes,
-    walks of locations that can't be watched).
+  - **Coming up**: what next does something worth saying (the daily
+    backup, quiet hours' start for seek previews, guide refreshes, the
+    daily ranking); the frequent checks for work are left out
+    ([overview.md](overview.md#work-and-the-scheduler)).
+  - The data for a page of what background work did (its web build is to
+    come): each kind summed up (what it's doing, its last run and what it
+    did, its last check that found nothing, its next time); the runs of
+    the last 30 days, newest first, by kind or failures only (runs that
+    failed, or whose items did); each kind's numbers over 1 to 30 days (runs, failures, items a day, the time an
+    item takes, and for seek previews' backlog the last 7 nights); and
+    the last 24 hours by hour, the minutes background work ran against
+    the minutes something played.
   - A canceled job is queued again when it's next needed; canceling one
     that hasn't started asks nothing.
 - **The dashboard**, over the last 24 hours (by hour), 7 days or 30 days
@@ -1246,7 +1256,25 @@ confirmed web-client session:
   jobs in order, and with `&class=` only those waiting in that class (a
   kind may wait in two, each its own row; a class that isn't one is a
   400). `POST /api/v1/jobs/kinds/{kind}/pause` and `/resume`;
-  `POST /api/v1/jobs/{id}/run-now`; `DELETE /api/v1/jobs/{id}`.
+  `POST /api/v1/jobs/{id}/run-now`; `DELETE /api/v1/jobs/{id}`. Coming
+  up's entries say `check: true` for a frequent check for work.
+- `GET /api/v1/jobs/kinds`: each kind's `state` (`running`, `paused`,
+  `retrying`, `waiting` or `idle`), `last_run`, `last_checked`, `next`
+  (when it next does something worth saying) and `next_check`.
+- `GET /api/v1/jobs/runs?kind=&failures=true&after=&limit=`: the runs
+  kept, newest first by when they ended, a listing
+  ([api.md](api.md#listings)). A run has its `job`, `kind`, `class`,
+  `subject`, `started`, `ended`, `outcome` (`finished`, `stopped`,
+  `waiting`, `failed`, `gave_up`, `canceled`), `stopped_for`
+  (`quiet_hours`, `playback`, `asked`), the items it counted (`done`,
+  `failed`, `skipped`), its `summary` and its `error`.
+- `GET /api/v1/jobs/stats?days=7`: by kind over 1 to 30 days in the
+  server's time zone, the runs and failed runs, items done, failed and
+  skipped, `busy_ms`, `per_item_ms`, a bucket a day, and `nights` (the
+  last 7, noon to noon) for work that waits for quiet hours.
+- `GET /api/v1/jobs/busy`: the last 24 hours by hour, as the dashboard's:
+  `busy_minutes`, the minutes background work ran, and `playing_minutes`,
+  the minutes something played.
 
 ## When things go wrong
 

@@ -147,6 +147,7 @@ impl Fetcher {
             kind: FETCH,
             subject: String::new(),
             class: Class::Upkeep,
+            check: true,
         }
     }
 
@@ -442,6 +443,11 @@ impl Handler for Fetcher {
                 Ok(fetched) => fetched,
                 Err(err) => return Err(JobError::retry(err.to_string())),
             };
+            job.done(fetched.fetched as u64);
+            job.failed(fetched.failed as u64);
+            if fetched.fetched + fetched.failed == 0 && !fetched.stopped {
+                job.nothing_to_do();
+            }
             if fetched.fetched + fetched.failed > 0 {
                 tracing::info!(
                     fetched = fetched.fetched,

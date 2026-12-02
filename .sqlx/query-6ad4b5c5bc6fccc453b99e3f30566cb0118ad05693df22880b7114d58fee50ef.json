@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT kind AS \"kind!: String\", max(not_before > ?1) AS \"delayed!: i64\" FROM jobs\n           WHERE running = 0 AND attempts > 0 GROUP BY kind ORDER BY kind",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind!: String",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "delayed!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "6ad4b5c5bc6fccc453b99e3f30566cb0118ad05693df22880b7114d58fee50ef"
+}

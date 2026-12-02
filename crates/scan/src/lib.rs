@@ -1001,6 +1001,43 @@ impl Scanner {
     }
 }
 
+/// Says what a scan did, for its record. One that changed nothing (a
+/// walk that found the folder as it was, a location offline, files still
+/// being written, folders that can't be read) found nothing to do:
+/// re-scans every few minutes aren't kept as runs. So a folder that has
+/// just become unreadable isn't kept either, as a scan doesn't know which
+/// it couldn't read before.
+fn report_scan(job: &JobCx, s: &Scanned) {
+    let parts = [
+        (s.added, "added"),
+        (s.changed, "changed"),
+        (s.moved, "moved"),
+        (s.returned, "back"),
+        (usize::try_from(s.removed).unwrap_or(usize::MAX), "removed"),
+        (s.missing, "missing"),
+        (s.nfos, "NFOs read"),
+        (s.artwork, "pictures"),
+        (s.subtitles, "subtitles"),
+    ];
+    let said: Vec<String> = parts.iter().filter(|(n, _)| *n > 0).map(|(n, what)| format!("{n} {what}")).collect();
+    // Files still being written, and folders that stay unreadable, are
+    // found again by every re-scan: on their own they're nothing new.
+    if said.is_empty() {
+        job.nothing_to_do();
+        return;
+    }
+    job.done((s.added + s.changed + s.moved + s.returned) as u64);
+    job.skipped((s.settling + s.unreadable) as u64);
+    let mut also = String::new();
+    if s.settling > 0 {
+        also.push_str(&format!("; {} still being written", s.settling));
+    }
+    if s.unreadable > 0 {
+        also.push_str(&format!("; {} folders unreadable", s.unreadable));
+    }
+    job.summary(format!("Files: {}{also}", said.join(", ")));
+}
+
 impl Handler for Scanner {
     fn kind(&self) -> &'static str {
         SCAN_LOCATION
@@ -1013,6 +1050,8 @@ impl Handler for Scanner {
             };
             let mut scanned = Scanned::default();
             let result = self.scan_into(location, || job.should_stop(), &mut scanned).await;
+            // What it wrote stands, even when it then failed.
+            report_scan(&job, &scanned);
             if result.is_err() && scanned.added > 0 {
                 // Batches put files in copies before it failed: a retry
                 // finds them known, so their works are followed up now.

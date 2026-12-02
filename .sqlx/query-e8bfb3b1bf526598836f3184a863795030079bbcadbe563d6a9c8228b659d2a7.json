@@ -1,0 +1,182 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id: Uuid\", job_id AS \"job_id: Uuid\", kind, subject, class, started, ended, outcome,\n                      stopped_for, done, failed, skipped, summary, error\n               FROM job_runs\n               WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND (?1 IS NULL OR kind = ?1)\n                 AND (?2 IS NULL OR ended < ?2 OR (ended = ?2 AND id < ?3))\n               ORDER BY ended DESC, id DESC LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "job_id: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "job_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "subject",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "subject"
+          }
+        }
+      },
+      {
+        "name": "class",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "class"
+          }
+        }
+      },
+      {
+        "name": "started",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "started"
+          }
+        }
+      },
+      {
+        "name": "ended",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "name": "outcome",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "name": "stopped_for",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "stopped_for"
+          }
+        }
+      },
+      {
+        "name": "done",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "done"
+          }
+        }
+      },
+      {
+        "name": "failed",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "failed"
+          }
+        }
+      },
+      {
+        "name": "skipped",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "skipped"
+          }
+        }
+      },
+      {
+        "name": "summary",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "e8bfb3b1bf526598836f3184a863795030079bbcadbe563d6a9c8228b659d2a7"
+}

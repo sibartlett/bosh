@@ -1,0 +1,496 @@
+//! What background work did, for Activity → Tasks (web.md#activity): each
+//! kind summed up, the runs kept (overview.md#work-and-the-scheduler), a
+//! page at a time, each kind's numbers over a window, and the minutes
+//! background work ran against the minutes something played. For
+//! confirmed administrators' web-client sessions only, as the queue is.
+
+use axum::Json;
+use axum::extract::rejection::QueryRejection;
+use axum::extract::{Query, State};
+use axum::http::HeaderMap;
+use axum::response::{IntoResponse, Response};
+use jobs::{Bucket, KindState, KindStats, Outcome, Run, RunFilter, StopWhy};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use crate::AppState;
+use crate::error::{ApiError, ErrorCode};
+use crate::paging;
+use crate::tasks::{ClassName, KIND_NAME_AT_MOST, SubjectView, Subjects, internal, watching};
+use crate::time::rfc3339;
+
+/// Days the stats cover unless asked.
+const STATS_DAYS: u32 = 7;
+/// The most days the stats cover: as long as runs are kept.
+const STATS_DAYS_AT_MOST: u32 = 30;
+
+/// How a run ended.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum OutcomeName {
+    /// It did all it had to (or all it could for now, to look again later).
+    Finished,
+    /// It stopped to go on later: `stopped_for` says why.
+    Stopped,
+    /// It can't go on until what it needs comes (a provider to ask).
+    Waiting,
+    /// It failed, and tries again later.
+    Failed,
+    /// It failed for good.
+    GaveUp,
+    /// Someone canceled it.
+    Canceled,
+}
+
+impl From<Outcome> for OutcomeName {
+    fn from(o: Outcome) -> Self {
+        match o {
+            Outcome::Finished => Self::Finished,
+            Outcome::Stopped => Self::Stopped,
+            Outcome::Waiting => Self::Waiting,
+            Outcome::Failed => Self::Failed,
+            Outcome::GaveUp => Self::GaveUp,
+            Outcome::Canceled => Self::Canceled,
+        }
+    }
+}
+
+/// Why a run stopped to go on later.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum StoppedForName {
+    /// Quiet hours ended: the backlog waits for the next.
+    QuietHours,
+    /// Something started playing.
+    Playback,
+    /// The queue asked: a job that goes first wanted what it held, or the
+    /// server was stopping.
+    Asked,
+}
+
+impl From<StopWhy> for StoppedForName {
+    fn from(w: StopWhy) -> Self {
+        match w {
+            StopWhy::QuietHours => Self::QuietHours,
+            StopWhy::Playback => Self::Playback,
+            StopWhy::Asked => Self::Asked,
+        }
+    }
+}
+
+/// One run of a job.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RunView {
+    id: Uuid,
+    /// The queue's job it was a run of: a backlog's nights share it.
+    job: Uuid,
+    kind: String,
+    class: ClassName,
+    subject: Option<SubjectView>,
+    /// When it started and ended (RFC 3339).
+    started: String,
+    ended: String,
+    outcome: OutcomeName,
+    /// For `stopped`, why.
+    stopped_for: Option<StoppedForName>,
+    /// Items done, failed and left for later, as the kind counts them
+    /// (sets of seek previews made, files probed, works matched); 0 for a
+    /// kind that doesn't count.
+    done: u64,
+    failed: u64,
+    skipped: u64,
+    /// A short line on what it did, in English, where the kind says one.
+    summary: Option<String>,
+    /// For `failed` and `gave_up`, why.
+    error: Option<String>,
+}
+
+fn run_view(run: Run, subjects: &Subjects) -> RunView {
+    RunView {
+        id: run.id,
+        job: run.job,
+        subject: subjects.of(&run.kind, &run.subject),
+        kind: run.kind,
+        class: run.class.into(),
+        started: rfc3339(run.started),
+        ended: rfc3339(run.ended),
+        outcome: run.outcome.into(),
+        stopped_for: run.stopped_for.map(StoppedForName::from),
+        done: run.done,
+        failed: run.failed,
+        skipped: run.skipped,
+        summary: run.summary,
+        error: run.error,
+    }
+}
+
+/// What a kind is doing.
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum KindStateName {
+    /// A job of it runs.
+    Running,
+    /// Someone paused it.
+    Paused,
+    /// A job of it waits out a failure.
+    Retrying,
+    /// Jobs of it wait their turn, or a later time.
+    Waiting,
+    /// Nothing of it is in the queue.
+    Idle,
+}
+
+impl From<KindState> for KindStateName {
+    fn from(s: KindState) -> Self {
+        match s {
+            KindState::Running => Self::Running,
+            KindState::Paused => Self::Paused,
+            KindState::Retrying => Self::Retrying,
+            KindState::Waiting => Self::Waiting,
+            KindState::Idle => Self::Idle,
+        }
+    }
+}
+
+/// A kind, summed up.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct KindSummaryView {
+    kind: String,
+    state: KindStateName,
+    /// Its last run kept, if any is.
+    last_run: Option<RunView>,
+    /// Its last check that found nothing to do (RFC 3339): such checks
+    /// aren't kept as runs.
+    last_checked: Option<String>,
+    /// When it next does something worth saying (RFC 3339): a scheduled
+    /// run that isn't a check, or its own next time (the daily backup's,
+    /// quiet hours' start for seek previews, the next guide refresh).
+    /// Due now, it's the next check, which does it, unless the kind runs.
+    next: Option<String>,
+    /// Its next check for work, where a schedule checks (RFC 3339).
+    next_check: Option<String>,
+}
+
+/// Every kind, summed up.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct KindSummariesView {
+    /// By kind.
+    items: Vec<KindSummaryView>,
+}
+
+/// Each kind of background work summed up: what it's doing, its last run
+/// and what it did, its last check that found nothing, and when it next
+/// does something worth saying. Every kind this server runs, and any
+/// other with runs kept.
+#[utoipa::path(
+    get,
+    path = "/jobs/kinds",
+    operation_id = "list_job_kinds",
+    tag = "activity",
+    responses(
+        (status = 200, description = "Every kind", body = KindSummariesView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn kinds(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = watching(&state, &headers).await {
+        return *response;
+    }
+    let summaries = match state.jobs.kind_summaries().await {
+        Ok(summaries) => summaries,
+        Err(err) => return internal(err),
+    };
+    let subjects = Subjects::read(&state).await;
+    let items = summaries
+        .into_iter()
+        .map(|k| KindSummaryView {
+            kind: k.kind,
+            state: k.state.into(),
+            last_run: k.last_run.map(|r| run_view(r, &subjects)),
+            last_checked: k.last_checked.map(rfc3339),
+            next: k.next.map(rfc3339),
+            next_check: k.next_check.map(rfc3339),
+        })
+        .collect();
+    Json(KindSummariesView { items }).into_response()
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct RunsQuery {
+    /// Only this kind's runs.
+    kind: Option<String>,
+    /// Only runs that failed (once or for good), or had items that failed.
+    failures: Option<bool>,
+    /// 1 to 200; 50 unless asked.
+    limit: Option<i64>,
+    /// The page after this one: an earlier answer's `next`.
+    after: Option<String>,
+}
+
+/// A page of runs.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct RunsView {
+    /// The newest first, by when they ended.
+    items: Vec<RunView>,
+    /// Passed as `after`, the next page; none at the end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next: Option<String>,
+}
+
+/// The runs of background work kept (30 days), the newest first, a page at
+/// a time, by kind or failures only. A check that found nothing to do
+/// isn't a run here: its kind's `last_checked` says when it was.
+#[utoipa::path(
+    get,
+    path = "/jobs/runs",
+    operation_id = "list_job_runs",
+    tag = "activity",
+    params(RunsQuery),
+    responses(
+        (status = 200, description = "A page of runs", body = RunsView),
+        (status = 400, description = "`limit`, `after` or the query can't be used", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn runs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<RunsQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = watching(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Query(query)) = query else { return paging::bad_query() };
+    let limit = match paging::limit(query.limit) {
+        Ok(limit) => limit,
+        Err(response) => return *response,
+    };
+    // Where the page before ended: its last run's end, and its id.
+    let before = match paging::after::<i64>(query.after.as_deref()) {
+        Ok(after) => after.map(|(id, at)| (at, id)),
+        Err(response) => return *response,
+    };
+    let kind = match query.kind.filter(|k| !k.is_empty()) {
+        Some(kind) if kind.len() > KIND_NAME_AT_MOST => {
+            return ApiError::new(ErrorCode::BadRequest, "activity.notAQuery").into_response();
+        }
+        kind => kind,
+    };
+    let filter = RunFilter { kind, failures: query.failures.unwrap_or(false), before };
+    // One more than the page, to know whether there's another.
+    let mut runs = match state.jobs.runs(&filter, limit + 1).await {
+        Ok(runs) => runs,
+        Err(err) => return internal(err),
+    };
+    let more = runs.len() > usize::try_from(limit).unwrap_or(usize::MAX);
+    runs.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+    let next = runs.last().filter(|_| more).map(|r| paging::write_keys(r.id, &r.ended));
+    let subjects = Subjects::read(&state).await;
+    Json(RunsView { items: runs.into_iter().map(|r| run_view(r, &subjects)).collect(), next }).into_response()
+}
+
+#[derive(Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct StatsQuery {
+    /// Days, today the last: 1 to 30; 7 unless asked.
+    days: Option<i64>,
+}
+
+/// What a kind did in a day or a night.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct StatsBucketView {
+    /// Its start (RFC 3339).
+    start: String,
+    runs: u64,
+    /// Items done, failed and left for later.
+    done: u64,
+    failed: u64,
+    skipped: u64,
+    /// How long its runs took, added up, in milliseconds.
+    busy_ms: i64,
+}
+
+impl From<&Bucket> for StatsBucketView {
+    fn from(b: &Bucket) -> Self {
+        Self {
+            start: rfc3339(b.start),
+            runs: b.runs,
+            done: b.done,
+            failed: b.failed,
+            skipped: b.skipped,
+            busy_ms: b.busy_ms,
+        }
+    }
+}
+
+/// What a kind did over the window.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct KindStatsView {
+    kind: String,
+    /// Runs, and of them those that failed (once or for good) or had
+    /// items that failed.
+    runs: u64,
+    failed_runs: u64,
+    /// Items done, failed and left for later.
+    done: u64,
+    failed: u64,
+    skipped: u64,
+    /// How long its runs took, added up, in milliseconds.
+    busy_ms: i64,
+    /// The time an item took, on average, in milliseconds: the runs that
+    /// did items over the items done. Null with none done.
+    per_item_ms: Option<i64>,
+    /// Each day of the window, the oldest first (runs count in the day
+    /// they started).
+    days: Vec<StatsBucketView>,
+    /// For work that waits for quiet hours (seek previews' backlog): the
+    /// last 7 nights, noon to noon, the oldest first, counting only the
+    /// backlog's runs. Null for other kinds.
+    nights: Option<Vec<StatsBucketView>>,
+}
+
+impl From<&KindStats> for KindStatsView {
+    fn from(k: &KindStats) -> Self {
+        Self {
+            kind: k.kind.clone(),
+            runs: k.runs,
+            failed_runs: k.failed_runs,
+            done: k.done,
+            failed: k.failed,
+            skipped: k.skipped,
+            busy_ms: k.busy_ms,
+            per_item_ms: k.per_item_ms,
+            days: k.days.iter().map(StatsBucketView::from).collect(),
+            nights: k.nights.as_ref().map(|n| n.iter().map(StatsBucketView::from).collect()),
+        }
+    }
+}
+
+/// Each kind's numbers over the window.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct JobStatsView {
+    /// The days covered.
+    days: u32,
+    /// The server's time zone, whose midnights and noons the days and
+    /// nights start at.
+    time_zone: String,
+    /// By kind; kinds with no runs in the window aren't here.
+    items: Vec<KindStatsView>,
+}
+
+/// What each kind of background work did over the last few days, in the
+/// server's time zone: runs and failures, items done a day, the time an
+/// item takes on average, and for seek previews' backlog, what each of the
+/// last 7 nights did.
+#[utoipa::path(
+    get,
+    path = "/jobs/stats",
+    operation_id = "get_job_stats",
+    tag = "activity",
+    params(StatsQuery),
+    responses(
+        (status = 200, description = "Each kind's numbers", body = JobStatsView),
+        (status = 400, description = "The query can't be read", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 422, description = "`days` isn't 1 to 30", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn stats(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    query: Result<Query<StatsQuery>, QueryRejection>,
+) -> Response {
+    if let Err(response) = watching(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Query(query)) = query else {
+        return ApiError::new(ErrorCode::BadRequest, "activity.notAQuery").into_response();
+    };
+    let Some(days) = u32::try_from(query.days.unwrap_or(i64::from(STATS_DAYS)))
+        .ok()
+        .filter(|d| (1..=STATS_DAYS_AT_MOST).contains(d))
+    else {
+        return ApiError::invalid("days", "activity.notADays").into_response();
+    };
+    let stats = match state.jobs.stats(days).await {
+        Ok(stats) => stats,
+        Err(err) => return internal(err),
+    };
+    Json(JobStatsView {
+        days,
+        time_zone: state.context.zone().name().to_owned(),
+        items: stats.iter().map(KindStatsView::from).collect(),
+    })
+    .into_response()
+}
+
+/// An hour's minutes.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BusyHourView {
+    /// Its start (RFC 3339).
+    start: String,
+    /// Minutes in which background work ran.
+    busy_minutes: u32,
+    /// Minutes in which something played.
+    playing_minutes: u32,
+}
+
+/// The last 24 hours by hour.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BusyView {
+    /// The server's time zone, whose hours these are.
+    time_zone: String,
+    /// The oldest first, the last being this hour.
+    hours: Vec<BusyHourView>,
+}
+
+/// The last 24 hours by hour, as the dashboard's: the minutes in each that
+/// background work ran (any job, a check that found nothing too short to
+/// count) against the minutes something played, whoever's.
+#[utoipa::path(
+    get,
+    path = "/jobs/busy",
+    operation_id = "get_job_busy",
+    tag = "activity",
+    responses(
+        (status = 200, description = "The series", body = BusyView),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator, or administration needs confirming", body = ApiError),
+        (status = 503, description = "The server reads no numbers", body = ApiError),
+    ),
+    extensions(("x-access" = json!("admin_session"))),
+)]
+pub(crate) async fn busy(State(state): State<AppState>, headers: HeaderMap) -> Response {
+    if let Err(response) = watching(&state, &headers).await {
+        return *response;
+    }
+    let Some(machine) = state.machine.get() else {
+        return ApiError::new(ErrorCode::Unavailable, "activity.noNumbers").into_response();
+    };
+    let (starts, playing) = match machine.playing_by_hour().await {
+        Ok(read) => read,
+        Err(err) => return internal(err),
+    };
+    let busy = match state.jobs.busy_minutes(&starts).await {
+        Ok(busy) => busy,
+        Err(err) => return internal(err),
+    };
+    let hours = starts
+        .iter()
+        .zip(busy.iter().zip(&playing))
+        .map(|(&start, (&busy, &playing))| BusyHourView {
+            start: rfc3339(start),
+            busy_minutes: busy,
+            playing_minutes: playing,
+        })
+        .collect();
+    Json(BusyView { time_zone: state.context.zone().name().to_owned(), hours }).into_response()
+}

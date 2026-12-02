@@ -1,0 +1,630 @@
+//! What background work did ([overview.md](../../../specs/overview.md#work-and-the-scheduler)):
+//! a row per run of a job, from its start to its end, with how it ended
+//! and what it counted; kept [`RUNS_KEPT`], for Activity → Tasks.
+//!
+//! A run that found nothing to do (a frequent check with no work) isn't
+//! kept: its kind's last check is, so checks every few minutes don't
+//! crowd out what did something.
+
+use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
+
+use db::{Db, DbError};
+use uuid::Uuid;
+
+use crate::Class;
+
+/// How long runs are kept.
+pub const RUNS_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
+/// The longest summary kept, in characters.
+const SUMMARY_AT_MOST: usize = 200;
+/// The longest error kept, in characters.
+const ERROR_AT_MOST: usize = 1000;
+/// Nights in a kind's series of nights.
+pub const NIGHTS: usize = 7;
+/// A night runs from noon to noon, named by the day it starts.
+const NIGHT_STARTS_AT: u32 = 12 * 60;
+const MINUTE_MS: i64 = 60_000;
+
+/// How a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Outcome {
+    /// It did all it had to (or all it could for now, to look again later).
+    Finished,
+    /// It stopped at a checkpoint, to go on later: [`Run::stopped_for`]
+    /// says why.
+    Stopped,
+    /// It can't go on until what it needs comes (a provider to ask).
+    Waiting,
+    /// It failed, and tries again later.
+    Failed,
+    /// It failed for good.
+    GaveUp,
+    /// Someone canceled it.
+    Canceled,
+}
+
+impl Outcome {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Finished => "finished",
+            Self::Stopped => "stopped",
+            Self::Waiting => "waiting",
+            Self::Failed => "failed",
+            Self::GaveUp => "gave_up",
+            Self::Canceled => "canceled",
+        }
+    }
+
+    pub fn of(text: &str) -> Option<Self> {
+        Some(match text {
+            "finished" => Self::Finished,
+            "stopped" => Self::Stopped,
+            "waiting" => Self::Waiting,
+            "failed" => Self::Failed,
+            "gave_up" => Self::GaveUp,
+            "canceled" => Self::Canceled,
+            _ => return None,
+        })
+    }
+
+    /// A failure, once or for good.
+    pub fn is_failure(self) -> bool {
+        matches!(self, Self::Failed | Self::GaveUp)
+    }
+}
+
+impl Run {
+    /// It failed, or items in it did: what Tasks lists as failures.
+    pub fn has_failures(&self) -> bool {
+        self.outcome.is_failure() || self.failed > 0
+    }
+}
+
+/// Why a run stopped to go on later.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum StopWhy {
+    /// Quiet hours ended: the backlog waits for the next.
+    QuietHours,
+    /// Something started playing.
+    Playback,
+    /// The queue asked: a job that goes first wanted what it held, or the
+    /// server was stopping.
+    Asked,
+}
+
+impl StopWhy {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::QuietHours => "quiet_hours",
+            Self::Playback => "playback",
+            Self::Asked => "asked",
+        }
+    }
+
+    pub fn of(text: &str) -> Option<Self> {
+        Some(match text {
+            "quiet_hours" => Self::QuietHours,
+            "playback" => Self::Playback,
+            "asked" => Self::Asked,
+            _ => return None,
+        })
+    }
+
+    /// As kept in a running job's stop flag: 0 is not asked to stop.
+    pub(crate) fn code(self) -> u8 {
+        match self {
+            Self::QuietHours => 1,
+            Self::Playback => 2,
+            Self::Asked => 3,
+        }
+    }
+
+    pub(crate) fn of_code(code: u8) -> Option<Self> {
+        Some(match code {
+            1 => Self::QuietHours,
+            2 => Self::Playback,
+            3 => Self::Asked,
+            _ => return None,
+        })
+    }
+}
+
+/// What a running job says of its run, through
+/// [`JobCx`](crate::JobCx)'s `done`, `failed`, `skipped`, `summary`,
+/// `stopped_for` and `nothing_to_do`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Report {
+    pub done: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    pub summary: Option<String>,
+    pub stopped_for: Option<StopWhy>,
+    pub nothing: bool,
+}
+
+impl Report {
+    /// It said it did nothing, or said nothing at all.
+    pub fn is_empty(&self) -> bool {
+        self.done == 0 && self.failed == 0 && self.skipped == 0 && self.summary.is_none()
+    }
+}
+
+/// One run of a job.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Run {
+    pub id: Uuid,
+    /// The queue's job it was a run of.
+    pub job: Uuid,
+    pub kind: String,
+    pub subject: String,
+    pub class: Class,
+    /// When it started and ended (milliseconds since 1970).
+    pub started: i64,
+    pub ended: i64,
+    pub outcome: Outcome,
+    pub stopped_for: Option<StopWhy>,
+    /// Items done, failed and left for later, as the job counted them.
+    pub done: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    pub summary: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Which runs to list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunFilter {
+    /// Only this kind's.
+    pub kind: Option<String>,
+    /// Only those that failed (once or for good), or had items that
+    /// failed.
+    pub failures: bool,
+    /// Only those before this place (when it ended, and its id), newest
+    /// first: the page after one that ended there.
+    pub before: Option<(i64, Uuid)>,
+}
+
+/// Text as kept: at most `most` characters, without control characters
+/// but line breaks turned to spaces.
+pub(crate) fn bounded(text: &str, most: usize) -> String {
+    text.chars()
+        .map(|c| if c == '\n' || c == '\r' || c == '\t' { ' ' } else { c })
+        .filter(|c| !c.is_control())
+        .take(most)
+        .collect::<String>()
+        .trim()
+        .to_owned()
+}
+
+pub(crate) fn bounded_summary(text: &str) -> Option<String> {
+    Some(bounded(text, SUMMARY_AT_MOST)).filter(|s| !s.is_empty())
+}
+
+fn count(n: i64) -> u64 {
+    u64::try_from(n).unwrap_or(0)
+}
+
+fn signed(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+pub(crate) async fn insert(db: &Db, run: &Run) -> Result<(), DbError> {
+    let class = run.class.number();
+    let outcome = run.outcome.as_str();
+    let stopped_for = run.stopped_for.map(StopWhy::as_str);
+    let (done, failed, skipped) = (signed(run.done), signed(run.failed), signed(run.skipped));
+    let summary = run.summary.as_deref().and_then(bounded_summary);
+    let error = run.error.as_deref().map(|e| bounded(e, ERROR_AT_MOST));
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, stopped_for, done, failed,
+             skipped, summary, error)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
+        run.id,
+        run.job,
+        run.kind,
+        run.subject,
+        class,
+        run.started,
+        run.ended,
+        outcome,
+        stopped_for,
+        done,
+        failed,
+        skipped,
+        summary,
+        error,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A kind checked and found nothing to do at `at`.
+pub(crate) async fn checked(db: &Db, kind: &str, at: i64) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "INSERT INTO job_kind_checks (kind, last_checked) VALUES (?1, ?2)
+         ON CONFLICT (kind) DO UPDATE SET last_checked = max(last_checked, excluded.last_checked)",
+        kind,
+        at,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Removes runs that ended before `before`, and checks as old: how many
+/// runs went.
+pub(crate) async fn prune(db: &Db, before: i64) -> Result<u64, DbError> {
+    let mut tx = db.write().await?;
+    let gone = sqlx::query!("DELETE FROM job_runs WHERE ended < ?1", before).execute(&mut *tx).await?.rows_affected();
+    sqlx::query!("DELETE FROM job_kind_checks WHERE last_checked < ?1", before).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(gone)
+}
+
+struct Row {
+    id: Uuid,
+    job_id: Uuid,
+    kind: String,
+    subject: String,
+    class: i64,
+    started: i64,
+    ended: i64,
+    outcome: String,
+    stopped_for: Option<String>,
+    done: i64,
+    failed: i64,
+    skipped: i64,
+    summary: Option<String>,
+    error: Option<String>,
+}
+
+impl From<Row> for Run {
+    fn from(r: Row) -> Self {
+        Self {
+            id: r.id,
+            job: r.job_id,
+            kind: r.kind,
+            subject: r.subject,
+            class: Class::from_number(r.class).unwrap_or(Class::Idle),
+            started: r.started,
+            ended: r.ended,
+            outcome: Outcome::of(&r.outcome).unwrap_or(Outcome::Finished),
+            stopped_for: r.stopped_for.as_deref().and_then(StopWhy::of),
+            done: count(r.done),
+            failed: count(r.failed),
+            skipped: count(r.skipped),
+            summary: r.summary,
+            error: r.error,
+        }
+    }
+}
+
+/// Runs, newest first, as `filter` says, at most `limit`.
+pub(crate) async fn page(db: &Db, filter: &RunFilter, limit: i64) -> Result<Vec<Run>, DbError> {
+    let kind = filter.kind.as_deref();
+    let (before_at, before_id) = match filter.before {
+        Some((at, id)) => (Some(at), Some(id)),
+        None => (None, None),
+    };
+    // The failures' partial index is used only where its condition is
+    // written out, so failures are a query of their own.
+    let rows = if filter.failures {
+        sqlx::query_as!(
+            Row,
+            r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
+                      stopped_for, done, failed, skipped, summary, error
+               FROM job_runs
+               WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND (?1 IS NULL OR kind = ?1)
+                 AND (?2 IS NULL OR ended < ?2 OR (ended = ?2 AND id < ?3))
+               ORDER BY ended DESC, id DESC LIMIT ?4"#,
+            kind,
+            before_at,
+            before_id,
+            limit,
+        )
+        .fetch_all(db.read())
+        .await?
+    } else {
+        sqlx::query_as!(
+            Row,
+            r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
+                      stopped_for, done, failed, skipped, summary, error
+               FROM job_runs
+               WHERE (?1 IS NULL OR kind = ?1) AND (?2 IS NULL OR ended < ?2 OR (ended = ?2 AND id < ?3))
+               ORDER BY ended DESC, id DESC LIMIT ?4"#,
+            kind,
+            before_at,
+            before_id,
+            limit,
+        )
+        .fetch_all(db.read())
+        .await?
+    };
+    Ok(rows.into_iter().map(Run::from).collect())
+}
+
+/// Each kind's last run.
+pub(crate) async fn last_of_each_kind(db: &Db) -> Result<Vec<Run>, DbError> {
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT r.id AS "id!: Uuid", r.job_id AS "job_id!: Uuid", r.kind AS "kind!", r.subject AS "subject!",
+                  r.class AS "class!", r.started AS "started!", r.ended AS "ended!", r.outcome AS "outcome!",
+                  r.stopped_for, r.done AS "done!", r.failed AS "failed!", r.skipped AS "skipped!", r.summary, r.error
+           FROM (SELECT kind, max(ended) AS ended FROM job_runs GROUP BY kind) AS l
+           JOIN job_runs r ON r.id = (SELECT id FROM job_runs WHERE kind = l.kind AND ended = l.ended
+                                      ORDER BY id DESC LIMIT 1)
+           ORDER BY r.kind"#
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows.into_iter().map(Run::from).collect())
+}
+
+/// Each kind's last check that found nothing to do.
+pub(crate) async fn checks(db: &Db) -> Result<HashMap<String, i64>, DbError> {
+    let rows = sqlx::query!("SELECT kind, last_checked FROM job_kind_checks").fetch_all(db.read()).await?;
+    Ok(rows.into_iter().map(|r| (r.kind, r.last_checked)).collect())
+}
+
+/// Runs going at any time from `from` to `to`, the oldest first.
+pub(crate) async fn between(db: &Db, from: i64, to: i64) -> Result<Vec<Run>, DbError> {
+    let rows = sqlx::query_as!(
+        Row,
+        r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
+                  stopped_for, done, failed, skipped, summary, error
+           FROM job_runs WHERE ended >= ?1 AND started <= ?2
+           ORDER BY started, id"#,
+        from,
+        to,
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows.into_iter().map(Run::from).collect())
+}
+
+/// What a kind did in a day or a night.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Bucket {
+    /// Its start (milliseconds since 1970).
+    pub start: i64,
+    pub runs: u64,
+    pub done: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    /// How long its runs took, added up, in milliseconds.
+    pub busy_ms: i64,
+}
+
+impl Bucket {
+    fn add(&mut self, run: &Run) {
+        self.runs += 1;
+        self.done += run.done;
+        self.failed += run.failed;
+        self.skipped += run.skipped;
+        self.busy_ms = self.busy_ms.saturating_add(run.ended.saturating_sub(run.started).max(0));
+    }
+}
+
+/// What a kind did over a window.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KindStats {
+    pub kind: String,
+    /// Runs, and of them those that failed (once or for good) or had
+    /// items that failed.
+    pub runs: u64,
+    pub failed_runs: u64,
+    /// Items done, failed and left for later.
+    pub done: u64,
+    pub failed: u64,
+    pub skipped: u64,
+    /// How long its runs took, added up, in milliseconds.
+    pub busy_ms: i64,
+    /// The time an item took, on average, in milliseconds: the runs that
+    /// did items, over the items done. `None` with none done.
+    pub per_item_ms: Option<i64>,
+    /// Each day in the window, the oldest first.
+    pub days: Vec<Bucket>,
+    /// For work that waits for quiet hours (the Idle class): the last
+    /// [`NIGHTS`] nights, noon to noon, the oldest first, counting only
+    /// its Idle runs (the backlog's, not what was made at once for a
+    /// title opened).
+    pub nights: Option<Vec<Bucket>>,
+}
+
+/// The starts of the last `days` days in `zone`, today last.
+pub(crate) fn day_starts(zone: &context::Zone, now: i64, days: u32) -> Vec<i64> {
+    let today = zone.date_at(now);
+    (0..i64::from(days))
+        .rev()
+        .map(|n| {
+            let day = today.checked_sub(context::jiff::Span::new().days(n)).unwrap_or(today);
+            zone.at(day, 0)
+        })
+        .collect()
+}
+
+/// The starts of the last [`NIGHTS`] nights in `zone`, the one going on
+/// (or last ended, before noon) last.
+pub(crate) fn night_starts(zone: &context::Zone, now: i64) -> Vec<i64> {
+    let today = zone.date_at(now);
+    let anchor = if zone.at(today, NIGHT_STARTS_AT) <= now { today } else { today.yesterday().unwrap_or(today) };
+    (0..i64::try_from(NIGHTS).unwrap_or(7))
+        .rev()
+        .map(|n| {
+            let day = anchor.checked_sub(context::jiff::Span::new().days(n)).unwrap_or(anchor);
+            zone.at(day, NIGHT_STARTS_AT)
+        })
+        .collect()
+}
+
+/// Each kind's numbers from `runs`, over the days starting at `days` (to
+/// `now`) and the nights starting at `nights`. A run counts in the bucket
+/// it started in.
+pub(crate) fn stats(runs: &[Run], days: &[i64], nights: &[i64], now: i64) -> Vec<KindStats> {
+    let from = days.first().copied().unwrap_or(now);
+    let index = |starts: &[i64], at: i64| starts.iter().rposition(|&s| s <= at);
+    let mut kinds: BTreeMap<&str, (KindStats, i64, u64, bool)> = BTreeMap::new();
+    for run in runs {
+        let (stats, item_ms, items, idle) = kinds.entry(run.kind.as_str()).or_insert_with(|| {
+            let stats = KindStats {
+                kind: run.kind.clone(),
+                days: days.iter().map(|&start| Bucket { start, ..Bucket::default() }).collect(),
+                nights: Some(nights.iter().map(|&start| Bucket { start, ..Bucket::default() }).collect()),
+                ..KindStats::default()
+            };
+            (stats, 0, 0, false)
+        });
+        if run.class == Class::Idle
+            && let Some(i) = index(nights, run.started)
+            && let Some(night) = stats.nights.as_mut().and_then(|n| n.get_mut(i))
+        {
+            *idle = true;
+            night.add(run);
+        }
+        if run.started < from || run.started > now {
+            continue;
+        }
+        if let Some(day) = index(days, run.started).and_then(|i| stats.days.get_mut(i)) {
+            day.add(run);
+        }
+        let took = run.ended.saturating_sub(run.started).max(0);
+        stats.runs += 1;
+        stats.failed_runs += u64::from(run.has_failures());
+        stats.done += run.done;
+        stats.failed += run.failed;
+        stats.skipped += run.skipped;
+        stats.busy_ms = stats.busy_ms.saturating_add(took);
+        if run.done > 0 {
+            *item_ms = item_ms.saturating_add(took);
+            *items += run.done;
+        }
+    }
+    kinds
+        .into_values()
+        .filter(|(stats, _, _, idle)| stats.runs > 0 || *idle)
+        .map(|(mut stats, item_ms, items, idle)| {
+            stats.per_item_ms = (items > 0).then(|| item_ms / signed(items));
+            if !idle {
+                stats.nights = None;
+            }
+            stats
+        })
+        .collect()
+}
+
+/// For each bucket starting at `starts` (the last ending at `now`), the
+/// minutes in which any of `spans` (start, end) was going: a minute with
+/// two going at once counts once.
+pub fn busy_minutes(starts: &[i64], now: i64, spans: &[(i64, i64)]) -> Vec<u32> {
+    let Some(&from) = starts.first() else { return Vec::new() };
+    let minutes = usize::try_from(now.saturating_sub(from) / MINUTE_MS + 1).unwrap_or(0);
+    let mut busy = vec![false; minutes];
+    for &(start, end) in spans {
+        let (start, end) = (start.max(from), end.min(now));
+        if end < start {
+            continue;
+        }
+        let first = usize::try_from((start - from) / MINUTE_MS).unwrap_or(0);
+        let last = usize::try_from((end - from) / MINUTE_MS).unwrap_or(0).min(minutes.saturating_sub(1));
+        for minute in busy.iter_mut().take(last + 1).skip(first) {
+            *minute = true;
+        }
+    }
+    let mut counts = vec![0u32; starts.len()];
+    for (m, &on) in busy.iter().enumerate() {
+        if !on {
+            continue;
+        }
+        let at = from + i64::try_from(m).unwrap_or(0) * MINUTE_MS;
+        if let Some(i) = starts.iter().rposition(|&s| s <= at) {
+            counts[i] += 1;
+        }
+    }
+    counts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HOUR: i64 = 3_600_000;
+
+    fn run(kind: &str, class: Class, started: i64, took: i64, done: u64, outcome: Outcome) -> Run {
+        Run {
+            id: Uuid::nil(),
+            job: Uuid::nil(),
+            kind: kind.into(),
+            subject: String::new(),
+            class,
+            started,
+            ended: started + took,
+            outcome,
+            stopped_for: None,
+            done,
+            failed: 0,
+            skipped: 0,
+            summary: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn stats_count_items_by_day_and_night() {
+        let utc = context::Zone::utc();
+        // Day 20,000 at 15:00.
+        let now = 20_000 * 24 * HOUR + 15 * HOUR;
+        let days = day_starts(&utc, now, 2);
+        assert_eq!(days, [now - 15 * HOUR - 24 * HOUR, now - 15 * HOUR]);
+        let nights = night_starts(&utc, now);
+        assert_eq!(nights.len(), NIGHTS);
+        assert_eq!(*nights.last().unwrap(), now - 3 * HOUR, "tonight's started at noon");
+        let last_night = now - 13 * HOUR; // 2:00 this morning
+        let runs = [
+            run("p", Class::Idle, last_night, 2 * HOUR, 40, Outcome::Stopped),
+            run("p", Class::Waiting, now - HOUR, 60_000, 1, Outcome::Finished),
+            run("p", Class::Idle, now - 30 * 24 * HOUR, HOUR, 9, Outcome::Finished),
+            run("m", Class::Upkeep, now - 2 * HOUR, 1_000, 0, Outcome::Failed),
+        ];
+        let stats = stats(&runs, &days, &nights, now);
+        assert_eq!(stats.len(), 2);
+        let m = &stats[0];
+        assert_eq!((m.kind.as_str(), m.runs, m.failed_runs, m.per_item_ms), ("m", 1, 1, None));
+        assert!(m.nights.is_none(), "no Idle runs");
+        let p = &stats[1];
+        assert_eq!((p.runs, p.done), (2, 41), "the run before the window doesn't count");
+        assert_eq!(p.per_item_ms, Some((2 * HOUR + 60_000) / 41));
+        assert_eq!(p.days[1].done, 41);
+        let nights = p.nights.as_ref().unwrap();
+        assert_eq!(nights[NIGHTS - 2].done, 40, "last night's backlog, not the title opened today");
+        assert_eq!(nights[NIGHTS - 1].done, 0);
+    }
+
+    #[test]
+    fn before_noon_the_last_night_is_the_one_ending() {
+        let utc = context::Zone::utc();
+        let now = 20_000 * 24 * HOUR + 3 * HOUR;
+        assert_eq!(*night_starts(&utc, now).last().unwrap(), now - 3 * HOUR - 12 * HOUR);
+    }
+
+    #[test]
+    fn busy_minutes_count_each_minute_once() {
+        let starts = [0, HOUR];
+        let now = 2 * HOUR - 1;
+        let spans = [(0, 10 * 60_000 - 1), (5 * 60_000, 12 * 60_000 - 1), (HOUR - 60_000, HOUR + 60_000)];
+        assert_eq!(busy_minutes(&starts, now, &spans), [13, 2]);
+        assert_eq!(busy_minutes(&starts, now, &[(-5 * HOUR, 10 * HOUR)]), [60, 60], "clipped to the window");
+    }
+
+    #[test]
+    fn text_is_bounded() {
+        assert_eq!(bounded("a\nb\u{7}c", 10), "a bc");
+        assert_eq!(bounded_summary("  "), None);
+        assert_eq!(bounded(&"x".repeat(500), SUMMARY_AT_MOST).len(), SUMMARY_AT_MOST);
+    }
+}

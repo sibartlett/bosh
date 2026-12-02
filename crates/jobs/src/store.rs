@@ -416,6 +416,20 @@ pub(crate) async fn waiting_counts(db: &Db, now: i64) -> Result<Vec<WaitingCount
         .collect())
 }
 
+/// The kinds with jobs that failed and wait to try again: with whether
+/// any still waits out a failure's delay at `now` (else they wait their
+/// turn, the delay over).
+pub(crate) async fn retrying_kinds(db: &Db, now: i64) -> Result<Vec<(String, bool)>, DbError> {
+    let rows = sqlx::query!(
+        r#"SELECT kind AS "kind!: String", max(not_before > ?1) AS "delayed!: i64" FROM jobs
+           WHERE running = 0 AND attempts > 0 GROUP BY kind ORDER BY kind"#,
+        now
+    )
+    .fetch_all(db.read())
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.kind, r.delayed != 0)).collect())
+}
+
 /// Jobs waiting out a failure, the soonest try first, at most `limit`; and
 /// how many there are. A paused kind's are left out: they're with its
 /// row ([`waiting_counts`], [`of_kind`]), where it's resumed.

@@ -600,6 +600,20 @@ impl Machine {
         Ok(dashboard)
     }
 
+    /// The last 24 hours by hour, as the dashboard's: each hour's start,
+    /// and the minutes in it something played, whoever's (Activity →
+    /// Tasks sets them against the minutes background work ran).
+    pub async fn playing_by_hour(&self) -> Result<(Vec<i64>, Vec<u32>), db::DbError> {
+        let playback = &self.inner.playback;
+        let now = playback.wall_ms();
+        let starts = bucket_starts(&playback.context().zone(), now, Range::Day);
+        let from = starts.first().copied().unwrap_or(now);
+        let spans: Vec<(i64, i64)> =
+            self.plays_between(from, now).await?.into_iter().map(|p| (p.started, p.ended.unwrap_or(now))).collect();
+        let minutes = jobs::runs::busy_minutes(&starts, now, &spans);
+        Ok((starts, minutes))
+    }
+
     async fn minutes(&self, from: i64, to: i64) -> Result<Vec<Minute>, db::DbError> {
         Ok(sqlx::query_as!(
             Minute,

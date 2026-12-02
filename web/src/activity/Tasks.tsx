@@ -60,7 +60,7 @@ export function Tasks() {
           {data.retrying_total > 0 && <Retrying data={data} />}
         </>
       )}
-      {data.coming.length > 0 && <Coming data={data} />}
+      {data.coming.some((c) => !c.check) && <Coming data={data} />}
     </>
   );
 }
@@ -453,15 +453,18 @@ function Coming({ data }: { data: Jobs }) {
     <section className="tasks-sec" aria-labelledby="t-coming">
       <h2 id="t-coming">{t("tasks.coming")}</h2>
       <ul className="coming">
-        {data.coming.map((c) => {
-          const what = subjectWords(c.subject);
-          return (
-            <li key={`${c.kind}-${c.at}-${what}`}>
-              <time dateTime={c.at}>{comingAt(new Date(c.at))}</time>
-              <span>{what ? `${kindName(c.kind)}: ${what}` : kindName(c.kind)}</span>
-            </li>
-          );
-        })}
+        {/* Frequent checks for work aren't worth saying: each kind's next real time is. */}
+        {data.coming
+          .filter((c) => !c.check)
+          .map((c) => {
+            const what = subjectWords(c.subject);
+            return (
+              <li key={`${c.kind}-${c.at}-${what}`}>
+                <time dateTime={c.at}>{comingAt(new Date(c.at))}</time>
+                <span>{what ? `${kindName(c.kind)}: ${what}` : kindName(c.kind)}</span>
+              </li>
+            );
+          })}
       </ul>
     </section>
   );

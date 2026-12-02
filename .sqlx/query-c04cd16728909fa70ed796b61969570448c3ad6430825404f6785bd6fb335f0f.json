@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT kind, last_checked FROM job_kind_checks",
+  "describe": {
+    "columns": [
+      {
+        "name": "kind",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_kind_checks",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "last_checked",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_kind_checks",
+            "name": "last_checked"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "c04cd16728909fa70ed796b61969570448c3ad6430825404f6785bd6fb335f0f"
+}

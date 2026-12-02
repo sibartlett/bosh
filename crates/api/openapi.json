@@ -5283,6 +5283,100 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/jobs/busy": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The last 24 hours by hour, as the dashboard's: the minutes in each that\nbackground work ran (any job, a check that found nothing too short to\ncount) against the minutes something played, whoever's.",
+        "operationId": "get_job_busy",
+        "responses": {
+          "200": {
+            "description": "The series",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusyView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server reads no numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/kinds": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "Each kind of background work summed up: what it's doing, its last run\nand what it did, its last check that found nothing, and when it next\ndoes something worth saying. Every kind this server runs, and any\nother with runs kept.",
+        "operationId": "list_job_kinds",
+        "responses": {
+          "200": {
+            "description": "Every kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KindSummariesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/jobs/kinds/{kind}/pause": {
       "post": {
         "tags": [
@@ -5383,6 +5477,171 @@
           },
           "404": {
             "description": "No such kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/runs": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "The runs of background work kept (30 days), the newest first, a page at\na time, by kind or failures only. A check that found nothing to do\nisn't a run here: its kind's `last_checked` says when it was.",
+        "operationId": "list_job_runs",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only this kind's runs.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "failures",
+            "in": "query",
+            "description": "Only runs that failed (once or for good), or had items that failed.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 200; 50 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "description": "The page after this one: an earlier answer's `next`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`limit`, `after` or the query can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/jobs/stats": {
+      "get": {
+        "tags": [
+          "activity"
+        ],
+        "summary": "What each kind of background work did over the last few days, in the\nserver's time zone: runs and failures, items done a day, the time an\nitem takes on average, and for seek previews' backlog, what each of the\nlast 7 nights did.",
+        "operationId": "get_job_stats",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days, today the last: 1 to 30; 7 unless asked.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Each kind's numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JobStatsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The query can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`days` isn't 1 to 30",
             "content": {
               "application/json": {
                 "schema": {
@@ -22039,6 +22298,54 @@
         },
         "additionalProperties": false
       },
+      "BusyHourView": {
+        "type": "object",
+        "description": "An hour's minutes.",
+        "required": [
+          "start",
+          "busy_minutes",
+          "playing_minutes"
+        ],
+        "properties": {
+          "busy_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes in which background work ran.",
+            "minimum": 0
+          },
+          "playing_minutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes in which something played.",
+            "minimum": 0
+          },
+          "start": {
+            "type": "string",
+            "description": "Its start (RFC 3339)."
+          }
+        }
+      },
+      "BusyView": {
+        "type": "object",
+        "description": "The last 24 hours by hour.",
+        "required": [
+          "time_zone",
+          "hours"
+        ],
+        "properties": {
+          "hours": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BusyHourView"
+            },
+            "description": "The oldest first, the last being this hour."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The server's time zone, whose hours these are."
+          }
+        }
+      },
       "ByMethodView": {
         "type": "object",
         "description": "Plays in a bucket, by how they play: for hours, the most at once; for\ndays, the plays started.",
@@ -23200,15 +23507,20 @@
       },
       "ComingView": {
         "type": "object",
-        "description": "One of the scheduler's next runs.",
+        "description": "One of the scheduler's next runs, or a kind's own next time (the\ndaily backup's, quiet hours' start for seek previews, a guide's next\nrefresh).",
         "required": [
           "kind",
-          "at"
+          "at",
+          "check"
         ],
         "properties": {
           "at": {
             "type": "string",
             "description": "When (RFC 3339)."
+          },
+          "check": {
+            "type": "boolean",
+            "description": "A frequent check for work (every few minutes, every hour), not\nsomething worth saying: Coming up leaves it out."
           },
           "kind": {
             "type": "string",
@@ -26218,6 +26530,34 @@
           }
         }
       },
+      "JobStatsView": {
+        "type": "object",
+        "description": "Each kind's numbers over the window.",
+        "required": [
+          "days",
+          "time_zone",
+          "items"
+        ],
+        "properties": {
+          "days": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The days covered.",
+            "minimum": 0
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KindStatsView"
+            },
+            "description": "By kind; kinds with no runs in the window aren't here."
+          },
+          "time_zone": {
+            "type": "string",
+            "description": "The server's time zone, whose midnights and noons the days and\nnights start at."
+          }
+        }
+      },
       "JobView": {
         "type": "object",
         "description": "A job waiting.",
@@ -26507,6 +26847,157 @@
             "format": "int64",
             "description": "How many wait in all.",
             "minimum": 0
+          }
+        }
+      },
+      "KindStateName": {
+        "type": "string",
+        "description": "What a kind is doing.",
+        "enum": [
+          "running",
+          "paused",
+          "retrying",
+          "waiting",
+          "idle"
+        ]
+      },
+      "KindStatsView": {
+        "type": "object",
+        "description": "What a kind did over the window.",
+        "required": [
+          "kind",
+          "runs",
+          "failed_runs",
+          "done",
+          "failed",
+          "skipped",
+          "busy_ms",
+          "days"
+        ],
+        "properties": {
+          "busy_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long its runs took, added up, in milliseconds."
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StatsBucketView"
+            },
+            "description": "Each day of the window, the oldest first (runs count in the day\nthey started)."
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items done, failed and left for later.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "failed_runs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "kind": {
+            "type": "string"
+          },
+          "nights": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/StatsBucketView"
+            },
+            "description": "For work that waits for quiet hours (seek previews' backlog): the\nlast 7 nights, noon to noon, the oldest first, counting only the\nbacklog's runs. Null for other kinds."
+          },
+          "per_item_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The time an item took, on average, in milliseconds: the runs that\ndid items over the items done. Null with none done."
+          },
+          "runs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Runs, and of them those that failed (once or for good) or had\nitems that failed.",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "KindSummariesView": {
+        "type": "object",
+        "description": "Every kind, summed up.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/KindSummaryView"
+            },
+            "description": "By kind."
+          }
+        }
+      },
+      "KindSummaryView": {
+        "type": "object",
+        "description": "A kind, summed up.",
+        "required": [
+          "kind",
+          "state"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "last_checked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its last check that found nothing to do (RFC 3339): such checks\naren't kept as runs."
+          },
+          "last_run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunView",
+                "description": "Its last run kept, if any is."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it next does something worth saying (RFC 3339): a scheduled\nrun that isn't a check, or its own next time (the daily backup's,\nquiet hours' start for seek previews, the next guide refresh).\nDue now, it's the next check, which does it, unless the kind runs."
+          },
+          "next_check": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its next check for work, where a schedule checks (RFC 3339)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/KindStateName"
           }
         }
       },
@@ -28386,6 +28877,18 @@
           }
         },
         "additionalProperties": false
+      },
+      "OutcomeName": {
+        "type": "string",
+        "description": "How a run ended.",
+        "enum": [
+          "finished",
+          "stopped",
+          "waiting",
+          "failed",
+          "gave_up",
+          "canceled"
+        ]
       },
       "OutputAnswer": {
         "type": "object",
@@ -32789,6 +33292,100 @@
           }
         }
       },
+      "RunView": {
+        "type": "object",
+        "description": "One run of a job.",
+        "required": [
+          "id",
+          "job",
+          "kind",
+          "class",
+          "started",
+          "ended",
+          "outcome",
+          "done",
+          "failed",
+          "skipped"
+        ],
+        "properties": {
+          "class": {
+            "$ref": "#/components/schemas/ClassName"
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items done, failed and left for later, as the kind counts them\n(sets of seek previews made, files probed, works matched); 0 for a\nkind that doesn't count.",
+            "minimum": 0
+          },
+          "ended": {
+            "type": "string"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `failed` and `gave_up`, why."
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "job": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The queue's job it was a run of: a backlog's nights share it."
+          },
+          "kind": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/OutcomeName"
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "started": {
+            "type": "string",
+            "description": "When it started and ended (RFC 3339)."
+          },
+          "stopped_for": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StoppedForName",
+                "description": "For `stopped`, why."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubjectView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A short line on what it did, in English, where the kind says one."
+          }
+        }
+      },
       "RunningView": {
         "type": "object",
         "description": "A job running.",
@@ -32826,6 +33423,29 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "RunsView": {
+        "type": "object",
+        "description": "A page of runs.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RunView"
+            },
+            "description": "The newest first, by when they ended."
+          },
+          "next": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Passed as `after`, the next page; none at the end."
           }
         }
       },
@@ -34758,6 +35378,50 @@
           }
         }
       },
+      "StatsBucketView": {
+        "type": "object",
+        "description": "What a kind did in a day or a night.",
+        "required": [
+          "start",
+          "runs",
+          "done",
+          "failed",
+          "skipped",
+          "busy_ms"
+        ],
+        "properties": {
+          "busy_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How long its runs took, added up, in milliseconds."
+          },
+          "done": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Items done, failed and left for later.",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "runs": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "skipped": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "start": {
+            "type": "string",
+            "description": "Its start (RFC 3339)."
+          }
+        }
+      },
       "StepDirection": {
         "type": "string",
         "enum": [
@@ -34819,6 +35483,15 @@
           }
         },
         "additionalProperties": false
+      },
+      "StoppedForName": {
+        "type": "string",
+        "description": "Why a run stopped to go on later.",
+        "enum": [
+          "quiet_hours",
+          "playback",
+          "asked"
+        ]
       },
       "SubjectView": {
         "type": "object",

@@ -64,6 +64,7 @@ mod settings;
 mod setup;
 mod show_marks;
 mod shows;
+mod task_runs;
 mod tasks;
 mod time;
 mod watched;
@@ -880,6 +881,10 @@ fn activity() -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::resume))
         .routes(routes!(tasks::run_now))
         .routes(routes!(tasks::cancel))
+        .routes(routes!(task_runs::kinds))
+        .routes(routes!(task_runs::runs))
+        .routes(routes!(task_runs::stats))
+        .routes(routes!(task_runs::busy))
 }
 
 /// A session's queue (playback.md#the-queue).

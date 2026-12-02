@@ -20,6 +20,11 @@ pub struct Schedule {
     pub kind: &'static str,
     pub subject: String,
     pub class: Class,
+    /// A frequent check for work (every few minutes, every hour), rather
+    /// than something worth saying when it next runs (the daily backup):
+    /// Activity → Tasks' Coming up leaves it out, and a run of it that
+    /// finds nothing to do isn't kept as a run ([`crate::runs`]).
+    pub check: bool,
 }
 
 /// When each schedule next runs, in milliseconds since 1970.
@@ -76,7 +81,14 @@ mod tests {
     const DAY: Duration = Duration::from_secs(86_400);
 
     fn backup() -> Schedule {
-        Schedule { name: "backup".into(), every: DAY, kind: "backup", subject: String::new(), class: Class::Upkeep }
+        Schedule {
+            name: "backup".into(),
+            every: DAY,
+            kind: "backup",
+            subject: String::new(),
+            class: Class::Upkeep,
+            check: false,
+        }
     }
 
     #[test]

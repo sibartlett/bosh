@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO job_kind_checks (kind, last_checked) VALUES (?1, ?2)\n         ON CONFLICT (kind) DO UPDATE SET last_checked = max(last_checked, excluded.last_checked)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "f33f4b3acbe3982f2b8e31ae41a1817860b3dac18c30caee0f6b415c01a664fc"
+}

@@ -728,6 +728,7 @@ impl Connections {
             kind: HEALTH_CHECK,
             subject: String::new(),
             class: Class::Upkeep,
+            check: true,
         };
         (Arc::new(HealthCheck(self.clone())), schedule)
     }

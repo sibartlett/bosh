@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT refreshed, failures, failed FROM live_guides",
+  "describe": {
+    "columns": [
+      {
+        "name": "refreshed",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "refreshed"
+          }
+        }
+      },
+      {
+        "name": "failures",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "failures"
+          }
+        }
+      },
+      {
+        "name": "failed",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_guides",
+            "name": "failed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "0ba8df41cc18a8ef03322423b027007bdf321623ae6061c8cbaadbe3f119b706"
+}

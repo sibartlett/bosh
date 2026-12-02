@@ -576,7 +576,14 @@ impl Playback {
 
     /// The pruning job's daily schedule, the first run a minute after start.
     pub fn prune_schedule() -> Schedule {
-        Schedule { name: PRUNE.into(), every: PRUNE_EVERY, kind: PRUNE, subject: String::new(), class: Class::Upkeep }
+        Schedule {
+            name: PRUNE.into(),
+            every: PRUNE_EVERY,
+            kind: PRUNE,
+            subject: String::new(),
+            class: Class::Upkeep,
+            check: false,
+        }
     }
 
     /// The pruning job's handler.
@@ -622,9 +629,16 @@ impl Handler for Prune {
         PRUNE
     }
 
-    fn run<'a>(&'a self, _job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let pruned = self.0.prune_history().await.map_err(|err| JobError::retry(err.to_string()))?;
+            // Background work's runs, kept as long as the minutes.
+            let runs = job.jobs().prune_runs().await.map_err(|err| JobError::retry(err.to_string()))?;
+            job.done(pruned.plays);
+            job.summary(format!(
+                "Removed {} plays, {} minutes of numbers and {runs} runs of background work",
+                pruned.plays, pruned.minutes
+            ));
             if pruned.plays > 0 || pruned.minutes > 0 {
                 tracing::info!(
                     plays = pruned.plays,

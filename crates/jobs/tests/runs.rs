@@ -1,0 +1,382 @@
+//! The record of what background work did: a row per run, how it ended,
+//! what it counted; checks that found nothing kept only as a time; pruning;
+//! and the sums Tasks shows.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use context::{Context, ManualClock, SeededRandom};
+use jobs::{
+    ATTEMPTS, BoxFuture, Class, CpuPool, Done, Handler, JobCx, JobError, Jobs, KindState, Outcome, RunFilter, Schedule,
+    StopWhy,
+};
+
+/// A backlog of `items`, done one at a time while it's quiet, going on
+/// from its checkpoint; and other subjects that do as their names say.
+struct Backlog {
+    items: u64,
+    quiet: AtomicBool,
+    /// Items done in all, across runs.
+    made: AtomicU64,
+    /// Subjects that hold until they're asked to stop.
+    holding: Mutex<Vec<String>>,
+}
+
+impl Backlog {
+    fn new(items: u64) -> Arc<Self> {
+        Arc::new(Self { items, quiet: AtomicBool::new(true), made: AtomicU64::new(0), holding: Mutex::new(Vec::new()) })
+    }
+}
+
+impl Handler for Backlog {
+    fn kind(&self) -> &'static str {
+        "test.work"
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            match job.subject.as_str() {
+                "backlog" => {
+                    let mut at = job.checkpoint.as_deref().map_or(0, |c| u64::from(c.first().copied().unwrap_or(0)));
+                    while at < self.items {
+                        if !self.quiet.load(Ordering::Relaxed) {
+                            job.stopped_for(StopWhy::QuietHours);
+                            job.checkpoint(&[u8::try_from(at).unwrap()]).await?;
+                            return Ok(Done::Stopped);
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                        at += 1;
+                        self.made.fetch_add(1, Ordering::Relaxed);
+                        job.done(1);
+                    }
+                    Ok(Done::Finished)
+                }
+                "counts" => {
+                    job.done(3);
+                    job.failed(1);
+                    job.skipped(2);
+                    job.summary("3 made,\n1 failed");
+                    Ok(Done::Finished)
+                }
+                "nothing" => {
+                    job.nothing_to_do();
+                    Ok(Done::Finished)
+                }
+                "silent" | "check" => Ok(Done::Finished),
+                "found" => {
+                    job.done(1);
+                    Ok(Done::Finished)
+                }
+                "flaky" => Err(JobError::retry("the provider is down")),
+                "fatal" => Err(JobError::give_up("it isn't media")),
+                "held" => Ok(Done::Held(Duration::from_secs(60))),
+                subject => {
+                    while self.holding.lock().unwrap().iter().any(|h| h == subject) {
+                        if job.should_stop() {
+                            return Ok(Done::Stopped);
+                        }
+                        tokio::time::sleep(Duration::from_millis(5)).await;
+                    }
+                    Ok(Done::Finished)
+                }
+            }
+        })
+    }
+
+    fn next_time<'a>(&'a self, now: i64) -> BoxFuture<'a, Option<i64>> {
+        Box::pin(async move { Some(now + 5 * HOUR) })
+    }
+}
+
+const HOUR: i64 = 3_600_000;
+const START: u64 = 1_795_000_000;
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    clock: Arc<ManualClock>,
+    context: Context,
+    db: db::Db,
+}
+
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(START));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(5)));
+    Setup { _dir: dir, clock, context, db }
+}
+
+fn check_schedule() -> Schedule {
+    Schedule {
+        name: "test.check".into(),
+        every: Duration::from_secs(60),
+        kind: "test.work",
+        subject: "check".into(),
+        class: Class::Upkeep,
+        check: true,
+    }
+}
+
+impl Setup {
+    fn now(&self) -> i64 {
+        let since = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        i64::try_from(since.as_millis()).unwrap()
+    }
+
+    fn jobs(&self, handler: Arc<Backlog>) -> Jobs {
+        Jobs::builder(self.context.clone(), self.db.clone())
+            .handler(handler)
+            .schedule(check_schedule())
+            .cpu(CpuPool::new(1))
+            .build()
+    }
+}
+
+struct Running(Jobs, Option<tokio::task::JoinHandle<()>>);
+
+impl Running {
+    fn start(jobs: &Jobs) -> Self {
+        let runner = jobs.clone();
+        Self(jobs.clone(), Some(tokio::spawn(async move { runner.run().await.unwrap() })))
+    }
+
+    async fn stop(mut self) {
+        self.0.stop();
+        if let Some(task) = self.1.take() {
+            tokio::time::timeout(Duration::from_secs(15), task).await.unwrap().unwrap();
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.stop();
+    }
+}
+
+async fn until(what: &str, mut done: impl AsyncFnMut() -> bool) {
+    for _ in 0..500 {
+        if done().await {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("timed out waiting until {what}");
+}
+
+async fn all_runs(jobs: &Jobs) -> Vec<jobs::Run> {
+    let mut runs = jobs.runs(&RunFilter::default(), 200).await.unwrap();
+    runs.reverse();
+    runs
+}
+
+async fn run_of(jobs: &Jobs, subject: &str) -> Option<jobs::Run> {
+    all_runs(jobs).await.into_iter().find(|r| r.subject == subject)
+}
+
+#[tokio::test]
+async fn each_run_is_kept_with_how_it_ended_and_what_it_counted() {
+    let s = setup().await;
+    let handler = Backlog::new(0);
+    let jobs = s.jobs(handler.clone());
+    let running = Running::start(&jobs);
+    for subject in ["counts", "flaky", "fatal", "held", "silent"] {
+        jobs.queue("test.work", subject, Class::New, false).await.unwrap();
+    }
+    until("five runs", async || all_runs(&jobs).await.len() == 5).await;
+
+    let counts = run_of(&jobs, "counts").await.unwrap();
+    assert_eq!(counts.outcome, Outcome::Finished);
+    assert_eq!((counts.done, counts.failed, counts.skipped), (3, 1, 2));
+    assert_eq!(counts.summary.as_deref(), Some("3 made, 1 failed"), "one line");
+    assert_eq!(counts.class, Class::New);
+    assert!(counts.ended >= counts.started);
+
+    let flaky = run_of(&jobs, "flaky").await.unwrap();
+    assert_eq!((flaky.outcome, flaky.error.as_deref()), (Outcome::Failed, Some("the provider is down")));
+    let fatal = run_of(&jobs, "fatal").await.unwrap();
+    assert_eq!((fatal.outcome, fatal.error.as_deref()), (Outcome::GaveUp, Some("it isn't media")));
+    assert_eq!(run_of(&jobs, "held").await.unwrap().outcome, Outcome::Waiting);
+    // A job that says nothing still has its run: timing and outcome.
+    let silent = run_of(&jobs, "silent").await.unwrap();
+    assert_eq!((silent.outcome, silent.done, silent.summary), (Outcome::Finished, 0, None));
+
+    // Failures only: runs that failed, and the run with an item that did.
+    let failures = RunFilter { failures: true, ..RunFilter::default() };
+    let mut failed: Vec<String> = jobs.runs(&failures, 10).await.unwrap().into_iter().map(|r| r.subject).collect();
+    failed.sort();
+    assert_eq!(failed, ["counts", "fatal", "flaky"]);
+    let other = RunFilter { kind: Some("test.other".into()), ..RunFilter::default() };
+    assert!(jobs.runs(&other, 10).await.unwrap().is_empty());
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn the_last_failure_is_kept_as_given_up() {
+    let s = setup().await;
+    let jobs = s.jobs(Backlog::new(0));
+    let running = Running::start(&jobs);
+    jobs.queue("test.work", "flaky", Class::New, false).await.unwrap();
+    for attempt in 1..ATTEMPTS {
+        until("the next failure", async || all_runs(&jobs).await.len() == usize::try_from(attempt).unwrap()).await;
+        s.clock.advance(jobs::retry_delay(attempt));
+        jobs.wake();
+    }
+    until("given up", async || all_runs(&jobs).await.len() == usize::try_from(ATTEMPTS).unwrap()).await;
+    let outcomes: Vec<Outcome> = all_runs(&jobs).await.iter().map(|r| r.outcome).collect();
+    assert!(outcomes[..outcomes.len() - 1].iter().all(|o| *o == Outcome::Failed));
+    assert_eq!(outcomes.last(), Some(&Outcome::GaveUp));
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_backlog_stopped_at_quiet_hours_end_is_one_run_and_the_next_night_another() {
+    let s = setup().await;
+    let handler = Backlog::new(200);
+    let jobs = s.jobs(handler.clone());
+    jobs.quiet_hours(true);
+    let running = Running::start(&jobs);
+    jobs.queue("test.work", "backlog", Class::Idle, false).await.unwrap();
+    until("the backlog is under way", async || handler.made.load(Ordering::Relaxed) >= 5).await;
+    // Quiet hours end: it stops of its own accord.
+    // The queue first, so it doesn't start the backlog again meanwhile.
+    jobs.quiet_hours(false);
+    handler.quiet.store(false, Ordering::Relaxed);
+    until("the night's run is kept", async || all_runs(&jobs).await.len() == 1).await;
+    let night = all_runs(&jobs).await.remove(0);
+    assert_eq!((night.outcome, night.stopped_for), (Outcome::Stopped, Some(StopWhy::QuietHours)));
+    let first = night.done;
+    assert_eq!(first, handler.made.load(Ordering::Relaxed));
+    assert_eq!(night.class, Class::Idle);
+
+    // The next night it goes on from where it stopped, as a run of its own.
+    s.clock.advance(Duration::from_secs(20 * 3600));
+    handler.quiet.store(true, Ordering::Relaxed);
+    jobs.quiet_hours(true);
+    until("the next night's run is kept", async || all_runs(&jobs).await.len() == 2).await;
+    let runs = all_runs(&jobs).await;
+    assert_eq!(runs[1].outcome, Outcome::Finished);
+    assert_eq!(runs[1].stopped_for, None);
+    assert_eq!(first + runs[1].done, 200, "each night counts what it did");
+    assert_eq!(runs[0].job, runs[1].job, "both runs of the one job");
+    assert!(runs[1].started >= runs[0].ended + 20 * HOUR);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_stopped_for_playback_or_by_the_queue_says_so() {
+    let s = setup().await;
+    let handler = Backlog::new(0);
+    handler.holding.lock().unwrap().extend(["idle".to_owned(), "end".to_owned()]);
+    let jobs = s.jobs(handler.clone());
+    jobs.quiet_hours(true);
+    let running = Running::start(&jobs);
+    jobs.queue("test.work", "idle", Class::Idle, false).await.unwrap();
+    until("idle runs", async || jobs.overview(0).await.unwrap().running.len() == 1).await;
+    jobs.playing(true);
+    until("stopped", async || run_of(&jobs, "idle").await.is_some()).await;
+    let idle = run_of(&jobs, "idle").await.unwrap();
+    assert_eq!((idle.outcome, idle.stopped_for), (Outcome::Stopped, Some(StopWhy::Playback)));
+    jobs.playing(false);
+
+    // Canceled while it runs.
+    jobs.queue("test.work", "end", Class::New, false).await.unwrap();
+    until("end runs", async || jobs.overview(0).await.unwrap().running.iter().any(|r| r.subject == "end")).await;
+    let id = jobs.overview(0).await.unwrap().running.into_iter().find(|r| r.subject == "end").unwrap().id;
+    jobs.cancel(id).await.unwrap();
+    until("canceled", async || run_of(&jobs, "end").await.is_some()).await;
+    assert_eq!(run_of(&jobs, "end").await.unwrap().outcome, Outcome::Canceled);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn checks_that_find_nothing_keep_only_a_time() {
+    let s = setup().await;
+    let jobs = s.jobs(Backlog::new(0));
+    let running = Running::start(&jobs);
+    // The runner reads its start before the clock moves.
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // The check every minute, many times over.
+    for _ in 0..5 {
+        s.clock.advance(Duration::from_secs(61));
+        jobs.wake();
+        let at = s.now();
+        until("the check ran", async || {
+            let summaries = jobs.kind_summaries().await.unwrap();
+            summaries[0].last_checked.is_some_and(|c| c >= at)
+        })
+        .await;
+    }
+    // A run that says it found nothing isn't kept either.
+    jobs.queue("test.work", "nothing", Class::New, false).await.unwrap();
+    jobs.queue("test.work", "found", Class::New, false).await.unwrap();
+    until("found is kept", async || run_of(&jobs, "found").await.is_some()).await;
+    let runs = all_runs(&jobs).await;
+    assert_eq!(runs.len(), 1, "only the run that found something: {runs:?}");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn runs_are_pruned_after_30_days() {
+    let s = setup().await;
+    let jobs = s.jobs(Backlog::new(0));
+    let running = Running::start(&jobs);
+    jobs.queue("test.work", "silent", Class::New, false).await.unwrap();
+    until("old run", async || all_runs(&jobs).await.len() == 1).await;
+    s.clock.advance(Duration::from_secs(29 * 24 * 3600));
+    jobs.queue("test.work", "found", Class::New, false).await.unwrap();
+    until("new run", async || all_runs(&jobs).await.len() == 2).await;
+    s.clock.advance(Duration::from_secs(2 * 24 * 3600));
+    assert_eq!(jobs.prune_runs().await.unwrap(), 1);
+    let left: Vec<String> = all_runs(&jobs).await.into_iter().map(|r| r.subject).collect();
+    assert_eq!(left, ["found"]);
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn kinds_are_summed_up_with_their_last_run_and_next_time() {
+    let s = setup().await;
+    let handler = Backlog::new(0);
+    let jobs = s.jobs(handler.clone());
+    let running = Running::start(&jobs);
+    jobs.queue("test.work", "counts", Class::New, false).await.unwrap();
+    until("a run", async || !all_runs(&jobs).await.is_empty()).await;
+    let now = s.now();
+    let summary = jobs.kind_summaries().await.unwrap().remove(0);
+    assert_eq!(summary.kind, "test.work");
+    assert_eq!(summary.state, KindState::Idle);
+    assert_eq!(summary.last_run.unwrap().summary.as_deref(), Some("3 made, 1 failed"));
+    assert_eq!(summary.next, Some(now + 5 * HOUR), "its own next time, not the check's");
+    assert!(summary.next_check.is_some_and(|at| at <= now + 60_000));
+
+    // Coming up tells the checks from what's worth saying.
+    let coming = jobs.overview(0).await.unwrap().coming;
+    assert_eq!(coming.iter().filter(|c| c.check).count(), 1);
+    assert!(coming.iter().any(|c| !c.check && c.at == now + 5 * HOUR));
+
+    // Paused, then a job waiting out a failure.
+    jobs.pause("test.work", None).await.unwrap();
+    assert_eq!(jobs.kind_summaries().await.unwrap()[0].state, KindState::Paused);
+    jobs.resume("test.work").await.unwrap();
+    jobs.queue("test.work", "flaky", Class::New, false).await.unwrap();
+    until("retrying", async || jobs.kind_summaries().await.unwrap()[0].state == KindState::Retrying).await;
+
+    // The stats: today's items, and the failure.
+    let stats = jobs.stats(7).await.unwrap();
+    assert_eq!(stats.len(), 1);
+    let work = &stats[0];
+    // Both runs had failures: the flaky one's, and an item of the other's.
+    assert_eq!((work.runs, work.failed_runs, work.done, work.failed), (2, 2, 3, 1));
+    assert_eq!(work.days.len(), 7);
+    assert_eq!(work.days[6].done, 3, "today");
+    assert!(work.nights.is_none(), "no backlog in quiet hours");
+
+    // Busy minutes: the runs went in this minute.
+    let busy = jobs.busy_minutes(&[now - HOUR, now - 60_000]).await.unwrap();
+    assert_eq!(busy, [0, 1]);
+    running.stop().await;
+}

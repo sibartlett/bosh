@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM job_runs WHERE ended < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "df93ab2925306cf883ded1de3f451dd26eda6ee91a8f5606bee58d5f36e94784"
+}

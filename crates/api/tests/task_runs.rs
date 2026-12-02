@@ -1,0 +1,311 @@
+//! What background work did, through the API (web.md#activity): each kind
+//! summed up, the runs a page at a time and filtered, each kind's numbers,
+//! the minutes it ran against the minutes something played; for
+//! administrators only.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use accounts::Accounts;
+use api::{Api, SessionAuth};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
+use axum::response::Response;
+use context::{Clock, Context, ManualClock, SeededRandom};
+use http_body_util::BodyExt;
+use jobs::{BoxFuture, Class, Done, Handler, JobCx, JobError, Schedule};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const KIND: &str = "test.work";
+
+/// Does as each subject says.
+struct Work;
+
+impl Handler for Work {
+    fn kind(&self) -> &'static str {
+        KIND
+    }
+
+    fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
+        Box::pin(async move {
+            if job.subject.starts_with("bad") {
+                return Err(JobError::give_up("it isn't media"));
+            }
+            job.done(4);
+            job.summary("4 made");
+            Ok(Done::Finished)
+        })
+    }
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    db: db::Db,
+    api: Api,
+    accounts: Accounts,
+    jobs: jobs::Jobs,
+    clock: Arc<ManualClock>,
+}
+
+async fn server() -> Server {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let context = Context::new(clock.clone(), Arc::new(SeededRandom::new(7)));
+    let accounts = Accounts::new(context.clone(), db.clone());
+    let mut registry = integrations::Registry::new();
+    registry.register(Arc::new(sources_local::Local)).unwrap();
+    let connections = integrations::Connections::new(
+        context.clone(),
+        db.clone(),
+        registry,
+        integrations::SecretKey::derive(&[1; 32]),
+        dir.path().join("cache/connections"),
+    );
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let machine = playback::Machine::new(playback.clone(), dir.path().to_path_buf());
+    let check = Schedule {
+        name: "test.check".into(),
+        every: Duration::from_secs(300),
+        kind: KIND,
+        subject: "check".into(),
+        class: Class::Upkeep,
+        check: true,
+    };
+    let daily = Schedule {
+        name: "test.daily".into(),
+        every: Duration::from_secs(86_400),
+        kind: KIND,
+        subject: "daily".into(),
+        class: Class::Upkeep,
+        check: false,
+    };
+    let jobs = jobs::Jobs::builder(context.clone(), db.clone())
+        .handler(Arc::new(Work))
+        .schedule(check)
+        .schedule(daily)
+        .cpu(jobs::CpuPool::new(1))
+        .build();
+    let api = Api::new(
+        context,
+        db.clone(),
+        accounts.clone(),
+        catalog,
+        connections,
+        jobs.clone(),
+        Arc::new(SessionAuth::new(accounts.clone())),
+    )
+    .with_playback(playback)
+    .with_machine(machine);
+    Server { _dir: dir, db, api, accounts, jobs, clock }
+}
+
+impl Server {
+    fn now(&self) -> i64 {
+        let since = self.clock.now().duration_since(std::time::UNIX_EPOCH).unwrap();
+        i64::try_from(since.as_millis()).unwrap()
+    }
+}
+
+async fn send(s: &Server, method: Method, uri: &str, cookie: Option<&str>, body: Option<Value>) -> Response {
+    let mut request = Request::builder().method(method).uri(uri).header("x-requested-with", "web");
+    if let Some(cookie) = cookie {
+        request = request.header(header::COOKIE, cookie);
+    }
+    let body = match body {
+        Some(body) => {
+            request = request.header(header::CONTENT_TYPE, "application/json");
+            Body::from(body.to_string())
+        }
+        None => Body::empty(),
+    };
+    s.api.router().oneshot(request.body(body).unwrap()).await.unwrap()
+}
+
+async fn call(s: &Server, uri: &str, cookie: Option<&str>) -> (StatusCode, Value) {
+    let response = send(s, Method::GET, uri, cookie, None).await;
+    let status = response.status();
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+fn cookie(response: &Response) -> String {
+    let set = response.headers().get(header::SET_COOKIE).unwrap().to_str().unwrap();
+    set.split(';').next().unwrap().to_owned()
+}
+
+/// Sam, the owner, and Priya, a member: their cookies.
+async fn household(s: &Server) -> (String, String) {
+    let code = s.accounts.setup_code().await.unwrap().unwrap();
+    let body = json!({ "code": code, "name": "Sam", "password": PASSWORD });
+    let response = send(s, Method::POST, "/api/v1/auth/setup", None, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let sam = cookie(&response);
+    let body = json!({ "role": "member", "note": "Priya" });
+    let response = send(s, Method::POST, "/api/v1/invitations", Some(&sam), Some(body)).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let made: Value = serde_json::from_slice(&response.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let body = json!({ "code": made["code"], "name": "Priya", "password": PASSWORD });
+    let response = send(s, Method::POST, "/api/v1/auth/invitations/accept", None, Some(body)).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    (sam, cookie(&response))
+}
+
+/// Runs the queue until `runs` runs are kept, then stops it.
+async fn run_until(s: &Server, runs: usize) {
+    let runner = s.jobs.clone();
+    let task = tokio::spawn(async move { runner.run().await.unwrap() });
+    for _ in 0..500 {
+        if s.jobs.runs(&jobs::RunFilter::default(), 200).await.unwrap().len() >= runs {
+            s.jobs.stop();
+            task.await.unwrap();
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the runs weren't kept");
+}
+
+#[tokio::test]
+async fn only_administrators_read_what_background_work_did() {
+    let s = server().await;
+    let (_, priya) = household(&s).await;
+    for uri in ["/api/v1/jobs/kinds", "/api/v1/jobs/runs", "/api/v1/jobs/stats", "/api/v1/jobs/busy"] {
+        assert_eq!(call(&s, uri, None).await.0, StatusCode::UNAUTHORIZED, "{uri}");
+        assert_eq!(call(&s, uri, Some(&priya)).await.0, StatusCode::FORBIDDEN, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn runs_come_a_page_at_a_time_filtered_by_kind_and_failures() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    for subject in ["a", "b", "c", "bad-1", "bad-2"] {
+        s.jobs.queue(KIND, subject, Class::New, false).await.unwrap();
+    }
+    run_until(&s, 5).await;
+
+    let (status, page) = call(&s, "/api/v1/jobs/runs?limit=2", Some(&sam)).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["items"].as_array().unwrap().len(), 2);
+    let first = &page["items"][0];
+    assert_eq!(first["kind"], KIND);
+    assert!(first["started"].is_string() && first["ended"].is_string());
+    let mut seen: Vec<String> = Vec::new();
+    let mut page = page;
+    loop {
+        for item in page["items"].as_array().unwrap() {
+            seen.push(item["id"].as_str().unwrap().to_owned());
+        }
+        let Some(next) = page["next"].as_str() else { break };
+        let (status, again) = call(&s, &format!("/api/v1/jobs/runs?limit=2&after={next}"), Some(&sam)).await;
+        assert_eq!(status, StatusCode::OK);
+        page = again;
+    }
+    assert_eq!(seen.len(), 5, "every run once: {seen:?}");
+    let mut unique = seen.clone();
+    unique.sort();
+    unique.dedup();
+    assert_eq!(unique.len(), 5);
+
+    let (_, failures) = call(&s, "/api/v1/jobs/runs?failures=true", Some(&sam)).await;
+    let failures = failures["items"].as_array().unwrap();
+    assert_eq!(failures.len(), 2);
+    assert!(failures.iter().all(|r| r["outcome"] == "gave_up" && r["error"] == "it isn't media"));
+    let (_, done) = call(&s, &format!("/api/v1/jobs/runs?kind={KIND}&failures=false"), Some(&sam)).await;
+    let ok = done["items"].as_array().unwrap().iter().find(|r| r["outcome"] == "finished").unwrap();
+    assert_eq!((ok["done"].as_u64(), ok["summary"].as_str()), (Some(4), Some("4 made")));
+    let (_, other) = call(&s, "/api/v1/jobs/runs?kind=other.kind", Some(&sam)).await;
+    assert!(other["items"].as_array().unwrap().is_empty());
+
+    for bad in ["/api/v1/jobs/runs?limit=0", "/api/v1/jobs/runs?after=zz", "/api/v1/jobs/runs?failures=maybe"] {
+        assert_eq!(call(&s, bad, Some(&sam)).await.0, StatusCode::BAD_REQUEST, "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn kinds_stats_and_busy_minutes() {
+    let s = server().await;
+    let (sam, _) = household(&s).await;
+    s.jobs.queue(KIND, "a", Class::New, false).await.unwrap();
+    s.jobs.queue(KIND, "bad", Class::New, false).await.unwrap();
+    run_until(&s, 2).await;
+
+    let (status, kinds) = call(&s, "/api/v1/jobs/kinds", Some(&sam)).await;
+    assert_eq!(status, StatusCode::OK, "{kinds}");
+    let work = kinds["items"].as_array().unwrap().iter().find(|k| k["kind"] == KIND).unwrap();
+    assert_eq!(work["state"], "idle");
+    assert!(work["last_run"]["outcome"].is_string());
+    // The daily run is what's worth saying; the check every 5 minutes is
+    // its own.
+    assert!(work["next"].is_string() && work["next_check"].is_string());
+
+    let (_, queue) = call(&s, "/api/v1/jobs", Some(&sam)).await;
+    let coming = queue["coming"].as_array().unwrap();
+    assert_eq!(coming.len(), 2);
+    assert_eq!(coming.iter().filter(|c| c["check"] == true).count(), 1);
+
+    let (status, stats) = call(&s, "/api/v1/jobs/stats?days=3", Some(&sam)).await;
+    assert_eq!(status, StatusCode::OK, "{stats}");
+    assert_eq!(stats["days"], 3);
+    let work = &stats["items"][0];
+    assert_eq!(
+        (work["runs"].as_u64(), work["failed_runs"].as_u64(), work["done"].as_u64()),
+        (Some(2), Some(1), Some(4))
+    );
+    assert_eq!(work["days"].as_array().unwrap().len(), 3);
+    assert_eq!(work["days"][2]["done"], 4, "today");
+    assert!(work["nights"].is_null(), "nothing waits for quiet hours");
+    for bad in ["/api/v1/jobs/stats?days=0", "/api/v1/jobs/stats?days=31"] {
+        assert_eq!(call(&s, bad, Some(&sam)).await.0, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+    }
+
+    // Something played for 10 minutes, half an hour ago.
+    let now = s.now();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', 'Heat', 'heat', 'provider', 1)",
+    )
+    .bind(Uuid::from_u128(77))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let profile: Uuid = sqlx::query_scalar("SELECT id FROM profiles LIMIT 1").fetch_one(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO history (id, profile_id, work_id, device, device_kind, app, started, played, position, duration,
+                              ended, updated, method)
+         VALUES (?1, ?2, ?3, 'TV', 'jellyfin', 'Swiftfin', ?4, 600000, 600000, 3600000, ?5, ?5, 'direct')",
+    )
+    .bind(Uuid::from_u128(1))
+    .bind(profile)
+    .bind(Uuid::from_u128(77))
+    .bind(now - 30 * 60_000)
+    .bind(now - 20 * 60_000 - 1)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (status, busy) = call(&s, "/api/v1/jobs/busy", Some(&sam)).await;
+    assert_eq!(status, StatusCode::OK, "{busy}");
+    let hours = busy["hours"].as_array().unwrap();
+    assert_eq!(hours.len(), 24);
+    let playing: u64 = hours.iter().map(|h| h["playing_minutes"].as_u64().unwrap()).sum();
+    // Ten minutes, over as many minutes of the clock as they touch.
+    assert!((10..=11).contains(&playing), "{playing}");
+    let worked: u64 = hours.iter().map(|h| h["busy_minutes"].as_u64().unwrap()).sum();
+    assert_eq!(worked, 1, "the runs went within this minute");
+}

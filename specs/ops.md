@@ -583,8 +583,9 @@ each; Home shows administrators any that are unhealthy.
   it played and for how long) is kept for **1 year** by default, set in
   Settings → Server → History: 3 months, 1 year, 2 years or Forever.
 - **Pruning**: a daily Upkeep job removes plays older than that, and the
-  dashboard's minute averages older than 30 days (that length isn't a
-  setting). It touches nothing else: watched marks, resume points,
+  dashboard's minute averages and background work's runs
+  ([overview.md](overview.md#work-and-the-scheduler)) older than 30 days
+  (that length isn't a setting). It touches nothing else: watched marks, resume points,
   Continue Watching and ratings are the profile's own and stay. A play
   still going is never removed. Shortening the setting asks first, saying
   how many plays will go ("Remove 4,212 plays from before 26 November
