@@ -966,7 +966,10 @@ fn channel_casts() -> OpenApiRouter<AppState> {
 }
 
 fn live_tv_sessions() -> OpenApiRouter<AppState> {
-    OpenApiRouter::new().routes(routes!(live_watch::get_session, live_watch::stop)).routes(routes!(live_watch::report))
+    OpenApiRouter::new()
+        .routes(routes!(live_watch::get_session, live_watch::stop))
+        .routes(routes!(live_watch::report))
+        .routes(routes!(live_watch::smaller))
 }
 
 /// Moving in from Plex.

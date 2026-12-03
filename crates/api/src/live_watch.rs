@@ -473,6 +473,47 @@ pub(crate) async fn report(
     }
 }
 
+/// Whether a session's player gets a smaller picture.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct Smaller {
+    /// Its HLS, read again, has at most 1080 lines from now, apart from
+    /// the channel's own; false where there's nothing smaller to give.
+    smaller: bool,
+}
+
+/// The session's player can't show the channel's picture as big as the
+/// transcoder makes it (a browser that can't decode 4K H.264): its HLS,
+/// read again, has at most 1080 lines (fewer for a smaller screen), from a
+/// smaller channel the sessions that asked share, while others watching
+/// keep the channel's own. `smaller` is false where it asked already, or the
+/// picture isn't known to be taller.
+#[utoipa::path(
+    post, path = "/live/sessions/{id}/smaller", operation_id = "make_live_session_smaller", tag = "live",
+    params(("id" = Uuid, Path, description = "The session")),
+    responses(
+        (status = 200, description = "Whether it gets a smaller picture", body = Smaller),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "The profile doesn't watch Live TV", body = ApiError),
+        (status = 404, description = "No such session of the profile's", body = ApiError),
+        (status = 410, description = "It ended: `details.reason` says why", body = ApiError),
+        (status = 503, description = "The server has no Live TV", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn smaller(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let (_, seeing) = take!(seeing(&state, &headers).await);
+    let tuning = take!(tuning(&state));
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    match tuning.smaller(seeing.profile, id).await {
+        Ok(smaller) => Json(Smaller { smaller }).into_response(),
+        Err(err) => gone(err),
+    }
+}
+
 #[derive(Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub(crate) struct StopQuery {

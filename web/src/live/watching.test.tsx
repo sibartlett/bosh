@@ -289,6 +289,65 @@ test("a channel that fails as it plays lets its session go, and Try again asks a
   }
 });
 
+test("a picture the browser can't decode is asked for smaller once, on the same session, and played again", async () => {
+  vi.mocked(playHls).mockClear();
+  let asked = 0;
+  const sent = signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/live/sessions/s1/smaller": () => {
+      asked += 1;
+      return { status: 200, body: { smaller: true } };
+    },
+  });
+  start("/live/watch/ch101");
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1));
+  const first = vi.mocked(playHls).mock.calls[0]!;
+  act(() => first[2].onUndecodable("bufferAppendError"));
+  // The same playlist read again, from live, with no word of it on screen.
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(2));
+  const second = vi.mocked(playHls).mock.calls[1]!;
+  expect(second[1]).toBe(first[1]);
+  expect(second[3]).toBe(0);
+  // It plays only while the person wants it playing (a pause meanwhile holds).
+  expect(second[4]?.()).toBe(true);
+  expect(screen.queryByRole("heading", { name: "Seven can't play here" })).toBeNull();
+  expect(sent.filter((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toHaveLength(1);
+  // Refused at 1080p too: it says so, and asks no more.
+  act(() => second[2].onUndecodable("bufferAppendError"));
+  expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
+  expect(asked).toBe(1);
+});
+
+test("a picture that can't be decoded and has nothing smaller says so", async () => {
+  vi.mocked(playHls).mockClear();
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/live/sessions/s1/smaller": () => ({ status: 200, body: { smaller: false } }),
+  });
+  start("/live/watch/ch101");
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1));
+  act(() => vi.mocked(playHls).mock.calls[0]![2].onUndecodable("bufferAppendError"));
+  expect(await screen.findByRole("heading", { name: "Seven can't play here" })).toBeTruthy();
+  expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1);
+});
+
+test("a session that ended as it asked for a smaller picture says why", async () => {
+  vi.mocked(playHls).mockClear();
+  signedIn({
+    "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }),
+    "POST /api/v1/live/sessions/s1/smaller": () => ({
+      status: 410,
+      body: { code: "gone", message: "Ended.", details: { reason: "taken_over", by: "Kim", channel: "Sky News" } },
+    }),
+  });
+  start("/live/watch/ch101");
+  await waitFor(() => expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1));
+  act(() => vi.mocked(playHls).mock.calls[0]![2].onUndecodable("bufferAppendError"));
+  expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
+  expect(vi.mocked(playHls)).toHaveBeenCalledTimes(1);
+});
+
 test("many groups: the picker chooses every channel, and 25,000 draw only what's on screen", async () => {
   const groups = Array.from({ length: 20 }, (_, i) =>
     groupView(`g${i}`, `Group ${i}`, 1250, { region: i < 10 ? "UK" : "US" }),

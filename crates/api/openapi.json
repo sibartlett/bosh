@@ -12284,6 +12284,90 @@
         "x-access": "session"
       }
     },
+    "/api/v1/live/sessions/{id}/smaller": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The session's player can't show the channel's picture as big as the\ntranscoder makes it (a browser that can't decode 4K H.264): its HLS,\nread again, has at most 1080 lines, made for it alone, while others\nwatching keep theirs. `smaller` is false where it asked already, or the\npicture isn't known to be taller.",
+        "operationId": "make_live_session_smaller",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The session",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether it gets a smaller picture",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Smaller"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The profile doesn't watch Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the profile's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "It ended: `details.reason` says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no Live TV",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/live/settings": {
       "get": {
         "tags": [
@@ -35490,6 +35574,19 @@
           }
         ],
         "description": "How a Jellyfin app signed in."
+      },
+      "Smaller": {
+        "type": "object",
+        "description": "Whether a session's player gets a smaller picture.",
+        "required": [
+          "smaller"
+        ],
+        "properties": {
+          "smaller": {
+            "type": "boolean",
+            "description": "Its HLS, read again, has at most 1080 lines from now, made for it\nalone; false where there's nothing smaller to give."
+          }
+        }
       },
       "SourceAnswer": {
         "type": "object",

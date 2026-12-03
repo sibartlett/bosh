@@ -122,6 +122,32 @@ export async function report(session: string, state: PlayState, behind_ms: numbe
   return { kind: "unknown" };
 }
 
+/** Asking for a smaller picture's answer: whether there's one, or why the session ended. */
+export type Smaller = { kind: "smaller"; smaller: boolean } | { kind: "ended"; ended: Ended };
+
+/**
+ * The player can't show the channel's picture as big as it's made (a
+ * browser that can't decode 4K H.264): `smaller` true when its HLS, read
+ * again, has a smaller one (1080p) made for it alone.
+ */
+export async function askSmaller(session: string): Promise<Smaller> {
+  // Unheard, it's asked once more before there's nothing smaller.
+  for (let tries = 0; tries < 2; tries++) {
+    try {
+      const { data, error, response } = await api.POST("/api/v1/live/sessions/{id}/smaller", {
+        params: { path: { id: session } },
+      });
+      if (data) return { kind: "smaller", smaller: data.smaller };
+      if (response.status === 410 || response.status === 404)
+        return { kind: "ended", ended: endedOf(error, response.status) };
+      break;
+    } catch {
+      // Unheard: once more.
+    }
+  }
+  return { kind: "smaller", smaller: false };
+}
+
 function endedOf(error: unknown, status: number): Ended {
   const details = (error as { details?: Ended | null } | undefined)?.details;
   if (details && typeof details.reason === "string") return details;

@@ -811,6 +811,13 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     the player lets a stream go (`AbortError`); after hls.js recovers from
     a media error, the player calls `play()` again, since the recovery
     leaves the video paused without a `pause` event.
+  - **A picture it can't decode**: a media error that comes back after
+    hls.js's recovery (`bufferAppendError` on 4K H.264 some browsers
+    can't decode) asks the server for a smaller picture, once a session
+    ([live.md](live.md#tuning)), showing only the spinner meanwhile; given
+    one, the player reads the same playlist again from live. Refused
+    again, or with nothing smaller, it fails as any error does; a session
+    that ended meanwhile says why.
   - **A quiet provider** isn't touched: when nothing comes, the cushion
     waits for it.
 - **No free connection**: a dialog listing the connections in use (who

@@ -34,8 +34,18 @@ pub(crate) struct Tuner {
     pub kick: Notify,
     /// The pull ended: its connection closed.
     pub done: watch::Sender<bool>,
-    /// The transcoder's live channel, once an HLS viewer came.
-    pub hls: tokio::sync::Mutex<Option<String>>,
+    /// The transcoder's live channels, once an HLS viewer came, by the
+    /// lines their players asked for ([`super::Tuning::smaller`]): `None`
+    /// is the channel's own, which every other HLS viewer reads.
+    pub hls: tokio::sync::Mutex<std::collections::HashMap<Option<u32>, Hls>>,
+}
+
+/// A live channel the transcoder makes of a tuner's buffer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Hls {
+    pub id: String,
+    /// The most lines it was asked to make.
+    pub max_height: Option<u32>,
 }
 
 pub(crate) struct TunerState {
