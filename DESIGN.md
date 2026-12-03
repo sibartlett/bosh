@@ -2931,7 +2931,8 @@ Sessions, Quick Connect, Apps and devices, a user's **Signed in on** in
 Settings → Users, Activity's session card and Sending now, and an opened
 log line. `places.js` and `places.css`; the mock's **Places for
 addresses** group picks the list's state, and `?places=` opens each
-(`off`, `downloading`, `on`, `failed`, `stale`, `file`, `filebad`).
+(`off`, `downloading`, `on`, `failed`, `stale`, `filenew`, `file`,
+`filebad`).
 
 - **How it reads**: the place first, then `·` and the address in mono,
   which never goes: "Portugal · 203.0.113.42". The dot and the address
@@ -2939,7 +2940,7 @@ addresses** group picks the list's state, and `?places=` opens each
   - **Home network** for the server's own network (Quick Connect says
     "Your home network", Sending now "At home", Apps "the home network").
   - **Private network** for a private address that isn't the home's, a
-    VPN or another subnet; **Tailscale** where the way it came says so.
+    VPN or another subnet; **Tailscale** in Tailscale's range.
   - **A country**, by its name in the person's language (the browser's
     region names), with no flag: a flag is a picture of a country, not its
     name, and Windows shows two letters in its place.
@@ -2948,9 +2949,9 @@ addresses** group picks the list's state, and `?places=` opens each
     difference, and Settings says which.
 - **The credit**: DB-IP's license asks for a link on each page that shows
   its places, so a quiet `text-xs` `muted` line closes the list or
-  section: "Places: IP Geolocation by DB-IP", the link underlined. Only
-  when a country is shown, from DB-IP's list; a home or private address
-  needs none.
+  section: "Places: IP Geolocation by DB-IP", the link underlined, in the
+  words of whoever made the list (the answer says). Only when a country is
+  shown; a home or private address needs none.
 - **Activity**: the session card's pill says the country in place of
   "Away"; the details' Network row adds it before the address
   ("Away from home, through Tailscale Funnel, United Kingdom ·
@@ -2967,7 +2968,8 @@ says what it does and that no address leaves the server.
 - **Off**, the default: **Show places**, with a hint saying what turning
   it on fetches (DB-IP's free country list from db-ip.com, about 8 MB, and
   a new one each month), and **Use a file on this server instead**
-  (quiet), which turns it on with the file field and fetches nothing.
+  (quiet), which turns it on with an empty file field, no pill and no
+  error until a path is tried, and fetches nothing.
 - **On**: a segmented choice, **The list**: DB-IP's, updated monthly, or
   A file on this server. Under it, by state:
   - **Downloading**: "Downloading December's list from db-ip.com…", the

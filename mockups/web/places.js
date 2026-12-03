@@ -3,18 +3,18 @@
 // server, wherever an address shows. Settings → Network turns it on, from
 // DB-IP's free country list or a file the administrator supplies.
 // Loaded after admin.js; account.js, users.js, logs.js and activity.js ask it.
-// ?places=off|downloading|on|failed|stale|file|filebad picks the list's state.
+// ?places=off|downloading|on|failed|stale|filenew|file|filebad picks the list's state.
 (() => {
   const A = window.boshAdmin;
   const { svg } = A,
     esc = escapeText;
   A.P.away ||= "M12 20.5s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z M12 7.5v.01 M12 9.5a2 2 0 1 0 0-4";
 
-  const STATES = ["off", "downloading", "on", "failed", "stale", "file", "filebad"];
+  const STATES = ["off", "downloading", "on", "failed", "stale", "filenew", "file", "filebad"];
   const asked = new URLSearchParams(location.search).get("places");
   const PL = {
     state: STATES.includes(asked) ? asked : "on",
-    path: "/volume1/docker/bosh/dbip-country-lite-2026-11.mmdb",
+    path: asked === "filenew" ? "" : "/volume1/docker/bosh/dbip-country-lite-2026-11.mmdb",
     saved: false,
   };
 
@@ -26,29 +26,31 @@
     "198.51.100.23": "US",
     "198.51.100.7": "IE",
   };
-  const regions = new Intl.DisplayNames(["en-US"], { type: "region" });
-  // The server's own network, as it sees it (192.168.1.0/24 in the mock).
-  const isHome = (a) => /^192\.168\.1\./.test(a);
+  // Countries are named in the person's language, by the browser.
+  const regions = new Intl.DisplayNames([document.documentElement.lang || "en-US"], { type: "region" });
+  // The server's own network, as it sees it (192.168.1.0/24 in the mock),
+  // and this computer and link-local addresses, which count as home too.
+  const isHome = (a) => /^(192\.168\.1\.|127\.|169\.254\.|::1$|fe80:)/i.test(a);
   const isPrivate = (a) =>
     /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|f[cd])/i.test(a);
   const working = () => ["on", "stale", "file"].includes(PL.state);
 
-  // Where an address is: its home network, a private network (named by the
-  // way it came, like Tailscale), a country, or plain "Away from home" when
-  // there's no list or the list doesn't have it.
-  function place(addr, way = "") {
+  // Where an address is: its home network, a private network (Tailscale's
+  // range named), a country, or plain "Away from home" when there's no list
+  // or the list doesn't have it.
+  function place(addr) {
     if (!addr || isHome(addr)) return { kind: "home", name: "Home network" };
     if (isPrivate(addr))
       return {
         kind: "private",
-        name: /tailscale/i.test(way) && addr.startsWith("100.") ? "Tailscale" : "Private network",
+        name: /^100\./.test(addr) ? "Tailscale" : "Private network",
       };
     const code = working() ? LIST[addr] : null;
     return code ? { kind: "country", name: regions.of(code), code } : { kind: "away", name: "Away from home" };
   }
   // "Portugal · 203.0.113.42": the place first, the address after it, always.
-  function line(addr, { way = "", home = "Home network", strong = false } = {}) {
-    const p = place(addr, way);
+  function line(addr, { home = "Home network", strong = false } = {}) {
+    const p = place(addr);
     const name = esc(p.kind === "home" ? home : p.name);
     return `${strong && p.kind !== "home" ? `<strong>${name}</strong>` : name}${addr ? ` <span class="pl-addr">· <span class="mono">${esc(addr)}</span></span>` : ""}`;
   }
@@ -71,6 +73,7 @@
       file: '<span class="pill ok">Working</span>',
       failed: '<span class="pill bad">Not downloaded</span>',
       stale: '<span class="pill late">Out of date</span>',
+      filenew: "",
       filebad: '<span class="pill bad">Can’t read the file</span>',
     }[PL.state];
   }
@@ -87,17 +90,18 @@
     if (s === "stale")
       return `<div class="notice trouble" role="status">${svg("alert")}<div><p><strong>Couldn’t update since Oct 1.</strong> db-ip.com didn’t answer. Places still come from September’s list, so a few may be out of date.</p><button type="button" class="btn secondary small" data-pl-retry>Try now</button></div></div>
         <dl class="facts"><div><dt>List</dt><dd>DB-IP’s free country list, September 2026</dd></div><div><dt>Updated</dt><dd>Sep 2, 2026</dd></div></dl>${dbipCredit}`;
-    if (s === "file" || s === "filebad") {
-      const bad = s === "filebad";
+    if (s === "filenew" || s === "file" || s === "filebad") {
+      const bad = s === "filebad",
+        got = s === "file";
       return `<form id="pl-file" class="pl-file" novalidate><div class="field"><label for="pl-path">The list’s file, on this server</label><input id="pl-path" class="mono" value="${esc(PL.path)}" spellcheck="false" autocomplete="off" aria-describedby="${bad ? "pl-path-error" : "pl-path-hint"}"${bad ? ' aria-invalid="true"' : ""}>${bad ? `<p class="field-error" id="pl-path-error" role="alert">${svg("alert")}That file isn’t a country list Bosh can read. It reads .mmdb files, like DB-IP’s or MaxMind’s GeoLite2 Country.</p>` : `<p class="hint" id="pl-path-hint">Bosh reads it again when it changes, and downloads nothing.</p>`}</div><div class="row-actions"><button class="btn secondary">Use this file</button></div></form>
-        ${bad ? "" : `<dl class="facts"><div><dt>List</dt><dd>DB-IP’s free country list, November 2026</dd></div><div><dt>Read</dt><dd>Nov 28, 2026</dd></div></dl>${dbipCredit}`}`;
+        ${!got ? "" : `<dl class="facts"><div><dt>List</dt><dd>DB-IP’s free country list, November 2026</dd></div><div><dt>Read</dt><dd>Nov 28, 2026</dd></div></dl>${dbipCredit}`}`;
     }
     return "";
   }
 
   function placesSection() {
     const on = PL.state !== "off",
-      fromFile = PL.state === "file" || PL.state === "filebad";
+      fromFile = ["filenew", "file", "filebad"].includes(PL.state);
     return `<section class="pb-section pl" aria-labelledby="pl-h">
       <div class="pb-head"><h2 id="pl-h">Places for addresses</h2>${pill()}<span class="saved-note" id="saved-pl"${PL.saved ? "" : " hidden"}>${svg("check")}Saved</span></div>
       <p class="area-sub">The country an address outside your home is in, shown beside it in Sessions, Quick Connect, Apps and devices, and Activity. Bosh looks each one up in a list on this server: no address is sent anywhere.</p>
@@ -128,11 +132,13 @@
     sec.outerHTML = placesSection();
     if (focus) document.querySelector(focus)?.focus();
   }
+  let downloads = 0;
   function download() {
     PL.state = "downloading";
     redraw();
+    const mine = ++downloads;
     A.later(() => {
-      if (PL.state !== "downloading") return;
+      if (PL.state !== "downloading" || mine !== downloads) return;
       PL.state = "on";
       PL.saved = true;
       redraw();
@@ -154,7 +160,7 @@
       }
       if (t.name === "pl-src") {
         if (t.value === "file") {
-          PL.state = "file";
+          PL.state = PL.path ? "file" : "filenew";
           return redraw("#pl-path");
         }
         return download();
@@ -163,7 +169,7 @@
     body.addEventListener("click", (e) => {
       if (e.target.closest("[data-pl-retry]")) return download();
       if (e.target.closest("[data-pl-use-file]")) {
-        PL.state = "filebad";
+        PL.state = "filenew";
         PL.path = "";
         redraw("#pl-path");
       }
@@ -190,6 +196,7 @@
       ["on", "Working"],
       ["failed", "Couldn’t download"],
       ["stale", "Out of date"],
+      ["filenew", "A file, not given yet"],
       ["file", "A file on this server"],
       ["filebad", "A file it can’t read"],
     ]

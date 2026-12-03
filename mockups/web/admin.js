@@ -373,7 +373,7 @@
     ["connections", "Connections", "The services Bosh talks to, like TMDB, with their health and settings."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
     ["playback", "Playback", "The transcoder, its limits, video conversion and subtitles."],
-    ["network", "Network", "Casting to TVs, and the places of addresses."],
+    ["network", "Network", "Watching away from home, casting, and places for addresses."],
     ["users", "Users", "Accounts and profiles, invitations, and how people sign in."],
     ["other-apps", "Other apps", "Jellyfin apps and Plex-compatible tools."],
     ["activity", "Activity", "What’s playing, what the server is doing, and what was watched."],

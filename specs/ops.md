@@ -785,13 +785,14 @@ Settings → Users, Activity, an opened log line;
   No address leaves the server, and the place isn't stored: turning it off
   takes every place away at once, and a newer list corrects old rows.
 - **What it says**, in order: the home network (the server's own networks,
-  as Quick Connect already decides it; unreliable behind a proxy until
-  phase 1d, [#237](https://github.com/sibartlett/bosh/issues/237)); a
-  private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
-  where the way it came says so; then the country, as an ISO 3166 code.
-  No list, or an address the list hasn't, answers no place, and the
+  this computer (127.0.0.0/8, ::1) and link-local addresses (169.254.0.0/16,
+  fe80::/10), as Quick Connect already decides it; unreliable behind a
+  proxy until phase 1d, [#237](https://github.com/sibartlett/bosh/issues/237));
+  a private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
+  in 100.64.0.0/10, Tailscale's range; then the country, as an ISO 3166
+  code. No list, or an address the list hasn't, answers no place, and the
   client says "Away from home". Answers carry
-  `place: { kind: "home" | "private" | "country" | "none", country? }`;
+  `place: { kind: "home" | "private" | "country" | "none", network?: "tailscale", country? }`;
   the client names the country in the person's language
   (`Intl.DisplayNames`), so the server keeps no names.
 - **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
@@ -813,10 +814,14 @@ Settings → Users, Activity, an opened log line;
   GeoLite2 Country. Bosh reads it again when it changes and downloads
   nothing. Its maker and month come from the file's own metadata.
 - **Credit**: DB-IP's license asks for a link to db-ip.com on each page
-  that shows its results, worded "IP Geolocation by DB-IP". The web client
-  shows it at the foot of each list or section that shows a country from
-  DB-IP's list, and in Settings with the license named. A supplied file's
-  terms are its administrator's.
+  that shows its results, worded "IP Geolocation by DB-IP". Every answer
+  that carries a country also carries `places_by`, the list's credit: its
+  words and link. Bosh knows DB-IP's and MaxMind's GeoLite2 wording, by
+  the file's metadata; another maker's file gives its own description and
+  no link. The web client shows it at the foot of each list or section
+  that shows a country, and in Settings with the license named. Whether a
+  supplied file's terms are met beyond that is its administrator's
+  business.
 - **Turning it off** deletes `places/`. Backups leave the list out: it's
   downloaded again.
 - **API**: `GET`/`PATCH /api/v1/network/places` (administrators): on or

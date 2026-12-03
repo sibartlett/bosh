@@ -408,7 +408,7 @@
           <tbody>${s.io.map(([k, a, b]) => `<tr><th scope="row">${k}</th><td>${esc(a)}</td><td>${esc(b || "—")}</td></tr>`).join("")}</tbody></table>
         ${s.by ? `<p class="hint">${esc(s.by)}</p>` : ""}
         <h3>Quality and the way here</h3>
-        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ""}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, ${PLC().place(s.address, s.way).kind === "country" ? PLC().line(s.address) : `<span class="mono">${esc(s.address)}</span>`}` : ""}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ""}${s.live ? `<dt>Channel</dt><dd>${esc(s.live.channel)}, from ${esc(s.live.provider)}’s ${esc(s.live.feed)} feed</dd>` : `<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd>`}<dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
+        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ""}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, ${PLC().place(s.address).kind === "country" ? PLC().line(s.address) : `<span class="mono">${esc(s.address)}</span>`}` : ""}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ""}${s.live ? `<dt>Channel</dt><dd>${esc(s.live.channel)}, from ${esc(s.live.provider)}’s ${esc(s.live.feed)} feed</dd>` : `<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd>`}<dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
       </div>
     </li>`;
   }
@@ -549,9 +549,9 @@
   const PLC = () => window.boshPlaces;
   function where(s) {
     if (s.home) return `<span class="where is-home">${svg("home")}Home</span>`;
-    const p = PLC().place(s.address, s.way);
+    const p = PLC().place(s.address);
     return p.kind === "country"
-      ? `<span class="where" title="${esc(p.name)}">${svg("away")}<span class="where-name">${esc(p.name)}</span></span>`
+      ? `<span class="where" title="${esc(p.name)}">${svg("away")}<span class="adm-sr">Away, </span><span class="where-name">${esc(p.name)}</span></span>`
       : `<span class="where">${svg("away")}Away</span>`;
   }
   function nowPage() {
