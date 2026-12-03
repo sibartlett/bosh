@@ -521,7 +521,7 @@
       <div class="lg-req-head">
         <p class="lg-req-what"><strong>${esc(all.find((l) => l.area === "requests")?.msg || "A request")}</strong></p>
         <dl class="facts lg-req-facts">
-          <div><dt>Request id</dt><dd><span class="mono lg-req">${id}</span></dd></div>
+          <div><dt>Request id</dt><dd><span class="mono lg-req">${esc(id)}</span></dd></div>
           <div><dt>When</dt><dd>${dayName(first.at.slice(0, 10))}, ${hms(first.at)} to ${hms(last.at)}</dd></div>
           <div><dt>Lines</dt><dd>${nS} in the server's log${nT ? `, ${nT} in the transcoder's` : ""}</dd></div>
           <div><dt>Outcome</dt><dd>${worst ? `<span class="lg-worst lv-${worst}">${worst === "error" ? `${svg("alert")}Ended in an error` : "Finished, with a warning"}</span>` : "Finished"}</dd></div>
