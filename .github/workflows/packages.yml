@@ -24,6 +24,7 @@ on:
       - crates/api/src/web.rs
       - .dockerignore
       - rust-toolchain.toml
+      - .cargo/config.toml
       - .github/workflows/packages.yml
   workflow_dispatch:
 
