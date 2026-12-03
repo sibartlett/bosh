@@ -138,6 +138,10 @@ jobs:
       - if: runner.os == 'Windows'
         shell: pwsh
         run: New-Item -ItemType Directory -Force -Path $env:TMP
+      # On Linux the tests' temporary files (their databases, most) go to
+      # memory: SQLite's syncs to the runner's disk held them up (#456).
+      - if: runner.os == 'Linux'
+        run: echo "TMPDIR=/dev/shm" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: ${{ runner.os == 'Windows' && '. -> ../dev-drive/target' || '.' }}
