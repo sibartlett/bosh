@@ -393,7 +393,7 @@
       </div>
       <div class="sess-body">
         <div class="sess-who">${avatar(s.profile)}<span class="sess-who-text"><strong>${esc(who)}</strong><small>${svg(devIcon(s))}${esc(s.device.name)} · ${esc(s.device.app)}</small></span>
-          <span class="where${s.home ? " is-home" : ""}">${svg(s.home ? "home" : "away")}${s.home ? "Home" : "Away"}</span></div>
+          ${where(s)}</div>
         <div class="sess-how"><span class="mode-pill">${esc(s.mode)}</span><span class="sess-quality">${esc(s.quality)}${s.state === "paused" ? "" : ` · <span data-mbps>${mbps(s.mbps)}</span> Mbps${ACT.state === "stale" ? "" : " now"}`}</span></div>
         <p class="sess-copy">${s.live ? `From ${esc(s.copy)}, connection ${esc(s.live.connection)}` : `From ${esc(s.copy)}${s.from === "this server" ? "" : ` on ${esc(s.from)}`}`}</p>
       </div>
@@ -408,7 +408,7 @@
           <tbody>${s.io.map(([k, a, b]) => `<tr><th scope="row">${k}</th><td>${esc(a)}</td><td>${esc(b || "—")}</td></tr>`).join("")}</tbody></table>
         ${s.by ? `<p class="hint">${esc(s.by)}</p>` : ""}
         <h3>Quality and the way here</h3>
-        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ""}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, <span class="mono">${esc(s.address)}</span>` : ""}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ""}${s.live ? `<dt>Channel</dt><dd>${esc(s.live.channel)}, from ${esc(s.live.provider)}’s ${esc(s.live.feed)} feed</dd>` : `<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd>`}<dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
+        <dl class="sess-facts"><dt>Chosen</dt><dd>${esc(s.chosen)}</dd><dt>Playing</dt><dd>${esc(s.playing)}</dd>${s.step ? `<dt>Last step</dt><dd>${esc(s.step)}</dd>` : ""}<dt>Network</dt><dd>${esc(s.way)}${s.address ? `, ${PLC().place(s.address).kind === "country" ? PLC().line(s.address) : `<span class="mono">${esc(s.address)}</span>`}` : ""}</dd>${s.device.note ? `<dt>Device</dt><dd>${esc(s.device.note)}</dd>` : ""}${s.live ? `<dt>Channel</dt><dd>${esc(s.live.channel)}, from ${esc(s.live.provider)}’s ${esc(s.live.feed)} feed</dd>` : `<dt>Copy</dt><dd>${esc(s.copy)}, in ${esc(s.fromLibrary)} on ${esc(s.from)}</dd>`}<dt>Started</dt><dd>${nowPlus(-s.at - 120)}</dd></dl>
       </div>
     </li>`;
   }
@@ -544,6 +544,16 @@
       </div>`;
   }
 
+  // Home, or away: a country's name when the list places the address
+  // (places.js), cut in the pill if it's long, and whole in the details.
+  const PLC = () => window.boshPlaces;
+  function where(s) {
+    if (s.home) return `<span class="where is-home">${svg("home")}Home</span>`;
+    const p = PLC().place(s.address);
+    return p.kind === "country"
+      ? `<span class="where" title="${esc(p.name)}">${svg("away")}<span class="adm-sr">Away, </span><span class="where-name">${esc(p.name)}</span></span>`
+      : `<span class="where">${svg("away")}Away</span>`;
+  }
   function nowPage() {
     const list = [...visible()].sort((a, b) => a.at - b.at); // newest first
     const cards = list.length
@@ -562,7 +572,10 @@
           `<div class="notice caution">${svg("alert")}<div><p><strong>The ${esc(d.what)} disk has ${gb(d.free)} free.</strong> ${esc(d.warn)}</p><a class="btn secondary small" href="#settings/server">Storage</a></div></div>`,
       )
       .join("");
-    return frame("", `${totals(list)}${low}<div class="np"><div>${cards}</div>${serverAside()}</div>`);
+    return frame(
+      "",
+      `${totals(list)}${low}<div class="np"><div>${cards}${PLC().credit(list.map((x) => x.address))}</div>${serverAside()}</div>`,
+    );
   }
 
   /* ---------- Stopping a session ---------- */
@@ -1695,15 +1708,10 @@
   // Who Bosh is sending to now (DESIGN.md#sending-now): over the last 10
   // seconds, the busiest first, each with its share of it all.
   const SENDING = [
-    { who: "priya", name: "Priya", about: "Living Room Apple TV · Swiftfin 1.3 · At home · 192.168.1.40", kbps: 11800 },
-    { who: "alex", name: "Alex", about: "Firefox on Windows · At home · 192.168.1.23", kbps: 6200 },
-    {
-      who: "grandad",
-      name: "Grandad",
-      about: "Grandad’s iPad · Infuse 8.1 · Away from home · 81.2.69.160",
-      kbps: 4000,
-    },
-    { who: null, name: "198.51.100.9", about: "Away from home", kbps: 180 },
+    { who: "priya", name: "Priya", about: "Living Room Apple TV · Swiftfin 1.3", addr: "192.168.1.40", kbps: 11800 },
+    { who: "alex", name: "Alex", about: "Firefox on Windows", addr: "192.168.1.23", kbps: 6200 },
+    { who: "grandad", name: "Grandad", about: "Grandad’s iPad · Infuse 8.1", addr: "81.2.69.160", kbps: 4000 },
+    { who: null, name: "198.51.100.9", about: "", addr: "198.51.100.9", kbps: 180 },
   ];
   const rate = (k) => (k < 1000 ? `${k} kbps` : `${(k / 1000).toFixed(1)} Mbps`);
   function sendingNow() {
@@ -1713,9 +1721,10 @@
       ${
         rows.length
           ? `<p class="chart-line">To <b>${rows.length}</b> ${rows.length === 1 ? "client" : "clients"}, <b>${rate(all)}</b>${rows.length === 1 ? "" : " in all"}, over the last 10 seconds.</p>
-      <ul class="meters send-meters" aria-label="Sending now">${rows.map((s) => `<li><span class="m-name" title="${esc(s.name)}">${esc(s.name)}</span><span class="m-fig">${rate(s.kbps)}</span><span class="m-sub">${esc(s.about)}</span><span class="m-bar" aria-hidden="true"><span style="width:${Math.max(1, (s.kbps / all) * 100)}%"></span></span></li>`).join("")}</ul>`
+      <ul class="meters send-meters" aria-label="Sending now">${rows.map((s) => `<li><span class="m-name" title="${esc(s.name)}">${esc(s.name)}</span><span class="m-fig">${rate(s.kbps)}</span><span class="m-sub">${s.about ? `${esc(s.about)} · ` : ""}${s.who ? window.boshPlaces.line(s.addr, { home: "At home" }) : esc(window.boshPlaces.place(s.addr).name)}</span><span class="m-bar" aria-hidden="true"><span style="width:${Math.max(1, (s.kbps / all) * 100)}%"></span></span></li>`).join("")}</ul>`
           : '<p class="chart-line">Bosh isn’t sending anything right now.</p>'
       }
+      ${window.boshPlaces.credit(rows.map((r) => r.addr))}
     </section>`;
   }
   function hover(plotEl, i) {

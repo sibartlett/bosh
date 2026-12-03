@@ -15,6 +15,8 @@
   const myAccount = () => accountOf(me().account);
   const isMain = () => !!me().main;
   const isAdmin = () => ["owner", "admin"].includes(me().role);
+  // Places for addresses (places.js): "Portugal · 203.0.113.42".
+  const PL = () => window.boshPlaces;
 
   const S = {
     prefs: {}, // per profile: language, audio, subtitles…
@@ -26,7 +28,7 @@
         id: "s1",
         dev: "Chrome on a Mac",
         kind: "computer",
-        where: "Home network · 192.168.1.34",
+        addr: "192.168.1.34",
         first: "2026-10-02T09:12",
         last: "now",
         here: true,
@@ -35,7 +37,7 @@
         id: "s2",
         dev: "Safari on an iPhone",
         kind: "phone",
-        where: "Away · 203.0.113.42",
+        addr: "203.0.113.42",
         first: "2026-10-04T18:30",
         last: "2026-11-24T07:55",
       },
@@ -43,7 +45,7 @@
         id: "s3",
         dev: "Samsung TV browser",
         kind: "tv",
-        where: "Home network · 192.168.1.51",
+        addr: "192.168.1.51",
         first: "2026-10-12T20:05",
         last: "2026-11-22T21:40",
       },
@@ -51,9 +53,17 @@
         id: "s4",
         dev: "Firefox on Windows",
         kind: "computer",
-        where: "Away · 198.51.100.23",
+        addr: "198.51.100.23",
         first: "2026-11-03T13:00",
         last: "2026-11-03T13:20",
+      },
+      {
+        id: "s5",
+        dev: "Edge on Windows",
+        kind: "computer",
+        addr: "10.8.0.6",
+        first: "2026-11-18T08:40",
+        last: "2026-11-21T17:05",
       },
     ],
     apps: [
@@ -76,6 +86,7 @@
         profile: "simon",
         scopes: "A Jellyfin app",
         approved: "Approved by Simon with Quick Connect",
+        addr: "192.168.1.51",
         first: "2026-10-14T20:00",
         last: "2026-11-23T21:10",
       },
@@ -87,6 +98,7 @@
         profile: "alex",
         scopes: "A Jellyfin app",
         approved: "Approved by Simon with Quick Connect",
+        addr: "81.2.69.160",
         first: "2026-10-22T08:00",
         last: "2026-11-20T16:45",
       },
@@ -98,6 +110,7 @@
         profile: "simon",
         scopes: "Signs in to Jellyfin apps",
         approved: "Simon",
+        addr: "192.168.1.20",
         first: "2026-11-02T11:30",
         last: "2026-11-24T06:00",
       },
@@ -401,8 +414,9 @@
   const kindIcon = { computer: "computer", phone: "phone", tv: "tv" };
   function sessionsPage() {
     return `${head("Sessions", "Browsers signed in to your account, with where and when. Each lasts 30 days from its last use.")}
-      <ul class="sess-list big">${S.sessions.map((s) => `<li id="sess-${s.id}">${svg(kindIcon[s.kind])}<span class="sess-text"><strong>${esc(s.dev)}${s.here ? '<span class="pill ok">This browser</span>' : ""}</strong><small>${esc(s.where)}</small><small>First ${A.when(s.first)} · ${s.last === "now" ? "in use now" : "last used " + A.when(s.last)}</small></span>${s.here ? "" : `<button type="button" class="btn secondary small" data-sess-end="${s.id}" aria-label="Sign out ${esc(s.dev)}, last used ${A.when(s.last)}">Sign out</button>`}</li>`).join("")}</ul>
-      ${S.sessions.length > 1 ? `<div class="sess-all"><button type="button" class="btn secondary" data-sess-all>Sign out everywhere else…</button><p class="hint">Other browsers, apps and app passwords. Tool tokens are kept.</p></div>` : '<p class="empty-line">Only this browser is signed in.</p>'}`;
+      <ul class="sess-list big">${S.sessions.map((s) => `<li id="sess-${s.id}">${svg(kindIcon[s.kind])}<span class="sess-text"><strong>${esc(s.dev)}${s.here ? '<span class="pill ok">This browser</span>' : ""}</strong><small>${PL().line(s.addr)}</small><small>First ${A.when(s.first)} · ${s.last === "now" ? "in use now" : "last used " + A.when(s.last)}</small></span>${s.here ? "" : `<button type="button" class="btn secondary small" data-sess-end="${s.id}" aria-label="Sign out ${esc(s.dev)}, last used ${A.when(s.last)}">Sign out</button>`}</li>`).join("")}</ul>
+      ${S.sessions.length > 1 ? `<div class="sess-all"><button type="button" class="btn secondary" data-sess-all>Sign out everywhere else…</button><p class="hint">Other browsers, apps and app passwords. Tool tokens are kept.</p></div>` : '<p class="empty-line">Only this browser is signed in.</p>'}
+      ${PL().credit(S.sessions.map((s) => s.addr))}`;
   }
 
   /* ---------- Apps and devices ---------- */
@@ -431,7 +445,7 @@
         : []),
     ];
     const row = (x) =>
-      `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === "tool" ? "chip" : x.kind === "password" ? "key" : x.kind === "jellyfin" ? "tv" : "phone")}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || "Simon")} · ${esc(x.scopes)}</small><small>${x.kind === "jellyfin" ? esc(x.approved) : `Approved by ${esc(x.approved)}`} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small></span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
+      `<li id="app-${x.id}"><span class="app-icon">${svg(x.kind === "tool" ? "chip" : x.kind === "password" ? "key" : x.kind === "jellyfin" ? "tv" : "phone")}</span><span class="sess-text"><strong>${esc(x.name)}</strong><small>${esc(x.by)} · as ${esc(profiles[x.profile]?.name || "Simon")} · ${esc(x.scopes)}</small><small>${x.kind === "jellyfin" ? esc(x.approved) : `Approved by ${esc(x.approved)}`} · first ${A.when(x.first)} · last used ${A.when(x.last)}</small>${x.addr ? `<small>${PL().line(x.addr)}</small>` : ""}</span><button type="button" class="btn secondary small" data-app-end="${x.id}" aria-label="End ${esc(x.name)}">End</button></li>`;
     return `${head("Apps and devices", isMain() ? "Everything signed in to your account that isn't a browser." : "Everything signed in as you that isn't a browser.")}
       ${S.newPassword ? newPasswordShown() : ""}
       ${groups
@@ -442,7 +456,8 @@
         ${k === "password" ? `<button type="button" class="btn secondary" data-app-new>${svg("plus")}New app password…</button>` : ""}
         ${k === "tool" ? `<div class="later-note">${svg("clock")}<p>Making tool tokens, with their scopes and the addresses they work from, comes in phase 1c with the Plex-compatible API.</p></div>` : ""}</section>`;
         })
-        .join("")}`;
+        .join("")}
+      ${PL().credit(S.apps.filter((x) => isMain() || x.profile === mock.profile.id).map((x) => x.addr))}`;
   }
   function newPasswordShown() {
     const n = S.newPassword;
@@ -458,7 +473,8 @@
 
   // A Jellyfin app shows a code; the person types it here, checks which app
   // and device asked and from where, and approves it as a profile. Codes in
-  // the mock: 482913 asks from home, 731052 from away; anything else is wrong.
+  // the mock: 482913 asks from home, 731052 from Portugal, 590317 from a
+  // private network that isn't the home's (a VPN); anything else is wrong.
   A.P.shield ||= "M12 3l7.5 3v5.5c0 4.5-3.2 8.2-7.5 9.5-4.3-1.3-7.5-5-7.5-9.5V6z";
   const waitingCodes = {
     482913: {
@@ -478,6 +494,15 @@
       address: "203.0.113.42",
       asked: "2 minutes ago",
       ends: 7,
+    },
+    590317: {
+      app: "Streamyfin",
+      version: "0.28",
+      device: "Pixel 9",
+      home: false,
+      address: "10.8.0.6",
+      asked: "just now",
+      ends: 10,
     },
   };
   const qc = (S.qc = { stage: "enter", code: "", error: "", wrong: 0, req: null, as: null, pinError: "", done: null });
@@ -527,7 +552,7 @@
             </div>
           </div>
           <dl class="qc-facts">
-            <div><dt>From</dt><dd>${r.home ? `${svg("home")}Your home network · <span class="mono">${r.address}</span>` : `${svg("offline")}<strong>Away from home</strong> · <span class="mono">${r.address}</span>`}</dd></div>
+            <div><dt>From</dt><dd>${r.home ? `${svg("home")}${PL().line(r.address, { home: "Your home network" })}` : `${svg("away")}${PL().line(r.address, { strong: true })}`}</dd></div>
             <div><dt>Asked</dt><dd>${r.asked}</dd></div>
             <div><dt>Code</dt><dd><span class="mono qc-code-shown">${spaced(qc.code)}</span> · ends in ${r.ends} minutes</dd></div>
           </dl>
@@ -545,6 +570,7 @@
             <div class="notice caution qc-final">${svg("shield")}<p><strong>Is this code on a screen in front of you right now?</strong> If not, don't approve it: whoever has that screen would be signed in as ${esc(as.name)}.</p></div>
             <div class="actions"><button class="btn primary">Approve as ${esc(as.name)}</button><button type="button" class="btn quiet" data-qc-back>Don't approve</button></div>
           </form>
+          ${PL().credit([r.address])}
         </section>`;
     }
     const locked = qc.wrong >= 10;

@@ -362,8 +362,10 @@
         <dl class="facts lg-facts">
           <div><dt>Written</dt><dd>${dayName(l.at.slice(0, 10))}, ${hms(l.at)}.${ms(l.at)}</dd></div>
           <div><dt>File</dt><dd><span class="mono">logs/${l.log === "server" ? "bosh" : "transcoder"}.log</span></dd></div>
+          ${l.f.address ? `<div><dt>Place</dt><dd>${esc(window.boshPlaces.place(l.f.address).name)}</dd></div>` : ""}
           ${l.req ? `<div><dt>Request</dt><dd><span class="mono lg-req">${l.req}</span></dd></div>` : ""}
         </dl>
+        ${l.f.address ? window.boshPlaces.credit([l.f.address]) : ""}
         <div class="lg-acts">${l.req && !location.hash.includes("/request/") ? `<a class="btn secondary small" href="#settings/logs/request/${l.req}">${svg("link")}All this request's lines</a>` : ""}${isTv() ? "" : `<button type="button" class="btn quiet small" data-lg-copy-one="${l.id}">${svg("copy")}Copy this line</button>`}</div>
       </div>
     </li>`;

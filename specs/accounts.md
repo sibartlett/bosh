@@ -712,8 +712,10 @@ The web client's side of Jellyfin's Quick Connect
 ([jellyfin.md](jellyfin.md#quick-connect)):
 
 - `POST /api/v1/quick-connect/lookup` with a code (session only) answers the
-  waiting device: app and version, device name, the address and whether
-  it is the home network's, when it asked and when the code ends. A code
+  waiting device: app and version, device name, the address and its place
+  (the home network, a private network or a country;
+  [ops.md](ops.md#places-for-addresses)), when it asked and when the code
+  ends. A code
   not waiting answers `404` `code_not_waiting`.
 - `POST /api/v1/quick-connect/approve` with the request looked up (its
   `id`, so a code that ended and was given to another app meanwhile isn't
@@ -744,7 +746,8 @@ The web client's side of Jellyfin's Quick Connect
 
 One page in the web client lists, for the person's account:
 
-- sessions (browsers), with device, address, place, first and last use;
+- sessions (browsers), with device, address, place
+  ([ops.md](ops.md#places-for-addresses)), first and last use;
 - app grants, Jellyfin tokens, app passwords and tool tokens, each with its
   app, device, profile, scopes, who approved it, first and last use;
 - each can be ended, and "Sign out everywhere" ends all but this session

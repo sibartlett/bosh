@@ -1666,7 +1666,8 @@ profiles. The danger isn't guessing (a code only signs an app in to the
 account of whoever approves it) but being talked into approving someone
 else's code, so the page is built to slow that down. One column at the
 content's measure (44rem). The mock's review jumps:
-`#account/quick-connect/482913/check` (home), `/731052/check` (away),
+`#account/quick-connect/482913/check` (home), `/731052/check` (away, in
+Portugal), `/590317/check` (a private network that isn't the home's),
 `/done`, `/locked`, `/off`.
 
 - **Reached** from Account, and by an address with the code filled in
@@ -1688,7 +1689,9 @@ content's measure (44rem). The mock's review jumps:
   TV"**: the device's name is the app's own claim, so it's said as one.
 - **From, Asked and Code**: a two-column list under a `line` rule (one
   column on phones), labels `muted`. From is "Your home network" with the
-  house, or "Away from home", then the address in mono; Asked is the
+  house, or, with a pin, where the address is in semibold ("Portugal",
+  "Private network", or "Away from home" with no place), then the address
+  in mono ([Places for addresses](#places-for-addresses)); Asked is the
   relative time; Code is the code in mono, spaced "482 913", with "ends
   in 9 minutes", which counts down and, at the end, sends the person back
   to Enter with "That code ended before it was approved." A request from
@@ -1870,7 +1873,9 @@ size (an account's page could show its sessions this way).
 - Under it: who (the profile's 28px picture, the name in semibold, the
   device and app in `muted` with the device's icon, wrapping rather than
   cut), **Home** (`tint-soft`, a house) or **Away** (`well`, a pin) at the
-  right; the play-mode badge on paper (the player's outline pill, in `ink`
+  right, the pin's word the country's name when the list places the address
+  ([Places for addresses](#places-for-addresses)), cut at 12em with the
+  whole name in the details' Network row; the play-mode badge on paper (the player's outline pill, in `ink`
   on a `line-control` edge) beside the quality and what it sends now (the
   rate said once); and "From" the copy in `muted` `text-xs`, naming the
   server only when it isn't this one. The card's name for screen readers
@@ -2918,6 +2923,73 @@ there, following.
   nothing else to its right); Enter on it goes to the newest line, with
   focus there, and follows again. Enter on a line opens it; Up from the
   first line loaded reaches the bar, then the filters.
+
+### Places for addresses
+
+Where an address is, said beside it wherever Bosh shows one: Account →
+Sessions, Quick Connect, Apps and devices, a user's **Signed in on** in
+Settings → Users, Activity's session card and Sending now, and an opened
+log line. `places.js` and `places.css`; the mock's **Places for
+addresses** group picks the list's state, and `?places=` opens each
+(`off`, `downloading`, `on`, `failed`, `stale`, `filenew`, `file`,
+`filebad`).
+
+- **How it reads**: the place first, then `·` and the address in mono,
+  which never goes: "Portugal · 203.0.113.42". The dot and the address
+  wrap together.
+  - **Home network** for the server's own network (Quick Connect says
+    "Your home network", Sending now "At home", Apps "the home network").
+  - **Private network** for a private address that isn't the home's, a
+    VPN or another subnet; **Tailscale** in Tailscale's range.
+  - **A country**, by its name in the person's language (the browser's
+    region names), with no flag: a flag is a picture of a country, not its
+    name, and Windows shows two letters in its place.
+  - **Away from home** when there's no list, or the list doesn't have the
+    address. The two read the same: the person can't act on the
+    difference, and Settings says which.
+- **The credit**: DB-IP's license asks for a link on each page that shows
+  its places, so a quiet `text-xs` `muted` line closes the list or
+  section: "Places: IP Geolocation by DB-IP", the link underlined, in the
+  words of whoever made the list (the answer says). Only when a country is
+  shown; a home or private address needs none.
+- **Activity**: the session card's pill says the country in place of
+  "Away"; the details' Network row adds it before the address
+  ("Away from home, through Tailscale Funnel, United Kingdom ·
+  81.2.69.142").
+- **Logs**: an opened line with an address field adds **Place** to its
+  facts. The line itself stays as written.
+
+**Settings → Network** (`#settings/network`) holds the switch, under
+Casting, as a section headed **Places for addresses** with its state as a
+pill: none while off, Downloading (a spinner), Working (`ok`), Out of date
+(`caution-soft`), Not downloaded or Can't read the file (`bad`). Its line
+says what it does and that no address leaves the server.
+
+- **Off**, the default: **Show places**, with a hint saying what turning
+  it on fetches (DB-IP's free country list from db-ip.com, about 8 MB, and
+  a new one each month), and **Use a file on this server instead**
+  (quiet), which turns it on with an empty file field, no pill and no
+  error until a path is tried, and fetches nothing.
+- **On**: a segmented choice, **The list**: DB-IP's, updated monthly, or
+  A file on this server. Under it, by state:
+  - **Downloading**: "Downloading December's list from db-ip.com…", the
+    megabytes so far, a scan bar, and that addresses show without a place
+    until it's in.
+  - **Working**: facts (List, Updated, Next) and the credit, with the
+    license named.
+  - **Couldn't download**, with no list yet: a problem notice, the reason,
+    when Bosh tries again, and **Try now**.
+  - **Out of date**: more than two months since the list it has, as the
+    updates failed. A trouble notice ("Couldn't update since Oct 1"), that
+    places still come from September's list, and **Try now**; the facts
+    stay.
+  - **A file**: its path in mono, with "Bosh reads it again when it
+    changes, and downloads nothing.", **Use this file**, then facts from the
+    file's own heading (whose list, which month, when read). A file Bosh
+    can't read is an error on the field naming what it reads: `.mmdb`
+    files like DB-IP's or MaxMind's GeoLite2 Country.
+- Turning it off deletes the downloaded list, and places go at once.
+- Phones: one column; the choice keeps its two segments.
 
 ## Patterns
 

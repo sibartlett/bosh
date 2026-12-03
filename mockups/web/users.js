@@ -200,12 +200,12 @@
     if (a.disabled) return [];
     return a.id === "simon"
       ? [
-          ["Chrome on a Mac", "Home network", "now", "computer"],
-          ["Safari on an iPhone", "Away · 203.0.113.42", "2026-11-24T07:55", "phone"],
-          ["Infuse on Living Room Apple TV", "Home network", "2026-11-23T21:10", "app"],
-          ["Home Assistant", "App password", "2026-11-24T06:00", "app"],
+          ["Chrome on a Mac", "192.168.1.34", "now", "computer"],
+          ["Safari on an iPhone", "203.0.113.42", "2026-11-24T07:55", "phone"],
+          ["Infuse on Living Room Apple TV", "192.168.1.51", "2026-11-23T21:10", "app"],
+          ["Home Assistant, with an app password", "192.168.1.20", "2026-11-24T06:00", "app"],
         ]
-      : [["Firefox on Windows", a.home ? "Home network" : "Away · 198.51.100.7", a.seen, "computer"]];
+      : [["Firefox on Windows", a.home ? "192.168.1.23" : "198.51.100.7", a.seen, "computer"]];
   }
   function accountPage(id) {
     const a = accountOf(id);
@@ -237,8 +237,9 @@
         sess.length
           ? `<section class="pb-section" aria-labelledby="ass-h">
         <div class="pb-head"><h2 id="ass-h">Signed in on</h2></div>
-        <ul class="sess-list">${sess.map(([dev, where, last, kind], i) => `<li id="as-${i}">${svg(kind === "app" ? "chip" : kind)}<span class="sess-text"><strong>${esc(dev)}</strong><small>${esc(where)} · ${last === "now" ? "in use now" : "last used " + A.when(last)}</small></span><button type="button" class="btn quiet small" data-end-sess="as-${i}" aria-label="Sign out ${esc(dev)}">Sign out</button></li>`).join("")}</ul>
+        <ul class="sess-list">${sess.map(([dev, where, last, kind], i) => `<li id="as-${i}">${svg(kind === "app" ? "chip" : kind)}<span class="sess-text"><strong>${esc(dev)}</strong><small>${window.boshPlaces.line(where)} · ${last === "now" ? "in use now" : "last used " + A.when(last)}</small></span><button type="button" class="btn quiet small" data-end-sess="as-${i}" aria-label="Sign out ${esc(dev)}">Sign out</button></li>`).join("")}</ul>
         <button type="button" class="btn secondary" data-signout-all="${a.id}">Sign out everywhere</button>
+        ${window.boshPlaces.credit(sess.map((x) => x[1]))}
       </section>`
           : ""
       }
