@@ -595,7 +595,8 @@ Wave 2 settled these:
   it playing; meanwhile its connection counts as free where only it
   holds it, and where that connection has to be let go for the new
   channel, it ends then. Of two changes at once on a device, the one
-  asked later stays, whichever plays first. Watching records the channel for Recently watched.
+  asked later stays, whichever plays first: the earlier is answered
+  `410` with `reason: replaced`. Watching records the channel for Recently watched.
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
   is waited for, 15 s at most, to know them); else the transcoder's HLS

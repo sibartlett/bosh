@@ -167,9 +167,9 @@ impl Recordings {
             };
             let recordings = self.clone();
             tokio::spawn(async move {
-                let id = job.id;
+                // Let go however it ends, a panic among them.
+                let _held = Held(&recordings, job.id);
                 recordings.record(job, path, stop).await;
-                recordings.0.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
             });
         }
         Ok(())

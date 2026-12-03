@@ -1339,15 +1339,16 @@ impl Drop for Asking<'_> {
     }
 }
 
-/// A provider's limit asked, while this is held: dropped with no one else
-/// waiting on the ask (the map's, this one's and the asker's own), the
-/// provider's entry goes.
-struct AskGone<'a>(&'a Inner, Uuid, Arc<tokio::sync::Mutex<()>>);
+/// A provider's limit asked, while this is held: its own hold of the ask
+/// let go under the state's lock, the provider's entry goes when no one
+/// else holds it.
+struct AskGone<'a>(&'a Inner, Uuid, Option<Arc<tokio::sync::Mutex<()>>>);
 
 impl Drop for AskGone<'_> {
     fn drop(&mut self) {
         let mut state = self.0.state();
-        if Arc::strong_count(&self.2) <= 3 && state.asked.get(&self.1).is_some_and(|a| Arc::ptr_eq(a, &self.2)) {
+        drop(self.2.take());
+        if state.asked.get(&self.1).is_some_and(|a| Arc::strong_count(a) == 1) {
             state.asked.remove(&self.1);
         }
     }
@@ -1588,11 +1589,13 @@ impl Inner {
         }
         // One ask of a provider at a time: a tune meeting the background's
         // ask waits for its answer rather than asking again.
-        let asking = self.state().asked.entry(provider_id).or_default().clone();
         // However this ends: no one else waiting, the provider's ask goes,
         // so one removed leaves nothing behind. Let go after the lock.
-        let _gone = AskGone(self, provider_id, asking.clone());
-        let _held = asking.lock().await;
+        let gone = AskGone(self, provider_id, Some(self.state().asked.entry(provider_id).or_default().clone()));
+        let _held = match &gone.2 {
+            Some(asking) => Some(asking.lock().await),
+            None => None,
+        };
         if let Some(limit) = fresh() {
             return limit;
         }
