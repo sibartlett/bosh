@@ -9,10 +9,6 @@
       "name": "Profile",
       "line": "Name, picture, theme and fonts, languages and PIN."
     },
-    "notifications": {
-      "name": "Notifications",
-      "line": "What Bosh tells you, and where."
-    },
     "profiles": {
       "name": "Profiles",
       "line": "Everyone watching on this account."
@@ -32,13 +28,8 @@
     "quick-connect": {
       "name": "Quick Connect",
       "line": "Sign a Jellyfin app in with a code."
-    },
-    "data": {
-      "name": "Your data",
-      "line": "Download it."
     }
   },
-  "laterPhase": ", a later phase",
   "ownedBy": "{{name}}'s profile looks after the account's sign-in and sessions, and every profile's apps.",
   "ownedByMain": "The account's main profile looks after its sign-in and sessions, and every profile's apps.",
   "nothingHere": "Nothing here",
@@ -272,14 +263,6 @@
     "shownOnce": "You won't see it again.",
     "shownLost": "If it's lost, end it below and make another.",
     "done": "Done"
-  },
-  "laterPages": {
-    "notifications": "Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.",
-    "data": "Downloading every profile's history, ratings and lists as a file comes in a later phase. Ask an administrator before then."
-  },
-  "laterLines": {
-    "notifications": "What Bosh tells you, and where.",
-    "data": "Your history, ratings and lists, to keep."
   },
   "quickConnect": {
     "line": "Sign a Jellyfin app in without typing a password.",

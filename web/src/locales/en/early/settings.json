@@ -23,10 +23,6 @@
       "name": "Users",
       "line": "Accounts and profiles, invitations, and how people sign in."
     },
-    "sharing": {
-      "name": "Sharing",
-      "line": "Who this server shares with, and what each one gets."
-    },
     "server": {
       "name": "Server",
       "line": "Its name, language and country, identity, updates, storage, and restarting."
@@ -39,21 +35,9 @@
       "name": "Connections",
       "line": "The services Bosh talks to, like TMDB, with their health and settings."
     },
-    "servers": {
-      "name": "Servers",
-      "line": "Other servers this one uses, and how it reaches each."
-    },
     "other-apps": {
       "name": "Other apps",
       "line": "Jellyfin apps and Plex-compatible tools."
-    },
-    "automation": {
-      "name": "Automation",
-      "line": "Radarr and Sonarr, and requests."
-    },
-    "notifications": {
-      "name": "Notifications",
-      "line": "Email, ntfy and Discord, for everyone on the server."
     },
     "backups": {
       "name": "Backups",

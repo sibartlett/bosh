@@ -101,6 +101,8 @@ export class Failure extends Error {
     readonly code?: string,
     /** The rest of what the server said of it (`details`), as it said it. */
     readonly details: Record<string, unknown> = {},
+    /** The request's id, for its lines in Settings → Logs. */
+    readonly requestId?: string,
   ) {
     super(message);
   }
@@ -152,6 +154,7 @@ export async function call<T>(request: Promise<{ data?: T; error?: unknown; resp
     reason,
     code,
     details ?? {},
+    typeof body.request_id === "string" ? body.request_id : undefined,
   );
 }
 

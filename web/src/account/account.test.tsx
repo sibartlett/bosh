@@ -122,26 +122,15 @@ test("the user menu's Account link opens Account, which opens on Profile", async
   expect(await screen.findByRole("heading", { level: 1, name: "Profile" })).toBeTruthy();
 });
 
-test("the main profile has every area; later ones say so", async () => {
+test("the main profile has every area", async () => {
   signedIn();
   start("/account/profile");
   const nav = await screen.findByRole("navigation", { name: "Account" });
-  for (const name of [
-    "Profile",
-    "Appearance",
-    "Notifications",
-    "Profiles",
-    "Sign-in",
-    "Sessions",
-    "Apps and devices",
-    "Quick Connect",
-    "Your data",
-  ])
-    expect(within(nav).getByRole("link", { name: new RegExp(`^${name}(, a later phase)?$`) })).toBeTruthy();
+  for (const name of ["Profile", "Appearance", "Profiles", "Sign-in", "Sessions", "Apps and devices", "Quick Connect"])
+    expect(within(nav).getByRole("link", { name })).toBeTruthy();
+  expect(within(nav).queryByRole("link", { name: /Notifications|Your data/ })).toBeNull();
   expect(within(nav).getByRole("link", { name: "Quick Connect" })).toBeTruthy();
   expect(within(nav).getByRole("link", { name: "Apps and devices" })).toBeTruthy();
-  await userEvent.click(within(nav).getByRole("link", { name: "Your data, a later phase" }));
-  expect(await screen.findByRole("heading", { level: 1, name: "Your data" })).toBeTruthy();
 });
 
 test("a picture saved in Profile shows in the user menu at once", async () => {
@@ -177,7 +166,7 @@ test("a profile that isn't the main one sees only its own pages, and who looks a
     within(nav)
       .getAllByRole("link")
       .map((l) => l.textContent),
-  ).toEqual(["Profile", "Appearance", "Notifications, a later phase", "Quick Connect", "Apps and devices"]);
+  ).toEqual(["Profile", "Appearance", "Quick Connect", "Apps and devices"]);
   expect(
     await within(nav).findByText(
       "Simon's profile looks after the account's sign-in and sessions, and every profile's apps.",

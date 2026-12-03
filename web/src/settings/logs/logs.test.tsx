@@ -1,0 +1,199 @@
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetShellShown } from "../../shell/Shell";
+import { at, me, serve, start, type Handler } from "../../testing";
+
+const ago = (minutes: number) => new Date(Date.now() - minutes * 60e3).toISOString();
+const REQUEST = "0d4c2f5e-8a61-4b1e-9f2a-3c7d5e6f7a8b";
+
+function line(n: number, more: Record<string, unknown> = {}) {
+  return {
+    at: `0000000000000001-${n * 100}`,
+    log: "server",
+    time: ago(30 - n),
+    level: "info",
+    area: "scan",
+    message: `Line ${n}`,
+    fields: {},
+    ...more,
+  };
+}
+
+const lines = [
+  line(1),
+  line(2, { level: "warn", message: "The folder took long to read", fields: { path: "/media/films" } }),
+  line(3, {
+    level: "error",
+    area: "playback",
+    message: "The stream stopped",
+    request: REQUEST,
+    route: "GET /api/v1/x",
+  }),
+];
+
+function page(more: Record<string, unknown> = {}) {
+  return {
+    lines,
+    earlier: null,
+    end: "0000000000000001-400",
+    reaches: ago(600),
+    counts: { errors: 1, warnings: 1, all: 3 },
+    file: "logs/bosh.log",
+    exists: true,
+    transcoder_connected: true,
+    ...more,
+  };
+}
+
+function signedIn(more: Record<string, Handler> = {}) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/order": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/server/logs": () => ({ status: 200, body: page() }),
+    "GET /api/v1/server/logs/levels": () => ({ status: 200, body: { configured: "info", raised: [] } }),
+    ...more,
+  });
+}
+
+beforeEach(() => {
+  vi.stubGlobal("scrollTo", vi.fn());
+});
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  forgetShellShown();
+});
+
+test("the log reads oldest first, with its errors and warnings as shortcuts", async () => {
+  const sent = signedIn();
+  start("/settings/logs");
+  const list = await screen.findByRole("region", { name: "Log lines" });
+  const rows = await within(list).findAllByRole("button", { expanded: false });
+  expect(rows.map((r) => r.textContent)).toEqual([
+    expect.stringContaining("Line 1"),
+    expect.stringContaining("The folder took long to read"),
+    expect.stringContaining("The stream stopped"),
+  ]);
+  expect(screen.getByText("Following new lines")).toBeTruthy();
+  const asked = sent.filter((s) => s.route === "GET /api/v1/server/logs");
+  expect(asked).toHaveLength(1);
+  await userEvent.click(screen.getByRole("button", { name: /1 error/ }));
+  await waitFor(() => expect((screen.getByLabelText("Level") as HTMLSelectElement).value).toBe("error"));
+});
+
+test("a level asks the server for it, and nothing matching says so", async () => {
+  const urls: URL[] = [];
+  signedIn({
+    "GET /api/v1/server/logs": (_, url) => {
+      urls.push(url!);
+      return url!.searchParams.get("level") === "error"
+        ? { status: 200, body: page({ lines: [], counts: undefined }) }
+        : { status: 200, body: page() };
+    },
+  });
+  start("/settings/logs");
+  await screen.findByText("Line 1");
+  await userEvent.selectOptions(screen.getByLabelText("Level"), "error");
+  expect(await screen.findByText("No errors in the last hour.")).toBeTruthy();
+  expect(urls.at(-1)?.searchParams.get("log")).toBe("server");
+  expect(urls.at(-1)?.searchParams.get("since")).toBeTruthy();
+});
+
+test("a line opens to its request's lines from both logs", async () => {
+  signedIn({
+    [`GET /api/v1/server/logs/requests/${REQUEST}`]: () => ({
+      status: 200,
+      body: {
+        lines: [
+          lines[2],
+          { ...lines[2], at: "00000000000000a2-10", log: "transcoder", area: "streams", message: "Ffmpeg quit" },
+        ],
+        server_reaches: ago(600),
+        transcoder_reaches: ago(600),
+      },
+    }),
+  });
+  start("/settings/logs");
+  await userEvent.click(await screen.findByRole("button", { name: /The stream stopped/ }));
+  await userEvent.click(screen.getByRole("link", { name: "All this request's lines" }));
+  expect(at.current).toBe(`/settings/logs/request/${REQUEST}`);
+  expect(await screen.findByRole("heading", { level: 1, name: "One request" })).toBeTruthy();
+  expect(screen.getByText("Ended in an error")).toBeTruthy();
+  expect(screen.getByText("Ffmpeg quit")).toBeTruthy();
+});
+
+test("pasting a request id into Find opens its lines", async () => {
+  signedIn({
+    [`GET /api/v1/server/logs/requests/${REQUEST}`]: () => ({
+      status: 200,
+      body: { lines: [], server_reaches: ago(600), transcoder_reaches: null },
+    }),
+  });
+  start("/settings/logs");
+  await screen.findByText("Line 1");
+  await userEvent.click(screen.getByLabelText("Find"));
+  await userEvent.paste(REQUEST);
+  expect(await screen.findByText(/No lines carry the request id/)).toBeTruthy();
+  expect(at.current).toBe(`/settings/logs/request/${REQUEST}`);
+});
+
+test("logging more detail raises an area for an hour, and goes back", async () => {
+  let raised: unknown[] = [];
+  const sent = signedIn({
+    "GET /api/v1/server/logs/levels": () => ({ status: 200, body: { configured: "info", raised } }),
+    "POST /api/v1/server/logs/levels": (body) => {
+      raised = [{ ...(body as object), until: new Date(Date.now() + 3600e3).toISOString() }];
+      return { status: 200, body: { configured: "info", raised } };
+    },
+    "DELETE /api/v1/server/logs/levels": () => {
+      raised = [];
+      return { status: 200, body: { configured: "info", raised } };
+    },
+  });
+  start("/settings/logs");
+  await screen.findByText("Line 1");
+  await userEvent.click(screen.getByRole("button", { name: "Log more detail…" }));
+  const dialog = await screen.findByRole("dialog");
+  await userEvent.click(within(dialog).getByRole("button", { name: /Log more until/ }));
+  expect(sent.find((s) => s.route === "POST /api/v1/server/logs/levels")?.body).toEqual({
+    log: "server",
+    area: "scan",
+    level: "debug",
+  });
+  expect(await screen.findByText(/is writing debug lines until/)).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Back to info now" }));
+  expect(await screen.findByText("Scan is back to info.")).toBeTruthy();
+});
+
+test("the transcoder's log says when it isn't connected", async () => {
+  signedIn({
+    "GET /api/v1/server/logs": (_, url) => ({
+      status: 200,
+      body: page(url!.searchParams.get("log") === "transcoder" ? { transcoder_connected: false } : {}),
+    }),
+  });
+  start("/settings/logs/transcoder");
+  expect(await screen.findByText(/The transcoder isn't connected, since/)).toBeTruthy();
+  expect(screen.getByText("Waiting for the transcoder")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Go to Playback" })).toBeTruthy();
+});
+
+test("copying the lines copies the server's text, with placeholders", async () => {
+  const writeText = vi.fn(() => Promise.resolve());
+  vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } });
+  signedIn({
+    "GET /api/v1/server/logs": (_, url) =>
+      url!.searchParams.get("as") === "support"
+        ? { status: 200, raw: "2026-12-02 10:12:03.123 INFO  scan Line 1", headers: { "Content-Type": "text/plain" } }
+        : { status: 200, body: page() },
+  });
+  start("/settings/logs");
+  await screen.findByText("Line 1");
+  await userEvent.click(screen.getByRole("button", { name: "Copy 3 lines" }));
+  await waitFor(() => expect(writeText).toHaveBeenCalledWith("2026-12-02 10:12:03.123 INFO  scan Line 1"));
+  expect(await screen.findByText(/as a support bundle has them/)).toBeTruthy();
+});

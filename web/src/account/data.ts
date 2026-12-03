@@ -20,16 +20,13 @@ export type Subtitles = components["schemas"]["SubtitlesName"];
  * Apps and devices is every profile's: the main profile's lists the account's, another profile's its own,
  * so it's listed in the first group for a profile that isn't the main one.
  */
-export type AreaId =
-  "profile" | "appearance" | "notifications" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect" | "data";
+export type AreaId = "profile" | "appearance" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect";
 
+/** The areas built so far: one is added when it's built (specs/web.md#account). */
 export const groups: { id: "you" | "account"; areas: AreaId[] }[] = [
-  { id: "you", areas: ["profile", "appearance", "notifications", "quick-connect"] },
-  { id: "account", areas: ["profiles", "sign-in", "sessions", "apps", "data"] },
+  { id: "you", areas: ["profile", "appearance", "quick-connect"] },
+  { id: "account", areas: ["profiles", "sign-in", "sessions", "apps"] },
 ];
-
-/** The areas a later phase brings: their place is kept, with what comes. */
-export const later = new Set<AreaId>(["notifications", "data"]);
 
 /** Every profile's, wherever it's listed. */
 const everyones = new Set<AreaId>(["apps"]);

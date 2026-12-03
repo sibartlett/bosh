@@ -3,8 +3,9 @@
 // problems (wrong, refused, unavailable) on `danger-soft`.
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Failure } from "../api";
-import { Button } from "./Button";
+import { Link, useOutletContext } from "react-router";
+import { Failure, type Me } from "../api";
+import { Button, buttonClass } from "./Button";
 import { cx } from "./cx";
 import { Icon, type IconName } from "./Icon";
 
@@ -51,6 +52,7 @@ export function Notice(props: {
 /** What went wrong, in the server's words, with Try again where it can help. */
 export function Problem({ error, retry, className }: { error: Error; retry?: () => void; className?: string }) {
   const { t } = useTranslation("ui");
+  const log = useLogLink(error);
   return (
     <Notice
       tone="problem"
@@ -58,14 +60,36 @@ export function Problem({ error, retry, className }: { error: Error; retry?: () 
       title={error.message}
       className={className}
       action={
-        retry && (
-          <Button kind="secondary" onClick={retry}>
-            {t("notice.tryAgain")}
-          </Button>
+        (retry || log) && (
+          <div className="flex flex-wrap gap-2">
+            {retry && (
+              <Button kind="secondary" onClick={retry}>
+                {t("notice.tryAgain")}
+              </Button>
+            )}
+            {log && (
+              <Link to={log} className={buttonClass("quiet")}>
+                {t("notice.seeInLog")}
+              </Link>
+            )}
+          </div>
         )
       }
     />
   );
+}
+
+/**
+ * Where an administrator reads the lines of the request that failed
+ * (Settings → Logs, specs/web.md#when-things-go-wrong): for the server's
+ * own failures, which carry their request id.
+ */
+function useLogLink(error: Error): string | null {
+  // The shell's outlet gives who's signed in; outside it, nobody.
+  const me = useOutletContext<Me | undefined>() as Me | undefined | null;
+  if (!(error instanceof Failure) || !error.requestId || error.status < 500) return null;
+  if (!me || me.profile.role === "member") return null;
+  return `/settings/logs/request/${encodeURIComponent(error.requestId)}`;
 }
 
 /**

@@ -32,7 +32,8 @@
   "notice": {
     "tryAgain": "Try again",
     "stale": "This page couldn't be brought up to date.",
-    "retry": "Retry"
+    "retry": "Retry",
+    "seeInLog": "See it in the log"
   },
   "stepper": {
     "fewer": "Fewer: {{label}}",
