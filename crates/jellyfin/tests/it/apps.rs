@@ -4,7 +4,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-mod shapes;
+use crate::shapes;
 
 use std::sync::Arc;
 use std::time::{Duration, UNIX_EPOCH};

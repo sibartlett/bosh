@@ -1174,7 +1174,7 @@ so people get it without installing anything:
   every server, so Home Assistant refuses a second Jellyfin server or
   account as already set up; the server does no differently. That's for
   Home Assistant to fix (its user's id is in the sign-in's answer).
-- **Tested in CI** (`crates/jellyfin/tests/home_assistant.rs`, the
+- **Tested in CI** (`crates/jellyfin/tests/it/home_assistant.rs`, the
   integration's calls replayed as `jellyfin-apiclient-python` 1.21.0
   makes them, headers and bodies included): signing in with a name and
   password, the config entry's id, every session field it reads with the
@@ -1319,7 +1319,7 @@ them.
 - Jellyfin's Kotlin and TypeScript SDKs reading every answer into their
   models, in CI;
 - Swiftfin's calls for shows, replayed in CI
-  (`crates/jellyfin/tests/swiftfin.rs`): a library to a show, its seasons
+  (`crates/jellyfin/tests/it/swiftfin.rs`): a library to a show, its seasons
   and a season's episodes, pictures, playing an episode, Continue
   Watching, Next up, marking played, Latest grouped by show, and a
   limited profile kept from a show its limits hide; its seek previews
@@ -1330,7 +1330,7 @@ them.
   file's own text beside the stream, read at its `DeliveryUrl`, and text
   drawn in for AVPlayer), its reports, and `/MediaSegments`;
 - Swiftfin's and Jellyfin Web's Live TV calls, replayed in CI
-  (`crates/jellyfin/tests/live_tv.rs`) over a local M3U playlist, its
+  (`crates/jellyfin/tests/it/live_tv.rs`) over a local M3U playlist, its
   XMLTV guide and MPEG-TS feeds: the view and access, channels paged with
   logos and what's on, the guide by body and by query, recommended,
   playing through `PlaybackInfo` and `/LiveStreams/Open`, a program played
@@ -1339,7 +1339,7 @@ them.
   connection freed), zapping, no connection free, taken over, a limited
   profile's groups, the channels setting, and 25,000 channels paged;
 - their recording calls, replayed in CI
-  (`crates/jellyfin/tests/live_recordings.rs`) over the same fakes with
+  (`crates/jellyfin/tests/it/live_recordings.rs`) over the same fakes with
   the clock moved by hand: a timer and a series timer made from a
   program's defaults, edited and canceled, programs marked with their
   timers, a conflict shown as the timers' status (moved, then missed),

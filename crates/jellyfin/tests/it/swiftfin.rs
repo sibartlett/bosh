@@ -16,8 +16,8 @@
 
 #![allow(clippy::unwrap_used)]
 
-mod shapes;
-mod transcoder;
+use crate::shapes;
+use crate::transcoder;
 
 use std::collections::HashMap;
 use std::sync::Arc;

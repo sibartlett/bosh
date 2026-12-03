@@ -263,7 +263,7 @@ async fn the_setup_code_is_checked_on_its_own() {
     set_up(&api, &accounts).await;
     assert_eq!(check(&code).await.status(), StatusCode::CONFLICT);
     // Wrong codes count as setting up's do.
-    let (_dir, api, _) = crate::api().await;
+    let (_dir, api, _) = self::api().await;
     for _ in 0..5 {
         let wrong =
             send(&api, Method::POST, "/api/v1/auth/setup/code", None, Some(json!({ "code": "AAAA-AAAA-AAAA" })));

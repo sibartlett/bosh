@@ -15,7 +15,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-mod shapes;
+use crate::shapes;
 
 use std::fmt::Write as _;
 use std::sync::Arc;

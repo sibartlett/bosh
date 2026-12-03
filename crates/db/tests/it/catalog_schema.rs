@@ -255,7 +255,7 @@ async fn titles_from_names_scanned_as_local_become_generated() {
     tx.commit().await.unwrap();
     // As an older server's database meets it.
     let mut tx = db.write().await.unwrap();
-    sqlx::raw_sql(include_str!("../migrations/20261203000000_catalog_name_sources.sql"))
+    sqlx::raw_sql(include_str!("../../migrations/20261203000000_catalog_name_sources.sql"))
         .execute(&mut *tx)
         .await
         .unwrap();

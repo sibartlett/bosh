@@ -5,7 +5,7 @@
 
 #![allow(clippy::unwrap_used)]
 
-mod shapes;
+use crate::shapes;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

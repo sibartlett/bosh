@@ -19,6 +19,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
 - **Migrations** take the next number after the newest in `crates/db/migrations/`. Two branches in flight must not
   pick the same one.
 - **Specs** change in the same pull request as the behavior they describe.
+- **Integration tests** go in the crate's one test program, `tests/it/`, as a module `main.rs` declares, not
+  as a new file in `tests/` (each would link as a program of its own; practices.md#testing).
 - **Checks** before review, all passing:
   - `cargo fmt --all`
   - `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features -- -D warnings`

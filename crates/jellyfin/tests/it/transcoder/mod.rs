@@ -4,7 +4,7 @@
 //! (`POST /v1/subtitles`) as the real one does, to its token alone, and
 //! remembers what it was asked.
 
-#![allow(dead_code)]
+#![allow(clippy::unwrap_used, dead_code)]
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
