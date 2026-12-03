@@ -77,6 +77,12 @@ struct Setup {
     files: std::cell::Cell<i64>,
 }
 
+/// A budget these tests don't wait on: the default 10 a second made a run
+/// of 100 pictures take 10 s. A server asking to slow down still slows it.
+fn roomy() -> Limits {
+    Limits { per_window: 10_000, ..Limits::default() }
+}
+
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
@@ -103,7 +109,7 @@ async fn setup() -> Setup {
     let http = OutsideClient::pinned(
         system.clone(),
         Reach::Public,
-        Budget::new(system, Limits::default()),
+        Budget::new(system, roomy()),
         Redactor::default(),
         &[("pictures.test", addr)],
     )
@@ -317,7 +323,7 @@ async fn a_redirect_to_the_local_network_is_refused() {
     let http = OutsideClient::pinned(
         system.clone(),
         Reach::Public,
-        Budget::new(system, Limits::default()),
+        Budget::new(system, roomy()),
         Redactor::default(),
         &[("redirects.test", redirector)],
     )
@@ -705,7 +711,7 @@ async fn a_picture_that_changed_while_it_was_fetched_isnt_fetched_again_in_the_r
     let http = OutsideClient::pinned(
         system.clone(),
         Reach::Public,
-        Budget::new(system, Limits::default()),
+        Budget::new(system, roomy()),
         Redactor::default(),
         &[("changing.test", addr), ("pictures.test", s.pictures.clone().serve().await)],
     )
@@ -744,7 +750,7 @@ async fn what_fails_in_a_run_isnt_asked_again_in_it() {
     let http = OutsideClient::pinned(
         system.clone(),
         Reach::Public,
-        Budget::new(system, Limits::default()),
+        Budget::new(system, roomy()),
         Redactor::default(),
         &[("pictures.test", addr)],
     )
@@ -794,7 +800,7 @@ async fn a_server_down_for_long_is_passed_over_and_the_others_fetched() {
     let http = OutsideClient::pinned(
         system.clone(),
         Reach::Public,
-        Budget::new(system, Limits::default()),
+        Budget::new(system, roomy()),
         Redactor::default(),
         &[("pictures.test", down_at), ("up.test", up_at)],
     )
