@@ -348,6 +348,7 @@ impl Watched {
     /// Watches `folder`, ignoring what `ignore` does. The watch's first
     /// nudge, that it's watching, has come.
     async fn start(folder: &Folder, ignore: sources_api::Ignore) -> Self {
+        settle(folder).await;
         let marks = Arc::new(std::sync::Mutex::new(Vec::new()));
         let seen = Arc::clone(&marks);
         // The watch asks of every change it hears of whether it's ignored:
@@ -405,6 +406,42 @@ impl Watched {
     }
 }
 
+/// Waits until the system has told of every change made in `folder` so
+/// far, so that none is heard by a watch begun after. macOS numbers each
+/// change as its daemon (fseventsd) gets to it, which can be after a watch
+/// begun meanwhile, and that watch hears of it, sometimes after changes
+/// made later (FSEvents replays what came since the watch began, as notify
+/// asks it to). A mark made now is numbered after what came before: once a
+/// watch has heard of it, so have they been. The mark is left, as a
+/// change made now might be heard by the watch begun next; it's one the
+/// watches under test ignore. Each is new, as only a file made is sure to
+/// be heard of.
+async fn settle(folder: &Folder) {
+    static SETTLED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let mark = format!("{MARK}settled-{}", SETTLED.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
+    let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let probe: sources_api::Ignore = {
+        let (heard, mark) = (Arc::clone(&heard), mark.clone());
+        Arc::new(move |path: &SourcePath, _| {
+            if path.as_str() == mark {
+                heard.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            true
+        })
+    };
+    let mut nudges = folder.source().watch(probe).unwrap();
+    let begun = tokio::time::timeout(EVENT_WAIT, futures_util::StreamExt::next(&mut nudges)).await;
+    assert!(matches!(begun, Ok(Some(_))), "the settling watch began");
+    std::fs::write(folder.root().join(&mark), b"").unwrap();
+    let settled = tokio::time::timeout(EVENT_WAIT, async {
+        while !heard.load(std::sync::atomic::Ordering::Relaxed) {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(settled.is_ok(), "the folder didn't settle");
+}
+
 fn nothing_ignored() -> sources_api::Ignore {
     Arc::new(|_: &SourcePath, _| false)
 }
@@ -452,7 +489,6 @@ async fn changes_the_caller_ignores_are_no_nudge() {
     folder.put("@eaDir/Old (2001).mkv/THUMB.jpg", b"old").await;
     let ignore: sources_api::Ignore = Arc::new(|path: &SourcePath, _| path.names().any(|name| name == "@eaDir"));
     let mut watched = Watched::start(&folder, ignore).await;
-    // What was put before the watch began may be heard of after.
     watched.catch_up(&folder).await;
 
     folder.put("@eaDir/Old (2001).mkv/THUMB_2.jpg", b"new").await;

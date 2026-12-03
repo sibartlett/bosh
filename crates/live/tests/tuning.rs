@@ -1,7 +1,8 @@
 //! Tuning against M3U playlists and streams served locally, its clock
 //! moved on by hand: a tuner shared, connections counted and taken over,
 //! the reserve, failing over, a stall, an HLS feed with its sound apart,
-//! the pause buffer, and a tuner lingering or stopping at once.
+//! the pause buffer, a tuner lingering or stopping at once, and two changes
+//! of channel at once on a device.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -44,6 +45,9 @@ enum Mode {
     Stall,
     /// Answers, then sends nothing.
     Hang,
+    /// Answers, then holds its first bytes until the test sets the feed to
+    /// play: a feed slow to start.
+    Slow,
 }
 
 #[derive(Default)]
@@ -88,7 +92,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     let mode = feeds.modes.lock().unwrap().get(&key).copied().unwrap_or(Mode::Play);
     match mode {
         Mode::Fail => return StatusCode::NOT_FOUND.into_response(),
-        Mode::Play | Mode::Stall | Mode::Hang => {}
+        Mode::Play | Mode::Stall | Mode::Hang | Mode::Slow => {}
     }
     let open = feeds.open.lock().unwrap().entry(key).or_default().clone();
     open.fetch_add(1, Ordering::SeqCst);
@@ -96,6 +100,7 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
     let (feeds, key) = (feeds.clone(), name.trim_end_matches(".ts").to_owned());
     let body = futures_util::stream::unfold((guard, 0u8), move |(guard, n)| {
         let failed = feeds.modes.lock().unwrap().get(&key) == Some(&Mode::Fail);
+        let (feeds, key) = (feeds.clone(), key.clone());
         async move {
             // A feed that fails ends what it's sending.
             if failed {
@@ -103,6 +108,9 @@ async fn stream(State(feeds): State<Shared>, Path(name): Path<String>) -> Respon
             }
             if (mode == Mode::Stall && n >= 10) || mode == Mode::Hang {
                 std::future::pending::<()>().await;
+            }
+            while mode == Mode::Slow && n == 0 && feeds.modes.lock().unwrap().get(&key) == Some(&Mode::Slow) {
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
             tokio::time::sleep(Duration::from_millis(20)).await;
             let chunk = fake::gop(n, 3);
@@ -221,6 +229,10 @@ async fn setup() -> Setup {
 }
 
 async fn setup_with(transcoders: Option<playback::Transcoders>) -> Setup {
+    setup_timed(transcoders, timings()).await
+}
+
+async fn setup_timed(transcoders: Option<playback::Transcoders>, timings: Timings) -> Setup {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let feeds = Shared::default();
@@ -246,7 +258,7 @@ async fn setup_with(transcoders: Option<playback::Transcoders>) -> Setup {
     let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
     let live = Live::new(context, db, connections);
-    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), transcoders, timings());
+    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), transcoders, timings);
     Setup { _dir: dir, clock, live, tuning, feeds, base }
 }
 
@@ -712,6 +724,59 @@ async fn a_zap_that_fails_leaves_the_channel_playing() {
     assert_eq!(second.channel.name, "Films");
     assert!(matches!(s.tuning.stream(&first.key, None), Err(Gone::Ended(EndReason::Replaced))));
     assert_eq!(s.tuning.sessions_of(sam.profile), vec![second.session]);
+}
+
+#[tokio::test]
+async fn of_two_channel_changes_at_once_on_a_device_the_later_one_asked_stays() {
+    // Only a failing test waits this long: a feed slow to start is let go
+    // by the test, not by tuning's waits.
+    let long = Duration::from_secs(60);
+    let s = setup_timed(None, Timings { first_bytes: long, stall: long, tune_wait: long, ..timings() }).await;
+    let entries = [("News", "news.uk"), ("Films", "films.uk"), ("Sport", "sport.uk"), ("Kids", "kids.uk")];
+    let p = s.provider("a", &entries).await;
+    s.limit(p, 4, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sport, kids) = (s.channel("Sport").await, s.channel("Kids").await);
+    let sam = viewer(1, false, "Sam");
+    let tuning = || s.tuning.clone();
+
+    // The later one plays first: the earlier one, slow to start, is
+    // refused when it does, and leaves the later one playing.
+    s.mode("News", Mode::Slow);
+    let earlier = tokio::spawn({
+        let tuning = tuning();
+        let asked = watch(&sam, news, 1);
+        async move { tuning.watch(asked).await }
+    });
+    until("News was asked for", || s.asked("News") == 1).await;
+    let later = s.watch(&sam, films, 1).await.unwrap();
+    assert!(!earlier.is_finished(), "News hasn't started");
+    s.mode("News", Mode::Play);
+    assert!(matches!(earlier.await.unwrap(), Err(TuneError::Replaced)));
+    assert_eq!(s.tuning.sessions_of(sam.profile), vec![later.session]);
+    assert!(s.tuning.stream(&later.key, None).is_ok(), "Films goes on");
+
+    // The earlier one plays first: it's ended as the later one plays.
+    s.mode("Sport", Mode::Slow);
+    s.mode("Kids", Mode::Slow);
+    let watching = |channel| {
+        let tuning = tuning();
+        let asked = watch(&sam, channel, 1);
+        tokio::spawn(async move { tuning.watch(asked).await })
+    };
+    let earlier = watching(sport);
+    until("Sport was asked for", || s.asked("Sport") == 1).await;
+    let later = watching(kids);
+    until("Kids was asked for", || s.asked("Kids") == 1).await;
+    s.mode("Sport", Mode::Play);
+    let earlier = earlier.await.unwrap().unwrap();
+    assert_eq!(earlier.channel.name, "Sport");
+    assert!(!later.is_finished(), "Kids hasn't started");
+    s.mode("Kids", Mode::Play);
+    let later = later.await.unwrap().unwrap();
+    assert_eq!(later.channel.name, "Kids");
+    assert!(matches!(s.tuning.stream(&earlier.key, None), Err(Gone::Ended(EndReason::Replaced))));
+    assert_eq!(s.tuning.sessions_of(sam.profile), vec![later.session]);
 }
 
 #[tokio::test]

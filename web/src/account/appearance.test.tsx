@@ -201,7 +201,8 @@ test("choosing saves at once, redraws the page in it, and Account links to Appea
   await user.click(within(section).getByRole("radio", { name: /^Plum/ }));
   expect(drawn().palette).toBe("plum");
   await waitFor(() => expect(within(section).getByText("Saved")).toBeTruthy());
-  expect(screen.getByText("Plum theme. Saved for Simon.")).toBeTruthy();
+  // Said a frame after the mark shows (the live region is cleared first).
+  expect(await screen.findByText("Plum theme. Saved for Simon.")).toBeTruthy();
   await user.click(within(section).getByRole("radio", { name: /^Clear: / }));
   await user.click(within(section).getByRole("radio", { name: "Larger" }));
   await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
