@@ -926,7 +926,8 @@ all see and change the same one.
   view shows the source's next three: for a show, the next by Next up's
   rules from the episode last played, then on in order, seen episodes
   passed over unless it's going through the show again (the episode
-  last played seen before), and from a special each next special, seen
+  last played seen before its play began, even in the first minute,
+  before the play keeps a place), and from a special each next special, seen
   or not. Started from the show on none of its episodes, it goes on
   from the show's place. Starting the session again from
   something else (Play on another page) changes the source and keeps Up

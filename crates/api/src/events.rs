@@ -285,14 +285,20 @@ impl Event {
         Self::new(EventType::WorksChanged, Audience::Library(library), data)
     }
 
-    /// A change to a profile's data on a work: `work_changed`, to that
-    /// profile alone.
-    pub fn people(change: &catalog::PeopleChange) -> Self {
-        let mut data = Map::new();
-        data.insert("work".to_owned(), Value::from(change.work.to_string()));
-        data.insert("fields".to_owned(), change.fields.iter().map(|f| Value::from(f.as_str())).collect());
-        data.insert("profile_seq".to_owned(), Value::from(change.seq));
-        Self::new(EventType::WorkChanged, Audience::Profile(change.profile), data)
+    /// A change to a profile's data on works: a `work_changed` for each,
+    /// to that profile alone.
+    pub fn people(change: &catalog::PeopleChange) -> Vec<Self> {
+        let fields: Value = change.fields.iter().map(|f| Value::from(f.as_str())).collect();
+        change
+            .works()
+            .map(|(work, seq)| {
+                let mut data = Map::new();
+                data.insert("work".to_owned(), Value::from(work.to_string()));
+                data.insert("fields".to_owned(), fields.clone());
+                data.insert("profile_seq".to_owned(), Value::from(seq));
+                Self::new(EventType::WorkChanged, Audience::Profile(change.profile), data)
+            })
+            .collect()
     }
 
     /// A session's seek previews were made: `previews_ready`, to its

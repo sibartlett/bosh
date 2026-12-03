@@ -122,6 +122,7 @@ impl Catalog {
             if field == "sort_title" && matches!(edit, Edit::Revert | Edit::Set(Value::Null)) {
                 sources.remove(field);
                 replaced.remove(field);
+                details.remove(SORT_TITLE_TYPED);
                 sort_follows = true;
                 continue;
             }
@@ -137,6 +138,13 @@ impl Catalog {
                         entry.insert("on".into(), now.into());
                     }
                     sources.insert(field.to_owned(), "owner".into());
+                    // A sort title is kept as typed, to show, and sorts as
+                    // the others do, in lower case.
+                    if field == "sort_title"
+                        && let Some(typed) = value.as_str()
+                    {
+                        details.insert(SORT_TITLE_TYPED.into(), typed.into());
+                    }
                     value
                 }
                 Edit::Revert => {
@@ -513,9 +521,15 @@ async fn fields_of(
     .fetch_all(&mut **read)
     .await?;
     let sources = object(&row.field_sources);
-    let replaced = match object(&row.details).remove("replaced") {
+    let mut details = object(&row.details);
+    let replaced = match details.remove("replaced") {
         Some(Value::Object(map)) => map,
         _ => Map::new(),
+    };
+    // The owner's sort title as they typed it; it sorts in lower case.
+    let sort_title = match details.remove(SORT_TITLE_TYPED) {
+        Some(Value::String(typed)) if sources.get("sort_title").and_then(Value::as_str) == Some("owner") => typed,
+        _ => row.sort_title,
     };
     // A field not named is the provider's once matched, and made by the
     // server before.
@@ -523,7 +537,7 @@ async fn fields_of(
     let text = |value: Option<String>| value.map_or(Value::Null, Value::String);
     let values = [
         ("title", Value::String(row.title)),
-        ("sort_title", Value::String(row.sort_title)),
+        ("sort_title", Value::String(sort_title)),
         ("original_title", text(row.original_title)),
         ("date", text(row.date)),
         ("content_rating", text(row.content_rating)),
@@ -548,6 +562,15 @@ async fn fields_of(
             })
             .collect(),
     ))
+}
+
+/// Where a work's `details` keep the sort title the owner typed.
+const SORT_TITLE_TYPED: &str = "sort_title_typed";
+
+/// The key a sort title the owner typed sorts by: in lower case, as the
+/// ones made from titles are, but with any article left as typed.
+pub(crate) fn owners_sort_key(typed: &str) -> String {
+    typed.trim().to_lowercase()
 }
 
 /// Writes `value` as `work`'s `field`, and what follows from it: a title's
@@ -576,6 +599,7 @@ async fn write_field(
         "sort_title" => {
             // Cleared, it follows the title: written once every edit is.
             let Some(sort) = text else { return Ok(()) };
+            let sort = owners_sort_key(sort);
             sqlx::query!("UPDATE works SET sort_title = ?2 WHERE id = ?1", work, sort).execute(&mut **tx).await?;
         }
         "original_title" => {

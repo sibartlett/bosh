@@ -16,6 +16,9 @@ use crate::{Catalog, CatalogError, now_ms};
 
 /// Changes kept for a receiver that falls behind.
 pub(crate) const CHANGES_KEPT: usize = 1024;
+/// The most works one change names: a long show marked is a few, each
+/// small enough for a Jellyfin app's message.
+const WORKS_PER_CHANGE: usize = 500;
 
 /// What part of a profile's data on a work changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,7 +45,9 @@ impl DataField {
     }
 }
 
-/// A change to a profile's data on a work.
+/// A change to a profile's data on a work, or on several at once (a
+/// season or a show marked): a few messages however many, so a long show
+/// marked doesn't overrun what a receiver keeps ([`CHANGES_KEPT`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeopleChange {
     pub profile: Uuid,
@@ -50,6 +55,32 @@ pub struct PeopleChange {
     /// The profile's number for the change (catalog.md#changes).
     pub seq: i64,
     pub fields: Vec<DataField>,
+    /// The other works changed with it the same way, each with its number.
+    pub more: Vec<(Uuid, i64)>,
+}
+
+impl PeopleChange {
+    /// A change to one work.
+    pub fn one(profile: Uuid, work: Uuid, seq: i64, fields: Vec<DataField>) -> Self {
+        Self { profile, work, seq, fields, more: Vec::new() }
+    }
+
+    /// Changes to `works` alike, in order, a few messages however many
+    /// ([`WORKS_PER_CHANGE`] works each).
+    pub(crate) fn grouped(profile: Uuid, works: &[(Uuid, i64)], fields: &[DataField]) -> Vec<Self> {
+        works
+            .chunks(WORKS_PER_CHANGE)
+            .filter_map(|chunk| {
+                let ((work, seq), more) = chunk.split_first()?;
+                Some(Self { profile, work: *work, seq: *seq, fields: fields.to_vec(), more: more.to_vec() })
+            })
+            .collect()
+    }
+
+    /// Each work it changed, with its number: `work` first.
+    pub fn works(&self) -> impl Iterator<Item = (Uuid, i64)> + '_ {
+        std::iter::once((self.work, self.seq)).chain(self.more.iter().copied())
+    }
 }
 
 /// A profile's watched mark on a work.
@@ -206,7 +237,7 @@ impl Catalog {
         tx.commit().await?;
         if let Some(seq) = seq {
             // Its place may be held or back: what it resumes changes too.
-            self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
+            self.changed(PeopleChange::one(profile, work, seq, vec![DataField::Watched, DataField::Progress]));
         }
         Ok(Some(marked))
     }
@@ -216,9 +247,7 @@ impl Catalog {
     /// [`Catalog::mark_watched`] would. An Undo of one whose mark has
     /// changed since is left as it is, so Undo never takes back what
     /// happened after; a work that's gone is left out. What each did.
-    /// Each change goes out on its own: a receiver more than
-    /// [`CHANGES_KEPT`] behind (a long show marked) misses some, as it
-    /// would any burst, and reads the show again.
+    /// The changes go out as a few messages.
     pub async fn mark_many(&self, profile: Uuid, marks: &[(Uuid, Mark)]) -> Result<Vec<(Uuid, Marked)>, CatalogError> {
         self.mark_batch(profile, marks, false).await
     }
@@ -262,8 +291,9 @@ impl Catalog {
             }
         }
         tx.commit().await?;
-        for (work, seq) in changes {
-            self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
+        // A few messages for them all.
+        for change in PeopleChange::grouped(profile, &changes, &[DataField::Watched, DataField::Progress]) {
+            self.changed(change);
         }
         Ok(done)
     }
@@ -312,7 +342,7 @@ impl Catalog {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Hidden] });
+        self.changed(PeopleChange::one(profile, work, seq, vec![DataField::Hidden]));
         Ok(Some(was))
     }
 }
@@ -446,6 +476,16 @@ pub(crate) async fn next_seq(tx: &mut sqlx::SqliteConnection, profile: Uuid) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn many_changes_go_out_in_order_a_few_hundred_at_a_time() {
+        let works: Vec<(Uuid, i64)> = (1..=1201).map(|n| (Uuid::from_u128(n), i64::try_from(n).unwrap())).collect();
+        let grouped = PeopleChange::grouped(Uuid::from_u128(0), &works, &[DataField::Watched]);
+        assert_eq!(grouped.iter().map(|c| c.works().count()).collect::<Vec<_>>(), [500, 500, 201]);
+        let all: Vec<(Uuid, i64)> = grouped.iter().flat_map(PeopleChange::works).collect();
+        assert_eq!(all, works, "each once, in order");
+        assert!(PeopleChange::grouped(Uuid::from_u128(0), &[], &[DataField::Watched]).is_empty());
+    }
 
     #[test]
     fn marking_watched_twice_counts_once() {

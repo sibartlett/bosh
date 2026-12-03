@@ -691,7 +691,7 @@ async fn detail(
         .collect();
     let credits = catalog.credits(id).await?.into_iter().map(CreditInfo::from).collect();
     let show = if work.kind == "episode" {
-        catalog.episode_places(&[id]).await?.remove(&id).map(EpisodeShow::from)
+        catalog.episode_places(access, &[id]).await?.remove(&id).map(EpisodeShow::from)
     } else {
         None
     };

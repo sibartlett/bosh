@@ -395,8 +395,9 @@ unlock one to take the providers' value again.
 An edit keeps the value it replaced, with where that came from and when
 the edit was made, so the field can go back to it; a refresh brings that
 kept value up to date while the edit stays shown. A title edited also
-sorts by it, unless the sort title was edited too; a release date edited
-sets the year.
+sorts by it, unless the sort title was edited too; a sort title edited is
+shown as typed and sorts in lower case, as those made from titles do; a
+release date edited sets the year.
 
 ### Languages
 
@@ -901,6 +902,9 @@ From Pley's rules:
   the library, or hidden by their limits) is passed over, so a gap never
   stops a show. Two episodes in one copy are one step: next up is the one
   after both.
+- **A show with only specials here** (none of its own episodes aired with
+  a copy the person may play) has its specials as its order: they're
+  next up, counted and marked with the show as its own episodes would be.
 - **Counts** of a show's episodes (watched, left, "12 of 24") are of its
   aired episodes the person may play, specials apart. A season or an
   episode a person may not see is left out of its show for them: its

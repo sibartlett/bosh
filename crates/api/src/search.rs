@@ -149,7 +149,7 @@ pub(crate) async fn search(
     let mut places = if episodes.is_empty() {
         std::collections::HashMap::new()
     } else {
-        match state.catalog.episode_places(&episodes).await {
+        match state.catalog.episode_places(&effective.access, &episodes).await {
             Ok(places) => places,
             Err(err) => return internal(&err),
         }

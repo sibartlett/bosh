@@ -1279,7 +1279,7 @@ async fn try_shown_of(
         return Ok(HashMap::new());
     }
     let years = catalog.years(&seen).await?;
-    let places = catalog.episode_places(&seen).await?;
+    let places = catalog.episode_places(access, &seen).await?;
     let mut with_shows = seen.clone();
     with_shows.extend(places.values().map(|p| p.show).filter(|show| !seen.contains(show)));
     let posters = catalog.chosen_pictures(&with_shows, "poster").await?;

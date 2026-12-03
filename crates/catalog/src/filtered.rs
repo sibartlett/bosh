@@ -130,9 +130,16 @@ impl Catalog {
                        AND (?8 IS NULL OR EXISTS (SELECT 1 FROM work_tags g WHERE g.work_id = w.id
                                                   AND g.kind = 'genre' AND g.value = ?8))
                        AND (?9 IS NULL OR ?9 = CASE WHEN w.kind = 'show' THEN (
-    -- A show's: its own episodes aired with a copy here that the profile may see.
-    SELECT CASE WHEN COUNT(*) > 0 AND COUNT(st.work_id) = COUNT(*) THEN 'watched'
-                WHEN COUNT(st.work_id) > 0 OR EXISTS (SELECT 1 FROM progress p JOIN works pe ON pe.id = p.work_id
+    -- A show's: its own episodes aired with a copy here that the profile may see,
+    -- its specials when it has none of its own here.
+    -- As its counts are: which of them by every episode, then each file once (a
+    -- double file's second is its first's).
+    SELECT CASE WHEN CASE WHEN SUM(x.numbered) > 0
+                          THEN SUM(x.numbered * x.own) > 0
+                               AND SUM(x.numbered * x.own * x.seen) = SUM(x.numbered * x.own)
+                          ELSE SUM(x.own) > 0 AND SUM(x.own * x.seen) = SUM(x.own) END THEN 'watched'
+                WHEN CASE WHEN SUM(x.numbered) > 0 THEN SUM(x.numbered * x.own * x.seen)
+                          ELSE SUM(x.own * x.seen) END > 0 OR EXISTS (SELECT 1 FROM progress p JOIN works pe ON pe.id = p.work_id
                                                       WHERE p.profile_id = ?10 AND pe.root_id = w.id
                                                         AND pe.kind = 'episode'
                                                         AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -148,7 +155,9 @@ impl Catalog {
                                                         AND (?5 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = pe.id
                   AND v.library_id IN (SELECT unhex(value) FROM json_each(?5))))) THEN 'started'
                 ELSE 'not_started' END
-    FROM works e JOIN works s ON s.id = e.parent_id AND s."index" > 0
+    FROM (SELECT IFNULL(s."index", 0) > 0 AS numbered, st.work_id IS NOT NULL AS seen,
+                 EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL) AS own
+    FROM works e JOIN works s ON s.id = e.parent_id
     LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?10 AND st.watched = 1
     WHERE e.root_id = w.id AND e.kind = 'episode' AND (e.date IS NULL OR e.date <= date(?11, 'unixepoch'))
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
@@ -162,7 +171,7 @@ impl Catalog {
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) x)
   ELSE CASE WHEN EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = ?10
                          AND st.watched = 1) THEN 'watched'
             WHEN EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.profile_id = ?10) THEN 'started'
@@ -226,9 +235,16 @@ impl Catalog {
                        AND (?5 IS NULL OR EXISTS (SELECT 1 FROM work_tags g WHERE g.work_id = w.id
                                                   AND g.kind = 'genre' AND g.value = ?5))
                        AND (?6 IS NULL OR ?6 = CASE WHEN w.kind = 'show' THEN (
-    -- A show's: its own episodes aired with a copy here that the profile may see.
-    SELECT CASE WHEN COUNT(*) > 0 AND COUNT(st.work_id) = COUNT(*) THEN 'watched'
-                WHEN COUNT(st.work_id) > 0 OR EXISTS (SELECT 1 FROM progress p JOIN works pe ON pe.id = p.work_id
+    -- A show's: its own episodes aired with a copy here that the profile may see,
+    -- its specials when it has none of its own here.
+    -- As its counts are: which of them by every episode, then each file once (a
+    -- double file's second is its first's).
+    SELECT CASE WHEN CASE WHEN SUM(x.numbered) > 0
+                          THEN SUM(x.numbered * x.own) > 0
+                               AND SUM(x.numbered * x.own * x.seen) = SUM(x.numbered * x.own)
+                          ELSE SUM(x.own) > 0 AND SUM(x.own * x.seen) = SUM(x.own) END THEN 'watched'
+                WHEN CASE WHEN SUM(x.numbered) > 0 THEN SUM(x.numbered * x.own * x.seen)
+                          ELSE SUM(x.own * x.seen) END > 0 OR EXISTS (SELECT 1 FROM progress p JOIN works pe ON pe.id = p.work_id
                                                       WHERE p.profile_id = ?7 AND pe.root_id = w.id
                                                         AND pe.kind = 'episode'
                                                         AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -244,7 +260,9 @@ impl Catalog {
                                                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = pe.id
                   AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))) THEN 'started'
                 ELSE 'not_started' END
-    FROM works e JOIN works s ON s.id = e.parent_id AND s."index" > 0
+    FROM (SELECT IFNULL(s."index", 0) > 0 AS numbered, st.work_id IS NOT NULL AS seen,
+                 EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL) AS own
+    FROM works e JOIN works s ON s.id = e.parent_id
     LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?7 AND st.watched = 1
     WHERE e.root_id = w.id AND e.kind = 'episode' AND (e.date IS NULL OR e.date <= date(?8, 'unixepoch'))
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
@@ -258,7 +276,7 @@ impl Catalog {
           AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
-                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))) x)
   ELSE CASE WHEN EXISTS (SELECT 1 FROM work_states st WHERE st.work_id = w.id AND st.profile_id = ?7
                          AND st.watched = 1) THEN 'watched'
             WHEN EXISTS (SELECT 1 FROM progress p WHERE p.work_id = w.id AND p.profile_id = ?7) THEN 'started'

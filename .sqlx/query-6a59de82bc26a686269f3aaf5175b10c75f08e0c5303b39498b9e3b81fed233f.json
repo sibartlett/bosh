@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE works SET title = ?2, sort_title = CASE WHEN json_extract(field_sources, '$.sort_title') = 'owner'\n                 THEN sort_title ELSE ?3 END, year = ?4, field_sources = ?5, refresh_locked = ?6,\n             revision = revision + 1, seq = ?7\n         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "6a59de82bc26a686269f3aaf5175b10c75f08e0c5303b39498b9e3b81fed233f"
+}

@@ -300,11 +300,21 @@ impl Catalog {
                 }
             }
             if let Some(seq) = seq {
-                changes.push(PeopleChange { profile, work: item.work, seq, fields });
+                changes.push(PeopleChange::one(profile, item.work, seq, fields));
             }
         }
         tx.commit().await?;
-        for change in changes {
+        // A few messages, in order, each saying every field any of them
+        // changed, so a long list brought doesn't overrun what a receiver
+        // keeps.
+        let works: Vec<(Uuid, i64)> = changes.iter().map(|c| (c.work, c.seq)).collect();
+        let mut fields: Vec<DataField> = Vec::new();
+        for field in changes.iter().flat_map(|c| &c.fields) {
+            if !fields.contains(field) {
+                fields.push(*field);
+            }
+        }
+        for change in PeopleChange::grouped(profile, &works, &fields) {
             self.changed(change);
         }
         Ok(counts)

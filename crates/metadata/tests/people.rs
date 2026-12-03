@@ -590,6 +590,32 @@ async fn a_sort_title_cleared_or_taken_back_follows_the_title() {
 }
 
 #[tokio::test]
+async fn a_sort_title_typed_with_capitals_is_shown_so_and_sorts_in_lower_case() {
+    let s = setup().await;
+    let work = s.add(1, "Heat", 1995).await;
+    s.run().await;
+    let fields = s.catalog.edit_work(work, &[("sort_title".to_owned(), Edit::Set(json!(" The Zebra ")))]).await;
+    let fields = fields.unwrap().unwrap();
+    let shown = fields.iter().find(|f| f.field == "sort_title").unwrap();
+    assert_eq!((shown.value.clone(), shown.source.as_str()), (json!("The Zebra"), "owner"));
+    let sort: String = sqlx::query_scalar("SELECT sort_title FROM works WHERE id = ?1")
+        .bind(work)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    // After "heat", as "zebra" would be, not before every lower-case one;
+    // its article stays, as the owner typed it.
+    assert_eq!(sort, "the zebra");
+    // A refresh keeps it.
+    s.refresh(work, "949", |found| found.title = "Heat Again".into()).await;
+    let fields = s.catalog.work_fields(work).await.unwrap().unwrap();
+    assert_eq!(fields.iter().find(|f| f.field == "sort_title").unwrap().value, json!("The Zebra"));
+    // Taken back, it shows what the title gives.
+    let fields = s.catalog.edit_work(work, &[("sort_title".to_owned(), Edit::Revert)]).await.unwrap().unwrap();
+    assert_eq!(fields.iter().find(|f| f.field == "sort_title").unwrap().value, json!("heat again"));
+}
+
+#[tokio::test]
 async fn a_match_by_hand_into_a_work_not_yet_matched_matches_it() {
     let s = setup().await;
     let work = s.add(1, "Ronin", 1998).await;

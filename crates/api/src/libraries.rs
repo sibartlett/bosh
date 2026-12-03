@@ -1319,7 +1319,7 @@ pub(crate) async fn cards_with(
         (HashMap::new(), HashMap::new(), HashMap::new(), HashMap::new())
     } else {
         (
-            catalog.episode_places(&episodes).await?,
+            catalog.episode_places(access, &episodes).await?,
             catalog.played_with(&episodes).await?,
             catalog.chosen_pictures(&episodes, "thumb").await?,
             catalog.durations(&episodes).await?,
@@ -1327,7 +1327,7 @@ pub(crate) async fn cards_with(
     };
     // The pair's other numbers, for "E1–2".
     let others: Vec<Uuid> = with.values().flatten().copied().collect();
-    let other_places = if others.is_empty() { HashMap::new() } else { catalog.episode_places(&others).await? };
+    let other_places = if others.is_empty() { HashMap::new() } else { catalog.episode_places(access, &others).await? };
     let runtimes = if episodes.is_empty() { HashMap::new() } else { catalog.runtimes(&episodes).await? };
     // An episode's pictures are its show's.
     let pictured: Vec<Uuid> = works

@@ -89,7 +89,7 @@ impl Catalog {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Listed] });
+        self.changed(PeopleChange::one(profile, work, seq, vec![DataField::Listed]));
         Ok(Some(ListChanged { was, now: listed }))
     }
 
@@ -136,7 +136,7 @@ impl Catalog {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Rating] });
+        self.changed(PeopleChange::one(profile, work, seq, vec![DataField::Rating]));
         Ok(Some(was))
     }
 

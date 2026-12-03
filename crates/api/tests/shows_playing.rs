@@ -471,9 +471,16 @@ async fn a_season_and_a_show_are_marked_with_undo() {
         s.episode(1, 5).await,
     ];
     let uri = format!("/api/v1/shows/{}/seasons/1/watched", s.show);
+    let mut changes = s.catalog.people_changes();
     // Its aired episodes here: not the missing one.
     let marked = s.put("sam", &uri, json!({ "watched": true })).await;
     assert_eq!(ids(&marked["episodes"]), [s1e1, s1e2, s1e3, s1e5], "{marked}");
+    // Said in one message, however long the season, each with its number.
+    let said = changes.try_recv().unwrap();
+    let works: Vec<Uuid> = said.works().map(|(work, _)| work).collect();
+    assert_eq!(works, [s1e1, s1e2, s1e3, s1e5]);
+    assert!(said.works().map(|(_, seq)| seq).is_sorted_by(|a, b| a < b));
+    assert!(changes.try_recv().is_err(), "nothing more");
     let page = s.show_page("sam").await;
     assert_eq!(season(&page, 1)["left"], 0, "{page}");
     assert_eq!(season(&page, 1)["watched"], 4);

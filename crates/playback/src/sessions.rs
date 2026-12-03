@@ -2344,6 +2344,7 @@ impl Playback {
         // channel starting meanwhile is counted here, or counts this.
         let counting = self.inner.counting.hold();
         let other = self.other_streams(who);
+        let wall_ms = self.wall_ms();
         let ended: Result<Vec<Ended>, PlayError> = {
             let now = self.now();
             let mut state = self.state();
@@ -2397,6 +2398,8 @@ impl Playback {
                     // Its queue: the one moved to it, the one of the
                     // session it replaces, the device's own, or the one the
                     // device left for the profile (playback.md#the-queue).
+                    // A queue moved to it picks a play up (a move to a cast).
+                    let moved_here = request.queued.queue_from.is_some();
                     let from_sessions: Vec<Uuid> =
                         request.queued.queue_from.into_iter().chain(replaces).chain(replaced.iter().copied()).collect();
                     let takeover = Takeover {
@@ -2414,6 +2417,8 @@ impl Playback {
                         autoplayed: request.queued.autoplayed,
                         app: request.queued.app,
                         extra: session.extra,
+                        at_ms: wall_ms,
+                        anew: carried.is_none() && !moved_here && session.position < catalog::RESUME_AFTER_MS,
                         from_sessions,
                     };
                     let context = &self.inner.context;
