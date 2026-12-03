@@ -179,6 +179,14 @@ pub struct Month {
 }
 
 impl Month {
+    /// This month, as limits read it: in the server's time zone, so a
+    /// birthday's limit goes up as its month begins at home.
+    pub fn now(context: &context::Context) -> Self {
+        let since = context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
+        let today = context.zone().date_at(i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
+        Self { year: i64::from(today.year()), month: u8::try_from(today.month()).unwrap_or(1) }
+    }
+
     /// The month `ms` milliseconds since 1970 falls in, in UTC (limits read
     /// this month in the server's time zone: `ProfileLimits::now`).
     pub fn of_ms(ms: i64) -> Self {

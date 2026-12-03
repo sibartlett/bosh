@@ -139,6 +139,10 @@ pub struct ScanChange {
     pub location: Uuid,
     /// Whether it started (true) or ended (false), however it ended.
     pub running: bool,
+    /// At its end: whether it wrote what NFOs say and told it
+    /// ([`NfosWritten`]), so what follows that has been told already.
+    /// Always false at its start.
+    pub nfos_told: bool,
 }
 
 /// How far a running scan has got (scanning.md#progress): the files its
@@ -209,7 +213,22 @@ impl<T: Copy> Listeners<T> {
 struct Running<'a> {
     listeners: &'a Listeners,
     progresses: &'a Progresses,
+    nfos_told: &'a NfosTold,
     change: ScanChange,
+}
+
+/// The locations whose running scan has told it wrote NFOs.
+#[derive(Default)]
+struct NfosTold(std::sync::Mutex<std::collections::HashSet<Uuid>>);
+
+impl NfosTold {
+    fn insert(&self, location: Uuid) {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(location);
+    }
+
+    fn take(&self, location: Uuid) -> bool {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&location)
+    }
 }
 
 impl<'a> Running<'a> {
@@ -227,16 +246,19 @@ impl<'a> Running<'a> {
             reading_since: None,
         };
         scanner.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(location, progress);
-        let change = ScanChange { library, location, running: true };
+        let change = ScanChange { library, location, running: true, nfos_told: false };
+        // Left from a scan that panicked as it ended.
+        scanner.nfos_told.take(location);
         scanner.listeners.send(change);
-        Self { listeners: &scanner.listeners, progresses: &scanner.progresses, change }
+        Self { listeners: &scanner.listeners, progresses: &scanner.progresses, nfos_told: &scanner.nfos_told, change }
     }
 }
 
 impl Drop for Running<'_> {
     fn drop(&mut self) {
         self.progresses.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.change.location);
-        self.listeners.send(ScanChange { running: false, ..self.change });
+        let nfos_told = self.nfos_told.take(self.change.location);
+        self.listeners.send(ScanChange { running: false, nfos_told, ..self.change });
     }
 }
 
@@ -264,6 +286,7 @@ pub struct Scanner {
     listeners: Listeners,
     /// Told as a scan has written what NFOs say.
     nfos_written: Listeners<NfosWritten>,
+    nfos_told: NfosTold,
     progresses: Progresses,
     /// New files read before a batch is put in copies: [`BATCH_FILES`],
     /// but for tests.
@@ -293,6 +316,7 @@ impl Scanner {
             blobs,
             listeners: Listeners::default(),
             nfos_written: Listeners::default(),
+            nfos_told: NfosTold::default(),
             progresses: Progresses::default(),
             batch_files: std::sync::atomic::AtomicUsize::new(BATCH_FILES),
         })
@@ -345,6 +369,13 @@ impl Scanner {
     /// (accounts.md#limits), not once the scan ends.
     pub fn nfos_written(&self) -> tokio::sync::mpsc::UnboundedReceiver<NfosWritten> {
         self.nfos_written.listen()
+    }
+
+    /// Tells [`Scanner::nfos_written`] of a location's NFOs written, and
+    /// marks its scan's end as told ([`ScanChange::nfos_told`]).
+    fn tell_nfos_written(&self, library: Uuid, location: Uuid) {
+        self.nfos_told.insert(location);
+        self.nfos_written.send(NfosWritten { library, location });
     }
 
     /// Queues the follow-ups of a scan of `location`, as new files' work:
@@ -815,14 +846,14 @@ impl Scanner {
                 // Those written before one fails are told of too.
                 if let Err(err) = self.catalog.set_nfo(file, nfo, fields, &name_of).await {
                     if scanned.nfos > 0 {
-                        self.nfos_written.send(NfosWritten { library: target.library, location });
+                        self.tell_nfos_written(target.library, location);
                     }
                     return Err(err.into());
                 }
                 scanned.nfos += 1;
             }
             if scanned.nfos > 0 {
-                self.nfos_written.send(NfosWritten { library: target.library, location });
+                self.tell_nfos_written(target.library, location);
             }
         }
 

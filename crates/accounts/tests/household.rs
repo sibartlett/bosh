@@ -239,3 +239,24 @@ async fn a_moved_pin_goes_only_where_a_profile_has_none() {
         .unwrap();
     assert_eq!(pins, 1, "only Robin's");
 }
+
+#[tokio::test]
+async fn an_invitations_birthday_is_checked_against_the_servers_month() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    // 2026-11-30T20:00:00Z: still November in UTC, December in Tokyo.
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_796_068_800)), Arc::new(SeededRandom::new(5)));
+    context.set_zone(context::Zone::named("Asia/Tokyo").unwrap());
+    let accounts = Accounts::new(context, db.clone()).with_limits(Arc::new(Recorder::default()));
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    let signed_in = accounts.setup(&code, "Sam", PASSWORD, None, &device()).await.unwrap();
+    let sam = accounts.session(signed_in.token.expose()).await.unwrap().unwrap();
+    // Born this December, as the server's month has it.
+    let limits = InvitationLimits {
+        age_limit: Some(AgeLimit::Birthday { month: 12, year: 2026 }),
+        ..InvitationLimits::default()
+    };
+    let member = NewInvitation { limits, ..member_like() };
+    accounts.make_invitation(&sam, member).await.unwrap();
+}

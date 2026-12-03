@@ -637,7 +637,7 @@ async fn the_api_ends_what_a_match_or_refresh_rated_out_of_reach() {
     sqlx::query("UPDATE works SET min_age = 17 WHERE id = ?1").bind(s.toy_story).execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(s.send("kid", Method::POST, &report, playing.clone()).await.status(), StatusCode::OK);
-    s.api.end_what_isnt_seen().await;
+    s.api.end_what_isnt_seen_in(&[s.kids, s.movies]).await;
     assert_eq!(s.send("kid", Method::POST, &report, playing).await.status(), StatusCode::GONE);
 }
 

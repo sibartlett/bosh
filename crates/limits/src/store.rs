@@ -82,9 +82,7 @@ impl ProfileLimits {
     /// This month, as limits read it: in the server's time zone, so a
     /// birthday's limit goes up as its month begins at home.
     pub fn now(&self) -> Month {
-        let since = self.context.clock().now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-        let today = self.context.zone().date_at(i64::try_from(since.as_millis()).unwrap_or(i64::MAX));
-        Month { year: i64::from(today.year()), month: u8::try_from(today.month()).unwrap_or(1) }
+        Month::now(&self.context)
     }
 
     /// `profile`'s limits as set, if any were.

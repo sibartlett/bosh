@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT lw.library_id AS \"id!: Uuid\" FROM library_works lw\n               WHERE lw.work_id = ?1\n                  OR lw.work_id IN (SELECT w.parent_id FROM works w WHERE w.id = ?1 AND w.parent_id IS NOT NULL)\n                  OR lw.work_id IN (SELECT w.root_id FROM works w WHERE w.id = ?1)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2cfaebdee5e80db60edeced546bc0973d6f4508b58a136da0f202daec87e65e4"
+}

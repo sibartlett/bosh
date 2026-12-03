@@ -259,6 +259,21 @@ impl Catalog {
         .collect())
     }
 
+    /// The libraries `work`, its parent or its root (an episode's season
+    /// and show) is in: where a change to the ratings or labels it's seen
+    /// by may be written.
+    pub async fn libraries_seen_by(&self, work: Uuid) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT lw.library_id AS "id!: Uuid" FROM library_works lw
+               WHERE lw.work_id = ?1
+                  OR lw.work_id IN (SELECT w.parent_id FROM works w WHERE w.id = ?1 AND w.parent_id IS NOT NULL)
+                  OR lw.work_id IN (SELECT w.root_id FROM works w WHERE w.id = ?1)"#,
+            work
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
     /// The catalog's change counter now (catalog.md#changes): what
     /// [`Catalog::library_changes`] counts from.
     pub async fn change_number(&self) -> Result<i64, CatalogError> {

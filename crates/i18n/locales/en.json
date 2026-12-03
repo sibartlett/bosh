@@ -86,6 +86,7 @@
     "full": "The queue holds at most {{most}} titles.",
     "changed": "The queue changed meanwhile. Here it is as it is now.",
     "tooManyChanges": "Too many changes to the queue. Try again in a second.",
+    "limitsUnreadable": "Your profile's limits can't be read now, so the queue can't be shown or changed. Try again in a moment.",
     "otherProfile": "That queue is another profile's."
   },
   "connections": {

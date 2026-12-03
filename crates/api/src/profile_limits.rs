@@ -17,6 +17,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use catalog::ratings;
 use limits::{Effective, Limits, LineKind};
+use playback::LimitsChange;
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
@@ -305,6 +306,10 @@ pub(crate) async fn set_limits(
             }
         }
     }
+    // Told before they're saved, so a play starting meanwhile reads them
+    // again: the profile's own, and its account's others' when it's the
+    // main profile, which caps theirs.
+    let changing = changing(&state, touched(&state, &asking.target).await);
     if let Err(err) = state.seer.limits().set(asking.target.id, limits).await {
         return match err {
             limits::LimitsError::Invalid(invalid) => ApiError::invalid(invalid.field, invalid.why).into_response(),
@@ -313,7 +318,7 @@ pub(crate) async fn set_limits(
             err => unreadable(err),
         };
     }
-    end_what_isnt_seen(&state).await;
+    end_what_isnt_seen(&state, changing).await;
     match limits_info(&state, &viewer, &asking).await {
         Ok(info) => Json(info).into_response(),
         Err(response) => *response,
@@ -325,17 +330,81 @@ pub(crate) async fn set_limits(
 /// Jellyfin app's and a cast's included, not only to the next play. Every
 /// profile playing is checked, since a main profile's limits narrow its
 /// other profiles'. A stream's next request then finds its session ended,
-/// and a file response being sent stops short.
-pub(crate) async fn end_what_isnt_seen(state: &AppState) {
+/// and a file response being sent stops short. Only the profiles the
+/// change may touch are checked.
+pub(crate) async fn end_what_isnt_seen(state: &AppState, changing: Changing) {
+    // It counts as made first, as it's written already.
+    let change = changing.made();
     let Some(playback) = state.playback.get() else { return };
-    // First, so a play starting meanwhile reads its limits again.
-    playback.limits_changed();
     for profile in playback.profiles_to_check() {
+        if !change.touches_profile(profile) {
+            continue;
+        }
         match state.seer.effective(profile, false).await {
             Ok(effective) => {
                 playback.end_unseen(profile, &effective.access).await;
             }
             Err(err) => tracing::warn!(%profile, "what a profile plays can't be checked against its limits: {err}"),
+        }
+    }
+}
+
+/// A change to limits or ratings being made: told to playback before it's
+/// written ([`playback::Playback::limits_changing`]), so a play starting
+/// meanwhile reads its limits again, and counted as made once it's passed
+/// to [`end_what_isnt_seen`], or dropped.
+pub(crate) struct Changing {
+    _being_made: Option<playback::LimitsChanging>,
+    change: LimitsChange,
+}
+
+impl Changing {
+    /// It's made: what it may touch.
+    fn made(self) -> LimitsChange {
+        self.change
+    }
+}
+
+/// Tells playback a change to limits or ratings is about to be written.
+pub(crate) fn changing(state: &AppState, change: LimitsChange) -> Changing {
+    let being_made = state.playback.get().map(|p| p.limits_changing(change.clone()));
+    Changing { _being_made: being_made, change }
+}
+
+/// What a change to `work`'s rating or labels touches: plays of works in
+/// its libraries (its episodes' included). Every play, where they can't be
+/// read.
+pub(crate) async fn of_work(state: &AppState, work: Uuid) -> LimitsChange {
+    match state.catalog.libraries_of(&catalog::Access::everything(), work).await {
+        Ok(libraries) if !libraries.is_empty() => {
+            LimitsChange::Libraries(libraries.into_iter().map(|l| l.id).collect())
+        }
+        Ok(_) => LimitsChange::Everything,
+        Err(err) => {
+            tracing::warn!(%work, "a work's libraries can't be read, so every play reads its limits again: {err}");
+            LimitsChange::Everything
+        }
+    }
+}
+
+/// The profiles whose plays `target`'s limits changing touches: its own,
+/// and its account's others' when it's the main profile. Every profile's,
+/// where they can't be read.
+async fn touched(state: &AppState, target: &HouseholdProfile) -> LimitsChange {
+    if !target.main {
+        return LimitsChange::Profiles(vec![target.id]);
+    }
+    match state.accounts.account_profiles(target.account).await {
+        Ok(profiles) => {
+            let mut ids: Vec<Uuid> = profiles.into_iter().map(|p| p.id).collect();
+            if !ids.contains(&target.id) {
+                ids.push(target.id);
+            }
+            LimitsChange::Profiles(ids)
+        }
+        Err(err) => {
+            tracing::warn!("an account's profiles can't be read, so every play reads its limits again: {err}");
+            LimitsChange::Everything
         }
     }
 }
@@ -705,9 +774,11 @@ pub(crate) async fn set_work_labels(
     let Ok(Json(body)) = body else {
         return ApiError::new(ErrorCode::BadRequest, "errors.unreadableRequest").into_response();
     };
+    // A work's labels touch plays of it and of its episodes.
+    let changing = changing(&state, of_work(&state, id).await);
     match state.catalog.set_work_labels(id, &body.labels).await {
         Ok(Some(items)) => {
-            end_what_isnt_seen(&state).await;
+            end_what_isnt_seen(&state, changing).await;
             Json(LabelList { items }).into_response()
         }
         Ok(None) => ApiError::not_found().into_response(),

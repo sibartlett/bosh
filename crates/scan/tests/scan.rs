@@ -1308,17 +1308,28 @@ async fn a_changed_nfo_is_read_again_and_a_gone_one_leaves_its_fields_to_provide
 async fn a_scan_says_once_it_has_written_what_nfos_say() {
     let s = setup().await;
     let mut written = s.scanner.nfos_written();
+    let mut changes = s.scanner.changes();
+    let ended = |changes: &mut tokio::sync::mpsc::UnboundedReceiver<scan::ScanChange>| {
+        let mut last = None;
+        while let Ok(change) = changes.try_recv() {
+            last = Some(change);
+        }
+        last.filter(|c| !c.running).unwrap()
+    };
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);
     s.scan().await;
     assert!(written.try_recv().is_err(), "no NFO, nothing to say");
+    assert!(!ended(&mut changes).nfos_told);
 
     s.text("Heat (1995)/Heat (1995).nfo", HEAT_NFO, OLD);
     assert_eq!(s.scan().await.nfos, 1);
     assert_eq!(written.try_recv().unwrap(), scan::NfosWritten { library: s.library, location: s.location });
     assert!(written.try_recv().is_err(), "once a scan");
+    assert!(ended(&mut changes).nfos_told, "its end says the NFOs were told already");
 
     s.scan().await;
     assert!(written.try_recv().is_err(), "an NFO that didn't change isn't written again");
+    assert!(!ended(&mut changes).nfos_told, "nor is it said at the end of the next scan");
 }
 
 #[tokio::test]
@@ -2056,7 +2067,7 @@ async fn a_scan_says_when_it_starts_and_ends_however_it_ends() {
     s.file("Heat (1995)/Heat (1995).mkv", 1000);
     s.scan().await;
     let start = changes.try_recv().unwrap();
-    assert_eq!(start, scan::ScanChange { library: s.library, location: s.location, running: true });
+    assert_eq!(start, scan::ScanChange { library: s.library, location: s.location, running: true, nfos_told: false });
     assert_eq!(changes.try_recv().unwrap(), scan::ScanChange { running: false, ..start });
     assert!(changes.try_recv().is_err(), "once each");
 

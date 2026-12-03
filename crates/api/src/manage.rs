@@ -505,8 +505,19 @@ pub(crate) async fn match_work(
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
-    let fixed = metadata::fix::rematch_with(&state.catalog, &state.connections, work, &alike, &request.provider, given);
-    let (fixed, went) = match fixed.await {
+    // Its rating (and the works alike's, and a work it merges into) may
+    // change with the match: told once the provider has answered, before
+    // it's written.
+    let fixed = metadata::fix::rematch_telling(
+        &state.catalog,
+        &state.connections,
+        work,
+        &alike,
+        &request.provider,
+        given,
+        || crate::profile_limits::changing(&state, playback::LimitsChange::Everything),
+    );
+    let (fixed, went, changing) = match fixed.await {
         Ok(fixed) => fixed,
         Err(err) => return fix_failed(&err),
     };
@@ -526,7 +537,9 @@ pub(crate) async fn match_work(
     }
     // Its rating may have changed with the match, and with it who may see
     // it, now playing too.
-    crate::profile_limits::end_what_isnt_seen(&state).await;
+    if let Some(changing) = changing {
+        crate::profile_limits::end_what_isnt_seen(&state, changing).await;
+    }
     // Its new pictures and people's photos.
     if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
         tracing::warn!("fetching pictures can't be queued: {err}");
@@ -682,6 +695,10 @@ pub(crate) async fn change_fields(
     };
     let mut edits: Vec<(String, Edit)> = request.set.into_iter().map(|(f, v)| (f, Edit::Set(v))).collect();
     edits.extend(request.revert.into_iter().map(|f| (f, Edit::Revert)));
+    // A rating changed: told before it's written, to plays in its
+    // libraries.
+    let change = crate::profile_limits::of_work(&state, work).await;
+    let changing = crate::profile_limits::changing(&state, change);
     let fields = match state.catalog.edit_work(work, &edits).await {
         Ok(Some(fields)) => fields,
         Ok(None) => return ApiError::not_found().into_response(),
@@ -690,7 +707,7 @@ pub(crate) async fn change_fields(
     };
     state.search.refresh();
     // A rating changed changes who may see the work, now playing too.
-    crate::profile_limits::end_what_isnt_seen(&state).await;
+    crate::profile_limits::end_what_isnt_seen(&state, changing).await;
     match provider_of(&state, work).await {
         Ok(provider) => Json(work_fields(fields, provider)).into_response(),
         Err(err) => internal(&err),

@@ -145,20 +145,33 @@ there:
   token of the profile, and to what it plays: a session playing a work or
   copy its limits (or a label, or a rating) no longer let through ends, a
   cast's and a Jellyfin app's included, and a file response being sent
-  for it stops short, as do those of its sessions ended already but not
-  yet forgotten. A rating changes by an edit, a match (a work merged into
-  another is read as that one), a refresh, a scan or the server's
-  country, and each is checked against what plays once it's written (a
-  scan's once it has written its NFOs, before it reads pictures). A play
-  starting as limits change reads them again before it ends the device's
-  session, and again just before its session takes the device's place: a
-  change made before that last read is seen then, one made after it but
-  before the session is held has it read them again, and one after finds
-  the session to end. So none starts once on the old limits, and a play
+  for it stops short, as do those of its sessions ended already, forgotten
+  or not, for as long as they're sent. A rating changes by an edit, a match
+  (a work merged into another is read as that one), a refresh, a scan,
+  the server's country or (for a birthday) its time zone, and each is
+  checked against what plays once it's written (a scan's once it has
+  written its NFOs, before it reads pictures, and not again as it ends).
+  A play starting as limits change reads them again before it ends the
+  device's session, and again just before its session takes the device's
+  place: a change made before that last read is seen then, one being made
+  as it's read is waited for and read as made, one made
+  after it but before the session is held has it read them again, and one
+  after finds the session to end. Limits saved, labels and ratings set by
+  hand, a match fixed (once the provider has answered) and the server's
+  country or time zone are told before they're written, so none slips between the write and the
+  telling; ratings matching, a refresh or a scan wrote are told as each
+  library's batch is. Only a change that may touch the play counts: a
+  profile's own limits, its account's main profile's, ratings in a
+  library its work, season or show is in (a label or a rating set by
+  hand counts in the work's libraries), a match fixed, the country or the
+  time zone. A play waits at most 5 seconds in all, counted from when it
+  first waits. So none starts once on the old limits, and a play
   they refuse leaves the device's session playing (unless they keep
   changing as it starts: after three reads, it's held and checked once it
-  runs). Limits that can't be
-  read refuse a play with its own reason (`limits_unreadable`), not as an
+  runs). A copy they no longer reach gives way to another copy of the
+  work they do (a copy asked for by name to the server's choice among
+  them); with none, the play is refused as a work that isn't there. Limits that can't be read refuse a play, and a change to or a
+  look at a queue, with its own reason (`limits_unreadable`), not as an
   error of the server's.
 - **Labels on works**: administrators add and remove a work's labels, and
   list the server's. A label is up to 50 characters, a work has 50 at most,

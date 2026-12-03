@@ -2111,6 +2111,18 @@ async fn limits_changed_while_a_play_starts_end_it() {
     assert_eq!(s.playback.sessions(), 1, "the TV's, left alone");
 }
 
+#[tokio::test]
+async fn a_queue_whose_limits_cant_be_read_says_so() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let now = Arc::new(Now(std::sync::Mutex::new(Ok(catalog::Access::everything()))));
+    s.playback.set_limits(now.clone());
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    assert!(s.playback.queue(played.session).await.is_ok());
+    *now.0.lock().unwrap() = Err("unreadable".into());
+    let queue = s.playback.queue(played.session).await;
+    assert!(matches!(queue, Err(playback::QueueError::LimitsUnreadable(_))), "its own reason: {queue:?}");
+}
+
 /// Limits read now that change once, as a play's session starts: the
 /// first `before` reads let everything through, and the change lands just
 /// after the last of them, before the session is held (`then` from there).
@@ -2118,7 +2130,9 @@ struct ChangingAsItStarts {
     playback: std::sync::OnceLock<Playback>,
     reads: std::sync::atomic::AtomicUsize,
     before: usize,
-    then: catalog::Access,
+    then: std::sync::Mutex<catalog::Access>,
+    /// What the change may touch.
+    change: playback::LimitsChange,
 }
 
 impl playback::LimitsNow for ChangingAsItStarts {
@@ -2129,9 +2143,9 @@ impl playback::LimitsNow for ChangingAsItStarts {
         let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if read + 1 == self.before {
             // Saved as this read is answered: the API then checks what plays.
-            self.playback.get().unwrap().limits_changed();
+            self.playback.get().unwrap().limits_changed(self.change.clone());
         }
-        let now = if read < self.before { catalog::Access::everything() } else { self.then.clone() };
+        let now = if read < self.before { catalog::Access::everything() } else { self.then.lock().unwrap().clone() };
         Box::pin(std::future::ready(Ok(now)))
     }
 }
@@ -2144,7 +2158,8 @@ async fn changing_as_it_starts(then: catalog::Access) -> (Setup, Arc<ChangingAsI
         playback: std::sync::OnceLock::new(),
         reads: std::sync::atomic::AtomicUsize::new(0),
         before: 4,
-        then,
+        then: std::sync::Mutex::new(then),
+        change: playback::LimitsChange::Everything,
     });
     let _ = limits.playback.set(s.playback.clone());
     s.playback.set_limits(limits.clone());
@@ -2172,7 +2187,8 @@ async fn a_stream_its_limits_refuse_before_its_held_has_its_jobs_ended() {
         playback: std::sync::OnceLock::new(),
         reads: std::sync::atomic::AtomicUsize::new(0),
         before: 2,
-        then: catalog::Access::new(Some(Vec::new()), Vec::new()),
+        then: std::sync::Mutex::new(catalog::Access::new(Some(Vec::new()), Vec::new())),
+        change: playback::LimitsChange::Everything,
     });
     let _ = limits.playback.set(s.playback.clone());
     s.playback.set_limits(limits.clone());
@@ -2201,6 +2217,125 @@ async fn limits_changed_just_before_a_session_is_held_that_still_let_it_play() {
     assert!(s.playback.stream(&again.key, "file.mkv").await.is_ok());
 }
 
+#[tokio::test]
+async fn a_change_that_cant_touch_the_play_doesnt_have_its_limits_read_again() {
+    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    for change in [
+        playback::LimitsChange::Profiles(vec![Uuid::from_u128(2)]),
+        playback::LimitsChange::Libraries(vec![Uuid::from_u128(77)]),
+    ] {
+        let s = setup(Some(Fake::new(TOKEN))).await;
+        let limits = Arc::new(ChangingAsItStarts {
+            playback: std::sync::OnceLock::new(),
+            reads: std::sync::atomic::AtomicUsize::new(0),
+            before: 4,
+            then: std::sync::Mutex::new(none.clone()),
+            change: change.clone(),
+        });
+        let _ = limits.playback.set(s.playback.clone());
+        s.playback.set_limits(limits.clone());
+        s.play(sam_on(TV), plays_it_all()).await.unwrap();
+        s.play(sam_on(TV), plays_it_all()).await.unwrap();
+        assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 4, "not read again for {change:?}");
+    }
+    // One in the work's own library is.
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let library: Uuid = sqlx::query_scalar("SELECT library_id FROM library_works WHERE work_id = ?1")
+        .bind(s.work)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let limits = Arc::new(ChangingAsItStarts {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        before: 4,
+        then: std::sync::Mutex::new(none),
+        change: playback::LimitsChange::Libraries(vec![library]),
+    });
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    assert!(matches!(s.play(sam_on(TV), plays_it_all()).await, Err(PlayError::NotFound)));
+    assert_eq!(limits.reads.load(std::sync::atomic::Ordering::SeqCst), 5, "read again once");
+}
+
+#[tokio::test]
+async fn a_play_waits_for_limits_being_saved_and_reads_them_as_saved() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let now = Arc::new(Now(std::sync::Mutex::new(Ok(catalog::Access::everything()))));
+    s.playback.set_limits(now.clone());
+    let first = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    // Told before they're saved: the play reads them once they are.
+    let saving = s.playback.limits_changing(playback::LimitsChange::Profiles(vec![SAM]));
+    let (refused, ()) = tokio::join!(s.play(sam_on(TV), plays_it_all()), async {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        *now.0.lock().unwrap() = Ok(catalog::Access::new(Some(Vec::new()), Vec::new()));
+        drop(saving);
+    });
+    assert!(matches!(refused, Err(PlayError::NotFound)), "{refused:?}");
+    assert_eq!(s.playback.sessions(), 1, "the TV's first, playing on");
+    assert!(s.playback.stream(&first.key, "file.mkv").await.is_ok(), "still the TV's");
+}
+
+#[tokio::test]
+async fn a_copy_its_limits_no_longer_reach_gives_way_to_one_they_do() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let older = s.older_mp4().await;
+    // The older copy's file in a library of its own.
+    let (library, location) = (Uuid::from_u128(600), Uuid::from_u128(601));
+    let mut tx = s.db.write().await.unwrap();
+    for sql in [
+        "CREATE TEMP TABLE l2 AS SELECT * FROM libraries",
+        "UPDATE l2 SET id = ?1, name = 'Elsewhere'",
+        "INSERT INTO libraries SELECT * FROM l2",
+        "DROP TABLE l2",
+        "CREATE TEMP TABLE m2 AS SELECT * FROM locations",
+        "UPDATE m2 SET id = ?2, library_id = ?1",
+        "INSERT INTO locations SELECT * FROM m2",
+        "DROP TABLE m2",
+        "UPDATE files SET location_id = ?2 WHERE id = (SELECT file_id FROM copy_parts WHERE copy_id = ?3)",
+        "CREATE TEMP TABLE w2 AS SELECT * FROM library_works WHERE work_id = ?4",
+        "UPDATE w2 SET library_id = ?1",
+        "INSERT INTO library_works SELECT * FROM w2",
+        "DROP TABLE w2",
+    ] {
+        sqlx::query(sql).bind(library).bind(location).bind(older).bind(s.work).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    // Read again as its session starts, they see only the older copy's
+    // library: the newer copy is refused, and the older plays.
+    let limits = Arc::new(ChangingAsItStarts {
+        playback: std::sync::OnceLock::new(),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+        before: 1,
+        then: std::sync::Mutex::new(catalog::Access::new(Some(vec![library]), Vec::new())),
+        change: playback::LimitsChange::Everything,
+    });
+    let _ = limits.playback.set(s.playback.clone());
+    s.playback.set_limits(limits.clone());
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    assert_eq!(played.copy, older);
+    assert_eq!(s.playback.sessions(), 1);
+
+    // The newer copy asked for by name gives way to the server's choice.
+    let newer: Uuid = sqlx::query_scalar("SELECT id FROM copies WHERE work_id = ?1 AND id != ?2")
+        .bind(s.work)
+        .bind(older)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    limits.reads.store(0, std::sync::atomic::Ordering::SeqCst);
+    let named = PlayRequest { copy: Some(newer), ..s.request(plays_it_all()) };
+    let played = s.playback.play(sam_on(PHONE), named).await.unwrap();
+    assert_eq!(played.copy, older);
+    assert!(played.reasons.contains(&playback::Reason::CopyUnreachable), "{:?}", played.reasons);
+
+    // With none they reach, it's refused as a work that isn't there.
+    limits.reads.store(0, std::sync::atomic::Ordering::SeqCst);
+    *limits.then.lock().unwrap() = catalog::Access::new(Some(Vec::new()), Vec::new());
+    assert!(matches!(s.play(sam_on(PHONE), plays_it_all()).await, Err(PlayError::NotFound)));
+}
+
 /// Limits read now that change as each read is answered, from the
 /// `from`th read on, and can't be read past `until` reads.
 struct ChangingAlways {
@@ -2217,7 +2352,7 @@ impl playback::LimitsNow for ChangingAlways {
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<catalog::Access, String>> + Send + 'a>> {
         let read = self.reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if read >= self.from {
-            self.playback.get().unwrap().limits_changed();
+            self.playback.get().unwrap().limits_changed(playback::LimitsChange::Everything);
         }
         let now = if read < self.until { Ok(catalog::Access::everything()) } else { Err("unreadable".into()) };
         Box::pin(std::future::ready(now))
@@ -2300,6 +2435,46 @@ async fn a_file_of_a_session_ended_already_stops_too() {
     assert!(s.playback.profiles_to_check().is_empty(), "nothing more to stop");
     let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
     assert!(ended.is_err(), "cut off all the same");
+}
+
+#[tokio::test]
+async fn a_file_still_being_sent_once_its_session_is_forgotten_can_still_be_cut_off() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    let StreamAnswer::File { cut, .. } = s.playback.stream(&played.key, "file.mkv").await.unwrap() else {
+        panic!("not the file")
+    };
+    s.playback.discard(SAM, played.session).await;
+    let sending = tokio::spawn(cut.guard(futures_util::stream::pending()).try_collect::<Vec<bytes::Bytes>>());
+    // Forgotten, its file still being sent.
+    s.later(16 * 60);
+    s.playback.tick().await;
+    assert!(matches!(s.playback.stream(&played.key, "file.mkv").await, Err(StreamError::NotFound)), "forgotten");
+    assert_eq!(s.playback.profiles_to_check(), [SAM], "still checked as limits change");
+    // Limits that still reach it leave it be.
+    assert_eq!(s.playback.end_unseen(SAM, &catalog::Access::new(None, Vec::new())).await, 0);
+    assert_eq!(s.playback.profiles_to_check(), [SAM]);
+    let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+    assert_eq!(s.playback.end_unseen(SAM, &none).await, 0, "none to end");
+    let ended = tokio::time::timeout(Duration::from_secs(5), sending).await.unwrap().unwrap();
+    assert!(ended.is_err(), "cut off");
+    assert!(s.playback.profiles_to_check().is_empty(), "nothing more to stop");
+}
+
+#[tokio::test]
+async fn a_file_sent_whole_after_its_session_is_forgotten_is_let_go() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    let StreamAnswer::File { cut, .. } = s.playback.stream(&played.key, "file.mkv").await.unwrap() else {
+        panic!("not the file")
+    };
+    s.playback.discard(SAM, played.session).await;
+    s.later(16 * 60);
+    s.playback.tick().await;
+    assert_eq!(s.playback.profiles_to_check(), [SAM]);
+    drop(cut);
+    s.playback.tick().await;
+    assert!(s.playback.profiles_to_check().is_empty(), "its response ended");
 }
 
 #[tokio::test]
