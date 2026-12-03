@@ -93,11 +93,11 @@ jobs:
           - { name: linux-arm64, os: ubuntu-24.04-arm }
           - { name: windows-x86_64, os: windows-latest }
           - { name: windows-arm64, os: windows-11-arm }
-          - { name: macos-arm64, os: macos-latest, timeout: 40 }
+          - { name: macos-arm64, os: macos-latest, timeout: 30 }
     runs-on: ${{ matrix.os }}
-    # Windows x86_64 takes 21 to 27 minutes, most of it building. macOS
-    # takes 20 to 30: its build alone took from 5 to 11 minutes on the same
-    # cache, and its tests 14 to 18.
+    # With nextest (#455): Windows takes 16 to 18 minutes on a warm cache
+    # and 19 to 22 on a cold one, about half of it building; macOS 11
+    # warm and 17 cold, Linux 9 to 13.
     timeout-minutes: ${{ matrix.timeout || 45 }}
     env:
       # Backtraces keep file and line, without the rest of the debug info:
