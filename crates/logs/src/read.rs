@@ -235,12 +235,15 @@ fn later_first_time(file: &File) -> Option<String> {
     }
     let bytes = std::fs::read(&file.path).ok()?;
     let time = lines_of(&bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned));
-    let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
-    // Files rotate out: only the few kept are remembered.
-    if found.len() > 16 {
-        found.clear();
+    // Only a time found: a file without one yet may have one later.
+    if let Some(time) = &time {
+        let mut found = found.lock().unwrap_or_else(PoisonError::into_inner);
+        // Files rotate out: only the few kept are remembered.
+        if found.len() > 16 {
+            found.clear();
+        }
+        found.insert(key, Some(time.clone()));
     }
-    found.insert(key, time.clone());
     time
 }
 

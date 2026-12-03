@@ -857,7 +857,10 @@ async fn keep_transcoder_levels(levels: logs::Levels, transcoders: playback::Tra
             // A new one starts at its own levels: told only what's raised.
             let tell = (new && filter != levels.transcoder_configured()) || (!new && changed);
             match if tell { transcoder.set_log_filter(&filter).await } else { Ok(()) } {
-                Ok(()) => told = Some((transcoder, filter)),
+                Ok(()) => {
+                    told = Some((transcoder, filter));
+                    warned = None;
+                }
                 Err(err) => {
                     // Told again shortly: it keeps its old levels meanwhile.
                     // Said once for each filter, not at every try.

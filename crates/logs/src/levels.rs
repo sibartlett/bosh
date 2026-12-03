@@ -8,7 +8,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
-use crate::areas::{Log, covers, is_area, targets};
+use crate::areas::{Log, is_area, targets};
 use crate::line::Level;
 
 /// How long more detail lasts, and what Another hour adds.
@@ -229,7 +229,8 @@ fn configured_level(configured: &str, target: &str) -> Option<Level> {
     let own = entries
         .iter()
         .filter_map(|entry| entry.split_once('='))
-        .filter(|(name, _)| covers(target, name.trim()))
+        // As the filter matches: by the start of the target's name.
+        .filter(|(name, _)| target.starts_with(name.trim()))
         .max_by_key(|(name, _)| name.trim().len())
         .map(|(_, level)| level.trim());
     let level = own.or_else(|| entries.iter().rev().find(|e| !e.contains('=') && !e.is_empty()).copied());
@@ -266,7 +267,8 @@ fn raised_directives(log: Log, configured: &str, raised: &[Raise]) -> Vec<String
     let mut out: Vec<String> = up.iter().map(|(target, level)| format!("{target}={}", level.as_str())).collect();
     for area in log.areas().iter().filter(|area| raise_of(area.id).is_none()) {
         for target in area.targets {
-            if up.iter().any(|(raised, _)| covers(target, raised) && target != raised) {
+            // As the filter matches (`hyper` covers `hyper_util`).
+            if up.iter().any(|(raised, _)| target.starts_with(raised) && target != raised) {
                 out.push(format!("{target}={}", configured_name(configured, target)));
             }
         }
@@ -346,7 +348,10 @@ mod tests {
         levels.raise(Log::Transcoder, Some("streams"), Level::Trace, now);
         let filter = levels.transcoder_filter().borrow().clone();
         assert!(filter.contains("bosh_transcoder=trace") && filter.contains("bosh_transcoder::probe=info"), "{filter}");
-        // A target's own configured level counts, a parent's too.
+        // A parent's configured level counts.
+        let text = raised_directives(Log::Server, "info,api=trace", &levels.raised());
+        assert!(text.contains(&"api::auth=trace".to_owned()), "{text:?}");
+        // A target's own configured level counts.
         let text = raised_directives(Log::Server, "info,api::auth=debug,hyper=trace", &levels.raised());
         assert!(text.contains(&"api::auth=debug".to_owned()) && text.contains(&"hyper=trace".to_owned()), "{text:?}");
         // Lowering every area leaves one raised on its own.

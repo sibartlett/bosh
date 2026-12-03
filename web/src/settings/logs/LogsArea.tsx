@@ -230,13 +230,20 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       // longer an administrator).
       source.addEventListener("error", () => {
         source?.close();
+        if (closed) return;
         clearTimeout(again);
         again = setTimeout(() => {
           levelsQuery
             .queryFn()
             .then(open)
             .catch((failed: unknown) => {
-              if (failed instanceof Failure && (failed.status === 401 || failed.status === 403)) return;
+              if (closed) return;
+              if (failed instanceof Failure && (failed.status === 401 || failed.status === 403)) {
+                // Refused: said, rather than looking as if it follows still.
+                setError(failed);
+                setFollowing(false);
+                return;
+              }
               source?.dispatchEvent(new Event("error"));
             });
         }, wait);
@@ -334,8 +341,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
         if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
         setPage((was) => was && { ...was, lines: [...more.lines, ...was.lines], earlier: more.earlier });
       })
-      .catch((failed: unknown) => setError(asError(failed)))
-      .finally(() => setLoadingEarlier(false));
+      .catch((failed: unknown) => asked === current.current && setError(asError(failed)))
+      .finally(() => asked === current.current && setLoadingEarlier(false));
   }, [filters, loadingEarlier, log, page, scroller]);
 
   const onScroll = useCallback(() => {
