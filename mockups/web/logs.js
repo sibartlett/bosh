@@ -392,7 +392,7 @@
 
   function filters(log, all) {
     const lvOpts = [
-      ["all", "Everything written"],
+      ["all", "Everything"],
       ["info", "Info and up"],
       ["warn", "Warnings and errors"],
       ["error", "Errors"],

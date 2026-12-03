@@ -83,8 +83,11 @@
   gap: 12px 16px;
   flex-basis: 100%;
 }
+/* A date and time as wide as it needs; To wraps below From when the
+   row is short. */
 .lg-between .lg-field {
-  flex: 0 1 240px;
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 .lg-bar {
   display: flex;
@@ -545,17 +548,18 @@ html.tv .lg-row:focus {
     max-width: none;
   }
   /* Level's longest choice wants the width; Find too. */
-  .lg-filters .lg-field:first-child,
-  .lg-filters .lg-find {
+  .lg-filters > .lg-field:first-child,
+  .lg-filters > .lg-find {
     grid-column: 1 / -1;
   }
   .lg-between {
     grid-column: 1 / -1;
     max-width: none;
   }
+  /* A date and time doesn't fit half a phone: From above To. */
   .lg-between {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .lg-tabs {
@@ -753,14 +757,14 @@ html.tv .lg-story .lg-row {
 /* Wider than a phone: each choice as wide as its longest, so its value
    shows whole; Find takes the rest of the row, or one of its own. */
 @media (min-width: 681px) {
-  .lg-toprow .lg-filters .lg-field:not(.lg-find) {
+  .lg-toprow .lg-filters > .lg-field:not(.lg-find) {
     flex: none;
     max-width: none;
   }
   .lg-toprow .lg-filters select {
     width: auto;
   }
-  .lg-toprow .lg-filters .lg-find {
+  .lg-toprow .lg-filters > .lg-find {
     flex: 1 1 200px;
     max-width: none;
   }
@@ -796,4 +800,14 @@ html.tv .lg-story .lg-row {
 }
 .lg-head-acts .lg-tabs {
   margin-bottom: 0;
+}
+/* Off TV the notice below says the transcoder isn't connected; the tab
+   keeps only its dot. */
+html:not(.tv) .lg-head-acts .lg-tab-note .lg-wide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
