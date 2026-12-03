@@ -18698,7 +18698,7 @@
         "tags": [
           "server"
         ],
-        "summary": "Puts an area (or every area of a log) back to the config's level.",
+        "summary": "Puts an area (or the every-area raise) back to the config's level.",
         "operationId": "lower_server_logs_level",
         "parameters": [
           {
@@ -18713,7 +18713,7 @@
           {
             "name": "area",
             "in": "query",
-            "description": "The area put back; every area of the log when none.",
+            "description": "The area put back; the every-area raise when none (an area raised\non its own stays raised).",
             "required": false,
             "schema": {
               "type": "string"

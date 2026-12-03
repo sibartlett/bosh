@@ -151,6 +151,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   // A page just read opens on its newest line, following or not.
   const opening = useRef(true);
   const key = JSON.stringify([log, filters]);
+  const current = useRef(key);
+  current.current = key;
 
   const setFollowing = useCallback((on: boolean) => {
     followingRef.current = on;
@@ -181,32 +183,53 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const end = page?.end;
   useEffect(() => {
     if (!end || !live(filters) || typeof EventSource === "undefined") return;
-    const source = new EventSource(followUrl(log, filters, end));
-    source.addEventListener("line", (event) => {
-      const line = JSON.parse((event as MessageEvent<string>).data) as LogLine;
-      fresh.current.add(line.at);
-      setPage((was) => {
-        if (!was) return was;
-        let lines = [...was.lines, line];
-        let earlier = was.earlier;
-        if (lines.length > KEPT && followingRef.current) {
-          lines = lines.slice(-Math.floor(KEPT * 0.8));
-          earlier = lines[0]?.at ?? earlier;
-        }
-        const counts = was.counts && {
-          errors: was.counts.errors + (line.level === "error" ? 1 : 0),
-          warnings: was.counts.warnings + (line.level === "warn" ? 1 : 0),
-          all: was.counts.all + 1,
-        };
-        return { ...was, lines, earlier, counts };
+    // The lines shown, by place: a stream opened again sends its last again.
+    const seen = new Set(page?.lines.map((line) => line.at));
+    let from = end;
+    let source: EventSource | null = null;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const open = () => {
+      source = new EventSource(followUrl(log, filters, from));
+      source.addEventListener("line", (event) => {
+        const line = JSON.parse((event as MessageEvent<string>).data) as LogLine;
+        from = line.at;
+        if (seen.has(line.at)) return;
+        seen.add(line.at);
+        fresh.current.add(line.at);
+        setPage((was) => {
+          if (!was) return was;
+          let lines = [...was.lines, line];
+          let earlier = was.earlier;
+          if (lines.length > KEPT && followingRef.current) {
+            lines = lines.slice(-Math.floor(KEPT * 0.8));
+            earlier = lines[0]?.at ?? earlier;
+          }
+          const counts = was.counts && {
+            errors: was.counts.errors + (line.level === "error" ? 1 : 0),
+            warnings: was.counts.warnings + (line.level === "warn" ? 1 : 0),
+            all: was.counts.all + 1,
+          };
+          return { ...was, lines, earlier, counts };
+        });
+        if (!followingRef.current) setWaiting((n) => n + 1);
       });
-      if (!followingRef.current) setWaiting((n) => n + 1);
-    });
-    source.addEventListener("transcoder", (event) => {
-      const { connected } = JSON.parse((event as MessageEvent<string>).data) as { connected: boolean };
-      setPage((was) => was && { ...was, transcoder_connected: connected });
-    });
-    return () => source.close();
+      source.addEventListener("transcoder", (event) => {
+        const { connected } = JSON.parse((event as MessageEvent<string>).data) as { connected: boolean };
+        setPage((was) => was && { ...was, transcoder_connected: connected });
+      });
+      // Dropped (a restart, the network): opened again from the last line
+      // had, rather than by the browser from the page's end.
+      source.addEventListener("error", () => {
+        source?.close();
+        clearTimeout(again);
+        again = setTimeout(open, 3000);
+      });
+    };
+    open();
+    return () => {
+      clearTimeout(again);
+      source?.close();
+    };
     // Opened once per page: `end` is the first page's.
   }, [end]);
 
@@ -283,15 +306,18 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const loadEarlier = useCallback(() => {
     if (!page?.earlier || loadingEarlier) return;
     setLoadingEarlier(true);
+    const asked = key;
     readPage(log, filters, page.loadedAt, page.earlier)
       .then((more) => {
+        // Asked for another log or other filters: not this page's.
+        if (asked !== current.current) return;
         const el = scroller();
         if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
         setPage((was) => was && { ...was, lines: [...more.lines, ...was.lines], earlier: more.earlier });
       })
       .catch((failed: unknown) => setError(asError(failed)))
       .finally(() => setLoadingEarlier(false));
-  }, [filters, loadingEarlier, log, page, scroller]);
+  }, [filters, key, loadingEarlier, log, page, scroller]);
 
   const onScroll = useCallback(() => {
     const el = scroller();
@@ -318,46 +344,39 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   // the newest stops following); Right reaches Jump to newest; Up from the
   // first line, the bar and then the filters.
   const onLinesKey = (event: KeyboardEvent<HTMLElement>) => {
-    const rows = [...(paneRef.current?.querySelectorAll<HTMLElement>(".lg-row") ?? [])];
-    let target = event.target as HTMLElement;
-    // From an opened line's buttons, or the area itself: as from its row.
-    if (!target.classList.contains("lg-row")) {
-      if (!["ArrowDown", "ArrowUp", "ArrowRight"].includes(event.key)) return;
-      const own = target.closest(".lg-line")?.querySelector<HTMLElement>(".lg-row");
-      if (own && event.key === "ArrowUp") {
-        event.preventDefault();
-        own.focus();
-        return;
-      }
-      const from = own ?? rows[rows.length - 1];
-      if (!from) return;
-      if (!own) {
-        event.preventDefault();
-        from.focus();
-        return;
-      }
-      target = from;
-    }
-    const at = rows.indexOf(target);
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-      event.preventDefault();
-      const next = rows[at + (event.key === "ArrowDown" ? 1 : -1)];
-      if (next) {
-        if (event.key === "ArrowUp" && at === rows.length - 1 && live(filters)) setFollowing(false);
-        next.focus();
-        next.scrollIntoView({ block: "nearest" });
-      } else if (event.key === "ArrowUp") {
-        const reachable = [...(toolsRef.current?.querySelectorAll<HTMLElement>("button, select, input") ?? [])].filter(
-          (el) => el.offsetParent !== null,
-        );
-        reachable.at(-1)?.focus();
-      }
-    } else if (event.key === "ArrowRight") {
+    if (!["ArrowDown", "ArrowUp", "ArrowRight"].includes(event.key)) return;
+    if (event.key === "ArrowRight") {
       const button = paneRef.current?.querySelector<HTMLElement>(".lg-jump");
       if (button) {
         event.preventDefault();
         button.focus();
       }
+      return;
+    }
+    event.preventDefault();
+    // Every stop in the lines, in order: the rows, an opened line's
+    // buttons, Load earlier lines, the empty state's button.
+    const stops = [...(scrollRef.current?.querySelectorAll<HTMLElement>("button, a[href]") ?? [])].filter(
+      (el) => el.offsetParent !== null && !(el as HTMLButtonElement).disabled,
+    );
+    const target = event.target as HTMLElement;
+    const at = stops.indexOf(target);
+    if (at === -1) {
+      // The area itself: in at its newest.
+      (stops.at(-1) ?? null)?.focus();
+      return;
+    }
+    const next = stops[at + (event.key === "ArrowDown" ? 1 : -1)];
+    if (next) {
+      const rows = stops.filter((el) => el.classList.contains("lg-row"));
+      if (event.key === "ArrowUp" && target === rows.at(-1) && live(filters)) setFollowing(false);
+      next.focus();
+      next.scrollIntoView({ block: "nearest" });
+    } else if (event.key === "ArrowUp") {
+      const reachable = [...(toolsRef.current?.querySelectorAll<HTMLElement>("button, select, input") ?? [])].filter(
+        (el) => el.offsetParent !== null,
+      );
+      reachable.at(-1)?.focus();
     }
   };
 

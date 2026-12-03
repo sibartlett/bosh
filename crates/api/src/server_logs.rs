@@ -682,11 +682,12 @@ pub(crate) async fn raise(
 pub(crate) struct LowerQuery {
     /// `server` or `transcoder`.
     log: String,
-    /// The area put back; every area of the log when none.
+    /// The area put back; the every-area raise when none (an area raised
+    /// on its own stays raised).
     area: Option<String>,
 }
 
-/// Puts an area (or every area of a log) back to the config's level.
+/// Puts an area (or the every-area raise) back to the config's level.
 #[utoipa::path(
     delete,
     path = "/server/logs/levels",

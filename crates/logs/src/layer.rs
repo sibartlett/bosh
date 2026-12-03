@@ -174,7 +174,12 @@ where
                 }
             }
         }
-        let request = visitor.request.or_else(|| of.as_ref().and_then(|of| of.id.clone()));
+        // The request's span is filtered out below info (a config of
+        // `warn`): the request the task works for still names it.
+        let request = visitor
+            .request
+            .or_else(|| of.as_ref().and_then(|of| of.id.clone()))
+            .or_else(|| context::RequestId::current().map(|id| id.to_string()));
         let line = Line {
             time: format_time(self.clock.now()),
             level: Level::from_tracing(*meta.level()),

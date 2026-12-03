@@ -8,7 +8,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 use tracing_subscriber::EnvFilter;
 
-use crate::areas::{Log, is_area, targets};
+use crate::areas::{Log, covers, is_area, targets};
 use crate::line::Level;
 
 /// How long more detail lasts, and what Another hour adds.
@@ -163,17 +163,26 @@ impl Levels {
         raise
     }
 
-    /// Puts `area` of `log` back (every raise of the log when `area` is
-    /// none). Whether anything was raised.
+    /// Puts `area` of `log` back (the every-area raise when `area` is
+    /// none; an area raised on its own stays). Whether it was raised.
     pub fn lower(&self, log: Log, area: Option<&str>) -> bool {
         let mut raised = self.inner.raised.lock().unwrap_or_else(PoisonError::into_inner);
         let before = raised.len();
-        raised.retain(|r| !(r.log == log && (area.is_none() || r.area.as_deref() == area)));
+        raised.retain(|r| !(r.log == log && r.area.as_deref() == area));
         let changed = raised.len() != before;
         if changed {
             self.put_into_effect(&raised);
         }
         changed
+    }
+
+    /// Ends every raise: a restart's.
+    pub fn clear(&self) {
+        let mut raised = self.inner.raised.lock().unwrap_or_else(PoisonError::into_inner);
+        if !raised.is_empty() {
+            raised.clear();
+            self.put_into_effect(&raised);
+        }
     }
 
     /// Ends what was raised until `now` or before.
@@ -198,23 +207,7 @@ impl Levels {
     }
 
     fn put_into_effect(&self, raised: &[Raise]) {
-        let extra = |log: Log| -> Vec<String> {
-            let mut out = Vec::new();
-            for raise in raised.iter().filter(|r| r.log == log) {
-                let level = raise.level.as_str();
-                let areas: Vec<&str> = match &raise.area {
-                    Some(area) => vec![area.as_str()],
-                    None => log.areas().iter().map(|a| a.id).collect(),
-                };
-                for area in areas {
-                    for target in targets(log, area).unwrap_or_default() {
-                        out.push(format!("{target}={level}"));
-                    }
-                }
-            }
-            out
-        };
-        let server = extra(Log::Server);
+        let server = raised_directives(Log::Server, &self.inner.configured, raised);
         let mut levels = vec![self.inner.configured.clone()];
         levels.extend(server);
         match filter(&levels.join(",")) {
@@ -222,9 +215,56 @@ impl Levels {
             Err(err) => tracing::warn!("the log's levels can't be changed: {err}"),
         }
         let mut transcoder = vec![self.inner.transcoder_configured.clone()];
-        transcoder.extend(extra(Log::Transcoder));
+        transcoder.extend(raised_directives(Log::Transcoder, &self.inner.transcoder_configured, raised));
         self.inner.transcoder.send_replace(transcoder.join(","));
     }
+}
+
+/// The level `configured` gives `area` of `log`: its own (`scan=debug`,
+/// or its first target's), else the level for everything, else info.
+/// None when it's off.
+fn configured_level(log: Log, configured: &str, area: &str) -> Option<Level> {
+    let entries: Vec<&str> = configured.split(',').map(str::trim).collect();
+    let first_target = targets(log, area).and_then(|t| t.first().copied());
+    let own = entries.iter().rev().find_map(|entry| {
+        let (name, level) = entry.split_once('=')?;
+        (name.trim() == area || Some(name.trim()) == first_target).then_some(level.trim())
+    });
+    let level = own.or_else(|| entries.iter().rev().find(|e| !e.contains('=') && !e.is_empty()).copied());
+    match level {
+        None => Some(Level::Info),
+        Some(level) => Level::parse(&level.to_lowercase()),
+    }
+}
+
+/// The directives `raised` adds to `log`'s configured ones. A raised
+/// area's targets get the raise (or the configured level, if that says
+/// more); another area's target inside a raised one (`api::auth` inside
+/// `api`) keeps its configured level, so a raise is of the area named.
+fn raised_directives(log: Log, configured: &str, raised: &[Raise]) -> Vec<String> {
+    let raised: Vec<&Raise> = raised.iter().filter(|r| r.log == log).collect();
+    if raised.is_empty() {
+        return Vec::new();
+    }
+    let raise_of =
+        |area: &str| raised.iter().filter(|r| r.area.as_deref().is_none_or(|a| a == area)).map(|r| r.level).max();
+    let mut up: Vec<(&'static str, Level)> = Vec::new();
+    for area in log.areas() {
+        if let Some(level) = raise_of(area.id) {
+            let level = configured_level(log, configured, area.id).map_or(level, |was| was.max(level));
+            up.extend(area.targets.iter().map(|target| (*target, level)));
+        }
+    }
+    let mut out: Vec<String> = up.iter().map(|(target, level)| format!("{target}={}", level.as_str())).collect();
+    for area in log.areas().iter().filter(|area| raise_of(area.id).is_none()) {
+        let level = configured_level(log, configured, area.id).map_or("off", Level::as_str);
+        for target in area.targets {
+            if up.iter().any(|(raised, _)| covers(target, raised) && target != raised) {
+                out.push(format!("{target}={level}"));
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -277,7 +317,31 @@ mod tests {
         levels.expire(start + RAISED_FOR + Duration::from_secs(1));
         assert_eq!(levels.raised().len(), 1, "the transcoder's ended, scan's had another hour");
         assert!(!levels.transcoder_filter().borrow().contains("probe"));
-        assert!(levels.lower(Log::Server, None));
+        assert!(!levels.lower(Log::Server, None), "no every-area raise");
+        assert!(levels.lower(Log::Server, Some("scan")));
         assert!(!applied.lock().unwrap().last().unwrap().contains("scan=debug"));
+    }
+
+    #[test]
+    fn a_raise_is_of_the_area_named_and_never_says_less() {
+        let none = |_: EnvFilter| {};
+        let levels = Levels::new("info,scan=trace", TRANSCODER_LEVELS, Arc::new(none));
+        let now = SystemTime::UNIX_EPOCH;
+        // Requests' `api` covers sign-in's `api::auth`: that stays at info.
+        levels.raise(Log::Server, Some("requests"), Level::Debug, now);
+        let text = raised_directives(Log::Server, "info,scan=trace", &levels.raised());
+        assert!(text.contains(&"api=debug".to_owned()) && text.contains(&"api::auth=info".to_owned()), "{text:?}");
+        // Scan is at trace already: debug doesn't lower it.
+        levels.raise(Log::Server, Some("scan"), Level::Debug, now);
+        let text = raised_directives(Log::Server, "info,scan=trace", &levels.raised());
+        assert!(text.contains(&"scan=trace".to_owned()), "{text:?}");
+        // Streams covers every transcoder target: the others stay as they were.
+        levels.raise(Log::Transcoder, Some("streams"), Level::Trace, now);
+        let filter = levels.transcoder_filter().borrow().clone();
+        assert!(filter.contains("bosh_transcoder=trace") && filter.contains("bosh_transcoder::probe=info"), "{filter}");
+        // Lowering every area leaves one raised on its own.
+        levels.raise(Log::Server, None, Level::Debug, now);
+        assert!(levels.lower(Log::Server, None));
+        assert_eq!(levels.raised().iter().filter(|r| r.log == Log::Server).count(), 2);
     }
 }

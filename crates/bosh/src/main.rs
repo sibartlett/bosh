@@ -181,7 +181,11 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     loop {
         match run_once(&config, &folder, &context, &levels, &clock)? {
             Ended::Stopped => return Ok(()),
-            Ended::Restart => tracing::info!("Bosh restarting"),
+            Ended::Restart => {
+                // A restart goes back to the config's levels, as a new process would.
+                levels.clear();
+                tracing::info!("Bosh restarting");
+            }
         }
     }
 }
@@ -845,22 +849,27 @@ async fn keep_transcoder_levels(levels: logs::Levels, transcoders: playback::Tra
     loop {
         let filter = filters.borrow_and_update().clone();
         let transcoder = current.borrow_and_update().clone();
+        let mut retry = false;
         if let Some(transcoder) = transcoder {
             let new = told.as_ref().is_none_or(|(t, _)| !t.same_as(&transcoder));
             let changed = told.as_ref().is_none_or(|(_, f)| *f != filter);
             // A new one starts at its own levels: told only what's raised.
-            if ((new && filter != levels.transcoder_configured()) || (!new && changed))
-                && let Err(err) = transcoder.set_log_filter(&filter).await
-            {
-                tracing::warn!("the transcoder's log levels can't be changed: {err}");
+            let tell = (new && filter != levels.transcoder_configured()) || (!new && changed);
+            match if tell { transcoder.set_log_filter(&filter).await } else { Ok(()) } {
+                Ok(()) => told = Some((transcoder, filter)),
+                Err(err) => {
+                    // Told again shortly: it keeps its old levels meanwhile.
+                    tracing::warn!("the transcoder's log levels can't be changed: {err}");
+                    retry = true;
+                }
             }
-            told = Some((transcoder, filter));
         } else {
             told = None;
         }
         tokio::select! {
             changed = filters.changed() => if changed.is_err() { return },
             changed = current.changed() => if changed.is_err() { return },
+            () = tokio::time::sleep(std::time::Duration::from_secs(10)), if retry => {}
         }
     }
 }

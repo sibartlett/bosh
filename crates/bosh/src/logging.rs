@@ -47,22 +47,43 @@ pub fn log_file(data_dir: &Path) -> PathBuf {
 /// message on a panic) is kept as the message of one.
 pub fn transcoder_log(data_dir: &Path, clock: Arc<dyn Clock>) -> impl Fn(&str) + Send + Sync + 'static {
     let file = LogFile::open(&logs::transcoder_log(data_dir), ROTATE_BYTES, KEEP);
+    // A panic's lines after its first (the reason, the backtrace's note)
+    // are part of it.
+    let in_panic = std::sync::atomic::AtomicBool::new(false);
     move |line: &str| {
-        let mut json = transcoder_line(line, &*clock).to_json();
+        use std::sync::atomic::Ordering;
+        let mut line = transcoder_line(line, &*clock);
+        let raw = line.target == RAW;
+        if raw && line.level == Level::Error {
+            in_panic.store(true, Ordering::Relaxed);
+        } else if raw && in_panic.load(Ordering::Relaxed) {
+            line.level = Level::Error;
+        } else {
+            in_panic.store(false, Ordering::Relaxed);
+        }
+        let mut json = line.to_json();
         json.push('\n');
         let mut writer = file.make_writer();
         let _ = writer.write_all(json.as_bytes());
     }
 }
 
+/// The target of a transcoder's line that isn't JSON (a panic's).
+const RAW: &str = "bosh_transcoder::stderr";
+
 /// A line of the transcoder's, as tracing's JSON writes it (`timestamp`,
 /// `level`, `target`, `fields`, `spans`), as a [`Line`].
 fn transcoder_line(text: &str, clock: &dyn Clock) -> Line {
+    // A JSON line cut short keeps the level it names.
+    let cut_level = || {
+        let rest = text.strip_prefix('{')?.split_once("\"level\":\"")?.1;
+        Level::parse(&rest.split('"').next()?.to_lowercase())
+    };
     let raw = || Line {
         time: logs::line::format_time(clock.now()),
-        level: if text.contains("panicked at") { Level::Error } else { Level::Info },
-        area: logs::area_of(Log::Transcoder, "bosh_transcoder").to_owned(),
-        target: "bosh_transcoder".to_owned(),
+        level: if text.contains("panicked at") { Level::Error } else { cut_level().unwrap_or(Level::Info) },
+        area: logs::area_of(Log::Transcoder, RAW).to_owned(),
+        target: RAW.to_owned(),
         message: text.to_owned(),
         fields: serde_json::Map::new(),
         request: None,

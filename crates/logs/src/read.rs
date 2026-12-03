@@ -200,17 +200,38 @@ fn parse(raw: &[u8]) -> Option<Line> {
 }
 
 fn oldest_time(files: &[File]) -> Option<String> {
+    let first_time = |bytes: &[u8]| lines_of(bytes, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned));
     for file in files {
         let mut first = Vec::new();
         let read = std::fs::File::open(&file.path).and_then(|f| f.take(64 * 1024).read_to_end(&mut first));
         if read.is_err() {
             continue;
         }
-        if let Some(time) = lines_of(&first, 0).find_map(|(_, raw)| time_of(raw).map(str::to_owned)) {
+        if let Some(time) = first_time(&first) {
+            return Some(time);
+        }
+        // Lines from before the files were JSON lines, at its start: the
+        // rest of it.
+        if first.len() == 64 * 1024
+            && let Some(time) = std::fs::read(&file.path).ok().and_then(|bytes| first_time(&bytes))
+        {
             return Some(time);
         }
     }
     None
+}
+
+/// A file's bytes from `offset` on.
+fn read_from(path: &Path, offset: u64) -> io::Result<Vec<u8>> {
+    use std::io::Seek;
+    let mut file = std::fs::File::open(path)?;
+    if offset > file.metadata()?.len() {
+        return Ok(Vec::new());
+    }
+    file.seek(io::SeekFrom::Start(offset))?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
 }
 
 fn end_of(files: &[File]) -> Pos {
@@ -232,7 +253,7 @@ pub fn page(
     count: bool,
 ) -> io::Result<Page> {
     let files = files(base);
-    let end = end_of(&files);
+    let mut end = end_of(&files);
     let reaches = oldest_time(&files);
     let mut lines: Vec<Shown> = Vec::new();
     let mut earlier = None;
@@ -247,6 +268,11 @@ pub fn page(
     {
         let file = &files[index];
         let bytes = std::fs::read(&file.path)?;
+        if index + 1 == files.len() {
+            // Following goes on from what was read: its last whole line's end.
+            let whole = bytes.iter().rposition(|&b| b == b'\n').map_or(0, |n| n + 1);
+            end = Pos { file: file.id, offset: whole as u64 };
+        }
         let until = usize::try_from(offset).unwrap_or(usize::MAX);
         for (at, raw) in lines_back(&bytes, until) {
             let Some(time) = time_of(raw) else { continue };
@@ -379,13 +405,15 @@ impl Tail {
         };
         let mut out = Vec::new();
         for (index, file) in files.iter().enumerate().skip(first) {
-            let bytes = std::fs::read(&file.path)?;
-            let start = if index == first { usize::try_from(self.pos.offset).unwrap_or(usize::MAX) } else { 0 };
-            self.pos = Pos { file: file.id, offset: start as u64 };
-            for (at, raw) in lines_of(&bytes, start) {
-                self.pos.offset = (at + raw.len() + 1) as u64;
+            // Only what's new: from where it's read to.
+            let start = if index == first { self.pos.offset } else { 0 };
+            let bytes = read_from(&file.path, start)?;
+            self.pos = Pos { file: file.id, offset: start };
+            for (at, raw) in lines_of(&bytes, 0) {
+                let at = start + at as u64;
+                self.pos.offset = at + raw.len() as u64 + 1;
                 if let Some(line) = parse(raw) {
-                    out.push(Shown { at: Pos { file: file.id, offset: at as u64 }, log: self.log, line });
+                    out.push(Shown { at: Pos { file: file.id, offset: at }, log: self.log, line });
                     if out.len() >= limit {
                         return Ok(out);
                     }

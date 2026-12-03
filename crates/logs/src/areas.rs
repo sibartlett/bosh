@@ -85,7 +85,7 @@ pub const TRANSCODER: &[Area] = &[
     Area { id: "ffmpeg", targets: &["bosh_transcoder::ffmpeg", "ffmpeg"] },
 ];
 
-fn covers(target: &str, prefix: &str) -> bool {
+pub(crate) fn covers(target: &str, prefix: &str) -> bool {
     target == prefix || target.strip_prefix(prefix).is_some_and(|rest| rest.starts_with("::"))
 }
 
