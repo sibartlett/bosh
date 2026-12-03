@@ -1872,10 +1872,6 @@ const MAX_EXTRACTED: u64 = 512 << 20;
 
 /// Run ffmpeg, returning stdout. Non-zero exit becomes `ApiError::Failed`;
 /// output past [`MAX_CAPTURE`] stops it.
-/// How long the log of an FFmpeg stopped for running out of time is waited
-/// for.
-const LOG_AFTER_STOP: Duration = Duration::from_secs(1);
-
 pub(crate) async fn run_capture(mut cmd: tokio::process::Command, timeout: Duration) -> ApiResult<(Vec<u8>, String)> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to start ffmpeg: {e}")))?;
@@ -1893,21 +1889,18 @@ pub(crate) async fn run_capture(mut cmd: tokio::process::Command, timeout: Durat
         child.wait().await.map(|status| (stdout, Some(status)))
     };
     let result = tokio::time::timeout(timeout, run).await;
-    let logged = if result.is_err() {
-        // Out of time, it's stopped, and its log isn't waited for long: a
-        // program it started may hold it open until it ends (never, if it
-        // hangs).
-        let _ = child.kill().await;
-        let abort = log.abort_handle();
-        let logged = tokio::time::timeout(LOG_AFTER_STOP, log).await.ok();
-        abort.abort();
-        logged
+    // The log is read only when FFmpeg ended by itself. Out of time or over
+    // the most kept, it's stopped and its log isn't waited for: a program it
+    // started may hold it open until that ends (never, if it hangs).
+    let stderr = if matches!(result, Ok(Ok((_, Some(_))))) {
+        match log.await {
+            Ok(Ok((log, _))) => String::from_utf8_lossy(&log).trim().to_owned(),
+            _ => String::new(),
+        }
     } else {
-        Some(log.await)
-    };
-    let stderr = match logged {
-        Some(Ok(Ok((log, _)))) => String::from_utf8_lossy(&log).trim().to_owned(),
-        _ => String::new(),
+        let _ = child.kill().await;
+        log.abort();
+        String::new()
     };
     let (stdout, status) = result
         .map_err(|_| ApiError::Timeout("ffmpeg took too long".into()))?
