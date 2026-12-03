@@ -1098,7 +1098,7 @@ async fn gathered(
         works.retain(|w| name(w) >= from);
     }
     let traits = Traits::of(q);
-    traits.keep(jellyfin, caller, &mut works).await?;
+    let kept_counts = traits.keep(jellyfin, caller, &mut works).await?;
     let (sort, descending) = browse::sort_of(q);
     // By name, or a season's and an episode's place, whatever else:
     // libraries are walked one after another. Those named by `Ids` stay in
@@ -1126,7 +1126,11 @@ async fn gathered(
         WorksSort::TimesWatched => works.sort_by_key(|w| data.get(&w.id).map_or(0, |d| d.times_watched)),
         WorksSort::Watched => {
             // As the Played badge has it: a show or a season by its episodes.
-            let counts = show_counts_of(jellyfin, caller, &works).await?;
+            // `IsPlayed`'s counts, when it worked them out, cover these.
+            let counts = match kept_counts {
+                Some(counts) => counts,
+                None => show_counts_of(jellyfin, caller, &works).await?,
+            };
             works.sort_by_key(|w| is_played(w, &data, &counts));
         }
         WorksSort::Added => {
@@ -1240,10 +1244,16 @@ impl Traits {
             || self.favorite_or_likes
     }
 
-    /// Keeps the works they keep.
-    pub(crate) async fn keep(self, jellyfin: &Jellyfin, caller: &Caller, works: &mut Vec<Listed>) -> JfResult<()> {
+    /// Keeps the works they keep, and gives the shows' counts when
+    /// `IsPlayed` needed them, for a sort to use again.
+    pub(crate) async fn keep(
+        self,
+        jellyfin: &Jellyfin,
+        caller: &Caller,
+        works: &mut Vec<Listed>,
+    ) -> JfResult<Option<HashMap<Uuid, ShowCounts>>> {
         if !self.any() {
-            return Ok(());
+            return Ok(None);
         }
         let catalog = &jellyfin.inner.catalog;
         let ids: Vec<Uuid> = works.iter().map(|w| w.id).collect();
@@ -1267,11 +1277,12 @@ impl Traits {
             // As Continue Watching has it: not a work taken off it.
             works.retain(|w| data.get(&w.id).is_some_and(|d| d.resume.is_some() && !d.hidden));
         }
-        if let Some(played) = self.played {
-            let counts = show_counts_of(jellyfin, caller, works).await?;
-            works.retain(|w| is_played(w, &data, &counts) == played);
-        }
-        Ok(())
+        let Some(played) = self.played else {
+            return Ok(None);
+        };
+        let counts = show_counts_of(jellyfin, caller, works).await?;
+        works.retain(|w| is_played(w, &data, &counts) == played);
+        Ok(Some(counts))
     }
 }
 

@@ -1516,6 +1516,17 @@ async fn a_show_is_played_sorted_and_filtered_by_the_episodes_its_profile_sees()
     };
     assert_eq!(names(&s.items(&token, &shows("Descending")).await), ["Severance", "Bluey"]);
     assert_eq!(names(&s.items(&token, &shows("Ascending")).await), ["Bluey", "Severance"]);
+    // Kept by being played and sorted by it at once, from the same counts.
+    let both = format!("{}&isPlayed=true", shows("Descending"));
+    assert_eq!(names(&s.items(&token, &both).await), ["Severance"]);
+    let both = format!("{}&filters=IsUnplayed", shows("Descending"));
+    assert_eq!(names(&s.items(&token, &both).await), ["Bluey"]);
+    // As are shows named by id, gathered rather than queried.
+    let bluey = work(&s.db, "show", "Bluey").await;
+    let named = format!("/Items?ids={},{}&isPlayed=true&sortBy=IsPlayed", hex(bluey), hex(severance));
+    assert_eq!(names(&s.items(&token, &named).await), ["Severance"]);
+    let named = format!("/Items?ids={},{}&sortBy=IsPlayed&sortOrder=Descending", hex(bluey), hex(severance));
+    assert_eq!(names(&s.items(&token, &named).await), ["Severance", "Bluey"]);
     // Its seasons, sorted here, by their episodes too: the first played.
     let seasons =
         s.items(&token, &format!("/Items?parentId={}&sortBy=IsPlayed&sortOrder=Descending", hex(severance))).await;
@@ -1561,6 +1572,53 @@ async fn shows_are_ordered_by_what_was_done_on_episodes_the_profile_sees() {
     // Continue Watching reads Bluey first, so a single card is Bluey's.
     let cards = catalog.continue_watching(&access, profile, 1).await.unwrap();
     assert_eq!(cards.iter().map(|c| c.work).collect::<Vec<_>>(), [xylophone]);
+
+    // Sorted by when they were last played, Bluey's is the later.
+    let sorted = |sort| catalog::WorksQuery {
+        kinds: vec!["show".into()],
+        profile: Some(profile),
+        sort,
+        descending: true,
+        limit: 10,
+        ..catalog::WorksQuery::default()
+    };
+    let shows = |page: catalog::QueriedPage| page.items.into_iter().map(|w| w.id).collect::<Vec<_>>();
+    let page = catalog.query_works(&access, &sorted(catalog::WorksSort::LastPlayed)).await.unwrap();
+    assert_eq!(shows(page), [bluey, severance]);
+    // And by how often: the hidden episode's plays don't count.
+    let times = |episode: Uuid, times: i64| {
+        let db = s.db.clone();
+        async move {
+            let mut tx = db.write().await.unwrap();
+            sqlx::query(
+                "INSERT INTO work_states (profile_id, work_id, times_watched, seq) VALUES (?1, ?2, ?3, 0)
+                 ON CONFLICT (profile_id, work_id) DO UPDATE SET times_watched = excluded.times_watched",
+            )
+            .bind(profile)
+            .bind(episode)
+            .bind(times)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
+    };
+    times(xylophone, 2).await;
+    times(fourth, 5).await;
+    let page = catalog.query_works(&access, &sorted(catalog::WorksSort::TimesWatched)).await.unwrap();
+    assert_eq!(shows(page), [bluey, severance]);
+
+    // With the episode it saw undone, Severance is begun only on the
+    // hidden one: not started, as far as the profile can tell.
+    run(&s.db, "DELETE FROM work_states WHERE work_id = ?1", first).await;
+    let started = catalog::WorksFilter { watch: Some((profile, catalog::WatchStatus::Started)), ..Default::default() };
+    let page = catalog.library_works_filtered(&access, s.library, None, 10, &started).await.unwrap();
+    assert_eq!(page.items.iter().map(|w| w.id).collect::<Vec<_>>(), [bluey]);
+    assert_eq!(page.total, 1);
+    let not_started =
+        catalog::WorksFilter { watch: Some((profile, catalog::WatchStatus::NotStarted)), ..Default::default() };
+    let page = catalog.library_works_filtered(&access, s.library, None, 10, &not_started).await.unwrap();
+    assert_eq!(page.items.iter().map(|w| w.id).collect::<Vec<_>>(), [severance]);
 }
 
 /// The file of `episode`'s one copy.

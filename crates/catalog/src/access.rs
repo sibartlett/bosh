@@ -281,6 +281,7 @@ mod tests {
             include_str!("attention.rs"),
             include_str!(concat!("box_sets", ".rs")),
             include_str!("browse.rs"),
+            include_str!(concat!("filtered", ".rs")),
             include_str!("labels.rs"),
             include_str!("listing.rs"),
             include_str!("people.rs"),
