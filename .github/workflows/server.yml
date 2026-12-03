@@ -20,6 +20,7 @@ on:
       - deny.toml
       - scripts/check-boundaries.mjs
       - .config/nextest.toml
+      - .cargo/config.toml
       - package.json
       - .github/workflows/server.yml
   push:
@@ -36,6 +37,7 @@ on:
       - deny.toml
       - scripts/check-boundaries.mjs
       - .config/nextest.toml
+      - .cargo/config.toml
       - package.json
       - .github/workflows/server.yml
   workflow_dispatch:
@@ -112,11 +114,6 @@ jobs:
       RUST_BACKTRACE: 1
       RUST_LIB_BACKTRACE: 0
     steps:
-      # The x86_64 runner's disk filled while the cache was saved; the
-      # SDKs it comes with that Bosh doesn't use free about 25 GB.
-      - name: Free disk space
-        if: runner.os == 'Linux'
-        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup && df -h /
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
@@ -124,7 +121,30 @@ jobs:
         with:
           toolchain: stable
       - run: rustup toolchain install
+      # On Windows the build and the tests' temporary files go to a Dev
+      # Drive (ReFS, trusted, so the virus scanner doesn't hold up each file
+      # written), mounted beside the checkout so the cache saves and
+      # restores the build by a relative path.
+      - uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        if: runner.os == 'Windows'
+        with:
+          drive-size: 40GB
+          mount-path: ../dev-drive
+          trusted-dev-drive: true
+          env-mapping: |
+            CARGO_TARGET_DIR,{{ DEV_DRIVE }}/target
+            TMP,{{ DEV_DRIVE }}/tmp
+            TEMP,{{ DEV_DRIVE }}/tmp
+      - if: runner.os == 'Windows'
+        shell: pwsh
+        run: New-Item -ItemType Directory -Force -Path $env:TMP
+      # On Linux the tests' temporary files (their databases, most) go to
+      # memory: SQLite's syncs to the runner's disk held them up (#456).
+      - if: runner.os == 'Linux'
+        run: echo "TMPDIR=/dev/shm" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ${{ runner.os == 'Windows' && '. -> ../dev-drive/target' || '.' }}
       # nextest (.config/nextest.toml): a pinned release, checked against the
       # SHA-256 sums the pinned action lists for it. With no fallback, a
       # release it doesn't list fails the job rather than being fetched
@@ -147,3 +167,10 @@ jobs:
       - run: cargo test --doc --locked --no-fail-fast
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10
+      # What the build leaves of the disk before the cache is saved. The
+      # Linux runners once had SDKs Bosh doesn't use removed first, to leave
+      # room for the save; with line tables only (#455) they need not be
+      # (#456).
+      - name: Disk left
+        if: ${{ !cancelled() && runner.os != 'Windows' }}
+        run: df -h . && du -sh target

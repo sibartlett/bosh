@@ -521,7 +521,7 @@ Then:
   with a confirmed session.
 - **Errors carry their request id** (`request_id` in the body,
   [api.md](api.md#errors)), so an administrator can open its lines.
-- A test in CI (`crates/api/tests/log_secrets.rs`) runs a whole scenario
+- A test in CI (`crates/api/tests/it/log_secrets.rs`) runs a whole scenario
   (setup, sign-in, connections with secrets, app passwords, invitations,
   a password change) at trace level and fails if any secret or test
   person's name appears in the log, or a line isn't the file's shape.

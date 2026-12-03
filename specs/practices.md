@@ -184,6 +184,12 @@ as `cargo fmt` (`bun run format` at the root; CI runs
   is fixed in the parser and added to its tests. The transcoder's tests
   that run FFmpeg are skipped where it isn't installed, unless
   `BOSH_TEST_FFMPEG=1`.
+- A crate's integration tests are one test program, `tests/it/`: its
+  `main.rs` declares a module for each area (`mod queue;`), and helpers
+  they share are a module of it too (`tests/it/common/`). A program
+  links against the whole server, so one a crate keeps CI's builds
+  short; nextest still runs each test in a process of its own, and names
+  it by the program and module (`jobs::it queue::…`). Unit tests stay beside the code they test.
 - Outside services are never called in CI: TMDB, providers and IPTV are
   fakes or recorded answers.
 - A test that fails is fixed, never weakened or skipped to pass; a test
@@ -227,7 +233,10 @@ Checked by hand, in two tiers:
   --doc`, when tests failed too (but not when they didn't build), so
   one run lists every failure. CI's test builds keep line tables only of
   the debug info, and a panicking test prints its backtrace with file
-  and line; errors capture no backtrace.
+  and line; errors capture no backtrace. Windows links with rust-lld
+  (`.cargo/config.toml`, for every build there), and its test jobs build
+  and keep their temporary files on a Dev Drive, which the virus scanner
+  doesn't hold up; on Linux the tests' temporary files are kept in memory.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.

@@ -1889,9 +1889,19 @@ pub(crate) async fn run_capture(mut cmd: tokio::process::Command, timeout: Durat
         child.wait().await.map(|status| (stdout, Some(status)))
     };
     let result = tokio::time::timeout(timeout, run).await;
-    let stderr = match log.await {
-        Ok(Ok((log, _))) => String::from_utf8_lossy(&log).trim().to_owned(),
-        _ => String::new(),
+    // The log is read only when FFmpeg ended by itself. Out of time, over
+    // the most kept or its output unreadable, it's stopped (the kill isn't
+    // waited on) and its log isn't waited for: a program it started may
+    // hold it open until that ends (never, if it hangs).
+    let stderr = if matches!(result, Ok(Ok((_, Some(_))))) {
+        match log.await {
+            Ok(Ok((log, _))) => String::from_utf8_lossy(&log).trim().to_owned(),
+            _ => String::new(),
+        }
+    } else {
+        let _ = child.start_kill();
+        log.abort();
+        String::new()
     };
     let (stdout, status) = result
         .map_err(|_| ApiError::Timeout("ffmpeg took too long".into()))?
@@ -2455,7 +2465,10 @@ Hi
         slow.pass_time = |_| Duration::from_secs(2);
         let slow = Arc::new(slow);
         let (name, _) = movie_in(&slow, dir.path(), &unplaced_movie());
+        let started = Instant::now();
         assert!(matches!(slow.subtitle(&name, Some(2)).await, Err(ApiError::Timeout(_))));
+        // Told when its time runs out, not when the stand-in would end (10 s).
+        assert!(started.elapsed() < Duration::from_secs(8), "{:?}", started.elapsed());
         assert_eq!(ffmpeg_runs(dir.path()), [vec![2, 4]]);
     }
 

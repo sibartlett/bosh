@@ -1,0 +1,958 @@
+//! Live TV as Jellyfin's apps use it (jellyfin.md#live-tv), their calls
+//! replayed as they make them, over an M3U playlist, its XMLTV guide and
+//! MPEG-TS feeds served locally: the Live TV view and the user's access,
+//! the channels a page at a time with their logos and what's on, the
+//! guide by channels and time, recommended programs, playing a channel
+//! (opened by `PlaybackInfo` or by `/LiveStreams/Open`) and stopping it,
+//! which frees its connection at once, no connection free, a connection
+//! taken over, a limited profile's channels, the setting for which
+//! channels apps list, and a lineup of 25,000 channels paged.
+//!
+//! As of Swiftfin's `main` (its `ChannelLibraryViewModel`,
+//! `ProgramsViewModel` and `LiveVideoPlayerManager`) and jellyfin-web's
+//! `livetv` pages and `playbackmanager`, with Jellyfin's SDK's names for
+//! the parameters.
+
+#![allow(clippy::unwrap_used)]
+
+use crate::shapes;
+
+use std::fmt::Write as _;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::extract::Path;
+use axum::http::{Method, Request, StatusCode};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use context::{Context, ManualClock, SystemRandom};
+use futures_util::StreamExt;
+use http_body_util::BodyExt;
+use integrations::{Connections, Registry, Role, SecretKey};
+use live::tuning::{Plays, Timings, Tuning, Viewer, Watch};
+use live::{AppChannels, Live, ProviderChange, Seeing, SettingsChange};
+use serde_json::{Value, json};
+use tokio::net::TcpStream;
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
+use tower::ServiceExt;
+use uuid::Uuid;
+
+const PASSWORD: &str = "correct horse battery";
+const SWIFTFIN: &str = r#"MediaBrowser Client="Swiftfin iOS", Device="iPhone", DeviceId="iphone-1", Version="1.3.0""#;
+const WEB: &str = r#"MediaBrowser Client="Jellyfin Web", Device="Firefox", DeviceId="firefox-1", Version="10.11.0""#;
+/// The clock's now: 2027-01-15, 08:00 UTC.
+const NOW_SECS: u64 = 1_800_000_000;
+/// A one-pixel PNG, the channels' logo.
+const PNG: &[u8] = &[
+    0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 0x0D, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 1, 0, 0, 0, 1, 8,
+    6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89, 0, 0, 0, 0x0A, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0, 1, 0, 0, 5, 0, 1,
+    0x0D, 0x0A, 0x2D, 0xB4, 0, 0, 0, 0, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+];
+
+/// The guide: around now, EastEnders then a film on BBC One, football on
+/// Sky Sports, Bluey on CBeebies; another film on BBC One three days on;
+/// nothing for News 24.
+const GUIDE: &str = r#"<?xml version="1.0" encoding="UTF-8"?>
+<tv>
+<channel id="bbc1.uk"><display-name>BBC One</display-name></channel>
+<channel id="skysports.uk"><display-name>Sky Sports</display-name></channel>
+<channel id="cbeebies.uk"><display-name>CBeebies</display-name></channel>
+<programme start="20270115073000 +0000" stop="20270115083000 +0000" channel="bbc1.uk"><title>EastEnders</title><sub-title>Episode 2</sub-title><desc>In the Square.</desc><category>Drama</category><episode-num system="xmltv_ns">0.1.</episode-num></programme>
+<programme start="20270115083000 +0000" stop="20270115103000 +0000" channel="bbc1.uk"><title>The Great Escape</title><category>Movie</category><date>1963</date></programme>
+<programme start="20270115070000 +0000" stop="20270115090000 +0000" channel="skysports.uk"><title>Football Live</title><category>Sports</category></programme>
+<programme start="20270115075000 +0000" stop="20270115081000 +0000" channel="cbeebies.uk"><title>Bluey</title><category>Children</category></programme>
+<programme start="20270118200000 +0000" stop="20270118220000 +0000" channel="bbc1.uk"><title>Zulu</title><category>Movie</category><date>1964</date></programme>
+</tv>
+"#;
+
+/// What Jellyfin Web says it plays: MPEG-TS and MP4 with H.264 and AAC,
+/// and HLS converted.
+fn web_profile() -> Value {
+    json!({
+        "MaxStreamingBitrate": 120_000_000,
+        "DirectPlayProfiles": [
+            { "Container": "mp4,m4v", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac" },
+            { "Container": "ts", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac" }
+        ],
+        "TranscodingProfiles": [
+            { "Container": "ts", "Type": "Video", "Protocol": "hls", "VideoCodec": "h264", "AudioCodec": "aac" }
+        ],
+        "CodecProfiles": []
+    })
+}
+
+/// What a player of MP4 alone says: no raw MPEG-TS.
+fn mp4_profile() -> Value {
+    json!({
+        "DirectPlayProfiles": [{ "Container": "mp4", "Type": "Video", "VideoCodec": "h264", "AudioCodec": "aac" }],
+        "TranscodingProfiles": [
+            { "Container": "ts", "Type": "Video", "Protocol": "hls", "VideoCodec": "h264", "AudioCodec": "aac" }
+        ]
+    })
+}
+
+async fn playlist(axum::extract::State(base): axum::extract::State<String>) -> String {
+    let mut text = format!("#EXTM3U url-tvg=\"{base}/guide.xml\"\n");
+    for (name, id, group, number) in [
+        ("BBC One", "bbc1.uk", "UK| Entertainment", "1"),
+        ("Sky Sports", "skysports.uk", "UK| Sport", "401"),
+        ("CBeebies", "cbeebies.uk", "UK| Kids", "201"),
+        ("News 24", "news24.uk", "News", "501"),
+    ] {
+        let key: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+        let _ = writeln!(
+            text,
+            "#EXTINF:-1 tvg-id=\"{id}\" tvg-chno=\"{number}\" tvg-logo=\"{base}/logo.png\" group-title=\"{group}\",{name}\n\
+             {base}/s/{key}.ts"
+        );
+    }
+    text
+}
+
+async fn guide() -> Response {
+    ([("content-type", "application/xml")], GUIDE).into_response()
+}
+
+async fn logo() -> Response {
+    ([("content-type", "image/png")], PNG).into_response()
+}
+
+/// A feed: a picture's packets every 20 ms, for as long as it's read.
+async fn feed(Path(_name): Path<String>) -> Response {
+    let body = futures_util::stream::unfold(0u8, |n| async move {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        let chunk = live_api::ts::fake::gop(n, 3);
+        Some((Ok::<_, std::io::Error>(axum::body::Bytes::from(chunk)), n.wrapping_add(1)))
+    });
+    ([("content-type", "video/mp2t")], Body::from_stream(body)).into_response()
+}
+
+struct Server {
+    _dir: tempfile::TempDir,
+    router: Router,
+    address: std::net::SocketAddr,
+    db: db::Db,
+    live: Live,
+    tuning: Tuning,
+    provider: Uuid,
+    limits: limits::ProfileLimits,
+}
+
+async fn server() -> Server {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let feeds = Router::new()
+        .route("/list.m3u", get(playlist))
+        .route("/guide.xml", get(guide))
+        .route("/logo.png", get(logo))
+        .route("/s/{name}", get(feed))
+        .with_state(base.clone());
+    tokio::spawn(async move { axum::serve(listener, feeds).await });
+
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(NOW_SECS));
+    let context = Context::new(clock, Arc::new(SystemRandom));
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    registry.register(Arc::new(live_xmltv::Xmltv)).unwrap();
+    let connections =
+        Connections::new(context.clone(), db.clone(), registry, SecretKey::derive(&[3; 32]), dir.path().join("cache"));
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let live = Live::with(context.clone(), db.clone(), connections.clone(), Some(blobs.clone()), Vec::new());
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = json!({ "address": format!("{base}/list.m3u") });
+    let info = connections.store().create(m3u.as_ref(), "IPTV", &[Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    // One connection: a second channel needs the first's.
+    live.change_provider(info.id, ProviderChange { connection_limit: Some(1), ..ProviderChange::default() })
+        .await
+        .unwrap();
+    for guide in live.guides().await.unwrap() {
+        live.refresh_guide(guide.id).await.unwrap();
+    }
+    let timings = Timings {
+        tune_wait: Duration::from_secs(3),
+        first_bytes: Duration::from_secs(3),
+        sweep_every: Duration::from_secs(3600),
+        retry_every: Duration::from_secs(3600),
+        ..Timings::default()
+    };
+    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), None, timings);
+
+    let accounts = accounts::Accounts::new(context.clone(), db.clone());
+    let device = accounts::Device { user_agent: "test".into(), address: None };
+    let code = accounts.setup_code().await.unwrap().unwrap();
+    accounts.setup(&code, "sam", PASSWORD, None, &device).await.unwrap();
+    let catalog = catalog::Catalog::new(context.clone(), db.clone());
+    let playback = playback::Playback::new(
+        context.clone(),
+        db.clone(),
+        catalog.clone(),
+        connections.clone(),
+        playback::Transcoders::new(),
+    );
+    let profile_limits = limits::ProfileLimits::new(context.clone(), db.clone());
+    let jellyfin = jellyfin::Jellyfin::new(
+        context,
+        accounts.clone(),
+        catalog,
+        playback,
+        Some(blobs),
+        limits::Seer::new(profile_limits.clone(), Arc::new(accounts)),
+        &[5; 32],
+        i18n::ServerLanguage::new(),
+    )
+    .with_live(tuning.clone());
+    tokio::spawn(jellyfin.clone().tell_live_endings(tuning.endings()));
+    let router = jellyfin.router();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn({
+        let router = router.clone();
+        async move { axum::serve(listener, router).await }
+    });
+    Server { _dir: dir, router, address, db, live, tuning, provider: info.id, limits: profile_limits }
+}
+
+async fn json_of(response: Response) -> Value {
+    let body = response.into_body().collect().await.unwrap().to_bytes();
+    serde_json::from_slice(&body).unwrap_or(Value::Null)
+}
+
+impl Server {
+    async fn send(&self, app: &str, token: Option<&str>, method: Method, uri: &str, body: Option<Value>) -> Response {
+        let authorization = match token {
+            Some(token) => format!(r#"{app}, Token="{token}""#),
+            None => app.to_owned(),
+        };
+        let mut request = Request::builder().method(method).uri(uri).header("authorization", authorization);
+        let body = match body {
+            Some(body) => {
+                request = request.header("content-type", "application/json");
+                Body::from(body.to_string())
+            }
+            None => Body::empty(),
+        };
+        self.router.clone().oneshot(request.body(body).unwrap()).await.unwrap()
+    }
+
+    /// A GET that must answer 200 with JSON.
+    async fn get(&self, app: &str, token: &str, uri: &str) -> Value {
+        let answer = self.send(app, Some(token), Method::GET, uri, None).await;
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        json_of(answer).await
+    }
+
+    /// A list's items, each checked against Jellyfin's model.
+    async fn items(&self, app: &str, token: &str, uri: &str) -> Vec<Value> {
+        let answer = self.get(app, token, uri).await;
+        shapes::check("BaseItemDtoQueryResult", &answer);
+        let items = answer["Items"].as_array().unwrap().clone();
+        for item in &items {
+            check_item(item);
+        }
+        items
+    }
+
+    /// Signs Sam in from `app`: the token, and the user's id.
+    async fn sign_in(&self, app: &str) -> (String, String) {
+        let body = json!({ "Username": "sam", "Pw": PASSWORD });
+        let answer = self.send(app, None, Method::POST, "/Users/AuthenticateByName", Some(body)).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = json_of(answer).await;
+        (answer["AccessToken"].as_str().unwrap().to_owned(), answer["User"]["Id"].as_str().unwrap().to_owned())
+    }
+
+    /// What the app can do, said as it starts: media control and messages.
+    async fn capabilities(&self, app: &str, token: &str) {
+        let uri = "/Sessions/Capabilities?playableMediaTypes=Video&supportedCommands=DisplayMessage\
+                   &supportedCommands=PlayState&supportsMediaControl=true";
+        let said = self.send(app, Some(token), Method::POST, uri, None).await;
+        assert_eq!(said.status(), StatusCode::NO_CONTENT);
+    }
+
+    /// The channels by name, as Sam sees them.
+    async fn channel(&self, name: &str) -> String {
+        let seeing = Seeing { profile: Uuid::nil(), groups: None };
+        let page = self.live.channels_for(&seeing, &live::Filter::default(), None, 200).await.unwrap();
+        page.items.into_iter().find(|c| c.name == name).unwrap().id.simple().to_string()
+    }
+
+    async fn group(&self, name: &str) -> Uuid {
+        sqlx::query_scalar("SELECT id FROM live_groups WHERE name = ?1")
+            .bind(name)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap()
+    }
+
+    /// Plays `channel` as Jellyfin Web does: `PlaybackInfo`, opened at
+    /// once. The `PlaybackInfo` answer.
+    async fn play(&self, app: &str, token: &str, user: &str, channel: &str) -> Value {
+        let uri = format!(
+            "/Items/{channel}/PlaybackInfo?UserId={user}&StartTimeTicks=0&IsPlayback=true&AutoOpenLiveStream=true&MaxStreamingBitrate=120000000"
+        );
+        let body = json!({ "DeviceProfile": web_profile(), "AutoOpenLiveStream": true, "IsPlayback": true });
+        let answer = self.send(app, Some(token), Method::POST, &uri, Some(body)).await;
+        assert_eq!(answer.status(), StatusCode::OK);
+        let answer = json_of(answer).await;
+        shapes::check("PlaybackInfoResponse", &answer);
+        answer
+    }
+}
+
+/// An item, checked against Jellyfin's model, its program and watch
+/// state too.
+fn check_item(item: &Value) {
+    shapes::check("BaseItemDto", item);
+    if let Some(program) = item.get("CurrentProgram") {
+        shapes::check("BaseItemDto", program);
+    }
+    if let Some(data) = item.get("UserData") {
+        shapes::check("UserItemDataDto", data);
+    }
+}
+
+fn names(items: &[Value]) -> Vec<&str> {
+    items.iter().map(|i| i["Name"].as_str().unwrap()).collect()
+}
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+async fn socket(s: &Server, token: &str) -> Socket {
+    let request = format!("ws://{}/socket?api_key={token}", s.address).into_client_request().unwrap();
+    tokio_tungstenite::connect_async(request).await.unwrap().0
+}
+
+/// The next message the app is sent past `ForceKeepAlive`s (5 s at most).
+async fn next(socket: &mut Socket) -> Value {
+    loop {
+        let message = tokio::time::timeout(Duration::from_secs(5), socket.next()).await.unwrap();
+        let value: Value = match message {
+            Some(Ok(Message::Text(text))) => serde_json::from_str(&text).unwrap(),
+            Some(Ok(_)) => continue,
+            other => panic!("the socket closed: {other:?}"),
+        };
+        if value["MessageType"] != "ForceKeepAlive" {
+            return value;
+        }
+    }
+}
+
+#[tokio::test]
+async fn swiftfin_lists_the_channels_and_the_guide() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+
+    // Live TV is a view, and the user may watch it.
+    let views = s.items(SWIFTFIN, &token, &format!("/UserViews?userId={user}")).await;
+    let view = views.iter().find(|v| v["CollectionType"] == "livetv").unwrap();
+    assert_eq!(view["Type"], "UserView");
+    assert_eq!(view["Name"], "Live TV");
+    let opened = s.get(SWIFTFIN, &token, &format!("/Items/{}", view["Id"].as_str().unwrap())).await;
+    assert_eq!(opened["CollectionType"], "livetv");
+    let me = s.get(SWIFTFIN, &token, "/Users/Me").await;
+    assert_eq!(me["Policy"]["EnableLiveTvAccess"], true);
+    assert_eq!(me["Policy"]["EnableLiveTvManagement"], false, "no recording buttons");
+    let info = s.get(SWIFTFIN, &token, "/LiveTv/Info").await;
+    shapes::check("LiveTvInfo", &info);
+    shapes::check("LiveTvServiceInfo", &info["Services"][0]);
+    assert_eq!(info["IsEnabled"], true);
+    assert_eq!(info["EnabledUsers"], json!([user]));
+    let guide = s.get(SWIFTFIN, &token, "/LiveTv/GuideInfo").await;
+    shapes::check("GuideInfo", &guide);
+    assert!(guide["StartDate"].as_str().unwrap().starts_with("2027-01-15T08:00:00"));
+    assert!(guide["EndDate"].as_str().unwrap().starts_with("2027-01-22T08:00:00"), "7 days ahead");
+
+    // The channels, in Group order, with what's on now and their logos
+    // (ChannelLibraryViewModel).
+    let uri = format!(
+        "/LiveTv/Channels?userId={user}&startIndex=0&limit=100&enableImageTypes=Primary&fields=ChannelInfo\
+         &enableUserData=false&sortBy=SortName"
+    );
+    let page = s.get(SWIFTFIN, &token, &uri).await;
+    assert_eq!(page["TotalRecordCount"], 4);
+    let channels = s.items(SWIFTFIN, &token, &uri).await;
+    assert_eq!(names(&channels), ["BBC One", "Sky Sports", "CBeebies", "News 24"]);
+    let bbc = &channels[0];
+    assert_eq!(bbc["Type"], "TvChannel");
+    assert_eq!(bbc["ChannelType"], "TV");
+    assert_eq!(bbc["Number"], "1");
+    assert_eq!(bbc["CurrentProgram"]["Name"], "EastEnders");
+    assert_eq!(bbc["CurrentProgram"]["EpisodeTitle"], "Episode 2");
+    assert_eq!(bbc["CurrentProgram"]["IsSeries"], true);
+    assert_eq!(bbc["CurrentProgram"]["StartDate"], "2027-01-15T07:30:00.0000000Z");
+    assert!(channels[3].get("CurrentProgram").is_none(), "News 24 has no guide");
+    let tag = bbc["ImageTags"]["Primary"].as_str().unwrap();
+    assert!(!tag.contains("logo") && !tag.contains("http"), "a tag, never the logo's address: {tag}");
+    // The logo, loaded as apps load pictures: without a token.
+    let id = bbc["Id"].as_str().unwrap();
+    let logo = s.send(SWIFTFIN, None, Method::GET, &format!("/Items/{id}/Images/Primary?tag={tag}"), None).await;
+    assert_eq!(logo.status(), StatusCode::OK);
+    assert_eq!(logo.headers()["content-type"], "image/png");
+    assert_eq!(logo.into_body().collect().await.unwrap().to_bytes().as_ref(), PNG);
+    // A page of them.
+    let second = s.items(SWIFTFIN, &token, "/LiveTv/Channels?startIndex=1&limit=2").await;
+    assert_eq!(names(&second), ["Sky Sports", "CBeebies"]);
+    // A channel by itself, and as an item.
+    let one = s.get(SWIFTFIN, &token, &format!("/LiveTv/Channels/{id}")).await;
+    check_item(&one);
+    assert_eq!(one["Name"], "BBC One");
+    let item = s.get(SWIFTFIN, &token, &format!("/Users/{user}/Items/{id}")).await;
+    assert_eq!(item["Type"], "TvChannel");
+    // Sports, by the group's name.
+    let sports = s.items(SWIFTFIN, &token, "/LiveTv/Channels?isSports=true").await;
+    assert_eq!(names(&sports), ["Sky Sports"]);
+    // Radio: none.
+    assert!(s.items(SWIFTFIN, &token, "/LiveTv/Channels?type=Radio").await.is_empty());
+
+    // The guide for those channels, from now on (ChannelLibraryViewModel's
+    // programs), asked by body.
+    let ids: Vec<&str> = channels.iter().map(|c| c["Id"].as_str().unwrap()).collect();
+    let body = json!({
+        "ChannelIds": ids,
+        "UserId": user,
+        "MinEndDate": "2027-01-15T08:00:00.000Z",
+        "MaxStartDate": "2027-01-15T12:00:00.000Z",
+        "SortBy": ["StartDate"],
+        "EnableUserData": false
+    });
+    let answer = s.send(SWIFTFIN, Some(&token), Method::POST, "/LiveTv/Programs", Some(body)).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let programs = json_of(answer).await;
+    shapes::check("BaseItemDtoQueryResult", &programs);
+    let programs = programs["Items"].as_array().unwrap().clone();
+    programs.iter().for_each(check_item);
+    assert_eq!(names(&programs), ["Football Live", "EastEnders", "Bluey", "The Great Escape"], "by start");
+    let film = programs.iter().find(|p| p["Name"] == "The Great Escape").unwrap();
+    assert_eq!(film["Type"], "Program");
+    assert_eq!(film["IsMovie"], true);
+    assert_eq!(film["ChannelId"], id);
+    assert_eq!(film["ChannelName"], "BBC One");
+    assert_eq!(film["ChannelPrimaryImageTag"], tag);
+    assert_eq!(film["RunTimeTicks"], 2 * 3600 * 10_000_000_i64);
+
+    // Jellyfin Web's guide: by query, the channels joined by commas.
+    let uri = format!(
+        "/LiveTv/Programs?UserId={user}&MaxStartDate=2027-01-15T09:00:00.000Z&MinEndDate=2027-01-15T08:00:00.000Z\
+         &channelIds={}&ImageTypeLimit=1&EnableImages=false&SortBy=StartDate&EnableTotalRecordCount=false",
+        ids[..2].join(",")
+    );
+    let web = s.items(WEB, &token, &uri).await;
+    assert_eq!(names(&web), ["Football Live", "EastEnders", "The Great Escape"]);
+
+    // Upcoming films (ProgramsViewModel), and what's on now
+    // (`/LiveTv/Programs/Recommended`, On Now).
+    let movies = s
+        .items(SWIFTFIN, &token, &format!("/LiveTv/Programs?userId={user}&hasAired=false&isMovie=true&limit=20"))
+        .await;
+    // The next hours are read first; a page they don't fill, further.
+    assert_eq!(names(&movies), ["The Great Escape", "Zulu"]);
+    let next = s.items(SWIFTFIN, &token, "/LiveTv/Programs?hasAired=false&isMovie=true&limit=1").await;
+    assert_eq!(names(&next), ["The Great Escape"]);
+    let after = s.items(SWIFTFIN, &token, "/LiveTv/Programs?hasAired=false&isMovie=true&startIndex=1&limit=1").await;
+    assert_eq!(names(&after), ["Zulu"]);
+    let sports = s.items(SWIFTFIN, &token, "/LiveTv/Programs?isSports=true&hasAired=false").await;
+    assert_eq!(names(&sports), ["Football Live"]);
+    let kids = s.items(SWIFTFIN, &token, "/LiveTv/Programs?isKids=true").await;
+    assert_eq!(names(&kids), ["Bluey"]);
+    let on_now = s
+        .items(WEB, &token, &format!("/LiveTv/Programs/Recommended?userId={user}&IsAiring=true&limit=24&ImageTypeLimit=1&EnableImageTypes=Primary,Thumb,Backdrop&EnableTotalRecordCount=false&Fields=ChannelInfo,PrimaryImageAspectRatio"))
+        .await;
+    assert_eq!(names(&on_now), ["EastEnders", "Football Live", "Bluey"], "in the channels' order");
+    let coming = s.items(WEB, &token, "/LiveTv/Programs/Recommended?HasAired=false&limit=16").await;
+    assert_eq!(
+        names(&coming),
+        ["Football Live", "EastEnders", "Bluey", "The Great Escape", "Zulu"],
+        "by when they start"
+    );
+    let counted = s.get(WEB, &token, "/LiveTv/Programs?isMovie=true&EnableTotalRecordCount=false&limit=5").await;
+    assert_eq!(counted["TotalRecordCount"], 2, "those listed, uncounted");
+
+    // A program again, by its id, and as an item.
+    let program = film["Id"].as_str().unwrap();
+    let again = s.get(SWIFTFIN, &token, &format!("/LiveTv/Programs/{program}")).await;
+    assert_eq!(again["Name"], "The Great Escape");
+    let item = s.get(WEB, &token, &format!("/Users/{user}/Items/{program}")).await;
+    assert_eq!(item["Type"], "Program");
+
+    // A server that doesn't record: no recordings or timers, and apps
+    // carry on (live_recordings.rs records).
+    for uri in [
+        format!("/LiveTv/Recordings?userId={user}&isInProgress=true"),
+        "/LiveTv/Recordings/Series".to_owned(),
+        "/LiveTv/Recordings/Folders".to_owned(),
+        "/LiveTv/Timers?isActive=false&isScheduled=true".to_owned(),
+        "/LiveTv/SeriesTimers?sortBy=SortName".to_owned(),
+    ] {
+        let answer = s.get(WEB, &token, &uri).await;
+        assert_eq!(answer["TotalRecordCount"], 0, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn swiftfin_plays_a_program_on_its_channel() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let bbc = s.channel("BBC One").await;
+    let on_now = s.items(SWIFTFIN, &token, "/LiveTv/Programs/Recommended?isAiring=true").await;
+    let program = on_now.iter().find(|p| p["Name"] == "EastEnders").unwrap();
+    let program_id = program["Id"].as_str().unwrap();
+    assert_eq!(program["ChannelId"], bbc.as_str());
+
+    // A program plays on its channel, which Swiftfin finds by `Ids`
+    // (`BaseItemDto.getChannel`), as `/LiveTv/Channels` gives it.
+    let found = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc}")).await;
+    assert_eq!(found.len(), 1);
+    assert_eq!((found[0]["Id"].as_str(), found[0]["Type"].as_str()), (Some(bbc.as_str()), Some("TvChannel")));
+    assert_eq!(found[0]["ChannelType"], "TV");
+    assert_eq!(found[0]["CurrentProgram"]["Name"], "EastEnders");
+    // Programs too, in the order asked; neither when other kinds are.
+    let both = s.items(SWIFTFIN, &token, &format!("/Items?ids={program_id},{bbc}")).await;
+    assert_eq!(names(&both), ["EastEnders", "BBC One"]);
+    for asked in [
+        "includeItemTypes=Movie",
+        "excludeItemTypes=TvChannel,Program",
+        "filters=IsFavorite",
+        "searchTerm=bbc",
+        "genres=Drama",
+        "mediaTypes=Audio",
+    ] {
+        let uri = format!("/Items?ids={bbc}&{asked}");
+        assert!(s.items(SWIFTFIN, &token, &uri).await.is_empty(), "{uri}");
+    }
+    let channels =
+        s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc},{program_id}&includeItemTypes=TvChannel")).await;
+    assert_eq!(names(&channels), ["BBC One"]);
+    for asked in ["mediaTypes=Video", "isHd=false"] {
+        let uri = format!("/Items?ids={bbc}&{asked}");
+        assert_eq!(names(&s.items(SWIFTFIN, &token, &uri).await), ["BBC One"], "{uri}");
+    }
+
+    // Opened, the channel has the media source it plays from
+    // (`MediaPlaybackConfiguration.mediaSource(in:)`).
+    let channel = s.get(SWIFTFIN, &token, &format!("/Items/{bbc}?userId={user}")).await;
+    check_item(&channel);
+    let source = &channel["MediaSources"][0];
+    shapes::check("MediaSourceInfo", source);
+    assert_eq!(source["RequiresOpening"], true);
+    assert_eq!(source["IsInfiniteStream"], true);
+    let listed = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc}&fields=MediaSources")).await;
+    assert_eq!(listed[0]["MediaSources"][0]["Id"], source["Id"]);
+
+    // `PlaybackInfo` as Swiftfin posts it for a channel: opened at once,
+    // no media source named.
+    let body = json!({
+        "AutoOpenLiveStream": true,
+        // Its mpv player's, which plays MPEG-TS as it is.
+        "DeviceProfile": {
+            "DirectPlayProfiles": [{
+                "Type": "Video", "Container": "mkv,mov,mp4,mpegts,ts", "VideoCodec": "h264,hevc,mpeg2video",
+                "AudioCodec": "aac,ac3,eac3,mp2,mp3"
+            }],
+            "TranscodingProfiles": [{ "Type": "Video", "Protocol": "hls", "Container": "mp4", "VideoCodec": "h264", "AudioCodec": "aac" }],
+            "SubtitleProfiles": [{ "Format": "subrip", "Method": "Embed" }, { "Format": "vtt", "Method": "External" }]
+        },
+        "MaxStreamingBitrate": 40_000_000,
+        "UserId": user,
+        "AudioStreamIndex": -1,
+        "SubtitleStreamIndex": -1,
+    });
+    let answer = s.send(SWIFTFIN, Some(&token), Method::POST, &format!("/Items/{bbc}/PlaybackInfo"), Some(body)).await;
+    assert_eq!(answer.status(), StatusCode::OK);
+    let info = json_of(answer).await;
+    shapes::check("PlaybackInfoResponse", &info);
+    assert!(info["PlaySessionId"].is_string(), "{info}");
+    let live_stream = info["MediaSources"][0]["LiveStreamId"].as_str().unwrap().to_owned();
+    assert_eq!(s.tuning.sessions(), 1);
+    let closed = s
+        .send(SWIFTFIN, Some(&token), Method::POST, &format!("/LiveStreams/Close?liveStreamId={live_stream}"), None)
+        .await;
+    assert_eq!(closed.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.tuning.sessions(), 0);
+}
+
+#[tokio::test]
+async fn a_channel_plays_and_stopping_frees_its_connection_at_once() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let bbc = s.channel("BBC One").await;
+
+    // Opened by `PlaybackInfo`, as Jellyfin Web and Swiftfin ask.
+    let info = s.play(WEB, &token, &user, &bbc).await;
+    let source = &info["MediaSources"][0];
+    shapes::check("MediaSourceInfo", source);
+    assert_eq!(source["IsInfiniteStream"], true);
+    assert_eq!(source["RequiresOpening"], false, "opened");
+    assert_eq!(source["RequiresClosing"], true);
+    assert_eq!(source["SupportsDirectStream"], true, "the raw MPEG-TS: the device plays it");
+    assert_eq!(source["SupportsDirectPlay"], false);
+    assert_eq!(source["Container"], "ts");
+    let live_stream = source["LiveStreamId"].as_str().unwrap().to_owned();
+    let source_id = source["Id"].as_str().unwrap();
+    assert_eq!(info["PlaySessionId"], live_stream.as_str());
+    assert!(!source.to_string().contains("127.0.0.1"), "never the provider's address: {source}");
+    assert_eq!(s.tuning.sessions(), 1);
+    assert_eq!(s.tuning.tuners(), 1);
+
+    // The stream, as Jellyfin Web asks for it, and as Swiftfin's player
+    // does, with no token: the live stream's id stands for it.
+    for uri in [
+        format!(
+            "/Videos/{bbc}/stream.ts?Static=true&mediaSourceId={source_id}&deviceId=firefox-1&api_key={token}&LiveStreamId={live_stream}"
+        ),
+        format!("/Videos/{bbc}/stream?static=true&mediaSourceId={source_id}&liveStreamId={live_stream}"),
+    ] {
+        let answer = s.send(WEB, None, Method::GET, &uri, None).await;
+        assert_eq!(answer.status(), StatusCode::OK, "{uri}");
+        assert_eq!(answer.headers()["content-type"], "video/mp2t");
+        let mut body = answer.into_body().into_data_stream();
+        let first = tokio::time::timeout(Duration::from_secs(5), body.next()).await.unwrap().unwrap().unwrap();
+        assert_eq!(first[0], 0x47, "MPEG-TS");
+    }
+    // Another's id opens nothing.
+    let wrong = format!("/Videos/{bbc}/stream?static=true&liveStreamId={}", "0".repeat(32));
+    assert_eq!(s.send(WEB, None, Method::GET, &wrong, None).await.status(), StatusCode::NOT_FOUND);
+
+    // Reports keep the session; a stop leaves it, and the connection goes.
+    let report = json!({ "ItemId": bbc, "MediaSourceId": source_id, "PlaySessionId": live_stream, "LiveStreamId": live_stream, "PositionTicks": 0, "IsPaused": false, "PlayMethod": "DirectStream" });
+    for path in ["/Sessions/Playing", "/Sessions/Playing/Progress"] {
+        let reported = s.send(WEB, Some(&token), Method::POST, path, Some(report.clone())).await;
+        assert_eq!(reported.status(), StatusCode::NO_CONTENT, "{path}");
+    }
+    let ping = format!("/Sessions/Playing/Ping?playSessionId={live_stream}");
+    assert_eq!(s.send(WEB, Some(&token), Method::POST, &ping, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.tuning.sessions(), 1);
+    // A late stop for another item that named the same play session isn't
+    // this channel's.
+    let mut other = report.clone();
+    other["ItemId"] = json!(s.channel("CBeebies").await);
+    s.send(WEB, Some(&token), Method::POST, "/Sessions/Playing/Stopped", Some(other)).await;
+    assert_eq!(s.tuning.sessions(), 1);
+    let stopped = s.send(WEB, Some(&token), Method::POST, "/Sessions/Playing/Stopped", Some(report)).await;
+    assert_eq!(stopped.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.tuning.sessions(), 0);
+    assert_eq!(s.tuning.tuners(), 0, "stopped at once, not lingering");
+
+    // Opened by `/LiveStreams/Open`, as Jellyfin Web does when the source
+    // asks to be.
+    let uri = format!("/Items/{bbc}/PlaybackInfo?UserId={user}");
+    let info = s.send(WEB, Some(&token), Method::POST, &uri, Some(json!({ "DeviceProfile": web_profile() }))).await;
+    let info = json_of(info).await;
+    let source = &info["MediaSources"][0];
+    shapes::check("MediaSourceInfo", source);
+    assert_eq!(source["RequiresOpening"], true);
+    assert!(source.get("LiveStreamId").is_none());
+    assert_eq!(s.tuning.sessions(), 0, "nothing opened yet");
+    let open = format!(
+        "/LiveStreams/Open?UserId={user}&PlaySessionId={}&OpenToken={}&ItemId={bbc}",
+        info["PlaySessionId"].as_str().unwrap(),
+        source["OpenToken"].as_str().unwrap()
+    );
+    let opened = s.send(WEB, Some(&token), Method::POST, &open, Some(json!({ "DeviceProfile": web_profile() }))).await;
+    assert_eq!(opened.status(), StatusCode::OK);
+    let opened = json_of(opened).await;
+    shapes::check("LiveStreamResponse", &opened);
+    shapes::check("MediaSourceInfo", &opened["MediaSource"]);
+    let live_stream = opened["MediaSource"]["LiveStreamId"].as_str().unwrap();
+    let named = info["PlaySessionId"].as_str().unwrap();
+    assert_ne!(live_stream, named, "the server's own id, never the app's");
+    assert_eq!(s.tuning.sessions(), 1);
+    // The play session it named reaches it in reports, but opens no stream.
+    let alias = format!("/Videos/{bbc}/stream?static=true&liveStreamId={named}");
+    assert_eq!(s.send(WEB, None, Method::GET, &alias, None).await.status(), StatusCode::NOT_FOUND);
+    let report = json!({ "ItemId": bbc, "PlaySessionId": named, "IsPaused": true });
+    let reported = s.send(WEB, Some(&token), Method::POST, "/Sessions/Playing/Progress", Some(report)).await;
+    assert_eq!(reported.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.tuning.sessions(), 1);
+    let close = format!("/LiveStreams/Close?LiveStreamId={live_stream}");
+    assert_eq!(s.send(WEB, Some(&token), Method::POST, &close, None).await.status(), StatusCode::NO_CONTENT);
+    assert_eq!(s.tuning.sessions(), 0);
+    assert_eq!(s.tuning.tuners(), 0);
+
+    // A device that plays no raw MPEG-TS, and no transcoder for HLS:
+    // Jellyfin's playback error.
+    let body = json!({ "DeviceProfile": mp4_profile(), "AutoOpenLiveStream": true });
+    let info = s.send(SWIFTFIN, Some(&token), Method::POST, &uri, Some(body)).await;
+    let info = json_of(info).await;
+    shapes::check("PlaybackInfoResponse", &info);
+    assert_eq!(info["ErrorCode"], "NoCompatibleStream");
+    assert_eq!(s.tuning.sessions(), 0, "nothing playing: the connection lingers, unwatched, as tuning's do");
+}
+
+#[tokio::test]
+async fn zapping_keeps_one_connection_and_with_none_free_the_app_is_told() {
+    let s = server().await;
+    let (web, user) = s.sign_in(WEB).await;
+    let (swiftfin, _) = s.sign_in(SWIFTFIN).await;
+    s.capabilities(SWIFTFIN, &swiftfin).await;
+    let mut socket = socket(&s, &swiftfin).await;
+    let (bbc, sports) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
+
+    // Changing channel on the same device leaves the last: one connection
+    // is enough.
+    let first = s.play(WEB, &web, &user, &bbc).await;
+    assert!(first["MediaSources"][0]["LiveStreamId"].is_string());
+    let second = s.play(WEB, &web, &user, &sports).await;
+    assert!(second["MediaSources"][0]["LiveStreamId"].is_string(), "{second}");
+    assert_eq!(s.tuning.sessions(), 1);
+
+    // Another device: no connection free. A playback error, and a message
+    // on its socket.
+    let answer = s.play(SWIFTFIN, &swiftfin, &user, &bbc).await;
+    assert_eq!(answer["ErrorCode"], "NoCompatibleStream");
+    let message = next(&mut socket).await;
+    assert_eq!(message["MessageType"], "GeneralCommand", "{message}");
+    assert_eq!(message["Data"]["Name"], "DisplayMessage");
+    assert_eq!(message["Data"]["Arguments"]["Header"], "Live TV");
+    assert!(message["Data"]["Arguments"]["Text"].as_str().unwrap().contains("Every connection is in use"));
+    // Joining the channel already playing costs no connection.
+    let joined = s.play(SWIFTFIN, &swiftfin, &user, &sports).await;
+    assert!(joined["MediaSources"][0]["LiveStreamId"].is_string(), "{joined}");
+    assert_eq!(s.tuning.sessions(), 2);
+    assert_eq!(s.tuning.tuners(), 1);
+    let _ = socket.close(None).await;
+}
+
+#[tokio::test]
+async fn a_channel_counts_against_the_profiles_streams_and_the_app_is_told() {
+    let s = server().await;
+    // Sam's a member here: an administrator's limits cap nothing.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (web, user) = s.sign_in(WEB).await;
+    let (swiftfin, _) = s.sign_in(SWIFTFIN).await;
+    s.capabilities(SWIFTFIN, &swiftfin).await;
+    let mut socket = socket(&s, &swiftfin).await;
+    s.limits
+        .set(Uuid::parse_str(&user).unwrap(), limits::Limits { streams: 1, ..limits::Limits::default() })
+        .await
+        .unwrap();
+    let bbc = s.channel("BBC One").await;
+    let first = s.play(WEB, &web, &user, &bbc).await;
+    assert!(first["MediaSources"][0]["LiveStreamId"].is_string(), "{first}");
+
+    // Another device is a second stream, though it joins the same tuner.
+    let answer = s.play(SWIFTFIN, &swiftfin, &user, &bbc).await;
+    assert_eq!(answer["ErrorCode"], "NoCompatibleStream");
+    let message = next(&mut socket).await;
+    assert_eq!(message["Data"]["Arguments"]["Text"], "Too many streams play at once.", "{message}");
+    assert_eq!(s.tuning.sessions(), 1);
+    let _ = socket.close(None).await;
+}
+
+#[tokio::test]
+async fn a_connection_taken_over_stops_the_app_and_says_who() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    s.capabilities(SWIFTFIN, &token).await;
+    let mut socket = socket(&s, &token).await;
+    let (bbc, sports) = (s.channel("BBC One").await, s.channel("Sky Sports").await);
+    let info = s.play(SWIFTFIN, &token, &user, &bbc).await;
+    assert!(info["MediaSources"][0]["LiveStreamId"].is_string());
+
+    // Sam, in the web client, takes the one connection over for Sky Sports.
+    let profile = Uuid::parse_str(&user).unwrap();
+    let account: Uuid = sqlx::query_scalar("SELECT account_id FROM profiles WHERE id = ?1")
+        .bind(profile)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let watch = |take_over| Watch {
+        viewer: Viewer { account, profile, admin: true, name: "Sam".into() },
+        channel: Uuid::parse_str(&sports).unwrap(),
+        device: Uuid::from_u128(77),
+        client: playback::Client::default(),
+        address: None,
+        small: false,
+        plays: Plays { ts: true, video: vec!["h264".into()], audio: vec!["aac".into()], max_height: None },
+        take_over,
+        replaces: None,
+        streams: None,
+    };
+    let Err(live::tuning::TuneError::NoConnectionFree(busy)) = s.tuning.watch(watch(None)).await else {
+        panic!("one connection, in use")
+    };
+    s.tuning.watch(watch(Some(busy[0].connection))).await.unwrap();
+
+    // The app is stopped, then told who took it.
+    let stop = next(&mut socket).await;
+    assert_eq!(stop["MessageType"], "Playstate", "{stop}");
+    assert_eq!(stop["Data"]["Command"], "Stop");
+    let said = next(&mut socket).await;
+    assert_eq!(said["Data"]["Name"], "DisplayMessage", "{said}");
+    assert_eq!(said["Data"]["Arguments"]["Text"], "Sam took over this connection to watch Sky Sports.");
+
+    // Played again, then stopped in Activity: stopped, with the message.
+    let mut changes = s.tuning.changes();
+    let info = s.play(SWIFTFIN, &token, &user, &sports).await;
+    assert!(info["MediaSources"][0]["LiveStreamId"].is_string(), "{info}");
+    let session = loop {
+        if let playback::LiveChange::Started { session, .. } = changes.recv().await.unwrap() {
+            break session;
+        }
+    };
+    let note = playback::StopNote { by: "Sam".into(), message: Some("Bedtime".into()) };
+    assert!(s.tuning.stop(session, note));
+    // The message, then the stop, as a film stopped in Activity is.
+    let said = next(&mut socket).await;
+    assert_eq!(said["Data"]["Arguments"]["Text"], "Bedtime", "{said}");
+    let stop = next(&mut socket).await;
+    assert_eq!(stop["Data"]["Command"], "Stop", "{stop}");
+    let _ = socket.close(None).await;
+}
+
+#[tokio::test]
+async fn a_profiles_limits_keep_channels_from_it() {
+    let s = server().await;
+    // Sam's a member here: an administrator's limits cap nothing.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE profiles SET role = 3").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let bbc = s.channel("BBC One").await;
+    let cbeebies = s.channel("CBeebies").await;
+
+    // Only the Kids group.
+    let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+    assert_eq!(names(&s.items(SWIFTFIN, &token, "/LiveTv/Channels").await), ["CBeebies"]);
+    let body = json!({ "ChannelIds": [bbc, cbeebies] });
+    let programs = json_of(s.send(SWIFTFIN, Some(&token), Method::POST, "/LiveTv/Programs", Some(body)).await).await;
+    assert_eq!(names(programs["Items"].as_array().unwrap()), ["Bluey"]);
+    let on_now = s.items(SWIFTFIN, &token, "/LiveTv/Programs/Recommended?isAiring=true").await;
+    assert_eq!(names(&on_now), ["Bluey"]);
+    for uri in [format!("/LiveTv/Channels/{bbc}"), format!("/Items/{bbc}"), format!("/Items/{bbc}/Images/Primary")] {
+        let answer = s.send(SWIFTFIN, Some(&token), Method::GET, &uri, None).await;
+        assert_eq!(answer.status(), StatusCode::NOT_FOUND, "{uri}");
+    }
+    let named = s.items(SWIFTFIN, &token, &format!("/Items?ids={bbc},{cbeebies}")).await;
+    assert_eq!(names(&named), ["CBeebies"], "named, only those it sees");
+    let uri = format!("/Items/{bbc}/PlaybackInfo?UserId={user}");
+    let body = json!({ "DeviceProfile": web_profile(), "AutoOpenLiveStream": true });
+    let answer = s.send(SWIFTFIN, Some(&token), Method::POST, &uri, Some(body)).await;
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    assert_eq!(s.tuning.sessions(), 0);
+
+    // A channel playing that's no longer the profile's ends at its next
+    // report, and the app's told.
+    s.limits.set(profile, limits::Limits::default()).await.unwrap();
+    s.capabilities(SWIFTFIN, &token).await;
+    let mut socket = socket(&s, &token).await;
+    let info = s.play(SWIFTFIN, &token, &user, &bbc).await;
+    let live_stream = info["MediaSources"][0]["LiveStreamId"].as_str().unwrap().to_owned();
+    let kids = limits::Limits { live_groups: Some(vec![s.group("Kids").await]), ..limits::Limits::default() };
+    s.limits.set(profile, kids).await.unwrap();
+    let report = json!({ "ItemId": bbc, "LiveStreamId": live_stream, "PlaySessionId": live_stream, "IsPaused": false });
+    s.send(SWIFTFIN, Some(&token), Method::POST, "/Sessions/Playing/Progress", Some(report)).await;
+    assert_eq!(s.tuning.sessions(), 0);
+    let stop = next(&mut socket).await;
+    assert_eq!(stop["Data"]["Command"], "Stop", "{stop}");
+    let said = next(&mut socket).await;
+    assert_eq!(said["Data"]["Name"], "DisplayMessage", "{said}");
+    let _ = socket.close(None).await;
+
+    // No Live TV at all: no view, no channels, no access.
+    let none = limits::Limits { live_tv: limits::LiveTv { watch: false, record: false }, ..limits::Limits::default() };
+    s.limits.set(profile, none).await.unwrap();
+    let views = s.items(SWIFTFIN, &token, "/UserViews").await;
+    assert!(views.iter().all(|v| v["CollectionType"] != "livetv"));
+    assert_eq!(s.get(SWIFTFIN, &token, "/Users/Me").await["Policy"]["EnableLiveTvAccess"], false);
+    assert_eq!(s.get(SWIFTFIN, &token, "/LiveTv/Info").await["IsEnabled"], false);
+    assert!(s.items(SWIFTFIN, &token, "/LiveTv/Channels").await.is_empty());
+    assert!(s.items(SWIFTFIN, &token, "/LiveTv/Programs").await.is_empty());
+    assert!(s.items(SWIFTFIN, &token, "/LiveTv/Programs/Recommended").await.is_empty());
+}
+
+#[tokio::test]
+async fn the_setting_lists_only_favorites_and_pinned_groups() {
+    let s = server().await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let seeing = Seeing { profile: Uuid::parse_str(&user).unwrap(), groups: None };
+    let news = Uuid::parse_str(&s.channel("News 24").await).unwrap();
+    s.live.set_favorite(&seeing, news, true).await.unwrap();
+
+    // Every channel, favorites first where asked.
+    let all = s.items(SWIFTFIN, &token, "/LiveTv/Channels?EnableFavoriteSorting=true").await;
+    assert_eq!(names(&all), ["News 24", "BBC One", "Sky Sports", "CBeebies"]);
+    assert_eq!(all[0]["UserData"]["IsFavorite"], true);
+    assert_eq!(names(&s.items(SWIFTFIN, &token, "/LiveTv/Channels?isFavorite=true").await), ["News 24"]);
+    let others = s.items(SWIFTFIN, &token, "/LiveTv/Channels?isFavorite=false").await;
+    assert_eq!(names(&others), ["BBC One", "Sky Sports", "CBeebies"]);
+
+    // Only Favorites and pinned groups.
+    let settings = s
+        .live
+        .set_settings(SettingsChange {
+            jellyfin_channels: Some(AppChannels::FavoritesAndPins),
+            ..SettingsChange::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(settings.jellyfin_channels, AppChannels::FavoritesAndPins);
+    assert_eq!(names(&s.items(SWIFTFIN, &token, "/LiveTv/Channels").await), ["News 24"]);
+    s.live.set_pins(&seeing, &[s.group("Sport").await]).await.unwrap();
+    assert_eq!(names(&s.items(SWIFTFIN, &token, "/LiveTv/Channels").await), ["Sky Sports", "News 24"]);
+    // The guide without channels named is of those.
+    let on_now = s.items(SWIFTFIN, &token, "/LiveTv/Programs/Recommended?isAiring=true").await;
+    assert_eq!(names(&on_now), ["Football Live"]);
+    // A channel not listed still plays when asked for by id.
+    let bbc = s.channel("BBC One").await;
+    assert_eq!(s.get(SWIFTFIN, &token, &format!("/LiveTv/Channels/{bbc}")).await["Name"], "BBC One");
+    assert_eq!(s.live.provider(s.provider).await.unwrap().channels, 4);
+}
+
+#[tokio::test]
+async fn a_lineup_of_25000_channels_is_paged() {
+    let s = server().await;
+    let (token, _) = s.sign_in(SWIFTFIN).await;
+    // 25,000 more channels, shown, after the four.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 24999)
+         INSERT INTO live_channels (id, name, number, shown, rank, created)
+         SELECT randomblob(16), 'Channel ' || i, CAST(1000 + i AS TEXT), 1, 1000000 + i, 0 FROM n",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // Asked for without a limit, or for more: 500 at most.
+    let page = s.get(SWIFTFIN, &token, "/LiveTv/Channels").await;
+    assert_eq!(page["TotalRecordCount"], 25_004);
+    assert_eq!(page["Items"].as_array().unwrap().len(), 500);
+    let page = s.get(SWIFTFIN, &token, "/LiveTv/Channels?limit=10000").await;
+    assert_eq!(page["Items"].as_array().unwrap().len(), 500);
+
+    // Every page, each quick (a debug build, on a loaded runner: generous),
+    // none repeated.
+    let mut seen = std::collections::HashSet::new();
+    for start in (0..25_004).step_by(500) {
+        let uri = format!("/LiveTv/Channels?startIndex={start}&limit=500&addCurrentProgram=true");
+        let page = tokio::time::timeout(Duration::from_secs(5), s.get(SWIFTFIN, &token, &uri))
+            .await
+            .unwrap_or_else(|_| panic!("the page at {start} took over 5 s"));
+        assert_eq!(page["StartIndex"], start);
+        for item in page["Items"].as_array().unwrap() {
+            assert!(seen.insert(item["Id"].as_str().unwrap().to_owned()), "listed twice");
+        }
+    }
+    assert_eq!(seen.len(), 25_004);
+
+    // The guide is read for 500 channels at most.
+    let ids: Vec<String> = seen.into_iter().take(600).collect();
+    let body = json!({ "ChannelIds": ids });
+    let programs = s.send(SWIFTFIN, Some(&token), Method::POST, "/LiveTv/Programs", Some(body)).await;
+    assert_eq!(programs.status(), StatusCode::OK);
+}

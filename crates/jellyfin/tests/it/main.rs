@@ -1,0 +1,12 @@
+//! The jellyfin crate's integration tests, in one program so it links once:
+//! each module is an area (specs/practices.md#testing).
+
+mod apps;
+mod discovery;
+mod home_assistant;
+mod live_recordings;
+mod live_tv;
+mod remote;
+mod shapes;
+mod swiftfin;
+mod transcoder;

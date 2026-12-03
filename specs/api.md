@@ -691,7 +691,8 @@ media from other origins.
 - Generated from the server's Rust types and routes (`utoipa`), never
   written by hand, so it can't drift from the code. It's committed as
   `crates/api/openapi.json`, and a test fails when the code and the file
-  differ (`BOSH_WRITE_OPENAPI=1 cargo test -p api` writes it).
+  differ (`BOSH_WRITE_OPENAPI=1 cargo nextest run -p api
+  the_served_document_is_the_committed_one` writes it).
 - Served at `GET /api/v1/openapi.json`, and published with each release.
 - Carries, for each route: its access (`x-access`), its errors, its
   listing's sorts and filters where they're fixed, and examples.

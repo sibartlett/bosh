@@ -26,6 +26,7 @@ use self::cast_device::{fake_device, next, setup_api, status};
 use self::transcoder::Fake;
 use crate::airplay::connection::Channel;
 use crate::airplay::pairing::tests::FakeDevice;
+use crate::airplay::tlv;
 use crate::casts::Control;
 use crate::devices::{Found, Protocol};
 use crate::subtitled::Named;
@@ -441,6 +442,17 @@ async fn airplay_device(pin: &'static str) -> SocketAddr {
                         device.lock().await.answer(&path, &request.body)
                     };
                     if channel.reply("HTTP/1.1 200 OK", &[], &body).await.is_err() {
+                        return;
+                    }
+                    // Verified, or paired for this connection alone
+                    // (transient), what's sent next is sealed: this fake
+                    // plays nothing, so it hangs up rather than leave Bosh
+                    // waiting out its answer (15 s).
+                    let state = tlv::get(&tlv::read(&body), tlv::STATE).and_then(|s| s.first().copied());
+                    let transient = request.header("x-apple-hkp") == Some("4");
+                    let refused = tlv::get(&tlv::read(&body), tlv::ERROR).is_some();
+                    if state == Some(4) && !refused && (path == "/pair-verify" || (path == "/pair-setup" && transient))
+                    {
                         return;
                     }
                 }

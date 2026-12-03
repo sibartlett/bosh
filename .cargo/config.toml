@@ -1,0 +1,10 @@
+# Windows links with rust-lld, which comes with the toolchain, rather than
+# MSVC's link.exe: test builds link much faster (#456). It still uses the
+# MSVC and Windows SDK libraries Visual Studio's Build Tools install.
+# x86_64 Linux already links with lld (the toolchain's default there);
+# the others keep their usual linker.
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"
+
+[target.aarch64-pc-windows-msvc]
+linker = "rust-lld.exe"
