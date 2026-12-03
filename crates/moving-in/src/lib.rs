@@ -1196,9 +1196,10 @@ impl MovingIn {
     /// The move's state, the latest run's progress, and what Undo restores.
     pub async fn state(&self) -> Result<MoveState, MoveError> {
         let latest = self.inner.store.latest().await?;
-        // Read after the run: a run ends by forgetting the sign-in and then
-        // saying it ended, so an ended run is never read as signed in. Read
-        // first, the sign-in could be one forgotten as the run then ended.
+        // Read after the run: a run that ends, finished or stopped, forgets
+        // the sign-in first, so an ended run is never read as signed in.
+        // Read first, the sign-in could be one forgotten as the run then
+        // ended.
         let signed_in = self.session().token.is_some();
         let Some(run) = latest else {
             return Ok(MoveState { state: MoveStateName::None, signed_in, run: None, report: false, undo: None });
@@ -1240,6 +1241,16 @@ impl MovingIn {
         Ok(self.inner.store.report(run.id, now - REPORT_KEPT_MS).await?)
     }
 
+    /// Forgets the sign-in if run `id` is the one running, before it's
+    /// marked as ended: no one sees an ended move still signed in
+    /// ([`Self::state`]). One that ended meanwhile forgot it already.
+    pub(crate) async fn forget_if_running(&self, id: Uuid) -> Result<(), db::DbError> {
+        if self.inner.store.run(id).await?.is_some_and(|run| run.state == store::RUNNING) {
+            self.forget();
+        }
+        Ok(())
+    }
+
     /// Stops the move, keeping what came over, and forgets the sign-in.
     pub async fn stop(&self) -> Result<(), MoveError> {
         self.forget();
@@ -1250,10 +1261,10 @@ impl MovingIn {
     /// Stops run `id` if it's the one running, as Stop does (Activity →
     /// Tasks cancels the move's job so); its jobs waiting go.
     pub async fn stop_run(&self, id: Uuid) -> Result<(), MoveError> {
+        self.forget_if_running(id).await?;
         if !self.inner.store.stop_running(id, "stopped", self.now()).await? {
             return Ok(());
         }
-        self.forget();
         if let Some(jobs) = self.inner.jobs.get() {
             // Its job, waiting or running (asked to stop, which it does
             // between items).

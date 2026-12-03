@@ -414,9 +414,11 @@ impl Watched {
 /// asks it to). A mark made now is numbered after what came before: once a
 /// watch has heard of it, so have they been. The mark is left, as a
 /// change made now might be heard by the watch begun next; it's one the
-/// watches under test ignore.
+/// watches under test ignore. Each is new, as only a file made is sure to
+/// be heard of.
 async fn settle(folder: &Folder) {
-    let mark = format!("{MARK}settled");
+    static SETTLED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let mark = format!("{MARK}settled-{}", SETTLED.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let heard = Arc::new(std::sync::atomic::AtomicBool::new(false));
     let probe: sources_api::Ignore = {
         let (heard, mark) = (Arc::clone(&heard), mark.clone());

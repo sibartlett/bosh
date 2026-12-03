@@ -20,7 +20,7 @@
 //! again while the last files close.
 
 use std::cell::RefCell;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -137,7 +137,7 @@ const GRACE: Duration = Duration::from_secs(10);
 /// process's open files from forking until it runs: one written here could
 /// be refused for that moment (#364).
 #[cfg(unix)]
-pub fn write_program(path: &Path, script: &str) {
+pub fn write_program(path: &std::path::Path, script: &str) {
     use std::io::Write as _;
     let mut sh = Command::new("sh")
         .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
