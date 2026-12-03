@@ -675,6 +675,13 @@ async fn a_collection_carries_on_after_up_next() {
     // A step of quality, the same title again: the source stays.
     let session = s.play(brazil, json!({ "replaces": session })).await["session"].as_str().unwrap().to_owned();
     assert_eq!(s.queue(&session).await["source"]["title"], "Picks");
+    // A built-in one not renamed is named in the asker's language, as its
+    // page names it, not by the title it was kept with.
+    run(&s.db, sqlx::query("DELETE FROM collections WHERE builtin = 'top_rated' AND library_id = ?1").bind(s.library))
+        .await;
+    run(&s.db, sqlx::query("UPDATE collections SET builtin = 'top_rated' WHERE id = ?1").bind(collection)).await;
+    assert_eq!(s.queue(&session).await["source"]["title"], "Top Rated");
+    run(&s.db, sqlx::query("UPDATE collections SET builtin = NULL WHERE id = ?1").bind(collection)).await;
 
     // One of the collection's titles played from Up next isn't its next.
     let queue = json(s.add(&session, &[fargo], "last").await).await;

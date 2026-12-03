@@ -1030,7 +1030,8 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   now: Entry | null;
   next: Entry[];                  // Up next, in order
   source: { kind: "show" | "playlist" | "collection"; id: Id; title: string;
-            next: Entry[] } | null; // its next three
+            next: Entry[] } | null; // its next three; a built-in collection's
+                                    // title in the asker's language
   held_by: "server" | "app";      // "app": a Jellyfin app's own, read only
   autoplay: boolean;              // the session's profile's
 }

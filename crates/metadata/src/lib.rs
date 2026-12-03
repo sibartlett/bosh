@@ -106,6 +106,8 @@ pub enum WorksChange {
     Library(Uuid),
     /// Pictures were fetched, for works in any library.
     Pictures,
+    /// A box set's name, summary or parts were read from the provider.
+    BoxSet(Uuid),
 }
 
 /// Who's told of works' changes. Each listener has its own queue without
@@ -210,7 +212,7 @@ impl Matcher {
         let result = self.match_in(provider, library, stop, matched).await;
         // The box sets its films named are read from the provider, so
         // their parts follow their films (catalog.md#box-sets).
-        match box_sets::fetch_box_sets(&self.catalog, provider, stop).await {
+        match box_sets::fetch_box_sets(&self.catalog, provider, stop, &self.announcer).await {
             Ok(written) => matched.box_sets += written,
             Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
         }

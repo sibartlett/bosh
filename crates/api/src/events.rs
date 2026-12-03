@@ -95,6 +95,10 @@ pub enum EventType {
     /// in its language): its `library` id; or works in any library (their
     /// pictures fetched), with no `library`.
     WorksChanged,
+    /// A box set changed (its name, summary, parts, poster, or whether it's
+    /// hidden): its `box_set` id. Pages showing it ask for it again; a
+    /// profile that doesn't see it ignores it.
+    BoxSetChanged,
     /// A scan of one of a library's locations began: its `library` id,
     /// `scan`, the scan's own number (the `seq` of the `scan_started` sent
     /// as it began, the same in its `scan_finished` and in those a stream
@@ -180,6 +184,7 @@ impl EventType {
             Self::ConnectionHealth => "connection_health",
             Self::LibraryChanged => "library_changed",
             Self::WorksChanged => "works_changed",
+            Self::BoxSetChanged => "box_set_changed",
             Self::ScanStarted => "scan_started",
             Self::ScanFinished => "scan_finished",
             Self::WorkChanged => "work_changed",
@@ -283,6 +288,14 @@ impl Event {
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(library.to_string()));
         Self::new(EventType::WorksChanged, Audience::Library(library), data)
+    }
+
+    /// A box set changed: `box_set_changed`, for everyone (a box set is
+    /// the whole server's; its id tells nothing of what it holds).
+    pub fn box_set_changed(box_set: Uuid) -> Self {
+        let mut data = Map::new();
+        data.insert("box_set".to_owned(), Value::from(box_set.to_string()));
+        Self::new(EventType::BoxSetChanged, Audience::Everyone, data)
     }
 
     /// A change to a profile's data on works: a `work_changed` for each,

@@ -476,7 +476,12 @@ async fn who_reads_and_sets_limits_and_labels() {
     // The account's main profile and administrators read and set them.
     assert_eq!(s.get("owner", &limits).await.0, StatusCode::OK);
     assert_eq!(s.get("sam", &limits).await.0, StatusCode::OK);
-    // The profile itself never reads them, nor labels.
+    // A member no limits keep anything from is an adult's: it reads
+    // labels, for its own rules.
+    assert_eq!(s.get("kid", "/api/v1/labels").await.0, StatusCode::OK);
+    let (status, _) = s.limit_kid(json!({ "libraries": [s.movies] })).await;
+    assert_eq!(status, StatusCode::OK);
+    // The profile itself never reads them, nor, limited, labels.
     let (status, said) = s.get("kid", &limits).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(said["code"], "forbidden");
@@ -743,7 +748,15 @@ async fn only_administrators_change_a_box_set_and_see_it_hidden() {
     assert_eq!(s.send("sam", Method::PATCH, &page, hide.clone()).await.status(), StatusCode::FORBIDDEN);
     let named = s.send("owner", Method::PATCH, &page, Some(json!({ "name": "Mine" }))).await;
     assert_eq!(named.status(), StatusCode::BAD_REQUEST, "its name is TMDB's");
+    // Everyone is told it changed, so pages showing it ask again.
+    let mut sams = s.send("sam", Method::GET, "/api/v1/events", None).await.into_body();
     assert_eq!(s.send("owner", Method::PATCH, &page, hide).await.status(), StatusCode::OK);
+    let mut told = String::new();
+    while !told.contains("event: box_set_changed\n") {
+        let frame = tokio::time::timeout(Duration::from_secs(5), sams.frame()).await.unwrap().unwrap().unwrap();
+        told.push_str(&String::from_utf8_lossy(&frame.into_data().unwrap_or_default()));
+    }
+    assert!(told.contains(&format!("\"box_set\":\"{set}\"")), "{told}");
     assert_eq!(s.get("sam", &page).await.0, StatusCode::NOT_FOUND);
     let (status, owners) = s.get("owner", &page).await;
     assert_eq!(status, StatusCode::OK);

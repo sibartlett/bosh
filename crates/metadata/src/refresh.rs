@@ -155,7 +155,7 @@ impl Refresher {
             let works = self.catalog.matched_works(library, "movie", refreshed.last, BATCH).await?;
             let Some(last) = works.last().map(|w| w.id) else {
                 // The box sets its films named follow them.
-                match crate::box_sets::fetch_box_sets(&self.catalog, provider, &stop).await {
+                match crate::box_sets::fetch_box_sets(&self.catalog, provider, &stop, &self.announcer).await {
                     Ok(written) => refreshed.box_sets += written,
                     Err(err) => tracing::warn!(%library, "box sets can't be read from the provider: {err}"),
                 }

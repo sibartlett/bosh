@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS \"there!: bool\"\n               FROM collections WHERE id = ?1 AND (?2 IS NULL OR library_id = ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "there!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f3463aac218e89492a0cc5961782fc652f15806cb58ba1b7a4cf387394994d9f"
+}

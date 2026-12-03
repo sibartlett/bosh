@@ -270,6 +270,34 @@ fn list_json<T: Clone + Into<serde_json::Value>>(values: &[T]) -> Option<String>
 }
 
 impl Catalog {
+    /// Where each of `works` (movies, shows and episodes `access` sees, in
+    /// `libraries` when it's some) is in `sort` for `profile`, as listings
+    /// sort them: its key (a show's watch counts by its episodes the
+    /// profile sees), then its sort title and id. Others are left out.
+    pub async fn sort_keys(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        works: &[Uuid],
+        sort: WorksSort,
+        libraries: Option<Vec<Uuid>>,
+    ) -> Result<HashMap<Uuid, WorksAfter>, CatalogError> {
+        let mut keys = HashMap::with_capacity(works.len());
+        for chunk in works.chunks(QUERIED_AT_MOST as usize) {
+            let query = WorksQuery {
+                kinds: ["movie", "show", "episode"].map(str::to_owned).to_vec(),
+                libraries: libraries.clone(),
+                only: Some(chunk.to_vec()),
+                profile: Some(profile),
+                sort,
+                limit: u32::try_from(chunk.len()).unwrap_or(QUERIED_AT_MOST),
+                ..WorksQuery::default()
+            };
+            keys.extend(self.query_works(access, &query).await?.items.into_iter().map(|w| (w.id, w.place())));
+        }
+        Ok(keys)
+    }
+
     /// The works `query` keeps that `access` sees, sorted and paged; with
     /// [`WorksSort::Random`], all of them (up to [`QUERIED_AT_MOST`]) by
     /// id, for the caller to shuffle.

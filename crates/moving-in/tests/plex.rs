@@ -1394,6 +1394,9 @@ async fn a_collection_made_as_the_move_halted_is_finished() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    // Plex now won't give Favorites' titles: it's finished all the same,
+    // as far as it can be without them.
+    fake.refuse_collections("501");
     s.signed_in(&fake).await;
     s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
     s.until(MoveStateName::Finished).await;
@@ -1403,6 +1406,14 @@ async fn a_collection_made_as_the_move_halted_is_finished() {
     let favorites_brought = collections.iter().find(|c| c["plex_key"] == "501").unwrap();
     assert_eq!(favorites_brought["how"], "manual", "made by this move, not found again: {favorites_brought}");
     assert_eq!(favorites_brought["collection"], favorites.id.to_string());
+    assert_eq!(favorites_brought["problem"], "plex_unreadable", "its titles unchecked: {favorites_brought}");
+    let done: bool = sqlx::query_scalar(
+        "SELECT json_extract(value, '$.done') FROM moving_in_brought WHERE kind = 'collection' AND plex_key = '501'",
+    )
+    .fetch_one(s.db.read())
+    .await
+    .unwrap();
+    assert!(done, "finished, not left being made");
     let sort_title: String = sqlx::query_scalar("SELECT sort_title FROM collections WHERE id = ?1")
         .bind(favorites.id)
         .fetch_one(s.db.read())
@@ -1444,7 +1455,8 @@ async fn what_plex_refuses_stays_behind_without_a_sign_in() {
 }
 
 /// A collection whose titles Plex refuses isn't made empty: it stays
-/// behind, saying so. One already here is found again all the same.
+/// behind, saying so, unless it's smart and its rule alone makes it. One
+/// already here is found again all the same.
 #[tokio::test]
 async fn a_collection_plex_wont_list_stays_behind() {
     let fake = FakePlex::start().await;
@@ -1454,20 +1466,28 @@ async fn a_collection_plex_wont_list_stays_behind() {
     s.signed_in(&fake).await;
     let _ = s.plan().await;
     fake.refuse_collections("502");
+    fake.refuse_collections("503");
     let request = StartRequest {
         people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
         ..StartRequest::default()
     };
     s.moving_in.start(s.account, s.profile, request).await.unwrap();
     let done = s.until(MoveStateName::Finished).await.run.unwrap();
-    let science = done.progress.care.collections.iter().find(|c| c.plex_key == "502").unwrap();
-    assert_eq!(science.how, moving_in::BroughtAs::NotMade);
-    assert_eq!(science.problem.as_deref(), Some("plex_unreadable"));
+    let outcome = |key: &str| done.progress.care.collections.iter().find(|c| c.plex_key == key).unwrap().clone();
+    // Its rule translates: made from it, unchecked against Plex's list.
+    let science = outcome("502");
+    assert_eq!(science.how, moving_in::BroughtAs::Smart, "{science:?}");
+    assert!(science.collection.is_some() && science.problem.is_none() && science.differs.is_none(), "{science:?}");
+    // Its rule doesn't: as Plex lists it, which Plex won't say.
+    let t_films = outcome("503");
+    assert_eq!(t_films.how, moving_in::BroughtAs::NotMade);
+    assert_eq!(t_films.problem.as_deref(), Some("plex_unreadable"));
     let titles = async || -> Vec<String> {
         s.collections(s.library_named("Films").await).await.into_iter().map(|c| c.title).collect()
     };
     let made = titles().await;
-    assert!(!made.iter().any(|t| t == "Science fiction"), "{made:?}");
+    assert!(made.iter().any(|t| t == "Science fiction"), "{made:?}");
+    assert!(!made.iter().any(|t| t == "The T films"), "{made:?}");
     assert!(made.iter().any(|t| t == "Favorites"), "{made:?}");
 
     // Moving in again with Favorites' titles refused: found again.

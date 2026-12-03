@@ -621,7 +621,9 @@ Kept per profile, on works, never on copies or files:
   row), and its address answers as one that doesn't exist, as a hidden
   work's does. A smart collection whose viewer conditions leave a
   profile nothing (Top Unwatched, all watched) is listed and says so: it
-  isn't hidden by a limit.
+  isn't hidden by a limit. One the profile's limits empty is hidden
+  still: with its viewer conditions all taken as met, it finds nothing
+  the profile may see.
 - **How one is made** (its rule, its source: a tool, a move from Plex) is shown to administrators only; others read a collection's
   name, summary and works, and, for a rule about the person looking,
   that it's made for whoever is looking.
@@ -678,8 +680,9 @@ listed, so its works follow the library:
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.
-- **Labels** in a rule are for those who see labels: administrators and
-  an account's main profile ([accounts.md](accounts.md#limits)). Saving
+- **Labels** in a rule are for those who see labels: administrators, an
+  account's main profile, and a profile without limits
+  ([accounts.md](accounts.md#limits)). Saving
   a playlist rule with a label condition from any other profile answers
   `422` naming the condition, and the builder doesn't offer it.
 - **Checking** names what's wrong, so the editor can draw it on the
@@ -869,10 +872,11 @@ deleted stays deleted until New collection makes it again.
   order the rows; the order is the same for everyone.
 - On Home, collections with the same title in several libraries are one
   row ("Recently Added" across Movies and Movies 4K), each work once,
-  newest first where they share an order, else one collection after the
-  other. A built-in Recently Added left untouched is a row of its own,
-  "Recently Added in <library>", in the profile's order of the libraries
-  ([People's data](#peoples-data)).
+  merged into the order they share (smart collections both newest first,
+  say), else one collection after the other. A manual collection, or a
+  shuffled one, shares no order. A built-in Recently Added left untouched
+  is a row of its own, "Recently Added in <library>", in the profile's
+  order of the libraries ([People's data](#peoples-data)).
 - A row shows its first 30 works the viewer may see, and opens the whole
   collection.
 - Built: `GET` and `PUT /api/v1/rows/home` and

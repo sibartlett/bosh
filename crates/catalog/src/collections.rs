@@ -16,7 +16,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::rules::{RuleFound, RulePlace, RuleScope, SmartRule};
-use crate::{Access, Catalog, CatalogError, SortKey, invalid, next_seq, now_ms};
+use crate::{Access, Catalog, CatalogError, SortKey, WorksAfter, WorksSort, invalid, next_seq, now_ms};
 
 /// A collection's title, in characters.
 pub const TITLE_AT_MOST: usize = 200;
@@ -204,6 +204,19 @@ pub struct Collection {
 }
 
 impl Collection {
+    /// The order a smart collection lists in, which another one could
+    /// share on Home: its saved sort, else its rule's. `None` for a manual
+    /// one, whose order is its own, or a shuffled one
+    /// (catalog.md#pinned-rows).
+    pub fn shared_order(&self) -> Option<(String, bool)> {
+        let rule = self.rule.as_ref()?;
+        let (sort, descending) = match sort_order(&self.sort) {
+            Some((sort, descending)) => (sort.to_owned(), descending),
+            None => (rule.sort.clone(), rule.descending),
+        };
+        (crate::rules::works_sort_named(&sort) != WorksSort::Random).then_some((sort, descending))
+    }
+
     /// A built-in Recently Added as it was made: a row of its own on Home
     /// for each library, "Recently Added in <library>"
     /// (catalog.md#pinned-rows).
@@ -635,6 +648,70 @@ impl Catalog {
         }
         tx.commit().await?;
         Ok(true)
+    }
+
+    /// Puts collection `id` last on `place`'s rows (`on`), or takes it
+    /// off, in one change, so two at once can't put more than
+    /// [`ROWS_AT_MOST`] there. `None` when there's no such collection
+    /// (or, for a library's home, it's another library's); `Some(false)`
+    /// when the rows are full.
+    pub async fn pin_row(&self, place: RowPlace, id: Uuid, on: bool) -> Result<Option<bool>, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let library = match place {
+            RowPlace::Home => None,
+            RowPlace::Library(library) => Some(library),
+        };
+        let Some(there) = sqlx::query_scalar!(
+            r#"SELECT CASE WHEN ?2 IS NULL THEN home_position ELSE library_position END IS NOT NULL AS "there!: bool"
+               FROM collections WHERE id = ?1 AND (?2 IS NULL OR library_id = ?2)"#,
+            id,
+            library
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        else {
+            return Ok(None);
+        };
+        if there == on {
+            return Ok(Some(true));
+        }
+        let (held, last) = match library {
+            None => {
+                let r = sqlx::query!(
+                    r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(home_position), 0) AS "last!: i64"
+                       FROM collections WHERE home_position IS NOT NULL"#
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                (r.n, r.last)
+            }
+            Some(library) => {
+                let r = sqlx::query!(
+                    r#"SELECT COUNT(*) AS "n!: i64", IFNULL(MAX(library_position), 0) AS "last!: i64"
+                       FROM collections WHERE library_id = ?1 AND library_position IS NOT NULL"#,
+                    library
+                )
+                .fetch_one(&mut *tx)
+                .await?;
+                (r.n, r.last)
+            }
+        };
+        if on && usize::try_from(held).unwrap_or(usize::MAX) >= ROWS_AT_MOST {
+            return Ok(Some(false));
+        }
+        let position = on.then_some(last + 1);
+        let seq = next_seq(&mut tx).await?;
+        if library.is_none() {
+            sqlx::query!("UPDATE collections SET home_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query!("UPDATE collections SET library_position = ?2, seq = ?3 WHERE id = ?1", id, position, seq)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(Some(true))
     }
 
     /// Makes a collection, last in no row. Its title, summary and works
@@ -1205,6 +1282,76 @@ impl Catalog {
         )
         .fetch_all(self.db.read())
         .await?)
+    }
+
+    /// Whether a collection that holds nothing for `profile` is still
+    /// listed for it (catalog.md#collections-and-playlists): a smart one
+    /// whose conditions about the person looking leave it empty, when its
+    /// rule would find something through `access` were they all met. One
+    /// that `profile`'s limits leave empty isn't.
+    pub async fn listed_when_empty(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        collection: &Collection,
+    ) -> Result<bool, CatalogError> {
+        let Some(rule) = collection.rule.as_ref().filter(|r| r.for_the_viewer()) else { return Ok(false) };
+        // Whether it finds anything, in any order but a shuffle's, which
+        // reads them all.
+        let anyone =
+            SmartRule { sort: "title".to_owned(), descending: false, limit: None, ..rule.without_the_viewer() };
+        let found = self.evaluate_rule(access, profile, &anyone, RuleScope::Library(collection.library), 0, 1).await?;
+        Ok(found.total > 0)
+    }
+
+    /// Several collections' `lists` of works, each of its library and in
+    /// the order they share (a rule's `sort`, `descending`), merged into
+    /// one, each work once: as a listing sorts them (its key, none first
+    /// ascending and last descending, then its sort title and id), each
+    /// read in its own list's library, and each list keeping its own order
+    /// (a work with nothing here to sort by comes where its list has it).
+    pub async fn merge_in_order(
+        &self,
+        access: &Access,
+        profile: Uuid,
+        lists: &[(Uuid, Vec<Uuid>)],
+        (sort, descending): (&str, bool),
+    ) -> Result<Vec<Uuid>, CatalogError> {
+        let sort = crate::rules::works_sort_named(sort);
+        let mut keys = Vec::with_capacity(lists.len());
+        for (library, works) in lists {
+            keys.push(self.sort_keys(access, profile, works, sort, Some(vec![*library])).await?);
+        }
+        let before = |a: &WorksAfter, b: &WorksAfter| {
+            let by_key = if descending { b.key.sql_cmp(&a.key) } else { a.key.sql_cmp(&b.key) };
+            by_key.then_with(|| a.sort_title.cmp(&b.sort_title)).then_with(|| a.id.cmp(&b.id)).is_lt()
+        };
+        let mut at = vec![0; lists.len()];
+        let mut seen = std::collections::HashSet::new();
+        let mut merged = Vec::new();
+        loop {
+            // The list whose next work comes first: one with nothing to sort
+            // by at once, else the first in order, the earlier list on a tie.
+            let mut next: Option<(usize, Option<&WorksAfter>)> = None;
+            for (n, (_, list)) in lists.iter().enumerate() {
+                let Some(work) = list.get(at[n]) else { continue };
+                let place = keys[n].get(work);
+                let Some(place) = place else {
+                    next = Some((n, None));
+                    break;
+                };
+                if next.is_none_or(|(_, best)| best.is_some_and(|best| before(place, best))) {
+                    next = Some((n, Some(place)));
+                }
+            }
+            let Some((n, _)) = next else { break };
+            let work = lists[n].1[at[n]];
+            at[n] += 1;
+            if seen.insert(work) {
+                merged.push(work);
+            }
+        }
+        Ok(merged)
     }
 
     /// How many works each of `collections` holds for `profile`, as

@@ -14,13 +14,14 @@ use uuid::Uuid;
 /// Box sets read at once.
 const BATCH: u32 = 50;
 
-/// Reads the parts of the box sets waiting for them. How many were
-/// written; a provider's failure ends the run, the rest waiting for the
-/// next.
-pub async fn fetch_box_sets(
+/// Reads the parts of the box sets waiting for them, telling `announcer`
+/// of each written. How many were written; a provider's failure ends the
+/// run, the rest waiting for the next.
+pub(crate) async fn fetch_box_sets(
     catalog: &Catalog,
     provider: &dyn MetadataProvider,
     stop: &impl Fn() -> bool,
+    announcer: &crate::Announcer,
 ) -> Result<usize, BoxSetsError> {
     let mut written = 0;
     let mut languages: HashMap<Uuid, Option<String>> = HashMap::new();
@@ -62,6 +63,7 @@ pub async fn fetch_box_sets(
                     };
                     if catalog.write_box_set_info(set.id, set.stale, &info).await? {
                         written += 1;
+                        announcer.send(crate::WorksChange::BoxSet(set.id));
                     }
                 }
                 Ok(None) => catalog.box_set_not_found(set.id, set.stale).await?,

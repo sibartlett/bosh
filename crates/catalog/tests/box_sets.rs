@@ -294,3 +294,21 @@ async fn a_set_marked_again_while_it_was_read_is_read_again() {
     assert!(f.catalog.box_sets_to_fetch("tmdb", Some(SET), 10).await.unwrap().is_empty());
     assert!(f.catalog.box_sets_to_fetch("other", None, 10).await.unwrap().is_empty());
 }
+
+/// A set carried over from collections by a migration, its sort name
+/// lower-cased ASCII alone, is sorted as titles are once the server starts.
+#[tokio::test]
+async fn a_carried_over_sets_sort_name_is_made_again() {
+    let (f, _) = fixture().await;
+    let mut tx = f.db.write().await.unwrap();
+    sqlx::query("UPDATE box_sets SET name = 'Él Collection', sort_name = 'Él collection' WHERE id = ?1")
+        .bind(SET)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(f.catalog.sort_box_sets().await.unwrap(), 1);
+    let set = f.catalog.box_set_entry(SET).await.unwrap().unwrap();
+    assert_eq!(set.sort_name, "él collection");
+    assert_eq!(f.catalog.sort_box_sets().await.unwrap(), 0, "once");
+}

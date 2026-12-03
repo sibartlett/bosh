@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT source, chosen AS \"chosen!: bool\", blob, width, height, film_id AS \"film?: Uuid\" FROM artwork\n               WHERE box_set_id = ?1 AND kind = 'poster' ORDER BY chosen DESC, rank, id",
+  "query": "SELECT box_set_id AS \"set!: Uuid\", source, chosen AS \"chosen!: bool\", blob, width, height,\n                      film_id AS \"film?: Uuid\" FROM artwork\n               WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'poster'\n               ORDER BY box_set_id, chosen DESC, rank, id",
   "describe": {
     "columns": [
       {
-        "name": "source",
+        "name": "set!: Uuid",
         "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "box_set_id"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 1,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "chosen!: bool",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "blob",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "width",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "height",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "film?: Uuid",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -74,6 +85,7 @@
       "Right": 1
     },
     "nullable": [
+      true,
       false,
       false,
       true,
@@ -82,5 +94,5 @@
       true
     ]
   },
-  "hash": "8149a018053b6c02471930e693c2a18ccb027875690ae404bfa62b6df37b6bc4"
+  "hash": "58a612c67294f230658e97037129834f0ba1a019424eb221f1b1b063157eaefe"
 }

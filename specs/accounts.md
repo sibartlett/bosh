@@ -127,9 +127,10 @@ there:
 - Limits apply everywhere: listings, search, counts, streams, the event
   stream, the Jellyfin-compatible API, Live TV's guide. Hidden works
   answer as if they didn't exist.
-- Only administrators and an account's main profile see labels and a
-  profile's limits, so a child doesn't read what a label says. No response
-  to any other profile carries labels, limits or a birthday, an error's
+- Only administrators and an account's main profile see a profile's
+  limits; they, and a profile no limits keep anything from (an adult's),
+  see labels, so a child doesn't read what a label says. No response to
+  any other profile carries labels, limits or a birthday, an error's
   included.
 - Limits are kept as one JSON value per profile (`profile_limits`); one
   that can't be read is the tightest there is, no library at all, so a

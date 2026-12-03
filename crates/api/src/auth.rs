@@ -293,6 +293,10 @@ pub(crate) struct ProfileInfo {
     /// The account's main profile: it looks after the account and its
     /// other profiles.
     main: bool,
+    /// Its limits keep some libraries or works from it (its own, or its
+    /// main profile's): a profile without them is treated as an adult's,
+    /// and sees labels (accounts.md#limits).
+    limited: bool,
     /// Its picture's address; none without one.
     #[serde(skip_serializing_if = "Option::is_none")]
     picture: Option<String>,
@@ -368,7 +372,18 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             accounts::household::Playing::default()
         })
     };
-    let (owner, country, playing) = tokio::join!(owner, country, playing);
+    // Whether its limits keep anything from it: limited while they can't
+    // be read, so nothing that's for unlimited profiles shows.
+    let limited = async {
+        match state.seer.effective(me.profile, me.role.is_admin()).await {
+            Ok(effective) => !effective.access.is_everything(),
+            Err(err) => {
+                tracing::error!("a profile's limits can't be read: {err}");
+                true
+            }
+        }
+    };
+    let (owner, country, playing, limited) = tokio::join!(owner, country, playing, limited);
     MeInfo {
         account: AccountInfo {
             id: me.account,
@@ -380,6 +395,7 @@ pub(crate) async fn me_info(state: &AppState, me: Me) -> MeInfo {
             name: me.profile_name,
             role: me.role.into(),
             main: me.main,
+            limited,
             picture: crate::household::picture_address(me.profile, me.picture),
             appearance: me.appearance.into(),
             playing: playing.into(),

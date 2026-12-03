@@ -236,9 +236,10 @@ async fn rows(
 /// The rows of the collections put on Home, as `access` sees them, in
 /// their order: a built-in Recently Added left untouched is a row for each
 /// library (in `libraries`' order, where the first of them is), and
-/// collections of one name are one row, each work once, one collection's
-/// after the other's. A library of a kind without built-in collections
-/// keeps a Recently Added row of its own.
+/// collections of one name are one row, each work once, merged into the
+/// order they share, else one collection's after the other's. A library of
+/// a kind without built-in collections keeps a Recently Added row of its
+/// own.
 async fn pinned_rows(
     state: &AppState,
     language: Lang,
@@ -279,14 +280,25 @@ async fn pinned_rows(
             .cloned()
             .collect();
         let mut works = crate::collections::row_works(state, profile, access, &group, ROW_AT_MOST).await?;
-        let mut ids: Vec<Uuid> = Vec::new();
-        for member in &group {
-            for work in works.remove(&member.id).unwrap_or_default() {
-                if !ids.contains(&work) {
-                    ids.push(work);
-                }
+        let lists: Vec<(Uuid, Vec<Uuid>)> =
+            group.iter().map(|c| (c.library, works.remove(&c.id).unwrap_or_default())).collect();
+        // Merged into the order they share, when they share one
+        // (catalog.md#pinned-rows); else one collection after the other.
+        let order = group.first().and_then(catalog::Collection::shared_order);
+        let mut ids: Vec<Uuid> = match order.filter(|o| group.iter().all(|c| c.shared_order().as_ref() == Some(o))) {
+            Some((sort, descending)) if group.len() > 1 => {
+                state.catalog.merge_in_order(access, profile, &lists, (&sort, descending)).await?
             }
-        }
+            _ => {
+                let mut ids = Vec::new();
+                for work in lists.into_iter().flat_map(|(_, works)| works) {
+                    if !ids.contains(&work) {
+                        ids.push(work);
+                    }
+                }
+                ids
+            }
+        };
         ids.truncate(ROW_AT_MOST as usize);
         let items = crate::collections::in_order(state, profile, access, &ids).await?;
         if !items.is_empty() {

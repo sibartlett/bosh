@@ -541,7 +541,8 @@ impl MovingIn {
             return Ok(outcome);
         }
         // What it holds on Plex now, in its order, as found here. Plex
-        // refusing it leaves a new one unmade, not made empty.
+        // refusing it leaves a new one unmade, not made empty, unless it's
+        // smart and its rule alone makes it.
         let items = plex_ok(server.collection_items(token, &item.rating_key).await, true)?;
         let unread = items.is_none();
         let items = items.unwrap_or_default();
@@ -595,12 +596,10 @@ impl MovingIn {
                 }
                 made.collection = Some(collection.id);
                 self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
-                if unread {
-                    // Finished once Plex gives its titles: moving in again.
-                    made.problem = Some("plex_unreadable".to_owned());
-                    return Ok(made);
-                }
-                return self.finish_collection(run, here, item, &works, &collection, made).await;
+                // Finished as far as it can be without its titles when
+                // Plex won't give them: a later move adds those it lacks.
+                let works = (!unread).then_some(works.as_slice());
+                return self.finish_collection(run, here, item, works, &collection, made).await;
             }
         }
         match self.collection_here(run, here.library, &item.rating_key, &title).await? {
@@ -623,7 +622,7 @@ impl MovingIn {
             }
             Here::None => {}
         }
-        if unread {
+        if unread && !item.smart {
             outcome.how = BroughtAs::NotMade;
             outcome.problem = Some("plex_unreadable".to_owned());
             return Ok(outcome);
@@ -646,6 +645,12 @@ impl MovingIn {
                 None => outcome.not_kept.push(not_kept("content", "value", "Plex didn't give the collection's filter")),
             }
             outcome.how = if rule.is_some() { BroughtAs::Smart } else { BroughtAs::AsListed };
+            // As Plex lists it needs what it lists.
+            if unread && rule.is_none() {
+                outcome.how = BroughtAs::NotMade;
+                outcome.problem = Some("plex_unreadable".to_owned());
+                return Ok(outcome);
+            }
         }
         let summary =
             item.summary.as_deref().map(|s| plex::trimmed_to(s, catalog::SUMMARY_AT_MOST)).filter(|s| !s.is_empty());
@@ -674,9 +679,15 @@ impl MovingIn {
         let made = match catalog.add_collection(new(rule.clone())).await {
             Ok(made) => Ok(made),
             // The rule refused as a whole (its kind for this library): the
-            // collection comes as Plex lists it.
+            // collection comes as Plex lists it, if Plex lists it.
             Err(CatalogError::Rule(problem)) if rule.is_some() => {
                 outcome.not_kept.push(not_kept("rule", "value", &problem.to_string()));
+                if unread {
+                    outcome.how = BroughtAs::NotMade;
+                    outcome.problem = Some("plex_unreadable".to_owned());
+                    outcome.not_kept.retain(|n| n.why != "poster");
+                    return Ok(outcome);
+                }
                 outcome.how = BroughtAs::AsListed;
                 self.set_making(run, "collection", &item.rating_key, here.library, &outcome).await?;
                 catalog.add_collection(new(None)).await
@@ -696,38 +707,34 @@ impl MovingIn {
         };
         outcome.collection = Some(made.id);
         self.set_made(run, "collection", &item.rating_key, made.id, here.library, &outcome, false).await?;
-        self.finish_collection(run, here, item, &works, &made, outcome).await
+        let works = (!unread).then_some(works.as_slice());
+        self.finish_collection(run, here, item, works, &made, outcome).await
     }
 
     /// A collection this move made, finished: its titles all added (those
     /// it holds already are skipped), its order and sort title, and a
-    /// smart one checked against what Plex lists.
+    /// smart one checked against what Plex lists. `works` is `None` when
+    /// Plex wouldn't give its titles: a manual one then holds what it
+    /// held, saying so, and a smart one isn't checked.
     async fn finish_collection(
         &self,
         run: &Run,
         here: &Brought,
         item: &Item,
-        works: &[Uuid],
+        works: Option<&[Uuid]>,
         made: &Collection,
         mut outcome: CollectionBrought,
     ) -> Result<CollectionBrought, Halt> {
         let catalog = &self.inner.catalog;
-        match &made.rule {
-            None => {
+        match (&made.rule, works) {
+            (None, None) => outcome.problem = Some("plex_unreadable".to_owned()),
+            (Some(_), None) => {}
+            (None, Some(works)) => {
                 // Refused, it's kept as far as it got, `problem` saying why.
                 self.add_works(made.id, works, &mut outcome).await?;
-                let sort = match item.collection_sort.as_deref() {
-                    Some("0") => Some("release"),
-                    Some("1") => Some("title"),
-                    _ => None,
-                };
-                if let Some(sort) = sort {
-                    let change = CollectionChange { sort: Some(sort.to_owned()), ..CollectionChange::default() };
-                    catalog.change_collection(made.id, change).await?;
-                }
             }
             // Checked against what Plex lists, by the works found here.
-            Some(rule) => {
+            (Some(rule), Some(works)) => {
                 let at_most = catalog::COLLECTION_WORKS_AT_MOST as u32;
                 let scope = RuleScope::Library(here.library);
                 let listed = catalog.evaluate_rule(&Access::everything(), run.profile, rule, scope, 0, at_most).await?;
@@ -738,6 +745,17 @@ impl MovingIn {
                     only_on_plex: plex.difference(&ours).count() as u64,
                 };
                 outcome.differs = (differs != Differs::default()).then_some(differs);
+            }
+        }
+        if made.rule.is_none() {
+            let sort = match item.collection_sort.as_deref() {
+                Some("0") => Some("release"),
+                Some("1") => Some("title"),
+                _ => None,
+            };
+            if let Some(sort) = sort {
+                let change = CollectionChange { sort: Some(sort.to_owned()), ..CollectionChange::default() };
+                catalog.change_collection(made.id, change).await?;
             }
         }
         let sort_title =

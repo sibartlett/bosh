@@ -425,7 +425,8 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 - Each translated rule is checked by listing it here and comparing with
   what Plex lists, by the works found: a difference beyond titles not
   found here is noted in the report, so a surprising collection is
-  explained.
+  explained. Only the check needs Plex's list: when Plex won't give it,
+  the rule still makes the collection.
 - Collections Kometa keeps as smart collections in Plex come over as
   smart collections too.
 
@@ -565,7 +566,11 @@ that thing behind, saying so, and the move goes on. A library's list
 Plex won't give is said in the care's problems (`collections_unread`,
 `edits_unread`, `labels_unread`, `artwork_unread`, `markers_unread`);
 a collection whose titles it won't give isn't made, and one already
-here is left as it is, both saying so (`plex_unreadable`).
+here is left as it is, both saying so (`plex_unreadable`). A smart one
+whose rule translates is made from its rule all the same, unchecked
+against Plex's list. One the move was making when it halted is finished
+without them: its order and sort title, holding the titles it had (saying
+so) or, a smart one, its rule; a later move adds the titles it lacks.
 
 ## Limits
 

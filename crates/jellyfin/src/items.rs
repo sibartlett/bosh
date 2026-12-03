@@ -1124,8 +1124,22 @@ async fn gathered(
                 (date(a), a.year).cmp(&(date(b), b.year))
             });
         }
-        WorksSort::LastPlayed => works.sort_by_key(|w| data.get(&w.id).and_then(|d| d.last_watched)),
-        WorksSort::TimesWatched => works.sort_by_key(|w| data.get(&w.id).map_or(0, |d| d.times_watched)),
+        WorksSort::LastPlayed | WorksSort::TimesWatched => {
+            // As listings sort them: a show by the episodes the profile
+            // sees, when it last played by when its progress was saved
+            // too. A season, or a missing episode, by its own row.
+            let keys = catalog.sort_keys(access, caller.token.profile, &all_ids, sort, None).await?;
+            let own = |w: &Listed| {
+                let d = data.get(&w.id);
+                if sort == WorksSort::LastPlayed {
+                    let played = d.and_then(|d| d.last_watched.max(d.resume.as_ref().map(|r| r.updated)));
+                    played.map_or(catalog::SortKey::Null, catalog::SortKey::Int)
+                } else {
+                    catalog::SortKey::Int(d.map_or(0, |d| d.times_watched))
+                }
+            };
+            works.sort_by_cached_key(|w| keys.get(&w.id).map_or_else(|| own(w), |k| k.key.clone()));
+        }
         WorksSort::Watched => {
             // As the Played badge has it: a show or a season by its episodes.
             // `IsPlayed`'s counts, when it worked them out, cover these.
