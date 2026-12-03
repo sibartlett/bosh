@@ -298,6 +298,9 @@ pub enum TuneError {
     /// The device plays no raw stream, and there's no transcoder for HLS.
     #[error("there's no transcoder to send the channel")]
     NoTranscoder,
+    /// A later change of channel on the device played first: it stays.
+    #[error("a later channel took the device")]
+    Replaced,
     #[error(transparent)]
     Live(#[from] crate::LiveError),
     #[error("the pause buffer: {0}")]
@@ -577,6 +580,8 @@ impl Tuning {
             replaces: watch.replaces,
             zap,
         };
+        let (profile, device) = (watch.viewer.profile, watch.device);
+        let on_it = |s: &Session| s.viewer.profile == profile && s.device == device && s.id != id;
         {
             // Checked again in one look with holding it: two starting at
             // once may both have passed. A film starting meanwhile is
@@ -584,23 +589,20 @@ impl Tuning {
             let count = inner.plays.get().and_then(|plays| plays.counting());
             let _counting = count.as_ref().map(playback::StreamsCount::hold);
             let mut state = inner.state();
-            if let Some(most) = watch.streams
-                && let Err(err) = inner.check_streams(&state, &watch, most)
-            {
+            let refused = if state.sessions.values().any(|s| on_it(s) && s.zap > zap) {
+                // A later zap on the device played first: it stays.
+                Some(TuneError::Replaced)
+            } else {
+                watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
+            };
+            if let Some(err) = refused {
                 drop(state);
                 inner.linger_if_unwatched(&tuner);
                 return Err(err);
             }
             state.sessions.insert(id, session);
         }
-        let (profile, device) = (watch.viewer.profile, watch.device);
-        let on_it = |s: &Session| s.viewer.profile == profile && s.device == device && s.id != id;
         inner.end_where(|s| on_it(s) && s.zap < zap, &EndReason::Replaced);
-        // A later zap on the device played first: this one gives way to it.
-        let later = inner.state().sessions.values().any(|s| on_it(s) && s.zap > zap);
-        if later {
-            inner.end(id, EndReason::Replaced);
-        }
         if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
             tracing::warn!("what was watched can't be kept: {err}");
         }
@@ -1337,6 +1339,20 @@ impl Drop for Asking<'_> {
     }
 }
 
+/// A provider's limit asked, while this is held: dropped with no one else
+/// waiting on the ask (the map's, this one's and the asker's own), the
+/// provider's entry goes.
+struct AskGone<'a>(&'a Inner, Uuid, Arc<tokio::sync::Mutex<()>>);
+
+impl Drop for AskGone<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        if Arc::strong_count(&self.2) <= 3 && state.asked.get(&self.1).is_some_and(|a| Arc::ptr_eq(a, &self.2)) {
+            state.asked.remove(&self.1);
+        }
+    }
+}
+
 /// Takes away what a stop that didn't finish left in `cache`: the folders
 /// there now, in the background, so the server starts without waiting on a
 /// large buffer's files. A tuner started meanwhile has a folder of a new
@@ -1573,7 +1589,10 @@ impl Inner {
         // One ask of a provider at a time: a tune meeting the background's
         // ask waits for its answer rather than asking again.
         let asking = self.state().asked.entry(provider_id).or_default().clone();
-        let held = asking.lock().await;
+        // However this ends: no one else waiting, the provider's ask goes,
+        // so one removed leaves nothing behind. Let go after the lock.
+        let _gone = AskGone(self, provider_id, asking.clone());
+        let _held = asking.lock().await;
         if let Some(limit) = fresh() {
             return limit;
         }
@@ -1590,12 +1609,7 @@ impl Inner {
         if state.limits.get(&provider_id).is_none_or(|(_, at)| *at <= now) {
             state.limits.insert(provider_id, (limit, now));
         }
-        // No one else waiting: the provider's ask goes, so one removed
-        // leaves nothing behind.
-        drop(held);
-        if Arc::strong_count(&asking) == 2 {
-            state.asked.remove(&provider_id);
-        }
+        drop(state);
         limit
     }
 

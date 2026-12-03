@@ -241,6 +241,11 @@ pub(crate) fn tune_error(err: TuneError, caller: &Caller) -> Response {
             .into_response(),
         TuneError::NotYours => ApiError::new(ErrorCode::Forbidden, "liveTv.notYours").into_response(),
         TuneError::NoTranscoder => ApiError::new(ErrorCode::NotPlayable, "liveTv.noTranscoder").into_response(),
+        // A later change of channel on the device took its place: as its
+        // session would have ended.
+        TuneError::Replaced => ApiError::new(ErrorCode::Gone, "liveTv.sessionEnded")
+            .with_details(reason_details(&EndReason::Replaced))
+            .into_response(),
         TuneError::Live(err) => failed(err),
         TuneError::Io(err) => {
             tracing::error!("a channel's pause buffer can't be made: {err}");
@@ -301,6 +306,7 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
         (status = 403, description = "The profile doesn't watch Live TV, or can't take that connection over", body = ApiError),
         (status = 404, description = "No such channel the profile sees", body = ApiError),
         (status = 409, description = "No connection free: `details.connections` says what holds each", body = ApiError),
+        (status = 410, description = "A later change of channel on the device played first (`details.reason`: `replaced`)", body = ApiError),
         (status = 422, description = "The device plays no raw stream and there's no transcoder", body = ApiError),
         (status = 429, description = "The profile plays as many streams as its limit lets it, its channels and plays together (`limit_reached`, `details.limit`: `streams`)", body = ApiError),
         (status = 503, description = "The server has no Live TV, or the channel is offline (`details.reason`: `offline`)", body = ApiError),

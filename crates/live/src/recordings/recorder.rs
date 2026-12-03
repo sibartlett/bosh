@@ -21,6 +21,15 @@ use super::{CANCELED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, 
 use crate::LiveError;
 use crate::tuning::TuneError;
 
+/// A recording held in `running` until this drops.
+struct Held<'a>(&'a Recordings, Uuid);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.0.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.1);
+    }
+}
+
 /// How late a recording may start before what it missed counts.
 const LATE_AFTER: i64 = 60_000;
 
@@ -93,8 +102,9 @@ impl Recordings {
                     let recordings = self.clone();
                     let (id, profile, path) = (d.id, d.profile, resumed.then(|| path.clone()));
                     tokio::spawn(async move {
+                        // Let go however it ends, a panic or a cancel among them.
+                        let _held = Held(&recordings, id);
                         recordings.canceled_unstarted(id, profile, path).await;
-                        recordings.0.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
                     });
                 } else {
                     inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&d.id);

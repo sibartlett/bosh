@@ -338,19 +338,26 @@ impl Jellyfin {
         }
     }
 
-    /// Endings missed: every play remembered whose session tuning says
-    /// ended is forgotten, and its app told why. One opened meanwhile isn't
-    /// among them: its session hasn't ended.
+    /// Endings missed: every play remembered whose session no longer
+    /// plays is forgotten, and its app told why where tuning remembers.
+    /// The live sessions are read in one look with the plays, so one
+    /// opened meanwhile is among them.
     async fn tell_missed_endings(&self) {
         let Some(tuning) = self.tuning() else { return };
         let mut why = HashMap::new();
-        let gone = self.live().remove_ended(|p| match tuning.ended_why(p.session) {
-            Some(reason) => {
-                why.insert(p.session, reason);
+        let gone = {
+            let mut live = self.live();
+            let alive = tuning.session_ids();
+            live.remove_ended(|p| {
+                if alive.contains(&p.session) {
+                    return true;
+                }
+                if let Some(reason) = tuning.ended_why(p.session) {
+                    why.insert(p.session, reason);
+                }
                 false
-            }
-            None => true,
-        });
+            })
+        };
         for play in gone {
             if let Some(reason) = why.get(&play.session) {
                 self.tell_live_ended(&play, reason).await;
@@ -1569,7 +1576,9 @@ async fn open(
             tell(jellyfin, token.id, "jellyfin.tooManyStreams", headers).await;
             return Err(NotOpened::Playback);
         }
-        Err(TuneError::Offline | TuneError::NoTranscoder | TuneError::NotYours) => return Err(NotOpened::Playback),
+        Err(TuneError::Offline | TuneError::NoTranscoder | TuneError::NotYours | TuneError::Replaced) => {
+            return Err(NotOpened::Playback);
+        }
         Err(TuneError::Live(err)) => return Err(NotOpened::Err(failed(err))),
         Err(TuneError::Io(err)) => {
             tracing::error!("a channel's pause buffer can't be made: {err}");
