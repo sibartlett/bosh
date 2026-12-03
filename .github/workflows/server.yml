@@ -163,8 +163,10 @@ jobs:
       - run: cargo test --doc --locked --no-fail-fast
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10
-      # What the build leaves of the disk, before the cache is saved (#456:
-      # "Free disk space" was dropped once this showed enough).
+      # What the build leaves of the disk before the cache is saved. The
+      # Linux runners once had SDKs Bosh doesn't use removed first, to leave
+      # room for the save; with line tables only (#455) they need not be
+      # (#456).
       - name: Disk left
         if: ${{ !cancelled() && runner.os != 'Windows' }}
         run: df -h . && du -sh target

@@ -233,7 +233,7 @@ async fn the_served_document_is_the_committed_one() {
     let on_disk = std::fs::read_to_string(committed).unwrap_or_default();
     assert!(
         on_disk == generated,
-        "crates/api/openapi.json is out of date: run `BOSH_WRITE_OPENAPI=1 cargo test -p api` and commit it"
+        "crates/api/openapi.json is out of date: run `BOSH_WRITE_OPENAPI=1 cargo nextest run -p api the_served_document_is_the_committed_one` and commit it"
     );
 }
 

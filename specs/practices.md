@@ -188,8 +188,8 @@ as `cargo fmt` (`bun run format` at the root; CI runs
   `main.rs` declares a module for each area (`mod queue;`), and helpers
   they share are a module of it too (`tests/it/common/`). A program
   links against the whole server, so one a crate keeps CI's builds
-  short; nextest still runs each test in a process of its own, named
-  `it::queue::…`. Unit tests stay beside the code they test.
+  short; nextest still runs each test in a process of its own, and names
+  it by the program and module (`jobs::it queue::…`). Unit tests stay beside the code they test.
 - Outside services are never called in CI: TMDB, providers and IPTV are
   fakes or recorded answers.
 - A test that fails is fixed, never weakened or skipped to pass; a test

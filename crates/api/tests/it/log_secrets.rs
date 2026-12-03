@@ -124,6 +124,8 @@ async fn the_log_at_trace_level_holds_no_secret_and_no_name() {
     let subscriber = tracing_subscriber::registry()
         .with(tracing_subscriber::EnvFilter::new("trace"))
         .with(logs::JsonLines::new(Log::Server, clock, captured.clone()));
+    // For the whole process: nextest gives this test one of its own. (Under
+    // `cargo test` the other api tests share it and log here too.)
     tracing::subscriber::set_global_default(subscriber).unwrap();
 
     let s = server().await;

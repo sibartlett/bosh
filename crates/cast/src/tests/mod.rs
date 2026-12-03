@@ -450,7 +450,9 @@ async fn airplay_device(pin: &'static str) -> SocketAddr {
                     // waiting out its answer (15 s).
                     let state = tlv::get(&tlv::read(&body), tlv::STATE).and_then(|s| s.first().copied());
                     let transient = request.header("x-apple-hkp") == Some("4");
-                    if state == Some(4) && (path == "/pair-verify" || (path == "/pair-setup" && transient)) {
+                    let refused = tlv::get(&tlv::read(&body), tlv::ERROR).is_some();
+                    if state == Some(4) && !refused && (path == "/pair-verify" || (path == "/pair-setup" && transient))
+                    {
                         return;
                     }
                 }
