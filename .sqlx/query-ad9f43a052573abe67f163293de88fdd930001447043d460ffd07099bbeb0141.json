@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id: Uuid\" FROM live_rules l\n               WHERE l.id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR l.profile_id = ?3)\n                 AND EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id AND r.state = 'canceled')\n                 AND NOT EXISTS (SELECT 1 FROM live_recordings r WHERE r.rule_id = l.id\n                                 AND (r.state IN ('scheduled', 'conflict', 'recording')\n                                      OR r.id IN (SELECT unhex(value) FROM json_each(?4))))\n               ORDER BY l.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ad9f43a052573abe67f163293de88fdd930001447043d460ffd07099bbeb0141"
+}

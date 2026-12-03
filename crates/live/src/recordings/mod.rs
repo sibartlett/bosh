@@ -420,6 +420,9 @@ pub(crate) struct Inner {
     /// Recordings being removed: canceled before their want is dropped,
     /// so not put back meanwhile.
     removing: Mutex<HashMap<Uuid, usize>>,
+    /// Recordings that had ended (a skip among them) being deleted: not
+    /// put back meanwhile, as they're going.
+    deleting: Mutex<HashMap<Uuid, usize>>,
     /// One working out of the schedule at a time.
     scheduling: tokio::sync::Mutex<()>,
     /// One import names and moves its file at a time.
@@ -444,6 +447,8 @@ const GOING: u8 = 0;
 const CANCELED: u8 = 1;
 /// The server stops: it's taken up again at the next start.
 const PAUSED: u8 = 2;
+/// A tick is marking it under way: not yet going.
+const STARTING: u8 = 3;
 
 impl Recordings {
     /// Recordings through `tuning`, imported into `catalog`; the default
@@ -472,6 +477,7 @@ impl Recordings {
             changes: broadcast::channel(256).0,
             running: Mutex::new(HashMap::new()),
             removing: Mutex::new(HashMap::new()),
+            deleting: Mutex::new(HashMap::new()),
             scheduling: tokio::sync::Mutex::new(()),
             importing: tokio::sync::Mutex::new(()),
             final_writes: tokio::sync::RwLock::new(()),
@@ -519,6 +525,11 @@ impl Recordings {
 
     /// Rules `asker` sees: its own, or everyone's for an administrator.
     pub async fn rules(&self, asker: &Asker) -> Result<Vec<Rule>, LiveError> {
+        self.rules_of(asker, None).await
+    }
+
+    /// The rules `asker` sees, or only `only` among them.
+    async fn rules_of(&self, asker: &Asker, only: Option<Uuid>) -> Result<Vec<Rule>, LiveError> {
         let rows = sqlx::query!(
             r#"SELECT r.id AS "id: Uuid", r.profile_id AS "profile: Uuid", r.library_id AS "library: Uuid", r.kind,
                       r.title, r.only_channel AS "only_channel: Uuid", r.padding_before, r.padding_after, r.keep,
@@ -529,23 +540,34 @@ impl Recordings {
                                 ORDER BY x.start DESC LIMIT 1)) AS channel_name,
                       (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id
                            AND x.state IN ('scheduled', 'recording')) AS "next: i64"
-               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) ORDER BY r.created"#,
+               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)
+               ORDER BY r.created"#,
             asker.admin,
-            asker.profile
+            asker.profile,
+            only
         )
         .fetch_all(self.0.live.0.db.read())
         .await?;
-        // A rule whose library went records nothing, and says so.
-        let mut libraries: HashMap<Uuid, bool> = HashMap::new();
-        for r in &rows {
-            if let std::collections::hash_map::Entry::Vacant(entry) = libraries.entry(r.library) {
-                entry.insert(self.0.catalog.library(r.library).await?.is_some());
+        // A rule whose library went records nothing, and says so: the
+        // libraries read once; where they can't be, none is said gone.
+        let libraries: Option<std::collections::HashSet<Uuid>> = if rows.is_empty() {
+            None
+        } else {
+            match self.0.catalog.libraries().await {
+                Ok(libraries) => Some(libraries.into_iter().map(|l| l.id).collect()),
+                Err(err) => {
+                    tracing::warn!("the libraries can't be read for the rules' own: {err}");
+                    None
+                }
             }
-        }
+        };
         Ok(rows
             .into_iter()
             .map(|r| Rule {
-                reason: (!libraries.get(&r.library).copied().unwrap_or(true)).then_some(RuleReason::LibraryGone),
+                reason: libraries
+                    .as_ref()
+                    .is_some_and(|libraries| !libraries.contains(&r.library))
+                    .then_some(RuleReason::LibraryGone),
                 id: r.id,
                 profile: r.profile,
                 library: r.library,
@@ -565,13 +587,21 @@ impl Recordings {
     }
 
     pub async fn rule(&self, asker: &Asker, id: Uuid) -> Result<Rule, LiveError> {
-        self.rules(asker).await?.into_iter().find(|r| r.id == id).ok_or(LiveError::NotFound("rule"))
+        self.rules_of(asker, Some(id)).await?.into_iter().next().ok_or(LiveError::NotFound("rule"))
     }
 
     /// Makes a rule from an airing in the guide, for `asker`'s profile,
     /// recording into `new.library` (which the caller has checked the
     /// profile sees), then works the schedule out again.
     pub async fn add_rule(&self, asker: &Asker, new: NewRule) -> Result<Rule, LiveError> {
+        self.add_rule_replacing(asker, new, &[]).await
+    }
+
+    /// [`Recordings::add_rule`], removing `replacing` (rules of `asker`'s
+    /// profile for the same program, as [`Recordings::remove_rule`] does)
+    /// in the same write: a new rule that's refused leaves them as they
+    /// were.
+    pub async fn add_rule_replacing(&self, asker: &Asker, new: NewRule, replacing: &[Uuid]) -> Result<Rule, LiveError> {
         let inner = &self.0;
         check_padding(new.padding_before, new.padding_after)?;
         let keep = new.keep.unwrap_or(Keep::All);
@@ -588,7 +618,7 @@ impl Recordings {
             sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM live_rules WHERE profile_id = ?1"#, asker.profile)
                 .fetch_one(inner.live.0.db.read())
                 .await?;
-        if usize::try_from(count).unwrap_or(usize::MAX) >= RULES_AT_MOST {
+        if usize::try_from(count).unwrap_or(usize::MAX).saturating_sub(replacing.len()) >= RULES_AT_MOST {
             return Err(invalid("kind", "liveTv.invalid.tooManyRules"));
         }
         let id = inner.live.0.context.new_id();
@@ -603,7 +633,45 @@ impl Recordings {
         let keep_s = keep.as_str();
         let keep_count = keep_latest.map(i64::from);
         let priority = new.priority.unwrap_or_default().value();
+        // Not while the schedule is worked out, which may be making the
+        // replaced rules' recordings' wants.
+        let planning = if replacing.is_empty() { None } else { Some(inner.scheduling.lock().await) };
+        let mut wants: Vec<Uuid> = Vec::new();
+        let stopping = inner.under_way_json();
         let mut tx = inner.live.0.db.write().await?;
+        for &old in replacing {
+            let theirs = sqlx::query_scalar!(
+                r#"SELECT 1 AS "one!: i64" FROM live_rules WHERE id = ?1 AND profile_id = ?2"#,
+                old,
+                asker.profile
+            )
+            .fetch_optional(&mut *tx)
+            .await?;
+            if theirs.is_none() {
+                continue;
+            }
+            wants.extend(
+                sqlx::query_scalar!(
+                    r#"SELECT want_id AS "w: Uuid" FROM live_recordings
+                       WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')"#,
+                    old
+                )
+                .fetch_all(&mut *tx)
+                .await?
+                .into_iter()
+                .flatten(),
+            );
+            sqlx::query!(
+                "DELETE FROM live_recordings
+                 WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict', 'deleted', 'canceled')
+                     AND id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+                old,
+                stopping
+            )
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query!("DELETE FROM live_rules WHERE id = ?1", old).execute(&mut *tx).await?;
+        }
         // The profile's rule for the same program or series, on the same
         // channel or any, is the one it has.
         let made = sqlx::query!(
@@ -632,9 +700,16 @@ impl Recordings {
         .execute(&mut *tx)
         .await?
         .rows_affected();
-        tx.commit().await?;
         if made == 0 {
+            // Nothing replaced either: the write is dropped whole.
             return Err(invalid("kind", RULE_EXISTS));
+        }
+        tx.commit().await?;
+        drop(planning);
+        for want in wants {
+            if let Err(err) = inner.catalog.drop_want(want).await {
+                tracing::warn!("a replaced rule's want can't be dropped: {err}");
+            }
         }
         self.schedule().await?;
         self.rule(asker, id).await
@@ -768,10 +843,17 @@ impl Recordings {
             .execute(&mut *tx)
             .await?;
         // What it deleted was kept so it wasn't recorded again; with the
-        // rule gone, that goes too.
-        sqlx::query!("DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('deleted', 'canceled')", id)
-            .execute(&mut *tx)
-            .await?;
+        // rule gone, that goes too, but for one still stopping, whose task
+        // writes its end.
+        let stopping = inner.under_way_json();
+        sqlx::query!(
+            "DELETE FROM live_recordings WHERE rule_id = ?1 AND state IN ('deleted', 'canceled')
+                 AND id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+            id,
+            stopping
+        )
+        .execute(&mut *tx)
+        .await?;
         sqlx::query!("DELETE FROM live_rules WHERE id = ?1", id).execute(&mut *tx).await?;
         tx.commit().await?;
         drop(planning);
@@ -860,7 +942,7 @@ impl Recordings {
     /// recorded loses its file and its copy. Its rule doesn't record the
     /// program again.
     pub async fn remove_recording(&self, asker: &Asker, id: Uuid) -> Result<(), LiveError> {
-        let _removing = Removing::new(&self.0, id);
+        let _removing = Removing::new(&self.0.removing, id);
         self.remove_now(asker, id).await
     }
 
@@ -881,15 +963,18 @@ impl Recordings {
                 self.schedule().await?;
             }
             RecordingState::Recording => {
-                let stop = inner.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
                 // Written at once, so an import finishing meanwhile can't
                 // write it recorded; unless it ended first: then it's
                 // deleted as one recorded.
                 if !inner.cancel_recording(id).await? {
                     return Box::pin(self.remove_now(asker, id)).await;
                 }
-                // Its task stops, and drops its file; unless a server
-                // stopping paused it first: then it's as one paused.
+                // Read once the cancel is written, so a tick taking it up
+                // after a restart is either seen here, or finds it canceled.
+                let stop = inner.running.lock().unwrap_or_else(PoisonError::into_inner).get(&id).cloned();
+                // Its task stops, and drops its file, as does a tick that
+                // was starting it; unless a server stopping paused it first:
+                // then it's as one paused.
                 let stopping = stop.is_some_and(|stop| stop.swap(CANCELED, Ordering::SeqCst) != PAUSED);
                 // Its want goes now: its rule may go before its task stops.
                 if let Some(want) = inner.want_of(id).await? {
@@ -904,7 +989,10 @@ impl Recordings {
                     self.reschedule_soon();
                 }
             }
-            _ => inner.delete_recorded(id).await?,
+            _ => {
+                let _deleting = Removing::new(&inner.deleting, id);
+                inner.delete_recorded(id).await?;
+            }
         }
         Ok(())
     }
@@ -924,6 +1012,10 @@ impl Recordings {
         let inner = &self.0;
         if view.state != RecordingState::Canceled || view.program_stop <= inner.live.now() {
             return Err(not_skipped());
+        }
+        // Being deleted: it's going, not to be put back.
+        if inner.deleting.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id) {
+            return Err(LiveError::NotFound("recording"));
         }
         // Its stop is still finishing: its want isn't dropped yet.
         let stopping = inner.running.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id)
@@ -1127,6 +1219,15 @@ impl Inner {
         Ok(())
     }
 
+    /// The recordings whose task hasn't let go, as a JSON list of hex ids
+    /// for `json_each`: one canceled among them is still stopping, and
+    /// holds its connection and its row until it has.
+    pub(super) fn under_way_json(&self) -> String {
+        let running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
+        serde_json::to_string(&running.keys().map(|id| id.simple().to_string()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".to_owned())
+    }
+
     fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
         if matches!(state, RecordingState::Recorded | RecordingState::Deleted) {
             self.generation.fetch_add(1, Ordering::SeqCst);
@@ -1298,23 +1399,24 @@ impl Inner {
 }
 
 /// The path of `id`'s file while it records.
-/// A recording being removed, while this is held: however the removal
-/// ends, its request dropped included. Counted, as two may remove it.
+/// A recording being removed (or deleted), while this is held: however
+/// the removal ends, its request dropped included. Counted, as two may
+/// remove it.
 struct Removing<'a> {
-    inner: &'a Inner,
+    held: &'a Mutex<HashMap<Uuid, usize>>,
     id: Uuid,
 }
 
 impl<'a> Removing<'a> {
-    fn new(inner: &'a Inner, id: Uuid) -> Self {
-        *inner.removing.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default() += 1;
-        Self { inner, id }
+    fn new(held: &'a Mutex<HashMap<Uuid, usize>>, id: Uuid) -> Self {
+        *held.lock().unwrap_or_else(PoisonError::into_inner).entry(id).or_default() += 1;
+        Self { held, id }
     }
 }
 
 impl Drop for Removing<'_> {
     fn drop(&mut self) {
-        let mut removing = self.inner.removing.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut removing = self.held.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(count) = removing.get_mut(&self.id) {
             *count -= 1;
             if *count == 0 {

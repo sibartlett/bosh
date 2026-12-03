@@ -17,7 +17,7 @@ use sources_api::SourcePath;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::{CANCELED, GOING, Inner, Keep, RecordingState, Recordings, partial_path};
+use super::{CANCELED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, partial_path};
 use crate::LiveError;
 use crate::tuning::TuneError;
 
@@ -79,12 +79,21 @@ impl Recordings {
                 _ => partial_path(&folder, d.id),
             };
             let path_s = path.to_string_lossy().into_owned();
-            // Held before it's marked under way, so a delete meanwhile
-            // stops it rather than missing it.
-            let stop = Arc::new(AtomicU8::new(GOING));
+            // Held, starting, before it's marked under way, so a delete
+            // meanwhile stops it rather than missing it. The delete reads it
+            // once its cancel is written: finding it starting, it swaps in
+            // CANCELED and leaves the cleaning up to this side, which sees
+            // that as it starts the task, or as it lets go.
+            let stop = Arc::new(AtomicU8::new(STARTING));
             inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(d.id, stop.clone());
             let let_go = || {
                 inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&d.id);
+                // A delete met it starting: what it was to clean up, this does.
+                if stop.load(Ordering::SeqCst) == CANCELED {
+                    let recordings = self.clone();
+                    let (id, profile, path) = (d.id, d.profile, resumed.then(|| path.clone()));
+                    tokio::spawn(async move { recordings.canceled_unstarted(id, profile, path).await });
+                }
             };
             // Only one still waiting, or under way: the schedule or a
             // delete may have changed it since it was read.
@@ -121,6 +130,9 @@ impl Recordings {
                     return Err(err.into());
                 }
             }
+            // Under way now, unless a delete came meanwhile: then the task
+            // starts only to stop at once, dropping its file.
+            let _ = stop.compare_exchange(STARTING, GOING, Ordering::SeqCst, Ordering::SeqCst);
             if let Some(want) = d.want
                 && let Err(err) = inner.catalog.change_want(want, "recording", None, None).await
             {
@@ -246,17 +258,34 @@ impl Recordings {
         self.end(&job, &path, incomplete, reason).await;
     }
 
+    /// A recording a delete canceled as a tick was taking it up, which
+    /// then didn't: its file (one a stop left, to be taken up) and want go.
+    async fn canceled_unstarted(&self, id: Uuid, profile: Uuid, path: Option<PathBuf>) {
+        if let Some(path) = path {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+        let job = Job { id, profile, channel: Uuid::nil(), stop: 0, incomplete: false };
+        self.canceled(&job).await;
+    }
+
     async fn canceled(&self, job: &Job) {
         let inner = &self.0;
         // Written by the delete already, unless it came as the server
-        // stopped; never over another end.
-        if let Err(err) = inner.cancel_recording(job.id).await {
-            tracing::error!("a canceled recording can't be written: {err}");
-        }
+        // stopped; never over another end. Deleted again meanwhile, it's
+        // said deleted already: not canceled after.
+        let canceled = match inner.cancel_recording(job.id).await {
+            Ok(canceled) => canceled,
+            Err(err) => {
+                tracing::error!("a canceled recording can't be written: {err}");
+                true
+            }
+        };
         if let Ok(Some(want)) = inner.want_of(job.id).await {
             let _ = inner.catalog.drop_want(want).await;
         }
-        inner.changed(job.id, job.profile, RecordingState::Canceled);
+        if canceled {
+            inner.changed(job.id, job.profile, RecordingState::Canceled);
+        }
         // Those that shared it record without it.
         self.reschedule_soon();
     }

@@ -653,6 +653,9 @@ Jellyfin's Live TV API, over the server's one Live TV area
 - **Taken over or taken back**: the device's socket gets `Playstate`
   `Stop`, then a `DisplayMessage` with the server's words, which name
   others only as [live.md](live.md#taking-over-among-local-viewers) allows.
+  Endings the server falls behind on aren't lost: every play whose
+  session no longer plays is then told why, where tuning still
+  remembers (ten minutes).
 - Channel groups have no place in Jellyfin's Live TV; they still limit what
   each profile sees, channels come in the group order
   ([live.md](live.md#group-order)), and favorites carry over.
@@ -791,7 +794,8 @@ an administrator everyone's.
   left as it is, whether that rule schedules this airing or not; so is a
   program a one-program or movie rule made from the same airing still
   records, while one whose recording was taken off is replaced (removed
-  first, then made again), so the program records again. Two taps at once
+  and made again in one write, so a new rule that's refused leaves the
+  old one), so the program records again. Two taps at once
   make one: the database keeps a profile's rules one a program or series
   ([live.md](live.md#as-built-recordings)), and the second tap, finding
   the first's rule, is answered as done.

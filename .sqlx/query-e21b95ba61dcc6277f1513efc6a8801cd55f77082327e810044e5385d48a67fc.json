@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT want_id AS \"w: Uuid\" FROM live_recordings\n                       WHERE rule_id = ?1 AND state IN ('scheduled', 'conflict')",
+  "describe": {
+    "columns": [
+      {
+        "name": "w: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "want_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e21b95ba61dcc6277f1513efc6a8801cd55f77082327e810044e5385d48a67fc"
+}

@@ -227,6 +227,23 @@ impl LiveState {
         self.remove(&id)
     }
 
+    /// Forgets every play, and every one kept as ended, whose session no
+    /// longer plays (`alive` says not): for endings missed.
+    fn remove_ended(&mut self, alive: impl Fn(&LivePlay) -> bool) -> Vec<LivePlay> {
+        let mut gone: Vec<LivePlay> = Vec::new();
+        self.ended.retain(|p| {
+            let keep = alive(p);
+            if !keep {
+                gone.push(p.clone());
+            }
+            keep
+        });
+        let ended: Vec<String> =
+            self.order.iter().filter(|id| self.plays.get(*id).is_some_and(|p| !alive(p))).cloned().collect();
+        gone.extend(ended.iter().filter_map(|id| self.remove(id)));
+        gone
+    }
+
     fn paused(&mut self, id: &str, paused: bool) {
         if let Some(play) = self.plays.get_mut(id) {
             play.paused = paused;
@@ -308,38 +325,61 @@ impl Jellyfin {
         loop {
             let ending = match endings.recv().await {
                 Ok(ending) => ending,
-                Err(RecvError::Lagged(_)) => continue,
+                Err(RecvError::Lagged(missed)) => {
+                    tracing::warn!("{missed} Live TV endings were missed; those of plays no longer playing are told");
+                    self.tell_missed_endings().await;
+                    continue;
+                }
                 Err(RecvError::Closed) => return,
             };
             let play = self.live().remove_session(ending.session);
             let Some(play) = play else { continue };
-            let text = match &ending.reason {
-                EndReason::TakenOver { by, channel, .. } => {
-                    Text::new("jellyfin.liveTakenOver").with("by", by).with("channel", channel)
-                }
-                EndReason::Recording { channel } => Text::new("jellyfin.liveRecording").with("channel", channel),
-                EndReason::Offline => Text::new("jellyfin.liveOffline"),
-                EndReason::NotAllowed => Text::new("jellyfin.liveNotAllowed"),
-                EndReason::Stopped(note) => {
-                    // Stopped in Activity: said as a film's stop is.
-                    let Some(target) = self.apps().target(play.token) else { continue };
-                    if let Err(err) = target.stopped(&note.by, note.message.as_deref()) {
-                        tracing::info!("a Jellyfin app stopped from Activity couldn't be told: {err:?}");
-                    }
-                    continue;
-                }
-                // Its own player knows.
-                EndReason::Left | EndReason::Gone | EndReason::Replaced => continue,
-            };
-            let Some(target) = self.apps().target(play.token) else { continue };
-            let language = match play.language {
-                Some(language) => language,
-                None => self.language(None).await,
-            };
-            let header = Text::new("jellyfin.liveTv").render(language);
-            if let Err(err) = target.live_ended(&header, &text.render(language)) {
-                tracing::info!("a Jellyfin app whose channel ended couldn't be told: {err:?}");
+            self.tell_live_ended(&play, &ending.reason).await;
+        }
+    }
+
+    /// Endings missed: every play remembered whose session no longer plays
+    /// is forgotten, and its app told why, where tuning still remembers.
+    async fn tell_missed_endings(&self) {
+        let Some(tuning) = self.tuning() else { return };
+        let alive = tuning.session_ids();
+        let gone = self.live().remove_ended(|p| alive.contains(&p.session));
+        for play in gone {
+            if let Some(reason) = tuning.ended_why(play.session) {
+                self.tell_live_ended(&play, &reason).await;
             }
+        }
+    }
+
+    /// Tells `play`'s app its channel ended, where it ended other than by
+    /// its own player.
+    async fn tell_live_ended(&self, play: &LivePlay, reason: &EndReason) {
+        let text = match reason {
+            EndReason::TakenOver { by, channel, .. } => {
+                Text::new("jellyfin.liveTakenOver").with("by", by).with("channel", channel)
+            }
+            EndReason::Recording { channel } => Text::new("jellyfin.liveRecording").with("channel", channel),
+            EndReason::Offline => Text::new("jellyfin.liveOffline"),
+            EndReason::NotAllowed => Text::new("jellyfin.liveNotAllowed"),
+            EndReason::Stopped(note) => {
+                // Stopped in Activity: said as a film's stop is.
+                let Some(target) = self.apps().target(play.token) else { return };
+                if let Err(err) = target.stopped(&note.by, note.message.as_deref()) {
+                    tracing::info!("a Jellyfin app stopped from Activity couldn't be told: {err:?}");
+                }
+                return;
+            }
+            // Its own player knows.
+            EndReason::Left | EndReason::Gone | EndReason::Replaced => return,
+        };
+        let Some(target) = self.apps().target(play.token) else { return };
+        let language = match play.language {
+            Some(language) => language,
+            None => self.language(None).await,
+        };
+        let header = Text::new("jellyfin.liveTv").render(language);
+        if let Err(err) = target.live_ended(&header, &text.render(language)) {
+            tracing::info!("a Jellyfin app whose channel ended couldn't be told: {err:?}");
         }
     }
 }
@@ -1989,6 +2029,29 @@ mod tests {
         assert_eq!(state.remove_session(Uuid::from_u128(0)).unwrap().id, "0");
         assert_eq!(state.plays.len(), LIVE_PLAYS_AT_MOST);
         assert!(state.named("newer", Uuid::from_u128(1)).is_some());
+    }
+
+    #[test]
+    fn endings_missed_find_every_play_no_longer_playing() {
+        let mut state = LiveState::default();
+        for n in 0..LIVE_PLAYS_AT_MOST {
+            state.insert(play(&n.to_string(), 1, 2, n as u128), |_| true);
+        }
+        // Past the most, the oldest is kept among the ended.
+        state.insert(play("new", 1, 2, 100_000), |_| true);
+        let playing = [Uuid::from_u128(1), Uuid::from_u128(100_000)];
+        let mut gone: Vec<Uuid> =
+            state.remove_ended(|p| playing.contains(&p.session)).iter().map(|p| p.session).collect();
+        gone.sort();
+        assert_eq!(gone.len(), LIVE_PLAYS_AT_MOST - 1, "every ended one, the one kept as ended among them");
+        assert!(gone.contains(&Uuid::from_u128(0)));
+        assert!(!gone.iter().any(|g| playing.contains(g)));
+        assert_eq!(state.plays.len(), 2);
+        assert_eq!(state.order.len(), 2);
+        assert!(state.ended.is_empty());
+        // Told once: their endings, if they come after all, find nothing.
+        assert!(state.remove_session(Uuid::from_u128(0)).is_none());
+        assert!(state.remove_session(Uuid::from_u128(2)).is_none());
     }
 
     #[test]

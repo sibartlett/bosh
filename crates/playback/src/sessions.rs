@@ -130,12 +130,37 @@ pub trait OtherStreams: Send + Sync + 'static {
     /// `profile`'s streams but the one on `device`, which a play starting
     /// there ends.
     fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid>;
+
+    /// The count both sides hold while they count a profile's streams and
+    /// start one, so a film and a channel starting at the same moment
+    /// can't both get past the limit: playback's own. `None` where there's
+    /// none to share.
+    fn counting(&self) -> Option<StreamsCount> {
+        None
+    }
 }
 
 /// Plays count with Live TV's sessions against a profile's streams.
 impl OtherStreams for Playback {
     fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
         Playback::streams_of(self, profile, device)
+    }
+
+    fn counting(&self) -> Option<StreamsCount> {
+        Some(self.inner.counting.clone())
+    }
+}
+
+/// One count of a profile's streams, plays and Live TV's sessions
+/// together: held while a stream is counted and started, by whichever
+/// starts it. Always taken before either side's own state. Cheap to clone.
+#[derive(Clone, Default)]
+pub struct StreamsCount(Arc<Mutex<()>>);
+
+impl StreamsCount {
+    /// Holds the count until the guard drops: never across an await.
+    pub fn hold(&self) -> std::sync::MutexGuard<'_, ()> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
@@ -206,6 +231,9 @@ struct Inner {
     limits: std::sync::OnceLock<Arc<dyn LimitsNow>>,
     /// Profiles' streams outside playback, counted with their plays.
     other_streams: std::sync::OnceLock<Arc<dyn OtherStreams>>,
+    /// Held while a play's streams are counted and it starts, as Live TV
+    /// holds it for its sessions ([`OtherStreams::counting`]).
+    counting: StreamsCount,
     /// Sessions starting, changing, ending and stopped, for Activity.
     changes: tokio::sync::broadcast::Sender<LiveChange>,
     /// Profiles' autoplay, read as what plays next is named.
@@ -1052,6 +1080,7 @@ impl Playback {
                 writing: tokio::sync::Mutex::new(()),
                 limits: std::sync::OnceLock::new(),
                 other_streams: std::sync::OnceLock::new(),
+                counting: StreamsCount::default(),
                 changes: tokio::sync::broadcast::channel(CHANGES_KEPT).0,
                 autoplay: std::sync::OnceLock::new(),
                 queue_listener: std::sync::OnceLock::new(),
@@ -2311,6 +2340,9 @@ impl Playback {
             Stream::Files(_) => (self.inner.transcoders.current(), None),
             Stream::Hls { transcoder, jobs, .. } => (None, Some((transcoder.clone(), jobs.clone()))),
         };
+        // Counted and started in one hold of the count Live TV shares, so a
+        // channel starting meanwhile is counted here, or counts this.
+        let counting = self.inner.counting.hold();
         let other = self.other_streams(who);
         let ended: Result<Vec<Ended>, PlayError> = {
             let now = self.now();
@@ -2412,6 +2444,7 @@ impl Playback {
                 }
             }
         };
+        drop(counting);
         let ended = match ended {
             Ok(ended) => ended,
             Err(err) => {

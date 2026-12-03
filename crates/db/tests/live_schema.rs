@@ -250,3 +250,80 @@ async fn a_recording_follows_its_copy_when_its_work_goes() {
     assert_eq!(works, [Some(id(31)), None]);
     db.close().await;
 }
+
+#[tokio::test]
+async fn a_movies_rule_folded_into_a_shows_library_takes_back_its_movies_library() {
+    const STEP: i64 = 20_270_147_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let pool = before(&path, STEP).await;
+    sql(&pool, "INSERT INTO accounts (id, name, created) VALUES (?1, 'a', 0)", &[1]).await;
+    sql(&pool, "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?1, 'p', 1, 1, 0)", &[1])
+        .await;
+    for (n, kind) in [(2u8, "shows"), (3, "movies"), (4, "movies")] {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, ?2, ?2, ?3, 'en', 'GB', 0, 1)",
+        )
+        .bind(id(n))
+        .bind(kind)
+        .bind(i64::from(n))
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // Heat's rule, folded into a shows library, recorded into movies
+    // library 4 last; Quiz's, an episode's, stays; a movie's rule in a
+    // shows library with nothing recorded has no library to take back.
+    for (n, title, key) in [(10u8, "Heat", "m:heat:1995"), (11, "Quiz", "se:quiz:1:1"), (12, "Ronin", "m:ronin:1998")] {
+        sqlx::query(
+            "INSERT INTO live_rules (id, profile_id, library_id, kind, title, rule_key, program_key, created)
+             VALUES (?1, ?2, ?3, 'program', ?4, 'one:' || ?5, ?5, 0)",
+        )
+        .bind(id(n))
+        .bind(id(1))
+        .bind(id(2))
+        .bind(title)
+        .bind(key)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    for (n, rule, library, state, created) in [
+        (20u8, 10u8, 3u8, "recorded", 1i64),
+        (21, 10, 4, "deleted", 2),
+        (22, 10, 2, "scheduled", 3),
+        (23, 11, 2, "scheduled", 3),
+        (24, 11, 3, "recorded", 1),
+    ] {
+        sqlx::query(
+            "INSERT INTO live_recordings (id, rule_id, profile_id, library_id, program_key, channel_id, channel_name,
+                 program_start, program_stop, start, stop, title, state, created)
+             VALUES (?1, ?2, ?3, ?4, 'k', ?3, 'One', 0, 1, 0, 1, 'T', ?5, ?6)",
+        )
+        .bind(id(n))
+        .bind(id(rule))
+        .bind(id(1))
+        .bind(id(library))
+        .bind(state)
+        .bind(created)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let rules: Vec<(Vec<u8>, Vec<u8>)> =
+        sqlx::query_as("SELECT id, library_id FROM live_rules ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(rules, [(id(10), id(4)), (id(11), id(2)), (id(12), id(2))]);
+    let recordings: Vec<(Vec<u8>, Vec<u8>)> =
+        sqlx::query_as("SELECT id, library_id FROM live_recordings ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(
+        recordings,
+        [(id(20), id(3)), (id(21), id(4)), (id(22), id(4)), (id(23), id(2)), (id(24), id(3))],
+        "what it has scheduled goes there; what it recorded stays"
+    );
+    db.close().await;
+}

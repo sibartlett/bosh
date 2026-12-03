@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", rule_id AS \"rule: Uuid\", program_key, state, channel_id AS \"channel: Uuid\",\n                      start, stop, library_id AS \"library: Uuid\", work_id AS \"work: Uuid\",\n                      want_id AS \"want: Uuid\", profile_id AS \"profile: Uuid\", shares AS \"shares: Uuid\"\n               FROM live_recordings\n               WHERE state IN ('scheduled', 'conflict') AND stop > ?1 OR state = 'recording'",
+  "query": "SELECT id AS \"id: Uuid\", rule_id AS \"rule: Uuid\", program_key, state, channel_id AS \"channel: Uuid\",\n                      start, stop, library_id AS \"library: Uuid\", work_id AS \"work: Uuid\",\n                      want_id AS \"want: Uuid\", profile_id AS \"profile: Uuid\", shares AS \"shares: Uuid\"\n               FROM live_recordings\n               WHERE state IN ('scheduled', 'conflict') AND stop > ?1 OR state = 'recording'\n                  OR (state = 'canceled' AND id IN (SELECT unhex(value) FROM json_each(?2)))",
   "describe": {
     "columns": [
       {
@@ -137,7 +137,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 2
     },
     "nullable": [
       false,
@@ -154,5 +154,5 @@
       true
     ]
   },
-  "hash": "0a2a6d46bfe5b7e05dffdc906c2dce2b5f36be8e088f7a89863275124977856a"
+  "hash": "713d0ef085ed66de4abe0bc4cb71dbd802b46d84d16cace966fb76c480e081f5"
 }

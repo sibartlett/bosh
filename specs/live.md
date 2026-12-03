@@ -590,7 +590,11 @@ Wave 2 settled these:
   viewer stopped on purpose (`DELETE /live/sessions/{id}?on_purpose=true`)
   stops at once. Watching ends what played on the device (a film, or the
   last channel: `replaced`), and a film starting ends the device's
-  channel. Watching records the channel for Recently watched.
+  channel. The last channel ends once the new one plays, so a change of
+  channel that fails (offline, no connection free, no transcoder) leaves
+  it playing; meanwhile its connection counts as free where only it
+  holds it, and where that connection has to be let go for the new
+  channel, it ends then. Watching records the channel for Recently watched.
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
   is waited for, 15 s at most, to know them); else the transcoder's HLS
@@ -625,7 +629,9 @@ Wave 2 settled these:
   it), as a play does, and a Jellyfin app is told on its socket. A play
   counts the profile's live sessions the same way. What a new one ends
   doesn't count: the channel or film on its device, and the session it
-  replaces.
+  replaces. Playback and tuning count and start in one shared count, so
+  a film and a channel started at the same moment can't both get past
+  the limit.
 - **Access taken away.** Every 10 s each session is checked against its
   profile's Live TV access and groups as they are now: one it may no
   longer watch ends (`not_allowed`), whether or not its player reports.
@@ -754,7 +760,12 @@ the routes in `crates/api/src/live_recordings.rs`.
   the rule's oldest recordings past *n*; `watched` deletes those the rule's
   profile has watched. Deleting a recording (`DELETE /live/recordings/{id}`)
   removes its copy and its file in the recordings folder; one scheduled
-  comes off the schedule and isn't scheduled again.
+  comes off the schedule and isn't scheduled again. One stopped while it
+  records is `canceled` at once, but is still stopping until its task
+  lets go: meanwhile it holds its connection in the schedule, keeps its
+  row when its rule goes, isn't counted as taken off, and can't be put
+  back (`stillStopping`); one being deleted can't be put back either
+  (`404`).
 - **Access.** Every route needs Live TV's `watch` and `record` in the
   profile's limits (`live_tv.record`), except an administrator's; a rule
   needs a library and channel the profile sees. A profile that loses

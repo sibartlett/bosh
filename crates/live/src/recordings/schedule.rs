@@ -454,13 +454,16 @@ impl Inner {
     }
 
     async fn existing(&self, now: i64) -> Result<Vec<Existing>, LiveError> {
+        let stopping = self.under_way_json();
         let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", rule_id AS "rule: Uuid", program_key, state, channel_id AS "channel: Uuid",
                       start, stop, library_id AS "library: Uuid", work_id AS "work: Uuid",
                       want_id AS "want: Uuid", profile_id AS "profile: Uuid", shares AS "shares: Uuid"
                FROM live_recordings
-               WHERE state IN ('scheduled', 'conflict') AND stop > ?1 OR state = 'recording'"#,
-            now
+               WHERE state IN ('scheduled', 'conflict') AND stop > ?1 OR state = 'recording'
+                  OR (state = 'canceled' AND id IN (SELECT unhex(value) FROM json_each(?2)))"#,
+            now,
+            stopping
         )
         .fetch_all(self.live.0.db.read())
         .await?;
@@ -470,7 +473,12 @@ impl Inner {
                 id: r.id,
                 rule: r.rule,
                 key: r.program_key,
-                state: RecordingState::parse(&r.state),
+                // One canceled whose task hasn't let go yet holds its
+                // connection as one under way does.
+                state: match RecordingState::parse(&r.state) {
+                    RecordingState::Canceled => RecordingState::Recording,
+                    state => state,
+                },
                 channel: r.channel,
                 start: r.start,
                 stop: r.stop,
