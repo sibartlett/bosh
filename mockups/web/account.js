@@ -1,7 +1,8 @@
 // Account (phase 1b): the person's own pages, under the user menu's top
 // row. Profile and Quick Connect for every profile; the account's profiles,
-// sign-in, sessions and apps for its main profile. Notifications, passkeys,
-// single sign-on and "Your data" show their place, for later phases.
+// sign-in, sessions and apps for its main profile. Passkeys and single
+// sign-on show their place, for later phases; Notifications and Your data
+// join the side list when they're built, not before.
 // Loaded after household.js and users.js.
 (() => {
   const A = window.boshAdmin,
@@ -135,7 +136,6 @@
       [
         ["profile", "Profile", "Name, picture, languages and PIN."],
         ["profile/appearance", "Appearance", "Light or dark, theme, fonts and text size."],
-        ["notifications", "Notifications", "What Bosh tells you, and where.", "later"],
         ["quick-connect", "Quick Connect", "Sign a Jellyfin app in with a code."],
         [...appsItem, "others"],
       ],
@@ -147,21 +147,18 @@
         ["sign-in", "Sign-in", "Password and two-step sign-in.", "main"],
         ["sessions", "Sessions", "Browsers signed in.", "main"],
         [...appsItem, "main"],
-        ["data", "Your data", "Download it.", "later"],
       ],
     ],
   ];
   // A profile that isn't the main one has only its own pages.
   const allowed = (s) =>
-    s[3] === "others"
-      ? !isMain()
-      : isMain() || ["profile", "profile/appearance", "notifications", "quick-connect"].includes(s[0]);
+    s[3] === "others" ? !isMain() : isMain() || ["profile", "profile/appearance", "quick-connect"].includes(s[0]);
   function nav(current) {
     return `<nav class="settings-nav" aria-label="Account">${sections
       .map(([g, items], i) => {
         const shown = items.filter(allowed);
         return shown.length
-          ? `<p class="nav-group" id="acc-group-${i}">${g}</p><ul aria-labelledby="acc-group-${i}">${shown.map(([id, name, line, tag]) => `<li><a href="#account/${id}"${id === current ? ' aria-current="page"' : ""}><span class="nav-name">${name}${tag === "later" ? `<span class="nav-later">${svg("clock")}<span class="adm-sr">, a later phase</span></span>` : ""}</span><span class="nav-line">${line}</span>${svg("right", "nav-go")}</a></li>`).join("")}</ul>`
+          ? `<p class="nav-group" id="acc-group-${i}">${g}</p><ul aria-labelledby="acc-group-${i}">${shown.map(([id, name, line]) => `<li><a href="#account/${id}"${id === current ? ' aria-current="page"' : ""}><span class="nav-name">${name}</span><span class="nav-line">${line}</span>${svg("right", "nav-go")}</a></li>`).join("")}</ul>`
           : "";
       })
       .join(
@@ -562,9 +559,6 @@
       </form>`;
   }
 
-  const laterPage = (title, line, what) =>
-    `${head(title, line)}<div class="later-note">${svg("clock")}<p>${what}</p></div>`;
-
   // Appearance's own address scrolls to it once, when it's arrived at.
   let arrivedAt = "";
   const toAppearance = () => view.querySelector("#appearance")?.scrollIntoView({ block: "start" });
@@ -599,19 +593,7 @@
         "sign-in": signInPage,
         sessions: sessionsPage,
         apps: appsPage,
-        notifications: () =>
-          laterPage(
-            "Notifications",
-            "What Bosh tells you, and where.",
-            "Choosing which alerts come to this browser, email, ntfy or Discord, quiet hours and the daily summary come in a later phase.",
-          ),
         "quick-connect": () => quickConnectPage(sub, parts[3]),
-        data: () =>
-          laterPage(
-            "Your data",
-            "Your history, ratings and lists, to keep.",
-            "Downloading every profile's history, ratings and lists as a file comes in a later phase. Ask an administrator before then.",
-          ),
       }[sec]();
     view.innerHTML = `<div class="settings-page account-page${sec ? "" : " at-index"}">${nav(sec === "profile" && sub === "appearance" ? "profile/appearance" : sec)}<div class="settings-body">${body}</div></div>`;
     window.boshTheme.show();
@@ -1152,7 +1134,6 @@
     <a href="#account/sign-in">Sign-in: password and two-step</a>
     <a href="#account/sessions">Sessions</a>
     <a href="#account/apps">Apps and devices</a>
-    <a href="#account/notifications">Notifications (later)</a>
     <p class="mock-note">Switch to Alex or Kids from the user menu to see Account for a profile that isn't the main one.</p>`,
   );
   // A new app password is shown once: leaving its page forgets it.

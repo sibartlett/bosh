@@ -490,8 +490,11 @@ Then:
   - titles and paths are logged (they're the owner's own library), but
     never in what leaves the server ([Support bundles](#support-bundles),
     [Telemetry](#telemetry)).
-- **Settings → Logs** shows the log in the web client, filtered by level,
-  area and time.
+- **Settings → Logs** shows the server's log and the transcoder's in the
+  web client, following new lines, filtered by level, area, time and
+  words, and one request's lines from both by its request id; the lines
+  shown can be copied with titles, paths and names replaced as in a
+  support bundle ([web.md](web.md#administration)).
 - A test in CI runs a whole scenario (setup, sign-in, connections with
   secrets, pairing, playback) at trace level and fails if any secret or
   test person's name appears in the logs.

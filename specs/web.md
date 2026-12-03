@@ -985,14 +985,14 @@ Under the profile's picture → Account:
 - **Apps and devices**: app grants, Jellyfin tokens, app passwords (new:
   named, shown once, with what it's for), tool tokens for administrators;
   each ended on its own ([accounts.md](accounts.md#apps-and-devices)).
-- **Notifications**: kinds by channels, quiet hours, the summary's time,
-  this browser's push on or off, an email address (main profile), ntfy and
-  Discord targets, and a test
-  ([notifications.md](notifications.md#choosing)).
 - **Quick Connect**: enter a code, for every profile
   ([above](#signing-in)).
-- **Your data**: download it, as
-  [accounts.md](accounts.md#disabling-and-deleting) says.
+
+Notifications (kinds by channels, quiet hours, the summary's time, this
+browser's push, an email address, ntfy and Discord targets, and a test;
+[notifications.md](notifications.md#choosing)) and Your data
+([accounts.md](accounts.md#disabling-and-deleting)) join this list when
+they're built; nothing is shown for them before.
 
 A profile that isn't its account's main profile sees only its own pages
 (Profile, Quick Connect, its own Apps and devices, and Notifications when
@@ -1014,9 +1014,11 @@ area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a
 connection's settings from its integration's schema;
 [integrations.md](integrations.md#the-traits)). The areas are listed in
-four groups: Media (Libraries, Moving in, Playback, Live TV), People (Users,
-Sharing), This server (Server, Network, Connections, Servers, Other apps)
-and Upkeep (Automation, Notifications, Backups, Logs).
+four groups: Media (Libraries, Moving in, Playback, Live TV), People
+(Users), This server (Server, Network, Connections, Other apps) and Upkeep
+(Activity, Backups, Logs). An area is added to Settings when it's built,
+not shown early: Sharing joins People, Servers This server, and
+Automation and Notifications Upkeep, with their phases.
 
 | Area | Holds |
 |---|---|
@@ -1024,17 +1026,13 @@ and Upkeep (Automation, Notifications, Backups, Logs).
 | Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list |
 | Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md)) |
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
-| Servers | Pairings this server uses: add one from an invitation or one of mine, where each shared library goes, the path to each (direct or through which relay), sharing back |
-| Sharing | Who this server shares with: invite a server, what each pairing shares, rights and limits, pausing, ending |
 | Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
 | Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles |
 | Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
-| Automation (phase 7) | The Radarr and Sonarr connections; from phase 8, whether requests are on and their approval rules |
-| Notifications | The notifier connections for everyone (email's SMTP, ntfy, Discord) and administrators' shared targets ([notifications.md](notifications.md#the-notifier-role)) |
 | Backups | When they run, where, restoring, the passphrase for the keys |
-| Logs | The server's log, filtered, with secrets already removed |
+| Logs | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs)) |
 
 - Changes save on their own where they can be undone, and ask first where
   they can't (ending a pairing, deleting an account).
@@ -1050,8 +1048,8 @@ and Upkeep (Automation, Notifications, Backups, Logs).
   TMDB's key (whether one is built in, yours with its last four
   characters, or none, with what's missing without it). Changing the
   language or country says what's fetched again in the background. The
-  other areas, and the rest of these two, come with their phases; every
-  area's entry shows from the start, so Settings shows its shape.
+  other areas, and the rest of these two, come with their phases; an
+  area's entry joins the list with it.
 - Libraries has three tabs, each with its count: Libraries, Needs a match
   and Files with problems ([scanning.md](scanning.md#needs-a-match)). A
   library's card shows its scan as it runs (the stages found, read,
@@ -1327,6 +1325,8 @@ confirmed web-client session:
   screen kept; the player keeps playing what it has.
 - **Errors** show the server's `message`, in the person's language, never
   a raw code; what can be retried has a button.
+  For administrators, an error names its request id with **See it in
+  the log**, which opens that request's lines in Settings → Logs.
 - **Signed out elsewhere** (a password change, an administrator):
   back to the sign-in page, saying why.
 - **A newer server**: when the server's version changes while the page is

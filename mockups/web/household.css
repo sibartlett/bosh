@@ -1151,16 +1151,6 @@ a.prof-row:hover .nav-go {
 }
 
 /* Account */
-.nav-later {
-  display: inline-flex;
-  margin-left: 6px;
-  vertical-align: -2px;
-  color: var(--color-muted);
-}
-.nav-later .adm-icon {
-  width: 14px;
-  height: 14px;
-}
 .acc-owned {
   margin: 20px 12px 0;
   font-size: var(--text-sm);
