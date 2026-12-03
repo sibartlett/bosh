@@ -676,12 +676,12 @@ impl Tuning {
             Some(session) if session.smaller.is_none() => {
                 session.smaller = Some(lines);
                 tuner.ask(lines, true);
+                tracing::info!(channel = %tuner.channel.id, session = %id, "a player asked for the channel at {lines}p");
             }
             Some(_) => {}
             None => return Err(gone_by_id(&state, profile, id)),
         }
         drop(state);
-        tracing::info!(channel = %tuner.channel.id, session = %id, "a player asked for the channel at {lines}p");
         Ok(true)
     }
 
@@ -1914,7 +1914,8 @@ impl Inner {
             if let Err(err) = transcoder.delete_live(&created.id).await {
                 tracing::warn!("the transcoder's live channel can't be ended: {err}");
             }
-            return Err(if unread { "no one asks for it now" } else { "the channel's tuner stopped" }.to_owned());
+            // No one asking isn't a failure: the read finds none, as its session ended.
+            return if unread { Ok(()) } else { Err("the channel's tuner stopped".to_owned()) };
         }
         let reader = tuner.buffer.reader(From::Live);
         let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });

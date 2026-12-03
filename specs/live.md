@@ -607,7 +607,7 @@ Wave 2 settled these:
   channel's own; asked again, it answers `true` still. It answers
   `{ smaller: false }` where the picture isn't known to be taller (no transcoder, a radio
   channel, a channel made for a 1080-line screen). The smaller channel
-  ends with the last session that reads it, and with the tuner.
+  ends with the last session that asked for it, and with the tuner.
 - **The pause buffer** is on disk in `cache/live/<tuner>`, files of 2 to
   8 s cut at keyframes, bounded by time (`buffer_minutes`, 1 to 60,
   default 5) and by size (`buffer_megabytes`, 64 to 65,536, default

@@ -128,7 +128,7 @@ export type Smaller = { kind: "smaller"; smaller: boolean } | { kind: "ended"; e
 /**
  * The player can't show the channel's picture as big as it's made (a
  * browser that can't decode 4K H.264): `smaller` true when its HLS, read
- * again, has a smaller one (1080p) made for it alone.
+ * again, has a smaller one (1080p), apart from the channel's own.
  */
 export async function askSmaller(session: string): Promise<Smaller> {
   // Unheard, it's asked once more before there's nothing smaller.

@@ -277,7 +277,7 @@ export default function LivePlayer(props: {
       },
       onFailed: (message: string) => failed(message),
       onUndecodable: (message: string) => {
-        // Once a session, a smaller picture made for this player (the
+        // Once a session, a smaller picture, apart from the channel's own (the
         // browser can't decode the channel's 4K): played from live again.
         const asked = watching.session;
         if (delivery !== "hls" || askedSmaller.current === asked) return failed(message);
