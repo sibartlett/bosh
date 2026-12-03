@@ -395,7 +395,8 @@ async fn every_answer(State(jellyfin): State<Jellyfin>, request: Request, next: 
     let span = tracing::info_span!("jellyfin", %id, method = %request.method());
     let accept_language =
         request.headers().get(header::ACCEPT_LANGUAGE).and_then(|value| value.to_str().ok()).map(str::to_owned);
-    let mut response = next.run(request).instrument(span.clone()).await;
+    // Scoped, so what it asks of the transcoder carries the id too.
+    let mut response = id.scope(next.run(request).instrument(span.clone())).await;
     if let Some(Words(words)) = response.extensions().get::<Words>().cloned() {
         let language = jellyfin.language(accept_language.as_deref()).await;
         response.headers_mut().remove(header::CONTENT_LENGTH);

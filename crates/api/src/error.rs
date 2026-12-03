@@ -168,27 +168,45 @@ pub struct ApiError {
     /// into `details.fields`.
     #[schema(ignore)]
     fields: Vec<(&'static str, Text)>,
+    /// The request's id, written once the answer is ready: its lines in
+    /// the log, for an administrator (Settings → Logs).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[schema(value_type = Option<String>)]
+    #[allow(dead_code)]
+    request_id: (),
 }
 
 impl ApiError {
     /// An error whose message is `message`, a key of the server's catalogs
     /// (`crates/i18n/locales`) or a [`Text`] made from one: never words.
     pub fn new(code: ErrorCode, message: impl Into<Text>) -> Self {
-        Self { code, message: message.into(), details: None, fields: Vec::new() }
+        Self { code, message: message.into(), details: None, fields: Vec::new(), request_id: () }
     }
 
     /// `invalid`, for `field` failing its check: `why` is the message, and
     /// `details.fields` says it for the field too.
     pub fn invalid(field: &'static str, why: impl Into<Text>) -> Self {
         let why = why.into();
-        Self { code: ErrorCode::Invalid, message: why.clone(), details: None, fields: vec![(field, why)] }
+        Self {
+            code: ErrorCode::Invalid,
+            message: why.clone(),
+            details: None,
+            fields: vec![(field, why)],
+            request_id: (),
+        }
     }
 
     /// `bad_request`, for a `field` that isn't taken: `why` is the
     /// message, and `details.fields` names the field.
     pub fn bad_field(field: &'static str, why: impl Into<Text>) -> Self {
         let why = why.into();
-        Self { code: ErrorCode::BadRequest, message: why.clone(), details: None, fields: vec![(field, why)] }
+        Self {
+            code: ErrorCode::BadRequest,
+            message: why.clone(),
+            details: None,
+            fields: vec![(field, why)],
+            request_id: (),
+        }
     }
 
     pub fn with_details(mut self, details: serde_json::Value) -> Self {

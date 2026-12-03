@@ -772,5 +772,15 @@
     "noSuchPerson": "That isn't one of the people the last move brought.",
     "noSuchLibrary": "That isn't one of the Plex server's libraries.",
     "notInHome": "That isn't one of the Plex Home's people."
+  },
+  "logs": {
+    "badLog": "`log` is `server` or `transcoder`.",
+    "badLevel": "`level` is error, warn, info, debug or trace.",
+    "badArea": "That isn't one of this log's areas.",
+    "badTime": "A time is given as RFC 3339 (2026-12-02T10:12:00Z).",
+    "badPlace": "That place in the log can't be read: start from the newest lines.",
+    "badRequestId": "That isn't a request id.",
+    "badRaise": "More detail is debug or trace, for an hour.",
+    "noLogs": "This server keeps no log files to read."
   }
 }

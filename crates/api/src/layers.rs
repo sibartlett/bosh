@@ -113,10 +113,10 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
         if let Some(language) = language {
             request.extensions_mut().insert(language);
         }
-        next.run(request).instrument(span.clone()).await
+        id.scope(next.run(request).instrument(span.clone())).await
     };
     if let Some(language) = language {
-        response = language::localized(in_the_error_shape(response), language);
+        response = language::localized_for(in_the_error_shape(response), language, Some(id));
     }
     // Until the answer's headers: a stream's body goes on after.
     let took = state.context.clock().elapsed().saturating_sub(started);

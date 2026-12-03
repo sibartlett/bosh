@@ -182,6 +182,8 @@ function owns(el: Element | null, key: string, pad = false): boolean {
     }
   }
   if (el.closest("[role=tablist], [role=radiogroup]") && across) return true;
+  // A list that moves its own focus (Settings → Logs' lines): all but Left, back to the menu.
+  if (el.closest("[data-tv-arrows]") && key !== "ArrowLeft") return true;
   return false;
 }
 

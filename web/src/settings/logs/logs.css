@@ -1,0 +1,813 @@
+/* Settings → Logs (DESIGN.md#settings--logs), ported from
+   mockups/web/logs.css: a line per event, oldest first, newest at the foot.
+   Color stays in the level column: errors and warnings are found by
+   scanning down it, and the messages stay ink, so a bad hour doesn't turn
+   the page red. */
+
+.lg-tabs {
+  margin-bottom: 16px;
+}
+.lg-tabs.section-links a {
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+}
+.lg-tab-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-caution);
+}
+.lg-tab-note::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: currentColor;
+}
+
+/* An area logging more, and until when. */
+.lg-raised {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 8px 8px 8px 14px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--color-tint-soft);
+  font-size: var(--text-sm);
+  color: var(--color-ink);
+}
+.lg-raised > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--color-primary-soft);
+}
+.lg-raised p {
+  flex: 1 1 280px;
+  margin: 0;
+  text-wrap: pretty;
+}
+.lg-raised-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+/* Filters, then the bar that stays in view: following, paused, copy. */
+.lg-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  align-items: flex-end;
+}
+.lg-filters .lg-field {
+  flex: 1 1 150px;
+  max-width: 220px;
+  margin: 0;
+}
+.lg-filters .lg-find {
+  flex: 1.4 1 180px;
+  max-width: 320px;
+}
+.lg-filters .lg-field :is(select, input) {
+  min-height: 40px;
+}
+.lg-between {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  flex-basis: 100%;
+}
+/* A date and time as wide as it needs; To wraps below From when the
+   row is short. */
+.lg-between .lg-field {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.lg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  min-height: 48px;
+  margin-top: 16px;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--color-line);
+  background: var(--color-paper);
+}
+.lg-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.lg-state svg {
+  width: 16px;
+  height: 16px;
+}
+.lg-state.is-live {
+  color: var(--color-ink);
+  font-weight: 500;
+}
+.lg-state.is-paused {
+  color: var(--color-ink);
+}
+.lg-dot {
+  position: relative;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-accent);
+}
+.lg-dot.is-still {
+  background: var(--color-muted);
+}
+.lg-dot.is-still::after {
+  display: none;
+}
+.lg-dot::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: inherit;
+  border: 2px solid var(--color-accent);
+  opacity: 0;
+  animation: lg-beat 2.4s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+@keyframes lg-beat {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.7;
+  }
+  70%,
+  100% {
+    transform: scale(1.4);
+    opacity: 0;
+  }
+}
+.lg-bar-end {
+  margin-left: auto;
+}
+/* The window's errors and warnings, as shortcuts to the Level filter. */
+.lg-sums {
+  display: inline-flex;
+  gap: 4px;
+}
+.lg-sum {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-full);
+  background: transparent;
+  font: 600 var(--text-xs)/1.2 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.lg-sum:hover {
+  background: var(--color-well);
+}
+.lg-sum:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.lg-sum svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2;
+}
+.lg-sum.lv-error {
+  color: var(--color-danger);
+}
+.lg-sum.lv-warn {
+  color: var(--color-caution);
+}
+.lg-copied {
+  display: flex;
+  gap: 6px;
+  align-items: flex-start;
+  max-width: 46ch;
+  margin: 0;
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+  text-wrap: pretty;
+}
+.lg-copied svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--color-primary);
+}
+
+/* The lines */
+.lg .lg-day-h {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 12px 8px 6px;
+  background: var(--color-paper);
+  font: 600 var(--text-base)/1.35 var(--font-sans);
+}
+.lg-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.lg-line {
+  border-bottom: 1px solid color-mix(in srgb, var(--color-line) 70%, transparent);
+}
+.lg-row {
+  display: grid;
+  grid-template-columns: 68px 84px 128px minmax(0, 1fr);
+  gap: 2px 16px;
+  align-items: baseline;
+  width: 100%;
+  padding: 7px 8px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--color-ink);
+  font: 400 var(--text-sm)/1.45 var(--font-sans);
+  text-align: start;
+  cursor: pointer;
+}
+.lg-row:hover,
+.lg-line.is-open .lg-row {
+  background: var(--color-well);
+}
+.lg-row:focus-visible,
+html.tv .lg-row:focus {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -1px;
+}
+.lg-row time {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.lg-lv {
+  display: block;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+}
+.lg-lv svg {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  margin-right: 4px;
+  vertical-align: -2px;
+  stroke-width: 2;
+}
+.lv-error .lg-lv {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+.lv-warn .lg-lv {
+  color: var(--color-caution);
+  font-weight: 700;
+}
+.lv-error .lg-text {
+  font-weight: 500;
+}
+.lg-area {
+  min-width: 0;
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+.lg-src {
+  display: block;
+  font-size: var(--text-2xs);
+  color: var(--color-muted);
+}
+.lg-msg {
+  min-width: 0;
+}
+.lg-text {
+  overflow-wrap: anywhere;
+}
+/* FFmpeg's own lines are commands and codec talk: the mono face. */
+.area-ffmpeg .lg-text {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+:is(.lv-debug, .lv-trace) :is(.lg-text, .lg-lv) {
+  color: var(--color-muted);
+}
+.lg-fields {
+  display: inline;
+}
+.lg-f {
+  display: inline-block;
+  margin-right: 10px;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+.lg-f .k {
+  color: var(--color-muted);
+}
+.lg-f .k::after {
+  content: "=";
+}
+/* A very long line: three lines of it, until it's opened. */
+.lg-line.is-long:not(.is-open) .lg-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+.lg-cut {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--text-xs);
+  font-weight: 500;
+  color: var(--color-accent);
+}
+.lg-more {
+  padding: 0 8px 12px calc(8px + 68px + 84px + 128px + 48px);
+  background: var(--color-well);
+  border-radius: 0 0 var(--radius-xs) var(--radius-xs);
+}
+.lg-line.is-open .lg-row {
+  border-radius: var(--radius-xs) var(--radius-xs) 0 0;
+}
+.lg .lg-facts {
+  margin: 0 0 8px;
+}
+.lg .lg-facts > div {
+  grid-template-columns: 96px minmax(0, 1fr);
+  padding: 6px 0;
+  border-color: color-mix(in srgb, var(--color-line-strong) 60%, transparent);
+}
+.lg .lg-facts dd {
+  font-size: var(--text-sm);
+  align-items: center;
+}
+.lg-req {
+  overflow-wrap: anywhere;
+}
+.lg-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.lg-row time small {
+  font-size: var(--text-2xs);
+}
+.lg-story .lg-row {
+  grid-template-columns: 92px 84px 128px minmax(0, 1fr);
+}
+.lg-story .lg-more {
+  padding-left: calc(8px + 92px + 84px + 128px + 48px);
+}
+/* A line that arrived while following settles in. */
+.lg-line.is-fresh .lg-row {
+  animation: lg-arrive 1.6s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@keyframes lg-arrive {
+  from {
+    background: var(--color-tint);
+  }
+}
+
+/* The lines' own scrolling area (desktop and TV), filling the window's
+   height under the filters; sized by the page to the window's foot. */
+.lg-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 60dvh;
+}
+.lg-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-color: var(--color-line-strong) transparent;
+  scrollbar-width: thin;
+  border-bottom: 1px solid var(--color-line);
+}
+.lg-scroll:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.lg-top {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin: 0;
+  padding: 16px 8px 8px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  text-align: center;
+  text-wrap: pretty;
+}
+.lg-top svg {
+  width: 16px;
+  height: 16px;
+}
+/* Jump to newest: in a strip under the lines once following stops, so it
+   never covers the newest of them. */
+.lg-jump {
+  align-self: center;
+  flex: none;
+  margin-top: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 16px 8px 12px;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--color-primary);
+  color: var(--color-on-night);
+  box-shadow: var(--shadow-md);
+  font: 600 var(--text-sm)/1.2 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+  animation: lg-rise 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.lg-jump:hover {
+  background: var(--color-primary-hover);
+}
+.lg-jump:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.lg-jump svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2;
+}
+.lg-jump-n {
+  font-weight: 500;
+}
+@keyframes lg-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+/* Phones only: the filters' one-line summary. */
+.lg-sumline {
+  display: none;
+}
+
+/* Nothing matches, and the log's reach. */
+.lg-none {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 16px 0;
+  padding: 20px;
+  border-radius: var(--radius-lg);
+  background: var(--color-sunken);
+  font-size: var(--text-base);
+  color: var(--color-ink-soft);
+}
+.lg-none > svg {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 1px;
+  color: var(--color-primary-soft);
+}
+.lg-none p {
+  margin: 0 0 12px;
+  text-wrap: pretty;
+}
+.lg-none strong {
+  color: var(--color-ink);
+  font-weight: 600;
+}
+
+/* One request */
+.lg-req-head {
+  margin-bottom: 4px;
+}
+.lg-req-what {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+.lg-req-what strong {
+  font-weight: 600;
+}
+.lg .lg-req-facts {
+  margin: 12px 0 0;
+}
+.lg-worst {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 600;
+}
+.lg-worst svg {
+  width: 16px;
+  height: 16px;
+}
+.lg-worst.lv-error {
+  color: var(--color-danger);
+}
+.lg-worst.lv-warn {
+  color: var(--color-caution);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-jump,
+  .lg-dot::after,
+  .lg-line.is-fresh .lg-row {
+    animation: none;
+  }
+}
+
+@media (max-width: 680px) {
+  .lg-filters {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+  .lg-filters .lg-field {
+    max-width: none;
+  }
+  /* Level's longest choice wants the width; Find too. */
+  .lg-filters > .lg-field:first-child,
+  .lg-filters > .lg-find {
+    grid-column: 1 / -1;
+  }
+  .lg-between {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+  /* A date and time doesn't fit half a phone: From above To. */
+  .lg-between {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .lg-tabs {
+    display: flex;
+  }
+  .lg-tabs.section-links a {
+    flex: 1;
+    justify-content: center;
+  }
+  .lg-wide {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  /* The page scrolls; the filters' bar sticks under the toolbar. */
+  .lg-tools {
+    position: sticky;
+    top: 52px;
+    z-index: 3;
+    margin: 0 calc(-1 * var(--space-gutter));
+    padding: 8px var(--space-gutter) 0;
+    background: var(--color-paper);
+  }
+  .lg-sumline {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid var(--color-line-control);
+    border-radius: var(--radius-sm);
+    background: var(--color-raised);
+    color: var(--color-ink);
+    font: 500 var(--text-sm)/1.3 var(--font-sans);
+    text-align: start;
+    cursor: pointer;
+  }
+  .lg-sumline > span {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .lg-sumline svg {
+    flex: none;
+    width: 18px;
+    height: 18px;
+    color: var(--color-ink-soft);
+  }
+  .lg-sumline[aria-expanded="true"] .chev {
+    transform: rotate(180deg);
+  }
+  .lg-tools:not(.is-open) .lg-filters {
+    display: none;
+  }
+  .lg-tools.is-open .lg-filters {
+    margin-top: 12px;
+  }
+  .lg-bar {
+    flex-wrap: nowrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .lg-state {
+    font-size: var(--text-xs);
+  }
+  .lg-sum {
+    padding-inline: 8px;
+  }
+  .lg .lg-copy {
+    width: 40px;
+    padding: 0;
+  }
+  .lg-pane {
+    height: auto;
+    /* The newest line clear of the bottom bar. */
+    padding-bottom: 40px;
+  }
+  .lg-scroll {
+    overflow: visible;
+    border-bottom: 0;
+  }
+  .lg .lg-day-h {
+    position: static;
+  }
+  /* Phones: over the page's foot, above the bottom bar; the page can scroll
+     a line out from under it. */
+  .lg-jump {
+    position: fixed;
+    bottom: calc(88px + env(safe-area-inset-bottom));
+    left: 50%;
+    z-index: 3;
+    margin: 0;
+    transform: translateX(-50%);
+  }
+  @keyframes lg-rise-phone {
+    from {
+      opacity: 0;
+      transform: translate(-50%, 8px);
+    }
+  }
+  .lg-jump {
+    animation-name: lg-rise-phone;
+  }
+  .lg-row {
+    grid-template-columns: auto auto minmax(0, 1fr);
+    gap: 2px 10px;
+    padding: 8px 4px;
+  }
+  .lg-msg {
+    grid-column: 1 / -1;
+  }
+  .lg-story .lg-row {
+    grid-template-columns: auto auto minmax(0, 1fr);
+  }
+  .lg-story .lg-more {
+    padding-left: 4px;
+  }
+  .lg-src {
+    display: inline;
+    margin-right: 6px;
+  }
+  .lg-more {
+    padding: 0 4px 12px;
+  }
+  .lg .lg-facts > div {
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+
+/* TV: the larger text needs wider columns; focus moves line by line. */
+
+html.tv .lg-row {
+  grid-template-columns: 84px 84px 120px minmax(0, 1fr);
+  gap: 2px 12px;
+  padding-block: 10px;
+}
+/* A TV's opened line: its facts across the whole width. */
+html.tv .lg-more {
+  padding-left: 8px;
+}
+html.tv .lg-story .lg-row {
+  grid-template-columns: 116px 84px 120px minmax(0, 1fr);
+}
+
+/* Log more detail: the warning sits under the choice it's about. */
+/* Log more detail's two choices. */
+.lg-seg {
+  display: inline-flex;
+  align-self: flex-start;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--color-sunken);
+}
+.lg-seg-option {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 6px 16px;
+  border-radius: var(--radius-xs);
+  font: 600 var(--text-sm)/1.2 var(--font-sans);
+  color: var(--color-ink-soft);
+  cursor: pointer;
+}
+.lg-seg-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.lg-seg-option.is-on {
+  background: var(--color-raised);
+  color: var(--color-ink);
+  box-shadow: var(--shadow-xs);
+}
+.lg-seg-option:has(input:focus-visible) {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+}
+.lg-copied .font-mono {
+  font-size: inherit;
+}
+
+/* The filters' row (desktop and TV have the tabs beside the title). */
+.lg-toprow .lg-filters {
+  width: 100%;
+}
+/* Wider than a phone: each choice as wide as its longest, so its value
+   shows whole; Find takes the rest of the row, or one of its own. */
+@media (min-width: 681px) {
+  .lg-toprow .lg-filters > .lg-field:not(.lg-find) {
+    flex: none;
+    max-width: none;
+  }
+  .lg-toprow .lg-filters select {
+    width: auto;
+  }
+  .lg-toprow .lg-filters > .lg-find {
+    flex: 1 1 200px;
+    max-width: none;
+  }
+}
+.lg-top-load {
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+/* Facts of an opened line. */
+.lg .lg-facts > div {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 16px;
+  border-bottom: 1px solid var(--color-line);
+}
+.lg .lg-facts dt {
+  font-size: var(--text-sm);
+  color: var(--color-ink-soft);
+}
+.lg .lg-facts dd {
+  display: flex;
+  margin: 0;
+}
+
+.lg-head-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  align-items: center;
+}
+.lg-head-acts .lg-tabs {
+  margin-bottom: 0;
+}
+/* Off TV the notice below says the transcoder isn't connected; the tab
+   keeps only its dot. */
+html:not(.tv) .lg-head-acts .lg-tab-note .lg-wide {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}

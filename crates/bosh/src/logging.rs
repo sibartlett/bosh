@@ -2,90 +2,146 @@
 // From Pley's apps/server/src/logging.rs (https://github.com/pley-media-server/pley,
 // commit 3eb451cce), Copyright (c) 2026 the Pley authors.
 
-//! Logs ([ops.md](../../../specs/ops.md#logs)): standard error always, and
-//! `logs/bosh.log` in the data folder, kept as 4 files of 10 MB; the
-//! managed transcoder's own in `logs/transcoder.log`, kept alike.
+//! Logs ([ops.md](../../../specs/ops.md#logs)): standard error always, as
+//! text or JSON, and `logs/bosh.log` in the data folder as JSON lines
+//! ([`logs::Line`]), kept as 4 files of 10 MB; the managed transcoder's own
+//! in `logs/transcoder.log`, kept alike.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, IsTerminal, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, Once, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
 
+use context::Clock;
+use logs::{Level, Line, Log};
 use tracing::Metadata;
 use tracing_subscriber::fmt::MakeWriter;
 use tracing_subscriber::fmt::writer::EitherWriter;
+use tracing_subscriber::layer::Layered;
 use tracing_subscriber::prelude::*;
-use tracing_subscriber::{EnvFilter, Layer, Registry, fmt};
+use tracing_subscriber::{EnvFilter, Layer, Registry, fmt, reload};
 
 use crate::config::LogFormat;
+
+pub use logs::{LevelsError, filter};
 
 /// Start a new log file once the current one is larger than this.
 const ROTATE_BYTES: u64 = 10 * 1024 * 1024;
 /// Earlier log files kept: `bosh.log.1` (the latest) to `bosh.log.3`.
-const KEEP: usize = 3;
+const KEEP: usize = logs::read::KEEP;
 
 /// Target of the events that report panics (see [`install_panic_hook`]).
 const PANIC_TARGET: &str = "bosh::panic";
 
-/// Dependencies that say too much at `info`, kept at `warn` when the
-/// levels are given as one bare level.
-const QUIET: &str = "hyper=warn,sqlx=warn,tower_http=warn,reqwest=warn";
-
-#[derive(Debug, thiserror::Error)]
-#[error(
-    "`{0}` isn't a list of log levels: give a level (error, warn, info, debug, trace), and areas' as well if you like (`info,scan=debug`)"
-)]
-pub struct LevelsError(String);
+/// What the filter sits on; the outputs sit on it.
+type Filtered = Layered<reload::Layer<EnvFilter, Registry>, Registry>;
 
 /// The server's log file in `data_dir`.
 pub fn log_file(data_dir: &Path) -> PathBuf {
-    data_dir.join("logs").join("bosh.log")
+    logs::server_log(data_dir)
 }
 
 /// Where the managed transcoder's lines go: `logs/transcoder.log` in
-/// `data_dir`, kept as the server's is. Each line is written whole.
-pub fn transcoder_log(data_dir: &Path) -> impl Fn(&str) + Send + Sync + 'static {
-    let file = LogFile::open(&data_dir.join("logs").join("transcoder.log"), ROTATE_BYTES, KEEP);
+/// `data_dir`, kept as the server's is, each a JSON line ([`Line`]) whole.
+/// The transcoder writes tracing's JSON; a line that isn't (Rust's own
+/// message on a panic) is kept as the message of one.
+pub fn transcoder_log(data_dir: &Path, clock: Arc<dyn Clock>) -> impl Fn(&str) + Send + Sync + 'static {
+    let file = LogFile::open(&logs::transcoder_log(data_dir), ROTATE_BYTES, KEEP);
+    // A panic's lines after its first (the reason, the backtrace's note)
+    // are part of it.
+    let in_panic = std::sync::atomic::AtomicBool::new(false);
     move |line: &str| {
+        use std::sync::atomic::Ordering;
+        let mut line = transcoder_line(line, &*clock);
+        let raw = line.target == RAW;
+        if raw && line.message.contains("panicked at") {
+            in_panic.store(true, Ordering::Relaxed);
+        } else if raw && in_panic.load(Ordering::Relaxed) {
+            line.level = Level::Error;
+        } else {
+            in_panic.store(false, Ordering::Relaxed);
+        }
+        let mut json = line.to_json();
+        json.push('\n');
         let mut writer = file.make_writer();
-        let _ = writer.write_all(line.as_bytes()).and_then(|()| writer.write_all(b"\n"));
+        let _ = writer.write_all(json.as_bytes());
     }
 }
 
-/// Start logging, and log panics, with levels checked by [`filter`].
-pub fn init(filter: EnvFilter, format: LogFormat, file: &Path) {
-    let stderr = layer(format, std::io::stderr().is_terminal(), Stderr);
-    let file = layer(format, false, LogFile::open(file, ROTATE_BYTES, KEEP));
-    let _ = tracing_subscriber::registry().with(vec![stderr, file]).with(filter).try_init();
-    install_panic_hook();
-}
+/// The target of a transcoder's line that isn't JSON (a panic's).
+const RAW: &str = "bosh_transcoder::stderr";
 
-/// The filter for `levels`: a level for everything, and areas' levels
-/// (`info,scan=debug`). Without a level for everything it's `info`; with
-/// one, noisy dependencies stay at `warn` unless named.
-pub fn filter(levels: &str) -> Result<EnvFilter, LevelsError> {
-    let invalid = || LevelsError(levels.trim().to_owned());
-    let entries: Vec<&str> = levels.split(',').map(str::trim).collect();
-    // `EnvFilter` takes an empty string, and a word it doesn't know as the
-    // name of an area; neither is what was meant.
-    let known = |level: &str| LEVELS.contains(&level.to_lowercase().as_str());
-    if entries.iter().any(|entry| entry.is_empty() || (!entry.contains('=') && !known(entry))) {
-        return Err(invalid());
-    }
-    let overall = entries.iter().rev().find(|entry| !entry.contains('='));
-    let mut full = match overall {
-        None => vec!["info"],
-        Some(level) if level.eq_ignore_ascii_case("off") => vec![],
-        Some(_) => QUIET.split(',').collect(),
+/// A line of the transcoder's, as tracing's JSON writes it (`timestamp`,
+/// `level`, `target`, `fields`, `spans`), as a [`Line`].
+fn transcoder_line(text: &str, clock: &dyn Clock) -> Line {
+    // A JSON line cut short keeps the level it names.
+    let cut_level = || {
+        let rest = text.strip_prefix('{')?.split_once("\"level\":\"")?.1;
+        Level::parse(&rest.split('"').next()?.to_lowercase())
     };
-    // Named areas come after, so they win over the quiet defaults.
-    full.extend(entries.iter().copied());
-    EnvFilter::try_new(full.join(",")).map_err(|_| invalid())
+    let raw = || Line {
+        time: logs::line::format_time(clock.now()),
+        level: if text.contains("panicked at") { Level::Error } else { cut_level().unwrap_or(Level::Info) },
+        area: logs::area_of(Log::Transcoder, RAW).to_owned(),
+        target: RAW.to_owned(),
+        message: text.to_owned(),
+        fields: serde_json::Map::new(),
+        request: None,
+        route: None,
+    };
+    let Ok(serde_json::Value::Object(mut event)) = serde_json::from_str::<serde_json::Value>(text) else {
+        return raw();
+    };
+    let target = event.get("target").and_then(|t| t.as_str()).unwrap_or("bosh_transcoder").to_owned();
+    let mut fields = match event.remove("fields") {
+        Some(serde_json::Value::Object(fields)) => fields,
+        _ => serde_json::Map::new(),
+    };
+    let message = match fields.remove("message") {
+        Some(serde_json::Value::String(message)) => message,
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    fields.retain(|key, _| !key.starts_with("log."));
+    let request = fields.remove("request").and_then(|r| r.as_str().map(str::to_owned)).or_else(|| {
+        let spans = event.get("spans")?.as_array()?;
+        spans.iter().rev().find_map(|span| {
+            (span.get("name")?.as_str()? == "request").then(|| span.get("id")?.as_str().map(str::to_owned))?
+        })
+    });
+    let time = event
+        .get("timestamp")
+        .and_then(|t| t.as_str())
+        .and_then(logs::line::normalize_time)
+        .unwrap_or_else(|| logs::line::format_time(clock.now()));
+    Line {
+        time,
+        level: event.get("level").and_then(|l| l.as_str()).and_then(Level::parse).unwrap_or(Level::Info),
+        area: logs::area_of(Log::Transcoder, &target).to_owned(),
+        target,
+        message,
+        fields,
+        request,
+        route: None,
+    }
 }
 
-const LEVELS: [&str; 6] = ["error", "warn", "info", "debug", "trace", "off"];
+/// Start logging, and log panics, with levels checked by [`filter`]:
+/// standard error as `format` says, and the log file as JSON lines. What
+/// it gives puts a new filter into effect.
+pub fn init(filter: EnvFilter, format: LogFormat, file: &Path, clock: Arc<dyn Clock>) -> logs::levels::Apply {
+    let (filter, handle) = reload::Layer::new(filter);
+    let stderr = layer(format, std::io::stderr().is_terminal(), Stderr);
+    let file: Box<dyn Layer<Filtered> + Send + Sync> =
+        logs::JsonLines::new(Log::Server, clock, LogFile::open(file, ROTATE_BYTES, KEEP)).boxed();
+    let _ = tracing_subscriber::registry().with(filter).with(vec![stderr, file]).try_init();
+    install_panic_hook();
+    Arc::new(move |filter| {
+        let _ = handle.reload(filter);
+    })
+}
 
-fn layer<W>(format: LogFormat, ansi: bool, writer: W) -> Box<dyn Layer<Registry> + Send + Sync>
+fn layer<W>(format: LogFormat, ansi: bool, writer: W) -> Box<dyn Layer<Filtered> + Send + Sync>
 where
     W: for<'a> MakeWriter<'a> + Send + Sync + 'static,
 {
@@ -263,27 +319,23 @@ mod tests {
     }
 
     #[test]
-    fn levels() {
-        for good in ["info", "DEBUG", "warn,scan=debug", "scan=trace", " off ", "info, scan=debug"] {
-            assert!(filter(good).is_ok(), "{good}");
-        }
-        for bad in ["", "loud", "info,scan=loudest", "inof,scan=debug", "info,", ",info"] {
-            assert!(filter(bad).is_err(), "{bad}");
-        }
-        let shown = |levels| filter(levels).unwrap().to_string();
-        // Without a level for everything, it's info; `off` is off.
-        assert!(shown("scan=debug").contains("info"), "{}", shown("scan=debug"));
-        assert!(!shown("off").contains("hyper"), "{}", shown("off"));
-        assert!(shown("debug").contains("hyper=warn"), "{}", shown("debug"));
-    }
-
-    #[test]
     fn the_transcoders_lines_have_a_file_of_their_own() {
         let dir = tempfile::tempdir().unwrap();
-        let log = transcoder_log(dir.path());
-        log("first");
-        log("second");
-        assert_eq!(read(&dir.path().join("logs").join("transcoder.log")), "first\nsecond\n");
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let log = transcoder_log(dir.path(), clock);
+        log(
+            r#"{"timestamp":"2026-12-02T10:12:03.123456Z","level":"WARN","fields":{"message":"probe slow","ms":900},"target":"bosh_transcoder::probe","spans":[{"name":"request","id":"r-1"}]}"#,
+        );
+        log("thread 'main' panicked at src/main.rs:1:1");
+        let text = read(&dir.path().join("logs").join("transcoder.log"));
+        let lines: Vec<Line> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines[0].time, "2026-12-02T10:12:03.123Z");
+        assert_eq!((lines[0].level, lines[0].area.as_str()), (Level::Warn, "probing"));
+        assert_eq!(lines[0].message, "probe slow");
+        assert_eq!(lines[0].fields["ms"], 900);
+        assert_eq!(lines[0].request.as_deref(), Some("r-1"));
+        assert_eq!(lines[1].level, Level::Error);
+        assert_eq!(lines[1].time, "2026-11-18T11:06:40.000Z");
     }
 
     #[test]

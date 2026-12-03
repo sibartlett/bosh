@@ -59,6 +59,7 @@ mod remote;
 #[cfg(feature = "schedulesdirect")]
 mod schedules_direct;
 mod search;
+mod server_logs;
 mod server_numbers;
 mod settings;
 mod setup;
@@ -223,6 +224,8 @@ pub(crate) struct Inner {
     pub(crate) machine: OnceLock<playback::Machine>,
     /// Seek previews, made in the background ([`Api::with_previews`]).
     pub(crate) previews: OnceLock<Arc<playback::Previews>>,
+    /// The logs and their levels, for Settings → Logs ([`Api::with_logs`]).
+    pub(crate) logs: OnceLock<server_logs::LogsState>,
     /// Set once the server casts ([`Api::with_casting`]).
     pub(crate) casting: OnceLock<cast::Casting>,
     /// Live TV: set by [`Api::with_live`].
@@ -324,6 +327,7 @@ impl Api {
             playback: OnceLock::new(),
             machine: OnceLock::new(),
             previews: OnceLock::new(),
+            logs: OnceLock::new(),
             casting: OnceLock::new(),
             live: OnceLock::new(),
             tuning: OnceLock::new(),
@@ -412,6 +416,15 @@ impl Api {
 
     /// Reads the server's numbers from `machine`, for Activity: without it,
     /// they answer `unavailable`.
+    /// Reads the logs in `data_dir` for Settings → Logs, and raises their
+    /// levels through `levels`: without it, the logs' routes answer
+    /// `unavailable`.
+    pub fn with_logs(self, data_dir: std::path::PathBuf, levels: logs::Levels) -> Self {
+        // Set once, as the API is made.
+        let _ = self.state.logs.set(server_logs::LogsState { data_dir, levels });
+        self
+    }
+
     pub fn with_machine(self, machine: playback::Machine) -> Self {
         // Set once, as the API is made.
         let _ = self.state.machine.set(machine);
@@ -867,6 +880,9 @@ fn schedules_direct() -> OpenApiRouter<AppState> {
 fn activity_numbers_and_history() -> OpenApiRouter<AppState> {
     OpenApiRouter::new()
         .routes(routes!(server_numbers::server))
+        .routes(routes!(server_logs::page))
+        .routes(routes!(server_logs::request))
+        .routes(routes!(server_logs::get_levels, server_logs::raise, server_logs::lower))
         .routes(routes!(server_numbers::dashboard))
         .routes(routes!(history::list))
         .routes(routes!(history::get_kept, history::set_kept))
@@ -1029,6 +1045,7 @@ fn routes() -> OpenApiRouter<AppState> {
         .routes(routes!(backups::check))
         // Streams run for as long as the client stays.
         .routes(routes!(events::stream))
+        .routes(routes!(server_logs::follow))
         .routes(routes!(remote::socket))
         .routes(routes!(play::stream))
         .routes(routes!(live_watch::stream))

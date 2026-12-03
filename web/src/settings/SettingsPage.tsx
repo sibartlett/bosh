@@ -1,11 +1,8 @@
 // Settings, for administrators (specs/web.md#administration,
 // DESIGN.md#the-shell): a side list of its areas in four groups beside the
 // area open, or on phones the list as a page of its own. Loaded on demand.
-// Phase 1a has Libraries (with Needs a match and Files with problems) and
-// Playback whole, and of Server and Connections
-// what setup lets you skip; phase 1b adds Backups; Quick Connect brings
-// Other apps; every other area's entry is here, saying it
-// comes later.
+// Only areas that are built are listed: Settings → Logs reads the server's
+// and the transcoder's logs (settings/logs).
 import { useQuery } from "@tanstack/react-query";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { Navigate, NavLink, Route, Routes, useParams } from "react-router";
@@ -14,7 +11,8 @@ import { useTranslation } from "react-i18next";
 import { isAdmin } from "../shell";
 import { cx, EmptyState, Icon } from "../ui";
 import { areaLine, areaName, groupName, groups, isArea, type AreaId } from "./areas";
-import { Announcer, AreaHead, LaterNote } from "./common";
+import { Announcer } from "./common";
+import { LogsArea } from "./logs/LogsArea";
 import { NeedsMatchPage, ProblemsPage } from "./attention";
 import { BackupsArea } from "./BackupsArea";
 import { ConnectionsArea } from "./ConnectionsArea";
@@ -103,6 +101,14 @@ export default function SettingsPage({ me }: { me: Me }) {
             </Beside>
           }
         />
+        <Route
+          path="logs/*"
+          element={
+            <Beside area="logs">
+              <LogsArea />
+            </Beside>
+          }
+        />
         <Route path=":area" element={<AreaById />} />
         <Route path="*" element={<Navigate to="/settings" replace />} />
       </Routes>
@@ -159,7 +165,8 @@ function body(area: AreaId): ReactNode {
     case "other-apps":
       return <OtherAppsArea />;
     default:
-      return <Later area={area} />;
+      // Areas with routes of their own.
+      return <Navigate to="/settings" replace />;
   }
 }
 
@@ -214,17 +221,6 @@ function Nav({ current }: { current: AreaId | null }) {
         </div>
       ))}
     </nav>
-  );
-}
-
-/** An area that comes in a later phase: its entry shows Settings' shape. */
-function Later({ area }: { area: AreaId }) {
-  const { t } = useTranslation("settings");
-  return (
-    <div className="flex flex-col gap-section">
-      <AreaHead area={area} />
-      <LaterNote>{t("laterArea")}</LaterNote>
-    </div>
   );
 }
 

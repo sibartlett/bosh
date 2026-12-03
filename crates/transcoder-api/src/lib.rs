@@ -1769,6 +1769,15 @@ pub struct BitrateChanged {
     pub bitrate_kbps: u32,
 }
 
+/// `PUT /v1/log` → 204: the transcoder's log levels from now on, in
+/// tracing's filter syntax (`info,bosh_transcoder::probe=debug`), for an
+/// area logging more for an hour (ops.md#logs). Its next start is at its
+/// own levels again.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct LogFilterRequest {
+    pub filter: String,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct HoldRequest {
     pub ms: u64,

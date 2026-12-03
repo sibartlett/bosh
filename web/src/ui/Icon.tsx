@@ -119,6 +119,10 @@ const paths = {
   archive: "M3.5 4.5h17v4h-17z M5 8.5v11h14v-11 M10 12h4",
   tag: "M3.5 12.5V4h8.5l8.5 8.5-8.5 8.5z M8 8h.01",
   undo: "M9 14.5 4.5 10 9 5.5 M4.5 10h10a5 5 0 0 1 0 10H11",
+  // Logging more: an arrow up.
+  raise: "M12 19.5v-15 M6.5 10l5.5-5.5 5.5 5.5",
+  link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1",
+  list: "M8 6h12 M8 12h12 M8 18h12 M4 6h.01 M4 12h.01 M4 18h.01",
 } as const;
 
 export type IconName = keyof typeof paths;

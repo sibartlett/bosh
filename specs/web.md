@@ -1325,8 +1325,8 @@ confirmed web-client session:
   screen kept; the player keeps playing what it has.
 - **Errors** show the server's `message`, in the person's language, never
   a raw code; what can be retried has a button.
-  For administrators, an error names its request id with **See it in
-  the log**, which opens that request's lines in Settings → Logs.
+  For administrators, an error of the server's own (a 5xx) has **See it
+  in the log**, which opens that request's lines in Settings → Logs.
 - **Signed out elsewhere** (a password change, an administrator):
   back to the sign-in page, saying why.
 - **A newer server**: when the server's version changes while the page is

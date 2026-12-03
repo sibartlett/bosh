@@ -2,8 +2,7 @@
 // person's own pages, opened from Account in the user menu. Profile and
 // Quick Connect for every profile, and Apps and devices (the account's for
 // its main profile, a profile's own for another); the account's profiles,
-// sign-in and sessions for its main profile. Notifications and "Your data"
-// keep their place for later phases. A side list of the areas
+// sign-in and sessions for its main profile. A side list of the areas
 // beside the one open, or on phones the list as a page of its own, as
 // Settings has. Loaded on demand.
 import { useQuery } from "@tanstack/react-query";
@@ -12,10 +11,9 @@ import { useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useParams } from "react-router";
 import type { Me } from "../api";
 import { Announcer } from "../settings/common";
-import { buttonClass, cx, EmptyState, Icon, LaterBox } from "../ui";
+import { buttonClass, cx, EmptyState, Icon } from "../ui";
 import { AppsArea } from "./AppsArea";
-import { areasOf, groups, later, opens, picksQuery, roleName, type AreaId } from "./data";
-import { AccountHead } from "./parts";
+import { areasOf, groups, opens, picksQuery, roleName, type AreaId } from "./data";
 import { ProfileArea } from "./ProfileArea";
 import { ProfileEdit, ProfilesArea } from "./ProfilesArea";
 import { QuickConnectArea } from "./QuickConnectArea";
@@ -129,8 +127,6 @@ function body(me: Me, area: AreaId): ReactNode {
       return <AppsArea me={me} />;
     case "quick-connect":
       return <QuickConnectArea me={me} />;
-    default:
-      return <Later area={area} />;
   }
 }
 
@@ -173,15 +169,7 @@ function Nav({ me, current, compact }: { me: Me; current: AreaId | null; compact
                     )}
                   >
                     <span className="flex min-w-0 flex-1 flex-col">
-                      <span className="inline-flex items-center gap-1.5">
-                        {id === "appearance" ? t("look.title") : t(`areas.${id}.name`)}
-                        {later.has(id) && (
-                          <span className="inline-flex text-muted">
-                            <Icon name="clock" className="size-3.5" />
-                            <span className="sr-only">{t("laterPhase")}</span>
-                          </span>
-                        )}
-                      </span>
+                      <span>{id === "appearance" ? t("look.title") : t(`areas.${id}.name`)}</span>
                       {!compact && (
                         <span className="text-sm font-normal text-muted">
                           {id === "appearance" ? t("look.line") : t(`areas.${id}.line`)}
@@ -228,20 +216,5 @@ function NothingHere() {
     >
       {t("nothingHereLine")}
     </EmptyState>
-  );
-}
-
-/** An area that comes in a later phase: its place, and what comes. */
-function Later({
-  area,
-}: {
-  area: Exclude<AreaId, "appearance" | "profile" | "profiles" | "sign-in" | "sessions" | "apps" | "quick-connect">;
-}) {
-  const { t } = useTranslation("account");
-  return (
-    <div className="flex flex-col gap-6">
-      <AccountHead title={t(`areas.${area}.name`)} line={t(`laterLines.${area}`)} />
-      <LaterBox>{t(`laterPages.${area}`)}</LaterBox>
-    </div>
   );
 }

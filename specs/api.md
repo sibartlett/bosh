@@ -204,7 +204,8 @@ Every answer that isn't a success carries:
 {
   "code": "not_found",
   "message": "That title isn't in your libraries.",
-  "details": { "id": "0193b2d4-…" }
+  "details": { "id": "0193b2d4-…" },
+  "request_id": "0d4c2f5e-8a61-4b1e-9f2a-3c7d5e6f7a8b"
 }
 ```
 
@@ -215,6 +216,8 @@ Every answer that isn't a success carries:
   people; clients never parse it.
 - `details` holds what the code says it holds (the field that failed, the
   connections in use, when to try again).
+- `request_id` is the request's id, as its log lines carry it
+  ([ops.md](ops.md#logs)).
 - Validation errors list every field that failed: `"details": { "fields": [{
   "field": "name", "code": "too_long", "max": 100 }] }`.
 

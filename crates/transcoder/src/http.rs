@@ -19,9 +19,9 @@ use parking_lot::Mutex;
 use tokio_util::io::ReaderStream;
 use transcoder_api::{
     BitrateChanged, BitrateRequest, ConversionStatus, CoverRequest, FileContainer, Fingerprint, FingerprintRequest,
-    Frames, FramesRequest, HoldRequest, JobCreated, JobRequest, JobStatus, KeyframesRequest, MediaInfo,
-    PrefetchRequest, Prefetched, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER, SubtitleRequest,
-    TOKEN_ENV, ThumbnailRequest, TranscoderInfo, TranscoderStatus, TrickplayInfo, TrickplayRequest,
+    Frames, FramesRequest, HoldRequest, JobCreated, JobRequest, JobStatus, KeyframesRequest, LogFilterRequest,
+    MediaInfo, PrefetchRequest, Prefetched, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER,
+    SubtitleRequest, TOKEN_ENV, ThumbnailRequest, TranscoderInfo, TranscoderStatus, TrickplayInfo, TrickplayRequest,
 };
 
 use crate::convert::Conversions;
@@ -189,13 +189,50 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/live", get(list_live).post(create_live))
         .route("/live/{id}", get(get_live).delete(delete_live))
         .route("/live/{id}/input", axum::routing::put(live_input))
-        .route("/live/{id}/{file}", get(live_file));
+        .route("/live/{id}/{file}", get(live_file))
+        .route("/log", axum::routing::put(set_log));
     Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/metrics", get(metrics))
         .nest("/v1", v1)
         .layer(middleware::from_fn_with_state(state.clone(), auth))
+        .layer(middleware::from_fn(of_request))
         .with_state(state)
+}
+
+/// Changes the log's levels from now on: set once logging starts.
+pub type LogFilter = Box<dyn Fn(&str) -> Result<(), String> + Send + Sync>;
+pub static LOG_FILTER: std::sync::OnceLock<LogFilter> = std::sync::OnceLock::new();
+
+/// `PUT /v1/log`: the log's levels from now on, for an area the server
+/// logs more of for an hour.
+async fn set_log(Json(body): Json<LogFilterRequest>) -> Response {
+    let Some(change) = LOG_FILTER.get() else {
+        return ApiError::BadRequest("this transcoder's log levels can't be changed".into()).into_response();
+    };
+    match change(&body.filter) {
+        Ok(()) => {
+            tracing::info!(filter = %body.filter, "log levels changed");
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Err(err) => ApiError::BadRequest(err).into_response(),
+    }
+}
+
+/// The server's request a request is part of (`X-Request-Id`), on every
+/// line it causes, so one request's lines are found in both logs.
+async fn of_request(request: Request, next: Next) -> Response {
+    use tracing::Instrument;
+    let id = request
+        .headers()
+        .get("x-request-id")
+        .and_then(|v| v.to_str().ok())
+        .filter(|id| id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'))
+        .map(str::to_owned);
+    match id {
+        Some(id) => next.run(request).instrument(tracing::info_span!("request", id = %id)).await,
+        None => next.run(request).await,
+    }
 }
 
 async fn auth(State(state): Shared, request: Request, next: Next) -> Response {

@@ -280,6 +280,23 @@ impl RequestId {
     }
 }
 
+tokio::task_local! {
+    static REQUEST: RequestId;
+}
+
+impl RequestId {
+    /// Runs `work` as part of this request, so what it asks of the
+    /// transcoder carries the id ([`RequestId::current`]).
+    pub async fn scope<F: std::future::Future>(self, work: F) -> F::Output {
+        REQUEST.scope(self, work).await
+    }
+
+    /// The request the running task is part of, if any.
+    pub fn current() -> Option<RequestId> {
+        REQUEST.try_with(|id| *id).ok()
+    }
+}
+
 impl fmt::Display for RequestId {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.0.fmt(f)

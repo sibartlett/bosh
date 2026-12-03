@@ -470,14 +470,30 @@ Then:
 - **Where**: standard error, always (so Docker, systemd and Windows'
   event log keep them), and `logs/bosh.log` and
   `logs/transcoder.log`, each kept as 4 files of 10 MB.
-- **Format**: one line per event, readable by people; JSON lines with
-  `--log-format json` for collectors. Every line a request causes carries
-  its request id, in the server's log, the transcoder's and a paired
-  server's ([practices.md](practices.md#rust)), so one failure is one
-  search; Settings → Logs filters by it.
+- **Format**: standard error is one line per event, readable by people
+  (JSON lines with `--log-format json`, for collectors). The files are
+  always JSON lines, one object per event: `time` (UTC, to the
+  millisecond), `level`, `area`, `target`, `message`, `fields`, and
+  `request` and `route` when a request caused it. Every line a request
+  causes carries its request id, in the server's log, the transcoder's
+  and a paired server's ([practices.md](practices.md#rust)), so one
+  failure is one search; Settings → Logs filters by it. The server sends
+  it to the transcoder as `X-Request-Id`; the transcoder writes JSON
+  lines (`--log-format json`) on its standard error, which the server
+  keeps as `logs/transcoder.log` in the same shape. A line that isn't
+  JSON (a panic) is kept as a message.
+- **Areas** are what the levels, the filters and Settings → Logs name,
+  each covering parts of the code (`crates/logs/src/areas.rs`). The
+  server's: requests, signin, scan, metadata, playback, live, jobs,
+  backups, connections, database, and server for the rest. The
+  transcoder's: streams (and the rest), probing, previews, hardware,
+  ffmpeg.
 - **Levels**: error, warn, info (the default), debug, trace; set for the
   whole server or per area (`scan=debug,live=trace`) in the config file,
-  or for an hour from Settings → Logs.
+  or for an hour from Settings → Logs (`POST /api/v1/server/logs/levels`,
+  administrators only). An hour's raise isn't saved: a restart goes back
+  to the config's levels. The transcoder's levels change the same way,
+  sent to it with `PUT /v1/log`.
 - **No secrets or personal data** (OPS-2):
   - secrets never reach a log: the integrations layer redacts them, and
     addresses carrying credentials are logged without their query and
@@ -495,9 +511,20 @@ Then:
   words, and one request's lines from both by its request id; the lines
   shown can be copied with titles, paths and names replaced as in a
   support bundle ([web.md](web.md#administration)).
-- A test in CI runs a whole scenario (setup, sign-in, connections with
-  secrets, pairing, playback) at trace level and fails if any secret or
-  test person's name appears in the logs.
+- **Reading them**: `GET /api/v1/server/logs` reads a log backwards a
+  page at a time, filtered, with a place (`before`) for the page before
+  and how far back the log reaches; `/follow` sends new lines as they're
+  written, under the same filters; `/requests/{id}` gives one request's
+  lines from both logs. `?as=support` gives the lines as text with
+  titles, paths, names and addresses replaced by numbered placeholders
+  (`title-1`, `path-2`), made by the server. All are for administrators
+  with a confirmed session.
+- **Errors carry their request id** (`request_id` in the body,
+  [api.md](api.md#errors)), so an administrator can open its lines.
+- A test in CI (`crates/api/tests/log_secrets.rs`) runs a whole scenario
+  (setup, sign-in, connections with secrets, app passwords, invitations,
+  a password change) at trace level and fails if any secret or test
+  person's name appears in the log, or a line isn't the file's shape.
 
 ## Health
 

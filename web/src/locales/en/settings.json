@@ -2,7 +2,6 @@
   "notAdmin": "Settings are for the server's administrators. Ask the owner if something needs changing.",
   "notAdminNamed": "Settings are for the server's administrators. Ask {{owner}}, who runs this server, if something needs changing.",
   "forAdmins": "For administrators: the whole server's settings.",
-  "laterArea": "This area comes in a later version of Bosh. Its entry is here so Settings shows its whole shape.",
   "place": {
     "serversNamed": "The server's ({{named}})",
     "servers": "The server's",
@@ -504,6 +503,188 @@
         "confirm": "Remove {{size}}",
         "busy": "Removing…"
       }
+    }
+  },
+  "logs": {
+    "which": "Which log",
+    "server": "Server",
+    "transcoder": "Transcoder",
+    "notConnected": "Not connected",
+    "logMore": "Log more detail…",
+    "areas": {
+      "server": {
+        "requests": "Requests",
+        "signin": "Sign-in",
+        "scan": "Scan",
+        "metadata": "Metadata",
+        "playback": "Playback",
+        "live": "Live TV",
+        "jobs": "Background work",
+        "backups": "Backups",
+        "connections": "Connections",
+        "database": "Database",
+        "server": "The server"
+      },
+      "transcoder": {
+        "streams": "Streams",
+        "probing": "Probing",
+        "previews": "Previews",
+        "hardware": "Hardware",
+        "ffmpeg": "FFmpeg"
+      }
+    },
+    "levels": {
+      "error": "Error",
+      "warn": "Warning",
+      "info": "Info",
+      "debug": "Debug",
+      "trace": "Trace"
+    },
+    "filters": {
+      "label": "Filter the log",
+      "level": "Level",
+      "area": "Area",
+      "time": "Time",
+      "find": "Find",
+      "findHint": "Words in a line, or a request id",
+      "from": "From",
+      "to": "To",
+      "allAreas": "All areas",
+      "levelChoices": {
+        "all": "Everything",
+        "info": "Info and up",
+        "warn": "Warnings and errors",
+        "error": "Errors"
+      },
+      "levelShort": {
+        "all": "Everything",
+        "info": "Info and up",
+        "warn": "Warnings and errors",
+        "error": "Errors"
+      },
+      "timeChoices": {
+        "15m": "Last 15 minutes",
+        "hour": "Last hour",
+        "today": "Today",
+        "day": "Last 24 hours",
+        "week": "Last 7 days",
+        "between": "Between…"
+      },
+      "timeShort": {
+        "15m": "Last 15 minutes",
+        "hour": "Last hour",
+        "today": "Today",
+        "day": "Last 24 hours",
+        "week": "Last 7 days",
+        "between": "Between two times"
+      }
+    },
+    "following": "Following new lines",
+    "reading": "Reading earlier lines",
+    "waiting": "Waiting for the transcoder",
+    "between_one": "{{count}} line, {{from}} to {{to}}",
+    "between_other": "{{count}} lines, {{from}} to {{to}}",
+    "errors_one": "{{count}} error",
+    "errors_other": "{{count}} errors",
+    "warnings_one": "{{count}} warning",
+    "warnings_other": "{{count}} warnings",
+    "copyLines_one": "Copy {{count}} line",
+    "copyLines_other": "Copy {{count}} lines",
+    "copied_one": "Copied {{count}} line, with titles, paths and names as placeholders (<mono>title-17</mono>), as a support bundle has them.",
+    "copied_other": "Copied {{count}} lines, with titles, paths and names as placeholders (<mono>title-17</mono>), as a support bundle has them.",
+    "copyFailed": "This browser didn't let Bosh copy. Try again.",
+    "lines": "Log lines",
+    "count_one": "{{count}} line",
+    "count_other": "{{count}} lines",
+    "loadEarlier": "Load earlier lines",
+    "loadingEarlier": "Loading earlier lines…",
+    "nothingEarlier": "Nothing earlier {{when}}. A longer time shows more; the log goes back to {{day}}.",
+    "logStarts": "The log starts here, {{day}}; it keeps 4 files of 10 MB.",
+    "noFile": "Nothing's been written to this log yet.",
+    "when": {
+      "15m": "in the last 15 minutes",
+      "hour": "in the last hour",
+      "today": "today",
+      "day": "in the last 24 hours",
+      "week": "in the last 7 days",
+      "between": "between those times"
+    },
+    "none": {
+      "all": "lines",
+      "info": "lines at info or above",
+      "warn": "warnings or errors",
+      "error": "errors",
+      "sentence": "No {{what}}.",
+      "from": "from {{area}}",
+      "with": "with “{{words}}”",
+      "showAll_one": "Show the {{count}} line",
+      "showAll_other": "Show all {{count}} lines",
+      "clear": "Clear the filters"
+    },
+    "jump": "Jump to newest",
+    "jumpNew_one": " · {{count}} new line",
+    "jumpNew_other": " · {{count}} new lines",
+    "gone": "The transcoder isn't connected, since {{time}}.",
+    "goneLine": "Bosh is starting it again. Below is what it wrote before it stopped.",
+    "goneNow": "The transcoder isn't connected.",
+    "goToPlayback": "Go to Playback",
+    "showWhole": "Show the whole line",
+    "facts": {
+      "written": "Written",
+      "file": "File",
+      "request": "Request"
+    },
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "todayInSentence": "today",
+    "yesterdayInSentence": "yesterday",
+    "allOfRequest": "All this request's lines",
+    "copyOne": "Copy this line",
+    "raised": {
+      "debug": "<b>{{area}}</b> is writing debug lines until {{time}}, then goes back to {{level}}.",
+      "trace": "<b>{{area}}</b> is writing everything until {{time}}, then goes back to {{level}}.",
+      "another": "Another hour",
+      "back": "Back to {{level}} now",
+      "everyArea": "Every area",
+      "said": "{{area}} logs more detail until {{time}}.",
+      "backSaid": "{{area}} is back to {{level}}."
+    },
+    "raise": {
+      "title": "Log more detail for an hour",
+      "lede": "It goes back to {{level}} after the hour, or sooner if the server restarts.",
+      "areaOf_server": "Area of the server",
+      "areaOf_transcoder": "Area of the transcoder",
+      "how": "How much",
+      "debug": "Debug",
+      "trace": "Everything",
+      "traceHint": "Everything (trace) can write thousands of lines a minute, and the log keeps only 40 MB.",
+      "submit": "Log more until {{time}}"
+    },
+    "request": {
+      "title": "One request",
+      "back": "Logs",
+      "some": "A request",
+      "id": "Request id",
+      "when": "When",
+      "lines": "Lines",
+      "inServer_one": "{{count}} in the server's log",
+      "inServer_other": "{{count}} in the server's log",
+      "inTranscoder_one": ", {{count}} in the transcoder's",
+      "inTranscoder_other": ", {{count}} in the transcoder's",
+      "outcome": "Outcome",
+      "error": "Ended in an error",
+      "warn": "Finished, with a warning",
+      "fine": "Finished",
+      "story": "Oldest first, as it happened",
+      "notFound": "No lines carry the request id <mono>{{id}}</mono>.",
+      "notFoundLine": "The logs go back to {{day}} here; an older request's lines are gone.",
+      "notFoundNoLog": "The logs hold nothing yet.",
+      "whole": "See the whole log",
+      "whenRange": "{{day}}, {{from}} to {{to}}"
+    },
+    "files": {
+      "server": "logs/bosh.log",
+      "transcoder": "logs/transcoder.log"
     }
   }
 }

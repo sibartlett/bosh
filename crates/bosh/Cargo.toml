@@ -26,6 +26,7 @@ integrations.workspace = true
 jobs.workspace = true
 jellyfin.workspace = true
 limits.workspace = true
+logs.workspace = true
 live.workspace = true
 live-api.workspace = true
 live-hdhomerun = { workspace = true, optional = true }

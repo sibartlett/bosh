@@ -88,6 +88,19 @@ impl fmt::Debug for Transcoder {
     }
 }
 
+/// What every request to the transcoder carries besides its token: the id
+/// of the request it's part of, so the transcoder's lines name it too
+/// (ops.md#logs).
+fn carried() -> reqwest::header::HeaderMap {
+    let mut headers = reqwest::header::HeaderMap::new();
+    if let Some(id) = context::RequestId::current()
+        && let Ok(value) = reqwest::header::HeaderValue::from_str(&id.to_string())
+    {
+        headers.insert("x-request-id", value);
+    }
+    headers
+}
+
 /// The TLS provider is installed once, as `integrations` does: reqwest's
 /// client takes one even for plain HTTP.
 fn install_tls_provider() {
@@ -177,7 +190,8 @@ impl Transcoder {
             return Err(TranscoderError::Unreadable("a set's id isn't a name".into()));
         }
         let url = self.url(&format!("v1/trickplay/{id}/{n}.jpg"))?;
-        let response = self.client.get(url).bearer_auth(&*self.token).timeout(SHEET_TIMEOUT).send().await;
+        let response =
+            self.client.get(url).bearer_auth(&*self.token).headers(carried()).timeout(SHEET_TIMEOUT).send().await;
         answer_at_most(response, SHEET_AT_MOST).await
     }
 
@@ -197,7 +211,8 @@ impl Transcoder {
     /// is ended.
     pub async fn delete_job(&self, id: &str) -> Result<(), TranscoderError> {
         let url = self.job_url(id, None)?;
-        let response = self.client.delete(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        let response =
+            self.client.delete(url).bearer_auth(&*self.token).headers(carried()).timeout(SHORT_TIMEOUT).send().await;
         match answer(response).await {
             Ok(_) => Ok(()),
             Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
@@ -214,6 +229,7 @@ impl Transcoder {
             .client
             .get(url)
             .bearer_auth(&*self.token)
+            .headers(carried())
             .timeout(FILE_TIMEOUT)
             .send()
             .await
@@ -238,6 +254,7 @@ impl Transcoder {
             .client
             .post(url)
             .bearer_auth(&*self.token)
+            .headers(carried())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body)
             .timeout(SUBTITLES_TIMEOUT)
@@ -260,7 +277,26 @@ impl Transcoder {
             return Err(TranscoderError::Unreadable("a job's id isn't a name".into()));
         }
         let url = self.url(&format!("v1/jobs/{id}/touch"))?;
-        let response = self.client.post(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        let response =
+            self.client.post(url).bearer_auth(&*self.token).headers(carried()).timeout(SHORT_TIMEOUT).send().await;
+        answer(response).await.map(drop)
+    }
+
+    /// Its log levels from now on (`PUT /v1/log`).
+    pub async fn set_log_filter(&self, filter: &str) -> Result<(), TranscoderError> {
+        let url = self.url("v1/log")?;
+        let body = serde_json::to_vec(&transcoder_api::LogFilterRequest { filter: filter.to_owned() })
+            .map_err(|err| TranscoderError::Unreadable(err.to_string()))?;
+        let response = self
+            .client
+            .put(url)
+            .bearer_auth(&*self.token)
+            .headers(carried())
+            .header(reqwest::header::CONTENT_TYPE, "application/json")
+            .body(body)
+            .timeout(SHORT_TIMEOUT)
+            .send()
+            .await;
         answer(response).await.map(drop)
     }
 
@@ -316,6 +352,7 @@ impl Transcoder {
             .client
             .put(url)
             .bearer_auth(&*self.token)
+            .headers(carried())
             .header(reqwest::header::CONTENT_TYPE, "video/mp2t")
             .body(reqwest::Body::wrap_stream(input))
             .send()
@@ -326,7 +363,8 @@ impl Transcoder {
     /// A live channel's state, and what it makes of its input.
     pub async fn live_status(&self, id: &str) -> Result<LiveStatus, TranscoderError> {
         let url = self.live_url(id, None)?;
-        let response = self.client.get(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        let response =
+            self.client.get(url).bearer_auth(&*self.token).headers(carried()).timeout(SHORT_TIMEOUT).send().await;
         let body = answer(response).await?;
         serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))
     }
@@ -339,6 +377,7 @@ impl Transcoder {
             .client
             .get(url)
             .bearer_auth(&*self.token)
+            .headers(carried())
             .timeout(FILE_TIMEOUT)
             .send()
             .await
@@ -355,7 +394,8 @@ impl Transcoder {
     /// Ends a live channel; one already gone is ended.
     pub async fn delete_live(&self, id: &str) -> Result<(), TranscoderError> {
         let url = self.live_url(id, None)?;
-        let response = self.client.delete(url).bearer_auth(&*self.token).timeout(SHORT_TIMEOUT).send().await;
+        let response =
+            self.client.delete(url).bearer_auth(&*self.token).headers(carried()).timeout(SHORT_TIMEOUT).send().await;
         match answer(response).await {
             Ok(_) | Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
             Err(err) => Err(err),
@@ -391,7 +431,7 @@ impl Transcoder {
         timeout: Duration,
     ) -> Result<T, TranscoderError> {
         let url = self.url(path)?;
-        let response = self.client.get(url).bearer_auth(&*self.token).timeout(timeout).send().await;
+        let response = self.client.get(url).bearer_auth(&*self.token).headers(carried()).timeout(timeout).send().await;
         let body = answer(response).await?;
         serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))
     }
@@ -408,6 +448,7 @@ impl Transcoder {
             .client
             .post(url)
             .bearer_auth(&*self.token)
+            .headers(carried())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(body)
             .timeout(timeout)
