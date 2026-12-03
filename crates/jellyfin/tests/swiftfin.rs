@@ -1350,10 +1350,14 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
         assert!(s.items(&token, &search(kind, "sev")).await.is_empty(), "{kind}");
     }
 
-    // A member profile doesn't see labels: the Tags filter answers none,
-    // and the filters list none.
+    // A member profile without limits is an adult's, and sees labels; a
+    // limited one doesn't: the Tags filter answers none, and the filters
+    // list none.
     let profile = Uuid::parse_str(&user).unwrap();
     run(&s.db, "UPDATE profiles SET role = 3, main = 0 WHERE id = ?1", profile).await;
+    assert_eq!(names(&s.items(&token, &shows("tags=Office")).await), ["Severance"]);
+    let limited = limits::Limits { hidden: vec!["Gore".into()], ..limits::Limits::default() };
+    s.limits.set(profile, limited).await.unwrap();
     assert!(s.items(&token, &shows("tags=Office")).await.is_empty());
     let filters = s.get(&token, &format!("/Items/Filters2?parentId={library}")).await;
     assert_eq!(filters["Tags"], json!([]));
@@ -1681,6 +1685,13 @@ async fn shows_are_ordered_by_what_was_done_on_episodes_the_profile_sees() {
     times(fourth, 5).await;
     let page = catalog.query_works(&access, &sorted(catalog::WorksSort::TimesWatched)).await.unwrap();
     assert_eq!(shows(page), [bluey, severance]);
+    // The same for shows named by id, gathered rather than queried, by
+    // their episodes the profile sees, not their own rows.
+    limit(&s, &user, hiding("Gore")).await;
+    for sort in ["DatePlayed", "PlayCount"] {
+        let named = format!("/Items?ids={},{}&sortBy={sort}&sortOrder=Descending", hex(severance), hex(bluey));
+        assert_eq!(names(&s.items(&token, &named).await), ["Bluey", "Severance"], "{sort}");
+    }
 
     // With the episode it saw undone, Severance is begun only on the
     // hidden one: not started, as far as the profile can tell.

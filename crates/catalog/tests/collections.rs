@@ -452,3 +452,123 @@ async fn a_library_lists_its_collections_by_title_newest_or_last_changed() {
     f.catalog.add_to_collection(made[0], &[heat], tool).await.unwrap();
     assert_eq!(f.catalog.collection(made[0]).await.unwrap().unwrap().seq, taken.seq);
 }
+
+#[tokio::test]
+async fn pins_at_the_same_moment_never_fill_rows_past_their_limit() {
+    let (f, _) = movies().await;
+    let manual = |n: usize| NewCollection {
+        library: MOVIES,
+        title: format!("Pinned {n}"),
+        summary: None,
+        rule: None,
+        works: Vec::new(),
+        builtin: None,
+        kept_by: None,
+    };
+    let mut ids = Vec::new();
+    for n in 0..catalog::ROWS_AT_MOST + 2 {
+        ids.push(f.catalog.add_collection(manual(n)).await.unwrap().id);
+    }
+    let (first, rest) = ids.split_at(catalog::ROWS_AT_MOST - 1);
+    assert!(f.catalog.set_rows(RowPlace::Home, first).await.unwrap());
+    // Room for one: of three at once, one goes on, last.
+    let pin = |id: Uuid| f.catalog.pin_row(RowPlace::Home, id, true);
+    let (a, b, c) = tokio::join!(pin(rest[0]), pin(rest[1]), pin(rest[2]));
+    let pinned = [a.unwrap(), b.unwrap(), c.unwrap()];
+    assert_eq!(pinned.iter().filter(|p| **p == Some(true)).count(), 1, "{pinned:?}");
+    assert_eq!(pinned.iter().filter(|p| **p == Some(false)).count(), 2, "{pinned:?}");
+    let home = f.catalog.row_collections(RowPlace::Home).await.unwrap();
+    assert_eq!(home.len(), catalog::ROWS_AT_MOST);
+    assert_eq!(&home[..first.len()].iter().map(|c| c.id).collect::<Vec<_>>(), first, "the others stay, in order");
+    // Taken off, it makes room; one there already is left as it is.
+    assert_eq!(f.catalog.pin_row(RowPlace::Home, first[0], false).await.unwrap(), Some(true));
+    assert_eq!(f.catalog.pin_row(RowPlace::Home, first[1], true).await.unwrap(), Some(true));
+    assert_eq!(f.catalog.row_collections(RowPlace::Home).await.unwrap().len(), catalog::ROWS_AT_MOST - 1);
+    // A library's home takes only its own.
+    assert_eq!(f.catalog.pin_row(RowPlace::Library(OTHER), first[0], true).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn an_empty_viewer_collection_is_listed_unless_limits_empty_it() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    for work in [inception, heat, up] {
+        f.sql(
+            "INSERT INTO work_states (profile_id, work_id, watched, times_watched, seq) VALUES (?2, ?1, 1, 1, 0)",
+            work,
+            PROFILE,
+        )
+        .await;
+    }
+    // Unwatched, or (any) in My List and unwatched: both about the viewer.
+    let rules = [
+        json!({ "version": 1, "kind": "movie", "match": { "all": [
+            { "field": "watch_state", "op": "is", "values": ["unwatched"] } ] } }),
+        json!({ "version": 1, "kind": "movie", "match": { "any": [
+            { "field": "in_my_list", "op": "is", "values": [true] },
+            { "all": [ { "field": "genre", "op": "is", "values": ["Family"] },
+                       { "field": "watch_state", "op": "is", "values": ["unwatched"] } ] } ] } }),
+    ];
+    let all = Access::everything();
+    // Limits that let through only works labelled as none here are.
+    let nothing = Access::new(None, vec![Rule { only: true, shown: vec!["Kids".into()], ..Rule::default() }]);
+    for (n, rule) in rules.into_iter().enumerate() {
+        let made = f
+            .catalog
+            .add_collection(NewCollection {
+                library: MOVIES,
+                title: format!("Not seen {n}"),
+                summary: None,
+                rule: Some(SmartRule::parse(&rule).unwrap()),
+                works: Vec::new(),
+                builtin: None,
+                kept_by: None,
+            })
+            .await
+            .unwrap();
+        let (_, count) = f.catalog.collection_works(&all, PROFILE, &made, None, 0, 1).await.unwrap();
+        assert_eq!(count, 0, "all watched");
+        assert!(f.catalog.listed_when_empty(&all, PROFILE, &made).await.unwrap(), "emptied by what it watched");
+        assert!(!f.catalog.listed_when_empty(&nothing, PROFILE, &made).await.unwrap(), "emptied by its limits");
+    }
+}
+
+#[tokio::test]
+async fn a_shuffle_lasts_the_day_in_the_servers_time_zone() {
+    let (f, _) = movies().await;
+    let rule = SmartRule::parse(&json!({ "version": 1, "kind": "movie", "sort": { "by": "random" } })).unwrap();
+    let all = Access::everything();
+    // New York: 23:30 UTC is 18:30 there, and an hour on, past UTC's
+    // midnight, it's the same day there still.
+    let context = Context::new(f.clock.clone(), Arc::new(SeededRandom::new(7)));
+    context.set_zone(context::Zone::named("America/New_York").unwrap());
+    let catalog = Catalog::new(context, f.db.clone());
+    let order = async || -> Vec<Uuid> {
+        let found = catalog.evaluate_rule(&all, PROFILE, &rule, RuleScope::Everywhere, 0, 10).await.unwrap();
+        found.items.into_iter().map(|w| w.id).collect()
+    };
+    let to_midnight = 86_400 - NOW % 86_400;
+    f.clock.advance(std::time::Duration::from_secs(to_midnight - 1800));
+    let before = order().await;
+    assert_eq!(before.len(), 4);
+    f.clock.advance(std::time::Duration::from_secs(3600));
+    assert_eq!(order().await, before, "the same day in New York");
+}
+
+#[tokio::test]
+async fn replacing_a_playlists_entries_keeps_those_the_caller_doesnt_see_in_place() {
+    let (f, [inception, heat, up, paddington]) = movies().await;
+    let all = Access::everything();
+    let playlist = f.catalog.add_playlist(&all, PROFILE, "Mixed", None, &[heat, paddington, up]).await.unwrap();
+    let hidden = Access::new(Some(vec![MOVIES]), Vec::<Rule>::new());
+    // Seen through Movies alone: Heat and Up, replaced by Up, Inception,
+    // Heat; Paddington stays between where the first two were.
+    let seen: Vec<Uuid> = f.catalog.playlist_entries(&hidden, &playlist).await.unwrap().iter().map(|e| e.id).collect();
+    f.catalog.replace_playlist_entries(&hidden, PROFILE, playlist.id, &seen, &[up, inception, heat]).await.unwrap();
+    let works: Vec<Uuid> = f.catalog.playlist_entries(&all, &playlist).await.unwrap().iter().map(|e| e.work).collect();
+    assert_eq!(works, [up, paddington, inception, heat]);
+    // Fewer than were seen: the rest's places go.
+    let seen: Vec<Uuid> = f.catalog.playlist_entries(&hidden, &playlist).await.unwrap().iter().map(|e| e.id).collect();
+    f.catalog.replace_playlist_entries(&hidden, PROFILE, playlist.id, &seen, &[heat]).await.unwrap();
+    let works: Vec<Uuid> = f.catalog.playlist_entries(&all, &playlist).await.unwrap().iter().map(|e| e.work).collect();
+    assert_eq!(works, [heat, paddington]);
+}

@@ -310,3 +310,56 @@ async fn a_library_lists_the_profiles_place_in_each_work() {
     let theirs = s.json(ALEX, &format!("/api/v1/libraries/{}/works", s.library)).await;
     assert!(theirs["items"].as_array().unwrap().iter().all(|w| w.get("resume").is_none()));
 }
+
+/// Collections of one title in two libraries are one row on Home, merged
+/// into the order they share; one in its own order is joined after the
+/// other instead (catalog.md#pinned-rows).
+#[tokio::test]
+async fn same_titled_collections_merge_into_the_order_they_share() {
+    let s = server().await;
+    let media = tempfile::tempdir().unwrap();
+    std::fs::write(media.path().join("Alien (1979).mkv"), b"alien").unwrap();
+    let connection = sources_local::this_computer(&s.connections).await.unwrap();
+    let films = s
+        .catalog
+        .add_library(NewLibrary {
+            name: "Films".into(),
+            kind: "movies".into(),
+            language: "en".into(),
+            country: "US".into(),
+            locations: vec![NewLocation { connection, root: media.path().to_str().unwrap().to_owned() }],
+        })
+        .await
+        .unwrap();
+    scan::Scanner::new(s.context.clone(), s.catalog.clone(), s.connections.clone())
+        .scan(films.locations[0].id, || false)
+        .await
+        .unwrap();
+    // Smart ones sorted by title, the order they share.
+    let favorites = |library: Uuid| catalog::NewCollection {
+        library,
+        title: "Favorites".into(),
+        summary: None,
+        rule: Some(
+            catalog::SmartRule::parse(&serde_json::json!({ "version": 1, "kind": "movie", "sort": { "by": "title" },
+                "match": { "all": [ { "field": "title", "op": "is", "values": ["Ronin", "Heat", "Alien"] } ] } }))
+            .unwrap(),
+        ),
+        works: Vec::new(),
+        builtin: None,
+        kept_by: None,
+    };
+    let ours = s.catalog.add_collection(favorites(s.library)).await.unwrap();
+    let theirs = s.catalog.add_collection(favorites(films.library.id)).await.unwrap();
+    s.catalog.set_rows(catalog::RowPlace::Home, &[ours.id, theirs.id]).await.unwrap();
+    let row = async || {
+        let home = s.json(ALEX, "/api/v1/home").await;
+        let rows = home["rows"].as_array().unwrap().clone();
+        let row = rows.into_iter().find(|r| r["title"] == "Favorites").expect("the row");
+        titles(&row).into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(row().await, ["Alien", "Heat", "Ronin"], "both by title: one order");
+    let by_release = catalog::CollectionChange { sort: Some("release".into()), ..Default::default() };
+    s.catalog.change_collection(ours.id, by_release).await.unwrap();
+    assert_eq!(row().await, ["Heat", "Ronin", "Alien"], "orders of their own: one after the other");
+}

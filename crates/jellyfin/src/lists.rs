@@ -27,8 +27,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use catalog::{
-    Access, BOX_SET_LISTED_FROM, BoxSetCover, BoxSetPart, BoxSetView, CatalogError, Collection, NewCollection,
-    Playlist, SmartRule,
+    Access, BOX_SET_LISTED_FROM, BoxSetCover, BoxSetPart, BoxSetView, CatalogError, Collection, NewCollection, Playlist,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -81,7 +80,8 @@ async fn box_sets(
 
 /// `collection` with how many works it has for the caller and its first,
 /// if it's a box set the caller sees: not a built-in one, and with
-/// something in it for it (or a rule about the person looking).
+/// something in it for it (or emptied only by its conditions about the
+/// person looking, not by its limits).
 async fn shown(
     jellyfin: &Jellyfin,
     caller: &Caller,
@@ -93,8 +93,11 @@ async fn shown(
     let access = &caller.limits.access;
     let (first, count) =
         jellyfin.inner.catalog.collection_works(access, caller.token.profile, &collection, None, 0, 1).await?;
-    let for_the_viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
-    Ok((count > 0 || for_the_viewer).then(|| (collection, count, first.first().copied())))
+    let catalog = &jellyfin.inner.catalog;
+    if count == 0 && !catalog.listed_when_empty(access, caller.token.profile, &collection).await? {
+        return Ok(None);
+    }
+    Ok(Some((collection, count, first.first().copied())))
 }
 
 /// The box set `id`, if the caller sees it: in a library it sees, as

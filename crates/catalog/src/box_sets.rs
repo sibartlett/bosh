@@ -459,17 +459,14 @@ impl Catalog {
         if films.len() < 2 && !access.is_everything() {
             return Ok(None);
         }
-        let here = self.ordered_with_dates(set, &films).await?;
         let Some(mut view) = self.views(access, &[set], &films).await?.pop() else {
             return Ok(None);
         };
         // The films here only, and the years they span.
+        let parts = self.parts_of(&[set]).await?;
+        let here = ordered_with_dates(set, parts.get(&set).map_or(&[], Vec::as_slice), &films);
         view.parts.retain(|p| matches!(p, BoxSetPart::Here(_)));
-        view.years = here
-            .iter()
-            .filter(|(p, _)| matches!(p, BoxSetPart::Here(_)))
-            .filter_map(|(_, y)| *y)
-            .fold(None, |span: Option<(i32, i32)>, y| Some(span.map_or((y, y), |(a, b)| (a.min(y), b.max(y)))));
+        view.years = span(here.iter().filter(|(p, _)| matches!(p, BoxSetPart::Here(_))).filter_map(|(_, y)| *y));
         Ok(Some(view))
     }
 
@@ -706,6 +703,33 @@ impl Catalog {
         Ok(())
     }
 
+    /// Writes again each box set's sort name that [`crate::sort_title`]
+    /// makes otherwise now: those carried over from collections by a
+    /// migration, which lower-cased ASCII alone. How many changed.
+    pub async fn sort_box_sets(&self) -> Result<u64, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let sets =
+            sqlx::query!(r#"SELECT id AS "id!: Uuid", name, sort_name FROM box_sets"#).fetch_all(&mut *tx).await?;
+        let changed: Vec<(Uuid, String)> = sets
+            .into_iter()
+            .filter_map(|s| {
+                let sorted = crate::sort_title(&s.name);
+                (sorted != s.sort_name).then_some((s.id, sorted))
+            })
+            .collect();
+        if changed.is_empty() {
+            return Ok(0);
+        }
+        let seq = next_seq(&mut tx).await?;
+        for (id, sort_name) in &changed {
+            sqlx::query!("UPDATE box_sets SET sort_name = ?2, seq = ?3 WHERE id = ?1", id, sort_name, seq)
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        Ok(u64::try_from(changed.len()).unwrap_or(u64::MAX))
+    }
+
     /// Box set `id`'s own chosen picture of `kind`, once fetched.
     pub async fn box_set_picture(&self, id: Uuid, kind: &str) -> Result<Option<Picture>, CatalogError> {
         let row = sqlx::query!(
@@ -726,23 +750,40 @@ impl Catalog {
         }))
     }
 
-    /// Box set `id`'s poster as chosen: the film whose poster an
+    /// Each of `sets`' posters as chosen: the film whose poster an
     /// administrator chose, if one is; and its own picture, fetched, that's
-    /// chosen, else the provider's best.
-    async fn own_posters(&self, id: Uuid) -> Result<(Option<Uuid>, Option<Picture>), CatalogError> {
+    /// chosen, else the provider's best. In one query.
+    async fn own_posters(&self, sets: &[Uuid]) -> Result<HashMap<Uuid, OwnPosters>, CatalogError> {
+        let ids = crate::played::as_json(sets);
         let rows = sqlx::query!(
-            r#"SELECT source, chosen AS "chosen!: bool", blob, width, height, film_id AS "film?: Uuid" FROM artwork
-               WHERE box_set_id = ?1 AND kind = 'poster' ORDER BY chosen DESC, rank, id"#,
-            id
+            r#"SELECT box_set_id AS "set!: Uuid", source, chosen AS "chosen!: bool", blob, width, height,
+                      film_id AS "film?: Uuid" FROM artwork
+               WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) AND kind = 'poster'
+               ORDER BY box_set_id, chosen DESC, rank, id"#,
+            ids
         )
         .fetch_all(self.db.read())
         .await?;
-        let film = rows.iter().find_map(|r| r.film.filter(|_| r.chosen));
-        let picture = rows.iter().filter(|r| r.film.is_none() && (r.chosen || r.source == "provider")).find_map(|r| {
-            let hash = hash_of(r.blob.as_deref()?)?.to_owned();
-            Some(Picture { kind: "poster".to_owned(), hash, width: r.width, height: r.height })
-        });
-        Ok((film, picture))
+        let mut out: HashMap<Uuid, OwnPosters> = HashMap::new();
+        for r in rows {
+            let (film, picture) = out.entry(r.set).or_default();
+            if film.is_none() && r.chosen {
+                *film = r.film;
+            }
+            if picture.is_none()
+                && r.film.is_none()
+                && (r.chosen || r.source == "provider")
+                && let Some(hash) = r.blob.as_deref().and_then(hash_of)
+            {
+                *picture = Some(Picture {
+                    kind: "poster".to_owned(),
+                    hash: hash.to_owned(),
+                    width: r.width,
+                    height: r.height,
+                });
+            }
+        }
+        Ok(out)
     }
 
     /// The films of box sets a profile with `access` may see: of `sets`
@@ -807,70 +848,47 @@ impl Catalog {
     /// Box set `set`'s parts in release order: its `films` (one set's,
     /// as a profile may see them), and the parts the server doesn't have.
     async fn ordered(&self, set: Uuid, films: &[Film]) -> Result<Vec<BoxSetPart>, CatalogError> {
-        Ok(self.ordered_with_dates(set, films).await?.into_iter().map(|(part, _)| part).collect())
+        let parts = self.parts_of(&[set]).await?;
+        Ok(ordered_with_dates(set, parts.get(&set).map_or(&[], Vec::as_slice), films)
+            .into_iter()
+            .map(|(part, _)| part)
+            .collect())
     }
 
-    /// As [`Catalog::ordered`], with each part's year.
-    async fn ordered_with_dates(
-        &self,
-        set: Uuid,
-        films: &[Film],
-    ) -> Result<Vec<(BoxSetPart, Option<i32>)>, CatalogError> {
-        let parts = sqlx::query!(
-            r#"SELECT position, provider_id, title, date FROM box_set_parts WHERE box_set_id = ?1 ORDER BY position"#,
-            set
+    /// The provider's parts of each of `sets`, in its order, in one query.
+    async fn parts_of(&self, sets: &[Uuid]) -> Result<HashMap<Uuid, Vec<PartRow>>, CatalogError> {
+        let ids = crate::played::as_json(sets);
+        let rows = sqlx::query!(
+            r#"SELECT box_set_id AS "set!: Uuid", position, provider_id, title, date FROM box_set_parts
+               WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY box_set_id, position"#,
+            ids
         )
         .fetch_all(self.db.read())
         .await?;
-        let mut here: Vec<&Film> = films.iter().filter(|f| f.set == set).collect();
-        // Each part by its place: no date last, then its date, then the
-        // provider's position.
-        type Place = (bool, String, i64);
-        let mut keyed: Vec<(Place, BoxSetPart, Option<i32>)> = Vec::new();
-        for part in &parts {
-            let found = here.iter().position(|f| f.provider_id.as_deref() == Some(part.provider_id.as_str()));
-            let date = part.date.clone();
-            match found {
-                Some(at) => {
-                    let film = here.remove(at);
-                    let date = date.or_else(|| film.date.clone());
-                    let year = year_of(date.as_deref()).or(film.year.and_then(|y| i32::try_from(y).ok()));
-                    keyed.push((
-                        (date.is_none(), date.unwrap_or_default(), part.position),
-                        BoxSetPart::Here(film.work),
-                        year,
-                    ));
-                }
-                None => {
-                    let year = year_of(date.as_deref());
-                    keyed.push((
-                        (date.is_none(), date.unwrap_or_default(), part.position),
-                        BoxSetPart::Missing { title: part.title.clone(), year },
-                        year,
-                    ));
-                }
-            }
+        let mut parts: HashMap<Uuid, Vec<PartRow>> = HashMap::new();
+        for r in rows {
+            parts.entry(r.set).or_default().push(PartRow {
+                position: r.position,
+                provider_id: r.provider_id,
+                title: r.title,
+                date: r.date,
+            });
         }
-        // Films here the provider's parts don't list (or not yet read),
-        // by their own dates.
-        for film in here {
-            let date = film.date.clone().or_else(|| film.year.map(|y| y.to_string()));
-            let year = year_of(date.as_deref());
-            keyed.push(((date.is_none(), date.unwrap_or_default(), i64::MAX), BoxSetPart::Here(film.work), year));
-        }
-        keyed.sort_by(|a, b| a.0.cmp(&b.0));
-        Ok(keyed.into_iter().map(|(_, part, year)| (part, year)).collect())
+        Ok(parts)
     }
 
-    /// The views of `sets` a profile with `access` sees, from `films`.
+    /// The views of `sets` a profile with `access` sees, from `films`: a
+    /// few queries for them all, not for each.
     async fn views(&self, access: &Access, sets: &[Uuid], films: &[Film]) -> Result<Vec<BoxSetView>, CatalogError> {
         if sets.is_empty() {
             return Ok(Vec::new());
         }
         let whole = access.is_everything();
-        let mut out = Vec::with_capacity(sets.len());
+        let parts = self.parts_of(sets).await?;
+        let mut own = self.own_posters(sets).await?;
+        let mut views = Vec::with_capacity(sets.len());
         for set in entries(self, Some(sets)).await? {
-            let ordered = self.ordered_with_dates(set.id, films).await?;
+            let ordered = ordered_with_dates(set.id, parts.get(&set.id).map_or(&[], Vec::as_slice), films);
             let have = ordered.iter().filter(|(p, _)| matches!(p, BoxSetPart::Here(_))).count();
             if have == 0 {
                 continue;
@@ -878,24 +896,28 @@ impl Catalog {
             let given: Vec<(BoxSetPart, Option<i32>)> =
                 ordered.into_iter().filter(|(p, _)| whole || matches!(p, BoxSetPart::Here(_))).collect();
             let of = whole.then_some(given.len());
-            let years = given
-                .iter()
-                .filter_map(|(_, y)| *y)
-                .fold(None, |span: Option<(i32, i32)>, y| Some(span.map_or((y, y), |(a, b)| (a.min(y), b.max(y)))));
+            let years = span(given.iter().filter_map(|(_, y)| *y));
             let parts: Vec<BoxSetPart> = given.into_iter().map(|(p, _)| p).collect();
-            let works: Vec<Uuid> =
-                parts.iter().filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None }).collect();
-            let posters = self.chosen_pictures(&works, "poster").await?;
-            let (film, own) = self.own_posters(set.id).await?;
+            views.push(BoxSetView { set, parts, have, of, years, cover: None });
+        }
+        let works: Vec<Uuid> = views
+            .iter()
+            .flat_map(|v| v.parts.iter().filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None }))
+            .collect();
+        let posters = self.chosen_pictures(&works, "poster").await?;
+        let mut out = Vec::with_capacity(views.len());
+        for mut view in views {
+            let (film, own) = own.remove(&view.set.id).unwrap_or_default();
+            let mut works = view.parts.iter().filter_map(|p| if let BoxSetPart::Here(w) = p { Some(*w) } else { None });
             // A film's poster an administrator chose, as that film's is
             // now, for a profile that may see it; else the set's own from
             // the provider; else its first film the profile may see, never
             // one it may not.
-            let cover = film
+            view.cover = film
                 .and_then(|f| posters.get(&f).map(|p| BoxSetCover::Film(f, p.clone())))
                 .or_else(|| own.map(BoxSetCover::Own))
-                .or_else(|| works.iter().find_map(|w| posters.get(w).map(|p| BoxSetCover::Film(*w, p.clone()))));
-            out.push(BoxSetView { set, parts, have, of, years, cover });
+                .or_else(|| works.find_map(|w| posters.get(&w).map(|p| BoxSetCover::Film(w, p.clone()))));
+            out.push(view);
         }
         Ok(out)
     }
@@ -908,6 +930,67 @@ pub struct BoxSetsPage {
     pub items: Vec<BoxSetView>,
     pub total: i64,
     pub next: Option<(String, Uuid)>,
+}
+
+/// A box set's chosen film, and its own poster (see
+/// [`Catalog::own_posters`]).
+type OwnPosters = (Option<Uuid>, Option<Picture>);
+
+/// A part of a box set as its provider lists it.
+struct PartRow {
+    position: i64,
+    provider_id: String,
+    title: String,
+    date: Option<String>,
+}
+
+/// The first and last of `years`.
+fn span(years: impl Iterator<Item = i32>) -> Option<(i32, i32)> {
+    years.fold(None, |span, y| Some(span.map_or((y, y), |(a, b): (i32, i32)| (a.min(y), b.max(y)))))
+}
+
+/// Box set `set`'s parts in release order, each with its year: its
+/// `films` (as a profile may see them; other sets' are passed over), and
+/// its provider's `parts` the server doesn't have.
+fn ordered_with_dates(set: Uuid, parts: &[PartRow], films: &[Film]) -> Vec<(BoxSetPart, Option<i32>)> {
+    let mut here: Vec<&Film> = films.iter().filter(|f| f.set == set).collect();
+    // Each part by its place: no date last, then its date, then the
+    // provider's position.
+    type Place = (bool, String, i64);
+    let mut keyed: Vec<(Place, BoxSetPart, Option<i32>)> = Vec::new();
+    for part in parts {
+        let found = here.iter().position(|f| f.provider_id.as_deref() == Some(part.provider_id.as_str()));
+        let date = part.date.clone();
+        match found {
+            Some(at) => {
+                let film = here.remove(at);
+                let date = date.or_else(|| film.date.clone());
+                let year = year_of(date.as_deref()).or(film.year.and_then(|y| i32::try_from(y).ok()));
+                keyed.push((
+                    (date.is_none(), date.unwrap_or_default(), part.position),
+                    BoxSetPart::Here(film.work),
+                    year,
+                ));
+            }
+            None => {
+                let year = year_of(date.as_deref());
+                keyed.push((
+                    (date.is_none(), date.unwrap_or_default(), part.position),
+                    BoxSetPart::Missing { title: part.title.clone(), year },
+                    year,
+                ));
+            }
+        }
+    }
+    // Films here the provider's parts don't list (or not yet read), by
+    // their own dates.
+    for film in here {
+        let date = film.date.clone().or_else(|| film.year.map(|y| y.to_string()));
+        let year = year_of(date.as_deref());
+        keyed.push(((date.is_none(), date.unwrap_or_default(), i64::MAX), BoxSetPart::Here(film.work), year));
+    }
+    keyed.sort_by(|a, b| a.0.cmp(&b.0));
+    keyed.into_iter().map(|(_, part, year)| (part, year)).collect()
 }
 
 /// The box sets named, as they're kept; every one where `None`.

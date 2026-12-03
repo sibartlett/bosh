@@ -182,8 +182,8 @@ fn built_in_key(builtin: &str) -> Option<&'static str> {
 }
 
 /// `collections` as `profile` sees them, through `access`: those left with
-/// nothing for it left out, unless `all` (administrators, who keep them)
-/// or their rule is about the person looking.
+/// nothing for it left out, unless `admin` (administrators keep them) or
+/// only their conditions about the person looking empty them.
 pub(crate) async fn infos(
     state: &AppState,
     language: Lang,
@@ -199,8 +199,7 @@ pub(crate) async fn infos(
     let mut infos = Vec::with_capacity(collections.len());
     for collection in collections {
         let (count, first) = counts.get(&collection.id).cloned().unwrap_or_default();
-        let viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
-        if count == 0 && !viewer && !admin {
+        if count == 0 && !admin && !state.catalog.listed_when_empty(access, profile, &collection).await? {
             continue;
         }
         let poster = match first.first().and_then(|w| summaries.remove(w)) {
@@ -244,7 +243,8 @@ fn info(
 }
 
 /// The collection `id` if `viewer` may see it: in a library it sees, with
-/// something in it for it (or its rule about the person looking);
+/// something in it for it (or emptied only by its conditions about the
+/// person looking);
 /// administrators see every one.
 async fn visible(
     state: &AppState,
@@ -256,8 +256,7 @@ async fn visible(
         return Ok(None);
     };
     let (_, count) = state.catalog.collection_works(access, viewer.profile, &collection, None, 0, 1).await?;
-    let for_the_viewer = collection.rule.as_ref().is_some_and(SmartRule::for_the_viewer);
-    if count == 0 && !for_the_viewer && !viewer.admin {
+    if count == 0 && !viewer.admin && !state.catalog.listed_when_empty(access, viewer.profile, &collection).await? {
         return Ok(None);
     }
     Ok(Some((collection, count)))
@@ -653,6 +652,15 @@ pub(crate) async fn add(
         Err(err) => return failed(&err),
     };
     if let Err(err) = pin(&state, &made, Some(request.on_home), Some(request.on_library_home)).await {
+        // Rows filled meanwhile: nothing's kept, as when they were full
+        // before. Otherwise it's made, and the error says what failed.
+        if matches!(err, CatalogError::Invalid { why: "catalog.collections.tooManyRows", .. }) {
+            if let Err(err) = state.catalog.remove_collection(made.id).await {
+                tracing::error!("a collection refused a row can't be taken back: {err}");
+            }
+        } else {
+            crate::libraries::publish(&state, library);
+        }
         return failed(&err);
     }
     crate::libraries::publish(&state, library);
@@ -712,30 +720,23 @@ async fn room(state: &AppState, place: RowPlace, wanted: bool, there: bool) -> R
 }
 
 /// Puts `collection` on Home's rows or its library's home, last, or takes
-/// it off: `None` leaves it as it is.
+/// it off: `None` leaves it as it is. Each place is changed in one step, so
+/// pins at the same moment can't fill a place past its limit; a place
+/// found full is refused on its field.
 async fn pin(
     state: &AppState,
     collection: &Collection,
     home: Option<bool>,
     library_home: Option<bool>,
 ) -> Result<(), CatalogError> {
-    for (place, wanted, there) in [
-        (RowPlace::Home, home, collection.home_position.is_some()),
-        (RowPlace::Library(collection.library), library_home, collection.library_position.is_some()),
+    for (place, wanted, there, field) in [
+        (RowPlace::Home, home, collection.home_position.is_some(), "on_home"),
+        (RowPlace::Library(collection.library), library_home, collection.library_position.is_some(), "on_library_home"),
     ] {
-        let Some(wanted) = wanted.filter(|w| *w != there) else { continue };
-        let mut rows: Vec<Uuid> = state
-            .catalog
-            .row_collections(place)
-            .await?
-            .into_iter()
-            .map(|c| c.id)
-            .filter(|c| *c != collection.id)
-            .collect();
-        if wanted {
-            rows.push(collection.id);
+        let Some(wanted) = wanted.filter(|wanted| *wanted != there) else { continue };
+        if state.catalog.pin_row(place, collection.id, wanted).await? == Some(false) {
+            return Err(CatalogError::Invalid { field, why: "catalog.collections.tooManyRows" });
         }
-        state.catalog.set_rows(place, &rows).await?;
     }
     Ok(())
 }
@@ -852,10 +853,12 @@ pub(crate) async fn change(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return failed(&err),
     };
-    if let Err(err) = pin(&state, &changed, request.on_home, request.on_library_home).await {
+    let pinned = pin(&state, &changed, request.on_home, request.on_library_home).await;
+    // What changed before a refusal stays changed: others are told.
+    crate::libraries::publish(&state, changed.library);
+    if let Err(err) = pinned {
         return failed(&err);
     }
-    crate::libraries::publish(&state, changed.library);
     answer_one(&state, language, &viewer, id, StatusCode::OK).await
 }
 

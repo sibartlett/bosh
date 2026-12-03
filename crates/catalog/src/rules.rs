@@ -221,8 +221,9 @@ impl std::fmt::Display for RuleProblem {
     }
 }
 
-/// A group of clauses: all of them, or any.
-#[derive(Debug, Clone, PartialEq)]
+/// A group of clauses: all of them, or any. None at all matches
+/// everything.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Group {
     pub any: bool,
     pub clauses: Vec<Clause>,
@@ -331,6 +332,12 @@ impl SmartRule {
         self.conditions().any(|(_, c)| spec(&c.field).is_some_and(|s| s.viewer))
     }
 
+    /// It with each condition about the person looking taken as met: what
+    /// it could find for anyone, whatever they've watched.
+    pub fn without_the_viewer(&self) -> Self {
+        Self { matching: relaxed(&self.matching).unwrap_or_default(), ..self.clone() }
+    }
+
     /// Whether it has a condition on labels.
     pub fn uses_labels(&self) -> Option<Vec<usize>> {
         self.conditions().find(|(_, c)| c.field == "label").map(|(at, _)| at)
@@ -345,19 +352,44 @@ impl SmartRule {
 
     /// The listings' sort it's ordered by.
     pub fn works_sort(&self) -> WorksSort {
-        match self.sort.as_str() {
-            "year" => WorksSort::Year,
-            "released" => WorksSort::Released,
-            "added" => WorksSort::Added,
-            "audience_rating" => WorksSort::AudienceRating,
-            "critic_rating" => WorksSort::CriticRating,
-            "duration" => WorksSort::Runtime,
-            "times_watched" => WorksSort::TimesWatched,
-            "last_watched" => WorksSort::LastPlayed,
-            "random" => WorksSort::Random,
-            _ => WorksSort::Name,
+        works_sort_named(&self.sort)
+    }
+}
+
+/// The listings' sort a rule's `sort` names.
+pub(crate) fn works_sort_named(sort: &str) -> WorksSort {
+    match sort {
+        "year" => WorksSort::Year,
+        "released" => WorksSort::Released,
+        "added" => WorksSort::Added,
+        "audience_rating" => WorksSort::AudienceRating,
+        "critic_rating" => WorksSort::CriticRating,
+        "duration" => WorksSort::Runtime,
+        "times_watched" => WorksSort::TimesWatched,
+        "last_watched" => WorksSort::LastPlayed,
+        "random" => WorksSort::Random,
+        _ => WorksSort::Name,
+    }
+}
+
+/// `group` with each viewer condition taken as met; `None` when the whole
+/// group then is.
+fn relaxed(group: &Group) -> Option<Group> {
+    let mut clauses = Vec::with_capacity(group.clauses.len());
+    for clause in &group.clauses {
+        let kept = match clause {
+            Clause::Condition(c) if spec(&c.field).is_some_and(|s| s.viewer) => None,
+            Clause::Condition(c) => Some(Clause::Condition(c.clone())),
+            Clause::Group(inner) => relaxed(inner).map(Clause::Group),
+        };
+        match kept {
+            Some(clause) => clauses.push(clause),
+            // One met makes any of them met; all of them need the rest.
+            None if group.any => return None,
+            None => {}
         }
     }
+    (!clauses.is_empty()).then_some(Group { any: group.any, clauses })
 }
 
 fn walk<'a>(group: &'a Group, at: &mut Vec<usize>, found: &mut Vec<(Vec<usize>, &'a Condition)>) {
@@ -869,8 +901,9 @@ impl Catalog {
             // rule and profile (so pages and rows agree), then the rule's
             // limit.
             let mut page = self.query_works(access, &query).await?;
-            // By the UTC day: the server keeps no time zone of its own.
-            let day = crate::now_ms(&self.context).div_euclid(86_400_000);
+            // By the day in the server's time zone, so the order changes
+            // at its midnight.
+            let day = self.context.zone().day_at(crate::now_ms(&self.context));
             shuffle(&mut page.items, seed(&rule.to_json().to_string(), profile, day));
             page.items.truncate(usize::try_from(cap).unwrap_or(usize::MAX));
             let total = i64::try_from(page.items.len()).unwrap_or(i64::MAX);

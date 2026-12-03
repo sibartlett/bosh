@@ -51,6 +51,7 @@ const names: Record<EventName, true> = {
   connection_health: true,
   library_changed: true,
   works_changed: true,
+  box_set_changed: true,
   scan_started: true,
   scan_finished: true,
   work_changed: true,
@@ -196,6 +197,11 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["box-sets"] });
           void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
           void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
+          return;
+        case "box_set_changed":
+          // Its page, the lists and a film's page that show it, and search.
+          void client.invalidateQueries({ queryKey: ["box-sets"] });
+          void client.invalidateQueries({ queryKey: ["search"] });
           return;
         case "work_changed":
           if (typeof data.work === "string") {

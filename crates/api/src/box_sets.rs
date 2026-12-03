@@ -460,9 +460,14 @@ pub(crate) async fn change(
             Err(err) => return internal(&err),
         }
     }
-    if let Some(hidden) = request.hidden
-        && let Err(err) = state.catalog.hide_box_set(id, hidden).await
-    {
+    let hidden = match request.hidden {
+        Some(hidden) => state.catalog.hide_box_set(id, hidden).await.map(drop),
+        None => Ok(()),
+    };
+    if request.poster.is_some() || request.hidden.is_some() {
+        state.hub.publish(crate::events::Event::box_set_changed(id));
+    }
+    if let Err(err) = hidden {
         return internal(&err);
     }
     let access = Access::everything();

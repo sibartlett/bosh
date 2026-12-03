@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT position, provider_id, title, date FROM box_set_parts WHERE box_set_id = ?1 ORDER BY position",
+  "query": "SELECT box_set_id AS \"set!: Uuid\", position, provider_id, title, date FROM box_set_parts\n               WHERE box_set_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY box_set_id, position",
   "describe": {
     "columns": [
       {
-        "name": "position",
+        "name": "set!: Uuid",
         "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "box_set_parts",
+            "name": "box_set_id"
+          }
+        }
+      },
+      {
+        "name": "position",
+        "ordinal": 1,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "provider_id",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "title",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "date",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -55,8 +66,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "412c1cc623fa722e2bbe14e092833e85a39826228a5bcaf91b3c5bcd026b9c3f"
+  "hash": "9661bf85931b5e9f53f422fca1cb3b2e9307ef826829b2647ee981229f2957a2"
 }

@@ -15,6 +15,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::error::{ApiError, ErrorCode};
+use crate::language::Lang;
 use crate::{AppState, Viewer};
 
 /// A session's queue, as its profile sees it.
@@ -267,11 +268,31 @@ async fn used(state: &AppState, headers: &HeaderMap, changer: &Changer, result: 
     }
 }
 
-fn answer(result: Result<QueueView, QueueError>) -> Response {
+async fn answer(state: &AppState, language: Lang, result: Result<QueueView, QueueError>) -> Response {
     match result {
-        Ok(view) => Json(QueueAnswer::from(view)).into_response(),
+        Ok(view) => Json(translated(state, language, view).await).into_response(),
+        Err(QueueError::Conflict(view)) => {
+            let queue = serde_json::to_value(translated(state, language, *view).await).unwrap_or_default();
+            ApiError::new(ErrorCode::Conflict, "queue.changed")
+                .with_details(serde_json::json!({ "queue": queue }))
+                .into_response()
+        }
         Err(err) => queue_error(err),
     }
+}
+
+/// `view` as its answer, a built-in collection it was started from named
+/// in the asker's language, as its pages name it.
+async fn translated(state: &AppState, language: Lang, view: QueueView) -> QueueAnswer {
+    let mut answer = QueueAnswer::from(view);
+    if let Some(source) = answer.source.as_mut().filter(|s| matches!(s.kind, SourceKindName::Collection))
+        && let Ok(Some(collection)) = state.catalog.collection(source.id).await
+        && collection.builtin.is_some()
+        && !collection.renamed
+    {
+        source.title = crate::collections::title_of(&collection, language);
+    }
+    answer
 }
 
 pub(crate) fn queue_error(err: QueueError) -> Response {
@@ -331,6 +352,7 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
 )]
 pub(crate) async fn get(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
@@ -339,7 +361,7 @@ pub(crate) async fn get(
         return *response;
     }
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    answer(playback.queue(session).await)
+    answer(&state, language, playback.queue(session).await).await
 }
 
 /// Titles to add to a queue, and where.
@@ -386,6 +408,7 @@ pub(crate) enum AtName {
 )]
 pub(crate) async fn add(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     session: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<AddBody>, JsonRejection>,
@@ -407,7 +430,7 @@ pub(crate) async fn add(
         AtName::Next => At::Next,
         AtName::Last => At::Last,
     };
-    answer(playback.queue_add(session, &changer, &body.works, at).await)
+    answer(&state, language, playback.queue_add(session, &changer, &body.works, at).await).await
 }
 
 /// Puts Up next in a random order, once: by the session's own profile.
@@ -430,6 +453,7 @@ pub(crate) async fn add(
 )]
 pub(crate) async fn shuffle(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
@@ -439,7 +463,7 @@ pub(crate) async fn shuffle(
         Err(response) => return *response,
     };
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    answer(playback.queue_shuffle(session, &changer).await)
+    answer(&state, language, playback.queue_shuffle(session, &changer).await).await
 }
 
 /// Where an entry moves.
@@ -479,6 +503,7 @@ pub(crate) struct MoveBody {
 )]
 pub(crate) async fn move_entry(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<MoveBody>, JsonRejection>,
@@ -492,7 +517,7 @@ pub(crate) async fn move_entry(
         return ApiError::new(ErrorCode::BadRequest, "queue.notARequest").into_response();
     };
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
-    answer(playback.queue_move(session, &changer, entry, body.after).await)
+    answer(&state, language, playback.queue_move(session, &changer, entry, body.after).await).await
 }
 
 /// Takes an entry out of Up next: by the session's own profile, or an
@@ -519,6 +544,7 @@ pub(crate) async fn move_entry(
 )]
 pub(crate) async fn remove(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Response {
@@ -530,7 +556,7 @@ pub(crate) async fn remove(
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
     let result = playback.queue_remove(session, &changer, entry).await;
     used(&state, &headers, &changer, &result).await;
-    answer(result)
+    answer(&state, language, result).await
 }
 
 /// Empties Up next (the source stays): by the session's own profile, or an
@@ -554,6 +580,7 @@ pub(crate) async fn remove(
 )]
 pub(crate) async fn clear(
     State(state): State<AppState>,
+    language: Lang,
     headers: HeaderMap,
     session: Result<Path<Uuid>, PathRejection>,
 ) -> Response {
@@ -565,7 +592,7 @@ pub(crate) async fn clear(
     let Some(playback) = state.playback.get() else { return ApiError::not_found().into_response() };
     let result = playback.queue_clear(session, &changer).await;
     used(&state, &headers, &changer, &result).await;
-    answer(result)
+    answer(&state, language, result).await
 }
 
 /// Profiles' autoplay, as playback reads it while naming what plays next.

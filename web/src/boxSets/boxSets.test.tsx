@@ -1,7 +1,7 @@
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Handler } from "../testing";
+import { at, events, me, serve, start, type Handler } from "../testing";
 
 vi.mock("hls.js", () => ({ default: class {} }));
 
@@ -389,4 +389,17 @@ test("search finds box sets apart, under their own heading", async () => {
     within(group).getByRole("link", { name: "The Hunger Games Collection, 2 of 6 films" }).getAttribute("href"),
   ).toBe("/box-sets/b1");
   expect(screen.getByRole("link", { name: /^Box sets/ }).getAttribute("href")).toBe("/search?q=hunger&kind=box-sets");
+});
+
+test("a box set's change on the server refreshes its page", async () => {
+  const stream = events();
+  let set = hungerGames;
+  signedIn({
+    "GET /api/v1/box-sets/b1": () => ({ status: 200, body: set }),
+  });
+  start("/box-sets/b1");
+  expect(await screen.findByRole("heading", { level: 1, name: "The Hunger Games Collection" })).toBeTruthy();
+  set = { ...hungerGames, name: "Hunger Games" };
+  stream.send("box_set_changed", { box_set: "b1" });
+  expect(await screen.findByRole("heading", { level: 1, name: "Hunger Games" })).toBeTruthy();
 });

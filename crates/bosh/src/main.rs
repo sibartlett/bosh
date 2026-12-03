@@ -360,6 +360,11 @@ fn run_once(
         if let Err(err) = catalog.key_editions().await {
             tracing::error!("copies' editions can't be keyed again: {err}");
         }
+        // Box sets' sort names as titles' are made, for those a migration
+        // carried over from collections.
+        if let Err(err) = catalog.sort_box_sets().await {
+            tracing::error!("box sets' sort names can't be written again: {err}");
+        }
         // Watched dates ahead of the clock, from before it was put back:
         // they'd hold new plays out of Continue Watching until it caught up.
         match catalog.date_no_mark_ahead().await {
@@ -980,7 +985,8 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
 /// Sends `works_changed` for each library whose works matching or a
 /// refresh in its language changed after their scan, and once, of no
 /// library, when pictures were fetched, so pages showing works refresh;
-/// and tells Jellyfin apps of the library (`LibraryChanged`).
+/// `box_set_changed` for each box set read from the provider; and tells
+/// Jellyfin apps of the library (`LibraryChanged`).
 async fn send_works_changes(
     (mut matched, mut fetched, mut refreshed): (
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
@@ -1003,6 +1009,7 @@ async fn send_works_changes(
                 api::Event::works_changed(Some(library))
             }
             metadata::WorksChange::Pictures => api::Event::works_changed(None),
+            metadata::WorksChange::BoxSet(box_set) => api::Event::box_set_changed(box_set),
         });
     }
 }
@@ -1022,12 +1029,12 @@ async fn end_what_ratings_keep_out(
     api: api::Api,
 ) {
     // The library whose ratings a change may have changed: pictures
-    // fetched change none, and a scan's end none when what its NFOs said
+    // fetched and box sets read change none, and a scan's end none when what its NFOs said
     // was told as written.
     fn of_works(change: metadata::WorksChange) -> Option<uuid::Uuid> {
         match change {
             metadata::WorksChange::Library(library) => Some(library),
-            metadata::WorksChange::Pictures => None,
+            metadata::WorksChange::Pictures | metadata::WorksChange::BoxSet(_) => None,
         }
     }
     fn of_scan(change: scan::ScanChange) -> Option<uuid::Uuid> {

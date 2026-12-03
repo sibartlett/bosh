@@ -388,8 +388,9 @@ profile's movie and show libraries by name and ID. Its library mode checks
   `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`
   (by the age it's for), `Studio`, `IsFolder`, `IsFavoriteOrLiked`,
   `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is by name.
-  A library's shows sorted by `PlayCount` or `DatePlayed` count only the
-  episodes the profile sees, as `IsPlayed` does.
+  Shows sorted by `PlayCount` or `DatePlayed` count only the episodes
+  the profile sees, as `IsPlayed` does, in a library, a box set or by
+  `Ids` alike; `DatePlayed` takes when progress was last saved too.
   `Random` is a shuffle kept for the token and what it asks: a page past
   the first follows the same order, whatever else the app shuffles
   meanwhile, so paging doesn't repeat titles, nor does asking again with
@@ -1061,7 +1062,10 @@ As Pley does it:
   /Playlists/{id}` (`PlaylistDto`, `UpdatePlaylistDto`), `GET`, `POST`
   (`ids`, `position`) and `DELETE` (`entryIds`) `/Playlists/{id}/Items`,
   `POST /Playlists/{id}/Items/{entry}/Move/{index}`, and
-  `/Playlists/{id}/Users` (nobody else) are answered too.
+  `/Playlists/{id}/Users` (nobody else) are answered too. `Ids` in
+  `UpdatePlaylistDto` replaces the entries the token sees, the new ones
+  taking their places in order: entries hidden from it stay where they
+  were among them.
 - Metadata and pictures are edited only with a `manage` token, each edit
   saved as an `owner` value, so refreshes keep it
   ([catalog.md](catalog.md#metadata)). Fields the catalog doesn't keep

@@ -5931,7 +5931,7 @@
         "tags": [
           "household"
         ],
-        "summary": "The server's labels, each once: for administrators and accounts' main\nprofiles, who set limits with them. Nobody else reads them.",
+        "summary": "The server's labels, each once: for administrators and accounts' main\nprofiles, who set limits with them, and profiles no limits keep\nanything from, for their rules. Nobody else reads them.",
         "operationId": "list_labels",
         "responses": {
           "200": {
@@ -5955,7 +5955,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator nor an account's main profile",
+            "description": "Neither an administrator, an account's main profile, nor a profile without limits",
             "content": {
               "application/json": {
                 "schema": {
@@ -26215,6 +26215,7 @@
           "connection_health",
           "library_changed",
           "works_changed",
+          "box_set_changed",
           "scan_started",
           "scan_finished",
           "work_changed",
@@ -31984,6 +31985,7 @@
           "name",
           "role",
           "main",
+          "limited",
           "appearance",
           "playing"
         ],
@@ -31995,6 +31997,10 @@
           "id": {
             "type": "string",
             "format": "uuid"
+          },
+          "limited": {
+            "type": "boolean",
+            "description": "Its limits keep some libraries or works from it (its own, or its\nmain profile's): a profile without them is treated as an adult's,\nand sees labels (accounts.md#limits)."
           },
           "main": {
             "type": "boolean",

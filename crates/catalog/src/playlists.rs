@@ -321,6 +321,7 @@ impl Catalog {
         if rule.rule.is_some() {
             return Err(invalid("works", "catalog.playlists.smart"));
         }
+        let before = entries_in_order(&mut tx, id).await?;
         let ids = crate::played::as_json(replaced);
         sqlx::query!(
             "DELETE FROM playlist_entries WHERE playlist_id = ?1 AND id IN (SELECT unhex(value) FROM json_each(?2))",
@@ -330,6 +331,25 @@ impl Catalog {
         .execute(&mut *tx)
         .await?;
         let made = append(&mut tx, &self.context, id, &fit).await?;
+        // The new entries take the replaced ones' places, in order, those
+        // over after the last of them: entries the caller doesn't see stay
+        // where they were among them.
+        let replaced: std::collections::HashSet<&Uuid> = replaced.iter().collect();
+        if let Some(last) = before.iter().rposition(|e| replaced.contains(e)) {
+            let mut new = made.iter().map(|e| e.id);
+            let mut order = Vec::with_capacity(before.len().max(made.len()));
+            for (n, entry) in before.iter().enumerate() {
+                if replaced.contains(entry) {
+                    order.extend(new.next());
+                    if n == last {
+                        order.extend(new.by_ref());
+                    }
+                } else {
+                    order.push(*entry);
+                }
+            }
+            renumber(&mut tx, &order).await?;
+        }
         touch(&mut tx, id, now_ms(&self.context)).await?;
         tx.commit().await?;
         Ok(Some(made))

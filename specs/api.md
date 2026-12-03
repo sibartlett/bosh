@@ -167,7 +167,8 @@ questions](#open-questions)
   stop report would: after either, the player's own stop report is
   refused.
 - Who is signed in (`GET /api/v1/me`, and every sign-in's and switch's
-  answer) carries the profile's picture, and the server as they see it:
+  answer) carries the profile's picture, whether its limits keep anything
+  from it (`limited`), and the server as they see it:
   the owner's name, for the words that name who runs it, and its country,
   where age ratings' countries start.
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and
@@ -279,7 +280,8 @@ GET /api/v1/libraries/{id}/works?sort=added_desc&filter[genre]=drama&filter[unwa
   in its order) carry on from where the place's item now stands, so a move
   or a removal above it doesn't skip or repeat; a place whose item has gone
   carries on from where it stood. A rule sorted at random pages through the
-  day's shuffle, which changes when what the rule finds does.
+  day's shuffle (the day in the server's time zone), which changes when what
+  the rule finds does.
 - Paged so: a library's works, letters aside; My List; watch history;
   needs a match and close calls; problems; Live TV recordings; a library's
   box sets and collections; a collection's works; a playlist's entries.
@@ -405,6 +407,10 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   `scan_started`, `scan_finished` and a `works_changed` with a `library`
   go to those who see the library ([accounts.md](accounts.md#limits)),
   read again as they come, so a change to limits applies at once.
+- When a box set changes (read from TMDB, its poster chosen, hidden or
+  shown), everyone gets `box_set_changed` with its `box_set`; pages
+  showing it ask for it again, and a profile that doesn't see it ignores
+  it ([Box sets](#box-sets)).
 - When a scan of a library's location starts, everyone who sees it gets
   `scan_started` with its `library` and `scan`, the scan's own number
   (the `seq` of its `scan_started`), and `scan_finished` with the same when
@@ -712,9 +718,9 @@ none answers `404`, as a work it can't see does
   watched, and names the box set as the queue's source.
 - **Search**: `/search` gives box sets as their own kind, `box_set`, with
   `kinds=box_set` to ask for them alone.
-- **Events**: a box set's change (its parts, poster, hidden) is a
-  `box_set` change on the event stream, numbered as the catalog's other
-  changes ([Events](#events)).
+- **Events**: a box set's change (its name, summary, parts, poster,
+  hidden) sends everyone `box_set_changed` with its `box_set`
+  ([Events](#events)).
 - **Gone**: the library setting `make_collections_from_tmdb` and its
   route; a client that still sends it gets `400` naming it. This is a
   change to `v1` that takes something away: the one release that makes

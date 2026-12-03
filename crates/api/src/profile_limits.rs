@@ -693,7 +693,8 @@ pub(crate) struct LabelList {
 }
 
 /// The server's labels, each once: for administrators and accounts' main
-/// profiles, who set limits with them. Nobody else reads them.
+/// profiles, who set limits with them, and profiles no limits keep
+/// anything from, for their rules. Nobody else reads them.
 #[utoipa::path(
     get,
     path = "/labels",
@@ -702,7 +703,7 @@ pub(crate) struct LabelList {
     responses(
         (status = 200, description = "The labels", body = LabelList),
         (status = 401, description = "Not signed in", body = ApiError),
-        (status = 403, description = "Neither an administrator nor an account's main profile", body = ApiError),
+        (status = 403, description = "Neither an administrator, an account's main profile, nor a profile without limits", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -723,14 +724,20 @@ pub(crate) async fn labels(State(state): State<AppState>, headers: HeaderMap) ->
     }
 }
 
-/// Whether `viewer` may see labels: an administrator, or an account's
-/// main profile.
+/// Whether `viewer` may see labels: an administrator, an account's main
+/// profile, or a profile no limits keep anything from.
 pub(crate) async fn sees_labels(state: &AppState, viewer: &Viewer) -> Result<bool, Box<Response>> {
     if viewer.admin {
         return Ok(true);
     }
     let me = state.accounts.household_profile(viewer.profile).await.map_err(|err| Box::new(unreadable(err)))?;
-    Ok(me.is_some_and(|me| me.main || me.role != Role::Member))
+    if me.as_ref().is_some_and(|me| me.main || me.role != Role::Member) {
+        return Ok(true);
+    }
+    if me.is_none() {
+        return Ok(false);
+    }
+    Ok(effective(state, viewer).await?.access.is_everything())
 }
 
 #[derive(Deserialize, ToSchema)]
