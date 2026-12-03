@@ -106,6 +106,8 @@ jobs:
       # [profile.dev.build-override]).
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: line-tables-only
+      # Failing tests print their backtrace.
+      RUST_BACKTRACE: 1
     steps:
       # The x86_64 runner's disk filled while the cache was saved; the
       # SDKs it comes with that Bosh doesn't use free about 25 GB.
@@ -134,6 +136,8 @@ jobs:
       # one still running after 10 minutes is ended and named, rather than
       # holding the job to its limit.
       - run: cargo nextest run --profile ci --locked
-      # nextest doesn't run doc tests.
-      - run: cargo test --doc --locked
+      # nextest doesn't run doc tests. They run when the tests failed too,
+      # so one run lists every failure.
+      - run: cargo test --doc --locked --no-fail-fast
+        if: ${{ !cancelled() }}
         timeout-minutes: 10
