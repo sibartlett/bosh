@@ -298,6 +298,12 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
             response.headers_mut().insert(header::RETRY_AFTER, HeaderValue::from_static("1"));
             response
         }
+        QueueError::LimitsUnreadable(err) => {
+            tracing::warn!("a queue can't be checked against its profile's limits: {err}");
+            ApiError::new(ErrorCode::Unavailable, "queue.limitsUnreadable")
+                .with_details(serde_json::json!({ "why": "limits_unreadable" }))
+                .into_response()
+        }
         QueueError::Catalog(err) => {
             tracing::error!("the queue can't read the catalog: {err}");
             ApiError::new(ErrorCode::Internal, "errors.internal").into_response()
@@ -319,6 +325,7 @@ pub(crate) fn queue_error(err: QueueError) -> Response {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "`other_profile`: another profile's session; `confirmation_required`: an administrator's administration needs confirming", body = ApiError),
         (status = 404, description = "No such session playing, or one the caller doesn't see", body = ApiError),
+        (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -373,6 +380,7 @@ pub(crate) enum AtName {
         (status = 409, description = "`queue_kind`: music and video don't mix; `queue_full`: at its limit", body = ApiError),
         (status = 422, description = "`not_supported`: a title that's never queued, or a Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
+        (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -416,6 +424,7 @@ pub(crate) async fn add(
         (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
+        (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -464,6 +473,7 @@ pub(crate) struct MoveBody {
         (status = 409, description = "`conflict`: an entry is gone; `details.queue` is the queue now", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
+        (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -503,6 +513,7 @@ pub(crate) async fn move_entry(
         (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
+        (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -537,6 +548,7 @@ pub(crate) async fn remove(
         (status = 404, description = "No such session, or one the caller doesn't see", body = ApiError),
         (status = 422, description = "A Jellyfin app's own queue", body = ApiError),
         (status = 429, description = "Too many changes", body = ApiError),
+        (status = 503, description = "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -565,5 +577,21 @@ impl playback::Autoplay for Autoplay {
         profile: Uuid,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<bool, String>> + Send + 'a>> {
         Box::pin(async move { self.0.playing(profile).await.map(|p| p.autoplay).map_err(|err| err.to_string()) })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::http::StatusCode;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn unreadable_limits_answer_with_their_own_reason() {
+        let response = queue_error(QueueError::LimitsUnreadable("the household can't be read".into()));
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["details"]["why"], "limits_unreadable", "{body}");
     }
 }

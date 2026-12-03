@@ -945,8 +945,9 @@ async fn send_works_changes(
 
 /// Ends the sessions playing what their profile's limits no longer let
 /// through, once matching, a refresh or a scan has changed works (their
-/// ratings among them): a scan as soon as it has written its NFOs, and
-/// again as it ends. Changes that come together are checked once.
+/// ratings among them): a scan as soon as it has written its NFOs, or as
+/// it ends when it wrote none. Changes that come together are checked
+/// once; pictures fetched change no rating and aren't.
 async fn end_what_ratings_keep_out(
     (mut matched, mut refreshed, mut scanned, mut nfos): (
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
@@ -956,22 +957,49 @@ async fn end_what_ratings_keep_out(
     ),
     api: api::Api,
 ) {
-    loop {
-        tokio::select! {
-            Some(_) = matched.recv() => {}
-            Some(_) = refreshed.recv() => {}
-            // An NFO's rating may have changed.
-            Some(_) = nfos.recv() => {}
-            // A scan's end, however it ended.
-            Some(change) = scanned.recv() => if change.running { continue },
-            else => return,
+    // The library whose ratings a change may have changed: pictures
+    // fetched change none, and a scan's end none when what its NFOs said
+    // was told as written.
+    fn of_works(change: metadata::WorksChange) -> Option<uuid::Uuid> {
+        match change {
+            metadata::WorksChange::Library(library) => Some(library),
+            metadata::WorksChange::Pictures => None,
         }
-        while matched.try_recv().is_ok()
-            || refreshed.try_recv().is_ok()
-            || scanned.try_recv().is_ok()
-            || nfos.try_recv().is_ok()
-        {}
-        api.end_what_isnt_seen().await;
+    }
+    fn of_scan(change: scan::ScanChange) -> Option<uuid::Uuid> {
+        (!change.running && !change.nfos_told).then_some(change.library)
+    }
+    loop {
+        let mut libraries: Vec<uuid::Uuid> = Vec::new();
+        let first = tokio::select! {
+            Some(change) = matched.recv() => of_works(change),
+            Some(change) = refreshed.recv() => of_works(change),
+            // An NFO's rating may have changed.
+            Some(written) = nfos.recv() => Some(written.library),
+            // A scan's end, however it ended.
+            Some(change) = scanned.recv() => of_scan(change),
+            else => return,
+        };
+        libraries.extend(first);
+        loop {
+            let next = if let Ok(change) = matched.try_recv() {
+                of_works(change)
+            } else if let Ok(change) = refreshed.try_recv() {
+                of_works(change)
+            } else if let Ok(change) = scanned.try_recv() {
+                of_scan(change)
+            } else if let Ok(written) = nfos.try_recv() {
+                Some(written.library)
+            } else {
+                break;
+            };
+            libraries.extend(next);
+        }
+        libraries.sort_unstable();
+        libraries.dedup();
+        if !libraries.is_empty() {
+            api.end_what_isnt_seen_in(&libraries).await;
+        }
     }
 }
 

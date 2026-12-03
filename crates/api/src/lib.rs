@@ -522,10 +522,12 @@ impl Api {
 
     /// Ends the sessions playing what their profile's limits no longer let
     /// through: for changes to works' ratings made outside the API (a
-    /// match, a refresh, a scan), as the API does for its own
-    /// (accounts.md#limits).
-    pub async fn end_what_isnt_seen(&self) {
-        profile_limits::end_what_isnt_seen(&self.state).await;
+    /// match, a refresh, a scan) in `libraries`, as the API does for its
+    /// own (accounts.md#limits). Only plays of works in those libraries
+    /// read their limits again for them.
+    pub async fn end_what_isnt_seen_in(&self, libraries: &[Uuid]) {
+        let changing = profile_limits::changing(&self.state, playback::LimitsChange::Libraries(libraries.to_vec()));
+        profile_limits::end_what_isnt_seen(&self.state, changing).await;
     }
 
     /// What each profile may see and play, for the server's other parts

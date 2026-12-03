@@ -896,7 +896,12 @@ mod tests {
     }
 
     fn scan(location: u128, running: bool) -> Event {
-        Event::scan(scan::ScanChange { library: Uuid::from_u128(7), location: Uuid::from_u128(location), running })
+        Event::scan(scan::ScanChange {
+            library: Uuid::from_u128(7),
+            location: Uuid::from_u128(location),
+            running,
+            nfos_told: false,
+        })
     }
 
     #[tokio::test]

@@ -123,7 +123,8 @@ impl Accounts {
             return Err(AccountsError::Invalid { field: "days", why: Refused::Expiry });
         }
         let limits = if new.role == Role::Member {
-            let now = ::limits::Month::of_ms(self.now());
+            // In the server's time zone, as limits read the month.
+            let now = ::limits::Month::now(&self.inner.context);
             new.limits.checked(now).map_err(|(field, why)| AccountsError::Invalid { field, why })?
         } else {
             InvitationLimits::default()

@@ -14618,6 +14618,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
@@ -14730,6 +14740,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
@@ -14805,6 +14825,16 @@
           },
           "429": {
             "description": "Too many changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
             "content": {
               "application/json": {
                 "schema": {
@@ -14970,6 +15000,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
@@ -15057,6 +15097,16 @@
           },
           "429": {
             "description": "Too many changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
             "content": {
               "application/json": {
                 "schema": {
@@ -15181,6 +15231,16 @@
           },
           "429": {
             "description": "Too many changes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`unavailable`: the profile's limits can't be read now; `details.why` is `limits_unreadable`",
             "content": {
               "application/json": {
                 "schema": {

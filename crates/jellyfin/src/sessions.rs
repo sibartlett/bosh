@@ -1900,6 +1900,10 @@ fn queue_refused(err: playback::QueueError) -> JfError {
         QueueError::Full => JfError::BadRequest("jellyfin.queueFull"),
         QueueError::Conflict(_) => JfError::BadRequest("queue.changed"),
         QueueError::TooMany => JfError::TooMany(1),
+        QueueError::LimitsUnreadable(err) => {
+            tracing::warn!("a queue can't be checked against its profile's limits: {err}");
+            JfError::Unavailable("queue.limitsUnreadable".into())
+        }
         QueueError::Catalog(err) => {
             tracing::error!("a queue can't be read: {err}");
             JfError::Internal

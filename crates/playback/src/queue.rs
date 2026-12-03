@@ -254,6 +254,10 @@ pub enum QueueError {
     /// More changes than a profile may make.
     #[error("too many changes")]
     TooMany,
+    /// The profile's limits can't be read now, so what it sees can't be
+    /// told.
+    #[error("the profile's limits can't be read: {0}")]
+    LimitsUnreadable(String),
     #[error(transparent)]
     Catalog(#[from] catalog::CatalogError),
 }
@@ -850,9 +854,7 @@ impl Playback {
             Ok(Some(access)) => Ok(access),
             Ok(None) if self.limits_are_read() => Ok(Access::everything()),
             Ok(None) => Ok(kept),
-            Err(LimitsUnread(err)) => Err(QueueError::Catalog(catalog::CatalogError::Db(sqlx::Error::Protocol(
-                format!("the profile's limits can't be read: {err}"),
-            )))),
+            Err(LimitsUnread(err)) => Err(QueueError::LimitsUnreadable(err)),
         }
     }
 

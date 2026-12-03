@@ -167,9 +167,6 @@ pub(crate) async fn change_server(
             return invalid(field, why);
         }
     }
-    // The country as it was, to tell whether it changed: read apart, an
-    // unreadable one counts as changed.
-    let (old_language, old_country) = state.catalog.defaults().await.ok().map(|d| (d.language, d.country)).unzip();
     let zone = match &change.time_zone {
         None => None,
         Some(None) => Some(None),
@@ -185,6 +182,21 @@ pub(crate) async fn change_server(
         Ok(tx) => tx,
         Err(err) => return save_failed(&err),
     };
+    // The country and zone as saved, read once no other change can be
+    // saved, to tell whether they change: an unreadable one counts as
+    // changed.
+    let (old_language, old_country) = state.catalog.defaults().await.ok().map(|d| (d.language, d.country)).unzip();
+    let old_zone = state.accounts.time_zone().await.ok();
+    // Ratings given without a country read the server's, and birthdays'
+    // limits its month: a change to either is told before it's saved, so
+    // a play starting meanwhile reads its limits again.
+    let country_changed = change.country.as_deref().is_some_and(|c| old_country.as_deref() != Some(c));
+    let zone_changed = zone.as_ref().is_some_and(|z| {
+        let new = z.clone().unwrap_or_else(Zone::host);
+        old_zone.as_ref().is_none_or(|old| old.name() != new.name())
+    });
+    let changing = (country_changed || zone_changed)
+        .then(|| crate::profile_limits::changing(&state, playback::LimitsChange::Everything));
     if let Some(name) = name
         && let Err(err) = Accounts::set_server_name_in(&mut tx, &name).await
     {
@@ -232,10 +244,9 @@ pub(crate) async fn change_server(
             }
         });
     }
-    // Ratings given without a country read the server's: who may see
-    // those works, now playing too, may have changed.
-    if change.country.as_deref().is_some_and(|c| old_country.as_deref() != Some(c)) {
-        crate::profile_limits::end_what_isnt_seen(&state).await;
+    // Who may see works, now playing too, may have changed.
+    if let Some(changing) = changing {
+        crate::profile_limits::end_what_isnt_seen(&state, changing).await;
     }
     let mut refetch = Vec::new();
     for (what, libraries) in [("titles", changed.language_followed), ("ratings", changed.country_followed)] {
