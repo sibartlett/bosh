@@ -304,17 +304,13 @@ impl Catalog {
             }
         }
         tx.commit().await?;
-        // Those that changed alike in one message, so a long list brought
-        // doesn't overrun what a receiver keeps.
-        let mut grouped: Vec<PeopleChange> = Vec::new();
-        for change in changes {
-            match grouped.iter_mut().find(|g| g.fields == change.fields) {
-                Some(group) => group.more.push((change.work, change.seq)),
-                None => grouped.push(change),
+        // Those in a row that changed alike in a few messages, in order, so
+        // a long list brought doesn't overrun what a receiver keeps.
+        for run in changes.chunk_by(|a, b| a.fields == b.fields) {
+            let works: Vec<(Uuid, i64)> = run.iter().map(|c| (c.work, c.seq)).collect();
+            for change in PeopleChange::grouped(profile, &works, &run[0].fields) {
+                self.changed(change);
             }
-        }
-        for change in grouped {
-            self.changed(change);
         }
         Ok(counts)
     }

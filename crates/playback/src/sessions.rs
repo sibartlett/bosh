@@ -2416,7 +2416,7 @@ impl Playback {
                         app: request.queued.app,
                         extra: session.extra,
                         at_ms: wall_ms,
-                        carries_on: carried.is_some(),
+                        anew: carried.is_none() && session.position < catalog::RESUME_AFTER_MS,
                         from_sessions,
                     };
                     let context = &self.inner.context;

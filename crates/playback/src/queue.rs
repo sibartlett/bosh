@@ -428,9 +428,10 @@ pub(crate) struct Takeover {
     pub extra: bool,
     /// When it began, in milliseconds since 1970.
     pub at_ms: i64,
-    /// It carries on a play of the same title (a track or quality change),
-    /// rather than playing it anew.
-    pub carries_on: bool,
+    /// It plays its title anew from the start (Play again), rather than
+    /// carrying a play on (a track change) or picking one up part way (a
+    /// move to a cast).
+    pub anew: bool,
     /// The sessions whose queue it may take, the first first: the one
     /// whose queue was moved to it, the one it replaces, the device's own.
     pub from_sessions: Vec<Uuid>,
@@ -678,9 +679,9 @@ impl Queues {
             source.last_since = takeover.at_ms;
         }
         if let Some(source) = queue.source.as_mut() {
-            // The same title played anew (Play again) began again; one
-            // carried on began when it first did.
-            if again && !takeover.carries_on && source.last.is_some_and(|(work, _)| work == takeover.work) {
+            // The same title played anew from its start (Play again) began
+            // again; one carried on or picked up began when it first did.
+            if again && takeover.anew && source.last.is_some_and(|(work, _)| work == takeover.work) {
                 source.last_since = takeover.at_ms;
             }
             source.shown.clear();
@@ -1707,7 +1708,7 @@ mod tests {
             app: false,
             extra: false,
             at_ms: 0,
-            carries_on: false,
+            anew: false,
         }
     }
 
@@ -1827,16 +1828,16 @@ mod tests {
         let since = |queues: &Queues, session: u128| {
             queues.of(Uuid::from_u128(session)).unwrap().source.as_ref().map(|s| s.last_since)
         };
-        // A track change carries the play on.
+        // A track change carries the play on, as a move to a cast does.
         let mut carried = takeover(11, 1, 100);
         carried.from_sessions = vec![Uuid::from_u128(10)];
-        (carried.at_ms, carried.carries_on) = (2000, true);
+        carried.at_ms = 2000;
         queues.take_over(carried, now, ids());
         assert_eq!(since(&queues, 11), Some(1000));
         // Play again: it began anew.
         let mut again = takeover(12, 1, 100);
         again.from_sessions = vec![Uuid::from_u128(11)];
-        again.at_ms = 3000;
+        (again.at_ms, again.anew) = (3000, true);
         queues.take_over(again, now, ids());
         assert_eq!(since(&queues, 12), Some(3000));
     }

@@ -50,6 +50,13 @@ async fn show(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, n: u128) -> (Uu
         .execute(&mut **tx)
         .await
         .unwrap();
+        if kind == "episode" {
+            sqlx::query("INSERT INTO copies (id, work_id, origin, added, seq) VALUES (?1, ?1, 'scanned', 0, 0)")
+                .bind(id)
+                .execute(&mut **tx)
+                .await
+                .unwrap();
+        }
     }
     episodes
 }

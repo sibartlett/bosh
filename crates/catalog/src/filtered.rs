@@ -132,10 +132,13 @@ impl Catalog {
                        AND (?9 IS NULL OR ?9 = CASE WHEN w.kind = 'show' THEN (
     -- A show's: its own episodes aired with a copy here that the profile may see,
     -- its specials when it has none of its own here.
-    SELECT CASE WHEN CASE WHEN SUM(s."index" > 0) > 0
-                          THEN SUM(s."index" > 0 AND st.work_id IS NOT NULL) = SUM(s."index" > 0)
+    -- As its counts are: each file once (a double file's second is its first's).
+    SELECT CASE WHEN CASE WHEN SUM(IFNULL(s."index", 0) > 0) > 0
+                          THEN SUM(IFNULL(s."index", 0) > 0 AND st.work_id IS NOT NULL)
+                               = SUM(IFNULL(s."index", 0) > 0)
                           ELSE COUNT(*) > 0 AND COUNT(st.work_id) = COUNT(*) END THEN 'watched'
-                WHEN CASE WHEN SUM(s."index" > 0) > 0 THEN SUM(s."index" > 0 AND st.work_id IS NOT NULL)
+                WHEN CASE WHEN SUM(IFNULL(s."index", 0) > 0) > 0
+                          THEN SUM(IFNULL(s."index", 0) > 0 AND st.work_id IS NOT NULL)
                           ELSE COUNT(st.work_id) END > 0 OR EXISTS (SELECT 1 FROM progress p JOIN works pe ON pe.id = p.work_id
                                                       WHERE p.profile_id = ?10 AND pe.root_id = w.id
                                                         AND pe.kind = 'episode'
@@ -152,9 +155,10 @@ impl Catalog {
                                                         AND (?5 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = pe.id
                   AND v.library_id IN (SELECT unhex(value) FROM json_each(?5))))) THEN 'started'
                 ELSE 'not_started' END
-    FROM works e JOIN works s ON s.id = e.parent_id AND s."index" IS NOT NULL
+    FROM works e JOIN works s ON s.id = e.parent_id
     LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?10 AND st.watched = 1
     WHERE e.root_id = w.id AND e.kind = 'episode' AND (e.date IS NULL OR e.date <= date(?11, 'unixepoch'))
+      AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
                   AND (?5 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?5))))
       AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -232,10 +236,13 @@ impl Catalog {
                        AND (?6 IS NULL OR ?6 = CASE WHEN w.kind = 'show' THEN (
     -- A show's: its own episodes aired with a copy here that the profile may see,
     -- its specials when it has none of its own here.
-    SELECT CASE WHEN CASE WHEN SUM(s."index" > 0) > 0
-                          THEN SUM(s."index" > 0 AND st.work_id IS NOT NULL) = SUM(s."index" > 0)
+    -- As its counts are: each file once (a double file's second is its first's).
+    SELECT CASE WHEN CASE WHEN SUM(IFNULL(s."index", 0) > 0) > 0
+                          THEN SUM(IFNULL(s."index", 0) > 0 AND st.work_id IS NOT NULL)
+                               = SUM(IFNULL(s."index", 0) > 0)
                           ELSE COUNT(*) > 0 AND COUNT(st.work_id) = COUNT(*) END THEN 'watched'
-                WHEN CASE WHEN SUM(s."index" > 0) > 0 THEN SUM(s."index" > 0 AND st.work_id IS NOT NULL)
+                WHEN CASE WHEN SUM(IFNULL(s."index", 0) > 0) > 0
+                          THEN SUM(IFNULL(s."index", 0) > 0 AND st.work_id IS NOT NULL)
                           ELSE COUNT(st.work_id) END > 0 OR EXISTS (SELECT 1 FROM progress p JOIN works pe ON pe.id = p.work_id
                                                       WHERE p.profile_id = ?7 AND pe.root_id = w.id
                                                         AND pe.kind = 'episode'
@@ -252,9 +259,10 @@ impl Catalog {
                                                         AND (?2 IS NULL OR EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = pe.id
                   AND v.library_id IN (SELECT unhex(value) FROM json_each(?2))))) THEN 'started'
                 ELSE 'not_started' END
-    FROM works e JOIN works s ON s.id = e.parent_id AND s."index" IS NOT NULL
+    FROM works e JOIN works s ON s.id = e.parent_id
     LEFT JOIN work_states st ON st.work_id = e.id AND st.profile_id = ?7 AND st.watched = 1
     WHERE e.root_id = w.id AND e.kind = 'episode' AND (e.date IS NULL OR e.date <= date(?8, 'unixepoch'))
+      AND EXISTS (SELECT 1 FROM copies c WHERE c.work_id = e.id AND c.part_of IS NULL)
       AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
                   AND (?2 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?2))))
       AND -- The episode, as `w` here for the rules' text, hiding the outer `w`.

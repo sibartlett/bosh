@@ -16,6 +16,9 @@ use crate::{Catalog, CatalogError, now_ms};
 
 /// Changes kept for a receiver that falls behind.
 pub(crate) const CHANGES_KEPT: usize = 1024;
+/// The most works one change names: a long show marked is a few, each
+/// small enough for a Jellyfin app's message.
+const WORKS_PER_CHANGE: usize = 500;
 
 /// What part of a profile's data on a work changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,7 +46,7 @@ impl DataField {
 }
 
 /// A change to a profile's data on a work, or on several at once (a
-/// season or a show marked): one message however many, so a long show
+/// season or a show marked): a few messages however many, so a long show
 /// marked doesn't overrun what a receiver keeps ([`CHANGES_KEPT`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeopleChange {
@@ -60,6 +63,18 @@ impl PeopleChange {
     /// A change to one work.
     pub fn one(profile: Uuid, work: Uuid, seq: i64, fields: Vec<DataField>) -> Self {
         Self { profile, work, seq, fields, more: Vec::new() }
+    }
+
+    /// Changes to `works` alike, in order, a few messages however many
+    /// ([`WORKS_PER_CHANGE`] works each).
+    pub(crate) fn grouped(profile: Uuid, works: &[(Uuid, i64)], fields: &[DataField]) -> Vec<Self> {
+        works
+            .chunks(WORKS_PER_CHANGE)
+            .filter_map(|chunk| {
+                let ((work, seq), more) = chunk.split_first()?;
+                Some(Self { profile, work: *work, seq: *seq, fields: fields.to_vec(), more: more.to_vec() })
+            })
+            .collect()
     }
 
     /// Each work it changed, with its number: `work` first.
@@ -232,7 +247,7 @@ impl Catalog {
     /// [`Catalog::mark_watched`] would. An Undo of one whose mark has
     /// changed since is left as it is, so Undo never takes back what
     /// happened after; a work that's gone is left out. What each did.
-    /// The changes go out as one message.
+    /// The changes go out as a few messages.
     pub async fn mark_many(&self, profile: Uuid, marks: &[(Uuid, Mark)]) -> Result<Vec<(Uuid, Marked)>, CatalogError> {
         self.mark_batch(profile, marks, false).await
     }
@@ -276,10 +291,9 @@ impl Catalog {
             }
         }
         tx.commit().await?;
-        // One message for them all.
-        if let Some(((work, seq), more)) = changes.split_first() {
-            let fields = vec![DataField::Watched, DataField::Progress];
-            self.changed(PeopleChange { profile, work: *work, seq: *seq, fields, more: more.to_vec() });
+        // A few messages for them all.
+        for change in PeopleChange::grouped(profile, &changes, &[DataField::Watched, DataField::Progress]) {
+            self.changed(change);
         }
         Ok(done)
     }
