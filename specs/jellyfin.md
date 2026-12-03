@@ -965,7 +965,15 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   `PlayCommand`s (`PlayInstantMix`) answer `400`:
   - `PlayNow` plays `ItemIds[StartIndex]` now, and with more than one id
     puts the ones after it at the front of Up next, in order, as Play next
-    would (Jellyfin's apps send an album or a season this way).
+    would (Jellyfin's apps send an album or a season this way). To a
+    player playing nothing, they go in the queue of the played title's
+    kind, the one its session picks up. With a title of the other kind
+    among them (a track after a film), the one asked for plays and none
+    are added.
+  - What a command put in the queue is taken out again if the player
+    refuses it or isn't there to be sent it; one that doesn't answer in
+    time, or goes after it was sent it, may have played it, so what was
+    put in stays.
   - `PlayNext` is Play next, and `PlayLast` is Add to queue, with every
     id in `ItemIds`, in order; a playlist or collection adds what the
     queue's rules say it adds (a show or season too, with Shows). To a
@@ -991,7 +999,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
     sees: `PlayNow` always, the others where the app listed `PlayNext`
     (whether Moonfin and Swiftfin do is checked in phase 1c), else `400`;
     the app keeps its own queue, and its `NowPlayingQueue` is what it
-    reports, shown read only.
+    reports, shown read only. A title named twice is sent twice. A
+    remote's Play from a playlist, collection or box set (`from`) sends
+    the list's titles after the place played, as its source would follow
+    it here: of the played title's kind, without extras or titles with no
+    copy or not aired yet, 100 at most.
 - **What Moonfin and Swiftfin do**: Moonfin can be controlled fully
   (play, pause, seek, next and previous, tracks, volume, messages) and
   controls other sessions from its remote and its "play on". Swiftfin can

@@ -195,5 +195,9 @@ test("copying the lines copies the server's text, with placeholders", async () =
   await screen.findByText("Line 1");
   await userEvent.click(screen.getByRole("button", { name: "Copy 3 lines" }));
   await waitFor(() => expect(writeText).toHaveBeenCalledWith("2026-12-02 10:12:03.123 INFO  scan Line 1"));
-  expect(await screen.findByText(/as a support bundle has them/)).toBeTruthy();
+  // Shown where Copy was, and said in the live region a frame later: the
+  // same words twice, once each.
+  await waitFor(() => expect(screen.getAllByText(/as a support bundle has them/)).toHaveLength(2));
+  const said = screen.getAllByRole("status").filter((s) => /as a support bundle has them/.test(s.textContent ?? ""));
+  expect(said).toHaveLength(1);
 });

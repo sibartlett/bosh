@@ -823,6 +823,12 @@ fn queueable(title: &QueueTitle, today: &str) -> bool {
 }
 
 impl Playback {
+    /// Whether `title` may go in a queue now: not an extra, with a copy,
+    /// and aired, as a list's titles are taken for a source.
+    pub fn queueable_now(&self, title: &QueueTitle) -> bool {
+        queueable(title, &today(self.inner_context()))
+    }
+
     fn queues(&self) -> std::sync::MutexGuard<'_, crate::sessions::State> {
         self.state_lock()
     }
@@ -1440,6 +1446,43 @@ impl Playback {
         access: Access,
         at: At,
     ) -> Result<QueueUndo, QueueError> {
+        self.queue_for_device_after(profile, device, device_name, None, works, access, at).await
+    }
+
+    /// Puts `works` first in the queue the device `device` takes up next
+    /// for `profile`, to follow `playing`, which it's about to be sent to
+    /// play (Jellyfin's `PlayNow` with several titles): as
+    /// [`Playback::queue_for_device`], but the queue is of `playing`'s
+    /// kind, the one its session picks up. Titles of the other kind are
+    /// refused ([`QueueError::Kind`]), as they are by a live session's
+    /// queue.
+    pub async fn queue_for_device_next_to(
+        &self,
+        profile: Uuid,
+        device: Uuid,
+        device_name: &str,
+        playing: Uuid,
+        works: &[Uuid],
+        access: Access,
+    ) -> Result<QueueUndo, QueueError> {
+        self.queue_for_device_after(profile, device, device_name, Some(playing), works, access, At::Next).await
+    }
+
+    /// [`Playback::queue_for_device`]'s work: the queue is of `playing`'s
+    /// kind, and titles of another kind are refused; without one (or for
+    /// one a queue doesn't hold), of the first title's, and titles of
+    /// another kind are left out.
+    #[allow(clippy::too_many_arguments)]
+    async fn queue_for_device_after(
+        &self,
+        profile: Uuid,
+        device: Uuid,
+        device_name: &str,
+        playing: Option<Uuid>,
+        works: &[Uuid],
+        access: Access,
+        at: At,
+    ) -> Result<QueueUndo, QueueError> {
         if let Some(session) = self.live_session_of(profile, device) {
             let changer = Changer::Own { device: device_name.to_owned() };
             return self.queue_stage(session, &changer, works, at).await;
@@ -1450,7 +1493,28 @@ impl Playback {
         }
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_to_add(profile, &access, &[], works).await?;
-        let Some(kind) = titles.first().and_then(|t| QueueKind::of(&t.kind)) else { return Ok(QueueUndo::default()) };
+        // One a queue doesn't hold (an extra) isn't added, so it's refused:
+        // it has no kind here.
+        let played = match playing {
+            Some(playing) => match self.titles_to_add(profile, &access, &[], &[playing]).await {
+                Ok(played) => played,
+                Err(QueueError::NotQueueable | QueueError::NotFound) => Vec::new(),
+                Err(err) => return Err(err),
+            },
+            None => Vec::new(),
+        };
+        let kind = match played.first().and_then(|t| QueueKind::of(&t.kind)) {
+            Some(kind) if titles.iter().any(|t| QueueKind::of(&t.kind).is_some_and(|k| k != kind)) => {
+                return Err(QueueError::Kind);
+            }
+            Some(kind) => kind,
+            // Nothing played that a queue holds (an extra): the first
+            // title's kind.
+            None => match titles.first().and_then(|t| QueueKind::of(&t.kind)) {
+                Some(kind) => kind,
+                None => return Ok(QueueUndo::default()),
+            },
+        };
         let added = titles
             .iter()
             .filter(|t| QueueKind::of(&t.kind) == Some(kind))

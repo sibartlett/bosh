@@ -1,7 +1,8 @@
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, serve, start, type Handler } from "../testing";
+import { chooseTarget } from "../remote/socket";
+import { at, me, remoteSockets, serve, start, type Handler } from "../testing";
 import { newCondition, newRule, readRule, ruleWords, writeRule, type Condition, type Group } from "./rules";
 
 vi.mock("hls.js", () => ({ default: class {} }));
@@ -855,6 +856,47 @@ test("a playlist's Shuffle plays from every page, not only those loaded", async 
   await user.click(screen.getByRole("button", { name: "Shuffle" }));
   await waitFor(() => expect(at.current).toMatch(/^\/play\/w\d$/));
   expect(state.asked).toEqual(["", "?limit=200", "?limit=200&after=3"]);
+});
+
+test("a playlist's Play while casting goes to the player chosen, with the playlist, and says a refusal", async () => {
+  const sockets = remoteSockets();
+  const { routes } = fivePlaylist();
+  signedIn(routes);
+  const user = userEvent.setup();
+  start("/playlists/p1");
+  const tv = {
+    id: "t-tv",
+    name: "Kitchen TV",
+    kind: "google_cast",
+    can: ["play", "pause", "seek", "stop", "volume"],
+    reachable: true,
+    state: { playing: "idle" },
+  };
+  await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+  const socket = sockets.at(-1)!;
+  socket.accept();
+  socket.say({ type: "targets", targets: [tv] });
+  act(() => chooseTarget(tv as Parameters<typeof chooseTarget>[0]));
+  await screen.findByRole("list", { name: "Titles in Family Night" });
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  const commands = () => socket.sent.filter((m) => m.type === "command");
+  await waitFor(() => expect(commands().length).toBe(1));
+  expect(commands()[0]).toMatchObject({
+    target: "t-tv",
+    command: { type: "play", work: "w1", title: "Tenet", from: { kind: "playlist", id: "p1", at: 0 } },
+  });
+  // It plays there, not here.
+  expect(at.current).toBe("/playlists/p1");
+  socket.say({ type: "error", id: commands()[0]!.id as number, code: "unavailable", message: "It's busy." });
+  expect(await screen.findByText("Can't play on Kitchen TV: It's busy.")).toBeTruthy();
+
+  // Closed meanwhile: Play waits for it, saying why, rather than playing here.
+  socket.say({ type: "targets", targets: [] });
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  expect(await screen.findByText(/Kitchen TV isn't open right now/)).toBeTruthy();
+  expect(screen.queryByText(/It's busy/)).toBeNull();
+  expect(at.current).toBe("/playlists/p1");
+  expect(commands().length).toBe(1);
 });
 
 test("a smart playlist's rows are numbered on across pages", async () => {

@@ -136,8 +136,13 @@ function Collection_({ id, me }: { id: string; me: Me }) {
   const rule = made === "smart" && collection.made?.rule ? readRule(collection.made.rule) : null;
   const sorts = COLLECTION_SORTS;
   const playAt = async (at: number, list = items) => {
-    if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort)))
-      setNote({ text: t("page.nothingToPlay") });
+    setNote(null);
+    try {
+      if (!(await player.play({ kind: "collection", id }, list, at, sort === "custom" || sort === collection.sort)))
+        setNote({ text: t("page.nothingToPlay") });
+    } catch (error) {
+      setNote({ text: (error as Error).message });
+    }
   };
   // Shuffle takes the whole collection, not only what's loaded.
   const shuffle = async () => {

@@ -262,6 +262,7 @@ pub(crate) async fn cast(
             Some(Some(track)) => SubtitlesAsked::Track(track),
         },
         queue_from: body.queue_from,
+        from: None,
     };
     let caster = Caster { account: viewer.account, profile: viewer.profile };
     match casting.cast(caster, request).await {

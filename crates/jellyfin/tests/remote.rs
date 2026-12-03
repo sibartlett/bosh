@@ -60,6 +60,13 @@ async fn server() -> Server {
 
 /// The server, its sockets checking their sign-ins every `check`.
 async fn server_checking_every(check: Duration) -> Server {
+    server_with(check, None).await
+}
+
+/// The server, its sockets checking their sign-ins every `check`, and the
+/// web client's players given `answer_within` to answer, if said, rather
+/// than five seconds.
+async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     let kept_db = db.clone();
@@ -144,6 +151,10 @@ async fn server_checking_every(check: Duration) -> Server {
     )
     .with_playback(playback.clone())
     .with_session_check(check);
+    let api = match answer_within {
+        Some(within) => api.with_answer_window(within),
+        None => api,
+    };
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
@@ -537,6 +548,53 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
     assert_eq!(play["Data"]["PlayCommand"], "PlayNow");
     assert_eq!(play["Data"]["StartPositionTicks"], 130_000 * TICKS_PER_MS);
     until(&mut web, |m| m["type"] == "done" && m["id"] == 60).await;
+
+    // Play from a playlist, Heat, Casino, Heat, Heat: the app's own queue
+    // takes the playlist's titles after the place played, a title in it
+    // twice sent twice, but not Casino, which has no copy to play.
+    let profile = s.accounts.jellyfin_token(&token).await.unwrap().unwrap().profile;
+    let (list, casino) = (Uuid::from_u128(600), Uuid::from_u128(601));
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO works (id, kind, root_id, language, title, sort_title, origin, seq)
+         VALUES (?1, 'movie', ?1, 'en', 'Casino', 'casino', 'provider', 1)",
+    )
+    .bind(casino)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO library_works (library_id, work_id, root_id, kind) VALUES (?1, ?2, ?2, 'movie')")
+        .bind(s.library)
+        .bind(casino)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO playlists (id, profile_id, title, created, seq) VALUES (?1, ?2, 'Mine', 0, 0)")
+        .bind(list)
+        .bind(profile)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for (position, work) in [s.work, casino, s.work, s.work].into_iter().enumerate() {
+        sqlx::query("INSERT INTO playlist_entries (id, playlist_id, work_id, position) VALUES (?1, ?2, ?3, ?4)")
+            .bind(Uuid::from_u128(700 + position as u128))
+            .bind(list)
+            .bind(work)
+            .bind(position as f64)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+    for (n, at, after) in [(61, 0, 2), (62, 2, 1), (63, 3, 0)] {
+        let from = json!({ "kind": "playlist", "id": list, "at": at });
+        let command = json!({ "type": "play", "work": s.work, "start_ms": 0, "from": from });
+        say(&mut web, json!({ "type": "command", "id": n, "target": id, "command": command })).await;
+        let play = next_of(&mut moonfin, "Play").await;
+        let ids = vec![s.id(); 1 + after];
+        assert_eq!(play["Data"]["ItemIds"], json!(ids), "from place {at}");
+        until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
+    }
 
     // Swiftfin takes no volume.
     let (swift, _) = s.sign_in(SWIFTFIN, "sam").await;
@@ -1008,7 +1066,9 @@ async fn a_queued_title_the_profile_no_longer_sees_isnt_listed_in_its_session() 
 
 #[tokio::test]
 async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
-    let s = server().await;
+    // A short answer window, so the player that doesn't answer isn't
+    // waited on for long.
+    let s = server_with(Duration::from_secs(1), Some(Duration::from_millis(1500))).await;
     let (token, _moonfin, _) = moonfin(&s).await;
     let mut player = web_socket(&s, &s.sam).await;
     let device = Uuid::from_u128(9);
@@ -1059,4 +1119,16 @@ async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
     assert_ne!(answer.status(), StatusCode::NO_CONTENT);
     let after = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
     assert_eq!(after["next"].as_array().unwrap().len(), 3, "{after}");
+
+    // Nor does one that goes once it was given the command: it may have
+    // played it.
+    let call = s.app(MOONFIN, &token, Method::POST, &uri, None);
+    let gone = async {
+        until(&mut player, |m| m["type"] == "command").await;
+        player.close(None).await.unwrap();
+    };
+    let (answer, ()) = tokio::join!(call, gone);
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    let after = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
+    assert_eq!(after["next"].as_array().unwrap().len(), 5, "{after}");
 }

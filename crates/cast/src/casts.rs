@@ -84,6 +84,9 @@ pub struct Cast {
     /// The playback session whose queue goes with it: what played on
     /// another device moving here (playback.md#the-queue).
     pub queue_from: Option<Uuid>,
+    /// What it's played from (a playlist, say), whose next titles follow
+    /// Up next.
+    pub from: Option<playback::SourceRef>,
 }
 
 /// A cast that plays.
@@ -745,7 +748,11 @@ impl Attempt<'_> {
             // The queue moved here, else the one of what the caster's
             // profile plays on the device now: each try is a device of its
             // own to playback, and the queue goes with what plays.
-            queued: playback::Queued { queue_from: self.queue_from(), ..playback::Queued::default() },
+            queued: playback::Queued {
+                queue_from: self.queue_from(),
+                from: self.cast.from,
+                ..playback::Queued::default()
+            },
         };
         // A device of its own for each try: playback ends a device's last
         // session as its next starts, and the cast playing on the device

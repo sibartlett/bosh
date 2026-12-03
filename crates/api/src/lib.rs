@@ -203,6 +203,9 @@ pub(crate) struct Inner {
     /// How often a remote socket checks its sign-in: set by
     /// [`Api::with_session_check`].
     session_check: OnceLock<Duration>,
+    /// How long a remote's player has to answer a command: set by
+    /// [`Api::with_answer_window`].
+    answer_window: OnceLock<Duration>,
     pub(crate) auth: Arc<dyn Auth>,
     pub(crate) accounts: Accounts,
     /// What each profile may see and play: its limits, within its main
@@ -286,6 +289,11 @@ impl Inner {
     pub(crate) fn session_check(&self) -> Duration {
         self.session_check.get().copied().unwrap_or(remote::SESSION_CHECKED_EVERY)
     }
+
+    /// How long a remote's player has to answer a command.
+    pub(crate) fn answer_within(&self) -> Duration {
+        self.answer_window.get().copied().unwrap_or(remote::ANSWER_WITHIN)
+    }
 }
 
 impl std::ops::Deref for AppState {
@@ -315,6 +323,7 @@ impl Api {
             hub,
             targets: targets::Targets::new(),
             session_check: OnceLock::new(),
+            answer_window: OnceLock::new(),
             auth,
             accounts,
             seer,
@@ -516,6 +525,13 @@ impl Api {
     /// [`remote::SESSION_CHECKED_EVERY`]: for tests.
     pub fn with_session_check(self, every: Duration) -> Self {
         let _ = self.state.session_check.set(every);
+        self
+    }
+
+    /// Gives remote players `within` to answer a command rather than five
+    /// seconds: for tests.
+    pub fn with_answer_window(self, within: Duration) -> Self {
+        let _ = self.state.answer_window.set(within);
         self
     }
 
