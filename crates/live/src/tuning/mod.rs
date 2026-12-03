@@ -640,9 +640,10 @@ impl Tuning {
     /// as big as the transcoder makes it (a browser that can't decode 4K
     /// H.264): its HLS has at most [`SMALLER`] lines from now (fewer where
     /// its screen shows fewer), from a smaller channel the sessions that
-    /// asked share, while others watching keep the channel's own. `false` where there's
-    /// nothing smaller to give: it asked already, or the channel's picture
-    /// isn't known to be taller (a radio channel has none).
+    /// asked share, while others watching keep the channel's own; asked
+    /// again, `true` still. `false` where there's nothing smaller to give:
+    /// the channel's picture isn't known to be taller (a radio channel has
+    /// none).
     pub async fn smaller(&self, profile: Uuid, id: Uuid) -> Result<bool, Gone> {
         let (tuner, asked, screen) = {
             let state = self.0.state();
@@ -652,8 +653,9 @@ impl Tuning {
             }
         };
         let Some(transcoder) = self.0.transcoder() else { return Ok(false) };
+        // Asked already (its answer lost, asked again): it has it.
         if asked.is_some() {
-            return Ok(false);
+            return Ok(true);
         }
         let own = tuner.hls.lock().await.get(&None).cloned();
         let Some(own) = own else { return Ok(false) };
@@ -671,10 +673,15 @@ impl Tuning {
         }
         let mut state = self.0.state();
         match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
-            Some(session) => session.smaller = Some(lines),
+            Some(session) if session.smaller.is_none() => {
+                session.smaller = Some(lines);
+                tuner.ask(lines, true);
+            }
+            Some(_) => {}
             None => return Err(gone_by_id(&state, profile, id)),
         }
-        tracing::info!(channel = %tuner.channel.id, session = %id, "a player asked for the channel at {SMALLER}p");
+        drop(state);
+        tracing::info!(channel = %tuner.channel.id, session = %id, "a player asked for the channel at {lines}p");
         Ok(true)
     }
 
@@ -1420,10 +1427,10 @@ impl Inner {
             let Some(session) = state.sessions.remove(&id) else { return false };
             // The last of the sessions that asked for a smaller picture: its
             // channel goes, while the channel's own stays for the others.
-            if session.smaller.is_some()
-                && !state.sessions.values().any(|s| s.tuner.id == session.tuner.id && s.smaller == session.smaller)
+            if let Some(lines) = session.smaller
+                && session.tuner.ask(lines, false) == 0
             {
-                self.end_smaller(&session.tuner, session.smaller);
+                self.end_smaller(&session.tuner, lines);
             }
             state.ended.push_back((id, session.key.clone(), session.viewer.profile, reason.clone(), now));
             while state.ended.len() > ENDED_KEPT
@@ -1441,14 +1448,18 @@ impl Inner {
     }
 
     /// Ends the tuner's live channel made smaller for players that asked
-    /// for at most `smaller` lines, in the background.
-    fn end_smaller(&self, tuner: &Arc<Tuner>, smaller: Option<u32>) {
+    /// for at most `lines`, in the background, unless one asks again
+    /// meanwhile.
+    fn end_smaller(&self, tuner: &Arc<Tuner>, lines: u32) {
         let (Some(transcoder), Ok(runtime)) = (self.transcoder(), tokio::runtime::Handle::try_current()) else {
             return;
         };
         let tuner = tuner.clone();
         runtime.spawn(async move {
-            let made = tuner.hls.lock().await.remove(&smaller);
+            let made = {
+                let mut hls = tuner.hls.lock().await;
+                if tuner.asking(lines) > 0 { None } else { hls.remove(&Some(lines)) }
+            };
             if let Some(made) = made
                 && let Err(err) = transcoder.delete_live(&made.id).await
             {
@@ -1836,6 +1847,8 @@ impl Inner {
             kick: Notify::new(),
             done: watch::channel(false).0,
             hls: tokio::sync::Mutex::default(),
+            making: Mutex::default(),
+            asked: Mutex::default(),
         });
         self.state().tuners.insert(id, tuner.clone());
         tokio::spawn(tuner::pull(self.clone(), tuner.clone(), writer));
@@ -1873,7 +1886,10 @@ impl Inner {
         max_height: Option<u32>,
         smaller: Option<u32>,
     ) -> Result<(), String> {
-        // Not held while it's made: every other viewer's reads go on.
+        // Made one at a time for each key; the map isn't held meanwhile,
+        // so every other viewer's reads go on.
+        let making = tuner.making(smaller);
+        let _making = making.lock().await;
         if tuner.hls.lock().await.contains_key(&smaller) {
             return Ok(());
         }
@@ -1890,13 +1906,15 @@ impl Inner {
         };
         let created = transcoder.create_live(&request).await.map_err(|err| err.to_string())?;
         let mut hls = tuner.hls.lock().await;
-        // Made meanwhile by another read, or the tuner stopped: this one goes.
-        if hls.contains_key(&smaller) || !tuner.is_live() {
+        // The tuner stopped meanwhile, or the sessions that asked for a
+        // smaller one ended: it goes.
+        let unread = smaller.is_some_and(|lines| tuner.asking(lines) == 0);
+        if !tuner.is_live() || unread {
             drop(hls);
             if let Err(err) = transcoder.delete_live(&created.id).await {
                 tracing::warn!("the transcoder's live channel can't be ended: {err}");
             }
-            return if tuner.is_live() { Ok(()) } else { Err("the channel's tuner stopped".to_owned()) };
+            return Err(if unread { "no one asks for it now" } else { "the channel's tuner stopped" }.to_owned());
         }
         let reader = tuner.buffer.reader(From::Live);
         let input = futures_util::stream::unfold(reader, |mut r| async move { r.next().await.map(|item| (item, r)) });

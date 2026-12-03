@@ -240,7 +240,9 @@ export function playTs(
 }
 
 /** hls.js's errors that say the browser can't take what it was given (4K H.264 it can't decode). */
-const UNDECODABLE = new Set(["bufferAppendError", "bufferAddCodecError", "bufferIncompatibleCodecsError"]);
+const UNDECODABLE = new Set(["bufferAppendError", "bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"]);
+/** Of those, the ones read from the playlist, which recovering can't mend. */
+const NOT_RECOVERED = new Set(["manifestIncompatibleCodecsError"]);
 
 /**
  * Plays the transcoder's HLS: the browser's own where it plays HLS, else
@@ -292,10 +294,10 @@ export function playHls(
         if (!data.fatal || closed) return;
         // A media error is recovered once; the recovery leaves the video
         // paused without a `pause`, so it's played again.
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered && !NOT_RECOVERED.has(data.details)) {
           recovered = true;
           hls.recoverMediaError();
-          playVideo(video, events);
+          if (wanted()) playVideo(video, events);
           return;
         }
         hls.destroy();

@@ -604,8 +604,8 @@ Wave 2 settled these:
   session's HLS, read again, comes from a smaller live channel of at
   most that many lines, made from the same buffer when first read and
   shared by the sessions that asked, while every other viewer keeps the
-  channel's own. It answers `{ smaller: false }` where it asked already,
-  or the picture isn't known to be taller (no transcoder, a radio
+  channel's own; asked again, it answers `true` still. It answers
+  `{ smaller: false }` where the picture isn't known to be taller (no transcoder, a radio
   channel, a channel made for a 1080-line screen). The smaller channel
   ends with the last session that reads it, and with the tuner.
 - **The pause buffer** is on disk in `cache/live/<tuner>`, files of 2 to

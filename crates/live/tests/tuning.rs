@@ -1144,8 +1144,8 @@ async fn a_player_that_cant_decode_the_picture_gets_a_smaller_one_apart() {
     // Someone else's session isn't theirs to change.
     assert_eq!(s.tuning.smaller(kim.profile, browser.session).await, Err(Gone::NotFound));
     assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
-    // Smaller already: nothing smaller to give.
-    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(false));
+    // Asked again (its answer lost): it has it still.
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
 
     // The browser's HLS is a 1080p channel of its own; the TV keeps the channel's.
     assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live2");

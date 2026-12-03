@@ -38,6 +38,12 @@ pub(crate) struct Tuner {
     /// lines their players asked for ([`super::Tuning::smaller`]): `None`
     /// is the channel's own, which every other HLS viewer reads.
     pub hls: tokio::sync::Mutex<std::collections::HashMap<Option<u32>, Hls>>,
+    /// One making each of those at a time, by the same key: the others'
+    /// reads go on meanwhile.
+    pub making: Mutex<std::collections::HashMap<Option<u32>, Arc<tokio::sync::Mutex<()>>>>,
+    /// The sessions that asked for a smaller picture, by its lines: its
+    /// channel ends with the last of them.
+    pub asked: Mutex<std::collections::HashMap<u32, usize>>,
 }
 
 /// A live channel the transcoder makes of a tuner's buffer.
@@ -71,6 +77,29 @@ pub(crate) struct TunerState {
 }
 
 impl Tuner {
+    /// The lock making its live channel for players that asked for at
+    /// most `smaller` lines.
+    pub fn making(&self, smaller: Option<u32>) -> Arc<tokio::sync::Mutex<()>> {
+        self.making.lock().unwrap_or_else(PoisonError::into_inner).entry(smaller).or_default().clone()
+    }
+
+    /// The sessions asking for a picture of at most `lines` now.
+    pub fn asking(&self, lines: u32) -> usize {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner).get(&lines).copied().unwrap_or(0)
+    }
+
+    /// One more session asks for `lines` (`more`), or one fewer: how many now.
+    pub fn ask(&self, lines: u32, more: bool) -> usize {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        let count = asked.entry(lines).or_default();
+        *count = if more { *count + 1 } else { count.saturating_sub(1) };
+        let now = *count;
+        if now == 0 {
+            asked.remove(&lines);
+        }
+        now
+    }
+
     pub fn state(&self) -> std::sync::MutexGuard<'_, TunerState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }

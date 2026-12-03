@@ -70,6 +70,15 @@ test("a media error is recovered once, and the second is a picture the browser c
   stream.close();
 });
 
+test("a playlist whose codecs the browser can't take is undecodable at once", async () => {
+  const { events, stream } = opened();
+  await vi.waitFor(() => expect(made[0]?.calls).toContain("attachMedia"));
+  made[0]!.error({ fatal: true, type: "mediaError", details: "manifestIncompatibleCodecsError" });
+  expect(made[0]!.calls).not.toContain("recoverMediaError");
+  expect(events.onUndecodable).toHaveBeenCalledWith("manifestIncompatibleCodecsError");
+  stream.close();
+});
+
 test("any other fatal error fails", async () => {
   const { events, stream } = opened();
   await vi.waitFor(() => expect(made[0]?.calls).toContain("attachMedia"));

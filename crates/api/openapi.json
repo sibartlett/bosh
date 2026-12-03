@@ -12289,7 +12289,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The session's player can't show the channel's picture as big as the\ntranscoder makes it (a browser that can't decode 4K H.264): its HLS,\nread again, has at most 1080 lines, made for it alone, while others\nwatching keep theirs. `smaller` is false where it asked already, or the\npicture isn't known to be taller.",
+        "summary": "The session's player can't show the channel's picture as big as the\ntranscoder makes it (a browser that can't decode 4K H.264): its HLS,\nread again, has at most 1080 lines (fewer for a smaller screen), from a\nsmaller channel the sessions that asked share, while others watching\nkeep the channel's own; asked again, `smaller` is true still. It's false\nwhere the picture isn't known to be taller.",
         "operationId": "make_live_session_smaller",
         "parameters": [
           {
@@ -35584,7 +35584,7 @@
         "properties": {
           "smaller": {
             "type": "boolean",
-            "description": "Its HLS, read again, has at most 1080 lines from now, made for it\nalone; false where there's nothing smaller to give."
+            "description": "Its HLS, read again, has at most 1080 lines from now, apart from\nthe channel's own; false where there's nothing smaller to give."
           }
         }
       },

@@ -485,8 +485,8 @@ pub(crate) struct Smaller {
 /// transcoder makes it (a browser that can't decode 4K H.264): its HLS,
 /// read again, has at most 1080 lines (fewer for a smaller screen), from a
 /// smaller channel the sessions that asked share, while others watching
-/// keep the channel's own. `smaller` is false where it asked already, or the
-/// picture isn't known to be taller.
+/// keep the channel's own; asked again, `smaller` is true still. It's false
+/// where the picture isn't known to be taller.
 #[utoipa::path(
     post, path = "/live/sessions/{id}/smaller", operation_id = "make_live_session_smaller", tag = "live",
     params(("id" = Uuid, Path, description = "The session")),
