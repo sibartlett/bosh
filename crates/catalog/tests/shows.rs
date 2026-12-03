@@ -162,3 +162,24 @@ async fn a_show_with_only_specials_here_is_watched_by_them() {
     assert_eq!(shown(catalog::WatchStatus::Watched).await, [Uuid::from_u128(1000)]);
     assert!(shown(catalog::WatchStatus::NotStarted).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_double_file_is_watched_once_its_file_is() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    let (first, second) = show(&mut tx, 1).await;
+    // The second is in the first's file; only the first is marked.
+    sqlx::query("UPDATE copies SET part_of = ?1 WHERE id = ?2")
+        .bind(first)
+        .bind(second)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    seen(&mut tx, first, NOW - 1000).await;
+    tx.commit().await.unwrap();
+
+    let filter = catalog::WorksFilter { watch: Some((SAM, catalog::WatchStatus::Watched)), ..Default::default() };
+    let access = Access::new(None, Vec::new());
+    let page = catalog.library_works_filtered(&access, LIBRARY, None, 10, &filter).await.unwrap();
+    assert_eq!(page.items.iter().map(|w| w.id).collect::<Vec<_>>(), [Uuid::from_u128(1000)]);
+}

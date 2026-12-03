@@ -478,6 +478,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn many_changes_go_out_in_order_a_few_hundred_at_a_time() {
+        let works: Vec<(Uuid, i64)> = (1..=1201).map(|n| (Uuid::from_u128(n), i64::try_from(n).unwrap())).collect();
+        let grouped = PeopleChange::grouped(Uuid::from_u128(0), &works, &[DataField::Watched]);
+        assert_eq!(grouped.iter().map(|c| c.works().count()).collect::<Vec<_>>(), [500, 500, 201]);
+        let all: Vec<(Uuid, i64)> = grouped.iter().flat_map(PeopleChange::works).collect();
+        assert_eq!(all, works, "each once, in order");
+        assert!(PeopleChange::grouped(Uuid::from_u128(0), &[], &[DataField::Watched]).is_empty());
+    }
+
+    #[test]
     fn marking_watched_twice_counts_once() {
         let was = WatchedMark { watched: true, times_watched: 2, last_watched: Some(5) };
         assert_eq!(Mark::Watched.applied_to(was, 9, false), was, "already so");
