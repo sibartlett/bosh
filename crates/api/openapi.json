@@ -9313,6 +9313,16 @@
               }
             }
           },
+          "410": {
+            "description": "A later change of channel on the device played first (`details.reason`: `replaced`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "422": {
             "description": "The device plays no raw stream and there's no transcoder",
             "content": {

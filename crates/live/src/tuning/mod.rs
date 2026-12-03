@@ -298,6 +298,9 @@ pub enum TuneError {
     /// The device plays no raw stream, and there's no transcoder for HLS.
     #[error("there's no transcoder to send the channel")]
     NoTranscoder,
+    /// A later change of channel on the device played first: it stays.
+    #[error("a later channel took the device")]
+    Replaced,
     #[error(transparent)]
     Live(#[from] crate::LiveError),
     #[error("the pause buffer: {0}")]
@@ -362,6 +365,9 @@ struct Session {
     /// The session of the profile's it takes the place of, while that
     /// goes on ([`Watch::replaces`]).
     replaces: Option<Uuid>,
+    /// When its watch was asked, in order: of two on a device, the later
+    /// stays.
+    zap: u64,
 }
 
 struct State {
@@ -373,6 +379,8 @@ struct State {
     limits: HashMap<Uuid, (Option<u32>, Duration)>,
     /// Providers whose limit is being asked in the background.
     asking: std::collections::HashSet<Uuid>,
+    /// Each provider's ask for its limit, one at a time.
+    asked: HashMap<Uuid, Arc<tokio::sync::Mutex<()>>>,
     /// Recordings holding each tuner (wave 3's hook).
     recordings: HashMap<Uuid, usize>,
     /// Viewers and recordings joining each tuner, not yet holding it: it
@@ -404,6 +412,8 @@ pub(crate) struct Inner {
     woken: Notify,
     /// Feeds that didn't play are being tried again.
     retrying: std::sync::atomic::AtomicBool,
+    /// Watches asked, numbering each ([`Session::zap`]).
+    zaps: AtomicU64,
     /// Profiles' Live TV access now, checked every
     /// [`Timings::allowed_every`].
     allowed: std::sync::OnceLock<Arc<dyn Allowed>>,
@@ -431,11 +441,13 @@ impl Tuning {
                 ended: VecDeque::new(),
                 limits: HashMap::new(),
                 asking: std::collections::HashSet::new(),
+                asked: HashMap::new(),
                 recordings: HashMap::new(),
                 joining: HashMap::new(),
                 retrying: None,
             }),
             retrying: std::sync::atomic::AtomicBool::new(false),
+            zaps: AtomicU64::new(0),
             allowed: std::sync::OnceLock::new(),
             plays: std::sync::OnceLock::new(),
             starting: tokio::sync::Mutex::new(()),
@@ -480,9 +492,23 @@ impl Tuning {
         if let Some(most) = watch.streams {
             inner.check_streams(&inner.state(), &watch, most)?;
         }
-        // One thing at a time on a device: the channel it watched ends.
-        inner.end_where(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device, &EndReason::Replaced);
-        let (tuner, _joining) = inner.tuner_for(&watch, &channel).await?;
+        // One thing at a time on a device: the channel it watched ends,
+        // once this one plays, so a zap that fails leaves it playing.
+        // Meanwhile it gives way as a session this replaces does: its
+        // connection counts as free when only it holds it. Zaps are
+        // numbered as they're asked, so of two at once on a device the
+        // later one asked stays, whichever plays first.
+        let zap = inner.zaps.fetch_add(1, Ordering::SeqCst);
+        let on_device = {
+            let state = inner.state();
+            state
+                .sessions
+                .values()
+                .find(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device)
+                .map(|s| s.id)
+        };
+        let choosing = Watch { replaces: watch.replaces.or(on_device), ..watch.clone() };
+        let (tuner, _joining) = inner.tuner_for(&choosing, &channel).await?;
         // A tuner just started: its first bytes, to know what it sends.
         if !tuner.buffer.has_data() {
             let mut stop = tuner.stop.subscribe();
@@ -552,20 +578,31 @@ impl Tuning {
             max_height: watch.plays.max_height,
             smaller: None,
             replaces: watch.replaces,
+            zap,
         };
+        let (profile, device) = (watch.viewer.profile, watch.device);
+        let on_it = |s: &Session| s.viewer.profile == profile && s.device == device && s.id != id;
         {
             // Checked again in one look with holding it: two starting at
-            // once may both have passed.
+            // once may both have passed. A film starting meanwhile is
+            // counted in the same hold of the count playback shares.
+            let count = inner.plays.get().and_then(|plays| plays.counting());
+            let _counting = count.as_ref().map(playback::StreamsCount::hold);
             let mut state = inner.state();
-            if let Some(most) = watch.streams
-                && let Err(err) = inner.check_streams(&state, &watch, most)
-            {
+            let refused = if state.sessions.values().any(|s| on_it(s) && s.zap > zap) {
+                // A later zap on the device played first: it stays.
+                Some(TuneError::Replaced)
+            } else {
+                watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
+            };
+            if let Some(err) = refused {
                 drop(state);
                 inner.linger_if_unwatched(&tuner);
                 return Err(err);
             }
             state.sessions.insert(id, session);
         }
+        inner.end_where(|s| on_it(s) && s.zap < zap, &EndReason::Replaced);
         if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
             tracing::warn!("what was watched can't be kept: {err}");
         }
@@ -934,6 +971,12 @@ impl Tuning {
         self.0.state().sessions.len()
     }
 
+    /// Why session `id` ended, while that's remembered (ten minutes, the
+    /// last 512): for a listener that missed its [`Ending`].
+    pub fn ended_why(&self, id: Uuid) -> Option<EndReason> {
+        self.0.state().ended.iter().rev().find(|e| e.0 == id).map(|e| e.3.clone())
+    }
+
     /// The ids of the sessions now.
     pub fn session_ids(&self) -> std::collections::HashSet<Uuid> {
         self.0.state().sessions.keys().copied().collect()
@@ -1175,6 +1218,10 @@ impl playback::OtherStreams for Tuning {
     fn streams_of(&self, profile: Uuid, device: Uuid) -> Vec<Uuid> {
         Tuning::streams_of(self, profile, device)
     }
+
+    fn counting(&self) -> Option<playback::StreamsCount> {
+        self.0.plays.get().and_then(|plays| plays.counting())
+    }
 }
 
 /// A raw stream being read: dropped, its session's reader closes.
@@ -1289,6 +1336,21 @@ struct Asking<'a>(&'a Inner, Uuid);
 impl Drop for Asking<'_> {
     fn drop(&mut self) {
         self.0.state().asking.remove(&self.1);
+    }
+}
+
+/// A provider's limit asked, while this is held: its own hold of the ask
+/// let go under the state's lock, the provider's entry goes when no one
+/// else holds it.
+struct AskGone<'a>(&'a Inner, Uuid, Option<Arc<tokio::sync::Mutex<()>>>);
+
+impl Drop for AskGone<'_> {
+    fn drop(&mut self) {
+        let mut state = self.0.state();
+        drop(self.2.take());
+        if state.asked.get(&self.1).is_some_and(|a| Arc::strong_count(a) == 1) {
+            state.asked.remove(&self.1);
+        }
     }
 }
 
@@ -1513,12 +1575,31 @@ impl Inner {
     /// A provider's own limit, where it says: asked at most once a
     /// [`Timings::limit_for`], and `None` while it can't be asked.
     async fn own_limit(&self, provider_id: Uuid) -> Option<u32> {
-        let now = self.now();
-        if let Some((limit, at)) = self.state().limits.get(&provider_id).copied()
-            && now.saturating_sub(at) < self.timings.limit_for
-        {
+        let fresh = || {
+            let now = self.now();
+            self.state()
+                .limits
+                .get(&provider_id)
+                .copied()
+                .filter(|(_, at)| now.saturating_sub(*at) < self.timings.limit_for)
+                .map(|(limit, _)| limit)
+        };
+        if let Some(limit) = fresh() {
             return limit;
         }
+        // One ask of a provider at a time: a tune meeting the background's
+        // ask waits for its answer rather than asking again.
+        // However this ends: no one else waiting, the provider's ask goes,
+        // so one removed leaves nothing behind. Let go after the lock.
+        let gone = AskGone(self, provider_id, Some(self.state().asked.entry(provider_id).or_default().clone()));
+        let _held = match &gone.2 {
+            Some(asking) => Some(asking.lock().await),
+            None => None,
+        };
+        if let Some(limit) = fresh() {
+            return limit;
+        }
+        let now = self.now();
         let mut limit = None;
         if let Some(provider) = self.provider(provider_id)
             && provider.capabilities().limit_known
@@ -1531,6 +1612,7 @@ impl Inner {
         if state.limits.get(&provider_id).is_none_or(|(_, at)| *at <= now) {
             state.limits.insert(provider_id, (limit, now));
         }
+        drop(state);
         limit
     }
 
@@ -1772,6 +1854,18 @@ impl Inner {
             let Some((index, taken)) = target else { return Err(TuneError::NotYours) };
             if !self.busy(&taken, viewer).can_take_over {
                 return Err(TuneError::NotYours);
+            }
+            // The viewer's own session this gives way to ends as replaced,
+            // not taken over by themselves.
+            if let Some(old) = watch.and_then(|w| w.replaces) {
+                let theirs = self
+                    .state()
+                    .sessions
+                    .get(&old)
+                    .is_some_and(|s| s.tuner.id == taken.id && s.viewer.profile == viewer.profile);
+                if theirs {
+                    self.end(old, EndReason::Replaced);
+                }
             }
             let reason = EndReason::TakenOver {
                 by: viewer.name.clone(),

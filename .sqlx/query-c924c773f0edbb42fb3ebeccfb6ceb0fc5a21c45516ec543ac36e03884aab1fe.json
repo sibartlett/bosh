@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) ORDER BY r.created",
+  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)\n               ORDER BY r.created",
   "describe": {
     "columns": [
       {
@@ -149,7 +149,7 @@
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 3
     },
     "nullable": [
       false,
@@ -168,5 +168,5 @@
       true
     ]
   },
-  "hash": "c31cbb3dbbb232aed9f6d0035162b7074bea3a6e9d174db14e200a635c4d2965"
+  "hash": "c924c773f0edbb42fb3ebeccfb6ceb0fc5a21c45516ec543ac36e03884aab1fe"
 }

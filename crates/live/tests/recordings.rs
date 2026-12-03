@@ -958,6 +958,22 @@ async fn a_profile_has_one_rule_a_program_or_series() {
     // Removed, it can be made again.
     s.recordings.remove_rule(&sam(), any.id).await.unwrap();
     s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Series, two, 300, s.shows)).await.unwrap();
+
+    // Made again in place of another: refused, the other stays; made, the
+    // other is gone. Only the profile's own is replaced.
+    let film = s.recordings.rules(&sam()).await.unwrap().into_iter().find(|r| r.kind == RuleKind::Movie).unwrap();
+    let mut bad = Setup::rule(RuleKind::Movie, two, 400, s.movies);
+    bad.padding_before = Some(1_000_000);
+    assert!(s.recordings.add_rule_replacing(&sam(), bad, &[film.id]).await.is_err());
+    let off_guide = Setup::rule(RuleKind::Movie, two, 999, s.movies);
+    assert!(s.recordings.add_rule_replacing(&sam(), off_guide, &[film.id]).await.is_err());
+    assert!(s.recordings.rule(&sam(), film.id).await.is_ok(), "refused, it stays");
+    let kims = s.recordings.rules(&kim()).await.unwrap()[0].id;
+    let again = Setup::rule(RuleKind::Movie, two, 400, s.movies);
+    let made = s.recordings.add_rule_replacing(&sam(), again, &[film.id, kims]).await.unwrap();
+    assert!(matches!(s.recordings.rule(&sam(), film.id).await, Err(live::LiveError::NotFound(_))));
+    assert!(s.recordings.rule(&kim(), kims).await.is_ok(), "not Sam's to replace");
+    assert_eq!(s.recordings.rule(&sam(), made.id).await.unwrap().kind, RuleKind::Movie);
 }
 
 #[tokio::test]

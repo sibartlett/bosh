@@ -193,7 +193,9 @@ impl Recordings {
 
     /// Of `rules`, those `asker` sees whose recording was taken off (a
     /// canceled one) with none still to come or under way: a one-program
-    /// or movie rule that will record nothing more.
+    /// or movie rule that will record nothing more. One still stopping
+    /// counts as taken off: it won't record more, and replacing its rule
+    /// leaves its row to its task ([`Recordings::add_rule_replacing`]).
     pub async fn taken_off(&self, asker: &Asker, rules: &[Uuid]) -> Result<Vec<Uuid>, LiveError> {
         let ids = serde_json::to_string(&rules.iter().map(|r| r.simple().to_string()).collect::<Vec<_>>())
             .unwrap_or_else(|_| "[]".to_owned());

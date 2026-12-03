@@ -690,6 +690,31 @@ async fn changing_channel_ends_the_last_and_a_film_ends_the_channel() {
 }
 
 #[tokio::test]
+async fn a_zap_that_fails_leaves_the_channel_playing() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk"), ("Films", "films.uk")]).await;
+    s.limit(p, 2, 0).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let sam = viewer(1, false, "Sam");
+    let first = s.watch(&sam, news, 1).await.unwrap();
+
+    // Films is offline: News goes on, on the device.
+    s.mode("Films", Mode::Fail);
+    assert!(matches!(s.watch(&sam, films, 1).await, Err(TuneError::Offline)));
+    assert!(s.tuning.stream(&first.key, None).is_ok(), "the channel it watched goes on");
+    assert_eq!(s.tuning.sessions_of(sam.profile), vec![first.session]);
+
+    // Films plays, with one connection: the device's is let go for it, and
+    // News ends as Films starts.
+    s.limit(p, 1, 0).await;
+    s.mode("Films", Mode::Play);
+    let second = s.watch(&sam, films, 1).await.unwrap();
+    assert_eq!(second.channel.name, "Films");
+    assert!(matches!(s.tuning.stream(&first.key, None), Err(Gone::Ended(EndReason::Replaced))));
+    assert_eq!(s.tuning.sessions_of(sam.profile), vec![second.session]);
+}
+
+#[tokio::test]
 async fn activity_shows_live_sessions_with_their_channel() {
     let s = setup().await;
     let p = s.provider("a", &[("News", "news.uk")]).await;
@@ -873,6 +898,47 @@ impl playback::OtherStreams for Films {
     }
 }
 
+/// Playback's count, held by the test as a film starting would.
+struct Counted(playback::StreamsCount);
+
+impl playback::OtherStreams for Counted {
+    fn streams_of(&self, _: Uuid, _: Uuid) -> Vec<Uuid> {
+        Vec::new()
+    }
+
+    fn counting(&self) -> Option<playback::StreamsCount> {
+        Some(self.0.clone())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_starts_in_the_count_it_shares_with_plays() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let count = playback::StreamsCount::default();
+    s.tuning.set_plays(Arc::new(Counted(count.clone())));
+    // A film counting and starting, a second long: the channel waits for it.
+    let (held, holding) = std::sync::mpsc::channel();
+    let counted = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let film = {
+        let (count, counted) = (count.clone(), counted.clone());
+        std::thread::spawn(move || {
+            let _held = count.hold();
+            held.send(()).unwrap();
+            std::thread::sleep(Duration::from_secs(1));
+            counted.store(true, Ordering::SeqCst);
+        })
+    };
+    holding.recv().unwrap();
+    s.tuning.watch(Watch { streams: Some(3), ..watch(&sam, news, 1) }).await.unwrap();
+    assert!(counted.load(Ordering::SeqCst), "started once the film was counted");
+    film.join().unwrap();
+    assert_eq!(s.tuning.sessions(), 1);
+}
+
 /// What each profile sees of Live TV, as the test sets it.
 #[derive(Default)]
 struct Access(Mutex<HashMap<Uuid, Result<Option<Seeing>, String>>>);
@@ -1024,6 +1090,8 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
     let mut providers = s.live.providers().await.unwrap();
     s.tuning.fill(&mut providers);
     assert_eq!(providers.iter().find(|p| p.id == b).unwrap().own_limit, None, "not yet asked");
+    // A tune asking meanwhile waits for the background's answer.
+    assert_eq!(s.tuning.limit(b, None).await, SAYS);
     for _ in 0..200 {
         s.tuning.fill(&mut providers);
         if providers.iter().any(|p| p.id == b && p.own_limit.is_some()) {
@@ -1031,7 +1099,7 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
         }
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    assert_eq!(SAYS_ASKED.load(Ordering::SeqCst) - before, 1, "asked once, though listed while it answered");
+    assert_eq!(SAYS_ASKED.load(Ordering::SeqCst) - before, 1, "asked once, though listed and tuned while it answered");
     let of = |id: Uuid| providers.iter().find(|p| p.id == id).unwrap();
     let uses = |channel: &str, holder, viewers: &[&str]| ConnectionUse {
         channel: Some(channel.into()),

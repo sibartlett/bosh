@@ -17,9 +17,18 @@ use sources_api::SourcePath;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::{CANCELED, GOING, Inner, Keep, RecordingState, Recordings, partial_path};
+use super::{CANCELED, GOING, Inner, Keep, RecordingState, Recordings, STARTING, partial_path};
 use crate::LiveError;
 use crate::tuning::TuneError;
+
+/// A recording held in `running` until this drops.
+struct Held<'a>(&'a Recordings, Uuid);
+
+impl Drop for Held<'_> {
+    fn drop(&mut self) {
+        self.0.0.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&self.1);
+    }
+}
 
 /// How late a recording may start before what it missed counts.
 const LATE_AFTER: i64 = 60_000;
@@ -79,12 +88,27 @@ impl Recordings {
                 _ => partial_path(&folder, d.id),
             };
             let path_s = path.to_string_lossy().into_owned();
-            // Held before it's marked under way, so a delete meanwhile
-            // stops it rather than missing it.
-            let stop = Arc::new(AtomicU8::new(GOING));
+            // Held, starting, before it's marked under way, so a delete
+            // meanwhile stops it rather than missing it. The delete reads it
+            // once its cancel is written: finding it starting, it swaps in
+            // CANCELED and leaves the cleaning up to this side, which sees
+            // that as it starts the task, or as it lets go.
+            let stop = Arc::new(AtomicU8::new(STARTING));
             inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(d.id, stop.clone());
             let let_go = || {
-                inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&d.id);
+                // A delete met it starting: what it was to clean up, this
+                // does, still holding it meanwhile, as a task does.
+                if stop.load(Ordering::SeqCst) == CANCELED {
+                    let recordings = self.clone();
+                    let (id, profile, path) = (d.id, d.profile, resumed.then(|| path.clone()));
+                    tokio::spawn(async move {
+                        // Let go however it ends, a panic or a cancel among them.
+                        let _held = Held(&recordings, id);
+                        recordings.canceled_unstarted(id, profile, path).await;
+                    });
+                } else {
+                    inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&d.id);
+                }
             };
             // Only one still waiting, or under way: the schedule or a
             // delete may have changed it since it was read.
@@ -121,12 +145,17 @@ impl Recordings {
                     return Err(err.into());
                 }
             }
-            if let Some(want) = d.want
+            // Under way now, unless a delete came meanwhile: then the task
+            // starts only to stop at once, dropping its file, and it isn't
+            // said to record.
+            let going = stop.compare_exchange(STARTING, GOING, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+            if going
+                && let Some(want) = d.want
                 && let Err(err) = inner.catalog.change_want(want, "recording", None, None).await
             {
                 tracing::warn!("a recording's want can't be changed: {err}");
             }
-            if !resumed {
+            if going && !resumed {
                 inner.changed(d.id, d.profile, RecordingState::Recording);
             }
             let job = Job {
@@ -138,9 +167,9 @@ impl Recordings {
             };
             let recordings = self.clone();
             tokio::spawn(async move {
-                let id = job.id;
+                // Let go however it ends, a panic among them.
+                let _held = Held(&recordings, job.id);
                 recordings.record(job, path, stop).await;
-                recordings.0.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
             });
         }
         Ok(())
@@ -246,17 +275,34 @@ impl Recordings {
         self.end(&job, &path, incomplete, reason).await;
     }
 
+    /// A recording a delete canceled as a tick was taking it up, which
+    /// then didn't: its file (one a stop left, to be taken up) and want go.
+    async fn canceled_unstarted(&self, id: Uuid, profile: Uuid, path: Option<PathBuf>) {
+        if let Some(path) = path {
+            let _ = tokio::fs::remove_file(&path).await;
+        }
+        let job = Job { id, profile, channel: Uuid::nil(), stop: 0, incomplete: false };
+        self.canceled(&job).await;
+    }
+
     async fn canceled(&self, job: &Job) {
         let inner = &self.0;
         // Written by the delete already, unless it came as the server
-        // stopped; never over another end.
-        if let Err(err) = inner.cancel_recording(job.id).await {
-            tracing::error!("a canceled recording can't be written: {err}");
-        }
+        // stopped; never over another end. Deleted again meanwhile, it's
+        // said deleted already: not canceled after.
+        let canceled = match inner.cancel_recording(job.id).await {
+            Ok(canceled) => canceled,
+            Err(err) => {
+                tracing::error!("a canceled recording can't be written: {err}");
+                true
+            }
+        };
         if let Ok(Some(want)) = inner.want_of(job.id).await {
             let _ = inner.catalog.drop_want(want).await;
         }
-        inner.changed(job.id, job.profile, RecordingState::Canceled);
+        if canceled {
+            inner.changed(job.id, job.profile, RecordingState::Canceled);
+        }
         // Those that shared it record without it.
         self.reschedule_soon();
     }

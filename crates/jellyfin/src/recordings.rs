@@ -448,15 +448,9 @@ async fn add(
         keep_latest: keep.and_then(|k| k.1),
         priority: body.number("Priority").map(priority_of),
     };
-    // The rules it replaces go first: they're for the same program.
-    let own = Asker { profile: recorder.asker.profile, admin: false };
-    for rule in replaced {
-        match recorder.recordings.remove_rule(&own, rule).await {
-            Ok(()) | Err(live::LiveError::NotFound(_)) => {}
-            Err(err) => return Err(refused(err)),
-        }
-    }
-    match recorder.recordings.add_rule(&recorder.asker, new).await {
+    // The rules it replaces go in the same write: they're for the same
+    // program, and stay if it's refused.
+    match recorder.recordings.add_rule_replacing(&recorder.asker, new, &replaced).await {
         Ok(_) | Err(live::LiveError::Invalid { why: live::recordings::RULE_EXISTS, .. }) => Ok(()),
         Err(err) => Err(refused(err)),
     }
