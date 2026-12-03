@@ -19,7 +19,7 @@ on:
       - clippy.toml
       - deny.toml
       - scripts/check-boundaries.mjs
-      - scripts/test-watchdog.mjs
+      - .config/nextest.toml
       - package.json
       - .github/workflows/server.yml
   push:
@@ -35,7 +35,7 @@ on:
       - clippy.toml
       - deny.toml
       - scripts/check-boundaries.mjs
-      - scripts/test-watchdog.mjs
+      - .config/nextest.toml
       - package.json
       - .github/workflows/server.yml
   workflow_dispatch:
@@ -99,6 +99,13 @@ jobs:
     # takes 20 to 30: its build alone took from 5 to 11 minutes on the same
     # cache, and its tests 14 to 18.
     timeout-minutes: ${{ matrix.timeout || 45 }}
+    env:
+      # Backtraces keep file and line, without the rest of the debug info:
+      # less to build, link and cache. Build scripts and proc macros take
+      # the same, so a crate both use is still built once (Cargo.toml's
+      # [profile.dev.build-override]).
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: line-tables-only
     steps:
       # The x86_64 runner's disk filled while the cache was saved; the
       # SDKs it comes with that Bosh doesn't use free about 25 GB.
@@ -113,8 +120,20 @@ jobs:
           toolchain: stable
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      # nextest (.config/nextest.toml): a pinned release, checked against the
+      # SHA-256 sums the pinned action lists for it. With no fallback, a
+      # release it doesn't list fails the job rather than being fetched
+      # unchecked.
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest@0.9.152
+          fallback: none
       # The server's crates (the workspace's default members); the bench
-      # tool runs on Linux and macOS only, and is linted above. A test
-      # program that runs for over 10 minutes is ended, naming the tests in
-      # it that hadn't finished, rather than holding the job to its limit.
-      - run: node scripts/test-watchdog.mjs --minutes 10 --locked
+      # tool runs on Linux and macOS only, and is linted above. Each test
+      # runs in a process of its own, tests from every program side by side;
+      # one still running after 10 minutes is ended and named, rather than
+      # holding the job to its limit.
+      - run: cargo nextest run --profile ci --locked
+      # nextest doesn't run doc tests.
+      - run: cargo test --doc --locked
+        timeout-minutes: 10

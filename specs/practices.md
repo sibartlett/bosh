@@ -158,7 +158,7 @@ as `cargo fmt` (`bun run format` at the root; CI runs
 
 | Layer | What | Where |
 |---|---|---|
-| Unit | Each crate's rules: decisions, matching, scoring, limits, rows | `cargo test`, every change |
+| Unit | Each crate's rules: decisions, matching, scoring, limits, rows | `cargo nextest run`, every change |
 | Conformance | Each role's suite (`sources_api`, `live_api`…) against every integration, and the recorded answers of the client API ([the overview's clients](overview.md#clients)) | Every change |
 | Server | A running server with a fixture library of short test files: scanning, playing direct and converted, Live TV against fakes, pairing two servers over iroh on one machine | Every change |
 | Web | Vitest, and Playwright against a running server ([web.md](web.md#testing)) | Every change to the web app or the API |
@@ -219,10 +219,13 @@ Checked by hand, in two tiers:
 
 - On every change: Linux, macOS and Windows (x86-64 and ARM64) build and
   run the tests for what changed; the web app's checks; the licenses; the
-  spelling; the formatting; the OpenAPI document; the translations. A
-  test program that runs for over 10 minutes is ended, naming the tests
-  in it that hadn't finished (`scripts/test-watchdog.mjs`), rather than
-  holding its job to the job's limit.
+  spelling; the formatting; the OpenAPI document; the translations. The
+  tests run with cargo-nextest (`.config/nextest.toml`), each in a
+  process of its own and tests from every program side by side; one that
+  runs for over 10 minutes is ended and named, rather than holding its
+  job to the job's limit. The doc tests run after, with `cargo test
+  --doc`. CI's test builds keep line tables only of the debug info, so
+  backtraces still give file and line.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.

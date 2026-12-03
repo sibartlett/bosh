@@ -14,7 +14,8 @@ with [specs/overview.md](specs/overview.md).
 
 ```sh
 cargo build            # the server's crates (Rust from rust-toolchain.toml)
-cargo test
+cargo nextest run      # the tests (cargo-nextest: nexte.st)
+cargo test --doc       # the doc tests, which nextest doesn't run
 cargo clippy --workspace --all-targets -- -D warnings   # on Windows: without --workspace
 cargo deny check licenses bans sources
 cargo deny check advisories
