@@ -474,16 +474,17 @@ impl Inner {
                 rule: r.rule,
                 key: r.program_key,
                 // One canceled whose task hasn't let go yet holds its
-                // connection as one under way does.
+                // connection as one under way does, but is never imported:
+                // nothing shares it (no work).
                 state: match RecordingState::parse(&r.state) {
                     RecordingState::Canceled => RecordingState::Recording,
                     state => state,
                 },
+                work: if r.state == "canceled" { None } else { r.work },
                 channel: r.channel,
                 start: r.start,
                 stop: r.stop,
                 library: r.library,
-                work: r.work,
                 want: r.want,
                 profile: r.profile,
                 shares: r.shares,

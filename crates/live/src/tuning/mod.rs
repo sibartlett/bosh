@@ -362,6 +362,9 @@ struct Session {
     /// The session of the profile's it takes the place of, while that
     /// goes on ([`Watch::replaces`]).
     replaces: Option<Uuid>,
+    /// When its watch was asked, in order: of two on a device, the later
+    /// stays.
+    zap: u64,
 }
 
 struct State {
@@ -406,6 +409,8 @@ pub(crate) struct Inner {
     woken: Notify,
     /// Feeds that didn't play are being tried again.
     retrying: std::sync::atomic::AtomicBool,
+    /// Watches asked, numbering each ([`Session::zap`]).
+    zaps: AtomicU64,
     /// Profiles' Live TV access now, checked every
     /// [`Timings::allowed_every`].
     allowed: std::sync::OnceLock<Arc<dyn Allowed>>,
@@ -439,6 +444,7 @@ impl Tuning {
                 retrying: None,
             }),
             retrying: std::sync::atomic::AtomicBool::new(false),
+            zaps: AtomicU64::new(0),
             allowed: std::sync::OnceLock::new(),
             plays: std::sync::OnceLock::new(),
             starting: tokio::sync::Mutex::new(()),
@@ -486,7 +492,10 @@ impl Tuning {
         // One thing at a time on a device: the channel it watched ends,
         // once this one plays, so a zap that fails leaves it playing.
         // Meanwhile it gives way as a session this replaces does: its
-        // connection counts as free when only it holds it.
+        // connection counts as free when only it holds it. Zaps are
+        // numbered as they're asked, so of two at once on a device the
+        // later one asked stays, whichever plays first.
+        let zap = inner.zaps.fetch_add(1, Ordering::SeqCst);
         let on_device = {
             let state = inner.state();
             state
@@ -566,6 +575,7 @@ impl Tuning {
             max_height: watch.plays.max_height,
             smaller: None,
             replaces: watch.replaces,
+            zap,
         };
         {
             // Checked again in one look with holding it: two starting at
@@ -584,7 +594,13 @@ impl Tuning {
             state.sessions.insert(id, session);
         }
         let (profile, device) = (watch.viewer.profile, watch.device);
-        inner.end_where(|s| s.viewer.profile == profile && s.device == device && s.id != id, &EndReason::Replaced);
+        let on_it = |s: &Session| s.viewer.profile == profile && s.device == device && s.id != id;
+        inner.end_where(|s| on_it(s) && s.zap < zap, &EndReason::Replaced);
+        // A later zap on the device played first: this one gives way to it.
+        let later = inner.state().sessions.values().any(|s| on_it(s) && s.zap > zap);
+        if later {
+            inner.end(id, EndReason::Replaced);
+        }
         if let Err(err) = inner.live.watched(watch.viewer.profile, channel.id).await {
             tracing::warn!("what was watched can't be kept: {err}");
         }
@@ -1557,7 +1573,7 @@ impl Inner {
         // One ask of a provider at a time: a tune meeting the background's
         // ask waits for its answer rather than asking again.
         let asking = self.state().asked.entry(provider_id).or_default().clone();
-        let _asking = asking.lock().await;
+        let held = asking.lock().await;
         if let Some(limit) = fresh() {
             return limit;
         }
@@ -1573,6 +1589,12 @@ impl Inner {
         let mut state = self.state();
         if state.limits.get(&provider_id).is_none_or(|(_, at)| *at <= now) {
             state.limits.insert(provider_id, (limit, now));
+        }
+        // No one else waiting: the provider's ask goes, so one removed
+        // leaves nothing behind.
+        drop(held);
+        if Arc::strong_count(&asking) == 2 {
+            state.asked.remove(&provider_id);
         }
         limit
     }
@@ -1815,6 +1837,18 @@ impl Inner {
             let Some((index, taken)) = target else { return Err(TuneError::NotYours) };
             if !self.busy(&taken, viewer).can_take_over {
                 return Err(TuneError::NotYours);
+            }
+            // The viewer's own session this gives way to ends as replaced,
+            // not taken over by themselves.
+            if let Some(old) = watch.and_then(|w| w.replaces) {
+                let theirs = self
+                    .state()
+                    .sessions
+                    .get(&old)
+                    .is_some_and(|s| s.tuner.id == taken.id && s.viewer.profile == viewer.profile);
+                if theirs {
+                    self.end(old, EndReason::Replaced);
+                }
             }
             let reason = EndReason::TakenOver {
                 by: viewer.name.clone(),

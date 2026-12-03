@@ -229,7 +229,7 @@ impl LiveState {
 
     /// Forgets every play, and every one kept as ended, whose session no
     /// longer plays (`alive` says not): for endings missed.
-    fn remove_ended(&mut self, alive: impl Fn(&LivePlay) -> bool) -> Vec<LivePlay> {
+    fn remove_ended(&mut self, mut alive: impl FnMut(&LivePlay) -> bool) -> Vec<LivePlay> {
         let mut gone: Vec<LivePlay> = Vec::new();
         self.ended.retain(|p| {
             let keep = alive(p);
@@ -338,15 +338,22 @@ impl Jellyfin {
         }
     }
 
-    /// Endings missed: every play remembered whose session no longer plays
-    /// is forgotten, and its app told why, where tuning still remembers.
+    /// Endings missed: every play remembered whose session tuning says
+    /// ended is forgotten, and its app told why. One opened meanwhile isn't
+    /// among them: its session hasn't ended.
     async fn tell_missed_endings(&self) {
         let Some(tuning) = self.tuning() else { return };
-        let alive = tuning.session_ids();
-        let gone = self.live().remove_ended(|p| alive.contains(&p.session));
+        let mut why = HashMap::new();
+        let gone = self.live().remove_ended(|p| match tuning.ended_why(p.session) {
+            Some(reason) => {
+                why.insert(p.session, reason);
+                false
+            }
+            None => true,
+        });
         for play in gone {
-            if let Some(reason) = tuning.ended_why(play.session) {
-                self.tell_live_ended(&play, &reason).await;
+            if let Some(reason) = why.get(&play.session) {
+                self.tell_live_ended(&play, reason).await;
             }
         }
     }

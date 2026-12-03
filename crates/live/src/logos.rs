@@ -62,7 +62,13 @@ impl Failed {
                 failed.clear();
             }
         }
-        let times = failed.get(&channel).filter(|f| f.url == url).map_or(0, |f| f.times).saturating_add(1);
+        // In a row: the last failure at the address, its wait over less
+        // than an hour ago. A host that came back for longer starts again.
+        let times = failed
+            .get(&channel)
+            .filter(|f| f.url == url && now.saturating_sub(f.until) < FAILED_FOR_MS)
+            .map_or(0, |f| f.times)
+            .saturating_add(1);
         let wait = if for_ms < FAILED_FOR_MS {
             let doubled = for_ms.saturating_mul(1_i64.checked_shl(times - 1).filter(|m| *m > 0).unwrap_or(i64::MAX));
             doubled.clamp(for_ms, FAILED_FOR_MS)
@@ -192,5 +198,10 @@ mod tests {
         failed.forget();
         failed.failed(channel, url, now, failed_for(&busy));
         assert!(!failed.lately(channel, url, now + UNAVAILABLE_FOR_MS));
+        // A blip long after the last: a minute again.
+        failed.failed(channel, url, now, failed_for(&busy));
+        let later = now + 2 * UNAVAILABLE_FOR_MS + FAILED_FOR_MS;
+        failed.failed(channel, url, later, failed_for(&busy));
+        assert!(!failed.lately(channel, url, later + UNAVAILABLE_FOR_MS));
     }
 }

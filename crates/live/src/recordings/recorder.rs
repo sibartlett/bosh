@@ -87,12 +87,17 @@ impl Recordings {
             let stop = Arc::new(AtomicU8::new(STARTING));
             inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(d.id, stop.clone());
             let let_go = || {
-                inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&d.id);
-                // A delete met it starting: what it was to clean up, this does.
+                // A delete met it starting: what it was to clean up, this
+                // does, still holding it meanwhile, as a task does.
                 if stop.load(Ordering::SeqCst) == CANCELED {
                     let recordings = self.clone();
                     let (id, profile, path) = (d.id, d.profile, resumed.then(|| path.clone()));
-                    tokio::spawn(async move { recordings.canceled_unstarted(id, profile, path).await });
+                    tokio::spawn(async move {
+                        recordings.canceled_unstarted(id, profile, path).await;
+                        recordings.0.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&id);
+                    });
+                } else {
+                    inner.running.lock().unwrap_or_else(std::sync::PoisonError::into_inner).remove(&d.id);
                 }
             };
             // Only one still waiting, or under way: the schedule or a
@@ -131,14 +136,16 @@ impl Recordings {
                 }
             }
             // Under way now, unless a delete came meanwhile: then the task
-            // starts only to stop at once, dropping its file.
-            let _ = stop.compare_exchange(STARTING, GOING, Ordering::SeqCst, Ordering::SeqCst);
-            if let Some(want) = d.want
+            // starts only to stop at once, dropping its file, and it isn't
+            // said to record.
+            let going = stop.compare_exchange(STARTING, GOING, Ordering::SeqCst, Ordering::SeqCst).is_ok();
+            if going
+                && let Some(want) = d.want
                 && let Err(err) = inner.catalog.change_want(want, "recording", None, None).await
             {
                 tracing::warn!("a recording's want can't be changed: {err}");
             }
-            if !resumed {
+            if going && !resumed {
                 inner.changed(d.id, d.profile, RecordingState::Recording);
             }
             let job = Job {

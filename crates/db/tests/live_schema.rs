@@ -272,10 +272,13 @@ async fn a_movies_rule_folded_into_a_shows_library_takes_back_its_movies_library
         .await
         .unwrap();
     }
-    // Heat's rule, folded into a shows library, recorded into movies
-    // library 4 last; Quiz's, an episode's, stays; a movie's rule in a
-    // shows library with nothing recorded has no library to take back.
-    for (n, title, key) in [(10u8, "Heat", "m:heat:1995"), (11, "Quiz", "se:quiz:1:1"), (12, "Ronin", "m:ronin:1998")] {
+    // Heat's rule (its guide's own id), folded into a shows library,
+    // recorded into movies library 4 last; Quiz's, an episode's recorded
+    // into the shows library, stays; a movie's rule in a shows library
+    // with nothing recorded has no library to take back.
+    for (n, title, key) in
+        [(10u8, "Heat", "id:crid://x/123"), (11, "Quiz", "se:quiz:1:1"), (12, "Ronin", "m:ronin:1998")]
+    {
         sqlx::query(
             "INSERT INTO live_rules (id, profile_id, library_id, kind, title, rule_key, program_key, created)
              VALUES (?1, ?2, ?3, 'program', ?4, 'one:' || ?5, ?5, 0)",
@@ -294,7 +297,7 @@ async fn a_movies_rule_folded_into_a_shows_library_takes_back_its_movies_library
         (21, 10, 4, "deleted", 2),
         (22, 10, 2, "scheduled", 3),
         (23, 11, 2, "scheduled", 3),
-        (24, 11, 3, "recorded", 1),
+        (24, 11, 2, "recorded", 1),
     ] {
         sqlx::query(
             "INSERT INTO live_recordings (id, rule_id, profile_id, library_id, program_key, channel_id, channel_name,
@@ -322,7 +325,7 @@ async fn a_movies_rule_folded_into_a_shows_library_takes_back_its_movies_library
         sqlx::query_as("SELECT id, library_id FROM live_recordings ORDER BY id").fetch_all(db.read()).await.unwrap();
     assert_eq!(
         recordings,
-        [(id(20), id(3)), (id(21), id(4)), (id(22), id(4)), (id(23), id(2)), (id(24), id(3))],
+        [(id(20), id(3)), (id(21), id(4)), (id(22), id(4)), (id(23), id(2)), (id(24), id(2))],
         "what it has scheduled goes there; what it recorded stays"
     );
     db.close().await;

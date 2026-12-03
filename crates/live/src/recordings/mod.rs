@@ -614,11 +614,18 @@ impl Recordings {
             _ => {}
         }
         inner.check_library(new.library, movie).await?;
-        let count =
-            sqlx::query_scalar!(r#"SELECT COUNT(*) AS "n!: i64" FROM live_rules WHERE profile_id = ?1"#, asker.profile)
-                .fetch_one(inner.live.0.db.read())
-                .await?;
-        if usize::try_from(count).unwrap_or(usize::MAX).saturating_sub(replacing.len()) >= RULES_AT_MOST {
+        // The profile's rules, but those this replaces.
+        let replaced = serde_json::to_string(&replacing.iter().map(|r| r.simple().to_string()).collect::<Vec<_>>())
+            .unwrap_or_else(|_| "[]".to_owned());
+        let count = sqlx::query_scalar!(
+            r#"SELECT COUNT(*) AS "n!: i64" FROM live_rules
+               WHERE profile_id = ?1 AND id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
+            asker.profile,
+            replaced
+        )
+        .fetch_one(inner.live.0.db.read())
+        .await?;
+        if usize::try_from(count).unwrap_or(usize::MAX) >= RULES_AT_MOST {
             return Err(invalid("kind", "liveTv.invalid.tooManyRules"));
         }
         let id = inner.live.0.context.new_id();
@@ -637,8 +644,9 @@ impl Recordings {
         // replaced rules' recordings' wants.
         let planning = if replacing.is_empty() { None } else { Some(inner.scheduling.lock().await) };
         let mut wants: Vec<Uuid> = Vec::new();
-        let stopping = inner.under_way_json();
         let mut tx = inner.live.0.db.write().await?;
+        // Read once the write is held, as remove_rule does.
+        let stopping = inner.under_way_json();
         for &old in replacing {
             let theirs = sqlx::query_scalar!(
                 r#"SELECT 1 AS "one!: i64" FROM live_rules WHERE id = ?1 AND profile_id = ?2"#,

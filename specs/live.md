@@ -594,7 +594,8 @@ Wave 2 settled these:
   channel that fails (offline, no connection free, no transcoder) leaves
   it playing; meanwhile its connection counts as free where only it
   holds it, and where that connection has to be let go for the new
-  channel, it ends then. Watching records the channel for Recently watched.
+  channel, it ends then. Of two changes at once on a device, the one
+  asked later stays, whichever plays first. Watching records the channel for Recently watched.
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
   is waited for, 15 s at most, to know them); else the transcoder's HLS
@@ -631,7 +632,7 @@ Wave 2 settled these:
   doesn't count: the channel or film on its device, and the session it
   replaces. Playback and tuning count and start in one shared count, so
   a film and a channel started at the same moment can't both get past
-  the limit.
+  the limit (a cast still counts its own apart).
 - **Access taken away.** Every 10 s each session is checked against its
   profile's Live TV access and groups as they are now: one it may no
   longer watch ends (`not_allowed`), whether or not its player reports.
@@ -762,10 +763,10 @@ the routes in `crates/api/src/live_recordings.rs`.
   removes its copy and its file in the recordings folder; one scheduled
   comes off the schedule and isn't scheduled again. One stopped while it
   records is `canceled` at once, but is still stopping until its task
-  lets go: meanwhile it holds its connection in the schedule, keeps its
-  row when its rule goes, isn't counted as taken off, and can't be put
-  back (`stillStopping`); one being deleted can't be put back either
-  (`404`).
+  lets go: meanwhile it holds its connection in the schedule (nothing
+  shares it), keeps its row when its rule goes or is replaced, and can't
+  be put back (`stillStopping`); one being deleted can't be put back
+  either (`404`).
 - **Access.** Every route needs Live TV's `watch` and `record` in the
   profile's limits (`live_tv.record`), except an administrator's; a rule
   needs a library and channel the profile sees. A profile that loses
