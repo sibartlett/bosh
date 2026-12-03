@@ -857,6 +857,7 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
             };
             Some((kind, from))
         });
+        let from_list = list.is_some();
         let after = match list {
             Some((kind, from)) => match inner.catalog.list_items(&limits.access, profile, kind, from.id).await? {
                 Some(items) => after_in_list(&items.works, play.work, from.at),
@@ -864,7 +865,20 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
             },
             None => play.then,
         };
-        let then = inner.catalog.queue_titles(&limits.access, &after).await?;
+        let seen = inner.catalog.queue_titles(&limits.access, &after).await?;
+        // In order, a title in it twice sent twice.
+        let mut then: Vec<Uuid> = after.iter().filter(|w| seen.iter().any(|t| t.id == **w)).copied().collect();
+        // A list's titles as its source would follow it here: those a
+        // queue holds (no extras, nothing without a copy or not aired yet),
+        // of the played title's kind.
+        if from_list {
+            let kind = playback::QueueKind::of(&found.kind);
+            then.retain(|w| {
+                seen.iter().find(|t| t.id == *w).is_some_and(|t| {
+                    inner.playback.queueable_now(t) && kind.is_some() && playback::QueueKind::of(&t.kind) == kind
+                })
+            });
+        }
         Ok::<_, catalog::CatalogError>(Some((found, resume.map(|r| r.position), then)))
     };
     let (found, resume, then) = match read.await {
@@ -877,8 +891,7 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
             return Err(broken());
         }
     };
-    let ids: Vec<String> =
-        std::iter::once(play.work).chain(then.iter().map(|t| t.id).filter(|w| *w != play.work)).map(hex).collect();
+    let ids: Vec<String> = std::iter::once(play.work).chain(then).map(hex).collect();
     let mut data = json!({
         "ItemIds": ids,
         "PlayCommand": play.command.name(),

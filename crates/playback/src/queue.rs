@@ -823,6 +823,12 @@ fn queueable(title: &QueueTitle, today: &str) -> bool {
 }
 
 impl Playback {
+    /// Whether `title` may go in a queue now: not an extra, with a copy,
+    /// and aired, as a list's titles are taken for a source.
+    pub fn queueable_now(&self, title: &QueueTitle) -> bool {
+        queueable(title, &today(self.inner_context()))
+    }
+
     fn queues(&self) -> std::sync::MutexGuard<'_, crate::sessions::State> {
         self.state_lock()
     }

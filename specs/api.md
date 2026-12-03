@@ -546,7 +546,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   tab left, and is replaced (closed with 4409). Without a tab, the
   device's id while it's free. A player that doesn't answer within 5
   seconds is reported as not answering, and a command of its still queued
-  on the server then isn't sent. A command sent says how long the player
+  on the server then isn't sent: its sender is answered `too_late` at
+  once. A player that goes, or switches profile, after a command was
+  passed on to it may have carried it out: what a Jellyfin app's Play
+  queued for it stays, as for one that doesn't answer. A command sent says how long the player
   may still carry it out (`within_ms`, the 5 seconds less one for the
   answer's way back) and the socket's clock (`at_ms`): a player takes how
   much later than its quickest message of the last 2 minutes a command

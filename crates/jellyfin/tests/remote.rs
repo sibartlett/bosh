@@ -549,8 +549,9 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
     assert_eq!(play["Data"]["StartPositionTicks"], 130_000 * TICKS_PER_MS);
     until(&mut web, |m| m["type"] == "done" && m["id"] == 60).await;
 
-    // Play from a playlist, Heat, Casino, Heat: the app's own queue takes
-    // the playlist's titles after the place played.
+    // Play from a playlist, Heat, Casino, Heat, Heat: the app's own queue
+    // takes the playlist's titles after the place played, a title in it
+    // twice sent twice, but not Casino, which has no copy to play.
     let profile = s.accounts.jellyfin_token(&token).await.unwrap().unwrap().profile;
     let (list, casino) = (Uuid::from_u128(600), Uuid::from_u128(601));
     let mut tx = s.db.write().await.unwrap();
@@ -574,7 +575,7 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
         .execute(&mut *tx)
         .await
         .unwrap();
-    for (position, work) in [s.work, casino, s.work].into_iter().enumerate() {
+    for (position, work) in [s.work, casino, s.work, s.work].into_iter().enumerate() {
         sqlx::query("INSERT INTO playlist_entries (id, playlist_id, work_id, position) VALUES (?1, ?2, ?3, ?4)")
             .bind(Uuid::from_u128(700 + position as u128))
             .bind(list)
@@ -585,12 +586,12 @@ async fn the_web_client_controls_an_app_with_its_socket_open() {
             .unwrap();
     }
     tx.commit().await.unwrap();
-    for (n, at, then) in [(61, 0, vec![casino]), (62, 2, vec![])] {
+    for (n, at, after) in [(61, 0, 2), (62, 2, 1), (63, 3, 0)] {
         let from = json!({ "kind": "playlist", "id": list, "at": at });
         let command = json!({ "type": "play", "work": s.work, "start_ms": 0, "from": from });
         say(&mut web, json!({ "type": "command", "id": n, "target": id, "command": command })).await;
         let play = next_of(&mut moonfin, "Play").await;
-        let ids: Vec<String> = std::iter::once(s.work).chain(then).map(|w| w.simple().to_string()).collect();
+        let ids = vec![s.id(); 1 + after];
         assert_eq!(play["Data"]["ItemIds"], json!(ids), "from place {at}");
         until(&mut web, |m| m["type"] == "done" && m["id"] == n).await;
     }

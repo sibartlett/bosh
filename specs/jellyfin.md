@@ -999,7 +999,11 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
     sees: `PlayNow` always, the others where the app listed `PlayNext`
     (whether Moonfin and Swiftfin do is checked in phase 1c), else `400`;
     the app keeps its own queue, and its `NowPlayingQueue` is what it
-    reports, shown read only.
+    reports, shown read only. A title named twice is sent twice. A
+    remote's Play from a playlist, collection or box set (`from`) sends
+    the list's titles after the place played, as its source would follow
+    it here: of the played title's kind, without extras or titles with no
+    copy or not aired yet, 100 at most.
 - **What Moonfin and Swiftfin do**: Moonfin can be controlled fully
   (play, pause, seek, next and previous, tracks, volume, messages) and
   controls other sessions from its remote and its "play on". Swiftfin can
