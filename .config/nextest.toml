@@ -1,0 +1,19 @@
+# cargo-nextest (specs/practices.md#ci): each test runs in a process of its
+# own, and tests from every test program run side by side.
+#
+#   cargo nextest run --workspace            (locally)
+#   cargo nextest run --profile ci --locked  (CI)
+#
+# Doc tests aren't nextest's: `cargo test --doc` runs them.
+
+[profile.default]
+# Every failure is listed, as `cargo test --no-fail-fast` does.
+fail-fast = false
+# A test still running after a minute is named as slow; after ten it is
+# ended and named, rather than holding the run (or CI's job) to its limit.
+slow-timeout = { period = "60s", terminate-after = 10 }
+
+[profile.ci]
+# A failure's output is printed when it fails and again in the summary at
+# the end, so it's found in a long log.
+failure-output = "immediate-final"
