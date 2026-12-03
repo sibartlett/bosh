@@ -823,7 +823,7 @@ struct Play {
 fn after_in_list(works: &[Uuid], work: Uuid, at: Option<u32>) -> Vec<Uuid> {
     let at = at.and_then(|at| usize::try_from(at).ok()).filter(|at| works.get(*at) == Some(&work));
     let Some(at) = at.or_else(|| works.iter().position(|w| *w == work)) else { return Vec::new() };
-    works[at + 1..].iter().copied().take(playback::ADD_AT_MOST).collect()
+    works[at + 1..].to_vec()
 }
 
 /// `Play`: the title, from where it was asked to start or else the app's
@@ -866,19 +866,22 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
             None => play.then,
         };
         let seen = inner.catalog.queue_titles(&limits.access, &after).await?;
-        // In order, a title in it twice sent twice.
-        let mut then: Vec<Uuid> = after.iter().filter(|w| seen.iter().any(|t| t.id == **w)).copied().collect();
+        let seen: HashMap<Uuid, &catalog::QueueTitle> = seen.iter().map(|t| (t.id, t)).collect();
         // A list's titles as its source would follow it here: those a
         // queue holds (no extras, nothing without a copy or not aired yet),
         // of the played title's kind.
-        if from_list {
-            let kind = playback::QueueKind::of(&found.kind);
-            then.retain(|w| {
-                seen.iter().find(|t| t.id == *w).is_some_and(|t| {
-                    inner.playback.queueable_now(t) && kind.is_some() && playback::QueueKind::of(&t.kind) == kind
-                })
-            });
-        }
+        let kind = playback::QueueKind::of(&found.kind);
+        let fits = |t: &catalog::QueueTitle| {
+            !from_list
+                || (inner.playback.queueable_now(t) && kind.is_some() && playback::QueueKind::of(&t.kind) == kind)
+        };
+        // In order, a title in it twice sent twice; as many as an add takes.
+        let then: Vec<Uuid> = after
+            .iter()
+            .filter(|w| seen.get(*w).is_some_and(|t| fits(t)))
+            .copied()
+            .take(playback::ADD_AT_MOST)
+            .collect();
         Ok::<_, catalog::CatalogError>(Some((found, resume.map(|r| r.position), then)))
     };
     let (found, resume, then) = match read.await {
