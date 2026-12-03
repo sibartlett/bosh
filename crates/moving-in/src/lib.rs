@@ -1247,9 +1247,13 @@ impl MovingIn {
 
     /// Stops the move, keeping what came over, and forgets the sign-in.
     pub async fn stop(&self) -> Result<(), MoveError> {
+        // Forgotten as the run stops (stop_run), not before: meanwhile the
+        // move would read as running and signed out.
+        if let Some(run) = self.inner.store.latest().await? {
+            self.stop_run(run.id).await?;
+        }
         self.forget();
-        let Some(run) = self.inner.store.latest().await? else { return Ok(()) };
-        self.stop_run(run.id).await
+        Ok(())
     }
 
     /// Stops run `id` if it's the one running, as Stop does (Activity →

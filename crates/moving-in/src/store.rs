@@ -322,24 +322,6 @@ impl Store {
         Ok(())
     }
 
-    /// Sets a run's state: running again (`why` none), stopped with why, or
-    /// finished; it ends unless it runs.
-    pub async fn set_state(&self, id: Uuid, state: &str, why: Option<&str>, now: i64) -> Result<bool, db::DbError> {
-        let ended = (state != RUNNING).then_some(now);
-        let mut tx = self.db.write().await?;
-        let set = sqlx::query!(
-            "UPDATE moving_in_runs SET state = ?2, why = ?3, ended = ?4 WHERE id = ?1",
-            id,
-            state,
-            why,
-            ended
-        )
-        .execute(&mut *tx)
-        .await?;
-        tx.commit().await?;
-        Ok(set.rows_affected() > 0)
-    }
-
     /// Stops `id` if it's running: whether it was.
     pub async fn stop_running(&self, id: Uuid, why: &str, now: i64) -> Result<bool, db::DbError> {
         let mut tx = self.db.write().await?;

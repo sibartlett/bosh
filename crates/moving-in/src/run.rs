@@ -245,16 +245,10 @@ impl MovingIn {
                 tracing::error!(run = %run.id, "the backup before moving in couldn't be made: {err}");
                 run.progress.backup_error = Some(err.reason().code.to_owned());
                 self.save(run).await?;
-                {
-                    let _ending = self.inner.ending.write().await;
-                    self.inner
-                        .store
-                        .set_state(run.id, store::STOPPED, Some("backup_failed"), self.now())
-                        .await
-                        .map_err(failed)?;
-                    self.forget();
+                // Stopped meanwhile: Stop said so already.
+                if self.end_stopped(run, "backup_failed").await? {
+                    self.changed(MoveStateName::Stopped, Some("backup"));
                 }
-                self.changed(MoveStateName::Stopped, Some("backup"));
                 Ok(Step::Stopped)
             }
         }
@@ -264,13 +258,22 @@ impl MovingIn {
     /// backup, and it stays stopped rather than start over.
     async fn undone(&self, run: &Run) -> Result<Step, JobError> {
         tracing::info!(run = %run.id, "a move undone by restoring its backup stays stopped");
-        {
-            let _ending = self.inner.ending.write().await;
-            self.inner.store.set_state(run.id, store::STOPPED, Some("undone"), self.now()).await.map_err(failed)?;
+        if self.end_stopped(run, "undone").await? {
+            self.changed(MoveStateName::Stopped, Some("backup"));
+        }
+        Ok(Step::Stopped)
+    }
+
+    /// Stops `run`, saying `why`, and forgets the sign-in, as one
+    /// ([`Inner::ending`]); whether it was still running. One stopped
+    /// meanwhile is left as it was, and a sign-in since with it.
+    async fn end_stopped(&self, run: &Run, why: &str) -> Result<bool, JobError> {
+        let _ending = self.inner.ending.write().await;
+        let stopped = self.inner.store.stop_running(run.id, why, self.now()).await.map_err(failed)?;
+        if stopped {
             self.forget();
         }
-        self.changed(MoveStateName::Stopped, Some("backup"));
-        Ok(Step::Stopped)
+        Ok(stopped)
     }
 
     // libraries -----------------------------------------------------------------
@@ -1468,14 +1471,14 @@ impl MovingIn {
         self.save(run).await?;
         // Forgotten as the run reads as finished, so no one sees a finished
         // move still signed in ([`Inner::ending`]); a stopped run forgot it
-        // already.
+        // already, and a sign-in since is kept.
         {
             let _ending = self.inner.ending.write().await;
-            self.forget();
             if !self.inner.store.finish(run.id, &report, self.now()).await.map_err(failed)? {
                 // Stopped as it ended: Stop said so already.
                 return Ok(());
             }
+            self.forget();
         }
         tracing::info!(run = %run.id, "moving in from Plex finished");
         self.changed(MoveStateName::Finished, Some("report"));
