@@ -395,9 +395,14 @@ and balance; numbers that change in place (times, counts) are tabular.
   editors cap their workspace at 1480px.
 - **Settings**: a side list of its areas beside the area, in four groups
   named in small muted sentence case (no uppercase): Media (Libraries,
-  Moving in, Playback, Live TV), People (Users, Sharing), This server (Server,
-  Network, Connections, Servers, Other apps), Upkeep (Activity, Automation,
-  Notifications, Backups, Logs). An area's title is `heading` size. A
+  Moving in, Playback, Live TV), People (Users), This server (Server,
+  Network, Connections, Other apps), Upkeep (Activity, Backups, Logs). An
+  area joins the list when it's built, not before: Sharing (People),
+  Servers (This server), Automation and Notifications (Upkeep) come with
+  their phases. People holds Users alone until Sharing joins it; a group
+  of one still reads as a heading over its area, and keeps Users where
+  it will stay. Account's side list is the same: Notifications and Your
+  data join it when they're built. An area's title is `heading` size. A
   count is shown once: Libraries' tabs carry the match and problem counts,
   and the indicator lists them; the page doesn't repeat them as rows.
 - **Who's watching?** is the warmest screen: the title at `title` size,
@@ -2798,6 +2803,96 @@ as the section links, each with a count of what needs a look.
   default), or only each profile's Favorites and pinned groups;
   above 1,000 shown channels a hint suggests the second.
 
+### Settings → Logs
+
+`#settings/logs` (the server's), `#settings/logs/transcoder`,
+`#settings/logs/request/<id>`; `logs.js` and `logs.css`, on Settings'
+parts. The mock's **Logs** group has the transcoder gone, Scan raised and
+a request too old to find; `?logs=` opens each screenshot's scene. It's an
+Operate page that's read more than changed: the owner comes after
+something went wrong, or because someone asked for help.
+
+- **The head**: "Logs" at `heading` size, its line, and **Log more
+  detail…** at the right.
+- **Which log**: the section links Server and Transcoder, as Libraries'
+  tabs. A transcoder the server can't reach adds "Not connected" in
+  `caution` to its tab, and its page opens on a `trouble` notice ("The
+  transcoder isn't connected, since 10:12 AM. Bosh is starting it
+  again. Below is what it wrote before it stopped." with Go to Playback);
+  the lines before are still there, and the bar says "Waiting for the
+  transcoder" instead of following.
+- **Filters**, in one row (two columns on phones): **Level** (Everything
+  written, Info and up, Warnings and errors, Errors), **Area** (the log's
+  own: the server's Requests, Sign-in, Scan, Metadata, Playback, Live TV,
+  Background work, Backups, Connections, Database; the transcoder's
+  Streams, Probing, Previews, Hardware, FFmpeg), **Time** (Last 15
+  minutes, Last hour, the default, Today, Last 24 hours, Last 7 days,
+  Between… which adds From and To) and **Find** (words in a line; a
+  request id pasted in opens that request). Level only hides: what's
+  shown is what was written, so raising an area shows its extra lines
+  without touching the filter.
+- **The bar**, which stays in view while the log scrolls under it:
+  "Following new lines" with a beating dot (a still one with reduced motion) and
+  **Pause**; scrolling down the log pauses it, so lines don't move under
+  the reader, and "Paused · 6 new lines" offers **Show them**. Between
+  two times there's nothing to follow, and the bar counts what's in the
+  window. When the level isn't narrowed, the window's errors and warnings
+  are counted beside it as two small buttons ("1 error", "4 warnings", in
+  their colors), each setting Level: the way in for an owner who came
+  because something went wrong. **Copy N lines** sits at its right. The
+  bar sticks under the app's toolbar.
+- **A line** is one row, newest first, a day's heading when the window
+  spans days: the time (`HH:MM:SS`, tabular), the level, the area, then
+  the message in `ink` with its fields after it as `key=value` in the
+  mono face, keys `muted`. FFmpeg's own lines (commands, codec messages)
+  are in the mono face too. **Color stays in the level column**: Error in
+  `danger` with the alert icon and the message at 500, Warning in
+  `caution`, both bold; Info `ink-soft`; Debug and Trace `muted`, their
+  messages too, so raised detail reads as quieter than the log's own
+  lines. No row is tinted, so an hour of errors is a column of red words
+  down the left, not a red page. A line that arrives while following
+  settles in from `tint` (none with reduced motion).
+- **Opening a line** (it's a button, `aria-expanded`): a `well` panel
+  under the message with when it was written to the millisecond, its
+  file (`logs/bosh.log` or `logs/transcoder.log`) and its request id,
+  with **All this request's lines** and **Copy this line**.
+- **A very long line** (an FFmpeg command, a panic's backtrace) shows
+  three lines of itself and "Show the whole line" in `accent`; opening
+  it shows it whole. Words break anywhere, so nothing scrolls sideways.
+- **One request** (`#settings/logs/request/<id>`, titled "One request",
+  back to Logs): what it was (its route, in the mono face), then facts:
+  the request id, when (first line to last), and how many lines each log
+  holds, and its outcome ("Ended in an error" in `danger` when one did). Its lines
+  from both logs, merged, **oldest first** as a story, each naming its
+  log above its area and its time to the millisecond. An error elsewhere
+  that names a request id links here for administrators. A request the
+  log no longer holds says so, and how far back the log goes.
+- **Nothing matches**: a `sunken` box with a check, saying what was asked
+  for ("No errors from Scan in the last hour.") and **Show all N lines**
+  when the level hid some, else **Clear the filters**. The foot of the
+  list says how far back the log goes ("The log keeps 4 files of 10 MB,
+  back to November 17 here.").
+- **Log more detail for an hour** (a dialog): the area (or Every area),
+  How much (Debug, or Everything, which, once chosen, warns that it can
+  write thousands of lines a minute into a 40 MB log), and **Log more
+  until 11:14 AM**; its lede only says it goes back after the hour, or at
+  a restart.
+  While it lasts, a `tint-soft` strip above the filters says "**Scan** is
+  writing debug lines until 11:13 AM, then goes back to info." with
+  **Another hour** and **Back to info now**. It goes back on its own after
+  the hour, or at a restart.
+- **Copying for a support request**: no download (the client has no
+  download buttons); **Copy N lines** copies what's shown as text, with
+  titles, paths and names swapped for placeholders (`title-17`), as a
+  support bundle has them, and says so in place of the button, so the
+  page doesn't move. **Copy this line** copies the same way. Copy isn't offered on a TV.
+- **Phones**: the filters in two columns; a line puts its time, level
+  and area on one row and the message under them; Copy without its count; the
+  Transcoder tab's "Not connected" shrinks to its `caution` dot (still
+  read out).
+  **TV**: wider columns for the larger text, each line focusable in turn,
+  Enter opening it.
+
 ## Patterns
 
 ### Empty, loading, error and offline
@@ -2901,8 +2996,10 @@ What a later phase adds is drawn where it will go, so the page doesn't
 reshuffle when it arrives: a disabled fieldset with a phase pill, or a
 `.later-note` (a dashed box with a clock) saying what comes and when.
 Single sign-on and asking everyone for two-step sign-in (phase 1d, on
-Sign-in and home), passkeys, Notifications and Your data use these, as
-does Settings → Other apps for what comes after Quick Connect's switch. **More like this in Kids Movies** (a later phase) will sit
+Sign-in and home) and passkeys use these, as does Settings → Other apps
+for what comes after Quick Connect's switch. A whole area or page that
+isn't built isn't drawn at all: Settings and Account list only what's
+built ([The shell](#the-shell)). **More like this in Kids Movies** (a later phase) will sit
 under an unavailable work's notice and on Nothing here, offering works
 the profile can play from the same library; it isn't drawn, since those
 pages face the person watching, where a later-phase note doesn't belong. **Wanting and requests** (phases 7 and 8) get one line at
@@ -3104,7 +3201,9 @@ What the mockup uses, and the rules for the client:
      `HowItPlays`, `UpNext`, `MiniPlayer`, `KeyboardHelp`.
   6. Settings, loaded on demand: `SettingsNav`, `LibrariesSettings`,
      `CandidateList`, `FilesWithProblems`, `PlaybackSettings`,
-     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`;
+     `ServerSettings`, `ConnectionsSettings` (TMDB only), `ConfirmAdmin`,
+     `LogsSettings` (`LogFilters`, `LogLine`, `RequestLines`,
+     `LogMoreDialog`);
      with phase 1c, `MovingIn` (its steps, `PlexFolderQuestion`, `MoveRun`,
      `MoveReport`).
   7. Activity, loaded on demand: `ActivityTabs`, `StatStrip`,

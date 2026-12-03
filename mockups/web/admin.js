@@ -371,27 +371,24 @@
     ["libraries", "Libraries", "Your libraries, the folders each one reads, their scans, and what needs a match."],
     ["moving-in", "Moving in", "Bring a Plex server over: its libraries, people and what they watched."],
     ["connections", "Connections", "The services Bosh talks to, like TMDB, with their health and settings."],
-    ["servers", "Servers", "Other servers this one uses, and how it reaches each."],
-    ["sharing", "Sharing", "Who this server shares with, and what each one gets."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
     ["playback", "Playback", "The transcoder, its limits, video conversion and subtitles."],
     ["network", "Network", "Watching away from home, addresses and relays."],
     ["users", "Users", "Accounts and profiles, invitations, and how people sign in."],
     ["other-apps", "Other apps", "Jellyfin apps and Plex-compatible tools."],
     ["activity", "Activity", "What’s playing, what the server is doing, and what was watched."],
-    ["automation", "Automation", "Radarr and Sonarr, and requests."],
-    ["notifications", "Notifications", "Email, ntfy and Discord, for everyone on the server."],
     ["backups", "Backups", "When backups run, where they go, and restoring one."],
-    ["logs", "Logs", "The server's log, with secrets already removed."],
+    ["logs", "Logs", "What the server and the transcoder write, with secrets already removed."],
   ];
   const areaOf = (id) => areas.find((a) => a[0] === id);
   // The areas in four groups: what's watched,
-  // who watches, the server itself, and keeping it going.
+  // who watches, the server itself, and keeping it going. An area joins
+  // when it's built (Sharing, Servers, Automation, Notifications), never early.
   const groups = [
     ["Media", ["libraries", "moving-in", "playback", "live-tv"]],
-    ["People", ["users", "sharing"]],
-    ["This server", ["server", "network", "connections", "servers", "other-apps"]],
-    ["Upkeep", ["activity", "automation", "notifications", "backups", "logs"]],
+    ["People", ["users"]],
+    ["This server", ["server", "network", "connections", "other-apps"]],
+    ["Upkeep", ["activity", "backups", "logs"]],
   ];
   const isPhone = () => matchMedia("(max-width: 680px)").matches;
 
@@ -540,7 +537,7 @@
   });
 
   function laterPage(id) {
-    return `${areaHead(id)}<div class="later-note">${svg("clock")}<p>This area isn't designed yet: it comes in a later phase. Its entry is here so Settings shows its whole shape.</p></div>`;
+    return `${areaHead(id)}<div class="later-note">${svg("clock")}<p>This area isn't designed yet: it comes in a later phase.</p></div>`;
   }
 
   /* Libraries */
@@ -2400,7 +2397,7 @@
     <a href="#settings/server">Server: name, language, history and quiet hours</a>
     <a href="#settings/connections">Connections: TMDB</a>
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
-    <a href="#settings/sharing">An area for a later phase</a>
+    <a href="#settings/network">An area for a later phase</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-bg-first"> First build: seek previews only</label>
     <label>Tenet's 1080p previews <select id="mock-bg-copy"><option value="making">Being made</option><option value="made">Made</option><option value="waiting">In line</option><option value="failed">Couldn't be made</option></select></label>
