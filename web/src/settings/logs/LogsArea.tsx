@@ -18,6 +18,7 @@ import {
 } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "react-router";
+import { Failure } from "../../api";
 import { locale } from "../../i18n";
 import { isTv } from "../../shell/tv";
 import { Button, buttonClass, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Spinner } from "../../ui";
@@ -142,6 +143,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const [raising, setRaising] = useState(false);
   const [flash, setFlash] = useState("");
   const levels = useQuery(levelsQuery);
+  // The page shown, by when it was read: what's asked for it is its own.
+  const current = useRef<Date | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const paneRef = useRef<HTMLDivElement>(null);
   const toolsRef = useRef<HTMLDivElement>(null);
@@ -151,8 +154,6 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   // A page just read opens on its newest line, following or not.
   const opening = useRef(true);
   const key = JSON.stringify([log, filters]);
-  const current = useRef(key);
-  current.current = key;
 
   const setFollowing = useCallback((on: boolean) => {
     followingRef.current = on;
@@ -170,6 +171,8 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     setOpen(new Set());
     setCopied(null);
     setFollowing(live(filters));
+    current.current = at;
+    setLoadingEarlier(false);
     readPage(log, filters, at)
       .then((loaded) => !gone && setPage({ ...loaded, loadedAt: at }))
       .catch((failed: unknown) => !gone && setError(asError(failed)));
@@ -188,7 +191,10 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
     let from = end;
     let source: EventSource | null = null;
     let again: ReturnType<typeof setTimeout> | undefined;
+    let wait = 3000;
+    let closed = false;
     const open = () => {
+      if (closed) return;
       source = new EventSource(followUrl(log, filters, from));
       source.addEventListener("line", (event) => {
         const line = JSON.parse((event as MessageEvent<string>).data) as LogLine;
@@ -217,16 +223,29 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
         const { connected } = JSON.parse((event as MessageEvent<string>).data) as { connected: boolean };
         setPage((was) => was && { ...was, transcoder_connected: connected });
       });
+      source.addEventListener("open", () => (wait = 3000));
       // Dropped (a restart, the network): opened again from the last line
-      // had, rather than by the browser from the page's end.
+      // had, rather than by the browser from the page's end, waiting
+      // longer each time; not at all once it's refused (signed out, or no
+      // longer an administrator).
       source.addEventListener("error", () => {
         source?.close();
         clearTimeout(again);
-        again = setTimeout(open, 3000);
+        again = setTimeout(() => {
+          levelsQuery
+            .queryFn()
+            .then(open)
+            .catch((failed: unknown) => {
+              if (failed instanceof Failure && (failed.status === 401 || failed.status === 403)) return;
+              source?.dispatchEvent(new Event("error"));
+            });
+        }, wait);
+        wait = Math.min(wait * 2, 60_000);
       });
     };
     open();
     return () => {
+      closed = true;
       clearTimeout(again);
       source?.close();
     };
@@ -306,10 +325,10 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
   const loadEarlier = useCallback(() => {
     if (!page?.earlier || loadingEarlier) return;
     setLoadingEarlier(true);
-    const asked = key;
+    const asked = page.loadedAt;
     readPage(log, filters, page.loadedAt, page.earlier)
       .then((more) => {
-        // Asked for another log or other filters: not this page's.
+        // Asked for a page since replaced (another log, other filters).
         if (asked !== current.current) return;
         const el = scroller();
         if (el) anchor.current = { height: el.scrollHeight, top: el.scrollTop };
@@ -317,7 +336,7 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
       })
       .catch((failed: unknown) => setError(asError(failed)))
       .finally(() => setLoadingEarlier(false));
-  }, [filters, key, loadingEarlier, log, page, scroller]);
+  }, [filters, loadingEarlier, log, page, scroller]);
 
   const onScroll = useCallback(() => {
     const el = scroller();

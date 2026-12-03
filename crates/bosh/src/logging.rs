@@ -54,7 +54,7 @@ pub fn transcoder_log(data_dir: &Path, clock: Arc<dyn Clock>) -> impl Fn(&str) +
         use std::sync::atomic::Ordering;
         let mut line = transcoder_line(line, &*clock);
         let raw = line.target == RAW;
-        if raw && line.level == Level::Error {
+        if raw && line.message.contains("panicked at") {
             in_panic.store(true, Ordering::Relaxed);
         } else if raw && in_panic.load(Ordering::Relaxed) {
             line.level = Level::Error;

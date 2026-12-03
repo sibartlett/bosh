@@ -846,6 +846,7 @@ async fn keep_transcoder_levels(levels: logs::Levels, transcoders: playback::Tra
     let (mut filters, mut current) = (levels.transcoder_filter(), transcoders.changes());
     // What the transcoder now has, as far as the server knows.
     let mut told: Option<(playback::Transcoder, String)> = None;
+    let mut warned: Option<String> = None;
     loop {
         let filter = filters.borrow_and_update().clone();
         let transcoder = current.borrow_and_update().clone();
@@ -859,7 +860,11 @@ async fn keep_transcoder_levels(levels: logs::Levels, transcoders: playback::Tra
                 Ok(()) => told = Some((transcoder, filter)),
                 Err(err) => {
                     // Told again shortly: it keeps its old levels meanwhile.
-                    tracing::warn!("the transcoder's log levels can't be changed: {err}");
+                    // Said once for each filter, not at every try.
+                    if warned.as_deref() != Some(filter.as_str()) {
+                        tracing::warn!("the transcoder's log levels can't be changed: {err}");
+                        warned = Some(filter.clone());
+                    }
                     retry = true;
                 }
             }

@@ -220,25 +220,31 @@ impl Levels {
     }
 }
 
-/// The level `configured` gives `area` of `log`: its own (`scan=debug`,
-/// or its first target's), else the level for everything, else info.
-/// None when it's off.
-fn configured_level(log: Log, configured: &str, area: &str) -> Option<Level> {
-    let entries: Vec<&str> = configured.split(',').map(str::trim).collect();
-    let first_target = targets(log, area).and_then(|t| t.first().copied());
-    let own = entries.iter().rev().find_map(|entry| {
-        let (name, level) = entry.split_once('=')?;
-        (name.trim() == area || Some(name.trim()) == first_target).then_some(level.trim())
-    });
+/// The level `configured` gives `target`: the longest of its directives
+/// covering it (`api` covers `api::auth`), else the level for everything,
+/// else info. None when it's off.
+fn configured_level(configured: &str, target: &str) -> Option<Level> {
+    let expanded = directives(configured).unwrap_or_else(|_| configured.to_owned());
+    let entries: Vec<&str> = expanded.split(',').map(str::trim).collect();
+    let own = entries
+        .iter()
+        .filter_map(|entry| entry.split_once('='))
+        .filter(|(name, _)| covers(target, name.trim()))
+        .max_by_key(|(name, _)| name.trim().len())
+        .map(|(_, level)| level.trim());
     let level = own.or_else(|| entries.iter().rev().find(|e| !e.contains('=') && !e.is_empty()).copied());
     match level {
         None => Some(Level::Info),
-        Some(level) => Level::parse(&level.to_lowercase()),
+        Some(level) => Level::parse(level),
     }
 }
 
+fn configured_name(configured: &str, target: &str) -> &'static str {
+    configured_level(configured, target).map_or("off", Level::as_str)
+}
+
 /// The directives `raised` adds to `log`'s configured ones. A raised
-/// area's targets get the raise (or the configured level, if that says
+/// area's targets get the raise (or their configured level, if that says
 /// more); another area's target inside a raised one (`api::auth` inside
 /// `api`) keeps its configured level, so a raise is of the area named.
 fn raised_directives(log: Log, configured: &str, raised: &[Raise]) -> Vec<String> {
@@ -251,16 +257,17 @@ fn raised_directives(log: Log, configured: &str, raised: &[Raise]) -> Vec<String
     let mut up: Vec<(&'static str, Level)> = Vec::new();
     for area in log.areas() {
         if let Some(level) = raise_of(area.id) {
-            let level = configured_level(log, configured, area.id).map_or(level, |was| was.max(level));
-            up.extend(area.targets.iter().map(|target| (*target, level)));
+            for target in area.targets {
+                let level = configured_level(configured, target).map_or(level, |was| was.max(level));
+                up.push((target, level));
+            }
         }
     }
     let mut out: Vec<String> = up.iter().map(|(target, level)| format!("{target}={}", level.as_str())).collect();
     for area in log.areas().iter().filter(|area| raise_of(area.id).is_none()) {
-        let level = configured_level(log, configured, area.id).map_or("off", Level::as_str);
         for target in area.targets {
             if up.iter().any(|(raised, _)| covers(target, raised) && target != raised) {
-                out.push(format!("{target}={level}"));
+                out.push(format!("{target}={}", configured_name(configured, target)));
             }
         }
     }
@@ -339,6 +346,9 @@ mod tests {
         levels.raise(Log::Transcoder, Some("streams"), Level::Trace, now);
         let filter = levels.transcoder_filter().borrow().clone();
         assert!(filter.contains("bosh_transcoder=trace") && filter.contains("bosh_transcoder::probe=info"), "{filter}");
+        // A target's own configured level counts, a parent's too.
+        let text = raised_directives(Log::Server, "info,api::auth=debug,hyper=trace", &levels.raised());
+        assert!(text.contains(&"api::auth=debug".to_owned()) && text.contains(&"hyper=trace".to_owned()), "{text:?}");
         // Lowering every area leaves one raised on its own.
         levels.raise(Log::Server, None, Level::Debug, now);
         assert!(levels.lower(Log::Server, None));
