@@ -23,8 +23,8 @@ are in [specs/practices.md](specs/practices.md); this page covers how work moves
   - `cargo fmt --all`
   - `SQLX_OFFLINE=true cargo clippy --workspace --all-targets --all-features -- -D warnings`
   - `SQLX_OFFLINE=true cargo nextest run --workspace --test-threads 4`: four tests at a time leave room for the other
-    worktrees' builds (without it, every core is used). Then `SQLX_OFFLINE=true cargo test --workspace --doc
-    --no-fail-fast`, as nextest doesn't run doc tests. Install nextest once with
+    worktrees' builds (without it, every core is used). Then, as nextest doesn't run doc tests,
+    `SQLX_OFFLINE=true cargo test --workspace --doc --no-fail-fast`. Install nextest once with
     `cargo install --locked cargo-nextest`, or a prebuilt binary ([nexte.st](https://nexte.st/docs/installation/pre-built-binaries/)).
   - `cargo sqlx prepare --workspace --check` (regenerate `.sqlx/` when queries change)
   - `cargo deny check`

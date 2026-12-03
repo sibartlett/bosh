@@ -224,9 +224,10 @@ Checked by hand, in two tiers:
   process of its own and tests from every program side by side; one that
   runs for over 10 minutes is ended and named, rather than holding its
   job to the job's limit. The doc tests run after, with `cargo test
-  --doc`, when tests failed too, so one run lists every failure. CI's
-  test builds keep line tables only of the debug info, and a panicking
-  test prints its backtrace with file and line.
+  --doc`, when tests failed too (but not when they didn't build), so
+  one run lists every failure. CI's test builds keep line tables only of
+  the debug info, and a panicking test prints its backtrace with file
+  and line; errors capture no backtrace.
 - On the release branch and nightly: everything above, plus the Docker
   images for x86-64 and ARM64, the Synology package, the Windows
   installers, the other tools' tests and the benchmarks.
