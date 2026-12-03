@@ -386,6 +386,8 @@ profile's movie and show libraries by name and ID. Its library mode checks
   `PlayCount`, `DatePlayed`, `IsPlayed`, `IsUnplayed`, `OfficialRating`
   (by the age it's for), `Studio`, `IsFolder`, `IsFavoriteOrLiked`,
   `ParentIndexNumber`, `IndexNumber`, and `Random`. Another is by name.
+  A library's shows sorted by `PlayCount` or `DatePlayed` count only the
+  episodes the profile sees, as `IsPlayed` does.
   `Random` is a shuffle kept for the token and what it asks: a page past
   the first follows the same order, whatever else the app shuffles
   meanwhile, so paging doesn't repeat titles, nor does asking again with
