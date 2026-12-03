@@ -446,7 +446,17 @@ impl Catalog {
                           WHERE (c.work_id = w.id
                                  OR (w.kind = 'episode' AND c.work_id IN (SELECT b.work_id FROM copies a
                                                                           JOIN copies b ON b.part_of = a.id
-                                                                          WHERE a.work_id = w.id)))
+                                                                          WHERE a.work_id = w.id
+                                                                            -- One the profile may see.
+                                                                            AND EXISTS (SELECT 1 FROM works w WHERE w.id = b.work_id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))))))
                           AND c.person_id IN (SELECT unhex(value) FROM json_each(g.value)))))
                      AND (?6 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?6) g WHERE NOT EXISTS (
                           SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.root_id) AND t.kind = 'studio'
@@ -525,6 +535,16 @@ impl Catalog {
                           OR (w.kind = 'episode' AND EXISTS (
                               SELECT 1 FROM copies a JOIN copies b ON b.part_of = a.id JOIN works x ON x.id = b.work_id
                               WHERE a.work_id = w.id AND x.id <> w.id
+                                -- One the profile may see.
+                                AND EXISTS (SELECT 1 FROM works w WHERE w.id = x.id
+    AND (?4 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?4) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))
                                 AND (instr(lower(x.title), ?17) > 0 OR instr(lower(IFNULL(x.original_title, '')), ?17) > 0
                                      OR x.id IN (SELECT sn.id FROM search_words f JOIN search_names sn
                                                  ON sn.rowid = f.rowid

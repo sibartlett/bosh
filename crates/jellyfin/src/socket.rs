@@ -384,21 +384,23 @@ impl Socket {
         Next::Say(socket_message(&self.jellyfin.inner, "Sessions", Some(data)))
     }
 
-    /// `UserDataChanged` for a change to the profile's data on `work`,
-    /// where the profile may still see it.
+    /// One `UserDataChanged` for a change to the profile's data on
+    /// `works` (one, or a season's or a show's episodes marked), those the
+    /// profile may still see.
     async fn user_data(&self, works: Vec<Uuid>) -> Next {
         let catalog = &self.jellyfin.inner.catalog;
         let profile = self.token.profile;
         let read = async {
-            let seen = catalog.sees_all(&self.limits.access, &works).await?;
-            let works: Vec<Uuid> = works.into_iter().filter(|w| seen.contains(w)).collect();
-            let mut list = Vec::with_capacity(works.len());
+            // Those it sees, with their kinds, in one query.
+            let seen = catalog.work_summaries(&self.limits.access, &works).await?;
+            let mut list = Vec::with_capacity(seen.len());
             // A show or a season as an item of it carries, played by its
             // episodes (rare: a favorite or a rating); the rest cheaply, as
             // marking a show changes each of its episodes.
-            let mut plain = Vec::with_capacity(works.len());
+            let mut plain = Vec::with_capacity(seen.len());
             for work in works {
-                if matches!(catalog.work_kind(work).await?.as_deref(), Some("show" | "season")) {
+                let Some(summary) = seen.get(&work) else { continue };
+                if matches!(summary.kind.as_str(), "show" | "season") {
                     let caller = crate::Caller { token: self.token.clone(), limits: self.limits.clone() };
                     match crate::items::item_user_data(&self.jellyfin, &caller, work).await {
                         Ok(data) => list.push(data),

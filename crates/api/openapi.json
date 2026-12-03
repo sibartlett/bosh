@@ -19298,7 +19298,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Marks a show's own episodes (specials apart) watched or unwatched for\nthe signed-in profile: those aired with a copy here that it sees. Or\nputs their marks back, for Undo. Marking isn't a play: history is\nuntouched.",
+        "summary": "Marks a show's own episodes (specials apart, unless they're all it has\nhere) watched or unwatched for the signed-in profile: those aired with\na copy here that it sees. Or\nputs their marks back, for Undo. Marking isn't a play: history is\nuntouched.",
         "operationId": "mark_show_watched",
         "parameters": [
           {

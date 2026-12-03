@@ -2416,6 +2416,7 @@ impl Playback {
                         app: request.queued.app,
                         extra: session.extra,
                         at_ms: wall_ms,
+                        carries_on: carried.is_some(),
                         from_sessions,
                     };
                     let context = &self.inner.context;

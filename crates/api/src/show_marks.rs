@@ -61,8 +61,9 @@ pub(crate) struct EpisodesMarked {
     undo: String,
 }
 
-/// Marks a show's own episodes (specials apart) watched or unwatched for
-/// the signed-in profile: those aired with a copy here that it sees. Or
+/// Marks a show's own episodes (specials apart, unless they're all it has
+/// here) watched or unwatched for the signed-in profile: those aired with
+/// a copy here that it sees. Or
 /// puts their marks back, for Undo. Marking isn't a play: history is
 /// untouched.
 #[utoipa::path(

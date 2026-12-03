@@ -126,3 +126,32 @@ async fn an_episodes_place_is_left_out_where_its_shows_age_hides_it() {
     let twelve = Access::new(None, vec![Rule { age: Some(12), ..Rule::default() }]);
     assert!(catalog.episode_places(&twelve, &[first]).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn a_show_with_only_specials_here_is_watched_by_them() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    let (first, second) = show(&mut tx, 1).await;
+    // Its one season is its specials.
+    sqlx::query(r#"UPDATE works SET "index" = 0 WHERE id = ?1"#)
+        .bind(Uuid::from_u128(1001))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    seen(&mut tx, first, NOW - 2000).await;
+    seen(&mut tx, second, NOW - 1000).await;
+    tx.commit().await.unwrap();
+
+    let access = Access::new(None, Vec::new());
+    let shown = |status| {
+        let filter = catalog::WorksFilter { watch: Some((SAM, status)), ..Default::default() };
+        let catalog = catalog.clone();
+        let access = access.clone();
+        async move {
+            let page = catalog.library_works_filtered(&access, LIBRARY, None, 10, &filter).await.unwrap();
+            page.items.into_iter().map(|w| w.id).collect::<Vec<_>>()
+        }
+    };
+    assert_eq!(shown(catalog::WatchStatus::Watched).await, [Uuid::from_u128(1000)]);
+    assert!(shown(catalog::WatchStatus::NotStarted).await.is_empty());
+}

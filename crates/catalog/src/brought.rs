@@ -304,7 +304,16 @@ impl Catalog {
             }
         }
         tx.commit().await?;
+        // Those that changed alike in one message, so a long list brought
+        // doesn't overrun what a receiver keeps.
+        let mut grouped: Vec<PeopleChange> = Vec::new();
         for change in changes {
+            match grouped.iter_mut().find(|g| g.fields == change.fields) {
+                Some(group) => group.more.push((change.work, change.seq)),
+                None => grouped.push(change),
+            }
+        }
+        for change in grouped {
             self.changed(change);
         }
         Ok(counts)

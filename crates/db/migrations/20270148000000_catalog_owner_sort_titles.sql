@@ -8,4 +8,5 @@
 UPDATE works
 SET details = json_set(details, '$.sort_title_typed', sort_title),
     sort_title = lower(trim(sort_title))
-WHERE json_extract(field_sources, '$.sort_title') = 'owner';
+WHERE json_valid(field_sources) AND json_valid(details)
+  AND json_extract(field_sources, '$.sort_title') = 'owner';
