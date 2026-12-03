@@ -940,7 +940,8 @@ async fn write_local(
     let field_sources = Value::Object(sources).to_string();
     let sort = sort_title(&title);
     sqlx::query!(
-        "UPDATE works SET title = ?2, sort_title = ?3, original_title = ?4, summary = ?5, tagline = ?6, date = ?7,
+        "UPDATE works SET title = ?2, sort_title = CASE WHEN json_extract(field_sources, '$.sort_title') = 'owner'
+                 THEN sort_title ELSE ?3 END, original_title = ?4, summary = ?5, tagline = ?6, date = ?7,
              year = ?8, content_rating = ?9, rating_country = ?10, field_sources = ?11, refresh_locked = ?12,
              revision = revision + 1, seq = ?13
          WHERE id = ?1",
@@ -1037,7 +1038,8 @@ async fn forget(
     let sort = sort_title(&title);
     let locked = row.locked && !unlock;
     sqlx::query!(
-        "UPDATE works SET title = ?2, sort_title = ?3, year = ?4, field_sources = ?5, refresh_locked = ?6,
+        "UPDATE works SET title = ?2, sort_title = CASE WHEN json_extract(field_sources, '$.sort_title') = 'owner'
+                 THEN sort_title ELSE ?3 END, year = ?4, field_sources = ?5, refresh_locked = ?6,
              revision = revision + 1, seq = ?7
          WHERE id = ?1",
         work,

@@ -309,15 +309,33 @@ impl Catalog {
     }
 
     /// Where each of `episodes` is: its show, the show's title, and its
-    /// season and number there, for a search's results.
-    pub async fn episode_places(&self, episodes: &[Uuid]) -> Result<HashMap<Uuid, EpisodePlace>, CatalogError> {
+    /// season and number there, for a search's results. One whose show
+    /// `access`'s rules hide (by the show's own age or labels, which its
+    /// episode may not share) is left out.
+    pub async fn episode_places(
+        &self,
+        access: &Access,
+        episodes: &[Uuid],
+    ) -> Result<HashMap<Uuid, EpisodePlace>, CatalogError> {
         let wanted = crate::played::as_json(episodes);
+        let rules = access.rules_json();
         Ok(sqlx::query!(
             r#"SELECT e.id AS "id!: Uuid", sh.id AS "show!: Uuid", sh.title AS show_title,
                       s."index" AS "season?: i64", e."index" AS "number?: i64"
                FROM works e JOIN works sh ON sh.id = e.root_id LEFT JOIN works s ON s.id = e.parent_id
-               WHERE e.id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'"#,
-            wanted
+               WHERE e.id IN (SELECT unhex(value) FROM json_each(?1)) AND e.kind = 'episode'
+                 -- The show, as `w` for the rules' text.
+                 AND EXISTS (SELECT 1 FROM works w WHERE w.id = sh.id
+                 AND (?2 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?2) r WHERE NOT (
+    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
+                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
+    AND ((json_extract(r.value, '$.only') = 0
+          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')
+               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
+         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
+                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown'))))))))"#,
+            wanted,
+            rules
         )
         .fetch_all(self.db.read())
         .await?

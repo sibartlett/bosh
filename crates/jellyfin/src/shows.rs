@@ -39,11 +39,13 @@ pub(crate) fn routes() -> Router<Jellyfin> {
 }
 
 /// An episode as listed: its row, and the last number of the other
-/// episodes its file holds (`S01E01-E02`).
+/// episodes its file holds (`S01E01-E02`), and their titles, which find it
+/// too.
 #[derive(Debug, Clone)]
 pub(crate) struct Episode {
     pub(crate) row: EpisodeRow,
     pub(crate) end: Option<i64>,
+    pub(crate) others: Vec<String>,
 }
 
 impl Episode {
@@ -97,6 +99,7 @@ pub(crate) async fn tree(jellyfin: &Jellyfin, caller: &Caller, show: Uuid) -> Jf
 pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
     let ids: HashSet<Uuid> = rows.iter().map(|r| r.id).collect();
     let mut ends: HashMap<Uuid, i64> = HashMap::new();
+    let mut others: HashMap<Uuid, Vec<String>> = HashMap::new();
     let mut kept = Vec::with_capacity(rows.len());
     for row in rows {
         match row.follows.filter(|first| ids.contains(first) && *first != row.id) {
@@ -105,12 +108,17 @@ pub(crate) fn fold(rows: Vec<EpisodeRow>) -> Vec<Episode> {
                     let end = ends.entry(first).or_insert(number);
                     *end = (*end).max(number);
                 }
+                others.entry(first).or_default().push(row.title);
             }
             None => kept.push(row),
         }
     }
     kept.into_iter()
-        .map(|row| Episode { end: ends.get(&row.id).copied().filter(|end| row.number.is_some_and(|n| n < *end)), row })
+        .map(|row| Episode {
+            end: ends.get(&row.id).copied().filter(|end| row.number.is_some_and(|n| n < *end)),
+            others: others.remove(&row.id).unwrap_or_default(),
+            row,
+        })
         .collect()
 }
 
@@ -382,11 +390,12 @@ fn next_of(episodes: &[ShowEpisode], first_episode: bool) -> Option<(Option<i64>
         .flat_map(|e| [e.last_watched.filter(|_| e.watched), e.resume.map(|r| r.updated)])
         .flatten()
         .max();
-    let started = episodes.iter().any(|e| !e.special() && e.watched);
-    let next = if started {
+    let specials = catalog::specials_are_the_run(episodes);
+    let next = if catalog::started(episodes) {
         catalog::next_up(episodes)
     } else if first_episode {
-        catalog::first_episode(episodes).filter(|at| !episodes[*at].special())
+        // Never a special, unless they're all the show has here.
+        catalog::first_episode(episodes).filter(|at| episodes[*at].special() == specials)
     } else {
         None
     };
@@ -490,6 +499,7 @@ mod tests {
         let ids: Vec<u128> = folded.iter().map(|e| e.row.id.as_u128()).collect();
         assert_eq!(ids, [1, 3]);
         assert_eq!(folded[0].end, Some(2));
+        assert_eq!(folded[0].others, ["Episode 2"], "its second's title finds it");
         assert_eq!(folded[1].end, None);
     }
 
@@ -508,7 +518,11 @@ mod tests {
         let fresh = vec![ep(1, 1), ep(2, 1)];
         assert_eq!(next(&fresh, false), None);
         assert_eq!(next(&fresh, true), Some(1));
-        assert_eq!(next(&[ep(9, 0)], true), None);
+        // Unless specials are all it has.
+        assert_eq!(next(&[ep(1, 1), ep(9, 0)], true), Some(1));
+        assert_eq!(next(&[ep(9, 0)], true), Some(9));
+        let specials = vec![seen(ep(8, 0), 10), ep(9, 0)];
+        assert_eq!(next_of(&specials, false), Some((Some(10), Uuid::from_u128(9))));
     }
 
     #[test]

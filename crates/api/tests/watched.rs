@@ -430,7 +430,9 @@ async fn each_change_goes_to_the_profiles_event_stream_alone() {
 
     let mut sams = s.send(Some("sam"), Method::GET, "/api/v1/events", None).await.into_body();
     let mut alexs = s.send(Some("alex"), Method::GET, "/api/v1/events", None).await.into_body();
-    s.api.hub().publish(Event::people(&marked));
+    for event in Event::people(&marked) {
+        s.api.hub().publish(event);
+    }
     let sent = chunk(&mut sams).await.unwrap();
     assert!(sent.contains("event: work_changed\n"), "{sent}");
     assert!(sent.contains(&format!("\"work\":\"{}\"", s.heat)), "{sent}");

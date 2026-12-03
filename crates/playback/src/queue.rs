@@ -315,6 +315,10 @@ struct Source {
     /// (a title can be in a playlist twice): the source carries on after
     /// it.
     last: Option<(Uuid, Option<usize>)>,
+    /// When `last` began to play, in milliseconds since 1970: an episode
+    /// watched before then is being seen again, before its play has a
+    /// place kept.
+    last_since: i64,
     /// Its next titles as last worked out, with their entries' ids, so a
     /// play of one names it, and where each is in it.
     shown: Vec<Entry>,
@@ -422,6 +426,8 @@ pub(crate) struct Takeover {
     pub app: bool,
     /// It's an extra or a trailer: nothing plays after it on its own.
     pub extra: bool,
+    /// When it began, in milliseconds since 1970.
+    pub at_ms: i64,
     /// The sessions whose queue it may take, the first first: the one
     /// whose queue was moved to it, the one it replaces, the device's own.
     pub from_sessions: Vec<Uuid>,
@@ -641,6 +647,7 @@ impl Queues {
                     id: from.id,
                     title,
                     last: Some((takeover.work, from.at)),
+                    last_since: takeover.at_ms,
                     shown: Vec::new(),
                     shown_at: Vec::new(),
                 });
@@ -650,6 +657,7 @@ impl Queues {
         }
         if let (Some(source), Some(at)) = (queue.source.as_mut(), source_at) {
             source.last = Some((takeover.work, at));
+            source.last_since = takeover.at_ms;
         }
         // An episode of the source's show played from Up next moves the
         // show on past it (playback.md#the-queue).
@@ -658,11 +666,13 @@ impl Queues {
             && playing.show_id == Some(source.id)
         {
             source.last = Some((takeover.work, None));
+            source.last_since = takeover.at_ms;
         }
         if let Some(source) = queue.source.as_mut().filter(|_| unmatched)
             && let Some(at) = source.shown.iter().position(|e| e.work == takeover.work)
         {
             source.last = Some((takeover.work, source.shown_at.get(at).copied()));
+            source.last_since = takeover.at_ms;
         }
         if let Some(source) = queue.source.as_mut() {
             source.shown.clear();
@@ -875,19 +885,19 @@ impl Playback {
             let state = self.queues();
             let queue = state.queues.of(session).ok_or(QueueError::NotFound)?;
             let works: Vec<Uuid> = queue.now.iter().chain(&queue.next).map(|e| e.work).collect();
-            let source = queue.source.as_ref().map(|s| (s.kind, s.id, s.last));
+            let source = queue.source.as_ref().map(|s| (s.kind, s.id, s.last, s.last_since));
             (queue.profile, queue.access.clone(), works, source)
         };
         let access = self.queue_access(profile, access).await?;
         let titles = self.inner_catalog().queue_titles(&access, &works).await?;
         let next_of_source = match source {
-            Some((kind, id, last)) => {
+            Some((kind, id, last, since)) => {
                 // Up next's titles are skipped, and the one playing unless
                 // it's the source's own at a known place (a title in a
                 // playlist twice).
                 let placed = matches!(last, Some((work, Some(_))) if works.first() == Some(&work));
                 let skipped = if placed { &works[1..] } else { &works[..] };
-                self.source_next(profile, &access, kind, id, last, skipped).await?
+                self.source_next(profile, &access, kind, id, last, since, skipped).await?
             }
             None => Vec::new(),
         };
@@ -916,8 +926,10 @@ impl Playback {
         Ok(view(session, queue, autoplay))
     }
 
-    /// The source's next titles after `last`, as `access` sees them: those
-    /// already in the queue skipped, [`SOURCE_SHOWN`] at most.
+    /// The source's next titles after `last` (which began to play at
+    /// `since`), as `access` sees them: those already in the queue
+    /// skipped, [`SOURCE_SHOWN`] at most.
+    #[allow(clippy::too_many_arguments)]
     async fn source_next(
         &self,
         profile: Uuid,
@@ -925,10 +937,13 @@ impl Playback {
         kind: SourceKind,
         id: Uuid,
         last: Option<(Uuid, Option<usize>)>,
+        since: i64,
         queued: &[Uuid],
     ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
         let items = match kind {
-            SourceKind::Show => return self.show_next(profile, access, id, last.map(|(work, _)| work), queued).await,
+            SourceKind::Show => {
+                return self.show_next(profile, access, id, last.map(|(work, _)| (work, since)), queued).await;
+            }
             SourceKind::Playlist => self.inner_catalog().list_items(access, profile, ListKind::Playlist, id).await?,
             SourceKind::BoxSet => self.inner_catalog().list_items(access, profile, ListKind::BoxSet, id).await?,
             SourceKind::Collection => {
@@ -964,9 +979,9 @@ impl Playback {
     }
 
     /// A show source's next episodes (catalog.md#next-up) after `last`, the
-    /// last of its episodes played, as `access` sees them: from a special,
-    /// the next special; from one being seen again, on in order; else its
-    /// next unwatched. Worked out when it's reached, so an episode added by
+    /// last of its episodes played and when it began, as `access` sees
+    /// them: from a special, the next special; from one being seen again,
+    /// on in order; else its next unwatched. Worked out when it's reached, so an episode added by
     /// hand and played has moved it on; those in `queued` are passed over.
     /// From none of its episodes, the show's place, else its first.
     async fn show_next(
@@ -974,15 +989,14 @@ impl Playback {
         profile: Uuid,
         access: &Access,
         show: Uuid,
-        last: Option<Uuid>,
+        last: Option<(Uuid, i64)>,
         queued: &[Uuid],
     ) -> Result<Vec<(usize, QueueTitle)>, QueueError> {
         let catalog = self.inner_catalog();
         let episodes = catalog.show_episodes(access, profile, show).await?;
-        let from = last.and_then(|work| episodes.iter().position(|e| e.id == work)).map(|at| {
-            let e = &episodes[at];
-            // Seen before (more than once, or a place since it was).
-            (at, e.times_watched > 1 || (e.watched && e.resume.is_some()))
+        let from = last.and_then(|(work, since)| {
+            let at = episodes.iter().position(|e| e.id == work)?;
+            Some((at, seen_again(&episodes[at], since)))
         });
         let found = catalog::following(&episodes, from, SOURCE_SHOWN, |id| queued.contains(&id));
         let ids: Vec<Uuid> = found.iter().map(|at| episodes[*at].id).collect();
@@ -1595,6 +1609,14 @@ impl Playback {
     }
 }
 
+/// Whether `episode`, which began to play at `since`, is being seen
+/// again: seen more than once, a place kept since it was seen, or seen
+/// before this play began (its first minute keeps no place).
+fn seen_again(episode: &catalog::ShowEpisode, since: i64) -> bool {
+    episode.times_watched > 1
+        || (episode.watched && (episode.resume.is_some() || episode.last_watched.is_some_and(|at| at < since)))
+}
+
 /// The works of `works` not `seen`, each once, in one order: two lists
 /// of them compare alike.
 fn unseen(works: &[Uuid], seen: impl Fn(&Uuid) -> bool) -> Vec<Uuid> {
@@ -1642,6 +1664,23 @@ fn view(session: Uuid, queue: &Queue, autoplay: bool) -> QueueView {
 mod tests {
     use super::*;
 
+    #[test]
+    fn an_episode_seen_before_its_play_began_is_seen_again_from_the_start() {
+        let seen = |times: i64, at: i64| catalog::ShowEpisode {
+            watched: true,
+            times_watched: times,
+            last_watched: Some(at),
+            ..catalog::ShowEpisode::default()
+        };
+        // Its first minute: no place yet, but seen before the play began.
+        assert!(seen_again(&seen(1, 100), 200));
+        // Seen for the first time in this play: not again.
+        assert!(!seen_again(&seen(1, 300), 200));
+        assert!(!seen_again(&catalog::ShowEpisode::default(), 200));
+        // Seen again to its end.
+        assert!(seen_again(&seen(2, 300), 200));
+    }
+
     fn takeover(session: u128, device: u128, work: u128) -> Takeover {
         Takeover {
             session: Uuid::from_u128(session),
@@ -1659,6 +1698,7 @@ mod tests {
             from_sessions: Vec::new(),
             app: false,
             extra: false,
+            at_ms: 0,
         }
     }
 

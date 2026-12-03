@@ -369,6 +369,8 @@ profile's movie and show libraries by name and ID. Its library mode checks
   the profile sees; a show's, any episode's), `PersonIds` (credited in
   it), `NameStartsWith`, `NameLessThan`, `NameStartsWithOrGreater` (by
   sort title), `ExcludeItemIds`, `SearchTerm`, `IsMovie` and `IsSeries`.
+  A double file's episode, one item, is found by its second's title and
+  people too.
   Names are joined by `|` or the parameter repeated, as Jellyfin takes
   them (a name may hold a comma). A genre asked for by name and by id (or
   as the parent) keeps what has both.

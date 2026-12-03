@@ -1,0 +1,128 @@
+//! Shows: Continue Watching finds a show in progress behind many
+//! caught-up shows played more recently, and an episode's place is given
+//! only where its show is seen.
+
+#![allow(clippy::unwrap_used)]
+
+use std::sync::Arc;
+
+use catalog::{Access, Catalog, Rule};
+use context::{Context, ManualClock, SeededRandom};
+use uuid::Uuid;
+
+const SAM: Uuid = Uuid::from_u128(1);
+const LIBRARY: Uuid = Uuid::from_u128(2);
+const NOW: i64 = 1_795_000_000_000;
+
+/// A show of one season, two episodes, each with a copy in the library:
+/// its episodes' ids.
+async fn show(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, n: u128) -> (Uuid, Uuid) {
+    let (show, season) = (Uuid::from_u128(1000 * n), Uuid::from_u128(1000 * n + 1));
+    let episodes = (Uuid::from_u128(1000 * n + 2), Uuid::from_u128(1000 * n + 3));
+    let works = [
+        (show, "show", None, None),
+        (season, "season", Some(show), Some(1)),
+        (episodes.0, "episode", Some(season), Some(1)),
+        (episodes.1, "episode", Some(season), Some(2)),
+    ];
+    for (id, kind, parent, index) in works {
+        sqlx::query(
+            r#"INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, "index", origin, seq)
+               VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'title', ?5, 'provider', 0)"#,
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(parent)
+        .bind(show)
+        .bind(index)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1)",
+        )
+        .bind(LIBRARY)
+        .bind(id)
+        .bind(parent)
+        .bind(show)
+        .bind(kind)
+        .execute(&mut **tx)
+        .await
+        .unwrap();
+    }
+    episodes
+}
+
+async fn seen(tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>, episode: Uuid, at: i64) {
+    sqlx::query(
+        "INSERT INTO work_states (profile_id, work_id, watched, times_watched, last_watched, seq)
+         VALUES (?1, ?2, 1, 1, ?3, 0)",
+    )
+    .bind(SAM)
+    .bind(episode)
+    .bind(at)
+    .execute(&mut **tx)
+    .await
+    .unwrap();
+}
+
+async fn setup() -> (tempfile::TempDir, db::Db, Catalog) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let clock = Arc::new(ManualClock::at_unix_secs(1_795_000_000));
+    let catalog = Catalog::new(Context::new(clock, Arc::new(SeededRandom::new(7))), db.clone());
+    let mut tx = db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'TV', 'shows', 0, 'en', 'US', 0, 0)",
+    )
+    .bind(LIBRARY)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    (dir, db, catalog)
+}
+
+#[tokio::test]
+async fn a_show_in_progress_has_its_card_behind_many_caught_up_shows() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    // One show begun long ago: its second episode is next.
+    let begun = show(&mut tx, 1).await;
+    seen(&mut tx, begun.0, NOW - 1_000_000).await;
+    // Then twenty shows watched to the end, each more recently: more than
+    // the pages a card is looked for in.
+    for n in 0..20 {
+        let (first, second) = show(&mut tx, 10 + n).await;
+        let at = NOW - 500_000 + i64::try_from(n).unwrap() * 1000;
+        seen(&mut tx, first, at).await;
+        seen(&mut tx, second, at + 1).await;
+    }
+    tx.commit().await.unwrap();
+
+    let cards = catalog.continue_watching(&Access::new(None, Vec::new()), SAM, 1).await.unwrap();
+    assert_eq!(cards.iter().map(|c| (c.work, c.next)).collect::<Vec<_>>(), [(begun.1, true)]);
+}
+
+#[tokio::test]
+async fn an_episodes_place_is_left_out_where_its_shows_age_hides_it() {
+    let (_dir, db, catalog) = setup().await;
+    let mut tx = db.write().await.unwrap();
+    let (first, _) = show(&mut tx, 1).await;
+    // The show is for adults; its episode, rated apart, isn't.
+    sqlx::query("UPDATE works SET min_age = 18 WHERE id = ?1")
+        .bind(Uuid::from_u128(1000))
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE works SET min_age = 0 WHERE id = ?1").bind(first).execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+
+    let everything = Access::new(None, Vec::new());
+    assert_eq!(catalog.episode_places(&everything, &[first]).await.unwrap()[&first].show, Uuid::from_u128(1000));
+    let twelve = Access::new(None, vec![Rule { age: Some(12), ..Rule::default() }]);
+    assert!(catalog.episode_places(&twelve, &[first]).await.unwrap().is_empty());
+}

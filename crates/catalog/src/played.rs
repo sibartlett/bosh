@@ -405,14 +405,14 @@ impl Catalog {
             fields.push(DataField::Hidden);
         }
         if !fields.is_empty() {
-            self.changed(PeopleChange { profile: played.profile, work: played.work, seq, fields });
+            self.changed(PeopleChange::one(played.profile, played.work, seq, fields));
         }
         if let Some(show) = show_was_hidden {
-            self.changed(PeopleChange { profile: played.profile, work: show, seq, fields: vec![DataField::Hidden] });
+            self.changed(PeopleChange::one(played.profile, show, seq, vec![DataField::Hidden]));
         }
         for other in with {
             let fields = vec![DataField::Watched, DataField::Progress];
-            self.changed(PeopleChange { profile: played.profile, work: other, seq, fields });
+            self.changed(PeopleChange::one(played.profile, other, seq, fields));
         }
         Ok(kept)
     }

@@ -300,7 +300,7 @@ impl Catalog {
                 }
             }
             if let Some(seq) = seq {
-                changes.push(PeopleChange { profile, work: item.work, seq, fields });
+                changes.push(PeopleChange::one(profile, item.work, seq, fields));
             }
         }
         tx.commit().await?;

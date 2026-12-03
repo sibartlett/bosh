@@ -2344,6 +2344,7 @@ impl Playback {
         // channel starting meanwhile is counted here, or counts this.
         let counting = self.inner.counting.hold();
         let other = self.other_streams(who);
+        let wall_ms = self.wall_ms();
         let ended: Result<Vec<Ended>, PlayError> = {
             let now = self.now();
             let mut state = self.state();
@@ -2414,6 +2415,7 @@ impl Playback {
                         autoplayed: request.queued.autoplayed,
                         app: request.queued.app,
                         extra: session.extra,
+                        at_ms: wall_ms,
                         from_sessions,
                     };
                     let context = &self.inner.context;

@@ -1080,7 +1080,9 @@ async fn gathered(
         works.retain(|w| shows::is_virtual(w) == missing);
     }
     if let Some(term) = q.get("SearchTerm").map(str::to_lowercase) {
-        works.retain(|w| w.title.to_lowercase().contains(&term));
+        // A double file's episode by its second's title too.
+        let others = |w: &Listed| w.episode.iter().flat_map(|e| &e.others).any(|t| t.to_lowercase().contains(&term));
+        works.retain(|w| w.title.to_lowercase().contains(&term) || others(w));
     }
     // By the sort name, as Jellyfin does: "The Matrix" is under M, and a
     // movie or show its owner filed under another letter is under that.
@@ -1445,6 +1447,8 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         libraries.retain(|l| l.id == parent);
     }
     let mut found: Vec<(i64, Listed)> = Vec::new();
+    // By show, across libraries.
+    let mut groups: Vec<LatestGroup> = Vec::new();
     for library in &libraries {
         if library.kind == "movies" {
             if !wants(kinds, "movie") {
@@ -1470,31 +1474,47 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         let episodes = shows::fold(rows);
         let ids: Vec<Uuid> = episodes.iter().map(|e| e.row.id).collect();
         let data = catalog.people_data(caller.token.profile, &ids).await?;
-        // By show, in the order their newest arrived.
-        let mut groups: Vec<(Uuid, Vec<&Episode>)> = Vec::new();
-        for episode in &episodes {
+        for episode in episodes {
             if played.is_some_and(|p| data.get(&episode.row.id).is_some_and(|d| d.watched) != p) {
                 continue;
             }
-            let joins = if group { groups.iter_mut().find(|(show, _)| *show == episode.row.show) } else { None };
-            match joins {
-                Some((_, episodes)) => episodes.push(episode),
-                None => groups.push((episode.row.show, vec![episode])),
+            if !group {
+                found.push((episode.row.added.unwrap_or(0), shows::episode_listed(&episode)));
+                continue;
+            }
+            // A show across libraries is one group: its new episodes in
+            // each, an episode in two once.
+            let at = episode.row.added.unwrap_or(0);
+            match groups.iter_mut().find(|g| g.show == episode.row.show) {
+                Some(g) => {
+                    if at > g.at {
+                        g.at = at;
+                        g.library = library.id;
+                    }
+                    if !g.episodes.iter().any(|e| e.row.id == episode.row.id) {
+                        g.episodes.push(episode);
+                    }
+                }
+                None => groups.push(LatestGroup {
+                    show: episode.row.show,
+                    library: library.id,
+                    at,
+                    episodes: vec![episode],
+                }),
             }
         }
-        let shows: Vec<Uuid> = groups.iter().filter(|(_, g)| g.len() > 1).map(|(show, _)| *show).collect();
-        let mut summaries = catalog.work_summaries(access, &shows).await?;
-        for (show, episodes) in groups {
-            let at = episodes.iter().filter_map(|e| e.row.added).max().unwrap_or(0);
-            if episodes.len() > 1 {
-                if let Some(summary) = summaries.remove(&show) {
-                    let mut listed = Listed::of(summary, Some(library.id));
-                    listed.count = Some(i64::try_from(episodes.len()).unwrap_or(i64::MAX));
-                    found.push((at, listed));
-                }
-            } else if let Some(episode) = episodes.first() {
-                found.push((at, shows::episode_listed(episode)));
+    }
+    let shows: Vec<Uuid> = groups.iter().filter(|g| g.episodes.len() > 1).map(|g| g.show).collect();
+    let mut summaries = catalog.work_summaries(access, &shows).await?;
+    for g in groups {
+        if g.episodes.len() > 1 {
+            if let Some(summary) = summaries.remove(&g.show) {
+                let mut listed = Listed::of(summary, Some(g.library));
+                listed.count = Some(i64::try_from(g.episodes.len()).unwrap_or(i64::MAX));
+                found.push((g.at, listed));
             }
+        } else if let Some(episode) = g.episodes.first() {
+            found.push((g.at, shows::episode_listed(episode)));
         }
     }
     found.sort_by_key(|f| std::cmp::Reverse(f.0));
@@ -1508,6 +1528,15 @@ async fn latest(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         .take(limit)
         .collect();
     Ok(Json(build(&jellyfin, &caller, page, Fields::of(&q)).await?))
+}
+
+/// A show's new episodes in Latest: when the newest arrived, and in
+/// which library.
+struct LatestGroup {
+    show: Uuid,
+    library: Uuid,
+    at: i64,
+    episodes: Vec<Episode>,
 }
 
 async fn user_latest(

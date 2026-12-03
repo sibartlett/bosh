@@ -964,7 +964,11 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
     loop {
         match changes.recv().await {
             Ok(change) => {
-                hub.publish(api::Event::people(&change));
+                // One `work_changed` for each work: the stream keeps many
+                // more than a show's episodes.
+                for event in api::Event::people(&change) {
+                    hub.publish(event);
+                }
             }
             // Changes missed in a burst: clients read them next time they ask.
             Err(RecvError::Lagged(missed)) => tracing::warn!("{missed} changes to people's data weren't sent"),

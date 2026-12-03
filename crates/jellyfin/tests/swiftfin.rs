@@ -791,6 +791,62 @@ async fn swiftfin_browses_a_show_to_its_episodes_and_plays_one() {
 }
 
 #[tokio::test]
+async fn latest_across_libraries_counts_a_shows_new_episodes_in_each() {
+    let s = server().await;
+    let (token, _) = s.sign_in().await;
+    let severance = work(&s.db, "show", "Severance").await;
+    let season_1 = season(&s.db, severance, 1).await;
+    // A second library holds the first two episodes, arrived last.
+    let two = Uuid::from_u128(0x7702);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'More TV', 'shows', 9, 'en', 'US', 0, 0)",
+    )
+    .bind(two)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let mut moved = vec![(severance, None, "show"), (season_1, Some(severance), "season")];
+    for title in ["Good News About Hell", "Half Loop"] {
+        moved.push((work(&s.db, "episode", title).await, Some(season_1), "episode"));
+    }
+    for (id, parent, kind) in moved {
+        sqlx::query(
+            "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+             VALUES (?1, ?2, ?3, ?4, ?5, 1, 1, 1900000000000)",
+        )
+        .bind(two)
+        .bind(id)
+        .bind(parent)
+        .bind(severance)
+        .bind(kind)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        if kind == "episode" {
+            sqlx::query("DELETE FROM library_works WHERE library_id = ?1 AND work_id = ?2")
+                .bind(s.library)
+                .bind(id)
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+        }
+    }
+    tx.commit().await.unwrap();
+
+    // Across libraries: the show once, with its new episodes in both.
+    let latest = s.get(&token, "/Items/Latest?limit=16").await;
+    let shows: Vec<&Value> = latest.as_array().unwrap().iter().filter(|i| i["Type"] == "Series").collect();
+    assert_eq!(shows.len(), 1, "{latest}");
+    assert_eq!(shows[0]["ChildCount"], 4, "two here, two in the other library, a double file once");
+    // Each library alone: its own.
+    let uri = format!("/Items/Latest?parentId={}", hex(two));
+    let in_two = s.get(&token, &uri).await;
+    assert_eq!(in_two[0]["ChildCount"], 2, "{in_two}");
+}
+
+#[tokio::test]
 async fn a_limited_profile_doesnt_see_the_episodes_of_a_show_its_limits_hide() {
     let s = server().await;
     let (token, user) = s.sign_in().await;
@@ -1272,6 +1328,24 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
     };
     assert_eq!(names(&s.items(&token, &search("Series", "sev")).await), ["Severance"]);
     assert_eq!(names(&s.items(&token, &search("Episode", "loop")).await), ["Half Loop"]);
+    // A double file's second is found as the file's item: by its title, and
+    // by someone credited on it alone.
+    assert_eq!(names(&s.items(&token, &search("Episode", "you%20you")).await), ["In Perpetuity"]);
+    let fourth = work(&s.db, "episode", "The You You Are").await;
+    let guest = Uuid::parse_str(&adam).unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query(
+        "INSERT INTO credits (work_id, person_id, role, character, position, source)
+         VALUES (?1, ?2, 'actor', 'Guest', 0, 'provider')",
+    )
+    .bind(fourth)
+    .bind(guest)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let uri = format!("/Items?personIds={adam}&recursive=true&includeItemTypes=Episode&userId={user}");
+    assert_eq!(names(&s.items(&token, &uri).await), ["In Perpetuity"]);
     for kind in ["Movie", "BoxSet", "TvChannel", "LiveTvProgram"] {
         assert!(s.items(&token, &search(kind, "sev")).await.is_empty(), "{kind}");
     }

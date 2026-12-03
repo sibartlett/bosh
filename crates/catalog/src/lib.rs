@@ -83,7 +83,7 @@ pub use moved_in::{MARKER_KINDS, MarkersBrought, in_order};
 pub use my_list::{ListChanged, MyListPage, RATING_LEAST, RATING_MOST};
 pub use next_up::{
     Continuing, NextWhy, ShowEpisode, ShowNext, ShowPlace, first_episode, following, next_from, next_up, show_next,
-    show_place,
+    show_place, specials_are_the_run, started,
 };
 pub use people::{
     Credit, NewCredit, PersonDetail, PersonFacts, PersonFound, PersonToFetch, PersonWork, PhotoToFetch, WithoutCredits,

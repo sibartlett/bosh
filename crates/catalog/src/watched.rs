@@ -42,7 +42,9 @@ impl DataField {
     }
 }
 
-/// A change to a profile's data on a work.
+/// A change to a profile's data on a work, or on several at once (a
+/// season or a show marked): one message however many, so a long show
+/// marked doesn't overrun what a receiver keeps ([`CHANGES_KEPT`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PeopleChange {
     pub profile: Uuid,
@@ -50,6 +52,20 @@ pub struct PeopleChange {
     /// The profile's number for the change (catalog.md#changes).
     pub seq: i64,
     pub fields: Vec<DataField>,
+    /// The other works changed with it the same way, each with its number.
+    pub more: Vec<(Uuid, i64)>,
+}
+
+impl PeopleChange {
+    /// A change to one work.
+    pub fn one(profile: Uuid, work: Uuid, seq: i64, fields: Vec<DataField>) -> Self {
+        Self { profile, work, seq, fields, more: Vec::new() }
+    }
+
+    /// Each work it changed, with its number: `work` first.
+    pub fn works(&self) -> impl Iterator<Item = (Uuid, i64)> + '_ {
+        std::iter::once((self.work, self.seq)).chain(self.more.iter().copied())
+    }
 }
 
 /// A profile's watched mark on a work.
@@ -206,7 +222,7 @@ impl Catalog {
         tx.commit().await?;
         if let Some(seq) = seq {
             // Its place may be held or back: what it resumes changes too.
-            self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
+            self.changed(PeopleChange::one(profile, work, seq, vec![DataField::Watched, DataField::Progress]));
         }
         Ok(Some(marked))
     }
@@ -216,9 +232,7 @@ impl Catalog {
     /// [`Catalog::mark_watched`] would. An Undo of one whose mark has
     /// changed since is left as it is, so Undo never takes back what
     /// happened after; a work that's gone is left out. What each did.
-    /// Each change goes out on its own: a receiver more than
-    /// [`CHANGES_KEPT`] behind (a long show marked) misses some, as it
-    /// would any burst, and reads the show again.
+    /// The changes go out as one message.
     pub async fn mark_many(&self, profile: Uuid, marks: &[(Uuid, Mark)]) -> Result<Vec<(Uuid, Marked)>, CatalogError> {
         self.mark_batch(profile, marks, false).await
     }
@@ -262,8 +276,10 @@ impl Catalog {
             }
         }
         tx.commit().await?;
-        for (work, seq) in changes {
-            self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Watched, DataField::Progress] });
+        // One message for them all.
+        if let Some(((work, seq), more)) = changes.split_first() {
+            let fields = vec![DataField::Watched, DataField::Progress];
+            self.changed(PeopleChange { profile, work: *work, seq: *seq, fields, more: more.to_vec() });
         }
         Ok(done)
     }
@@ -312,7 +328,7 @@ impl Catalog {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.changed(PeopleChange { profile, work, seq, fields: vec![DataField::Hidden] });
+        self.changed(PeopleChange::one(profile, work, seq, vec![DataField::Hidden]));
         Ok(Some(was))
     }
 }
