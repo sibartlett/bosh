@@ -551,7 +551,7 @@
       "to": "To",
       "allAreas": "All areas",
       "levelChoices": {
-        "all": "Everything written",
+        "all": "Everything",
         "info": "Info and up",
         "warn": "Warnings and errors",
         "error": "Errors"

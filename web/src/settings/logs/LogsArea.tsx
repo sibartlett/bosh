@@ -451,9 +451,9 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
         area="logs"
         line={tv ? false : undefined}
         action={
-          // A TV: the tabs beside the title, the filters a row of their own.
+          // Wider screens: the tabs beside the title, the filters a row of their own.
           <span className="lg-head-acts">
-            {tv && tabs}
+            {!phone && tabs}
             <Button kind="secondary" icon="raise" onClick={() => setRaising(true)}>
               {t("logs.logMore")}
             </Button>
@@ -502,7 +502,6 @@ function LogView(props: { log: LogName; filters: Filters; setFilters: (f: Filter
           <FilterSummary log={log} filters={filters} open={filtersOpen} onToggle={() => setFiltersOpen(!filtersOpen)} />
         )}
         <div className="lg-toprow">
-          {!phone && !tv && tabs}
           <FilterFields log={log} filters={filters} setFilters={setFilters} />
         </div>
         <Bar

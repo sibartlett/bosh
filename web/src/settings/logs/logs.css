@@ -544,6 +544,11 @@ html.tv .lg-row:focus {
   .lg-filters .lg-field {
     max-width: none;
   }
+  /* Level's longest choice wants the width; Find too. */
+  .lg-filters .lg-field:first-child,
+  .lg-filters .lg-find {
+    grid-column: 1 / -1;
+  }
   .lg-between {
     grid-column: 1 / -1;
     max-width: none;
@@ -688,13 +693,6 @@ html.tv .lg-row:focus {
 }
 
 /* TV: the larger text needs wider columns; focus moves line by line. */
-html.tv .lg-filters {
-  flex-wrap: nowrap;
-}
-html.tv .lg-filters .lg-field {
-  flex: 1 1 0;
-  max-width: none;
-}
 
 html.tv .lg-row {
   grid-template-columns: 84px 84px 120px minmax(0, 1fr);
@@ -748,47 +746,23 @@ html.tv .lg-story .lg-row {
   font-size: inherit;
 }
 
-/* Desktop and TV: the tabs share the filters' row. */
-.lg-toprow {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px 24px;
-  align-items: flex-end;
-}
-.lg-toprow .lg-tabs {
-  flex: none;
-  margin-bottom: 0;
-}
+/* The filters' row (desktop and TV have the tabs beside the title). */
 .lg-toprow .lg-filters {
-  flex: 1 1 520px;
+  width: 100%;
 }
-/* Wide enough: one row, the tabs and the four filters. */
-@media (min-width: 1200px) {
-  .lg-toprow {
-    flex-wrap: nowrap;
-    align-items: flex-start;
+/* Wider than a phone: each choice as wide as its longest, so its value
+   shows whole; Find takes the rest of the row, or one of its own. */
+@media (min-width: 681px) {
+  .lg-toprow .lg-filters .lg-field:not(.lg-find) {
+    flex: none;
+    max-width: none;
   }
-  /* Level with the filters' boxes, under their labels. */
-  .lg-toprow .lg-tabs {
-    margin-top: 22px;
-  }
-  .lg-toprow .lg-filters {
-    flex-wrap: nowrap;
-    min-width: 0;
-  }
-  .lg-toprow .lg-filters .lg-field {
-    flex: 1 1 0;
-    min-width: 0;
-  }
-  .lg-toprow .lg-filters .lg-field:first-child {
-    flex: 1.35 1 0;
+  .lg-toprow .lg-filters select {
+    width: auto;
   }
   .lg-toprow .lg-filters .lg-find {
-    flex: 1 1 0;
-  }
-  /* Between…'s two times go on a row of their own. */
-  .lg-toprow .lg-filters:has(.lg-between) {
-    flex-wrap: wrap;
+    flex: 1 1 200px;
+    max-width: none;
   }
 }
 .lg-top-load {
@@ -814,25 +788,12 @@ html.tv .lg-story .lg-row {
   margin: 0;
 }
 
-/* Beside the filters, the tab's note is its dot: the notice above says it. */
-.lg-toprow .lg-wide {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
 .lg-head-acts {
   display: flex;
   flex-wrap: wrap;
   gap: 16px;
   align-items: center;
 }
-html.tv .lg-head-acts .lg-tabs {
+.lg-head-acts .lg-tabs {
   margin-bottom: 0;
-}
-html.tv .lg-toprow .lg-filters .lg-field:first-child {
-  flex: 1.7 1 0;
 }
