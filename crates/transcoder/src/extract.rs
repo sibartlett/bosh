@@ -1889,16 +1889,17 @@ pub(crate) async fn run_capture(mut cmd: tokio::process::Command, timeout: Durat
         child.wait().await.map(|status| (stdout, Some(status)))
     };
     let result = tokio::time::timeout(timeout, run).await;
-    // The log is read only when FFmpeg ended by itself. Out of time or over
-    // the most kept, it's stopped and its log isn't waited for: a program it
-    // started may hold it open until that ends (never, if it hangs).
+    // The log is read only when FFmpeg ended by itself. Out of time, over
+    // the most kept or its output unreadable, it's stopped (the kill isn't
+    // waited on) and its log isn't waited for: a program it started may
+    // hold it open until that ends (never, if it hangs).
     let stderr = if matches!(result, Ok(Ok((_, Some(_))))) {
         match log.await {
             Ok(Ok((log, _))) => String::from_utf8_lossy(&log).trim().to_owned(),
             _ => String::new(),
         }
     } else {
-        let _ = child.kill().await;
+        let _ = child.start_kill();
         log.abort();
         String::new()
     };
