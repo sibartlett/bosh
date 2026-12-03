@@ -19,6 +19,7 @@ import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { casts, castsChannels, channelDevices, takeHandedOver } from "../cast";
 import { ChannelLogo } from "../logo";
 import {
+  askSmaller,
   channelLabel,
   LIVE_ENDED_EVENT,
   report,
@@ -218,6 +219,8 @@ export default function LivePlayer(props: {
   // Each new reader of the raw stream (a seek, back to live, playing on after a pause, a freeze).
   const [reader, setReader] = useState(0);
   const lastReader = useRef<number | null>(null);
+  // The session that asked for a smaller picture: once each.
+  const askedSmaller = useRef<string | null>(null);
   const [paused, setPaused] = useState(false);
   const [waiting, setWaiting] = useState(true);
   // Where it plays, behind live: kept here for the raw stream; HLS says it.
@@ -272,17 +275,33 @@ export default function LivePlayer(props: {
           setReader((n) => n + 1);
         });
       },
-      onFailed: (message: string) => {
-        if (delivery === "ts" && watching.hls) {
-          setDelivery("hls");
-          return;
-        }
-        // Nothing plays behind the card: no more reports keeping the
-        // session, and its connection, alive. Try again asks afresh.
-        setWatching(null);
-        setCard({ kind: "failed", message });
-        release.current();
+      onFailed: (message: string) => failed(message),
+      onUndecodable: (message: string) => {
+        // Once a session, a smaller picture, apart from the channel's own (the
+        // browser can't decode the channel's 4K): played from live again.
+        const asked = watching.session;
+        if (delivery !== "hls" || askedSmaller.current === asked) return failed(message);
+        askedSmaller.current = asked;
+        setWaiting(true);
+        void askSmaller(asked).then((answer) => {
+          if (sessionRef.current !== asked) return;
+          if (answer.kind === "ended") return endWith(answer.ended);
+          if (!answer.smaller) return failed(message);
+          behind.current = 0;
+          setReader((n) => n + 1);
+        });
       },
+    };
+    const failed = (message: string) => {
+      if (delivery === "ts" && watching.hls) {
+        setDelivery("hls");
+        return;
+      }
+      // Nothing plays behind the card: no more reports keeping the
+      // session, and its connection, alive. Try again asks afresh.
+      setWatching(null);
+      setCard({ kind: "failed", message });
+      release.current();
     };
     element.muted = volume.muted || volume.level === 0;
     element.volume = volume.level / 100;
@@ -297,6 +316,7 @@ export default function LivePlayer(props: {
         watching.hls && watching.delivery === "ts" ? watching.hls : watching.stream,
         events,
         behind.current,
+        () => !pausedRef.current,
       );
     }
     stream.current = opened;

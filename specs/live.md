@@ -597,6 +597,17 @@ Wave 2 settled these:
   (`…/index.m3u8`), one live channel per tuner, shared, fed from the
   buffer, keeping as much as the buffer does. Where there's a
   transcoder, the HLS address comes too, as the raw stream's fallback.
+- **A smaller picture.** A player that can't decode the channel's picture
+  as the transcoder makes it (a browser and 4K H.264) asks
+  `POST /live/sessions/{id}/smaller`: where the channel's HLS is taller
+  than 1080 lines (or than its screen, where that's smaller), its
+  session's HLS, read again, comes from a smaller live channel of at
+  most that many lines, made from the same buffer when first read and
+  shared by the sessions that asked, while every other viewer keeps the
+  channel's own; asked again, it answers `true` still. It answers
+  `{ smaller: false }` where the picture isn't known to be taller (no transcoder, a radio
+  channel, a channel made for a 1080-line screen). The smaller channel
+  ends with the last session that asked for it, and with the tuner.
 - **The pause buffer** is on disk in `cache/live/<tuner>`, files of 2 to
   8 s cut at keyframes, bounded by time (`buffer_minutes`, 1 to 60,
   default 5) and by size (`buffer_megabytes`, 64 to 65,536, default

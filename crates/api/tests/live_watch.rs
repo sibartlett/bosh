@@ -215,6 +215,13 @@ async fn a_channel_is_watched_read_reported_and_stopped() {
     assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::OK);
     assert_eq!(s.json("kid", Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND);
 
+    // A raw stream, with no transcoder: nothing smaller to give, and only
+    // to its own profile.
+    let smaller = format!("{uri}/smaller");
+    let (status, answer) = s.json("sam", Method::POST, &smaller, None).await;
+    assert_eq!((status, answer), (StatusCode::OK, serde_json::json!({ "smaller": false })));
+    assert_eq!(s.json("kid", Method::POST, &smaller, None).await.0, StatusCode::NOT_FOUND);
+
     // Recently watched has it (#276).
     let (_, recent) = s.json("sam", Method::GET, "/api/v1/live/channels?recent=true", None).await;
     assert_eq!(recent["items"][0]["name"], "News 24", "{recent}");
@@ -226,6 +233,8 @@ async fn a_channel_is_watched_read_reported_and_stopped() {
     let (status, ended) = s.report("sam", session).await;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(ended["details"]["reason"], "left");
+    let (status, ended) = s.json("sam", Method::POST, &smaller, None).await;
+    assert_eq!((status, &ended["details"]["reason"]), (StatusCode::GONE, &serde_json::json!("left")));
     let response = s.response("nobody", Method::GET, stream, None).await;
     assert_eq!(response.status(), StatusCode::GONE);
 }

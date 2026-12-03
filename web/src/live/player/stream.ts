@@ -32,6 +32,12 @@ export interface StreamEvents {
   onFrozen: (again: "reader" | "hls") => void;
   /** It failed: HLS where there's one, else the player says so. */
   onFailed: (message: string) => void;
+  /**
+   * HLS the browser can't decode, its own recovery tried (4K H.264 some
+   * browsers can't play): the player may ask for a smaller picture, else
+   * it failed.
+   */
+  onUndecodable: (message: string) => void;
 }
 
 /** A stream playing in the video: closed when it's no longer wanted. */
@@ -233,8 +239,22 @@ export function playTs(
   };
 }
 
-/** Plays the transcoder's HLS: the browser's own where it plays HLS, else hls.js. */
-export function playHls(video: HTMLVideoElement, url: string, events: StreamEvents, behindMs: number): Stream {
+/** hls.js's errors that say the browser can't take what it was given (4K H.264 it can't decode). */
+const UNDECODABLE = new Set(["bufferAppendError", "bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"]);
+/** Of those, the ones read from the playlist, which recovering can't mend. */
+const NOT_RECOVERED = new Set(["bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"]);
+
+/**
+ * Plays the transcoder's HLS: the browser's own where it plays HLS, else
+ * hls.js. `wanted` says whether the person wants it playing (not paused).
+ */
+export function playHls(
+  video: HTMLVideoElement,
+  url: string,
+  events: StreamEvents,
+  behindMs: number,
+  wanted: () => boolean = () => true,
+): Stream {
   let closed = false;
   let destroy = () => {};
   let edge: () => number | null = () => {
@@ -262,7 +282,7 @@ export function playHls(video: HTMLVideoElement, url: string, events: StreamEven
     video.addEventListener("error", failed);
     video.src = href;
     if (behindMs > 0) video.addEventListener("loadedmetadata", () => !closed && seekBehind(behindMs), { once: true });
-    playVideo(video, events);
+    if (wanted()) playVideo(video, events);
   } else {
     void import("hls.js").then(({ default: Hls }) => {
       if (closed) return;
@@ -274,18 +294,20 @@ export function playHls(video: HTMLVideoElement, url: string, events: StreamEven
         if (!data.fatal || closed) return;
         // A media error is recovered once; the recovery leaves the video
         // paused without a `pause`, so it's played again.
-        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered) {
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !recovered && !NOT_RECOVERED.has(data.details)) {
           recovered = true;
           hls.recoverMediaError();
-          playVideo(video, events);
+          if (wanted()) playVideo(video, events);
           return;
         }
         hls.destroy();
-        events.onFailed(data.details);
+        if (data.type === Hls.ErrorTypes.MEDIA_ERROR && UNDECODABLE.has(data.details))
+          events.onUndecodable(data.details);
+        else events.onFailed(data.details);
       });
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (behindMs > 0) seekBehind(behindMs);
-        playVideo(video, events);
+        if (wanted()) playVideo(video, events);
       });
       hls.loadSource(href);
       hls.attachMedia(video);

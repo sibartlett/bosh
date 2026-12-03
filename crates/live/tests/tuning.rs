@@ -217,6 +217,10 @@ fn timings() -> Timings {
 }
 
 async fn setup() -> Setup {
+    setup_with(None).await
+}
+
+async fn setup_with(transcoders: Option<playback::Transcoders>) -> Setup {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let feeds = Shared::default();
@@ -242,7 +246,7 @@ async fn setup() -> Setup {
     let clock = Arc::new(ManualClock::at_unix_secs(1_800_000_000));
     let context = Context::new(clock.clone(), Arc::new(SystemRandom));
     let live = Live::new(context, db, connections);
-    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), None, timings());
+    let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), transcoders, timings());
     Setup { _dir: dir, clock, live, tuning, feeds, base }
 }
 
@@ -1049,4 +1053,151 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
     assert_eq!(s.tuning.limit(b, None).await, SAYS);
     assert_eq!(s.tuning.limit(b, Some(2)).await, 2);
     assert_eq!(s.tuning.limit(a, None).await, 1, "one, where neither says");
+}
+
+/// A transcoder that makes live channels, as far as tuning asks of one:
+/// each picture 2160 lines, made at most as tall as it was asked.
+#[derive(Clone, Default)]
+struct LiveMaker {
+    /// The most lines each live channel was asked for, in the order made.
+    made: Arc<Mutex<Vec<Option<u32>>>>,
+    /// The live channels ended.
+    ended: Arc<Mutex<Vec<String>>>,
+}
+
+async fn live_maker() -> (playback::Transcoders, LiveMaker) {
+    use axum::routing::{post, put};
+    use transcoder_api::{LiveCreated, LivePlan, LiveRequest, LiveState, LiveStatus};
+    let maker = LiveMaker::default();
+    let info = || async {
+        axum::Json(transcoder_api::TranscoderInfo {
+            name: "bosh-transcoder".into(),
+            version: "0.0.0".into(),
+            api_version: transcoder_api::API_VERSION,
+            capabilities: transcoder_api::Capabilities { live: true, ..transcoder_api::Capabilities::default() },
+            ..transcoder_api::TranscoderInfo::default()
+        })
+    };
+    let create = |State(maker): State<LiveMaker>, axum::Json(asked): axum::Json<LiveRequest>| async move {
+        let mut made = maker.made.lock().unwrap();
+        made.push(asked.max_height);
+        axum::Json(LiveCreated { id: format!("live{}", made.len()) })
+    };
+    let feed = |body: Body| async move {
+        use futures_util::StreamExt;
+        let mut body = body.into_data_stream();
+        while let Some(Ok(_)) = body.next().await {}
+        StatusCode::NO_CONTENT
+    };
+    let status = |Path(id): Path<String>| async move {
+        axum::Json(LiveStatus {
+            id,
+            state: LiveState::Running,
+            plan: Some(LivePlan {
+                video_codec: Some("hevc".into()),
+                width: Some(3840),
+                height: Some(2160),
+                video: "h264_nvenc".into(),
+                audio: "aac".into(),
+                ..LivePlan::default()
+            }),
+            ..LiveStatus::default()
+        })
+    };
+    let app = Router::new()
+        .route("/v1/info", get(info))
+        .route("/v1/live", post(create))
+        .route("/v1/live/{id}/input", put(feed))
+        .route(
+            "/v1/live/{id}",
+            get(status).delete(|State(maker): State<LiveMaker>, Path(id): Path<String>| async move {
+                maker.ended.lock().unwrap().push(id);
+                StatusCode::NO_CONTENT
+            }),
+        )
+        .with_state(maker.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = url::Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let transcoder = playback::Transcoder::connect(url, "a-token-long-enough-to-take").await.unwrap();
+    (playback::Transcoders::fixed(transcoder), maker)
+}
+
+/// A browser's watch: no raw stream, so HLS, at the screen's size.
+fn watch_hls(who: &Viewer, channel: Uuid, device: u128, max_height: Option<u32>) -> Watch {
+    Watch { plays: Plays { ts: false, video: vec![], audio: vec![], max_height }, ..watch(who, channel, device) }
+}
+
+#[tokio::test]
+async fn a_player_that_cant_decode_the_picture_gets_a_smaller_one_apart() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    let browser = s.tuning.watch(watch_hls(&sam, channel, 1, None)).await.unwrap();
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    assert_eq!((browser.delivery, tv.delivery), (Delivery::Hls, Delivery::Hls));
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live1");
+    assert_eq!(*maker.made.lock().unwrap(), [None]);
+
+    // Someone else's session isn't theirs to change.
+    assert_eq!(s.tuning.smaller(kim.profile, browser.session).await, Err(Gone::NotFound));
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    // Asked again (its answer lost): it has it still.
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+
+    // The browser's HLS is a 1080p channel of its own; the TV keeps the channel's.
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live2");
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [None, Some(1080)]);
+
+    // The browser leaves: its smaller channel ends, the TV's plays on.
+    s.tuning.leave(sam.profile, browser.session, true).unwrap();
+    until("the smaller channel ended", || *maker.ended.lock().unwrap() == ["live2"]).await;
+    assert_eq!(s.tuning.hls(&tv.key).await.unwrap().1, "live1");
+    // The TV leaves too: the tuner stops, and the channel's own ends.
+    s.tuning.leave(kim.profile, tv.session, true).unwrap();
+    until("the channel's own ended", || *maker.ended.lock().unwrap() == ["live2", "live1"]).await;
+}
+
+#[tokio::test]
+async fn a_smaller_screen_gets_a_picture_no_taller_than_it() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let (kim, sam) = (viewer(2, false, "Kim"), viewer(1, false, "Sam"));
+    s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    let laptop = s.tuning.watch(watch_hls(&sam, channel, 1, Some(720))).await.unwrap();
+    assert_eq!(s.tuning.smaller(sam.profile, laptop.session).await, Ok(true));
+    assert_eq!(s.tuning.hls(&laptop.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [None, Some(720)]);
+}
+
+#[tokio::test]
+async fn a_picture_no_taller_than_1080_lines_has_nothing_smaller() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let sam = viewer(1, false, "Sam");
+    // Made for a 1080-line screen: the channel's picture is no taller.
+    let watching = s.tuning.watch(watch_hls(&sam, channel, 1, Some(1080))).await.unwrap();
+    assert_eq!(s.tuning.smaller(sam.profile, watching.session).await, Ok(false));
+    assert_eq!(s.tuning.hls(&watching.key).await.unwrap().1, "live1");
+    assert_eq!(*maker.made.lock().unwrap(), [Some(1080)]);
+}
+
+#[tokio::test]
+async fn without_a_transcoder_there_is_nothing_smaller() {
+    let s = setup().await;
+    s.provider("P", &[("Sport UHD", "sport")]).await;
+    let channel = s.channel("Sport UHD").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, channel, 1).await.unwrap();
+    assert_eq!(s.tuning.smaller(sam.profile, watching.session).await, Ok(false));
+    s.tuning.leave(sam.profile, watching.session, true).unwrap();
+    assert!(matches!(s.tuning.smaller(sam.profile, watching.session).await, Err(Gone::Ended(EndReason::Left))));
 }
