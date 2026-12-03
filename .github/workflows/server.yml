@@ -136,11 +136,13 @@ jobs:
       # tool runs on Linux and macOS only, and is linted above. Each test
       # runs in a process of its own, tests from every program side by side;
       # one still running after 10 minutes is ended and named, rather than
-      # holding the job to its limit.
-      - id: nextest
-        run: cargo nextest run --profile ci --locked
+      # holding the job to its limit. Built in a step of its own, so the doc
+      # tests know the build passed.
+      - id: build
+        run: cargo nextest run --profile ci --locked --no-run
+      - run: cargo nextest run --profile ci --locked
       # nextest doesn't run doc tests. They run when tests failed too, so
       # one run lists every failure, but not when the build did.
       - run: cargo test --doc --locked --no-fail-fast
-        if: ${{ !cancelled() && (steps.nextest.outcome == 'success' || steps.nextest.outcome == 'failure') }}
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 10
