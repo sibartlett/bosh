@@ -18302,6 +18302,561 @@
         "x-access": "admin_session"
       }
     },
+    "/api/v1/server/logs": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "A log's lines, oldest first, a page at a time from the newest: filtered\nby level, area, time and words, with the window's errors and warnings\ncounted on the first page. With `as=support`, the lines from `from` to\n`to` (or the page) as plain text, with what's personal swapped for\nplaceholders.",
+        "operationId": "get_server_logs",
+        "parameters": [
+          {
+            "name": "log",
+            "in": "query",
+            "description": "`server` (the default) or `transcoder`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "This level and those that matter more: `error`, `warn`, `info`,\n`debug` or `trace`; every line when none.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "area",
+            "in": "query",
+            "description": "One of the log's areas.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "since",
+            "in": "query",
+            "description": "From this time (RFC 3339).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "until",
+            "in": "query",
+            "description": "Until this time (RFC 3339).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words in the line, any case.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "description": "The page before this place (a page's `earlier`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Lines in the page: 200 unless asked, 1,000 at most.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "as",
+            "in": "query",
+            "description": "`support`: the lines as plain text, with titles, paths, names,\naddresses and ids swapped for placeholders.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "With `as=support`: from this line's place (`at`)…",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "…to this one's, both included.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page; or with `as=support`, plain text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LogPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter or place can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server keeps no log files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/logs/follow": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "A log's new lines as they're written, as server-sent events: `line`,\neach a line as a page has them; and on the transcoder's log,\n`transcoder` when the server reaches it or stops reaching it. A comment\nline comes every 30 seconds. The stream ends when the server stops, or\nwithin 30 seconds of the administrator's confirmation ending.",
+        "operationId": "follow_server_logs",
+        "parameters": [
+          {
+            "name": "log",
+            "in": "query",
+            "description": "`server` (the default) or `transcoder`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "level",
+            "in": "query",
+            "description": "As for a page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "area",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Where to follow from: a page's `end`; the log's end now when none.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The stream",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A filter or place can't be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server keeps no log files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/logs/levels": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "The log's levels: the config's, and the areas logging more for an\nhour.",
+        "operationId": "get_server_logs_levels",
+        "responses": {
+          "200": {
+            "description": "The levels",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server keeps no log files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Logs an area (or every area) of a log in more detail for an hour;\nraised already, it's another hour. A restart puts it back.",
+        "operationId": "raise_server_logs_level",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RaiseRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The levels now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a log, area or level",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server keeps no log files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      },
+      "delete": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Puts an area (or every area of a log) back to the config's level.",
+        "operationId": "lower_server_logs_level",
+        "parameters": [
+          {
+            "name": "log",
+            "in": "query",
+            "description": "`server` or `transcoder`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "area",
+            "in": "query",
+            "description": "The area put back; every area of the log when none.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The levels now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LevelsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server keeps no log files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
+    "/api/v1/server/logs/requests/{id}": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "One request's lines from the server's log and the transcoder's,\nmerged, oldest first; with `as=support`, as plain text with\nplaceholders.",
+        "operationId": "get_server_logs_request",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The request id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "as",
+            "in": "query",
+            "description": "`support`: as plain text with placeholders.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its lines, none when the logs no longer hold it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestLines"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a request id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or administration needs confirming",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server keeps no log files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "admin_session"
+      }
+    },
     "/api/v1/server/settings": {
       "get": {
         "tags": [
@@ -24529,6 +25084,32 @@
           }
         }
       },
+      "CountsView": {
+        "type": "object",
+        "description": "The window's errors and warnings, and every line in it, whatever the\nlevel.",
+        "required": [
+          "errors",
+          "warnings",
+          "all"
+        ],
+        "properties": {
+          "all": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "errors": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "warnings": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
       "CreditInfo": {
         "type": "object",
         "description": "A person's part in a work.",
@@ -25559,6 +26140,13 @@
           "message": {
             "type": "string",
             "description": "In the request's language, for showing to people; never parsed."
+          },
+          "request_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request's id, written once the answer is ready: its lines in\nthe log, for an administrator (Settings → Logs)."
           }
         }
       },
@@ -27513,6 +28101,26 @@
         },
         "additionalProperties": false
       },
+      "LevelsView": {
+        "type": "object",
+        "description": "The levels: the config's, and what's raised.",
+        "required": [
+          "configured",
+          "raised"
+        ],
+        "properties": {
+          "configured": {
+            "type": "string",
+            "description": "The config's levels, as written (`info,scan=debug`)."
+          },
+          "raised": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RaiseView"
+            }
+          }
+        }
+      },
       "LibraryChangeRequest": {
         "type": "object",
         "description": "What changes in a library; a field not sent stays. Its kind stays what\nit was made as.",
@@ -28247,6 +28855,123 @@
           "watched": {
             "type": "boolean",
             "description": "Whether it's watched for changes now (scanning.md#finding-changes);\nelse it's walked on a schedule."
+          }
+        }
+      },
+      "LogLineView": {
+        "type": "object",
+        "description": "One line of a log.",
+        "required": [
+          "at",
+          "log",
+          "time",
+          "level",
+          "area",
+          "message",
+          "fields"
+        ],
+        "properties": {
+          "area": {
+            "type": "string",
+            "description": "Its area's id (`scan`, `streams`, …)."
+          },
+          "at": {
+            "type": "string",
+            "description": "Its place in the log, for copying from or to it."
+          },
+          "fields": {
+            "type": "object",
+            "description": "The event's own fields, as written."
+          },
+          "level": {
+            "type": "string",
+            "description": "`error`, `warn`, `info`, `debug` or `trace`."
+          },
+          "log": {
+            "type": "string",
+            "description": "`server` or `transcoder`."
+          },
+          "message": {
+            "type": "string"
+          },
+          "request": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "route": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The request's method and route."
+          },
+          "time": {
+            "type": "string",
+            "description": "UTC, to the millisecond."
+          }
+        }
+      },
+      "LogPage": {
+        "type": "object",
+        "description": "A page of a log, oldest first.",
+        "required": [
+          "lines",
+          "end",
+          "file",
+          "exists"
+        ],
+        "properties": {
+          "counts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CountsView",
+                "description": "On the first page only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "earlier": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For the page before, if there's more."
+          },
+          "end": {
+            "type": "string",
+            "description": "The log's end now: `from` for following it."
+          },
+          "exists": {
+            "type": "boolean",
+            "description": "Whether the log has a file yet."
+          },
+          "file": {
+            "type": "string",
+            "description": "The log's file in the data folder."
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LogLineView"
+            }
+          },
+          "reaches": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the log's oldest line was written."
+          },
+          "transcoder_connected": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The transcoder's log only: whether the server reaches a transcoder."
           }
         }
       },
@@ -32278,6 +33003,59 @@
           }
         }
       },
+      "RaiseRequest": {
+        "type": "object",
+        "required": [
+          "log",
+          "level"
+        ],
+        "properties": {
+          "area": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One of the log's areas; none for every area."
+          },
+          "level": {
+            "type": "string",
+            "description": "`debug`, or `trace` for everything."
+          },
+          "log": {
+            "type": "string",
+            "description": "`server` or `transcoder`."
+          }
+        }
+      },
+      "RaiseView": {
+        "type": "object",
+        "description": "An area logging more, until when.",
+        "required": [
+          "log",
+          "level",
+          "until"
+        ],
+        "properties": {
+          "area": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The area's id; none for every area."
+          },
+          "level": {
+            "type": "string",
+            "description": "`debug`, or `trace` for everything."
+          },
+          "log": {
+            "type": "string",
+            "description": "`server` or `transcoder`."
+          },
+          "until": {
+            "type": "string"
+          }
+        }
+      },
       "RatingChange": {
         "type": "object",
         "description": "The profile's rating of a work.",
@@ -33220,6 +33998,35 @@
           "buffering",
           "stopped"
         ]
+      },
+      "RequestLines": {
+        "type": "object",
+        "description": "One request's lines from both logs.",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LogLineView"
+            },
+            "description": "Both logs' lines, merged, oldest first."
+          },
+          "server_reaches": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When each log's oldest line was written: a request not found may be\nolder."
+          },
+          "transcoder_reaches": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "RestoreRequest": {
         "type": "object",

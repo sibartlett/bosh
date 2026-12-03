@@ -172,17 +172,27 @@ fn run(flags: &Flags) -> Result<(), RunError> {
     // Locked before anything is written, so a second copy leaves the first's
     // files, its log included, alone.
     let folder = DataFolder::lock(&config.data_dir)?;
-    logging::init(filter, config.log_format, &logging::log_file(folder.path()));
     let context = Context::system();
+    let clock: Arc<dyn context::Clock> = Arc::new(context::SystemClock::new());
+    let apply = logging::init(filter, config.log_format, &logging::log_file(folder.path()), clock.clone());
+    // The managed transcoder reads `BOSH_LOG` as it starts.
+    let transcoder_levels = logs::levels::transcoder_levels(std::env::var("BOSH_LOG").ok().as_deref());
+    let levels = logs::Levels::new(&config.log, &transcoder_levels, apply);
     loop {
-        match run_once(&config, &folder, &context)? {
+        match run_once(&config, &folder, &context, &levels, &clock)? {
             Ended::Stopped => return Ok(()),
             Ended::Restart => tracing::info!("Bosh restarting"),
         }
     }
 }
 
-fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<Ended, RunError> {
+fn run_once(
+    config: &Config,
+    folder: &DataFolder,
+    context: &Context,
+    levels: &logs::Levels,
+    clock: &Arc<dyn context::Clock>,
+) -> Result<Ended, RunError> {
     // Before the keys are read and the database opens: a restore prepared
     // replaces both.
     backups::restore::finish_pending(folder.path()).map_err(RunError::Restore)?;
@@ -490,6 +500,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         .with_blobs(blobs)
         .with_fetcher(fetcher)
         .with_playback(playback.clone())
+        .with_logs(folder.path().to_path_buf(), levels.clone())
         .with_machine(machine.clone())
         .with_casting(casting)
         .with_scans(scanner, watcher.clone())
@@ -549,6 +560,9 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         previews.tell_quiet_hours(&jobs, &context).await;
         tokio::spawn(previews.clone().follow_quiet_hours(jobs.clone(), context.clone(), playback_stopping.clone()));
         tokio::spawn(previews.clone().follow_transcoders(jobs.clone()));
+        tokio::spawn(keep_transcoder_levels(levels.clone(), transcoders.clone()));
+        // An area logging more ends after its hour.
+        tokio::spawn(levels.clone().keep(clock.clone()));
         tokio::spawn(tell_jobs_when_playing(jobs.clone(), playback.clone(), tuning.clone()));
         let mut playing = tokio::spawn(playback.clone().run(playback_stopping));
         let mut serving = tokio::spawn(api.serve(listener));
@@ -599,7 +613,7 @@ fn run_once(config: &Config, folder: &DataFolder, context: &Context) -> Result<E
         // Started alongside, not before (ops.md#starting-and-stopping):
         // probes find it once it's up.
         let (stop_transcoder, transcoder_stopping) = tokio::sync::watch::channel(false);
-        let mut transcoding = tokio::spawn(managed_transcoder(config, folder.path()).run(
+        let mut transcoding = tokio::spawn(managed_transcoder(config, folder.path(), clock.clone()).run(
             context.clone(),
             transcoders,
             transcoder_stopping,
@@ -808,11 +822,11 @@ async fn stop_watching_locations(stop: &tokio::sync::watch::Sender<bool>, watchi
 
 /// The managed transcoder, as the configuration says: working in
 /// `transcode/` in the data folder, logging to `logs/transcoder.log`.
-fn managed_transcoder(config: &Config, data: &std::path::Path) -> playback::Managed {
+fn managed_transcoder(config: &Config, data: &std::path::Path, clock: Arc<dyn context::Clock>) -> playback::Managed {
     let mut managed = playback::Managed::new(
         config.transcoder.clone(),
         data.join("transcode"),
-        Arc::new(logging::transcoder_log(data)),
+        Arc::new(logging::transcoder_log(data, clock)),
     );
     for (var, path) in [("BOSH_FFMPEG", &config.ffmpeg), ("BOSH_FFPROBE", &config.ffprobe)] {
         if let Some(path) = path {
@@ -820,6 +834,35 @@ fn managed_transcoder(config: &Config, data: &std::path::Path) -> playback::Mana
         }
     }
     managed
+}
+
+/// Gives the transcoder its levels while an area of it logs more, and
+/// again to a transcoder started meanwhile (ops.md#logs).
+async fn keep_transcoder_levels(levels: logs::Levels, transcoders: playback::Transcoders) {
+    let (mut filters, mut current) = (levels.transcoder_filter(), transcoders.changes());
+    // What the transcoder now has, as far as the server knows.
+    let mut told: Option<(playback::Transcoder, String)> = None;
+    loop {
+        let filter = filters.borrow_and_update().clone();
+        let transcoder = current.borrow_and_update().clone();
+        if let Some(transcoder) = transcoder {
+            let new = told.as_ref().is_none_or(|(t, _)| !t.same_as(&transcoder));
+            let changed = told.as_ref().is_none_or(|(_, f)| *f != filter);
+            // A new one starts at its own levels: told only what's raised.
+            if ((new && filter != levels.transcoder_configured()) || (!new && changed))
+                && let Err(err) = transcoder.set_log_filter(&filter).await
+            {
+                tracing::warn!("the transcoder's log levels can't be changed: {err}");
+            }
+            told = Some((transcoder, filter));
+        } else {
+            told = None;
+        }
+        tokio::select! {
+            changed = filters.changed() => if changed.is_err() { return },
+            changed = current.changed() => if changed.is_err() { return },
+        }
+    }
 }
 
 /// Tells the queue whether anyone watches, film or channel, as sessions

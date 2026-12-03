@@ -141,6 +141,17 @@ struct Args {
     /// Log filter, e.g. `info` or `debug`
     #[arg(long, env = "BOSH_LOG", default_value = "info")]
     log: String,
+
+    /// How the log is written on stderr: `text` for people, `json` (one
+    /// event a line) for the server that runs it
+    #[arg(long, value_enum, default_value_t = LogFormat::Text)]
+    log_format: LogFormat,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum LogFormat {
+    Text,
+    Json,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -158,14 +169,7 @@ fn main() -> anyhow::Result<()> {
         println!("{LICENSE_NOTICE}\nSource: {SOURCE}");
         return Ok(());
     }
-    let filter = if args.log.contains('=') { args.log.clone() } else { format!("{},hyper=warn", args.log) };
-    tracing_subscriber::fmt()
-        .with_env_filter(tracing_subscriber::EnvFilter::try_new(filter).unwrap_or_else(|_| "info".into()))
-        .with_target(false)
-        .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
-        .with_writer(std::io::stderr)
-        .compact()
-        .init();
+    init_logging(&args.log, args.log_format);
     if matches.value_source("token") == Some(ValueSource::CommandLine) {
         tracing::warn!(
             "the token is on the command line, which every account of this computer can read in its list of \
@@ -173,6 +177,31 @@ fn main() -> anyhow::Result<()> {
         );
     }
     tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("transcoder").build()?.block_on(run(args))
+}
+
+/// Logs to stderr as `format` says, at the levels `log` gives; the levels
+/// can change while it runs (`PUT /v1/log`).
+fn init_logging(log: &str, format: LogFormat) {
+    use tracing_subscriber::prelude::*;
+    use tracing_subscriber::{EnvFilter, Layer, fmt, reload};
+    let filter = if log.contains('=') { log.to_owned() } else { format!("{log},hyper=warn") };
+    let (filter, handle) = reload::Layer::new(EnvFilter::try_new(filter).unwrap_or_else(|_| EnvFilter::new("info")));
+    let output = match format {
+        LogFormat::Text => fmt::layer()
+            .with_target(false)
+            .with_ansi(std::io::IsTerminal::is_terminal(&std::io::stderr()))
+            .with_writer(std::io::stderr)
+            .compact()
+            .boxed(),
+        LogFormat::Json => {
+            fmt::layer().json().with_current_span(false).with_span_list(true).with_writer(std::io::stderr).boxed()
+        }
+    };
+    tracing_subscriber::registry().with(filter).with(output).init();
+    let _ = http::LOG_FILTER.set(Box::new(move |levels: &str| {
+        let filter = EnvFilter::try_new(levels).map_err(|err| format!("`{levels}` isn't a log filter: {err}"))?;
+        handle.reload(filter).map_err(|err| err.to_string())
+    }));
 }
 
 /// Tokens from examples, which are no secret.

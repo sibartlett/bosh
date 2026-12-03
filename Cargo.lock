@@ -182,6 +182,7 @@ dependencies = [
  "live-api",
  "live-m3u",
  "live-xmltv",
+ "logs",
  "metadata",
  "metadata-tmdb",
  "moving-in",
@@ -201,6 +202,7 @@ dependencies = [
  "tokio-tungstenite",
  "tower",
  "tracing",
+ "tracing-subscriber",
  "transcoder-api",
  "utoipa",
  "utoipa-axum",
@@ -508,6 +510,7 @@ dependencies = [
  "live-m3u",
  "live-xmltv",
  "live-xtream",
+ "logs",
  "metadata",
  "metadata-tmdb",
  "moving-in",
@@ -833,6 +836,7 @@ version = "0.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",
+ "tokio",
  "uuid",
 ]
 
@@ -2776,6 +2780,21 @@ name = "log"
 version = "0.4.35"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
+
+[[package]]
+name = "logs"
+version = "0.0.0"
+dependencies = [
+ "context",
+ "jiff",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
 
 [[package]]
 name = "loom"

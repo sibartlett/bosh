@@ -70,8 +70,9 @@ fn started(data: &Path, child: &mut Child) -> SocketAddr {
     for _ in 0..200 {
         let text = std::fs::read_to_string(&log).unwrap_or_default();
         if let Some(line) = text.lines().find(|line| line.contains("Bosh started")) {
-            let listen = line.split_whitespace().find_map(|field| field.strip_prefix("listen=")).unwrap();
-            return listen.parse().unwrap();
+            // The log file is JSON lines (ops.md#logs).
+            let line: serde_json::Value = serde_json::from_str(line).unwrap();
+            return line["fields"]["listen"].as_str().unwrap().parse().unwrap();
         }
         if let Some(status) = child.try_wait().unwrap() {
             let stderr = std::fs::read_to_string(stderr_file(data)).unwrap_or_default();
@@ -200,8 +201,8 @@ fn jellyfin_apps_find_the_server() {
     let mut child = spawn_server(&data);
     let listen = started(&data, &mut child);
     let line = log_line(&data, "answering Jellyfin apps looking for servers");
-    let at: SocketAddr =
-        line.split_whitespace().find_map(|field| field.strip_prefix("address=")).unwrap().parse().unwrap();
+    let line: serde_json::Value = serde_json::from_str(&line).unwrap();
+    let at: SocketAddr = line["fields"]["address"].as_str().unwrap().parse().unwrap();
     let app = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     app.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     app.send_to(b"who is JellyfinServer?", at).unwrap();
@@ -233,7 +234,7 @@ fn a_discovery_port_in_use_is_said_and_passed_over() {
     let ready = get(listen, "/health/ready");
     child.kill().unwrap();
     child.wait().unwrap();
-    assert!(warning.contains("WARN"), "{warning}");
+    assert!(warning.contains("\"level\":\"warn\""), "{warning}");
     assert!(ready.starts_with("HTTP/1.1 200"), "{ready}");
 }
 

@@ -186,6 +186,9 @@ impl Managed {
             .arg("--exit-with-parent")
             .arg("--work-dir")
             .arg(&self.work_dir)
+            // Its lines go to `logs/transcoder.log` as JSON (ops.md#logs).
+            .arg("--log-format")
+            .arg("json")
             .args(&self.args)
             // The server's own settings for it never reach it by chance:
             // only what's given here.

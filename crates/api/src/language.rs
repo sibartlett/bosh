@@ -80,8 +80,18 @@ pub(crate) fn forget_server_language(state: &AppState) {
 
 /// `response`, with an error's words written in `language`.
 pub(crate) fn localized(response: Response, language: Lang) -> Response {
+    localized_for(response, language, None)
+}
+
+/// [`localized`], with the request's id in the error's body
+/// (`request_id`), so a client can point an administrator at its lines in
+/// the log.
+pub(crate) fn localized_for(response: Response, language: Lang, request: Option<context::RequestId>) -> Response {
     let Some(error) = response.extensions().get::<ApiError>() else { return response };
-    let body = error.body(language.0);
+    let mut body = error.body(language.0);
+    if let (Some(request), Some(map)) = (request, body.as_object_mut()) {
+        map.insert("request_id".to_owned(), request.to_string().into());
+    }
     let (mut parts, _) = response.into_parts();
     parts.headers.remove(header::CONTENT_LENGTH);
     let body = serde_json::to_vec(&body).unwrap_or_default();
