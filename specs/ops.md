@@ -152,6 +152,7 @@ Two places, each for its own kind of setting:
   conversions/          converted downloads, kept a week (playback.md)
   recordings/           where Live TV records, unless a library's folder is chosen
   backups/              backups, unless another folder is chosen
+  places/               the downloaded country list, while places are on
   cache/                safe to delete; cleaned by age (see Clean-up)
   transcode/            the managed transcoder's work folder
   logs/                 the server's and the transcoder's logs
@@ -767,6 +768,64 @@ check when it's on (GEN-2).
   machine with its passphrase, and the recording folder is copied as
   Settings → Backups lists. The peer reconnects, the connection works with
   its saved credential, and the recording plays from its library entry.
+
+## Places for addresses
+
+Where an address is, shown beside it: the home network, a private network,
+or a country. It fills the place wherever the web client shows an address
+(Account → Sessions, Quick Connect, Apps and devices, a user's sessions in
+Settings → Users, Activity, an opened log line;
+[web.md](web.md#administration), DESIGN.md → Places for addresses).
+
+- **Off by default.** Turning it on fetches a file from an outside service;
+  like update checks, that waits until an administrator turns it on, in
+  Settings → Network.
+- **Looked up on the server, never sent anywhere.** The list is a file in
+  the data folder; each address is looked up in it when an answer is made.
+  No address leaves the server, and the place isn't stored: turning it off
+  takes every place away at once, and a newer list corrects old rows.
+- **What it says**, in order: the home network (the server's own networks,
+  as Quick Connect already decides it; unreliable behind a proxy until
+  phase 1d, [#237](https://github.com/sibartlett/bosh/issues/237)); a
+  private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
+  where the way it came says so; then the country, as an ISO 3166 code.
+  No list, or an address the list hasn't, answers no place, and the
+  client says "Away from home". Answers carry
+  `place: { kind: "home" | "private" | "country" | "none", country? }`;
+  the client names the country in the person's language
+  (`Intl.DisplayNames`), so the server keeps no names.
+- **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
+  4.0) in MaxMind DB form is 8 MB; the city one is 120 MB, and city-level
+  guesses on free lists are often wrong and say more about a person than
+  the household needs. A Raspberry Pi holds the country list in memory
+  without notice.
+- **Getting it**: Bosh downloads
+  `https://download.db-ip.com/free/dbip-country-lite-YYYY-MM.mmdb.gz` into
+  `places/`, checks it opens and answers a known address, then swaps it in;
+  the old one stays until then. DB-IP publishes monthly: from the 1st,
+  Bosh looks for the new month's once a day until it's there. A failed
+  download tries again in an hour, then daily, keeping the list it has.
+  More than two months since the list's month, Settings says it's out of
+  date; places still come from it.
+- **Or a file** the administrator supplies, by its path on the server (or
+  `places_file` in the config file, which then shows in Settings as set
+  there): any country list in MaxMind DB form, like DB-IP's or MaxMind's
+  GeoLite2 Country. Bosh reads it again when it changes and downloads
+  nothing. Its maker and month come from the file's own metadata.
+- **Credit**: DB-IP's license asks for a link to db-ip.com on each page
+  that shows its results, worded "IP Geolocation by DB-IP". The web client
+  shows it at the foot of each list or section that shows a country from
+  DB-IP's list, and in Settings with the license named. A supplied file's
+  terms are its administrator's.
+- **Turning it off** deletes `places/`. Backups leave the list out: it's
+  downloaded again.
+- **API**: `GET`/`PATCH /api/v1/network/places` (administrators): on or
+  off, the source (`dbip` or a file's path), and the state: `downloading`
+  (with bytes), `ready` (list, month, updated), `failed` (reason, next try,
+  with or without a list), or a file it can't read. `POST
+  /api/v1/network/places/update` tries now.
+- **Other clients**: Jellyfin apps don't see places; their answers are as
+  Jellyfin's.
 
 ## Open questions
 

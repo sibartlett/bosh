@@ -373,7 +373,7 @@
     ["connections", "Connections", "The services Bosh talks to, like TMDB, with their health and settings."],
     ["live-tv", "Live TV", "Providers, channels, guides and recordings."],
     ["playback", "Playback", "The transcoder, its limits, video conversion and subtitles."],
-    ["network", "Network", "Watching away from home, addresses and relays."],
+    ["network", "Network", "Casting to TVs, and the places of addresses."],
     ["users", "Users", "Accounts and profiles, invitations, and how people sign in."],
     ["other-apps", "Other apps", "Jellyfin apps and Plex-compatible tools."],
     ["activity", "Activity", "What’s playing, what the server is doing, and what was watched."],
@@ -2397,7 +2397,7 @@
     <a href="#settings/server">Server: name, language, history and quiet hours</a>
     <a href="#settings/connections">Connections: TMDB</a>
     <label>TMDB key <select id="mock-tmdb-key"><option value="built-in">Built into this copy</option><option value="yours">The owner's own</option><option value="none">None</option></select></label>
-    <a href="#settings/network">An area for a later phase</a>
+    <a href="#settings/network">Network: casting and places for addresses</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-bg-first"> First build: seek previews only</label>
     <label>Tenet's 1080p previews <select id="mock-bg-copy"><option value="making">Being made</option><option value="made">Made</option><option value="waiting">In line</option><option value="failed">Couldn't be made</option></select></label>

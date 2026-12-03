@@ -1032,7 +1032,7 @@ Automation and Notifications Upkeep, with their phases.
 | Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
 | Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
 | Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles |
-| Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address |
+| Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses)) |
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
 | Backups | When they run, where, restoring, the passphrase for the keys |
@@ -1121,8 +1121,10 @@ as an unknown one does.
     and name on the card, "Live" or how far behind live, and the
     provider's feed and connection ("From Northwind IPTV's World 24 HD
     feed, connection 2 of 2");
-  - home or away, and on demand the way it came (home network, Tailscale,
-    a reverse proxy, the relay) with the address;
+  - home or away, the country in place of "Away" when the address has a
+    place ([ops.md](ops.md#places-for-addresses)), and on demand the way it
+    came (home network, Tailscale, a reverse proxy, the relay) with the
+    place and the address;
   - **How it plays**, on demand, as the player's panel has it: why, what
     goes in and comes out, the transcoder that converts it (hardware or
     the processor), and the last quality step.

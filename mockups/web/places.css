@@ -1,0 +1,67 @@
+/* Places for addresses (DESIGN.md#places-for-addresses): Settings → Network's
+   section, and the credit DB-IP's license asks for on pages that show a place. */
+
+/* Out of date: still working, from an older list. */
+.adm .pill.late {
+  background: var(--color-caution-soft);
+  color: var(--color-caution);
+}
+.adm .pill .adm-icon {
+  width: 12px;
+  height: 12px;
+}
+.adm .pl .switch-row {
+  margin-top: 16px;
+}
+.adm .pl-use-file {
+  margin-top: 8px;
+}
+.adm .pl-src {
+  margin-top: 20px;
+}
+.adm .pl-status,
+.adm .pl .notice,
+.adm .pl-file,
+.adm .pl .facts {
+  margin-top: 20px;
+  max-width: 44rem;
+}
+.adm .pl-status p {
+  margin: 0 0 8px;
+}
+.adm .pl-got {
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.adm .pl-file .field {
+  max-width: 36rem;
+}
+.adm .pl-file input {
+  width: 100%;
+}
+.adm .pl-credit a,
+.place-credit a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* On a page that shows places: a quiet line at its foot. */
+.place-credit {
+  margin: 20px 0 0;
+  font: var(--text-xs) / 1.5 var(--font-sans);
+  color: var(--color-muted);
+}
+
+/* Activity's card: a country's name in the away pill, cut if it's long. */
+.where .where-name {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* The address keeps its dot with it when a line wraps. */
+.pl-addr {
+  white-space: nowrap;
+}
