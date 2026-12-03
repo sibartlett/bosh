@@ -279,6 +279,7 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
   const backdrop = set.backdrop && set.backdrop.address !== failed ? set.backdrop : null;
   const play = async () => {
     if (!next) return setNote(t("boxSets.nothingToPlay"));
+    setNote(null);
     // A hidden one isn't a source the queue follows (only administrators
     // see it): its films go in Up next as shown.
     try {

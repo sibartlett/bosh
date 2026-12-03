@@ -889,6 +889,14 @@ test("a playlist's Play while casting goes to the player chosen, with the playli
   expect(at.current).toBe("/playlists/p1");
   socket.say({ type: "error", id: commands()[0]!.id as number, code: "unavailable", message: "It's busy." });
   expect(await screen.findByText("Can't play on Kitchen TV: It's busy.")).toBeTruthy();
+
+  // Closed meanwhile: Play waits for it, saying why, rather than playing here.
+  socket.say({ type: "targets", targets: [] });
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  expect(await screen.findByText(/Kitchen TV isn't open right now/)).toBeTruthy();
+  expect(screen.queryByText(/It's busy/)).toBeNull();
+  expect(at.current).toBe("/playlists/p1");
+  expect(commands().length).toBe(1);
 });
 
 test("a smart playlist's rows are numbered on across pages", async () => {

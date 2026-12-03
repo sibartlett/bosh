@@ -935,6 +935,17 @@ async fn titles_to_follow_an_idle_players_play_are_of_the_played_titles_kind() {
     let played = s.play(alien, json!({})).await;
     let session = played["session"].as_str().unwrap().to_owned();
     assert_eq!(next(&s.queue(&session).await), [fargo, heat]);
+    // An extra played, which no queue holds: the titles' own kind.
+    run(&s.db, sqlx::query("UPDATE works SET extra_type = 'trailer' WHERE id = ?1").bind(brazil)).await;
+    s.report(&session, 1_000, json!({ "state": "stopped" })).await;
+    let undo = s
+        .playback
+        .queue_for_device_next_to(SAM.profile, device, "Pixel", brazil, &[heat], everything.clone())
+        .await
+        .unwrap();
+    drop(undo);
+    let played = s.play(alien, json!({})).await;
+    assert_eq!(next(&s.queue(played["session"].as_str().unwrap()).await), [heat, fargo, heat]);
 }
 
 #[tokio::test]

@@ -164,6 +164,7 @@ function Playlist_({ id }: { id: string; me: Me }) {
   const words = rule ? ruleWords(rule) : null;
   const refresh = () => Promise.all([entries.refetch(), refreshPlaylists(client)]);
   const playAt = async (at: number) => {
+    setNote(null);
     try {
       if (!(await player.play({ kind: "playlist", id }, works, at))) setNote({ text: t("page.nothingToPlay") });
     } catch (error) {

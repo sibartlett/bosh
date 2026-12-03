@@ -744,8 +744,18 @@ async fn command_messages(
         }
     };
     let messages = match command {
-        Command::Play { work, start_ms, copy, audio, subtitles, .. } => {
-            let play = Play { work, start_ms, copy, audio, subtitles, by, then: Vec::new(), command: PlayCommand::Now };
+        Command::Play { work, start_ms, copy, audio, subtitles, from: played_from, .. } => {
+            let play = Play {
+                work,
+                start_ms,
+                copy,
+                audio,
+                subtitles,
+                by,
+                then: Vec::new(),
+                from: played_from,
+                command: PlayCommand::Now,
+            };
             vec![play_message(jellyfin, app, play).await?]
         }
         Command::Pause => vec![playstate_message(inner, "Pause", None, by)],
@@ -802,7 +812,18 @@ struct Play {
     by: Uuid,
     /// Titles after it, for the app's own queue: those its profile sees.
     then: Vec<Uuid>,
+    /// The list it's played from (a remote's Play from a playlist): with
+    /// no `then`, the list's titles after it go in the app's own queue.
+    from: Option<targets::PlayedFrom>,
     command: PlayCommand,
+}
+
+/// Of a list's titles `works`, those after `work`: after its place `at`
+/// when that's it, else after its first place. None, without it.
+fn after_in_list(works: &[Uuid], work: Uuid, at: Option<u32>) -> Vec<Uuid> {
+    let at = at.and_then(|at| usize::try_from(at).ok()).filter(|at| works.get(*at) == Some(&work));
+    let Some(at) = at.or_else(|| works.iter().position(|w| *w == work)) else { return Vec::new() };
+    works[at + 1..].iter().copied().take(playback::ADD_AT_MOST).collect()
 }
 
 /// `Play`: the title, from where it was asked to start or else the app's
@@ -826,7 +847,24 @@ async fn play_message(jellyfin: &Jellyfin, app: &AppTarget, play: Play) -> Resul
             Some(_) => None,
             None => inner.catalog.people_data(profile, &[play.work]).await?.get(&play.work).and_then(|d| d.resume),
         };
-        let then = inner.catalog.queue_titles(&limits.access, &play.then).await?;
+        let list = play.from.filter(|_| play.then.is_empty()).and_then(|from| {
+            let kind = match from.kind {
+                targets::FromKind::Playlist => catalog::ListKind::Playlist,
+                targets::FromKind::Collection => catalog::ListKind::Collection,
+                targets::FromKind::BoxSet => catalog::ListKind::BoxSet,
+                // A show's next episodes are the app's to find.
+                targets::FromKind::Show => return None,
+            };
+            Some((kind, from))
+        });
+        let after = match list {
+            Some((kind, from)) => match inner.catalog.list_items(&limits.access, profile, kind, from.id).await? {
+                Some(items) => after_in_list(&items.works, play.work, from.at),
+                None => Vec::new(),
+            },
+            None => play.then,
+        };
+        let then = inner.catalog.queue_titles(&limits.access, &after).await?;
         Ok::<_, catalog::CatalogError>(Some((found, resume.map(|r| r.position), then)))
     };
     let (found, resume, then) = match read.await {
@@ -1883,6 +1921,7 @@ async fn app_play(
         subtitles: q.number("SubtitleStreamIndex").filter(|_| now).map(|i| (i >= 0).then_some(i)),
         by: caller.token.profile,
         then: works,
+        from: None,
         command,
     };
     let message = play_message(jellyfin, app, play).await.map_err(refused)?;
@@ -2086,6 +2125,18 @@ fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_lists_titles_after_one_played_are_those_after_its_place() {
+        let [a, b, c] = [Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3)];
+        let list = [a, b, a, c];
+        // From its place, when that's it; else from its first.
+        assert_eq!(after_in_list(&list, a, Some(2)), [c]);
+        assert_eq!(after_in_list(&list, a, Some(1)), [b, a, c]);
+        assert_eq!(after_in_list(&list, a, None), [b, a, c]);
+        assert_eq!(after_in_list(&list, c, Some(9)), Vec::<Uuid>::new());
+        assert_eq!(after_in_list(&list, Uuid::from_u128(4), None), Vec::<Uuid>::new());
+    }
 
     #[test]
     fn what_an_app_can_do_is_what_it_said() {

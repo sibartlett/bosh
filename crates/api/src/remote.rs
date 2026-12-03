@@ -460,14 +460,18 @@ impl SocketPlayer {
 
     /// How long the player may still carry out command `id`, which is
     /// noted as passed on to it; `None` once it may not, or it's no longer
-    /// waited for, and then it isn't passed on.
+    /// waited for, and then it isn't passed on. One it's too late for is
+    /// answered so at once: it wasn't carried out.
     fn pass(&self, id: u64) -> Option<Duration> {
         let mut waiting = self.waiting();
         let wait = waiting.get_mut(&id)?;
         let since = self.context.clock().elapsed().saturating_sub(wait.sent);
         let window = self.answer_within;
-        let left = window.saturating_sub(window / ANSWER_ON_ITS_WAY_PART).checked_sub(since)?;
+        let left = window.saturating_sub(window / ANSWER_ON_ITS_WAY_PART).saturating_sub(since);
         if left.is_zero() {
+            if let Some(wait) = waiting.remove(&id) {
+                let _ = wait.answer.send(Err(TargetError::Because(Reason::TooLate)));
+            }
             return None;
         }
         wait.passed = true;
@@ -491,9 +495,10 @@ impl SocketPlayer {
             owned.owner = who;
             owned.description.profile = Some(who.profile);
         }
-        // Commands waiting are answered: the player is another profile's now.
+        // Commands waiting are answered: the player is another profile's
+        // now. One it was passed may have been carried out all the same.
         for (_, wait) in self.waiting().drain() {
-            let _ = wait.answer.send(Err(TargetError::OtherProfile));
+            let _ = wait.answer.send(Err(if wait.passed { TargetError::Lost } else { TargetError::OtherProfile }));
         }
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
     }
@@ -1448,9 +1453,9 @@ mod tests {
 
     /// A player whose socket loop isn't running, for its commands to be
     /// taken by hand.
-    fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>) {
+    fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>, Arc<context::ManualClock>) {
         let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
-        let context = context::Context::new(clock, Arc::new(context::SeededRandom::new(1)));
+        let context = context::Context::new(clock.clone(), Arc::new(context::SeededRandom::new(1)));
         let (commands, for_me) = mpsc::channel(COMMANDS_QUEUED);
         let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
         let player = SocketPlayer {
@@ -1480,23 +1485,41 @@ mod tests {
             answer_within: ANSWER_WITHIN,
             playback: None,
         };
-        (Arc::new(player), for_me)
+        (Arc::new(player), for_me, clock)
     }
 
     #[tokio::test]
     async fn a_player_that_goes_says_whether_it_was_given_the_command() {
         let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
         // Passed on to its socket, then gone: it may have carried it out.
-        let (player, mut for_me) = bare_player();
+        let (player, mut for_me, _) = bare_player();
         let sent = player.send(Command::Pause, who);
         let (id, _) = for_me.try_recv().unwrap();
         assert!(player.pass(id).is_some());
         player.went();
         assert_eq!(sent.await, Err(TargetError::Lost));
         // Gone with the command still waiting to be passed on: it wasn't.
-        let (player, _for_me) = bare_player();
+        let (player, _for_me, _) = bare_player();
         let sent = player.send(Command::Pause, who);
         player.went();
         assert_eq!(sent.await, Err(TargetError::Gone));
+        // Switched to another profile once passed on: it may have been.
+        let (player, mut for_me, _) = bare_player();
+        let sent = player.send(Command::Pause, who);
+        let (id, _) = for_me.try_recv().unwrap();
+        player.pass(id);
+        player.switch(Who { account: who.account, profile: Uuid::from_u128(2) });
+        assert_eq!(sent.await, Err(TargetError::Lost));
+    }
+
+    #[tokio::test]
+    async fn a_command_too_late_to_pass_on_is_answered_at_once() {
+        let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
+        let (player, mut for_me, clock) = bare_player();
+        let sent = player.send(Command::Pause, who);
+        let (id, _) = for_me.try_recv().unwrap();
+        clock.advance(ANSWER_WITHIN - ANSWER_WITHIN / ANSWER_ON_ITS_WAY_PART);
+        assert_eq!(player.pass(id), None);
+        assert_eq!(sent.await, Err(TargetError::Because(Reason::TooLate)));
     }
 }

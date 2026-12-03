@@ -11,7 +11,7 @@ import { useNavigate } from "react-router";
 import type { WorkInfo } from "../api";
 import { t } from "../i18n";
 import type { Opened } from "../player/store";
-import { currentRemote, playsOn, sendCommand } from "../remote/socket";
+import { away, currentRemote, playsOn, sendCommand } from "../remote/socket";
 import { showQuery } from "../shows/progress";
 
 export interface Source {
@@ -53,7 +53,8 @@ export function usePlayList() {
     /**
      * Plays from the title at `at`, the source's queue carrying on after it:
      * on the player chosen in the cast menu, else here. Throws why, when the
-     * player chosen didn't play it.
+     * player chosen isn't open (it waits for it, as Play does) or didn't
+     * play it.
      */
     async play(source: Source, works: WorkInfo[], at = 0, ownOrder = true): Promise<boolean> {
       for (let i = at; i < works.length; i++) {
@@ -64,7 +65,10 @@ export function usePlayList() {
         // In its own order the server carries on through the source; in
         // another (a page sorted by title), the rest go in Up next as shown.
         const from = { kind: source.kind, id: source.id, at: i };
-        const target = ownOrder ? playsOn(currentRemote()) : null;
+        const remote = currentRemote();
+        const why = ownOrder ? away(remote) : null;
+        if (why) throw new Error(why);
+        const target = ownOrder ? playsOn(remote) : null;
         if (target) {
           try {
             await sendCommand(target.id, { type: "play", work: plays.id, title: plays.title, from });

@@ -1487,8 +1487,14 @@ impl Playback {
         }
         let access = self.queue_access(profile, access).await?;
         let titles = self.titles_to_add(profile, &access, &[], works).await?;
+        // One a queue doesn't hold (an extra) isn't added, so it's refused:
+        // it has no kind here.
         let played = match playing {
-            Some(playing) => self.titles_to_add(profile, &access, &[], &[playing]).await?,
+            Some(playing) => match self.titles_to_add(profile, &access, &[], &[playing]).await {
+                Ok(played) => played,
+                Err(QueueError::NotQueueable | QueueError::NotFound) => Vec::new(),
+                Err(err) => return Err(err),
+            },
             None => Vec::new(),
         };
         let kind = match played.first().and_then(|t| QueueKind::of(&t.kind)) {
