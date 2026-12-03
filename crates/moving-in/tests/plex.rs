@@ -610,6 +610,7 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     tx.commit().await.unwrap();
     s.jobs.queue(moving_in::MOVE, &run.to_string(), jobs::Class::Upkeep, true).await.unwrap();
     let undone = s.until(MoveStateName::Stopped).await;
+    assert!(!undone.signed_in, "the sign-in is forgotten as the move stops");
     assert_eq!(undone.run.unwrap().why.as_deref(), Some("undone"));
 
     // Restored with nothing noted, the older way tells: the restore backed
@@ -744,7 +745,7 @@ async fn a_pin_is_kept_only_where_the_profile_has_none() {
     assert_eq!(sam_account, s.account);
     assert!(!s.has_pin(sam_profile).await);
     s.moving_in.stop_run(id).await.unwrap();
-    s.until(MoveStateName::Stopped).await;
+    assert!(!s.until(MoveStateName::Stopped).await.signed_in, "the sign-in is forgotten as the move stops");
     fake.set_down(false);
     // Plex was asked less often while it was down.
     s.clock.advance(Duration::from_secs(600));

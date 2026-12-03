@@ -213,6 +213,10 @@ struct Inner {
     /// Plex Media Server's budget, shared by every call to it.
     budget: Budget,
     session: Mutex<Session>,
+    /// Held to read the move's state, and to end a run and forget its
+    /// sign-in, as one: else a state read between the two could see an
+    /// ended move still signed in, or a running one signed out.
+    ending: tokio::sync::RwLock<()>,
     changes: broadcast::Sender<Change>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
@@ -266,6 +270,7 @@ impl MovingIn {
                 client_id,
                 budget,
                 session: Mutex::new(Session::default()),
+                ending: tokio::sync::RwLock::new(()),
                 changes,
                 bases: None,
                 blobs: OnceLock::new(),
@@ -1195,12 +1200,11 @@ impl MovingIn {
 
     /// The move's state, the latest run's progress, and what Undo restores.
     pub async fn state(&self) -> Result<MoveState, MoveError> {
-        let latest = self.inner.store.latest().await?;
-        // Read after the run: a run that ends, finished or stopped, forgets
-        // the sign-in first, so an ended run is never read as signed in.
-        // Read first, the sign-in could be one forgotten as the run then
-        // ended.
-        let signed_in = self.session().token.is_some();
+        // The run and the sign-in as one: no run ends between the two.
+        let (latest, signed_in) = {
+            let _ending = self.inner.ending.read().await;
+            (self.inner.store.latest().await?, self.session().token.is_some())
+        };
         let Some(run) = latest else {
             return Ok(MoveState { state: MoveStateName::None, signed_in, run: None, report: false, undo: None });
         };
@@ -1241,16 +1245,6 @@ impl MovingIn {
         Ok(self.inner.store.report(run.id, now - REPORT_KEPT_MS).await?)
     }
 
-    /// Forgets the sign-in if run `id` is the one running, before it's
-    /// marked as ended: no one sees an ended move still signed in
-    /// ([`Self::state`]). One that ended meanwhile forgot it already.
-    pub(crate) async fn forget_if_running(&self, id: Uuid) -> Result<(), db::DbError> {
-        if self.inner.store.run(id).await?.is_some_and(|run| run.state == store::RUNNING) {
-            self.forget();
-        }
-        Ok(())
-    }
-
     /// Stops the move, keeping what came over, and forgets the sign-in.
     pub async fn stop(&self) -> Result<(), MoveError> {
         self.forget();
@@ -1261,9 +1255,12 @@ impl MovingIn {
     /// Stops run `id` if it's the one running, as Stop does (Activity →
     /// Tasks cancels the move's job so); its jobs waiting go.
     pub async fn stop_run(&self, id: Uuid) -> Result<(), MoveError> {
-        self.forget_if_running(id).await?;
-        if !self.inner.store.stop_running(id, "stopped", self.now()).await? {
-            return Ok(());
+        {
+            let _ending = self.inner.ending.write().await;
+            if !self.inner.store.stop_running(id, "stopped", self.now()).await? {
+                return Ok(());
+            }
+            self.forget();
         }
         if let Some(jobs) = self.inner.jobs.get() {
             // Its job, waiting or running (asked to stop, which it does
