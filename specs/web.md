@@ -1032,7 +1032,7 @@ Automation and Notifications Upkeep, with their phases.
 | Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
 | Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
 | Backups | When they run, where, restoring, the passphrase for the keys |
-| Logs | The server's and the transcoder's logs, newest first and following new lines; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs)) |
+| Logs | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs)) |
 
 - Changes save on their own where they can be undone, and ask first where
   they can't (ending a pairing, deleting an account).

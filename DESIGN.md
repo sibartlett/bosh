@@ -2810,7 +2810,9 @@ as the section links, each with a count of what needs a look.
 parts. The mock's **Logs** group has the transcoder gone, Scan raised and
 a request too old to find; `?logs=` opens each screenshot's scene. It's an
 Operate page that's read more than changed: the owner comes after
-something went wrong, or because someone asked for help.
+something went wrong, or because someone asked for help. **It reads like a
+terminal**: oldest first, the newest line at the bottom, and the page opens
+there, following.
 
 - **The head**: "Logs" at `heading` size, its line, and **Log more
   detail…** at the right.
@@ -2821,7 +2823,14 @@ something went wrong, or because someone asked for help.
   again. Below is what it wrote before it stopped." with Go to Playback);
   the lines before are still there, and the bar says "Waiting for the
   transcoder" instead of following.
-- **Filters**, in one row (two columns on phones): **Level** (Everything
+- **Where it scrolls**: on desktop and TV the lines are their own
+  scrolling area under the filters and the bar, filling the window's
+  height down to its foot, so the filters never leave the screen; day
+  headings stick to its top. On phones the page scrolls, and the filters
+  stick under the toolbar as one line saying what's chosen ("Everything ·
+  All areas · Last hour"), which opens the four fields in place, with the
+  bar under it.
+- **Filters**, in one row (two columns on phones, behind their summary): **Level** (Everything
   written, Info and up, Warnings and errors, Errors), **Area** (the log's
   own: the server's Requests, Sign-in, Scan, Metadata, Playback, Live TV,
   Background work, Backups, Connections, Database; the transcoder's
@@ -2831,17 +2840,29 @@ something went wrong, or because someone asked for help.
   request id pasted in opens that request). Level only hides: what's
   shown is what was written, so raising an area shows its extra lines
   without touching the filter.
-- **The bar**, which stays in view while the log scrolls under it:
-  "Following new lines" with a beating dot (a still one with reduced motion) and
-  **Pause**; scrolling down the log pauses it, so lines don't move under
-  the reader, and "Paused · 6 new lines" offers **Show them**. Between
-  two times there's nothing to follow, and the bar counts what's in the
-  window. When the level isn't narrowed, the window's errors and warnings
-  are counted beside it as two small buttons ("1 error", "4 warnings", in
-  their colors), each setting Level: the way in for an owner who came
-  because something went wrong. **Copy N lines** sits at its right. The
-  bar sticks under the app's toolbar.
-- **A line** is one row, newest first, a day's heading when the window
+- **The bar**, under the filters: "Following new lines" with a beating
+  dot (a still one with reduced motion) while the newest line is in view.
+  Between two times there's nothing to follow, and the bar counts what's
+  in the window. When the level isn't narrowed, the window's errors and
+  warnings are counted beside it as two small buttons ("1 error", "4
+  warnings", in their colors), each setting Level: the way in for an owner
+  who came because something went wrong. **Copy N lines** sits at its
+  right (an icon alone on phones).
+- **Following**: new lines are added at the bottom and keep it pinned
+  there. Scrolling up stops following without moving anything: the bar
+  says "Reading earlier lines" (its dot still and `muted`; both states are
+  read out politely), and **Jump to newest** rises in a strip under the
+  lines (`primary`, a pill with a shadow), counting what came since
+  ("Jump to newest · 12 new lines"). The strip takes its height from the
+  area, so the pill never covers a line. Pressing it, or scrolling back to
+  the bottom, follows again; there's no Pause. On phones it floats above
+  the bottom bar, and the page scrolls lines out from under it.
+- **Earlier lines** load when the top is reached ("Loading earlier
+  lines…" with a spinner), added above while the reader's place stays
+  put. At the start of the window the top says so ("Nothing earlier in
+  the last hour. A longer time shows more; the log goes back to November
+  17."), or that the log starts there.
+- **A line** is one row, oldest first, a day's heading when the window
   spans days: the time (`HH:MM:SS`, tabular), the level, the area, then
   the message in `ink` with its fields after it as `key=value` in the
   mono face, keys `muted`. FFmpeg's own lines (commands, codec messages)
@@ -2850,8 +2871,8 @@ something went wrong, or because someone asked for help.
   `caution`, both bold; Info `ink-soft`; Debug and Trace `muted`, their
   messages too, so raised detail reads as quieter than the log's own
   lines. No row is tinted, so an hour of errors is a column of red words
-  down the left, not a red page. A line that arrives while following
-  settles in from `tint` (none with reduced motion).
+  down the left, not a red page. A line that arrives settles in from
+  `tint` (none with reduced motion).
 - **Opening a line** (it's a button, `aria-expanded`): a `well` panel
   under the message with when it was written to the millisecond, its
   file (`logs/bosh.log` or `logs/transcoder.log`) and its request id,
@@ -2869,9 +2890,7 @@ something went wrong, or because someone asked for help.
   log no longer holds says so, and how far back the log goes.
 - **Nothing matches**: a `sunken` box with a check, saying what was asked
   for ("No errors from Scan in the last hour.") and **Show all N lines**
-  when the level hid some, else **Clear the filters**. The foot of the
-  list says how far back the log goes ("The log keeps 4 files of 10 MB,
-  back to November 17 here.").
+  when the level hid some, else **Clear the filters**.
 - **Log more detail for an hour** (a dialog): the area (or Every area),
   How much (Debug, or Everything, which, once chosen, warns that it can
   write thousands of lines a minute into a 40 MB log), and **Log more
@@ -2882,16 +2901,23 @@ something went wrong, or because someone asked for help.
   **Another hour** and **Back to info now**. It goes back on its own after
   the hour, or at a restart.
 - **Copying for a support request**: no download (the client has no
-  download buttons); **Copy N lines** copies what's shown as text, with
+  download buttons); **Copy N lines** copies what's shown as text, oldest
+  first as it reads, with
   titles, paths and names swapped for placeholders (`title-17`), as a
   support bundle has them, and says so in place of the button, so the
   page doesn't move. **Copy this line** copies the same way. Copy isn't offered on a TV.
-- **Phones**: the filters in two columns; a line puts its time, level
-  and area on one row and the message under them; Copy without its count; the
-  Transcoder tab's "Not connected" shrinks to its `caution` dot (still
-  read out).
-  **TV**: wider columns for the larger text, each line focusable in turn,
-  Enter opening it.
+- **Phones**: a line puts its time, level and area on one row and the
+  message under them; the Transcoder tab's "Not connected" shrinks to its
+  `caution` dot (still read out).
+- **TV**: the filters in one row and no lede, so the lines get the
+  height; wider columns for the larger text. Focus starts in the lines,
+  on the newest, with the focus ring on it. The remote moves through
+  lines with Up and Down, one at a time, the area scrolling with focus;
+  moving up off the newest line stops following, as scrolling does.
+  **Jump to newest** is reached with Right from any line (a line has
+  nothing else to its right); Enter on it goes to the newest line, with
+  focus there, and follows again. Enter on a line opens it; Up from the
+  first line loaded reaches the bar, then the filters.
 
 ## Patterns
 

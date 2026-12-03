@@ -266,19 +266,32 @@
   const L = {
     level: scene === "filtered" ? "warn" : "all",
     area: scene === "filtered-area" ? "playback" : "all",
-    time: scene === "filtered" ? "day" : scene === "between" ? "between" : "hour",
+    time: scene === "filtered" ? "day" : scene === "between" ? "between" : scene === "older" ? "today" : "hour",
     from: "2026-11-24T10:00",
     to: "2026-11-24T10:15",
     find: scene === "find" ? "Slow Horses" : "",
-    paused: scene === "paused",
-    fresh: [], // lines that arrived while following
-    waiting: scene === "paused" ? 6 : 0, // lines that arrived while paused
+    // Following: pinned to the newest line at the bottom. Scrolling up stops
+    // it, and counts what arrives until Jump to newest or the bottom again.
+    following: !["behind", "between", "notranscoder"].includes(scene),
+    fresh: [], // lines that arrived since the page opened
+    waiting: scene === "behind" ? 12 : 0, // lines that arrived while scrolled up
+    // The newest lines are loaded first; older ones as the top is reached.
+    page: scene === "older" ? 12 : 400,
+    loading: false,
+    filtersOpen: false, // phones: the filters behind their summary
     transcoder: scene === "notranscoder" ? "gone" : "on",
     raised: scene === "raised" ? [{ log: "server", area: "scan", level: "debug", until: "2026-11-24T11:14" }] : [],
     open: scene === "long" ? { "transcoder-3": true } : {},
     flash: "",
   };
   if (scene === "empty") Object.assign(L, { level: "error", area: "scan", time: "hour" });
+  // Scrolled up while 12 lines came in below.
+  if (scene === "behind")
+    for (let i = 0; i < 12; i++) {
+      const [lv, area, msg, f] = ARRIVING[i % ARRIVING.length];
+      const at = new Date(Date.parse(NOW + "Z") + (i + 1) * 3700).toISOString().slice(0, 23);
+      L.fresh.push({ id: `fresh-b${i}`, log: "server", at, lv, area, msg, f });
+    }
 
   const clock = new Intl.DateTimeFormat("en-US", {
     hour: "2-digit",
@@ -305,6 +318,7 @@
         ...list,
       ];
     if (log === "server") list = [...L.fresh, ...list];
+    list.sort((a, b) => (a.at < b.at ? -1 : 1)); // oldest first, as a terminal reads
     // Without the transcoder, its log stops where it stopped.
     if (log === "transcoder" && L.transcoder === "gone") list = list.filter((l) => l.at < "2026-11-24T10:12:10");
     return list;
@@ -322,7 +336,7 @@
     (L.area === "all" || l.area === L.area) &&
     inTime(l) &&
     (!L.find || (l.msg + " " + Object.values(l.f).join(" ")).toLowerCase().includes(L.find.toLowerCase()));
-  const following = () => L.time !== "between";
+  const live = () => L.time !== "between"; // a window ending now can follow
 
   /* ---------- A line ---------- */
 
@@ -395,7 +409,7 @@
       (cur) =>
       ([v, t]) =>
         `<option value="${v}"${v === cur ? " selected" : ""}>${esc(t)}</option>`;
-    return `<form class="lg-filters" role="search" aria-label="Filter the log" onsubmit="return false">
+    return `<form class="lg-filters" id="lg-filters" role="search" aria-label="Filter the log" onsubmit="return false">
       <div class="field"><label for="lg-level">Level</label><div class="control"><select id="lg-level">${lvOpts.map(opt(L.level)).join("")}</select>${svg("down", "chev")}</div></div>
       <div class="field"><label for="lg-area">Area</label><div class="control"><select id="lg-area">${[["all", "All areas"], ...AREAS[log]].map(opt(L.area)).join("")}</select>${svg("down", "chev")}</div></div>
       <div class="field"><label for="lg-time">Time</label><div class="control"><select id="lg-time">${timeOpts.map(opt(L.time)).join("")}</select>${svg("down", "chev")}</div></div>
@@ -408,6 +422,9 @@
     </form>`;
   }
 
+  // Following or not: said politely to a screen reader as it changes.
+  const followState = (on) =>
+    `<p class="lg-state${on ? " is-live" : ""}" aria-live="polite"><span class="lg-dot${on ? "" : " is-still"}" aria-hidden="true"></span><span>${on ? "Following new lines" : "Reading earlier lines"}</span></p>`;
   function bar(shown, total, log = "server") {
     const sum = L.counts && L.level === "all" ? L.counts : null;
     const counts = sum
@@ -425,15 +442,15 @@
     const copy =
       isTv() || !shown
         ? ""
-        : `<button type="button" class="btn quiet small" data-lg-copy>${svg("copy")}<span>Copy<span class="lg-wide"> ${A.num(shown)} ${shown === 1 ? "line" : "lines"}</span></span></button>`;
+        : `<button type="button" class="btn quiet small lg-copy" data-lg-copy>${svg("copy")}<span class="lg-wide">Copy ${A.num(shown)} ${shown === 1 ? "line" : "lines"}</span></button>`;
     const state =
       log === "transcoder" && L.transcoder === "gone"
         ? `<p class="lg-state">${svg("clock")}<span>Waiting for the transcoder</span></p>`
-        : !following()
+        : !live()
           ? `<p class="lg-state">${svg("clock")}<span>${A.num(shown)} ${shown === 1 ? "line" : "lines"}, ${shortClock.format(new Date(L.from)).replace(/ [AP]M$/, "")} to ${shortClock.format(new Date(L.to))}</span></p>`
-          : L.paused
-            ? `<p class="lg-state is-paused">${svg("pause")}<span>Paused${L.waiting ? ` · ${L.waiting} new ${L.waiting === 1 ? "line" : "lines"}` : ""}</span></p><button type="button" class="btn secondary small" data-lg-follow>${L.waiting ? "Show them" : "Follow again"}</button>`
-            : `<p class="lg-state is-live"><span class="lg-dot" aria-hidden="true"></span><span>Following new lines</span></p><button type="button" class="btn quiet small" data-lg-pause>${svg("pause")}Pause</button>`;
+          : L.following
+            ? followState(true)
+            : followState(false);
     return `<div class="lg-bar">${state}${counts ? `<span class="lg-sums">${counts}</span>` : ""}<span class="lg-bar-end">${copy}</span></div>`;
   }
 
@@ -444,7 +461,7 @@
         (
           d,
         ) => `<section class="lg-day" aria-labelledby="lgd-${d}">${days.length > 1 || d !== "2026-11-24" ? `<h2 id="lgd-${d}" class="lg-day-h">${dayName(d)}</h2>` : `<h2 id="lgd-${d}" class="adm-sr">${dayName(d)}</h2>`}
-        <ol class="lg-list" reversed>${list
+        <ol class="lg-list">${list
           .filter((l) => l.at.startsWith(d))
           .map((l) => line(l, opts))
           .join("")}</ol></section>`,
@@ -483,9 +500,45 @@
     }</div></div>`;
   }
 
+  const timeWords = () =>
+    L.time === "between"
+      ? "in this window"
+      : {
+          "15m": "in the last 15 minutes",
+          hour: "in the last hour",
+          today: "today",
+          day: "in the last 24 hours",
+          week: "in the last 7 days",
+        }[L.time];
+  // Jump to newest: shown once following stops, with what came since.
+  function jump() {
+    if (!live() || L.following) return "";
+    const n = L.waiting;
+    return `<button type="button" class="lg-jump" data-lg-jump>${svg("down")}<span>Jump to newest${n ? `<span class="lg-jump-n"> · ${n} new ${n === 1 ? "line" : "lines"}</span>` : ""}</span></button>`;
+  }
+  // Phones: the filters fold behind one line saying what's chosen.
+  function filterSummary(log) {
+    const lv = { all: "Everything", info: "Info and up", warn: "Warnings and errors", error: "Errors" }[L.level];
+    const parts = [
+      lv,
+      L.area === "all" ? "All areas" : areaName(log, L.area),
+      L.time === "between"
+        ? "Between two times"
+        : cap(
+            timeWords()
+              .replace(/^in the /, "")
+              .replace(/^today$/, "today"),
+          ),
+      L.find ? `“${esc(L.find)}”` : "",
+    ].filter(Boolean);
+    return `<button type="button" class="lg-sumline" data-lg-filters aria-expanded="${L.filtersOpen}" aria-controls="lg-filters">${svg("manage")}<span>${parts.join(" · ")}</span>${svg("down", "chev")}</button>`;
+  }
+  const cap = (t) => t[0].toUpperCase() + t.slice(1);
+
   function logPage(log) {
     const all = lines(log);
-    const list = all.filter((l) => passes(l));
+    const matched = all.filter((l) => passes(l));
+    const list = matched.slice(-L.page); // the newest page; older ones load at the top
     const total = all.filter(inTime).length;
     const near = all.filter((l) => passes(l, { level: false }));
     L.counts = { error: near.filter((l) => l.lv === "error").length, warn: near.filter((l) => l.lv === "warn").length };
@@ -498,10 +551,22 @@
       ${tabs(log)}
       ${gone}
       ${raisedNotes(log)}
-      <div class="lg-tools">${filters(log, all)}${bar(list.length, total, log)}</div>
-      <p class="adm-sr" role="status" id="lg-count">${A.num(list.length)} lines</p>
-      ${list.length ? grouped(list) : emptyResult(log, all)}
-      ${list.length && L.time !== "15m" ? `<p class="lg-end">${following() ? "The log keeps 4 files of 10 MB, back to November 17 here." : "Nothing earlier in this window."}</p>` : ""}`;
+      <div class="lg-tools${L.filtersOpen ? " is-open" : ""}">${filterSummary(log)}${filters(log, all)}${bar(matched.length, total, log)}</div>
+      <p class="adm-sr" role="status" id="lg-count">${A.num(matched.length)} lines</p>
+      <div class="lg-pane${live() && !L.following ? " is-behind" : ""}">
+        <div class="lg-scroll" tabindex="0" role="region" aria-label="Log lines">
+          ${
+            !matched.length
+              ? emptyResult(log, all)
+              : `${
+                  matched.length > list.length
+                    ? `<p class="lg-top is-more">${svg("busy", "spin")}<span>Loading earlier lines…</span></p>`
+                    : `<p class="lg-top">${L.time === "week" ? "The log starts here: it keeps 4 files of 10 MB, back to November 17." : `Nothing earlier ${timeWords()}. A longer time shows more; the log goes back to November 17.`}</p>`
+                }${grouped(list)}`
+          }
+        </div>
+        ${jump()}
+      </div>`;
   }
 
   function requestPage(id) {
@@ -538,53 +603,143 @@
   }
   const logOf = () => (location.hash.startsWith("#settings/logs/transcoder") ? "transcoder" : "server");
 
-  /* ---------- Following ---------- */
+  /* ---------- Following, and the scrolling area ---------- */
+
+  // Desktop and TV: the lines scroll in their own area, filling the window
+  // under the filters. Phones: the page scrolls, the filters stuck at the top.
+  const phone = () => matchMedia("(max-width: 680px)").matches;
+  const pane = () => view.querySelector(".lg-scroll");
+  const scroller = () => (phone() ? document.scrollingElement : pane());
+  const atBottom = () => {
+    const el = scroller();
+    if (!el) return true;
+    const slack = phone() ? 120 : 24; // phones: the bottom bar covers the page's foot
+    return el.scrollHeight - el.scrollTop - el.clientHeight < slack;
+  };
+  const toBottom = () => {
+    const el = scroller();
+    if (el) el.scrollTop = el.scrollHeight;
+  };
+  function size() {
+    const p = view.querySelector(".lg-pane");
+    if (!p) return;
+    if (phone()) return p.style.removeProperty("height");
+    // Down to the window's foot, less the page's own bottom padding.
+    // A TV's zoom: the box's place is measured zoomed, its height set unzoomed.
+    const z = parseFloat(getComputedStyle(document.documentElement).zoom) || 1;
+    p.style.height = `${Math.max(320, (innerHeight - p.getBoundingClientRect().top) / z - 24)}px`;
+  }
+  addEventListener("resize", () => onLogs() && !location.hash.includes("/request/") && size());
+
+  function setFollowing(on) {
+    if (L.following === on) return;
+    L.following = on;
+    if (on) L.waiting = 0;
+    const b = view.querySelector(".lg-bar .lg-state");
+    if (b) {
+      // Changed in place, so the live region stays and is read out.
+      const t = document.createElement("div");
+      t.innerHTML = followState(on);
+      b.className = t.firstElementChild.className;
+      b.innerHTML = t.firstElementChild.innerHTML;
+    }
+    const j = view.querySelector(".lg-jump");
+    if (on) j?.remove();
+    else if (!j) view.querySelector(".lg-pane")?.insertAdjacentHTML("beforeend", jump());
+    // Desktop and TV: the button takes a strip under the lines, so it never covers the newest.
+    view.querySelector(".lg-pane")?.classList.toggle("is-behind", !on && live());
+  }
+  function updateJump() {
+    const j = view.querySelector(".lg-jump");
+    if (j) j.outerHTML = jump();
+  }
+
+  // Older lines, when the top is reached: added above, keeping the reader's place.
+  function loadOlder() {
+    if (L.loading) return;
+    const top = view.querySelector(".lg-top.is-more");
+    if (!top) return;
+    L.loading = true;
+    A.later(() => {
+      L.loading = false;
+      const el = scroller(),
+        before = el.scrollHeight;
+      L.page += 20;
+      const keepFollowing = L.following;
+      route();
+      size();
+      const after = scroller();
+      after.scrollTop = after.scrollHeight - before + el.scrollTop;
+      L.following = keepFollowing;
+    }, 700);
+  }
+
+  function onScroll() {
+    if (!onLogs() || location.hash.includes("/request/") || !live()) return;
+    const el = scroller();
+    if (!el) return;
+    if (el.scrollTop < 60) loadOlder();
+    if (L.ignoreScroll) return;
+    setFollowing(atBottom());
+  }
+  addEventListener("scroll", () => phone() && onScroll(), { passive: true });
+  document.addEventListener("scroll", (e) => e.target.classList?.contains("lg-scroll") && onScroll(), {
+    capture: true,
+    passive: true,
+  });
 
   let tick = null,
     n = 0;
   function mount(parts) {
     clearTimeout(tick);
-    if (parts[2] === "request" || parts[2] === "transcoder" || !following() || scene) return;
-    // A new line every few seconds while following; held while paused.
+    if (parts[2] === "request") return;
+    size();
+    // Opens on the newest line, at the bottom.
+    L.ignoreScroll = true;
+    requestAnimationFrame(() => {
+      size();
+      if (scene === "behind" || scene === "long") {
+        const el = scroller();
+        const target = view.querySelector(scene === "long" ? "#lg-transcoder-3" : "#lg-server-11");
+        if (target)
+          el.scrollTop += target.getBoundingClientRect().top - (phone() ? 300 : el.getBoundingClientRect().top + 8);
+      } else toBottom();
+      // A remote starts in the lines, on the newest (or the one scrolled to).
+      if (isTv()) {
+        const rows = [...view.querySelectorAll(".lg-scroll .lg-row")];
+        const el = scroller().getBoundingClientRect();
+        const seen = rows.filter((r) => r.getBoundingClientRect().bottom <= el.bottom + 1);
+        (scene === "long"
+          ? view.querySelector("#lg-transcoder-3 .lg-row")
+          : seen[seen.length - 1] || rows[rows.length - 1]
+        )?.focus({ preventScroll: true });
+      }
+      requestAnimationFrame(() => (L.ignoreScroll = false));
+    });
+    if (parts[2] === "transcoder" || !live() || scene) return;
+    // A new line every few seconds; it stays pinned to the bottom while following.
     tick = A.later(function arrive() {
-      if (!location.hash.startsWith("#settings/logs") || logOf() !== "server" || parts[2]) return;
+      if (!onLogs() || logOf() !== "server" || parts[2]) return;
       const [lv, area, msg, f] = ARRIVING[n++ % ARRIVING.length];
       const at = new Date(Date.parse(NOW) + n * 3100 + 120 * n).toISOString().slice(0, 23);
       const l = { id: `fresh-${n}`, log: "server", at: at.replace("Z", ""), lv, area, msg, f, fresh: true };
-      L.fresh.unshift(l);
-      if (L.paused) {
-        L.waiting++;
-        const st = view.querySelector(".lg-state.is-paused span");
-        if (st) st.textContent = `Paused · ${L.waiting} new ${L.waiting === 1 ? "line" : "lines"}`;
-        const b = view.querySelector("[data-lg-follow]");
-        if (b) b.textContent = "Show them";
-      } else if (passes(l)) {
-        const list = view.querySelector(".lg-day .lg-list");
-        list?.insertAdjacentHTML("afterbegin", line(l));
-        L.fresh.forEach((x) => (x.fresh = false));
+      L.fresh.push(l);
+      if (passes(l)) {
+        const lists = view.querySelectorAll(".lg-day .lg-list");
+        lists[lists.length - 1]?.insertAdjacentHTML("beforeend", line(l));
+        l.fresh = false;
+        if (L.following) {
+          L.ignoreScroll = true;
+          toBottom();
+          requestAnimationFrame(() => (L.ignoreScroll = false));
+        } else {
+          L.waiting++;
+          updateJump();
+        }
       }
       tick = A.later(arrive, 3100);
     }, 3100);
   }
-  // Scrolling down the log holds it, so lines don't move under the reader.
-  addEventListener(
-    "scroll",
-    () => {
-      if (
-        !location.hash.startsWith("#settings/logs") ||
-        !following() ||
-        L.paused ||
-        location.hash.includes("/request/")
-      )
-        return;
-      if (scrollY > 600) {
-        L.paused = true;
-        const b = view.querySelector(".lg-bar");
-        if (b) b.outerHTML = bar(view.querySelectorAll(".lg-line").length, lines(logOf()).filter(inTime).length);
-      }
-    },
-    { passive: true },
-  );
 
   /* ---------- Logging more for an hour ---------- */
 
@@ -652,17 +807,18 @@
       return;
     }
     if (t.closest("[data-lg-raise]")) return raiseDialog();
-    if (t.closest("[data-lg-pause]")) {
-      L.paused = true;
-      route();
-      return view.querySelector("[data-lg-follow]")?.focus();
+    if (t.closest("[data-lg-jump]")) {
+      setFollowing(true);
+      L.ignoreScroll = true;
+      toBottom();
+      requestAnimationFrame(() => (L.ignoreScroll = false));
+      const rows = view.querySelectorAll(".lg-row");
+      return rows[rows.length - 1]?.focus({ preventScroll: true });
     }
-    if (t.closest("[data-lg-follow]")) {
-      L.paused = false;
-      L.waiting = 0;
-      route();
-      scrollTo({ top: 0 });
-      return view.querySelector("[data-lg-pause]")?.focus();
+    if (t.closest("[data-lg-filters]")) {
+      L.filtersOpen = !L.filtersOpen;
+      view.querySelector(".lg-tools").classList.toggle("is-open", L.filtersOpen);
+      return t.closest("[data-lg-filters]").setAttribute("aria-expanded", L.filtersOpen);
     }
     const ex = t.closest("[data-lg-extend]");
     if (ex) {
@@ -693,6 +849,25 @@
       L.level = lvb.dataset.lgLevel;
       route();
       return view.querySelector("#lg-level").focus();
+    }
+  });
+  // A remote's arrows: Up and Down move a line at a time (the area scrolls
+  // with focus, and leaving the newest line stops following); Right, which
+  // has nothing else to reach from a line, goes to Jump to newest.
+  document.addEventListener("keydown", (e) => {
+    if (!onLogs() || !e.target.classList?.contains("lg-row")) return;
+    const rows = [...view.querySelectorAll(".lg-row")],
+      i = rows.indexOf(e.target);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      const next = rows[i + (e.key === "ArrowDown" ? 1 : -1)];
+      if (next) {
+        e.preventDefault();
+        next.focus();
+        next.scrollIntoView({ block: "nearest" });
+      }
+    } else if (e.key === "ArrowRight" && view.querySelector(".lg-jump")) {
+      e.preventDefault();
+      view.querySelector(".lg-jump").focus();
     }
   });
   document.addEventListener("change", (e) => {
@@ -744,12 +919,14 @@
     <a href="#settings/logs/request/${REQ}">One request, from an error's request id</a>
     <a href="#settings/logs/request/019ab001-0000-7000-8000-000000000000">A request older than the log</a>
     <label><input type="checkbox" id="mock-lg-gone"> The transcoder isn't connected</label>
-    <label><input type="checkbox" id="mock-lg-raised"> Scan raised to debug</label>`,
+    <label><input type="checkbox" id="mock-lg-raised"> Scan raised to debug</label>
+    <p class="mock-note">Scroll the lines up to stop following; a line arrives every few seconds. Screenshots' scenes: ?logs=behind (scrolled up, 12 new lines), ?logs=older (earlier lines loading at the top).</p>`,
   );
   group.querySelector("#mock-lg-gone").checked = L.transcoder === "gone";
   group.querySelector("#mock-lg-raised").checked = !!L.raised.length;
   group.querySelector("#mock-lg-gone").onchange = (e) => {
     L.transcoder = e.target.checked ? "gone" : "on";
+    L.following = !e.target.checked;
     if (onLogs()) route();
   };
   group.querySelector("#mock-lg-raised").onchange = (e) => {
