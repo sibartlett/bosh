@@ -229,6 +229,30 @@ pub fn cut(text: String) -> String {
     text.chars().filter(|c| !c.is_control()).take(TEXT_AT_MOST).collect()
 }
 
+/// What a title is played from, whose next titles follow it.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct PlayedFrom {
+    pub kind: FromKind,
+    pub id: Uuid,
+    /// The title's place in a playlist, a collection or a box set, from 0:
+    /// a title can be in one twice, and the queue carries on after this
+    /// one. Left out, after its first.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(minimum = 0)]
+    pub at: Option<u32>,
+}
+
+/// What kind of thing a title is played from.
+#[derive(Serialize, Deserialize, ToSchema, Debug, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum FromKind {
+    Show,
+    Playlist,
+    Collection,
+    BoxSet,
+}
+
 /// A command a target is sent. Each needs its [`Capability`]
 /// ([`Command::needs`]).
 #[derive(Serialize, Deserialize, ToSchema, Debug, Clone, PartialEq, Eq)]
@@ -260,6 +284,11 @@ pub enum Command {
         /// profile's only.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         queue_from: Option<Uuid>,
+        /// What it's played from: a show, a playlist, a collection or a box
+        /// set, whose next titles follow Up next, as playing it here would
+        /// (playback.md#the-queue).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<PlayedFrom>,
     },
     Pause,
     Resume,
@@ -323,7 +352,7 @@ impl Command {
     /// level not above 100, a title cut.
     pub fn bounded(self) -> Self {
         match self {
-            Self::Play { work, start_ms, title, copy, audio, subtitles, queue_from } => Self::Play {
+            Self::Play { work, start_ms, title, copy, audio, subtitles, queue_from, from } => Self::Play {
                 work,
                 start_ms: start_ms.map(|ms| ms.max(0)),
                 title: title.map(cut),
@@ -331,6 +360,7 @@ impl Command {
                 audio,
                 subtitles,
                 queue_from,
+                from,
             },
             Self::Seek { position_ms } => Self::Seek { position_ms: position_ms.max(0) },
             Self::Volume { level, muted } => Self::Volume { level: level.map(|l| l.min(100)), muted },
@@ -477,8 +507,12 @@ pub enum TargetError {
     OtherProfile,
     /// The target can't do that.
     NotSupported(Capability),
-    /// The target went meanwhile.
+    /// The target went meanwhile, before the command reached it: it wasn't
+    /// carried out.
     Gone,
+    /// The target went after the command was passed on to it, before it
+    /// answered: it may have carried it out.
+    Lost,
     /// The player is busy with the commands it has.
     Busy,
     /// The player didn't answer in time.
@@ -509,6 +543,7 @@ impl std::fmt::Display for TargetError {
             Self::OtherProfile => f.write_str("the player is on another profile"),
             Self::NotSupported(c) => write!(f, "the player can't {c:?}"),
             Self::Gone => f.write_str("the player went"),
+            Self::Lost => f.write_str("the player went without answering"),
             Self::Busy => f.write_str("the player is busy"),
             Self::NoAnswer => f.write_str("the player didn't answer"),
             Self::Refused => f.write_str("the player refused"),
@@ -607,7 +642,8 @@ pub trait Target: Send + Sync + 'static {
 
     /// Carries out `command`, sent by `from` (whose profile a cast plays
     /// as). Answers once the command is passed on (a player) or taken (a
-    /// device); a target that went answers [`TargetError::Gone`].
+    /// device); a target that went answers [`TargetError::Gone`], or
+    /// [`TargetError::Lost`] once the command may have reached it.
     fn send(&self, command: Command, from: Who) -> Sent<'_>;
 }
 

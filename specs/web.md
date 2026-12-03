@@ -923,7 +923,9 @@ the device name and playback protocol.
   TVs, if DLNA is taken on) for home accounts ([casting.md](casting.md#who-may-cast)). Choosing one moves
   what plays in this browser there, and makes it where this browser's
   Play and Resume send things: each says the device's name and casts
-  there. This browser (first in the list, and in a Play button's ▾), or
+  there. A collection's, playlist's or box set's Play goes there too,
+  naming the list, so the queue there carries on through it; Shuffle, and
+  Play in another order than the list's own, still play here. This browser (first in the list, and in a Play button's ▾), or
   the same device chosen again, sends Play back here and stops nothing:
   the server casts, not the browser, and each cast is a session of its
   own ([casting.md](casting.md#the-cast-session)), so several devices

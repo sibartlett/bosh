@@ -38,6 +38,16 @@ export function RemoteLink() {
           ...(command.copy ? { copy: command.copy } : {}),
           ...(typeof command.audio === "number" ? { audio: command.audio } : {}),
           ...(command.subtitles === undefined ? {} : { subtitles: command.subtitles }),
+          // Played from a list (a playlist, say): the queue follows it.
+          ...(command.from
+            ? {
+                from: {
+                  kind: command.from.kind,
+                  id: command.from.id,
+                  ...(typeof command.from.at === "number" ? { at: command.from.at } : {}),
+                },
+              }
+            : {}),
         };
         go.current(`/play/${command.work}`, { state: opened });
       },

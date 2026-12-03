@@ -504,6 +504,21 @@ test("cast devices are listed as the menu opens, and Play to one that wants a PI
   expect(screen.queryByRole("form", { name: "Pair with Living Room Apple TV" })).toBeNull();
 });
 
+test("a remote's Play from a list plays here from that list, so the queue follows it", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn();
+  vi.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(() => Promise.resolve());
+  start("/");
+  const socket = await connected(sockets);
+  const from = { kind: "playlist", id: "p1", at: 2 };
+  socket.say({ type: "command", id: 1, command: { type: "play", work: "w1", title: "Heat", from } });
+  await vi.waitFor(() => expect(at.current).toBe("/play/w1"));
+  await vi.waitFor(() =>
+    expect(sent.find((s) => s.route === "POST /api/v1/play")?.body).toMatchObject({ work: "w1", from }),
+  );
+});
+
 test("a Jellyfin app is listed by its device, with its app's name, and paused from the menu", async () => {
   const sockets = remoteSockets();
   signedIn({});

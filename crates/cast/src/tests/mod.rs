@@ -213,6 +213,7 @@ impl Setup {
             audio: None,
             subtitles: SubtitlesAsked::Unasked,
             queue_from: None,
+            from: None,
         }
     }
 
@@ -874,6 +875,41 @@ async fn a_change_of_owner_changes_who_reaches_the_devices_at_once() {
     assert!(listed(&s, SAM, &tv).await.is_some());
 }
 
+/// Play from a playlist, sent from a remote: the cast's queue carries on
+/// through the playlist, from the place played (#362).
+#[tokio::test]
+async fn play_from_a_list_sent_to_a_cast_carries_on_through_the_list() {
+    let s = setup().await;
+    let (address, mut sent, _say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    s.casting.devices().await.unwrap();
+    let id = crate::menu::target_id(&tv.key());
+    let list = s
+        .catalog
+        .add_playlist(&catalog::Access::everything(), SAM.profile, "Mine", None, &[s.work, s.work])
+        .await
+        .unwrap();
+    let play = targets::Command::Play {
+        work: s.work,
+        start_ms: Some(0),
+        title: None,
+        copy: None,
+        audio: None,
+        subtitles: None,
+        queue_from: None,
+        from: Some(targets::PlayedFrom { kind: targets::FromKind::Playlist, id: list.id, at: Some(0) }),
+    };
+    s.targets.send(&who(SAM), id, play).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    let session = s.casting.sessions(SAM.account)[0].session;
+    let queue = s.playback.queue(session).await.unwrap();
+    let source = queue.source.expect("the playlist is the queue's source");
+    assert_eq!((source.kind, source.id), (playback::SourceKind::Playlist, list.id));
+    // Played from its first place: its second comes next.
+    assert_eq!(source.next.iter().map(|e| e.work).collect::<Vec<_>>(), [s.work]);
+}
+
 /// With the catalog's own rule and real limits: a kid whose age limit hides
 /// the movie isn't shown what casts, and can't cast it (#131).
 #[tokio::test]
@@ -892,6 +928,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         audio: None,
         subtitles: None,
         queue_from: None,
+        from: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     let (_, load) = next(&mut sent, "LOAD").await;
@@ -918,6 +955,7 @@ async fn play_from_the_menu_casts_as_the_sender_and_shows_the_work_only_to_who_m
         audio: None,
         subtitles: None,
         queue_from: None,
+        from: None,
     };
     // As one the profile may not see: not found, as over HTTP.
     assert!(matches!(
@@ -982,6 +1020,7 @@ async fn a_device_playing_and_added_by_address_too_is_listed_once() {
         audio: None,
         subtitles: None,
         queue_from: None,
+        from: None,
     };
     s.targets.send(&who(SAM), id, play).await.unwrap();
     next(&mut sent, "LOAD").await;
@@ -1008,6 +1047,7 @@ async fn an_airplay_device_wanting_a_pin_says_so_to_the_menu() {
         audio: None,
         subtitles: None,
         queue_from: None,
+        from: None,
     };
     assert_eq!(s.targets.send(&who(SAM), id, play).await, Err(targets::TargetError::PairingNeeded));
     // The PIN routes know it by its target id too.

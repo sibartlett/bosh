@@ -60,6 +60,13 @@ async fn server() -> Server {
 
 /// The server, its sockets checking their sign-ins every `check`.
 async fn server_checking_every(check: Duration) -> Server {
+    server_with(check, None).await
+}
+
+/// The server, its sockets checking their sign-ins every `check`, and the
+/// web client's players given `answer_within` to answer, if said, rather
+/// than five seconds.
+async fn server_with(check: Duration, answer_within: Option<Duration>) -> Server {
     let dir = tempfile::tempdir().unwrap();
     let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
     let kept_db = db.clone();
@@ -144,6 +151,10 @@ async fn server_checking_every(check: Duration) -> Server {
     )
     .with_playback(playback.clone())
     .with_session_check(check);
+    let api = match answer_within {
+        Some(within) => api.with_answer_window(within),
+        None => api,
+    };
     let jellyfin = jellyfin::Jellyfin::new(
         context,
         accounts.clone(),
@@ -1008,7 +1019,9 @@ async fn a_queued_title_the_profile_no_longer_sees_isnt_listed_in_its_session() 
 
 #[tokio::test]
 async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
-    let s = server().await;
+    // A short answer window, so the player that doesn't answer isn't
+    // waited on for long.
+    let s = server_with(Duration::from_secs(1), Some(Duration::from_millis(750))).await;
     let (token, _moonfin, _) = moonfin(&s).await;
     let mut player = web_socket(&s, &s.sam).await;
     let device = Uuid::from_u128(9);
@@ -1059,4 +1072,16 @@ async fn a_play_the_player_refuses_leaves_its_queue_as_it_was() {
     assert_ne!(answer.status(), StatusCode::NO_CONTENT);
     let after = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
     assert_eq!(after["next"].as_array().unwrap().len(), 3, "{after}");
+
+    // Nor does one that goes once it was given the command: it may have
+    // played it.
+    let call = s.app(MOONFIN, &token, Method::POST, &uri, None);
+    let gone = async {
+        until(&mut player, |m| m["type"] == "command").await;
+        player.close(None).await.unwrap();
+    };
+    let (answer, ()) = tokio::join!(call, gone);
+    assert_eq!(answer.status(), StatusCode::NOT_FOUND);
+    let after = json(s.send(Method::GET, &queue_uri, None, &headers).await).await;
+    assert_eq!(after["next"].as_array().unwrap().len(), 5, "{after}");
 }

@@ -965,7 +965,15 @@ As Pley does it, by the catalog's rules ([catalog.md](catalog.md#peoples-data)):
   `PlayCommand`s (`PlayInstantMix`) answer `400`:
   - `PlayNow` plays `ItemIds[StartIndex]` now, and with more than one id
     puts the ones after it at the front of Up next, in order, as Play next
-    would (Jellyfin's apps send an album or a season this way).
+    would (Jellyfin's apps send an album or a season this way). To a
+    player playing nothing, they go in the queue of the played title's
+    kind, the one its session picks up. With a title of the other kind
+    among them (a track after a film), the one asked for plays and none
+    are added.
+  - What a command put in the queue is taken out again if the player
+    refuses it or isn't there to be sent it; one that doesn't answer in
+    time, or goes after it was sent it, may have played it, so what was
+    put in stays.
   - `PlayNext` is Play next, and `PlayLast` is Add to queue, with every
     id in `ItemIds`, in order; a playlist or collection adds what the
     queue's rules say it adds (a show or season too, with Shows). To a

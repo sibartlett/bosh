@@ -86,11 +86,13 @@ pub const PLAYERS_AT_MOST: usize = 32;
 const COMMANDS_QUEUED: usize = 16;
 /// Commands a remote has sent that haven't answered yet: more are refused.
 const COMMANDS_IN_FLIGHT: usize = 8;
-/// How long a player has to answer a command.
-const ANSWER_WITHIN: Duration = Duration::from_secs(5);
-/// Of that, what's kept for the answer's way back: a player is told to
-/// carry a command out only within the rest (`within_ms`).
-const ANSWER_ON_ITS_WAY: Duration = Duration::from_secs(1);
+/// How long a player has to answer a command, unless
+/// [`crate::Api::with_answer_window`] says otherwise.
+pub(crate) const ANSWER_WITHIN: Duration = Duration::from_secs(5);
+/// The share of that kept for the answer's way back: a player is told to
+/// carry a command out only within the rest (`within_ms`). A fifth: one
+/// second of five.
+const ANSWER_ON_ITS_WAY_PART: u32 = 5;
 /// How long a tab's socket still announced has to answer before a socket
 /// of the same tab takes its place: one that answers is a live tab's, and
 /// the newcomer is its copy.
@@ -361,7 +363,7 @@ impl RemoteOut {
             TargetError::NotFound => (ErrorCode::NotFound, Text::new("remote.notThere")),
             TargetError::OtherProfile => (ErrorCode::OtherProfile, Text::new("remote.otherProfile")),
             TargetError::NotSupported(_) => (ErrorCode::NotSupported, Text::new("remote.notSupported")),
-            TargetError::Gone => (ErrorCode::Gone, Text::new("remote.wentAway")),
+            TargetError::Gone | TargetError::Lost => (ErrorCode::Gone, Text::new("remote.wentAway")),
             TargetError::Busy => (ErrorCode::Unavailable, Text::new("remote.busy")),
             TargetError::NoAnswer => (ErrorCode::Unavailable, Text::new("remote.noAnswer")),
             TargetError::Refused => (ErrorCode::Unavailable, Text::new("remote.refused")),
@@ -403,8 +405,16 @@ impl RemoteOut {
     }
 }
 
-/// A command waiting for its answer: whom to tell, and when it was sent.
-type Waiting = HashMap<u64, (oneshot::Sender<Result<(), TargetError>>, Duration)>;
+/// A command waiting for its answer: whom to tell, when it was sent, and
+/// whether it was passed on to the socket (so it may have been carried
+/// out).
+struct Wait {
+    answer: oneshot::Sender<Result<(), TargetError>>,
+    sent: Duration,
+    passed: bool,
+}
+
+type Waiting = HashMap<u64, Wait>;
 
 /// Who a socket's player is: its profile changes with its session's.
 struct Owned {
@@ -433,6 +443,8 @@ struct SocketPlayer {
     next: AtomicU64,
     /// The server's clock, for when commands were sent.
     context: context::Context,
+    /// How long it has to answer a command ([`ANSWER_WITHIN`]).
+    answer_within: Duration,
     /// The server's playback, where it has it: its session's queue.
     playback: Option<playback::Playback>,
 }
@@ -446,13 +458,29 @@ impl SocketPlayer {
         self.owned.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// How long the player may still carry out command `id`; `None` once
-    /// it may not, or it's no longer waited for.
-    fn within(&self, id: u64) -> Option<Duration> {
-        let sent = self.waiting().get(&id).map(|(_, sent)| *sent)?;
-        let since = self.context.clock().elapsed().saturating_sub(sent);
-        let left = ANSWER_WITHIN.saturating_sub(ANSWER_ON_ITS_WAY).checked_sub(since)?;
-        (!left.is_zero()).then_some(left)
+    /// How long the player may still carry out command `id`, which is
+    /// noted as passed on to it; `None` once it may not, or it's no longer
+    /// waited for, and then it isn't passed on.
+    fn pass(&self, id: u64) -> Option<Duration> {
+        let mut waiting = self.waiting();
+        let wait = waiting.get_mut(&id)?;
+        let since = self.context.clock().elapsed().saturating_sub(wait.sent);
+        let window = self.answer_within;
+        let left = window.saturating_sub(window / ANSWER_ON_ITS_WAY_PART).checked_sub(since)?;
+        if left.is_zero() {
+            return None;
+        }
+        wait.passed = true;
+        Some(left)
+    }
+
+    /// Its socket went: the commands waiting are answered, each as
+    /// [`TargetError::Lost`] if it was passed on (it may have been carried
+    /// out), else [`TargetError::Gone`].
+    fn went(&self) {
+        for (_, wait) in self.waiting().drain() {
+            let _ = wait.answer.send(Err(if wait.passed { TargetError::Lost } else { TargetError::Gone }));
+        }
     }
 
     /// The player is now `who`'s: commands sent as the profile before
@@ -464,16 +492,16 @@ impl SocketPlayer {
             owned.description.profile = Some(who.profile);
         }
         // Commands waiting are answered: the player is another profile's now.
-        for (_, (waiting, _)) in self.waiting().drain() {
-            let _ = waiting.send(Err(TargetError::OtherProfile));
+        for (_, wait) in self.waiting().drain() {
+            let _ = wait.answer.send(Err(TargetError::OtherProfile));
         }
         *self.state.lock().unwrap_or_else(PoisonError::into_inner) = TargetState::default();
     }
 
     /// The player answered command `id`.
     fn answered(&self, id: u64, answer: Result<(), TargetError>) {
-        if let Some((waiting, _)) = self.waiting().remove(&id) {
-            let _ = waiting.send(answer);
+        if let Some(wait) = self.waiting().remove(&id) {
+            let _ = wait.answer.send(answer);
         }
     }
 }
@@ -500,8 +528,9 @@ impl Target for SocketPlayer {
     }
 
     fn replaced(&self) {
-        // Its commands now go to the socket that replaced it.
-        self.waiting().clear();
+        // Its commands now go to the socket that replaced it; those it was
+        // given are answered as if it went.
+        self.went();
         self.replaced.notify_one();
     }
 
@@ -530,7 +559,7 @@ impl Target for SocketPlayer {
         // sender's (targets::player_reach): its reports keep the progress.
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (answer, answered) = oneshot::channel();
-        self.waiting().insert(id, (answer, self.context.clock().elapsed()));
+        self.waiting().insert(id, Wait { answer, sent: self.context.clock().elapsed(), passed: false });
         let queued = match self.commands.try_send((id, command)) {
             Ok(()) => Ok(()),
             Err(mpsc::error::TrySendError::Full(_)) => Err(TargetError::Busy),
@@ -541,10 +570,10 @@ impl Target for SocketPlayer {
                 self.waiting().remove(&id);
                 return Err(err);
             }
-            match tokio::time::timeout(ANSWER_WITHIN, answered).await {
+            match tokio::time::timeout(self.answer_within, answered).await {
                 Ok(Ok(answer)) => answer,
-                // The socket closed with the command unanswered.
-                Ok(Err(_)) => Err(TargetError::Gone),
+                // Unanswered and dropped: it may have been passed on.
+                Ok(Err(_)) => Err(TargetError::Lost),
                 Err(_) => {
                     self.waiting().remove(&id);
                     Err(TargetError::NoAnswer)
@@ -855,7 +884,7 @@ impl Remote {
                 // A command its sender gave up waiting for isn't sent: the
                 // sender was told it wasn't carried out. One sent says how
                 // long it may still be carried out.
-                Some((id, command)) = for_me.recv() => match me.as_ref().and_then(|player| player.within(id)) {
+                Some((id, command)) = for_me.recv() => match me.as_ref().and_then(|player| player.pass(id)) {
                     Some(within) => Next::say(RemoteOut::Command {
                         id,
                         command,
@@ -1217,6 +1246,7 @@ impl Remote {
             waiting: Mutex::new(HashMap::new()),
             next: AtomicU64::new(1),
             context: self.state.context.clone(),
+            answer_within: self.state.answer_within(),
             playback: self.state.playback.get().cloned(),
         });
         let targets = &self.state.targets;
@@ -1252,7 +1282,7 @@ impl Drop for Remote {
         // Commands still waiting on this player's answer never get one,
         // and a socket of its tab asking whether it's there learns it isn't.
         if let Some((_, player)) = &self.player {
-            player.waiting().clear();
+            player.went();
             player.ended.store(true, Ordering::SeqCst);
             player.gone.notify_waiters();
         }
@@ -1414,5 +1444,59 @@ mod tests {
         assert_eq!(peek_command_id(r#"{"type":"command","id":7,"target":"x","command":{"type":"pause"}}"#), Some(7));
         assert_eq!(peek_command_id(r#"{"type":"state","id":7}"#), None);
         assert_eq!(peek_command_id("not json"), None);
+    }
+
+    /// A player whose socket loop isn't running, for its commands to be
+    /// taken by hand.
+    fn bare_player() -> (Arc<SocketPlayer>, mpsc::Receiver<(u64, Command)>) {
+        let clock = Arc::new(context::ManualClock::at_unix_secs(1_795_000_000));
+        let context = context::Context::new(clock, Arc::new(context::SeededRandom::new(1)));
+        let (commands, for_me) = mpsc::channel(COMMANDS_QUEUED);
+        let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
+        let player = SocketPlayer {
+            owned: Mutex::new(Owned {
+                owner: who,
+                description: Description {
+                    name: String::new(),
+                    kind: TargetKind::Player,
+                    can: vec![Capability::Pause],
+                    profile: Some(who.profile),
+                    device: None,
+                    browser: None,
+                    system: None,
+                    app: None,
+                },
+            }),
+            state: Mutex::new(TargetState::default()),
+            commands,
+            replaced: tokio::sync::Notify::new(),
+            probe: tokio::sync::Notify::new(),
+            heard: tokio::sync::Notify::new(),
+            gone: tokio::sync::Notify::new(),
+            ended: std::sync::atomic::AtomicBool::new(false),
+            waiting: Mutex::new(HashMap::new()),
+            next: AtomicU64::new(1),
+            context,
+            answer_within: ANSWER_WITHIN,
+            playback: None,
+        };
+        (Arc::new(player), for_me)
+    }
+
+    #[tokio::test]
+    async fn a_player_that_goes_says_whether_it_was_given_the_command() {
+        let who = Who { account: Uuid::from_u128(1), profile: Uuid::from_u128(1) };
+        // Passed on to its socket, then gone: it may have carried it out.
+        let (player, mut for_me) = bare_player();
+        let sent = player.send(Command::Pause, who);
+        let (id, _) = for_me.try_recv().unwrap();
+        assert!(player.pass(id).is_some());
+        player.went();
+        assert_eq!(sent.await, Err(TargetError::Lost));
+        // Gone with the command still waiting to be passed on: it wasn't.
+        let (player, _for_me) = bare_player();
+        let sent = player.send(Command::Pause, who);
+        player.went();
+        assert_eq!(sent.await, Err(TargetError::Gone));
     }
 }

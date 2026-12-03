@@ -3,10 +3,15 @@
 // in Late Night"); Shuffle plays one at random and puts the rest in Up next
 // in a random order. A whole show plays on from the profile's next episode
 // (catalog.md#collections-and-playlists): one with none left is passed by.
+// Play goes where the casting and remote control menu says
+// (specs/web.md#casting-and-remote-control), carrying the list with it, so
+// the queue there follows it as it would here.
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import type { WorkInfo } from "../api";
+import { t } from "../i18n";
 import type { Opened } from "../player/store";
+import { currentRemote, playsOn, sendCommand } from "../remote/socket";
 import { showQuery } from "../shows/progress";
 
 export interface Source {
@@ -45,7 +50,11 @@ export function usePlayList() {
   };
   const open = (id: string, state: Opened) => void navigate(`/play/${id}`, { state });
   return {
-    /** Plays from the title at `at`, the source's queue carrying on after it. */
+    /**
+     * Plays from the title at `at`, the source's queue carrying on after it:
+     * on the player chosen in the cast menu, else here. Throws why, when the
+     * player chosen didn't play it.
+     */
     async play(source: Source, works: WorkInfo[], at = 0, ownOrder = true): Promise<boolean> {
       for (let i = at; i < works.length; i++) {
         const work = works[i];
@@ -54,8 +63,15 @@ export function usePlayList() {
         if (!plays) continue;
         // In its own order the server carries on through the source; in
         // another (a page sorted by title), the rest go in Up next as shown.
-        if (ownOrder)
-          open(plays.id, { title: plays.title, resume: true, from: { kind: source.kind, id: source.id, at: i } });
+        const from = { kind: source.kind, id: source.id, at: i };
+        const target = ownOrder ? playsOn(currentRemote()) : null;
+        if (target) {
+          try {
+            await sendCommand(target.id, { type: "play", work: plays.id, title: plays.title, from });
+          } catch (failed) {
+            throw new Error(t("player:play.cantPlayOn", { name: target.name, why: (failed as Error).message }));
+          }
+        } else if (ownOrder) open(plays.id, { title: plays.title, resume: true, from });
         else open(plays.id, { title: plays.title, resume: true, then: queueable(works.slice(i + 1)) });
         return true;
       }

@@ -1044,7 +1044,9 @@ DELETE /api/v1/playback/{session}/queue                  → Queue   // clears U
   names its source with `from` (a session started from a collection's or
   a playlist's page), `autoplayed` when autoplay played it, and
   `queue_from` with the session whose queue it takes when what plays
-  moves to another player (a cast: `POST /api/v1/cast` takes it too). Its
+  moves to another player (a cast: `POST /api/v1/cast` takes it too). A
+  remote's Play command takes `from` too, for a player or a cast device
+  it's sent to (Play from a playlist while casting). Its
   decision says `queue_kept` when it picked up its device's queue from
   earlier, for the player to say so once; a play of one of that queue's
   entries knows it, and isn't told.

@@ -281,7 +281,12 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
     if (!next) return setNote(t("boxSets.nothingToPlay"));
     // A hidden one isn't a source the queue follows (only administrators
     // see it): its films go in Up next as shown.
-    if (!(await player.play({ kind: "box_set", id }, films, next.at, !set.hidden))) setNote(t("boxSets.nothingToPlay"));
+    try {
+      if (!(await player.play({ kind: "box_set", id }, films, next.at, !set.hidden)))
+        setNote(t("boxSets.nothingToPlay"));
+    } catch (error) {
+      setNote((error as Error).message);
+    }
   };
   const back = library && (
     <Link className={backdrop ? "back on-art" : "back"} to={`/libraries/${library.id}/box-sets`}>

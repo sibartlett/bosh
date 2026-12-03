@@ -24531,6 +24531,17 @@
                 "format": "uuid",
                 "description": "The copy chosen on the work's page; left out, the server\nchooses."
               },
+              "from": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/PlayedFrom",
+                    "description": "What it's played from: a show, a playlist, a collection or a box\nset, whose next titles follow Up next, as playing it here would\n(playback.md#the-queue)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "queue_from": {
                 "type": [
                   "string",
@@ -26565,6 +26576,16 @@
           }
         },
         "additionalProperties": false
+      },
+      "FromKind": {
+        "type": "string",
+        "description": "What kind of thing a title is played from.",
+        "enum": [
+          "show",
+          "playlist",
+          "collection",
+          "box_set"
+        ]
       },
       "GenreInfo": {
         "type": "object",
@@ -31338,6 +31359,33 @@
             "description": "Video conversions at once."
           }
         }
+      },
+      "PlayedFrom": {
+        "type": "object",
+        "description": "What a title is played from, whose next titles follow it.",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The title's place in a playlist, a collection or a box set, from 0:\na title can be in one twice, and the queue carries on after this\none. Left out, after its first.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FromKind"
+          }
+        },
+        "additionalProperties": false
       },
       "PlayedWork": {
         "type": "object",

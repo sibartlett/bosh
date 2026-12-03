@@ -1608,7 +1608,7 @@ async fn send_to(jellyfin: &Jellyfin, caller: &Caller, id: Uuid, command: Comman
 /// A target's refusal as Jellyfin answers it.
 fn refused(err: TargetError) -> JfError {
     match err {
-        TargetError::NotFound | TargetError::Gone => JfError::NotFound,
+        TargetError::NotFound | TargetError::Gone | TargetError::Lost => JfError::NotFound,
         TargetError::OtherProfile => JfError::Forbidden,
         TargetError::NotSupported(_) | TargetError::NotPlayable => JfError::BadRequest("jellyfin.notSupported"),
         TargetError::Said(targets::Refusal::NotFound, _) => JfError::NotFound,
@@ -1776,9 +1776,10 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
     if queued {
         let staged = match (session, device) {
             (Some(session), _) => playback.queue_stage(session, &changer, &rest, playback::At::Next).await,
+            // Of the played title's kind, the queue its session picks up.
             (None, Some(device)) => {
                 playback
-                    .queue_for_device(caller.token.profile, device, &name, &rest, access.clone(), playback::At::Next)
+                    .queue_for_device_next_to(caller.token.profile, device, &name, play, &rest, access.clone())
                     .await
             }
             (None, None) => Ok(playback::QueueUndo::default()),
@@ -1797,10 +1798,10 @@ async fn play(State(jellyfin): State<Jellyfin>, caller: Caller, Path(id): Path<S
         }
     };
     if let Err(err) = send_to(&jellyfin, &caller, id, command).await {
-        // A player that didn't answer in time, or went (which may be after
-        // it was given it), may have played it: what's queued stays for it,
-        // said when it's picked up.
-        if matches!(err, TargetError::NoAnswer | TargetError::Gone) {
+        // A player that didn't answer in time, or went after it was given
+        // it, may have played it: what's queued stays for it, said when
+        // it's picked up. One that went before it was given it didn't.
+        if matches!(err, TargetError::NoAnswer | TargetError::Lost) {
             undo.into_iter().for_each(|u| playback.queue_unanswered(u));
         } else {
             undo.into_iter().for_each(|u| playback.queue_undo(u));
@@ -1842,6 +1843,7 @@ async fn play_command(
         audio: q.number("AudioStreamIndex").filter(|_| now),
         subtitles: q.number("SubtitleStreamIndex").filter(|_| now).map(|i| (i >= 0).then_some(i)),
         queue_from: None,
+        from: None,
     };
     Ok(command)
 }
