@@ -1195,8 +1195,12 @@ impl MovingIn {
 
     /// The move's state, the latest run's progress, and what Undo restores.
     pub async fn state(&self) -> Result<MoveState, MoveError> {
+        let latest = self.inner.store.latest().await?;
+        // Read after the run: a run ends by forgetting the sign-in and then
+        // saying it ended, so an ended run is never read as signed in. Read
+        // first, the sign-in could be one forgotten as the run then ended.
         let signed_in = self.session().token.is_some();
-        let Some(run) = self.inner.store.latest().await? else {
+        let Some(run) = latest else {
             return Ok(MoveState { state: MoveStateName::None, signed_in, run: None, report: false, undo: None });
         };
         let state = state_name(&run);

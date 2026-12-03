@@ -1641,10 +1641,11 @@ mod tests {
     /// pattern) matches in its arguments.
     #[cfg(unix)]
     fn ffmpeg_failing(dir: &Path, fails: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
         let path = dir.join(format!("ffmpeg-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::write(&path, format!("#!/bin/sh\ncase \"$*\" in\n  {fails}) exit 1 ;;\nesac\nexit 0\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::testing::write_program(
+            &path,
+            &format!("#!/bin/sh\ncase \"$*\" in\n  {fails}) exit 1 ;;\nesac\nexit 0\n"),
+        );
         path
     }
 
@@ -1669,28 +1670,23 @@ mod tests {
     #[cfg(unix)]
     #[tokio::test]
     async fn rockchip_size_tests_failing_once_are_tried_again() {
-        use std::os::unix::fs::PermissionsExt;
         let dir = crate::testing::tempdir();
-        let once = |size: &str, name: &str| {
+        // Fails at `size` the first time, and every time at what `always`
+        // matches.
+        let once = |size: &str, always: &str, name: &str| {
             let (path, mark) = (dir.path().join(format!("ffmpeg-{name}")), dir.path().join(format!("failed-{name}")));
             let script = format!(
-                "#!/bin/sh\ncase \"$*\" in\n  *s={size}*) [ -e '{0}' ] || {{ touch '{0}'; exit 1; }} ;;\nesac\nexit 0\n",
+                "#!/bin/sh\ncase \"$*\" in\n  *s={size}*) [ -e '{0}' ] || {{ touch '{0}'; exit 1; }} ;;\n{always}esac\nexit 0\n",
                 mark.display()
             );
-            std::fs::write(&path, script).unwrap();
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::testing::write_program(&path, &script);
             (path, mark)
         };
-        let (ffmpeg, mark) = once("3840x2160", "uhd");
+        let (ffmpeg, mark) = once("3840x2160", "", "uhd");
         assert_eq!(rkmpp_max_sizes(&ffmpeg, "hevc_rkmpp").await, [], "4K, at the second try");
         assert!(mark.exists());
-        let (ffmpeg, _) = once("1080x1920", "portrait");
-        let ffmpeg = {
-            // 4K failing every time, portrait once.
-            let script = std::fs::read_to_string(&ffmpeg).unwrap().replace("esac", "  *s=3840x2160*) exit 1 ;;\nesac");
-            std::fs::write(&ffmpeg, script).unwrap();
-            ffmpeg
-        };
+        // 4K failing every time, portrait once.
+        let (ffmpeg, _) = once("1080x1920", "  *s=3840x2160*) exit 1 ;;\n", "portrait");
         assert_eq!(rkmpp_max_sizes(&ffmpeg, "hevc_rkmpp").await, [(1920, 1080), (1080, 1920)]);
     }
 

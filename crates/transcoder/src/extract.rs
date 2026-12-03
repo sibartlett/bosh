@@ -2162,12 +2162,10 @@ mod tests {
                 if hang { "exec sleep 10" } else { "exit 1" }
             ),
         );
+        #[cfg(windows)]
         std::fs::write(&path, script).unwrap();
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        }
+        crate::testing::write_program(&path, &script);
         path
     }
 

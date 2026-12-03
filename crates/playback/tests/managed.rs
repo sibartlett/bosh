@@ -8,7 +8,6 @@
 
 mod common;
 
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -39,9 +38,25 @@ fn stand_in(dir: &Path, addr: &str, exit: bool) -> PathBuf {
         args = args.display(),
         token = token.display(),
     );
-    std::fs::write(&program, script).unwrap();
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    write_program(&program, &script);
     program
+}
+
+/// Writes `script` to `path` as a program, by a shell this process starts,
+/// so this process never has it open for writing. Linux refuses to run a
+/// file open for writing ("text file busy"), and a program another test
+/// starts meanwhile holds this process's open files from forking until it
+/// runs: one written here could be refused for that moment (#364).
+fn write_program(path: &Path, script: &str) {
+    use std::io::Write as _;
+    let mut sh = std::process::Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+    assert!(sh.wait().unwrap().success(), "{} wasn't written", path.display());
 }
 
 fn starts(dir: &Path) -> usize {

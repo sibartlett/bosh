@@ -20,7 +20,7 @@
 //! again while the last files close.
 
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
@@ -129,6 +129,25 @@ fn ffmpeg_says_its_version_and_what_it_has() {
 
 /// How long a thread's folders may take to be let go of once it ends.
 const GRACE: Duration = Duration::from_secs(10);
+
+/// Writes `script` to `path` as a program a test runs in FFmpeg's place,
+/// by a shell this process starts, so this process never has it open for
+/// writing. Linux refuses to run a file open for writing ("text file
+/// busy"), and a program another test starts meanwhile holds this
+/// process's open files from forking until it runs: one written here could
+/// be refused for that moment (#364).
+#[cfg(unix)]
+pub fn write_program(path: &Path, script: &str) {
+    use std::io::Write as _;
+    let mut sh = Command::new("sh")
+        .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+        .arg(path)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    sh.stdin.take().unwrap().write_all(script.as_bytes()).unwrap();
+    assert!(sh.wait().unwrap().success(), "{} wasn't written", path.display());
+}
 
 /// A temporary folder, removed when this thread ends.
 pub fn tempdir() -> tempfile::TempDir {

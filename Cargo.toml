@@ -122,6 +122,15 @@ lto = "thin"
 codegen-units = 1
 debug = "line-tables-only"
 
+# Build scripts and proc macros with debug info, as everything else is. A
+# crate a proc macro uses that a binary uses too (hex: sqlx's macros and the
+# transcoder) is built once, as the binary's; built for the macro alone, as
+# the doc tests' build (which builds no binaries) does, it took Cargo's
+# setting for macros, and sqlx's macros, sqlx and every crate after them
+# were built again: minutes on CI's runners.
+[profile.dev.build-override]
+debug = true
+
 # Argon2 unoptimized takes seconds a password; tests and dev builds check
 # many.
 [profile.dev.package.argon2]
