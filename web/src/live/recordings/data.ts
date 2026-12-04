@@ -130,6 +130,15 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
   }
   if (recording.state === "recording" || !oneOff)
     await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+  else {
+    // One that started since it was read outlives its rule: it's stopped
+    // too. One still to come went with its rule (`404`).
+    try {
+      await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+    } catch (error) {
+      if (!(error instanceof Failure && error.status === 404)) throw error;
+    }
+  }
   return rule;
 }
 

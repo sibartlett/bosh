@@ -1021,7 +1021,7 @@ impl Recordings {
         let view = self.recording(asker, id).await?;
         let not_skipped = || invalid("id", "liveTv.invalid.notSkipped");
         let inner = &self.0;
-        if view.state != RecordingState::Canceled || view.program_stop <= inner.live.now() {
+        if view.state != RecordingState::Canceled {
             return Err(not_skipped());
         }
         // Being deleted: it's going, not to be put back.
@@ -1033,6 +1033,10 @@ impl Recordings {
             || inner.removing.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id);
         if stopping {
             return Err(invalid("id", STILL_STOPPING));
+        }
+        // After a stop still finishing, so that's said whenever it is.
+        if view.program_stop <= inner.live.now() {
+            return Err(not_skipped());
         }
         let Some(rule) = view.rule else { return Err(not_skipped()) };
         let Some(key) = sqlx::query_scalar!("SELECT program_key FROM live_recordings WHERE id = ?1", id)
