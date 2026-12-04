@@ -86,6 +86,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   forgetShellShown();
 });
@@ -433,6 +434,67 @@ test("a 25,000-channel lineup opens on what's shown, pages, and hides everything
     ]),
   );
   expect((await screen.findAllByText(/Hid 16,665 channels\./)).length).toBeGreaterThan(0);
+});
+
+test("while another filter's channels come, the last stay dimmed and say so; a name is asked for once typed", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
+  const groups = Array.from({ length: 200 }, (_, i) =>
+    group(`g-${i}`, `Group ${i}`, { region: REGIONS[i % REGIONS.length], providers: ["c-globe"] }),
+  );
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "GET /api/v1/live/lineup": lineupRoute(),
+  });
+  // France's answer is held until let go.
+  const answer = globalThis.fetch;
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (new URL(request.url).searchParams.get("region") === "FR") await held;
+    return answer(request);
+  });
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  start("/settings/live-tv/channels");
+  expect(await screen.findByText("Showing 1–50 of 16,666 matching")).toBeTruthy();
+  // The rows: dimmed, and inert, while the answer comes.
+  const list = () =>
+    screen
+      .getAllByRole("listitem")
+      .find((li) => li.classList.contains("live-row"))
+      ?.closest("ul");
+  expect(list()?.parentElement?.className).not.toContain("opacity-50");
+  await user.click(screen.getByRole("button", { name: "Page 2" }));
+  expect(await screen.findByText("Showing 51–100 of 16,666 matching")).toBeTruthy();
+
+  await user.selectOptions(screen.getByLabelText("Region"), "FR");
+  expect(await screen.findByText("Updating…")).toBeTruthy();
+  expect(list()?.parentElement?.className, "the last channels stay, dimmed").toContain("opacity-50");
+  expect(list()?.hasAttribute("inert"), "and aren't to act on").toBe(true);
+  expect(list()?.closest("[aria-busy]")?.getAttribute("aria-busy")).toBe("true");
+  expect(screen.getByRole("checkbox", { name: "Choose this page" })).toHaveProperty("disabled", true);
+  expect(screen.queryByRole("button", { name: "Page 2" }), "another filter's pages aren't known yet").toBeNull();
+  letGo();
+  expect(await screen.findByText("Showing 1–50 of 3,333 matching")).toBeTruthy();
+  expect(screen.queryByText("Updating…")).toBeNull();
+  expect(list()?.parentElement?.className).not.toContain("opacity-50");
+  expect(list()?.hasAttribute("inert")).toBe(false);
+  const france = sent.filter((s) => s.route === "GET /api/v1/live/lineup" && s.url.searchParams.get("region") === "FR");
+  expect(
+    france.map((s) => s.url.searchParams.get("cursor")),
+    "a new filter starts on page 1",
+  ).toEqual([null]);
+
+  // Typed, the list says it's updating at once, and asks once the typing stops.
+  const asked = () => sent.filter((s) => s.route === "GET /api/v1/live/lineup" && s.url.searchParams.has("q"));
+  await user.type(screen.getByLabelText("Name or number"), "Channel 1");
+  expect(screen.getByText("Updating…")).toBeTruthy();
+  expect(asked()).toHaveLength(0);
+  await vi.advanceTimersByTimeAsync(300);
+  await waitFor(() => expect(asked().map((s) => s.url.searchParams.get("q"))).toEqual(["Channel 1"]));
+  expect(await screen.findByText(/^Showing 1–50 of [\d,]+ matching$/)).toBeTruthy();
+  expect(screen.queryByText("Updating…")).toBeNull();
 });
 
 test("No region lists the channels whose group has no region, with those groups to choose from", async () => {

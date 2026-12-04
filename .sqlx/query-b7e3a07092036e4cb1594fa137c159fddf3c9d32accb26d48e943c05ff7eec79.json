@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT channel_a AS \"a: Uuid\", channel_b AS \"b: Uuid\" FROM live_apart\n               WHERE channel_a IN (SELECT unhex(value) FROM json_each(?1))\n                  OR channel_b IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "a: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_apart",
+            "name": "channel_a"
+          }
+        }
+      },
+      {
+        "name": "b: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_apart",
+            "name": "channel_b"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "b7e3a07092036e4cb1594fa137c159fddf3c9d32accb26d48e943c05ff7eec79"
+}

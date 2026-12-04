@@ -258,6 +258,179 @@ async fn the_editor_finds_channels_with_no_region() {
     assert!(setup.live.lineup(&both, None, 10).await.is_err(), "a region and no region are refused together");
 }
 
+/// A playlist entry with a number: name, `tvg-id`, number, group.
+fn numbered(base: &str, entries: &[(&str, &str, &str, &str)]) -> String {
+    let mut text = String::from("#EXTM3U\n");
+    for (name, id, number, group) in entries {
+        let key: String = name.chars().filter(char::is_ascii_alphanumeric).collect();
+        let _ = writeln!(
+            text,
+            "#EXTINF:-1 tvg-id=\"{id}\" tvg-chno=\"{number}\" group-title=\"{group}\",{name}\n{base}/s/{key}.ts"
+        );
+    }
+    text
+}
+
+#[tokio::test]
+async fn the_editor_filters_by_each_part_and_counts_each_state() {
+    let setup = setup().await;
+    setup.serve_text(
+        "a",
+        numbered(
+            &setup.base,
+            &[
+                ("BBC One", "bbc1", "1", "UK| General"),
+                ("BBC Two", "bbc2", "2", "UK| General"),
+                ("Sky News", "sky", "17", "UK| News"),
+                ("TF1", "tf1", "7", "FR| FRANCE FHD"),
+                ("France 2", "fr2", "70", "FR| FRANCE FHD"),
+                ("Arte", "arte", "3", "FR| Culture"),
+                ("Local", "local", "5", "News"),
+                ("Loose", "loose", "6", ""),
+            ],
+        ),
+    );
+    setup.serve_text(
+        "b",
+        numbered(
+            &setup.base,
+            &[
+                ("BBC One HD", "bbc1", "1", "UK| General"),
+                ("TF1 FHD", "tf1", "7", "FR| FRANCE FHD"),
+                ("B Only", "bonly", "8", "FR| FRANCE FHD"),
+            ],
+        ),
+    );
+    let (a, b) = (setup.add("a").await, setup.add("b").await);
+    setup.live.refresh(a).await.unwrap();
+    setup.live.refresh(b).await.unwrap();
+    let groups = setup.live.groups().await.unwrap();
+    let group = |name: &str, region: Option<&str>| {
+        groups.iter().find(|g| g.name == name && g.region.as_deref() == region).unwrap().id
+    };
+    let (france, news) = (group("FRANCE FHD", Some("FR")), group("News", None));
+    let names = |page: live::EditorPage| {
+        let mut names: Vec<String> = page.items.into_iter().map(|c| c.name).collect();
+        names.sort();
+        names
+    };
+    let find = async |filter: EditorFilter| names(setup.live.lineup(&filter, None, 100).await.unwrap());
+    let region = |r: &str| Some(r.to_owned());
+    let q = |q: &str| Some(q.to_owned());
+
+    // By region and group.
+    assert_eq!(
+        find(EditorFilter { region: region("FR"), ..Default::default() }).await,
+        ["Arte", "B Only", "France 2", "TF1"]
+    );
+    let fr_fhd = ["B Only", "France 2", "TF1"];
+    assert_eq!(find(EditorFilter { region: region("FR"), group: Some(france), ..Default::default() }).await, fr_fhd);
+    assert_eq!(find(EditorFilter { group: Some(france), ..Default::default() }).await, fr_fhd, "a group alone");
+    assert!(
+        find(EditorFilter { region: region("UK"), group: Some(france), ..Default::default() }).await.is_empty(),
+        "a group of another region"
+    );
+    assert!(find(EditorFilter { no_region: true, group: Some(france), ..Default::default() }).await.is_empty());
+    assert_eq!(find(EditorFilter { no_region: true, ..Default::default() }).await, ["Local", "Loose"]);
+    assert_eq!(
+        find(EditorFilter { no_region: true, group: Some(news), ..Default::default() }).await,
+        ["Local"],
+        "no region and a group: not the channels with no group"
+    );
+
+    // By provider: the channels with one of its feeds.
+    assert_eq!(find(EditorFilter { provider: Some(b), ..Default::default() }).await, ["B Only", "BBC One", "TF1"]);
+    assert_eq!(
+        find(EditorFilter { provider: Some(b), region: region("FR"), ..Default::default() }).await,
+        ["B Only", "TF1"]
+    );
+    assert_eq!(find(EditorFilter { provider: Some(b), q: q("bbc"), ..Default::default() }).await, ["BBC One"]);
+
+    // By name, in any case, or by number, exactly.
+    assert_eq!(find(EditorFilter { q: q("bbc"), ..Default::default() }).await, ["BBC One", "BBC Two"]);
+    assert_eq!(find(EditorFilter { q: q("7"), ..Default::default() }).await, ["TF1"], "number 7, not 17 or 70");
+    assert_eq!(find(EditorFilter { q: q("70"), ..Default::default() }).await, ["France 2"]);
+    assert_eq!(find(EditorFilter { q: q(" 17 "), ..Default::default() }).await, ["Sky News"], "trimmed");
+    assert_eq!(find(EditorFilter { q: q("2"), ..Default::default() }).await, ["BBC Two", "France 2"], "number or name");
+    assert!(find(EditorFilter { q: q("%"), ..Default::default() }).await.is_empty(), "% is only itself");
+    assert_eq!(find(EditorFilter { q: q("TF1"), region: region("FR"), ..Default::default() }).await, ["TF1"]);
+
+    // States: three hidden by hand, and B Only's provider gone quiet: B
+    // Only is offline, which isn't hidden.
+    let hide: Vec<Uuid> =
+        [setup.channel("Arte").await.id, setup.channel("Sky News").await.id, setup.channel("B Only").await.id].into();
+    setup.live.bulk(&hide, Some(true), None).await.unwrap();
+    setup.serve_text("b", String::from("#EXTM3U\n"));
+    setup.live.refresh(b).await.unwrap();
+    let every = setup.live.lineup(&EditorFilter::default(), None, 100).await.unwrap();
+    assert_eq!(every.counts.all, 9);
+    let is = |state: ChannelState, c: &live::EditorChannel| match state {
+        ChannelState::Shown => c.shown,
+        ChannelState::Hidden => !c.shown && !c.offline,
+        ChannelState::NoGuide => c.guide.is_none(),
+        ChannelState::Offline => c.offline,
+    };
+    for state in [ChannelState::Shown, ChannelState::Hidden, ChannelState::NoGuide, ChannelState::Offline] {
+        let page =
+            setup.live.lineup(&EditorFilter { state: Some(state), ..Default::default() }, None, 100).await.unwrap();
+        let mut expected: Vec<String> = every.items.iter().filter(|c| is(state, c)).map(|c| c.name.clone()).collect();
+        expected.sort();
+        assert_eq!(page.total, i64::try_from(expected.len()).unwrap(), "{state:?}: its total");
+        assert_eq!(names(page.clone()), expected, "{state:?}");
+        assert_eq!(page.counts.all, 9, "{state:?}: the counts aren't narrowed by the state");
+        let count = match state {
+            ChannelState::Shown => every.counts.shown,
+            ChannelState::Hidden => every.counts.hidden,
+            ChannelState::NoGuide => every.counts.no_guide,
+            ChannelState::Offline => every.counts.offline,
+        };
+        assert_eq!(count, page.total, "{state:?}: its count");
+    }
+    let hidden = EditorFilter { state: Some(ChannelState::Hidden), ..Default::default() };
+    assert_eq!(find(hidden).await, ["Arte", "Sky News"]);
+    let offline = EditorFilter { state: Some(ChannelState::Offline), ..Default::default() };
+    assert_eq!(find(offline).await, ["B Only"]);
+    assert!(!setup.channel("B Only").await.shown);
+    let fr = setup.live.lineup(&EditorFilter { region: region("FR"), ..Default::default() }, None, 1).await.unwrap();
+    assert_eq!((fr.counts.all, fr.counts.hidden, fr.counts.offline), (4, 1, 1), "the counts follow the filter");
+    let fr_hidden = EditorFilter { region: region("FR"), state: Some(ChannelState::Hidden), ..Default::default() };
+    assert_eq!(find(fr_hidden).await, ["Arte"]);
+    let quiet = EditorFilter { provider: Some(b), ..Default::default() };
+    let page = setup.live.lineup(&quiet, None, 100).await.unwrap();
+    assert_eq!((page.counts.all, page.counts.offline), (3, 1), "a provider's channels, its feeds missing");
+
+    // Paged two at a time, each way of reading them gives the lineup's
+    // order, as one page and as all matching do.
+    for filter in [
+        EditorFilter::default(),
+        EditorFilter { state: Some(ChannelState::Shown), ..Default::default() },
+        EditorFilter { state: Some(ChannelState::Hidden), q: q("e"), ..Default::default() },
+        EditorFilter { state: Some(ChannelState::NoGuide), ..Default::default() },
+        EditorFilter { region: region("FR"), ..Default::default() },
+        EditorFilter { no_region: true, ..Default::default() },
+        EditorFilter { provider: Some(a), ..Default::default() },
+        EditorFilter { q: q("b"), ..Default::default() },
+    ] {
+        let whole: Vec<Uuid> =
+            setup.live.lineup(&filter, None, 100).await.unwrap().items.into_iter().map(|c| c.id).collect();
+        let every_order: Vec<Uuid> = every.items.iter().map(|c| c.id).filter(|id| whole.contains(id)).collect();
+        assert_eq!(whole, every_order, "{filter:?}: in the lineup's order");
+        let mut paged = Vec::new();
+        let mut cursor = None;
+        loop {
+            let page = setup.live.lineup(&filter, cursor.as_deref(), 2).await.unwrap();
+            assert_eq!(page.total, i64::try_from(whole.len()).unwrap());
+            paged.extend(page.items.into_iter().map(|c| c.id));
+            match page.next {
+                Some(next) => cursor = Some(next),
+                None => break,
+            }
+        }
+        assert_eq!(paged, whole, "{filter:?}: paged");
+        assert_eq!(setup.live.matching(&filter).await.unwrap(), whole, "{filter:?}: all matching");
+    }
+}
+
 #[tokio::test]
 async fn a_large_lineup_is_chosen_from_and_paged() {
     let setup = setup().await;

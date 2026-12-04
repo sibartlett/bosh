@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", name, number, group_id AS \"group_id: Uuid\", shown, hidden, offline,\n                      guide AS \"guide: Uuid\", guide_channel, set_name, set_number, set_group AS \"set_group: Uuid\",\n                      set_guide AS \"set_guide: Uuid\", logo_url IS NOT NULL AS \"logo!: bool\"\n               FROM live_channels WHERE id = ?1",
+  "query": "SELECT id AS \"id: Uuid\", name, number, group_id AS \"group_id: Uuid\", shown, hidden, offline,\n                      guide AS \"guide: Uuid\", guide_channel, set_name, set_number, set_group AS \"set_group: Uuid\",\n                      set_guide AS \"set_guide: Uuid\", logo_url IS NOT NULL AS \"logo!: bool\"\n               FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
@@ -173,5 +173,5 @@
       false
     ]
   },
-  "hash": "aae18971936b367cbc81107289df7358e061be21f4fc4c47d255c63331892239"
+  "hash": "a78dc79e5b8143f024c146ce7153b4b5a5c889f3fde4e5e195faf36277dbe0e8"
 }

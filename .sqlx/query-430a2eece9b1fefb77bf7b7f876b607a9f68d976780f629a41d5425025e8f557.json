@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET hidden = COALESCE(?2, hidden), set_group = COALESCE(?3, set_group)\n                 WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "430a2eece9b1fefb77bf7b7f876b607a9f68d976780f629a41d5425025e8f557"
+}

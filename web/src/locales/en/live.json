@@ -529,6 +529,7 @@
     "showing_one": "Showing {{from}}–{{to}} of {{total}} matching",
     "showing_other": "Showing {{from}}–{{to}} of {{total}} matching",
     "noneMatching": "None matching",
+    "updating": "Updating…",
     "shownHidden": "({{shown}} shown, {{hidden}} hidden)",
     "noneTitle": "No channels match",
     "noneLine": "Try another provider, group or name.",

@@ -5,7 +5,7 @@
 //! merged, hidden, ordered and picked to start on; and a large provider's
 //! choice of regions and groups.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -14,6 +14,9 @@ use uuid::Uuid;
 use crate::build::{PIN_ALONE, PIN_HELD, PIN_NONE};
 use crate::names::{left_out_at_first, region_is};
 use crate::{GROUPS_AT_MOST, Live, LiveError, NAME_AT_MOST, PAGE_AT_MOST, PINS_AT_MOST, invalid};
+
+/// The most channels a bulk change writes in one statement.
+const BULK_PART: usize = 1_000;
 
 /// A channel's state, for the editor's filter.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -200,19 +203,20 @@ fn clean_text(text: &str, field: &'static str) -> Result<Option<String>, LiveErr
     Ok((!text.is_empty()).then_some(text))
 }
 
-impl Live {
-    /// A page of the lineup editor, every channel, shown or not.
-    pub async fn lineup(
-        &self,
-        filter: &EditorFilter,
-        cursor: Option<&str>,
-        limit: u32,
-    ) -> Result<EditorPage, LiveError> {
-        let offset = match cursor {
-            None => 0,
-            Some(c) => c.parse::<i64>().ok().filter(|n| *n >= 0).ok_or(invalid("cursor", "liveTv.invalid.cursor"))?,
-        };
-        let limit = i64::from(limit.clamp(1, PAGE_AT_MOST));
+/// A filter, as its queries take it.
+struct Bound<'a> {
+    provider: Option<Uuid>,
+    region: Option<&'a str>,
+    no_region: bool,
+    group: Option<Uuid>,
+    state: Option<&'static str>,
+    /// The name to find, as a LIKE pattern, and the number it may be.
+    like: Option<String>,
+    number: Option<String>,
+}
+
+impl<'a> Bound<'a> {
+    fn new(filter: &'a EditorFilter) -> Result<Self, LiveError> {
         // A region and no region match nothing: said, rather than an empty page.
         if filter.no_region && filter.region.is_some() {
             return Err(invalid("no_region", "liveTv.invalid.regionAndNoRegion"));
@@ -231,59 +235,62 @@ impl Live {
             }
             None => (None, None),
         };
-        let ids = sqlx::query_scalar!(
-            r#"SELECT c.id AS "id: Uuid" FROM live_channels c LEFT JOIN live_groups g ON g.id = c.group_id
-               WHERE (?1 IS NULL OR c.id IN (SELECT channel_id FROM live_feeds WHERE provider = ?1))
-                 AND (?2 IS NULL OR g.region = ?2)
-                 AND (?3 IS NULL OR c.group_id = ?3)
-                 AND (?4 IS NULL
-                      OR (?4 = 'shown' AND c.shown = 1)
-                      OR (?4 = 'hidden' AND c.shown = 0 AND c.offline = 0)
-                      OR (?4 = 'no_guide' AND c.guide IS NULL)
-                      OR (?4 = 'offline' AND c.offline = 1))
-                 AND (?5 IS NULL OR c.name LIKE ?5 ESCAPE '\' OR c.number = ?6)
-                 AND (?9 = 0 OR g.region IS NULL)
-               ORDER BY c.rank LIMIT ?7 OFFSET ?8"#,
-            filter.provider,
-            filter.region,
-            filter.group,
+        Ok(Self {
+            provider: filter.provider,
+            region: filter.region.as_deref(),
+            no_region: filter.no_region,
+            group: filter.group,
             state,
             like,
             number,
-            limit,
-            offset,
-            filter.no_region
-        )
-        .fetch_all(self.0.db.read())
-        .await?;
-        let counts = sqlx::query!(
-            r#"SELECT COUNT(*) AS "all!: i64",
-                      COALESCE(SUM(c.shown = 1), 0) AS "shown!: i64",
-                      COALESCE(SUM(c.shown = 0 AND c.offline = 0), 0) AS "hidden!: i64",
-                      COALESCE(SUM(c.guide IS NULL), 0) AS "no_guide!: i64",
-                      COALESCE(SUM(c.offline = 1), 0) AS "offline!: i64"
-               FROM live_channels c LEFT JOIN live_groups g ON g.id = c.group_id
-               WHERE (?1 IS NULL OR c.id IN (SELECT channel_id FROM live_feeds WHERE provider = ?1))
-                 AND (?2 IS NULL OR g.region = ?2)
-                 AND (?3 IS NULL OR c.group_id = ?3)
-                 AND (?4 IS NULL OR c.name LIKE ?4 ESCAPE '\' OR c.number = ?5)
-                 AND (?6 = 0 OR g.region IS NULL)"#,
-            filter.provider,
-            filter.region,
-            filter.group,
-            like,
-            number,
-            filter.no_region
-        )
-        .fetch_one(self.0.db.read())
-        .await?;
-        let counts = LineupCounts {
-            all: counts.all,
-            shown: counts.shown,
-            hidden: counts.hidden,
-            no_guide: counts.no_guide,
-            offline: counts.offline,
+        })
+    }
+
+    /// Narrowed to groups: the channels are read from those groups'.
+    fn by_group(&self) -> bool {
+        self.group.is_some() || self.region.is_some() || self.no_region
+    }
+
+    /// Shown, or hidden: the channels are read from those of that state,
+    /// in lineup order, a page stopping once it's full; otherwise from
+    /// every channel in lineup order. Each way is a query of its own, the
+    /// one SQLite can plan well for the filters given: one query written
+    /// for every filter reads every channel.
+    fn shown(&self) -> Option<i64> {
+        match self.state {
+            Some("shown") => Some(1),
+            Some("hidden") => Some(0),
+            _ => None,
+        }
+    }
+
+    /// Nothing but a state: the counts are of every channel.
+    fn unfiltered(&self) -> bool {
+        !self.by_group() && self.provider.is_none() && self.like.is_none()
+    }
+}
+
+/// Uuids, as `json_each` and `unhex` read them in a query.
+fn id_list(ids: &[Uuid]) -> String {
+    serde_json::Value::from(ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>()).to_string()
+}
+
+impl Live {
+    /// A page of the lineup editor, every channel, shown or not.
+    pub async fn lineup(
+        &self,
+        filter: &EditorFilter,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<EditorPage, LiveError> {
+        let offset = match cursor {
+            None => 0,
+            Some(c) => c.parse::<i64>().ok().filter(|n| *n >= 0).ok_or(invalid("cursor", "liveTv.invalid.cursor"))?,
         };
+        let limit = i64::from(limit.clamp(1, PAGE_AT_MOST));
+        let bound = Bound::new(filter)?;
+        let ids = self.lineup_ids(&bound, limit, offset).await?;
+        let counts = self.lineup_counts(&bound).await?;
         let total = match filter.state {
             None => counts.all,
             Some(State::Shown) => counts.shown,
@@ -291,100 +298,254 @@ impl Live {
             Some(State::NoGuide) => counts.no_guide,
             Some(State::Offline) => counts.offline,
         };
-        let mut items = Vec::with_capacity(ids.len());
-        for id in ids {
-            if let Some(channel) = self.editor_channel(id).await? {
-                items.push(channel);
+        // The next page starts after the rows read, though a channel merged
+        // away since may have been passed over.
+        let read = offset + i64::try_from(ids.len()).unwrap_or(0);
+        let next = (read < total && !ids.is_empty()).then(|| read.to_string());
+        let items = self.editor_channels(&ids).await?;
+        Ok(EditorPage { items, next, total, counts })
+    }
+
+    /// The channels the filter matches, in lineup order: `limit` of them
+    /// from `offset`, or every one for a limit of -1.
+    async fn lineup_ids(&self, f: &Bound<'_>, limit: i64, offset: i64) -> Result<Vec<Uuid>, LiveError> {
+        let db = self.0.db.read();
+        let ids = if f.by_group() {
+            sqlx::query_scalar!(
+                r#"SELECT c.id AS "id: Uuid" FROM live_channels c
+                   WHERE (c.group_id IN (SELECT g.id FROM live_groups g
+                                         WHERE (?3 IS NULL OR g.id = ?3)
+                                           AND (?2 IS NULL OR g.region = ?2)
+                                           AND (?9 = 0 OR g.region IS NULL))
+                          OR (?9 = 1 AND ?3 IS NULL AND c.group_id IS NULL))
+                     AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
+                     AND (?4 IS NULL
+                          OR (?4 = 'shown' AND c.shown = 1)
+                          OR (?4 = 'hidden' AND c.shown = 0 AND c.offline = 0)
+                          OR (?4 = 'no_guide' AND c.guide IS NULL)
+                          OR (?4 = 'offline' AND c.offline = 1))
+                     AND (?5 IS NULL OR c.name LIKE ?5 ESCAPE '\' OR c.number = ?6)
+                   ORDER BY c.rank LIMIT ?7 OFFSET ?8"#,
+                f.provider,
+                f.region,
+                f.group,
+                f.state,
+                f.like,
+                f.number,
+                limit,
+                offset,
+                f.no_region
+            )
+            .fetch_all(db)
+            .await?
+        } else if let Some(shown) = f.shown() {
+            sqlx::query_scalar!(
+                r#"SELECT c.id AS "id: Uuid" FROM live_channels c
+                   WHERE c.shown = ?2 AND (?2 = 1 OR c.offline = 0)
+                     AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
+                     AND (?3 IS NULL OR c.name LIKE ?3 ESCAPE '\' OR c.number = ?4)
+                   ORDER BY c.rank LIMIT ?5 OFFSET ?6"#,
+                f.provider,
+                shown,
+                f.like,
+                f.number,
+                limit,
+                offset
+            )
+            .fetch_all(db)
+            .await?
+        } else {
+            sqlx::query_scalar!(
+                r#"SELECT c.id AS "id: Uuid" FROM live_channels c
+                   WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
+                     AND (?2 IS NULL
+                          OR (?2 = 'shown' AND c.shown = 1)
+                          OR (?2 = 'hidden' AND c.shown = 0 AND c.offline = 0)
+                          OR (?2 = 'no_guide' AND c.guide IS NULL)
+                          OR (?2 = 'offline' AND c.offline = 1))
+                     AND (?3 IS NULL OR c.name LIKE ?3 ESCAPE '\' OR c.number = ?4)
+                   ORDER BY c.rank LIMIT ?5 OFFSET ?6"#,
+                f.provider,
+                f.state,
+                f.like,
+                f.number,
+                limit,
+                offset
+            )
+            .fetch_all(db)
+            .await?
+        };
+        Ok(ids)
+    }
+
+    /// How many channels of each state the filter's other parts match:
+    /// counted by shown and offline, with how many have a guide, then
+    /// added up.
+    async fn lineup_counts(&self, f: &Bound<'_>) -> Result<LineupCounts, LiveError> {
+        let db = self.0.db.read();
+        let rows: Vec<(i64, i64, i64, i64)> = if f.by_group() {
+            sqlx::query!(
+                r#"SELECT c.shown, c.offline, COUNT(*) AS "n!: i64", COUNT(c.guide) AS "guided!: i64"
+                   FROM live_channels c
+                   WHERE (c.group_id IN (SELECT g.id FROM live_groups g
+                                         WHERE (?3 IS NULL OR g.id = ?3)
+                                           AND (?2 IS NULL OR g.region = ?2)
+                                           AND (?6 = 0 OR g.region IS NULL))
+                          OR (?6 = 1 AND ?3 IS NULL AND c.group_id IS NULL))
+                     AND (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))
+                     AND (?4 IS NULL OR c.name LIKE ?4 ESCAPE '\' OR c.number = ?5)
+                   GROUP BY c.shown, c.offline"#,
+                f.provider,
+                f.region,
+                f.group,
+                f.like,
+                f.number,
+                f.no_region
+            )
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .map(|r| (r.shown, r.offline, r.n, r.guided))
+            .collect()
+        } else if f.unfiltered() {
+            sqlx::query!(
+                r#"SELECT shown, offline, COUNT(*) AS "n!: i64", COUNT(guide) AS "guided!: i64"
+                   FROM live_channels GROUP BY shown, offline"#
+            )
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .map(|r| (r.shown, r.offline, r.n, r.guided))
+            .collect()
+        } else {
+            sqlx::query!(
+                r#"SELECT c.shown, c.offline, COUNT(*) AS "n!: i64", COUNT(c.guide) AS "guided!: i64"
+                   FROM live_channels c
+                   WHERE (?1 IS NULL OR c.id IN (SELECT f.channel_id FROM live_feeds f WHERE f.provider = ?1))
+                     AND (?2 IS NULL OR c.name LIKE ?2 ESCAPE '\' OR c.number = ?3)
+                   GROUP BY c.shown, c.offline"#,
+                f.provider,
+                f.like,
+                f.number
+            )
+            .fetch_all(db)
+            .await?
+            .into_iter()
+            .map(|r| (r.shown, r.offline, r.n, r.guided))
+            .collect()
+        };
+        let mut counts = LineupCounts::default();
+        for (shown, offline, n, guided) in rows {
+            counts.all += n;
+            if shown == 1 {
+                counts.shown += n;
+            } else if offline == 0 {
+                counts.hidden += n;
+            }
+            counts.no_guide += n - guided;
+            if offline == 1 {
+                counts.offline += n;
             }
         }
-        let read = offset + i64::try_from(items.len()).unwrap_or(0);
-        let next = (read < total && !items.is_empty()).then(|| read.to_string());
-        Ok(EditorPage { items, next, total, counts })
+        Ok(counts)
     }
 
     /// One channel, as the editor shows it.
     pub async fn editor_channel(&self, id: Uuid) -> Result<Option<EditorChannel>, LiveError> {
+        Ok(self.editor_channels(&[id]).await?.pop())
+    }
+
+    /// Channels, as the editor shows them, in the order given; those no
+    /// longer there are passed over. Three queries, however many.
+    async fn editor_channels(&self, ids: &[Uuid]) -> Result<Vec<EditorChannel>, LiveError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let db = self.0.db.read();
-        let Some(c) = sqlx::query!(
+        let list = id_list(ids);
+        let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", name, number, group_id AS "group_id: Uuid", shown, hidden, offline,
                       guide AS "guide: Uuid", guide_channel, set_name, set_number, set_group AS "set_group: Uuid",
                       set_guide AS "set_guide: Uuid", logo_url IS NOT NULL AS "logo!: bool"
-               FROM live_channels WHERE id = ?1"#,
-            id
+               FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            list
         )
-        .fetch_optional(db)
-        .await?
-        else {
-            return Ok(None);
-        };
+        .fetch_all(db)
+        .await?;
         let feeds = sqlx::query!(
-            r#"SELECT f.provider AS "provider: Uuid", f.feed_id, f.name, f.quality, f.missing_since, f.pinned
+            r#"SELECT f.channel_id AS "channel!: Uuid", f.provider AS "provider: Uuid", f.feed_id, f.name, f.quality,
+                      f.missing_since, f.pinned
                FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider
-               WHERE f.channel_id = ?1 ORDER BY p.position, f.position"#,
-            id
+               WHERE f.channel_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY p.position, f.position"#,
+            list
         )
         .fetch_all(db)
         .await?;
-        let apart = sqlx::query_scalar!(
-            r#"SELECT CASE WHEN channel_a = ?1 THEN channel_b ELSE channel_a END AS "other!: Uuid"
-               FROM live_apart WHERE channel_a = ?1 OR channel_b = ?1"#,
-            id
+        let apart = sqlx::query!(
+            r#"SELECT channel_a AS "a: Uuid", channel_b AS "b: Uuid" FROM live_apart
+               WHERE channel_a IN (SELECT unhex(value) FROM json_each(?1))
+                  OR channel_b IN (SELECT unhex(value) FROM json_each(?1))"#,
+            list
         )
         .fetch_all(db)
         .await?;
-        let mut set = Vec::new();
-        if c.set_name.is_some() {
-            set.push("name");
+        let mut feeds_of: HashMap<Uuid, Vec<EditorFeed>> = HashMap::new();
+        for f in feeds {
+            feeds_of.entry(f.channel).or_default().push(EditorFeed {
+                provider: f.provider,
+                feed_id: f.feed_id,
+                name: f.name,
+                quality: f.quality,
+                missing: f.missing_since.is_some(),
+                pinned: pin_name(f.pinned),
+            });
         }
-        if c.set_number.is_some() {
-            set.push("number");
+        let mut apart_of: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
+        for pair in apart {
+            apart_of.entry(pair.a).or_default().push(pair.b);
+            apart_of.entry(pair.b).or_default().push(pair.a);
         }
-        if c.set_group.is_some() {
-            set.push("group");
+        let mut by_id: HashMap<Uuid, EditorChannel> = HashMap::with_capacity(rows.len());
+        for c in rows {
+            let mut set = Vec::new();
+            if c.set_name.is_some() {
+                set.push("name");
+            }
+            if c.set_number.is_some() {
+                set.push("number");
+            }
+            if c.set_group.is_some() {
+                set.push("group");
+            }
+            if c.set_guide.is_some() {
+                set.push("guide");
+            }
+            by_id.insert(
+                c.id,
+                EditorChannel {
+                    id: c.id,
+                    name: c.name,
+                    number: c.number,
+                    group: c.group_id,
+                    shown: c.shown != 0,
+                    hidden: c.hidden != 0,
+                    offline: c.offline != 0,
+                    guide: c.guide,
+                    guide_channel: c.guide_channel,
+                    set,
+                    logo: c.logo,
+                    feeds: feeds_of.remove(&c.id).unwrap_or_default(),
+                    apart: apart_of.remove(&c.id).unwrap_or_default(),
+                },
+            );
         }
-        if c.set_guide.is_some() {
-            set.push("guide");
-        }
-        Ok(Some(EditorChannel {
-            id: c.id,
-            name: c.name,
-            number: c.number,
-            group: c.group_id,
-            shown: c.shown != 0,
-            hidden: c.hidden != 0,
-            offline: c.offline != 0,
-            guide: c.guide,
-            guide_channel: c.guide_channel,
-            set,
-            logo: c.logo,
-            feeds: feeds
-                .into_iter()
-                .map(|f| EditorFeed {
-                    provider: f.provider,
-                    feed_id: f.feed_id,
-                    name: f.name,
-                    quality: f.quality,
-                    missing: f.missing_since.is_some(),
-                    pinned: pin_name(f.pinned),
-                })
-                .collect(),
-            apart,
-        }))
+        Ok(ids.iter().filter_map(|id| by_id.remove(id)).collect())
     }
 
     /// Every channel the filter matches, for a bulk change to "all
     /// matching".
     pub async fn matching(&self, filter: &EditorFilter) -> Result<Vec<Uuid>, LiveError> {
-        let mut ids = Vec::new();
-        let mut cursor: Option<String> = None;
-        loop {
-            let page = self.lineup(filter, cursor.as_deref(), PAGE_AT_MOST).await?;
-            ids.extend(page.items.iter().map(|c| c.id));
-            match page.next {
-                Some(next) => cursor = Some(next),
-                None => return Ok(ids),
-            }
-        }
+        self.lineup_ids(&Bound::new(filter)?, -1, 0).await
     }
 
     /// Hides or shows channels by hand, or puts them in a group.
@@ -395,11 +556,13 @@ impl Live {
         let hidden = hidden.map(i64::from);
         let mut tx = self.0.db.write().await?;
         let mut changed = 0;
-        for id in ids {
+        // In parts, so a lineup's every channel isn't one statement.
+        for part in ids.chunks(BULK_PART) {
+            let list = id_list(part);
             let done = sqlx::query!(
                 "UPDATE live_channels SET hidden = COALESCE(?2, hidden), set_group = COALESCE(?3, set_group)
-                 WHERE id = ?1",
-                id,
+                 WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+                list,
                 hidden,
                 group
             )

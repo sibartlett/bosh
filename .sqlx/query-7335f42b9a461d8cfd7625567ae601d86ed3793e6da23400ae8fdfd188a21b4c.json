@@ -1,0 +1,52 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.shown, c.offline, COUNT(*) AS \"n!: i64\", COUNT(c.guide) AS \"guided!: i64\"\n                   FROM live_channels c\n                   WHERE (?1 IS NULL OR c.id IN (SELECT f.channel_id FROM live_feeds f WHERE f.provider = ?1))\n                     AND (?2 IS NULL OR c.name LIKE ?2 ESCAPE '\\' OR c.number = ?3)\n                   GROUP BY c.shown, c.offline",
+  "describe": {
+    "columns": [
+      {
+        "name": "shown",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "shown"
+          }
+        }
+      },
+      {
+        "name": "offline",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "offline"
+          }
+        }
+      },
+      {
+        "name": "n!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "guided!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "7335f42b9a461d8cfd7625567ae601d86ed3793e6da23400ae8fdfd188a21b4c"
+}
