@@ -39,16 +39,18 @@ pub(crate) struct SampleView {
     memory_bosh: u64,
 }
 
-impl From<&Sample> for SampleView {
-    fn from(s: &Sample) -> Self {
-        Self {
+impl SampleView {
+    /// `s`, where it read the processor and memory.
+    fn of(s: &Sample) -> Option<Self> {
+        let m = s.measured?;
+        Some(Self {
             at: rfc3339(s.at),
-            cpu_computer: round1(s.cpu_computer),
-            cpu_bosh: round1(s.cpu_bosh),
-            memory_used: s.memory_used,
-            memory_total: s.memory_total,
-            memory_bosh: s.memory_bosh,
-        }
+            cpu_computer: round1(m.cpu_computer),
+            cpu_bosh: round1(m.cpu_bosh),
+            memory_used: m.memory_used,
+            memory_total: m.memory_total,
+            memory_bosh: m.memory_bosh,
+        })
     }
 }
 
@@ -91,13 +93,20 @@ pub(crate) struct DiskView {
     holds: Vec<DiskHolds>,
 }
 
+/// How many of the latest samples `now` is taken from (a sample every 10
+/// seconds): the newest that read the processor and memory.
+const NOW_FROM_THE_LAST: usize = 3;
+
 /// The server now and over the last hour.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct ServerNumbers {
-    /// The latest sample; none in the first 20 seconds after start.
+    /// The latest sample that read the processor and memory, of the last
+    /// three; none in the first 20 seconds after start, or where they
+    /// can't be read.
     #[serde(skip_serializing_if = "Option::is_none")]
     now: Option<SampleView>,
-    /// The last hour, a sample every 10 seconds, oldest first.
+    /// The last hour, a sample every 10 seconds, oldest first: those that
+    /// read the processor and memory.
     hour: Vec<SampleView>,
     transcoder: TranscoderNow,
     /// A row per disk.
@@ -147,8 +156,10 @@ pub(crate) async fn server(State(state): State<AppState>, headers: HeaderMap) ->
     // Reading each disk asks the system: off the async threads.
     let disks = tokio::task::spawn_blocking(move || playback::machine::disks(&folders)).await.unwrap_or_default();
     Json(ServerNumbers {
-        now: now.as_ref().map(SampleView::from),
-        hour: hour.iter().map(SampleView::from).collect(),
+        // The latest of the last few that read them: one read that failed
+        // leaves the panel as it was, but an old reading isn't now.
+        now: hour.iter().rev().take(NOW_FROM_THE_LAST).find_map(SampleView::of),
+        hour: hour.iter().filter_map(SampleView::of).collect(),
         transcoder,
         disks: disks.iter().map(disk_view).collect(),
     })
@@ -287,6 +298,11 @@ pub(crate) struct DashboardView {
     /// The server's time zone (an IANA name): the buckets' hours and days
     /// are its, so they're labeled by it.
     time_zone: String,
+    /// When Bosh began counting what it sent, where the range holds
+    /// minutes from before, when it ran counting nothing: the network
+    /// chart is empty before it, and its hour or day counted in part.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sent_since: Option<String>,
 }
 
 /// The dashboard over the last 24 hours (by hour) or 7 or 30 days (by day),
@@ -343,6 +359,7 @@ pub(crate) async fn dashboard(
         hardware_share,
         minutes_at_limit: dashboard.minutes_at_limit,
         time_zone: dashboard.time_zone.clone(),
+        sent_since: dashboard.sent_since.map(rfc3339),
     })
     .into_response()
 }

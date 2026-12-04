@@ -1246,9 +1246,14 @@ as an unknown one does.
 - **The dashboard**, over the last 24 hours (by hour), 7 days or 30 days
   (by day): sessions by how they play; the transcoder's video conversions
   against its limit, with the share converted by hardware; what the network
-  sent, at home and away (what was relayed comes with pairing), beside
+  sent, at home and away (what was relayed comes with pairing), whether
+  or not the processor could be read, and where Bosh ran before it
+  counted what it sent, the chart says when counting began ("Counting
+  began at 14:32"), beside
   **Sending now**: who Bosh is sending to over the last 10 seconds, by
-  profile and device or else by address, as Activity shows profiles; the
+  profile and device or else by address, as Activity shows profiles;
+  clients past those Bosh counts apart share one line, and "To N
+  clients" counts each of them; the
   processor, the
   computer's and Bosh's; with Live TV (phase 3), its connections in use
   at most, by provider, against each one's limit. What each pairing uses

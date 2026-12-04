@@ -1,8 +1,9 @@
 // The event stream (specs/api.md#events, specs/web.md#shape): one per
 // signed-in page, held above the shell and the player alike (App.tsx), so
 // moving between them keeps it. What it says refreshes what changed:
-// a library added, changed or removed; a scan's end, which brings what it
-// found; a library's works changed after it (matched, their pictures
+// a library added, changed or removed; a scan joining or leaving the
+// queue, so a library's card and page say it waits without asking on a
+// timer; a scan's end, which brings what it found; a library's works changed after it (matched, their pictures
 // fetched, refreshed in its language); the profile's own marks and place
 // on a work, from another tab, a play or a Jellyfin app; and the profile's
 // theme, fonts, text size and picture, chosen on another screen; for administrators,
@@ -55,6 +56,7 @@ const names: Record<EventName, true> = {
   box_set_changed: true,
   scan_started: true,
   scan_finished: true,
+  scan_queued: true,
   work_changed: true,
   backups_changed: true,
   moving_in_changed: true,
@@ -178,9 +180,10 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           return;
         case "works_changed":
           // Their titles, pictures and credits, wherever they show, and
-          // what's left waiting for a match: of every library when it
-          // names none (pictures fetched); and, for a library named, each
-          // library's count of works (pictures change no count).
+          // what's left waiting for a match: of the library named (its
+          // works matched, refreshed or their pictures fetched), or of
+          // every library when it names none; and each library's count of
+          // works.
           void client.invalidateQueries({ queryKey: ["home"] });
           if (typeof library === "string") {
             void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
@@ -233,6 +236,13 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           setScans((was) => (was.get(scan) === library ? was : new Map(was).set(scan, library)));
           // Its status, which is asked for again while it runs.
           void client.invalidateQueries({ queryKey: ["scan", library] });
+          return;
+        case "scan_queued":
+          // A folder's scan joined or left the queue: the library's status,
+          // and its folders in Settings, which say it's queued.
+          if (typeof library !== "string") return;
+          void client.invalidateQueries({ queryKey: ["scan", library] });
+          void client.invalidateQueries({ queryKey: ["settings", "library", library] });
           return;
         case "scan_finished":
           if (typeof library !== "string" || scan === undefined) return;

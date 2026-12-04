@@ -104,9 +104,10 @@ pub enum WorksChange {
     /// Works in this library were matched, merged, credited, or left in
     /// Needs a match.
     Library(Uuid),
-    /// Pictures were fetched, for works in any library.
-    Pictures,
-    /// A box set's name, summary or parts were read from the provider.
+    /// Pictures were fetched for works in this library.
+    Pictures(Uuid),
+    /// A box set's name, summary or parts were read from the provider, or
+    /// its own picture fetched.
     BoxSet(Uuid),
 }
 

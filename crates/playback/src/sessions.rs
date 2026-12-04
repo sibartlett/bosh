@@ -515,6 +515,11 @@ pub struct PlayRequest {
     /// The replaced session plays on until this one first plays, for 30
     /// seconds at most.
     pub keep_previous: bool,
+    /// A session of the profile's, on another device, whose History play
+    /// this one carries on when it's of the same work, as one that
+    /// replaces it does, though it doesn't end it: a cast sent again to
+    /// the device it plays on (each try is a device of its own).
+    pub carries: Option<Uuid>,
     /// Left out: the one the profile chose on the device, else Automatic.
     pub quality: Option<Quality>,
     /// The quality asked for is the person's choice for the device from now
@@ -2394,7 +2399,7 @@ impl Playback {
                     // will be, marked watched: not watched twice.
                     if past_watched(session.position, session.duration, session.credits) {
                         session.watched = state.sessions.values().any(|s| {
-                            is_replaced(s, who, replaces)
+                            (is_replaced(s, who, replaces) || Some(s.id) == request.carries)
                                 && s.work == session.work
                                 && (s.watched || past_watched(s.position, s.duration, s.credits))
                         });
@@ -2406,16 +2411,44 @@ impl Playback {
                         .map(|s| s.id)
                         .collect();
                     // The same work again on the device, or in the session
-                    // it replaces: the same play, carried on.
-                    let carried = replaced
+                    // it replaces or carries on: the same play, carried on.
+                    // One already handed to a try that hasn't played yet and
+                    // that this ends (the same title sent again twice) is
+                    // carried on from all the same, rather than that try's
+                    // older copy of it: that try writes nothing more.
+                    let candidates: Vec<(&Session, Option<Uuid>)> = replaced
                         .iter()
+                        .chain(request.carries.as_ref())
                         .filter_map(|old| state.sessions.get(old))
-                        .filter(|old| old.work == session.work && !old.record.handed)
-                        .max_by_key(|old| (Some(old.id) == replaces, old.played))
-                        .map(|old| old.id);
-                    if let Some(old) = carried.and_then(|old| state.sessions.get_mut(&old)) {
-                        session.record = old.record.carried(old.state, now.saturating_sub(old.last_report));
-                        old.record.handed = true;
+                        .filter(|old| old.ended.is_none() && old.profile == who.profile && old.work == session.work)
+                        .filter_map(|old| match old.record.handed {
+                            false => Some((old, None)),
+                            // One this ends, or a cast's try the one named
+                            // was handed to, which a newer one supersedes.
+                            true => holder(&state, old)
+                                .filter(|holder| replaced.contains(holder) || Some(old.id) == request.carries)
+                                .map(|holder| (old, Some(holder))),
+                        })
+                        .collect();
+                    let carried = candidates
+                        .iter()
+                        .filter(|(old, _)| !candidates.iter().any(|(_, holder)| *holder == Some(old.id)))
+                        .max_by_key(|(old, _)| {
+                            (Some(old.id) == replaces || Some(old.id) == request.carries, old.played)
+                        })
+                        .map(|(old, holder)| (old.id, *holder));
+                    if let Some((old, holder)) = carried {
+                        if let Some(holder) = holder.and_then(|holder| state.sessions.get_mut(&holder)) {
+                            holder.record.handed = true;
+                        }
+                        // A try that hasn't played lends it on from the one
+                        // that still plays it, should this one fail too.
+                        let lender = state.sessions.get(&old).and_then(|old| lender(&state, old));
+                        if let Some(old) = state.sessions.get_mut(&old) {
+                            session.record = old.record.carried(old.id, old.state, now.saturating_sub(old.last_report));
+                            old.record.handed = true;
+                        }
+                        session.record.from = lender.or(session.record.from);
                     }
                     // Its queue: the one moved to it, the one of the
                     // session it replaces, the device's own, or the one the
@@ -2541,6 +2574,13 @@ impl Playback {
             if let (Some(kbps), Some(network), Some(networks)) = (remember, network, state.networks.as_mut()) {
                 networks.set(now, network, kbps);
             }
+            // A try that plays at last takes the play on as far as the
+            // session it came from has played it meanwhile.
+            let caught_up = (report.state == PlayState::Playing)
+                .then(|| state.sessions.get(&id).and_then(|s| lender(&state, s)))
+                .flatten()
+                .and_then(|lender| state.sessions.get(&lender))
+                .map(|old| old.record.played_at(old.state, now.saturating_sub(old.last_report)));
             let Some(session) = state.sessions.get_mut(&id) else { return Err(PlayError::Gone) };
             if since < REPORT_EVERY && report.state == session.state {
                 // Too soon to keep, but a key pressed is someone there.
@@ -2560,6 +2600,15 @@ impl Playback {
             session.record.note(session.state, since);
             session.record.dirty |= changed || report.state == PlayState::Playing;
             session.record.shown |= report.state == PlayState::Playing;
+            if report.state == PlayState::Playing {
+                // A play whose session before ended while this one got
+                // ready: carried on from here now it plays.
+                session.record.played_here = true;
+                session.record.waits = false;
+            }
+            if let Some(played) = caught_up {
+                session.record.played_ms = session.record.played_ms.max(played);
+            }
             // Activity hears of a seek too: its card moves from there.
             if (changed || seek) && report.state != PlayState::Stopped {
                 let _ = self.inner.changes.send(LiveChange::Changed { session: id, profile });
@@ -3610,7 +3659,7 @@ impl Playback {
             let mut state = self.state();
             let Some(session) = state.sessions.get_mut(&id) else { return };
             let record = &mut session.record;
-            if !record.dirty || !record.shown || record.handed {
+            if !record.dirty || !record.shown || record.handed || record.waits {
                 // Nothing to write, now or later, until it plays.
                 record.dirty = false;
                 return;
@@ -3742,11 +3791,81 @@ fn conversions_limit(
     Ok(())
 }
 
+/// The live session `session`'s play came from, which still plays it,
+/// `session` never having played it.
+fn lender(state: &State, session: &Session) -> Option<Uuid> {
+    session.record.from.filter(|_| !session.record.played_here).filter(|from| {
+        state
+            .sessions
+            .get(from)
+            .is_some_and(|old| old.ended.is_none() && old.record.handed && old.record.id == session.record.id)
+    })
+}
+
+/// The live session `old` handed its play to that hasn't played it yet,
+/// and may still give it back.
+fn holder(state: &State, old: &Session) -> Option<Uuid> {
+    state
+        .sessions
+        .values()
+        .find(|s| {
+            s.ended.is_none()
+                && s.record.from == Some(old.id)
+                && s.record.id == old.record.id
+                && !s.record.played_here
+                && !s.record.handed
+                && !s.record.waits
+        })
+        .map(|s| s.id)
+}
+
 /// Ends a live session: its addresses answer `gone` from now on.
 fn end(state: &mut State, id: Uuid, now: Duration) -> Option<Ended> {
     let session = state.sessions.get_mut(&id).filter(|s| s.ended.is_none())?;
     session.ended = Some(now);
     session.record.dirty = true;
+    let session = &state.sessions[&id];
+    let lender = lender(state, session);
+    // The try this one handed its play to, which hasn't played it yet.
+    let holder = session.record.handed.then(|| holder(state, session)).flatten();
+    let handed = session.record.handed;
+    match (lender, holder) {
+        // A try ended by the one after it: that one carries the play on
+        // from where this one had it, and this one writes nothing of it.
+        (Some(lender), Some(holder)) => {
+            if let Some(holder) = state.sessions.get_mut(&holder) {
+                holder.record.from = Some(lender);
+            }
+        }
+        // A try that failed while the one before played on: the play goes
+        // back to that one, and this one writes nothing of it.
+        (Some(lender), None) if !handed => {
+            if let Some(old) = state.sessions.get_mut(&lender) {
+                old.record.handed = false;
+                old.record.dirty = true;
+            }
+            if let Some(session) = state.sessions.get_mut(&id) {
+                session.record.handed = true;
+            }
+        }
+        // Ending while the play it handed on waits on a try that hasn't
+        // played (a cast sent again, still loading): it writes its own end,
+        // as far as it played, and the try carries the play on only if it
+        // plays.
+        (None, Some(holder)) => {
+            let played = session.record.played_at(session.state, now.saturating_sub(session.last_report));
+            if let Some(holder) = state.sessions.get_mut(&holder) {
+                holder.record.waits = true;
+                holder.record.dirty = false;
+                holder.record.played_ms = played;
+            }
+            if let Some(session) = state.sessions.get_mut(&id) {
+                session.record.handed = false;
+            }
+        }
+        _ => {}
+    }
+    let session = state.sessions.get_mut(&id)?;
     state.queues.left(id, now);
     let jobs = match &session.stream {
         Stream::Hls { transcoder, jobs, .. } => Some((transcoder.clone(), jobs.clone())),

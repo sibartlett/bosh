@@ -194,6 +194,34 @@ async fn scans_queued(state: &AppState, locations: &[Uuid]) -> HashSet<Uuid> {
     }
 }
 
+/// Sends `scan_queued` for each change to a location's scan in the queue,
+/// with whether one is queued now. It runs as long as the server does: the
+/// queue it listens to lives as long.
+pub(crate) async fn send_scans_queued(
+    mut changes: tokio::sync::mpsc::UnboundedReceiver<jobs::QueueChange>,
+    state: AppState,
+) {
+    while let Some(change) = changes.recv().await {
+        if change.kind != scan::SCAN_LOCATION {
+            continue;
+        }
+        let Ok(location) = change.subject.parse::<Uuid>() else { continue };
+        let library = match state.catalog.library_of_location(location).await {
+            Ok(Some(library)) => library,
+            // Removed meanwhile: `library_changed` said so.
+            Ok(None) => continue,
+            Err(err) => {
+                tracing::warn!(%location, "a scan's library can't be read: {err}");
+                continue;
+            }
+        };
+        let scanning =
+            state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location));
+        let queued = scanning || scans_queued(&state, &[location]).await.contains(&location);
+        state.hub.publish(Event::scan_queued(library, location, queued));
+    }
+}
+
 impl LibraryDetailInfo {
     /// `detail` as `viewer` sees it: with its locations' facts for an
     /// administrator.

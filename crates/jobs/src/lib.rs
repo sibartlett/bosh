@@ -27,6 +27,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use context::Context;
 use db::{Db, DbError};
 use futures_util::FutureExt;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 use tracing::Instrument;
@@ -379,6 +380,7 @@ impl Builder {
                 state: Mutex::new(State::default()),
                 next_times: Mutex::new(None),
                 next_times_generation: AtomicU64::new(0),
+                listeners: Mutex::new(Vec::new()),
             }),
         }
     }
@@ -410,6 +412,17 @@ struct Inner {
     /// Raised as they're forgotten, so an asking that began before isn't
     /// kept.
     next_times_generation: AtomicU64,
+    /// Who's told of the queue's changes ([`Jobs::changes`]).
+    /// Each with the kind it listens to.
+    listeners: Mutex<Vec<(String, UnboundedSender<QueueChange>)>>,
+}
+
+/// A job queued, or taken out of the queue, or let run sooner: its kind
+/// and subject. Whether it's due may have changed with it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QueueChange {
+    pub kind: String,
+    pub subject: String,
 }
 
 struct State {
@@ -478,7 +491,28 @@ impl Jobs {
             running.class = running.class.min(class);
         }
         self.inner.wake.notify_one();
+        self.tell(kind, subject);
         Ok(())
+    }
+
+    /// Each job of `kind` queued, taken out of the queue (it finished,
+    /// gave up or was cancelled), waiting for a later time, or let run
+    /// sooner, from now on: told once its row is written, so reading the
+    /// queue then finds it so. Each listener has its own queue without a
+    /// limit; one that's gone is let go.
+    pub fn changes(&self, kind: &str) -> UnboundedReceiver<QueueChange> {
+        let (sender, receiver) = unbounded_channel();
+        self.inner.listeners.lock().unwrap_or_else(PoisonError::into_inner).push((kind.to_owned(), sender));
+        receiver
+    }
+
+    fn tell(&self, kind: &str, subject: &str) {
+        let mut listeners = self.inner.listeners.lock().unwrap_or_else(PoisonError::into_inner);
+        if !listeners.iter().any(|(of, _)| of == kind) {
+            return;
+        }
+        let change = QueueChange { kind: kind.to_owned(), subject: subject.to_owned() };
+        listeners.retain(|(of, listener)| of != kind || listener.send(change.clone()).is_ok());
     }
 
     /// Makes a job Waiting, to run as soon as it can. Returns whether it
@@ -489,7 +523,10 @@ impl Jobs {
             running.class = Class::Waiting;
         }
         self.inner.wake.notify_one();
-        Ok(found)
+        if let Some((kind, subject)) = &found {
+            self.tell(kind, subject);
+        }
+        Ok(found.is_some())
     }
 
     /// Lets every job of `kind` (for `subject`, if given) waiting out its
@@ -502,7 +539,10 @@ impl Jobs {
     pub async fn hurry(&self, kind: &str, subject: Option<&str>) -> Result<u64, DbError> {
         let hurried = store::hurry(&self.inner.db, kind, subject).await?;
         self.inner.wake.notify_one();
-        Ok(hurried)
+        for subject in &hurried {
+            self.tell(kind, subject);
+        }
+        Ok(u64::try_from(hurried.len()).unwrap_or(u64::MAX))
     }
 
     /// Marks every Idle job of `kind` as for what's wanted soon, or not:
@@ -530,15 +570,20 @@ impl Jobs {
     /// goes when it does. Returns whether it was there.
     pub async fn cancel(&self, id: Uuid) -> Result<bool, DbError> {
         let found = store::remove(&self.inner.db, id).await?;
-        let mut state = self.state();
-        if let Some(running) = state.running.get(&id) {
-            ask_stop(&running.stop, StopWhy::Asked);
+        {
+            let mut state = self.state();
+            if let Some(running) = state.running.get(&id) {
+                ask_stop(&running.stop, StopWhy::Asked);
+            }
+            // Also for one about to start, which then doesn't.
+            if found.is_some() {
+                state.cancelled.insert(id);
+            }
         }
-        // Also for one about to start, which then doesn't.
-        if found {
-            state.cancelled.insert(id);
+        if let Some((kind, subject)) = &found {
+            self.tell(kind, subject);
         }
-        Ok(found)
+        Ok(found.is_some())
     }
 
     /// Pauses a kind: its jobs wait (those running finish). The pause is
@@ -577,7 +622,7 @@ impl Jobs {
 
     /// The kinds paused, with when and by whom.
     pub async fn paused_kinds(&self) -> Result<Vec<Paused>, DbError> {
-        store::paused_kinds(&self.inner.db).await
+        store::paused_kinds(self.inner.db.read()).await
     }
 
     /// Whether a part of this server runs jobs of `kind`.
@@ -659,16 +704,19 @@ impl Jobs {
     /// scheduler's next runs.
     pub async fn overview(&self, retrying_at_most: u32) -> Result<Overview, DbError> {
         let now = self.now();
-        let db = &self.inner.db;
-        let counts = store::waiting_counts(db, now).await?;
-        let paused = store::paused_kinds(db).await?;
-        let (retrying, retrying_total) = store::retrying(db, now, i64::from(retrying_at_most)).await?;
+        // One read: the counts, the pauses and the retries agree with
+        // each other, whatever's written meanwhile.
+        let mut read = self.inner.db.read().begin().await?;
+        let counts = store::waiting_counts(&mut *read, now).await?;
+        let paused = store::paused_kinds(&mut *read).await?;
+        let (retrying, retrying_total) = store::retrying(&mut read, now, i64::from(retrying_at_most)).await?;
         let mut last_runs = HashMap::new();
         for s in &self.inner.schedules {
-            if let Some(last) = store::last_run(db, &s.name).await? {
+            if let Some(last) = store::last_run(&mut *read, &s.name).await? {
                 last_runs.insert(s.name.clone(), last);
             }
         }
+        drop(read);
         let next_times = self.next_times(now).await;
         let capacities = self.inner.capacities.read().unwrap_or_else(PoisonError::into_inner).clone();
         let capacity = |resource: &str| capacities.get(resource).copied().unwrap_or(1);
@@ -791,7 +839,7 @@ impl Jobs {
             if at == now && !running.contains(kind) {
                 let mut check = None::<i64>;
                 for s in self.inner.schedules.iter().filter(|s| s.check && s.kind == kind) {
-                    let last = match store::last_run(&self.inner.db, &s.name).await {
+                    let last = match store::last_run(self.inner.db.read(), &s.name).await {
                         Ok(last) => last,
                         Err(err) => {
                             tracing::warn!(kind, "a schedule's last run can't be read: {err}");
@@ -973,10 +1021,11 @@ impl Jobs {
         let retrying: HashSet<String> = failed.iter().filter(|(_, delayed)| *delayed).map(|(k, _)| k.clone()).collect();
         // A failed job whose delay is over waits its turn, as the overview
         // counts it.
-        let waiting: HashSet<String> = store::waiting_counts(db, now).await?.into_iter().map(|c| c.kind).collect();
+        let waiting: HashSet<String> =
+            store::waiting_counts(db.read(), now).await?.into_iter().map(|c| c.kind).collect();
         let mut last_runs = HashMap::new();
         for s in &self.inner.schedules {
-            if let Some(at) = store::last_run(db, &s.name).await? {
+            if let Some(at) = store::last_run(db.read(), &s.name).await? {
                 last_runs.insert(s.name.clone(), at);
             }
         }
@@ -1080,7 +1129,7 @@ impl Jobs {
         let start = self.now();
         let mut last_runs = HashMap::new();
         for s in &self.inner.schedules {
-            if let Some(last) = store::last_run(&self.inner.db, &s.name).await? {
+            if let Some(last) = store::last_run(self.inner.db.read(), &s.name).await? {
                 last_runs.insert(s.name.clone(), last);
             }
         }
@@ -1155,6 +1204,7 @@ impl Jobs {
         }
         for s in plan.due(&self.inner.schedules, now) {
             store::queue(db, self.inner.context.new_id(), s.kind, &s.subject, s.class, false, now).await?;
+            self.tell(s.kind, &s.subject);
             store::set_last_run(db, &s.name, now).await?;
             plan.ran(s, now);
         }
@@ -1308,6 +1358,8 @@ impl Jobs {
             self.record(&ended, &running, cancelled, now).await;
         }
         if cancelled {
+            // Its row went when it was cancelled; it has stopped running now.
+            self.tell(&ended.kind, &ended.subject);
             return;
         }
         let db = &self.inner.db;
@@ -1332,10 +1384,11 @@ impl Jobs {
                 }
             }
         };
-        if let Err(err) = written {
+        match written {
+            Ok(()) => self.tell(&ended.kind, &ended.subject),
             // The row stays marked running, so the job runs again at the
             // next start, which does no harm.
-            tracing::warn!(kind = %ended.kind, "can't record a job's end: {err}");
+            Err(err) => tracing::warn!(kind = %ended.kind, "can't record a job's end: {err}"),
         }
     }
 }

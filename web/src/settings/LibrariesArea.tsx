@@ -8,14 +8,14 @@
 // Taking a folder away and removing a library ask first; nothing on disk
 // is ever touched.
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Library } from "../api";
 import { count, scanLeft, when } from "../format";
 import { libraryQuery } from "../folders";
 import { i18n, t as translate } from "../i18n";
-import { useScanStatus, waitingEvery } from "../scanStatus";
+import { useScanStatus } from "../scanStatus";
 import type { components } from "../schema";
 import { librariesQuery, useLocationScansEnded, useScans } from "../shell";
 import {
@@ -191,20 +191,9 @@ function LibraryCard(props: {
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id: library.id } } })),
     onSuccess: () => say(t("libraries.scanningSaid", { name: library.name })),
   });
+  // A folder's scan joining or leaving the queue is asked for again as
+  // the event stream says so (`scan_queued`, shell/events.tsx).
   const folders = detail?.locations ?? [];
-  // With a folder's scan queued and none running, it's asked for again:
-  // soon after the card is shown or a scan ends, as a scan's end comes a
-  // moment before its job's; then less often, as a scan waiting behind
-  // other work sends nothing until it starts.
-  const endedAt = useRef(0);
-  useEffect(() => {
-    endedAt.current = Date.now();
-  }, [scans.ended]);
-  useQuery({
-    ...libraryQuery(library.id),
-    refetchInterval: (query) =>
-      query.state.data?.locations?.some((f) => f.scan_queued && !f.scanning) ? waitingEvery(endedAt.current) : false,
-  });
   return (
     <li className="flex flex-col gap-3 rounded-lg border border-line bg-raised p-4">
       <div className="flex flex-wrap items-center gap-3">

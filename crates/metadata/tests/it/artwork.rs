@@ -199,7 +199,14 @@ async fn the_chosen_pictures_are_fetched_once_into_the_blob_store() {
     let mut changes = s.fetcher.changes();
     let fetched = s.run().await;
     assert_eq!((fetched.fetched, fetched.failed), (2, 0), "{fetched:?}");
-    assert_eq!(changes.try_recv().unwrap(), metadata::WorksChange::Pictures, "pages showing it refresh");
+    let library = sqlx::query_scalar::<_, Uuid>("SELECT library_id FROM locations WHERE id = ?")
+        .bind(s.location)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    // Told once, of its library alone: only those who see it refresh.
+    assert_eq!(changes.try_recv().unwrap(), metadata::WorksChange::Pictures(library), "pages showing it refresh");
+    assert!(changes.try_recv().is_err(), "once for the run");
     let mut asked = s.pictures.asked();
     asked.sort();
     assert_eq!(asked, ["/backdrop.png", "/poster.png"], "only the chosen ones");

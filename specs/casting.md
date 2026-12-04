@@ -133,7 +133,13 @@ home video, track, album, artist, playlist, show or season), or a channel:
   playing by then is stopped and answers `cast_failed`), with the session's
   id. The web client shows progress meanwhile.
 - A new cast to a device ends the one before once the new one plays; one
-  that fails leaves the old playing.
+  that fails leaves the old playing. The same title cast again to the
+  device playing it, by the same profile, is the same play in History
+  ([ops.md](ops.md#history-and-the-dashboards-numbers)), with what the old
+  one played while the new one got ready; a try that fails gives the play
+  back to the old one, and one sent again before the last played takes it
+  over. A cast that ends while the new one gets ready writes the play's end
+  itself; the new one carries it on only once it plays.
 
 Errors, in the API's shape ([api.md](api.md#errors)): `not_found` for a
 device the server can't find or a work the profile can't see;

@@ -239,6 +239,39 @@ async fn a_scan_is_queued_until_every_folders_has_run() {
 }
 
 #[tokio::test]
+async fn a_scan_joining_or_leaving_the_queue_is_told_to_who_sees_its_library() {
+    let s = server(Some(OWNER)).await;
+    tokio::spawn(s.api.send_scans_queued());
+    s.jobs.pause(scan::SCAN_LOCATION, None).await.unwrap();
+    let mut events = s.send(Method::GET, "/api/v1/events", None).await.into_body();
+    let locations = json!([{ "root": s.root("Movies") }]);
+    let added = json(s.add(json!({ "name": "Movies", "kind": "movies", "locations": locations })).await).await;
+    let (library, location) = (added["id"].as_str().unwrap(), added["locations"][0]["id"].as_str().unwrap());
+    // The next `scan_queued` saying `queued`, others passed over.
+    let mut told = String::new();
+    let mut next = async |queued: bool| loop {
+        while let Some(end) = told.find("\n\n") {
+            let event: String = told.drain(..end + 2).collect();
+            if event.contains("event: scan_queued\n") && event.contains(&format!("\"queued\":{queued}")) {
+                return event;
+            }
+        }
+        let frame = tokio::time::timeout(std::time::Duration::from_secs(5), events.frame()).await.unwrap();
+        told.push_str(&String::from_utf8_lossy(&frame.unwrap().unwrap().into_data().unwrap_or_default()));
+    };
+    // Queued as the library's added; the administrator is told its folder.
+    let event = next(true).await;
+    assert!(event.contains(&format!("\"library\":\"{library}\"")), "{event}");
+    assert!(event.contains(&format!("\"location\":\"{location}\"")), "{event}");
+    // Out of the queue once it has run, with no timer asked.
+    s.jobs.resume(scan::SCAN_LOCATION).await.unwrap();
+    let event = next(false).await;
+    assert!(event.contains(&format!("\"library\":\"{library}\"")), "{event}");
+    let read = json(s.send(Method::GET, &format!("/api/v1/libraries/{library}"), None).await).await;
+    assert_eq!(read["locations"][0]["scan_queued"], false, "the folder reads as the event said");
+}
+
+#[tokio::test]
 async fn a_scan_under_way_is_queued_whatever_the_queue_said() {
     let s = server(Some(OWNER)).await;
     s.jobs.pause(scan::SCAN_LOCATION, None).await.unwrap();

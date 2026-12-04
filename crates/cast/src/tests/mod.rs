@@ -234,6 +234,7 @@ impl Setup {
             asked: None,
             replaces: None,
             keep_previous: false,
+            carries: None,
             quality: None,
             choose_quality: false,
             address: None,
@@ -398,6 +399,46 @@ async fn a_new_cast_to_a_device_ends_the_one_before_once_it_plays() {
         touched: false,
     };
     assert!(s.playback.report(SAM.profile, first.session, report).await.is_err());
+}
+
+#[tokio::test]
+async fn the_same_title_cast_again_to_its_device_is_the_same_play_in_history() {
+    let s = setup().await;
+    let (address, mut sent, say, _) = fake_device().await;
+    let tv = cast_device(address, "Chromecast");
+    s.sees(vec![tv.clone()]);
+    let plays = async || -> Vec<(Uuid, i64)> {
+        s.playback.tick().await;
+        sqlx::query_as("SELECT id, played FROM history").fetch_all(s.casting.inner.db.read()).await.unwrap()
+    };
+    // Said again until it's heard: the connection of the cast before may
+    // take one while it closes.
+    let at = async |ms: i64| {
+        for _ in 0..100 {
+            if s.casting.sessions(SAM.account).first().is_some_and(|c| c.position_ms == ms) {
+                return;
+            }
+            say.send(status(&json!(0), "PLAYING", ms as f64 / 1000.0)).unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        panic!("the cast never reached {ms} ms");
+    };
+    s.casting.cast(SAM, s.cast(&tv)).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    at(60_000).await;
+    let first = plays().await;
+    assert_eq!(first.len(), 1, "{first:?}");
+
+    // Sent again from where it is: the same play, carried on.
+    let again = s.casting.cast(SAM, Cast { start_ms: Some(60_000), ..s.cast(&tv) }).await.unwrap();
+    next(&mut sent, "LOAD").await;
+    s.casts_become(1).await;
+    assert_eq!(s.casting.sessions(SAM.account)[0].session, again.session);
+    s.clock.advance(Duration::from_secs(5));
+    at(65_000).await;
+    let now = plays().await;
+    assert_eq!(now.len(), 1, "one play: {now:?}");
+    assert_eq!(now[0].0, first[0].0);
 }
 
 #[tokio::test]
@@ -576,6 +617,7 @@ async fn an_airplay_casts_playlists_name_its_subtitles() {
         asked: None,
         replaces: None,
         keep_previous: false,
+        carries: None,
         quality: None,
         choose_quality: false,
         address: None,

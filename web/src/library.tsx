@@ -15,9 +15,9 @@ import { BoxSetsTab } from "./boxSets/BoxSets";
 import { CollectionsTab, LibrarySections, RecommendedTab } from "./collections/LibraryTabs";
 import { api, call, Failure, type Me } from "./api";
 import { count } from "./format";
-import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
+import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, GridSkeleton, PosterGrid } from "./browse";
-import { scanQuery, waitingEvery } from "./scanStatus";
+import { scanQuery } from "./scanStatus";
 import { NothingHere } from "./nothingHere";
 import { filtering, LibraryFilters, useFilters, type Filters } from "./libraryFilters";
 import { Button, EmptyState, Icon, kindIcon, LoadMore, Problem, Stale } from "./ui";
@@ -127,10 +127,9 @@ function Library({ id, me }: { id: string; me: Me }) {
   // A scan asked for here is queued until the server, asked after the ask
   // succeeded, says none of the library's folders' scans is queued or
   // running: a library with several folders has a scan for each. Asked
-  // again at each scan's end and after `reset` (shell/events.tsx), so an
-  // end missed doesn't leave it; and every few seconds while it says
-  // queued with none running, as a scan's end comes a moment before its
-  // job's, less often as the wait goes on (it may be behind other work).
+  // again as a folder's scan joins or leaves the queue (`scan_queued`),
+  // at each scan's end and after `reset` (shell/events.tsx), so an end
+  // missed doesn't leave it.
   const askedAt = useRef(0);
   const scan = useMutation({
     mutationFn: () => call(api.POST("/api/v1/libraries/{id}/scan", { params: { path: { id } } })),
@@ -148,21 +147,7 @@ function Library({ id, me }: { id: string; me: Me }) {
   const [round, setRound] = useState({ scanning, n: 0 });
   if (round.scanning !== scanning) setRound({ scanning, n: scanning ? round.n + 1 : round.n });
   const { reset: forgetScan, isSuccess: asked } = scan;
-  // When the library's last scan ended: the wait's backoff counts from it,
-  // or from the ask.
-  const { ended } = useScans(id);
-  const endedAt = useRef(0);
-  useEffect(() => {
-    endedAt.current = Date.now();
-  }, [ended]);
-  const status = useQuery({
-    ...scanQuery(id),
-    enabled: asked,
-    refetchInterval: (query) =>
-      query.state.data?.queued && !query.state.data.scanning
-        ? waitingEvery(Math.max(askedAt.current, endedAt.current))
-        : false,
-  });
+  const status = useQuery({ ...scanQuery(id), enabled: asked });
   const settled = asked && status.data !== undefined && !status.data.queued && status.dataUpdatedAt >= askedAt.current;
   useEffect(() => {
     if (settled) forgetScan();

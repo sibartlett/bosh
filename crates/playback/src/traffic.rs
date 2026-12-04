@@ -12,7 +12,8 @@
 //! what TCP adds aren't counted, a few hundred bytes a request against the
 //! media's megabytes.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasher, RandomState};
 use std::net::IpAddr;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -24,6 +25,9 @@ use crate::live::{Client as PlayClient, ClientKind};
 /// The clients counted apart at most: addresses are anyone's to come from,
 /// so past this the rest share one count, with no name or address.
 pub const MAX_CLIENTS: usize = 512;
+/// The clients past [`MAX_CLIENTS`] told apart at most in one tally, to
+/// count them: past this, the count says this many.
+pub const MAX_OTHERS_COUNTED: usize = 65_536;
 
 /// The device a request came from, as Activity names it.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -116,6 +120,19 @@ pub fn name(profile: Uuid, device: impl FnOnce() -> Option<Device>) {
 pub struct Counter {
     client: Arc<AtomicU64>,
     total: Arc<AtomicU64>,
+    /// For a client past the most counted apart: who it is, to count it
+    /// among the others.
+    other: Option<Other>,
+}
+
+/// A client counted with the others, as [`Others`] tells them apart.
+#[derive(Debug, Clone)]
+struct Other {
+    /// Its hash.
+    hash: u64,
+    others: Arc<Others>,
+    /// The tally it was last counted in, so it's counted once in each.
+    noted: Arc<AtomicU64>,
 }
 
 impl Counter {
@@ -123,6 +140,41 @@ impl Counter {
     pub fn add(&self, bytes: u64) {
         self.client.fetch_add(bytes, Ordering::Relaxed);
         self.total.fetch_add(bytes, Ordering::Relaxed);
+        if let Some(other) = &self.other {
+            other.others.note(other);
+        }
+    }
+}
+
+/// The clients past the most counted apart, told apart by their hashes,
+/// that were sent anything since the last tally.
+#[derive(Debug, Default)]
+struct Others {
+    seen: Mutex<HashSet<u64>>,
+    /// Raised at each tally.
+    tally: AtomicU64,
+}
+
+impl Others {
+    fn note(&self, other: &Other) {
+        let tally = self.tally.load(Ordering::Relaxed);
+        if other.noted.swap(tally, Ordering::Relaxed) == tally {
+            return;
+        }
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        if seen.len() < MAX_OTHERS_COUNTED {
+            seen.insert(other.hash);
+        }
+    }
+
+    /// How many were sent anything since the tally before; counting starts
+    /// again.
+    fn tally(&self) -> usize {
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        self.tally.fetch_add(1, Ordering::Relaxed);
+        let counted = seen.len();
+        seen.clear();
+        counted
     }
 }
 
@@ -132,6 +184,8 @@ pub struct Traffic {
     home: Arc<AtomicU64>,
     away: Arc<AtomicU64>,
     clients: Mutex<HashMap<Client, Arc<AtomicU64>>>,
+    others: Arc<Others>,
+    hasher: RandomState,
 }
 
 impl Traffic {
@@ -161,8 +215,25 @@ impl Traffic {
         // Clients with no sign-in take half the room at most, so that a
         // crowd of them can't leave the signed in nameless.
         let room = if client.profile.is_some() { MAX_CLIENTS } else { MAX_CLIENTS / 2 };
-        let client = if clients.len() >= room && !clients.contains_key(&client) { Client::default() } else { client };
-        Counter { client: clients.entry(client).or_default().clone(), total }
+        let (client, other) = if clients.len() >= room && !clients.contains_key(&client) {
+            // Not a new tally's: noted at its first bytes.
+            let other = Other {
+                hash: self.hasher.hash_one(&client),
+                others: self.others.clone(),
+                noted: Arc::new(AtomicU64::new(u64::MAX)),
+            };
+            (Client::default(), Some(other))
+        } else {
+            (client, None)
+        };
+        Counter { client: clients.entry(client).or_default().clone(), total, other }
+    }
+
+    /// How many clients past the most counted apart were sent anything
+    /// since this was asked before: those [`Client::default`]'s count is
+    /// of.
+    pub fn others(&self) -> usize {
+        self.others.tally()
     }
 
     /// Each client's bytes so far. A client nothing is being sent to any
@@ -183,6 +254,10 @@ pub struct Sending {
     pub client: Client,
     /// Bytes a second, over the last few seconds.
     pub rate: u64,
+    /// The clients it is: one, or for the line of those past the most
+    /// counted apart ([`Client::default`]), how many of them were sent
+    /// anything.
+    pub clients: u64,
 }
 
 /// Each client's speed between two of its totals, `seconds` apart, the
@@ -225,7 +300,7 @@ pub fn rates(before: &HashMap<Client, u64>, now: &HashMap<Client, u64>, seconds:
         }
     }
     let mut rates: Vec<Sending> =
-        listed.into_iter().map(|(client, bytes)| Sending { client, rate: rate(bytes, seconds) }).collect();
+        listed.into_iter().map(|(client, bytes)| Sending { client, rate: rate(bytes, seconds), clients: 1 }).collect();
     // Up, so a client sent anything is never at 0.
     rates.retain(|s| s.rate > 0);
     rates.sort_by(|a, b| b.rate.cmp(&a.rate).then_with(|| a.client.cmp(&b.client)));
@@ -253,7 +328,7 @@ mod tests {
     fn a_client_sent_anything_is_listed() {
         let few = Client { address: at("192.168.1.30"), ..Client::default() };
         let listed = rates(&HashMap::new(), &HashMap::from([(few.clone(), 4)]), 10.0);
-        assert_eq!(listed, vec![Sending { client: few, rate: 1 }]);
+        assert_eq!(listed, vec![Sending { client: few, rate: 1, clients: 1 }]);
     }
 
     #[tokio::test]
@@ -318,6 +393,28 @@ mod tests {
     }
 
     #[test]
+    fn the_clients_counted_together_are_counted() {
+        let traffic = Traffic::new();
+        let address = |i: usize| Some(IpAddr::from([10, 1, (i / 256) as u8, (i % 256) as u8]));
+        let counters: Vec<Counter> = (0..MAX_CLIENTS / 2 + 5)
+            .map(|i| traffic.counter(Client { address: address(i), ..Client::default() }))
+            .collect();
+        // Sent nothing yet: none counted.
+        assert_eq!(traffic.others(), 0);
+        for counter in &counters {
+            counter.add(10);
+            counter.add(10);
+        }
+        // Another request of one of them counts it once.
+        traffic.counter(Client { address: address(MAX_CLIENTS / 2 + 4), ..Client::default() }).add(1);
+        // The five past the room, each once, whatever it was sent.
+        assert_eq!(traffic.others(), 5);
+        assert_eq!(traffic.others(), 0, "sent nothing since");
+        counters[MAX_CLIENTS / 2].add(1);
+        assert_eq!(traffic.others(), 1);
+    }
+
+    #[test]
     fn rates_join_a_bare_address_to_its_sign_in() {
         let client = |profile: Option<u128>, device: Option<Device>, ip: &str| Client {
             profile: profile.map(Uuid::from_u128),
@@ -343,9 +440,9 @@ mod tests {
             rates(&before, &now, 10.0),
             [
                 // The player names no device: the line takes the app's.
-                Sending { client: ana_app, rate: 800_400 },
-                Sending { client: bo, rate: 100_000 },
-                Sending { client: stranger.clone(), rate: 5_000 },
+                Sending { client: ana_app, rate: 800_400, clients: 1 },
+                Sending { client: bo, rate: 100_000, clients: 1 },
+                Sending { client: stranger.clone(), rate: 5_000, clients: 1 },
             ],
             "another profile at the same address is another line, and one sent nothing since isn't listed",
         );
@@ -353,6 +450,6 @@ mod tests {
         // Forgotten and counted again from 0.
         let again =
             rates(&HashMap::from([(stranger.clone(), 9_000_000)]), &HashMap::from([(stranger.clone(), 40_000)]), 10.0);
-        assert_eq!(again, [Sending { client: stranger, rate: 4_000 }]);
+        assert_eq!(again, [Sending { client: stranger, rate: 4_000, clients: 1 }]);
     }
 }

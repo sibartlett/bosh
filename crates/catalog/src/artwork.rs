@@ -32,7 +32,7 @@ pub(crate) const UNLISTED: i64 = i64::MAX;
 pub const FETCH_ERROR_AT_MOST: usize = 1024;
 
 /// What a picture is of.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum ArtworkOwner {
     Work(Uuid),
     /// A box set's own picture (catalog.md#box-sets).

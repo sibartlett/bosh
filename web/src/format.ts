@@ -101,14 +101,20 @@ export function decimal(n: number, digits: number): string {
 /** Bytes as people say them: "23.4 GB", "812 MB". */
 export function size(bytes: number): string {
   const units = ["bytes", "kb", "mb", "gb", "tb"] as const;
+  // As it's shown: whole bytes, and from 100 of a unit whole, else to a
+  // tenth; rounded before the unit and the decimals are chosen, so
+  // 99,960 bytes is 100 KB, not 100.0 KB, and 999,960 is 1.0 MB.
+  const shown = (n: number, unit: number) =>
+    unit === 0 || Math.round(n * 10) / 10 >= 100 ? Math.round(n) : Math.round(n * 10) / 10;
   let n = bytes;
   let unit = 0;
-  while (n >= 1000 && unit < units.length - 1) {
+  while (shown(n, unit) >= 1000 && unit < units.length - 1) {
     n /= 1000;
     unit += 1;
   }
-  const shown = unit === 0 ? count(n) : decimal(n, n >= 100 ? 0 : 1);
-  return unit === 0 ? t("size.bytes", { count: n, n: shown }) : t(`size.${units[unit] ?? "kb"}`, { n: shown });
+  const rounded = shown(n, unit);
+  if (unit === 0) return t("size.bytes", { count: rounded, n: count(rounded) });
+  return t(`size.${units[unit] ?? "kb"}`, { n: decimal(rounded, rounded >= 100 ? 0 : 1) });
 }
 
 /** A count as it's said: "4,810". */

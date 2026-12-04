@@ -146,11 +146,30 @@ pub(crate) struct Record {
     /// It has played: History shows it. A session asked for and never
     /// played isn't a play.
     pub(crate) shown: bool,
+    /// The session it was carried on from, which may still play (one
+    /// kept while its replacement gets ready, a cast while it's sent
+    /// again): the play goes back to it should this one end unplayed.
+    pub(crate) from: Option<Uuid>,
+    /// This session has played it, not only the one it came from.
+    pub(crate) played_here: bool,
+    /// The session it came from ended before this one played and wrote
+    /// the play's end itself: this one writes it only once it plays.
+    pub(crate) waits: bool,
 }
 
 impl Record {
     pub(crate) fn new(id: Uuid, started: i64) -> Self {
-        Self { id, started, played_ms: 0, handed: false, dirty: false, shown: false }
+        Self {
+            id,
+            started,
+            played_ms: 0,
+            handed: false,
+            dirty: false,
+            shown: false,
+            from: None,
+            played_here: false,
+            waits: false,
+        }
     }
 
     /// Counts the time since the last report as played, if it was playing,
@@ -169,9 +188,9 @@ impl Record {
         self.played_ms.saturating_add(gap)
     }
 
-    /// The play carried on by a session that replaces this one's: the same
-    /// play, with what this one played, written by that one from now on.
-    pub(crate) fn carried(&self, state: PlayState, since: Duration) -> Self {
+    /// The play carried on from session `from` by one that replaces it:
+    /// the same play, with what it played, written by that one from now on.
+    pub(crate) fn carried(&self, from: Uuid, state: PlayState, since: Duration) -> Self {
         Self {
             id: self.id,
             started: self.started,
@@ -179,6 +198,9 @@ impl Record {
             handed: false,
             dirty: true,
             shown: self.shown,
+            from: Some(from),
+            played_here: false,
+            waits: self.waits,
         }
     }
 }
@@ -677,7 +699,7 @@ mod tests {
     fn a_play_carried_on_keeps_its_id_start_and_time() {
         let mut record = Record::new(Uuid::from_u128(7), 1_000);
         record.played_ms = 60_000;
-        let carried = record.carried(PlayState::Playing, Duration::from_secs(4));
+        let carried = record.carried(Uuid::from_u128(9), PlayState::Playing, Duration::from_secs(4));
         assert_eq!((carried.id, carried.started, carried.played_ms), (Uuid::from_u128(7), 1_000, 64_000));
         assert!(carried.dirty && !carried.handed);
     }

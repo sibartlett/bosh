@@ -21301,7 +21301,8 @@
         "properties": {
           "clients": {
             "type": "integer",
-            "description": "How many lines, past the items too (the shared line, of clients\npast the most counted apart, is one).",
+            "format": "int64",
+            "description": "How many clients, past the items too: the shared line, of clients\npast the most counted apart, counts each of them.",
             "minimum": 0
           },
           "items": {
@@ -25451,6 +25452,13 @@
             "type": "string",
             "description": "`24h`, `7d` or `30d`."
           },
+          "sent_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When Bosh began counting what it sent, where the range holds\nminutes from before, when it ran counting nothing: the network\nchart is empty before it, and its hour or day counted in part."
+          },
           "time_zone": {
             "type": "string",
             "description": "The server's time zone (an IANA name): the buckets' hours and days\nare its, so they're labeled by it."
@@ -26474,6 +26482,7 @@
           "box_set_changed",
           "scan_started",
           "scan_finished",
+          "scan_queued",
           "work_changed",
           "backups_changed",
           "moving_in_changed",
@@ -36075,6 +36084,15 @@
             ],
             "description": "Where it is; null for the clients past the most counted apart,\nwhich share one line."
           },
+          "clients": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For the shared line, how many clients it is; none for any other,\nwhich is one.",
+            "minimum": 0
+          },
           "device": {
             "oneOf": [
               {
@@ -36179,13 +36197,13 @@
             "items": {
               "$ref": "#/components/schemas/SampleView"
             },
-            "description": "The last hour, a sample every 10 seconds, oldest first."
+            "description": "The last hour, a sample every 10 seconds, oldest first: those that\nread the processor and memory."
           },
           "now": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/SampleView",
-                "description": "The latest sample; none in the first 20 seconds after start."
+                "description": "The latest sample that read the processor and memory, of the last\nthree; none in the first 20 seconds after start, or where they\ncan't be read."
               },
               {
                 "type": "null"

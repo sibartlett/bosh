@@ -36,7 +36,7 @@ use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, PhotoToFetch, ToFetch};
+use catalog::{ArtworkOwner, Catalog, CatalogError, PhotoToFetch, ToFetch};
 use context::Context;
 use futures_util::{StreamExt, stream};
 use integrations::{Budget, Call, Limits, OutsideClient, OutsideError, Reach, Redactor, StatusCode};
@@ -221,12 +221,11 @@ impl Fetcher {
     /// photo.
     pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
         let mut fetched = Fetched::default();
-        let works = self.fetch_works(&stop, &mut fetched).await;
+        let mut owners = HashSet::new();
+        let works = self.fetch_works(&stop, &mut fetched, &mut owners).await;
         // Pages showing works without their pictures refresh, though the
         // run ended early; people's photos aren't on those pages.
-        if fetched.fetched > 0 {
-            self.announcer.send(WorksChange::Pictures);
-        }
+        self.announce(owners).await;
         works?;
         if fetched.stopped || fetched.slowed {
             return Ok(fetched);
@@ -339,7 +338,33 @@ impl Fetcher {
         Ok(())
     }
 
-    async fn fetch_works(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
+    /// Tells of the pictures fetched: each library holding a work that has
+    /// one now, and each box set, so only those who see them refresh.
+    async fn announce(&self, owners: HashSet<ArtworkOwner>) {
+        let mut works = Vec::new();
+        for owner in owners {
+            match owner {
+                ArtworkOwner::Work(work) => works.push(work),
+                ArtworkOwner::BoxSet(set) => self.announcer.send(WorksChange::BoxSet(set)),
+            }
+        }
+        match self.catalog.libraries_holding(&works).await {
+            Ok(libraries) => {
+                for library in libraries {
+                    self.announcer.send(WorksChange::Pictures(library));
+                }
+            }
+            // The pictures are kept; pages show them as they're next read.
+            Err(err) => tracing::warn!("the libraries of the pictures fetched can't be read: {err}"),
+        }
+    }
+
+    async fn fetch_works(
+        &self,
+        stop: &impl Fn() -> bool,
+        fetched: &mut Fetched,
+        owners: &mut HashSet<ArtworkOwner>,
+    ) -> Result<(), FetchError> {
         // Each page is read from the top (catalog.md#artwork): what was
         // fetched leaves the list, and what wasn't (it failed, or changed
         // meanwhile) isn't read again this run; what waits a week leaves
@@ -402,8 +427,12 @@ impl Fetcher {
                     passed.push(picture.id);
                     continue;
                 }
+                let before = fetched.fetched;
                 if self.write(picture, outcome, fetched).await? {
                     tried.push(picture.id);
+                }
+                if fetched.fetched > before {
+                    owners.insert(picture.owner);
                 }
             }
             if let Some(why) = store {

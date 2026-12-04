@@ -236,16 +236,17 @@ function Charts({
       : heads[sentBusiest];
   const inUnit = (values: (number | null)[]) => values.map((v) => (v == null ? null : v / unit));
   // Buckets before Bosh counted have no column, as one that sent nothing:
-  // said, where the range starts with Bosh running but not counting (not
-  // where it wasn't running at all: no processor read either).
-  const firstCounted = buckets.findIndex((x) => x.sent_home != null || x.sent_away != null);
-  const ranUncounted = buckets.slice(0, Math.max(0, firstCounted)).some((x) => x.cpu_computer != null);
-  const countedFrom = firstCounted > 0 && ranUncounted ? buckets[firstCounted]?.start : undefined;
+  // said where the server says the range has minutes from before it (Bosh
+  // ran then, counting nothing), to the minute in hours, as its hour may
+  // be counted in part.
+  const countedFrom = data.sent_since;
+  const countedAt = countedFrom ? Date.parse(countedFrom) : NaN;
+  const countedIn = buckets.reduce((found, x, i) => (Date.parse(x.start) <= countedAt ? i : found), -1);
   const countedWhen = !countedFrom
     ? ""
     : range === "24h"
-      ? date(new Date(countedFrom), { hour: "numeric", timeZone })
-      : heads[firstCounted];
+      ? date(new Date(countedFrom), { hour: "numeric", minute: "2-digit", timeZone })
+      : (heads[Math.max(0, countedIn)] ?? "");
   const usedAverage = average(memoryUsed);
   const boshMemoryAverage = average(memoryBosh);
   const cpuAverage = average(cpuComputer);
@@ -438,10 +439,11 @@ function SendingNow() {
   const { t } = useTranslation("activity");
   const sending = useQuery(sendingQuery);
   const items = sending.data?.items ?? [];
-  // Every line's, past those listed too (Others is one).
+  // Every client, past those listed too: Others is each it holds.
   const clients = sending.data?.clients ?? items.length;
   const all = sending.data?.kbps ?? items.reduce((sum, line) => sum + line.kbps, 0);
   const shown = items.slice(0, SENDING_SHOWN);
+  const shownClients = shown.reduce((sum, line) => sum + (line.clients ?? 1), 0);
   return (
     <section className="chart" aria-labelledby="c-sending">
       <h2 id="c-sending">{t("dashboard.sending.title")}</h2>
@@ -491,8 +493,8 @@ function SendingNow() {
               </li>
             ))}
           </ul>
-          {clients > shown.length && (
-            <p className="chart-line send-more">{t("dashboard.sending.more", { count: clients - shown.length })}</p>
+          {clients > shownClients && (
+            <p className="chart-line send-more">{t("dashboard.sending.more", { count: clients - shownClients })}</p>
           )}
           <PlacesCredit places={shown.map((line) => line.place)} className="mt-3" />
         </>

@@ -616,6 +616,7 @@ fn run_once(
             jobs.clone(),
         ));
         tokio::spawn(send_scan_changes(scan_changes, api.hub().clone(), jellyfin.clone()));
+        tokio::spawn(api.send_scans_queued());
         tokio::spawn(send_people_changes(people_changes, api.hub().clone()));
         tokio::spawn(send_works_changes(works_changes, api.hub().clone(), jellyfin.clone()));
         tokio::spawn(end_what_ratings_keep_out(ratings_changes, api.clone()));
@@ -1012,9 +1013,9 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
     }
 }
 
-/// Sends `works_changed` for each library whose works matching or a
-/// refresh in its language changed after their scan, and once, of no
-/// library, when pictures were fetched, so pages showing works refresh;
+/// Sends `works_changed` for each library whose works matching, a refresh
+/// in its language or pictures fetched changed after their scan, so pages
+/// showing works refresh;
 /// `box_set_changed` for each box set read from the provider; and tells
 /// Jellyfin apps of the library (`LibraryChanged`).
 async fn send_works_changes(
@@ -1038,7 +1039,9 @@ async fn send_works_changes(
                 jellyfin.library_changed(library);
                 api::Event::works_changed(Some(library))
             }
-            metadata::WorksChange::Pictures => api::Event::works_changed(None),
+            // Only those who see the library: pictures change nothing
+            // Jellyfin apps are told of.
+            metadata::WorksChange::Pictures(library) => api::Event::works_changed(Some(library)),
             metadata::WorksChange::BoxSet(box_set) => api::Event::box_set_changed(box_set),
         });
     }
@@ -1064,7 +1067,7 @@ async fn end_what_ratings_keep_out(
     fn of_works(change: metadata::WorksChange) -> Option<uuid::Uuid> {
         match change {
             metadata::WorksChange::Library(library) => Some(library),
-            metadata::WorksChange::Pictures | metadata::WorksChange::BoxSet(_) => None,
+            metadata::WorksChange::Pictures(_) | metadata::WorksChange::BoxSet(_) => None,
         }
     }
     fn of_scan(change: scan::ScanChange) -> Option<uuid::Uuid> {

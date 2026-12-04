@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware,\n                      sent_home, sent_away\n               FROM server_minutes WHERE minute >= ?1 AND minute <= ?2 ORDER BY minute",
+  "query": "SELECT minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware,\n                  sent_home, sent_away\n           FROM server_minutes WHERE minute >= ?1 AND minute <= ?2 ORDER BY minute",
   "describe": {
     "columns": [
       {
@@ -130,11 +130,11 @@
     },
     "nullable": [
       false,
-      false,
-      false,
-      false,
-      false,
-      false,
+      true,
+      true,
+      true,
+      true,
+      true,
       false,
       false,
       false,
@@ -142,5 +142,5 @@
       true
     ]
   },
-  "hash": "738e5883ee258353cb43d1cb2b26c9884d02316674a60f339cda7d923e067208"
+  "hash": "5d4a275cad69e0e0c969e8c10c6d513848f0332b5bd1baca03bbddbbaeb11731"
 }

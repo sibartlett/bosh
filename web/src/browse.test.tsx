@@ -3,7 +3,6 @@ import { MemoryRouter } from "react-router";
 import { Shelf } from "./browse";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { scanEvery } from "./scanStatus";
 import { reopenAfter, reopenAtMost } from "./shell";
 import { at, events, me, serve, start, type Handler } from "./testing";
 
@@ -1157,7 +1156,8 @@ test("a scan's end missed, or come before its job's, doesn't leave it queued", a
   stream.send("reset", {});
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 
-  // Its end comes while its job is still ending: asked again until it has.
+  // Its end comes while its job is still ending: it's queued until the
+  // stream says its job has left the queue, with no timer asked.
   await user.click(screen.getByRole("button", { name: "Scan now" }));
   expect(await screen.findByText(/A scan is queued/)).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
@@ -1165,7 +1165,9 @@ test("a scan's end missed, or come before its job's, doesn't leave it queued", a
   await vi.advanceTimersByTimeAsync(100);
   expect(screen.getByText(/A scan is queued/)).toBeTruthy();
   asks.done();
-  await vi.advanceTimersByTimeAsync(scanEvery);
+  await vi.advanceTimersByTimeAsync(60_000);
+  expect(screen.getByText(/A scan is queued/)).toBeTruthy();
+  stream.send("scan_queued", { library: "l1", queued: false });
   await vi.waitFor(() => expect(screen.queryByText(/A scan is queued/)).toBeNull());
 });
 

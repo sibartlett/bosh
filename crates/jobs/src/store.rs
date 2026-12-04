@@ -1,6 +1,7 @@
 //! The queue's rows, read and written through `db`'s one writer.
 
 use db::{Db, DbError};
+use sqlx::{SqliteConnection, SqliteExecutor};
 use uuid::Uuid;
 
 use crate::Class;
@@ -294,43 +295,45 @@ pub(crate) async fn save_checkpoint(db: &Db, id: Uuid, checkpoint: &[u8]) -> Res
 }
 
 /// Removes a job (finished for good, given up on, or cancelled). Returns
-/// whether it was there.
-pub(crate) async fn remove(db: &Db, id: Uuid) -> Result<bool, DbError> {
+/// its kind and subject, if it was there.
+pub(crate) async fn remove(db: &Db, id: Uuid) -> Result<Option<(String, String)>, DbError> {
     let mut tx = db.write().await?;
-    let done = sqlx::query!("DELETE FROM jobs WHERE id = ?1", id).execute(&mut *tx).await?;
+    let done =
+        sqlx::query!("DELETE FROM jobs WHERE id = ?1 RETURNING kind, subject", id).fetch_optional(&mut *tx).await?;
     tx.commit().await?;
-    Ok(done.rows_affected() > 0)
+    Ok(done.map(|r| (r.kind, r.subject)))
 }
 
-/// Makes a job Waiting and lets it try at once. Returns whether it was
-/// there.
-pub(crate) async fn run_now(db: &Db, id: Uuid, now: i64) -> Result<bool, DbError> {
+/// Makes a job Waiting and lets it try at once. Returns its kind and
+/// subject, if it was there.
+pub(crate) async fn run_now(db: &Db, id: Uuid, now: i64) -> Result<Option<(String, String)>, DbError> {
     let mut tx = db.write().await?;
     let done = sqlx::query!(
         "UPDATE jobs SET class_since = CASE WHEN class > 1 THEN ?2 ELSE class_since END, class = 1, not_before = 0
-         WHERE id = ?1",
+         WHERE id = ?1 RETURNING kind, subject",
         id,
         now,
     )
-    .execute(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(done.rows_affected() > 0)
+    Ok(done.map(|r| (r.kind, r.subject)))
 }
 
 /// Lets every job of `kind` (for `subject`, if given) waiting out its
 /// [`Done::After`](crate::Done::After) run at once; one waiting out a
 /// failure keeps its wait. One running is marked, so the wait its run ends
-/// with is let go too. Returns how many waiting there were.
-pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<u64, DbError> {
+/// with is let go too. Returns the subjects of those waiting.
+pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<Vec<String>, DbError> {
     let mut tx = db.write().await?;
-    let done = sqlx::query!(
+    let done = sqlx::query_scalar!(
         "UPDATE jobs SET not_before = 0
-         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0",
+         WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 0 AND not_before > 0 AND attempts = 0
+         RETURNING subject",
         kind,
         subject
     )
-    .execute(&mut *tx)
+    .fetch_all(&mut *tx)
     .await?;
     sqlx::query!(
         "UPDATE jobs SET hurried = 1 WHERE kind = ?1 AND (?2 IS NULL OR subject = ?2) AND running = 1",
@@ -340,7 +343,7 @@ pub(crate) async fn hurry(db: &Db, kind: &str, subject: Option<&str>) -> Result<
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(done.rows_affected())
+    Ok(done)
 }
 
 /// Marks a kind's Idle jobs as for what's wanted soon, or not: soon, they
@@ -378,9 +381,9 @@ pub(crate) async fn paused(db: &Db) -> Result<Vec<String>, DbError> {
 }
 
 /// The kinds paused, with when and by whom.
-pub(crate) async fn paused_kinds(db: &Db) -> Result<Vec<Paused>, DbError> {
+pub(crate) async fn paused_kinds(read: impl SqliteExecutor<'_>) -> Result<Vec<Paused>, DbError> {
     let rows = sqlx::query!(r#"SELECT kind, since, paused_by AS "by: Uuid" FROM job_kinds_paused ORDER BY kind"#)
-        .fetch_all(db.read())
+        .fetch_all(read)
         .await?;
     Ok(rows.into_iter().map(|r| Paused { kind: r.kind, since: r.since, by: r.by }).collect())
 }
@@ -391,7 +394,7 @@ pub(crate) async fn paused_kinds(db: &Db) -> Result<Vec<Paused>, DbError> {
 /// such time.
 /// A paused kind's jobs waiting out a failure count too: its row is
 /// where it's resumed, and they wait on the pause as much as on the try.
-pub(crate) async fn waiting_counts(db: &Db, now: i64) -> Result<Vec<WaitingCount>, DbError> {
+pub(crate) async fn waiting_counts(read: impl SqliteExecutor<'_>, now: i64) -> Result<Vec<WaitingCount>, DbError> {
     let rows = sqlx::query!(
         r#"SELECT class AS "class!: i64", kind AS "kind!: String", count(*) AS "count!: i64",
                   sum(CASE WHEN not_before > ?1 THEN 1 ELSE 0 END) AS "later!: i64",
@@ -402,7 +405,7 @@ pub(crate) async fn waiting_counts(db: &Db, now: i64) -> Result<Vec<WaitingCount
            GROUP BY class, kind ORDER BY class, kind"#,
         now
     )
-    .fetch_all(db.read())
+    .fetch_all(read)
     .await?;
     Ok(rows
         .into_iter()
@@ -434,7 +437,11 @@ pub(crate) async fn retrying_kinds(db: &Db, now: i64) -> Result<Vec<(String, boo
 /// Jobs waiting out a failure's delay at `now`, the soonest try first, at most `limit`; and
 /// how many there are. A paused kind's are left out: they're with its
 /// row ([`waiting_counts`], [`of_kind`]), where it's resumed.
-pub(crate) async fn retrying(db: &Db, now: i64, limit: i64) -> Result<(Vec<JobInfo>, u64), DbError> {
+pub(crate) async fn retrying(
+    read: &mut SqliteConnection,
+    now: i64,
+    limit: i64,
+) -> Result<(Vec<JobInfo>, u64), DbError> {
     let rows = sqlx::query!(
         r#"SELECT id AS "id: Uuid", kind, subject, class, soon, queued, attempts, last_error, running, not_before
            FROM jobs WHERE running = 0 AND attempts > 0 AND not_before > ?2
@@ -443,7 +450,7 @@ pub(crate) async fn retrying(db: &Db, now: i64, limit: i64) -> Result<(Vec<JobIn
         limit,
         now
     )
-    .fetch_all(db.read())
+    .fetch_all(&mut *read)
     .await?;
     let total = sqlx::query_scalar!(
         r#"SELECT count(*) AS "n!: i64" FROM jobs
@@ -451,7 +458,7 @@ pub(crate) async fn retrying(db: &Db, now: i64, limit: i64) -> Result<(Vec<JobIn
              AND kind NOT IN (SELECT kind FROM job_kinds_paused)"#,
         now
     )
-    .fetch_one(db.read())
+    .fetch_one(&mut *read)
     .await?;
     let jobs = rows
         .into_iter()
@@ -571,10 +578,8 @@ pub(crate) async fn list(db: &Db, limit: i64) -> Result<Vec<JobInfo>, DbError> {
         .collect())
 }
 
-pub(crate) async fn last_run(db: &Db, name: &str) -> Result<Option<i64>, DbError> {
-    Ok(sqlx::query_scalar!("SELECT last_run FROM schedule_runs WHERE name = ?1", name)
-        .fetch_optional(db.read())
-        .await?)
+pub(crate) async fn last_run(read: impl SqliteExecutor<'_>, name: &str) -> Result<Option<i64>, DbError> {
+    Ok(sqlx::query_scalar!("SELECT last_run FROM schedule_runs WHERE name = ?1", name).fetch_optional(read).await?)
 }
 
 pub(crate) async fn set_last_run(db: &Db, name: &str, at: i64) -> Result<(), DbError> {
@@ -589,4 +594,32 @@ pub(crate) async fn set_last_run(db: &Db, name: &str, at: i64) -> Result<(), DbE
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+
+    use super::*;
+
+    /// The overview reads in one transaction: what's written between two
+    /// of its reads isn't seen by the second, so its counts agree.
+    #[tokio::test]
+    async fn reads_in_one_transaction_agree_whatever_is_written_between() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open(&dir.path().join("bosh.db")).await.unwrap();
+        db.migrate().await.unwrap();
+        queue(&db, Uuid::from_u128(1), "k", "a", Class::New, false, 0).await.unwrap();
+        let mut read = db.read().begin().await.unwrap();
+        assert_eq!(waiting_counts(&mut *read, 0).await.unwrap()[0].count, 1);
+        queue(&db, Uuid::from_u128(2), "k", "b", Class::New, false, 0).await.unwrap();
+        pause(&db, "k", 0, None).await.unwrap();
+        assert!(paused_kinds(&mut *read).await.unwrap().is_empty());
+        assert_eq!(waiting_counts(&mut *read, 0).await.unwrap()[0].count, 1);
+        assert_eq!(retrying(&mut read, 0, 10).await.unwrap().1, 0);
+        drop(read);
+        assert_eq!(waiting_counts(db.read(), 0).await.unwrap()[0].count, 2);
+        assert_eq!(paused_kinds(db.read()).await.unwrap().len(), 1);
+        db.close().await;
+    }
 }

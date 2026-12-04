@@ -670,3 +670,35 @@ async fn a_paused_kind_whose_jobs_wait_out_failures_still_shows_to_be_resumed() 
     assert_eq!(overview.retrying_total, 0, "counted once, with its row");
     assert_eq!(jobs.of_kind("test.step", None, 5).await.unwrap().1, 1, "and listed under it");
 }
+
+#[tokio::test]
+async fn changes_to_the_queue_are_told_once_written() {
+    let s = setup().await;
+    let jobs = s.jobs();
+    let mut changes = jobs.changes("test.step");
+    // Of another kind: not told.
+    jobs.queue("test.other", "z", Class::New, false).await.unwrap();
+    assert!(jobs.cancel(jobs.list(10).await.unwrap()[0].id).await.unwrap());
+    let change = |subject: &str| jobs::QueueChange { kind: "test.step".into(), subject: subject.into() };
+    let next = async |changes: &mut tokio::sync::mpsc::UnboundedReceiver<jobs::QueueChange>| {
+        tokio::time::timeout(Duration::from_secs(5), changes.recv()).await.unwrap().unwrap()
+    };
+    jobs.queue("test.step", "x", Class::New, false).await.unwrap();
+    assert_eq!(next(&mut changes).await, change("x"), "queued");
+    let running = Running::start(&jobs);
+    assert_eq!(next(&mut changes).await, change("x"), "finished");
+    assert!(jobs.list(10).await.unwrap().is_empty(), "told once it's out of the queue");
+
+    // Cancelled, and let run sooner.
+    jobs.pause("test.step", None).await.unwrap();
+    jobs.queue("test.step", "y", Class::Idle, false).await.unwrap();
+    assert_eq!(next(&mut changes).await, change("y"));
+    let id = jobs.list(10).await.unwrap()[0].id;
+    assert!(jobs.run_now(id).await.unwrap());
+    assert_eq!(next(&mut changes).await, change("y"), "let run sooner");
+    assert!(jobs.cancel(id).await.unwrap());
+    assert_eq!(next(&mut changes).await, change("y"), "cancelled");
+    assert!(!jobs.cancel(id).await.unwrap());
+    assert!(changes.try_recv().is_err(), "nothing was there to cancel");
+    running.stop().await;
+}
