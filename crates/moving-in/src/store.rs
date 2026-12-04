@@ -72,6 +72,10 @@ pub(crate) struct Run {
     pub has_report: bool,
     pub started: i64,
     pub ended: Option<i64>,
+    /// How many times a stopped run was picked up while the server ran, as
+    /// the job reading it began: not kept, set by the job
+    /// ([`crate::MovingIn`]'s `picked_up`).
+    pub picked_up: u64,
 }
 
 pub(crate) const RUNNING: &str = "running";
@@ -298,6 +302,7 @@ impl Store {
             has_report: r.has_report,
             started: r.started,
             ended: r.ended,
+            picked_up: 0,
         }))
     }
 
@@ -316,6 +321,18 @@ impl Store {
         let progress = json(progress);
         let mut tx = self.db.write().await?;
         sqlx::query!("UPDATE moving_in_runs SET backup = ?2, progress = ?3 WHERE id = ?1", id, backup, progress)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    /// Keeps `backup` as the run's if it has none yet: one a job made as the
+    /// run was stopped and picked up, so the picked-up run uses it rather
+    /// than make another.
+    pub async fn keep_backup_if_none(&self, id: Uuid, backup: &str) -> Result<(), db::DbError> {
+        let mut tx = self.db.write().await?;
+        sqlx::query!("UPDATE moving_in_runs SET backup = ?2 WHERE id = ?1 AND backup IS NULL", id, backup)
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;

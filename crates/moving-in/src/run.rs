@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use backups::Kind;
@@ -107,9 +108,12 @@ pub(crate) fn failed(err: impl std::fmt::Display) -> JobError {
 
 impl MovingIn {
     async fn run(&self, id: Uuid, job: &JobCx) -> Result<Done, JobError> {
+        // Before the run is read: one picked up after is another job's.
+        let picked_up = self.inner.picked_up.load(Ordering::SeqCst);
         loop {
             let Some(mut run) = self.inner.store.run(id).await.map_err(failed)? else { return Ok(Done::Finished) };
-            if run.state != store::RUNNING {
+            run.picked_up = picked_up;
+            if run.state != store::RUNNING || self.picked_up_since(&run) {
                 return Ok(Done::Finished);
             }
             let Some(index) = STEPS.iter().position(|s| *s == run.step) else {
@@ -170,14 +174,38 @@ impl MovingIn {
         }
     }
 
+    /// Saves the run's step and progress, unless it was stopped and picked
+    /// up since its job read it: then what picking up set stands, and
+    /// [`Self::stopped`] says so.
     pub(crate) async fn save(&self, run: &Run) -> Result<(), JobError> {
+        let _ending = self.inner.ending.read().await;
+        if self.picked_up_since(run) {
+            return Ok(());
+        }
         self.inner.store.save_progress(run.id, &run.step, &run.progress).await.map_err(failed)
     }
 
-    /// Whether the run was stopped meanwhile.
+    /// Whether the run was stopped meanwhile, or stopped and picked up
+    /// again: another job's now.
     pub(crate) async fn stopped(&self, run: &Run) -> Result<bool, JobError> {
         let now = self.inner.store.run(run.id).await.map_err(failed)?;
-        Ok(now.is_none_or(|r| r.state != store::RUNNING))
+        Ok(now.is_none_or(|r| r.state != store::RUNNING) || self.picked_up_since(run))
+    }
+
+    /// Whether a stopped run was picked up since `run`'s job read it.
+    pub(crate) fn picked_up_since(&self, run: &Run) -> bool {
+        self.inner.picked_up.load(Ordering::SeqCst) != run.picked_up
+    }
+
+    /// Keeps the backup the run made, as [`Self::save`] keeps its progress;
+    /// picked up since, the backup alone, if the run has none: the file
+    /// stands for it all the same.
+    async fn set_backup(&self, run: &Run, backup: &str) -> Result<(), JobError> {
+        let _ending = self.inner.ending.read().await;
+        if self.picked_up_since(run) {
+            return self.inner.store.keep_backup_if_none(run.id, backup).await.map_err(failed);
+        }
+        self.inner.store.set_backup(run.id, backup, &run.progress).await.map_err(failed)
     }
 
     // backup --------------------------------------------------------------------
@@ -219,7 +247,7 @@ impl MovingIn {
             {
                 // Made, but not kept as the run's before the server stopped.
                 run.progress.backing_up = None;
-                self.inner.store.set_backup(run.id, &made.name, &run.progress).await.map_err(failed)?;
+                self.set_backup(run, &made.name).await?;
                 run.backup = Some(made.name.clone());
                 return Ok(Step::Next);
             }
@@ -232,7 +260,7 @@ impl MovingIn {
         match made {
             Ok(path) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.inner.store.set_backup(run.id, &name, &run.progress).await.map_err(failed)?;
+                self.set_backup(run, &name).await?;
                 run.backup = Some(name);
                 Ok(Step::Next)
             }
@@ -266,9 +294,13 @@ impl MovingIn {
 
     /// Stops `run`, saying `why`, and forgets the sign-in, as one
     /// ([`Inner::ending`]); whether it was still running. One stopped
-    /// meanwhile is left as it was, and a sign-in since with it.
+    /// meanwhile, or picked up again since, is left as it was, and a
+    /// sign-in since with it.
     async fn end_stopped(&self, run: &Run, why: &str) -> Result<bool, JobError> {
         let _ending = self.inner.ending.write().await;
+        if self.picked_up_since(run) {
+            return Ok(false);
+        }
         let stopped = self.inner.store.stop_running(run.id, why, self.now()).await.map_err(failed)?;
         if stopped {
             self.forget();
@@ -1081,6 +1113,13 @@ impl MovingIn {
         if let Some(looked) = &self.inner.looked {
             looked().await;
         }
+        // Stopped as it looked: what's left (titles not found for good)
+        // is the run's next job's to say. Waiting as it was: the label
+        // doesn't come and go.
+        if job.should_stop() || self.stopped(run).await? {
+            let waiting = (run.progress.waiting.as_deref() == Some("files")).then_some("files");
+            return Ok(Step::Wait(Duration::ZERO, waiting));
+        }
         let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         run.progress.titles.read = read;
         run.progress.titles.found = found;
@@ -1474,7 +1513,9 @@ impl MovingIn {
         // already, and a sign-in since is kept.
         {
             let _ending = self.inner.ending.write().await;
-            if !self.inner.store.finish(run.id, &report, self.now()).await.map_err(failed)? {
+            if self.picked_up_since(run)
+                || !self.inner.store.finish(run.id, &report, self.now()).await.map_err(failed)?
+            {
                 // Stopped as it ended: Stop said so already.
                 return Ok(());
             }

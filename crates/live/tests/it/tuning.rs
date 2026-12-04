@@ -637,10 +637,24 @@ async fn the_buffer_rewinds_and_goes_back_to_live() {
         tokio::time::sleep(Duration::from_millis(25)).await;
         while let Ok(Some(_)) = tokio::time::timeout(Duration::from_millis(1), live.next()).await {}
     }
-    tokio::time::sleep(Duration::from_millis(200)).await;
     let state = s.tuning.state_of(sam.profile, watching.session).unwrap();
     assert!(state.bounds.held_ms >= 55_000, "held {}", state.bounds.held_ms);
-    assert!(state.behind_ms < 2_000, "live: {}", state.behind_ms);
+    // A reader that reads what came is live. A millisecond a second may
+    // not have read it all where files are slow to read (Windows): read on
+    // until it has, not for a fixed time.
+    let caught_up = async {
+        loop {
+            let state = s.tuning.state_of(sam.profile, watching.session).unwrap();
+            if state.behind_ms < 2_000 {
+                return;
+            }
+            live.next().await.unwrap().unwrap();
+        }
+    };
+    if tokio::time::timeout(Duration::from_secs(5), caught_up).await.is_err() {
+        let state = s.tuning.state_of(sam.profile, watching.session).unwrap();
+        panic!("never live: {}", state.behind_ms);
+    }
     drop(live);
 
     // Paused 30 s, then on from there.
