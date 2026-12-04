@@ -111,7 +111,10 @@
       to: "6:00 AM",
       off: { previews: [], markers: [], chapters: [], subtitles: [] },
       removed: {},
-      copy: "making",
+      // Tenet's 1080p copy's seek previews (the mock's switch; ?copy=strm and the like open it so).
+      copy: new URLSearchParams(location.search).get("copy") || "making",
+      copyAt: 38,
+      copyWorks: true,
     },
     pb: {
       conversion: true,
@@ -712,17 +715,44 @@
     </section>`;
   }
 
-  // A copy's seek previews, in Copies and files.
+  // A copy's seek previews, in Copies and files. The mock's switch sets Tenet's
+  // 1080p copy's; the others are made.
+  const PREVIEWS_FAIL = "FFmpeg couldn't read the video stream at 1:12:40.";
+  const NO_PICTURE = "The seek bar shows the time and chapter, without a picture.";
   function copyPreviews(c) {
     if (!online(c)) return c.id === "tenet-4k" ? "Made · 9 sheets, 3.4 MB" : "Waiting for its folder to come back";
-    if (S.bg.off.previews.includes(locById(c.location)?.lib.id))
-      return `Off for ${esc(locById(c.location).lib.name)} · <a href="#settings/libraries/${locById(c.location).lib.id}">Change</a>`;
     const st = c.id === "tenet-1080" ? S.bg.copy : "made";
-    if (st === "making") return `${svg("busy", "spin")}<span>Being made now, since this page opened · 62 %</span>`;
+    const lib = locById(c.location)?.lib;
+    // Copies Bosh can't make them for: said plainly, with what players do instead, and no action.
+    if (st === "strm") return `${svg("minus")}<span>None: .strm copies don't get them. ${NO_PICTURE}</span>`;
+    if (st === "remote")
+      return `${svg("minus")}<span>None: only copies in folders on this server get them. ${NO_PICTURE}</span>`;
+    if (st === "off" || S.bg.off.previews.includes(lib?.id))
+      return `Off for ${esc(lib.name)} · <a href="#settings/libraries/${lib.id}">Change</a>`;
+    if (st === "making")
+      return `${svg("busy", "spin")}<span>Being made now, since this page opened · ${pctOf(62)}</span>`;
+    // After Try again: in line (it goes ahead of the backlog), then how far, then what came of it.
+    if (st === "retrying")
+      return S.bg.copyAt === "line"
+        ? `${svg("busy", "spin")}<span>Trying again: next in line</span>`
+        : `${svg("busy", "spin")}<span>Being made again, as you asked · ${pctOf(S.bg.copyAt)}</span>`;
     if (st === "failed")
-      return `<span>Couldn't be made: FFmpeg couldn't read the video stream at 1:12:40.</span><button type="button" class="btn quiet" data-copy-retry>Try again</button>`;
+      return `<span>Couldn't be made: ${PREVIEWS_FAIL}</span><button type="button" class="btn quiet" data-copy-retry>Try again</button>`;
+    if (st === "again")
+      return `<span>Failed again just now, the same way: ${PREVIEWS_FAIL}</span><button type="button" class="btn quiet" data-copy-retry>Try again</button>`;
     if (st === "waiting") return `${svg("clock")}<span>In line behind another title someone opened</span>`;
+    if (st === "madenow") return `${svg("check")}<span>Made just now, when tried again · 9 sheets, 3.2 MB</span>`;
     return "Made · 9 sheets, 3.2 MB";
+  }
+  const pctOf = (n) => `<span class="num">${n}\u00a0%</span>`;
+  // The file Copies and files shows: the mock's .strm and bucket copies of Tenet's 1080p.
+  function copyFile(c) {
+    if (c.id !== "tenet-1080") return c.file;
+    if (S.bg.copy === "strm")
+      return { ...c.file, path: "/volume1/media/Movies/Tenet (2020)/Tenet (2020) - 1080p.strm" };
+    if (S.bg.copy === "remote")
+      return { ...c.file, path: "s3://media-archive/Movies/Tenet (2020)/Tenet.2020.1080p.WEB-DL.DDP5.1.H.264.mkv" };
+    return c.file;
   }
 
   // Redraws what shows Background work, keeping the page (and a library's form) as it was.
@@ -1305,7 +1335,7 @@
             c,
           ) => `<li><details><summary>${svg("down", "chev")}<span class="cf-title"><strong>${esc(c.edition)} · ${esc(c.resolution)} · ${esc(c.hdr)}</strong><small>${esc(c.size)} · ${esc(copyWhere(c))}</small></span><span class="pill ${online(c) ? "ok" : "bad"}">${online(c) ? "Online" : "Offline"}</span></summary>
         <dl class="facts probe">
-          <div><dt>File</dt><dd class="path">${esc(c.file.path)}</dd></div>
+          <div><dt>File</dt><dd class="path">${esc(copyFile(c).path)}</dd></div>
           <div><dt>Container</dt><dd>${esc(c.file.container)}${c.file.runtime ? " · " + c.file.runtime : ""}</dd></div>
           <div><dt>Video</dt><dd>${units(c.file.video)}</dd></div>
           <div><dt>HDR</dt><dd>${esc(c.file.hdr)}</dd></div>
@@ -1313,7 +1343,7 @@
           <div><dt>Subtitles</dt><dd>${c.file.subtitles.length ? `<ul>${c.file.subtitles.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>` : "None"}</dd></div>
           <div><dt>Size</dt><dd>${units(c.size)}</dd></div>
           <div><dt>Probed</dt><dd>${cap(when(c.file.probed))}</dd></div>
-          <div><dt>Seek previews</dt><dd>${copyPreviews(c)}</dd></div>
+          <div><dt>Seek previews</dt><dd id="previews-${c.id}">${copyPreviews(c)}</dd></div>
         </dl></details></li>`,
         )
         .join("")}</ul></details>`;
@@ -1733,9 +1763,24 @@
     }
     const copyRetry = t.closest("[data-copy-retry]");
     if (copyRetry) {
-      S.bg.copy = "making";
-      copyRetry.closest("dd").innerHTML = `${svg("busy", "spin")}<span>Being made now · 0 %</span>`;
-      say("Making its seek previews now.");
+      // It stays marked as being tried again until it's made or fails again.
+      const dd = copyRetry.closest("dd");
+      const paint = (st, at) => {
+        S.bg.copy = st;
+        S.bg.copyAt = at;
+        if (dd.isConnected) dd.innerHTML = copyPreviews({ id: "tenet-1080", location: "loc-movies" });
+      };
+      paint("retrying", "line");
+      dd.closest("details").querySelector("summary").focus();
+      say("Trying again. Its seek previews are next in line.");
+      later(() => paint("retrying", 0), 700);
+      later(() => paint("retrying", 38), 1400);
+      later(() => paint("retrying", 81), 2100);
+      later(() => {
+        const works = S.bg.copyWorks !== false;
+        paint(works ? "madenow" : "again");
+        say(works ? "Seek previews made." : "They failed again, the same way.");
+      }, 2800);
       return;
     }
     if (t.closest("[data-check-tc]")) {
@@ -2400,7 +2445,8 @@
     <a href="#settings/network">Network: casting and places for addresses</a>
     <a href="#title/film-1538251548">Tenet: copies picker and Manage</a>
     <label><input type="checkbox" id="mock-bg-first"> First build: seek previews only</label>
-    <label>Tenet's 1080p previews <select id="mock-bg-copy"><option value="making">Being made</option><option value="made">Made</option><option value="waiting">In line</option><option value="failed">Couldn't be made</option></select></label>
+    <label>Tenet's 1080p previews <select id="mock-bg-copy"><option value="making">Being made</option><option value="made">Made</option><option value="waiting">In line</option><option value="failed">Couldn't be made</option><option value="retrying">Being made again, after Try again</option><option value="madenow">Made, after Try again</option><option value="again">Failed again, after Try again</option><option value="off">Off for Movies</option><option value="strm">A .strm copy: none</option><option value="remote">In a bucket: none</option></select></label>
+    <label><input type="checkbox" id="mock-bg-copy-works"${S.bg.copyWorks ? " checked" : ""}> Try again makes them</label>
     <a href="#settings/libraries/library">Movies' background work (Edit)</a>
     <label><input type="checkbox" id="mock-confirmed"> Confirmed in the last 4 hours</label>
     <label><input type="checkbox" id="mock-two-step"> Two-step sign-in is on</label>
@@ -2438,8 +2484,13 @@
     S.bg.first = e.target.checked;
     bgRedraw();
   };
+  group.querySelector("#mock-bg-copy").value = S.bg.copy;
+  group.querySelector("#mock-bg-copy-works").onchange = (e) => {
+    S.bg.copyWorks = e.target.checked;
+  };
   group.querySelector("#mock-bg-copy").onchange = (e) => {
     S.bg.copy = e.target.value;
+    S.bg.copyAt = 38;
     bgRedraw();
   };
   group.querySelector("#mock-admin").onchange = (e) => {

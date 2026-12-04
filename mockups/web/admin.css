@@ -842,6 +842,11 @@ header.area-head {
   height: 16px;
   color: var(--color-ink-soft);
 }
+/* A state's words take the rest of the line beside its icon, wrapping there. */
+.adm-files .facts dd > .adm-icon + span {
+  flex: 1 1 0;
+  min-width: 12ch;
+}
 .adm-files .facts dd .btn {
   min-height: 32px;
   padding-block: 4px;

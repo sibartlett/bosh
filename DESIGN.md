@@ -643,9 +643,18 @@ spinner, sets `aria-busy` and says what it's doing ("Signing in…").
   opened · 62 %" with a small spinner (opening a title queues them in
   Waiting, so an administrator looking usually sees them being made);
   "In line behind another title someone opened"; "Couldn't be made" with
-  the transcoder's reason and **Try again**; "Off for Movies" with
-  Change, to the library's Edit page; "Waiting for its folder to come
-  back" when offline. Watchers see none of this: a work's page says
+  the transcoder's reason and **Try again**. Try again keeps it marked
+  until it ends: "Trying again: next in line", then "Being made again, as
+  you asked · 38 %", then "Made just now, when tried again · 9 sheets,
+  3.2 MB" with a `primary` check, or "Failed again just now, the same
+  way: …" with Try again. "Off for Movies" with Change, to the library's
+  Edit page; "Waiting for its folder to come back" when offline. A copy
+  Bosh can't make them for says so with a minus and what players do
+  instead, and has no action: "None: .strm copies don't get them. The
+  seek bar shows the time and chapter, without a picture.", and for a
+  location that isn't a folder on this server (a bucket), "None: only
+  copies in folders on this server get them. …". A figure keeps its
+  unit on its line (`38&nbsp;%`), tabular. Watchers see none of this: a work's page says
   nothing about previews. The other kinds add their rows here as they're
   built ("Intro: from its chapters").
 
@@ -1827,7 +1836,13 @@ to play.
   line at each day's foot ("And 118 checks that found nothing new.").
   Failures never fold: the title, its path in `mono` `text-xs` under it,
   the reason in plain words with a `caution` alert, and **Try again**,
-  which says "Trying again…" and then what came of it in the row. Show
+  which gives way in the row to how it's going, with a spinner: "Trying
+  again: next in line", then "Trying again · 38 %" (focus stays on the
+  row). Then what came of it, in the failure's own row: "Made when tried
+  again, 9:02 PM" with a `primary` check, the path and button gone; or
+  "Failed again at 9:02 PM, the same way." before the reason, with Try
+  again back. The server keeps a failure marked as being tried until it
+  ends, so the row never just says "Tried again". Show
   earlier at the foot. On phones a row stacks the time, the kind and
   subject, and the outcome, its action at the right.
 - **Dashboard**: a segmented choice (24 hours, 7 days, 30 days, named in
@@ -2055,8 +2070,11 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   small card is its name at `text-base`, its state in `ink-soft`
   `text-sm`, its last run in `muted` `text-xs`, and its actions.
 - **States, in words** (each with its icon; color never alone):
-  - *Working*: a small spinner and what it's on: "Working on The X-Files
-    S06E14", with "In quiet hours, until 7:00 AM. 38 made tonight." under
+  - *Working*: a small spinner and what it's on, with how far that video
+    has got after it in `muted` at weight 400, tabular: "Working on The
+    X-Files S06E14 · 38 %". The figure follows the transcoder's progress
+    as it goes, quietly (never announced), and starts again for the next
+    video. Under it, "In quiet hours, until 7:00 AM. 38 made tonight." under
     it for a backlog. Its last line drops "Last ran", which would read as
     stale: "Last night, 3–7 AM: made 132".
   - *Up to date*: a `primary` check, for kinds that work through what
@@ -2077,7 +2095,8 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     up a minute after playback stops." No action: making it go would
     wait just the same.
   - *Made now, as asked*: a spinner, "Making them now, as you asked",
-    "Working on …. It still gives way when something plays."; **Back to
+    "Working on The X-Files S06E14, 71 %. It still gives way when something
+    plays."; **Back to
     quiet hours** takes Make them now's place, and focus moves to it.
   - *Paused*: pause, "Paused", "By Simon, today at 7:12 PM. Nothing more
     is made until it's resumed."; the name and state go `ink-soft`, the
@@ -2093,8 +2112,12 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     `caution` alert and "3 videos couldn't be made", **Try them again**
     and **See which** (Past runs, the kind and Failed chosen). Never
     `danger`: they still play, so nothing is added to the attention
-    badge. Trying again tries all; those that fail the same way stay,
-    and a polite line says how many.
+    badge. Trying again tries all, one at a time, ahead of the backlog;
+    until they end the box stays, its alert a small spinner in
+    `ink-soft`: "Trying 3 videos again" and under it which it's on and
+    how far ("The X-Files S07E12 · "X-Cops": 38 %", or "next in line"),
+    with See which. Those made leave the count; those that fail the same
+    way stay, and a polite line says how many.
 - **The last 7 nights** isn't on the card: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
