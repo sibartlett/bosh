@@ -166,14 +166,15 @@ Not in the plan, and built:
   returning to your place (#410, #411); browsing widened and Home
   featuring new arrivals (#397).
 
-Next is the backlog in #426, one batch at a time: SP1 (seek previews'
-follow-ups) is in progress. After it, what's left of phase 1c: tool
-tokens and the Plex-compatible API, with Kometa tested; matches and
-dates added from Plex (the Matches screen); and Infuse, Jellyfin Media
-Player and Jellyfin for Android TV checked as well as Swiftfin. The
-owner's order for new features (2026-11-28) puts notifications next,
-with following shows and the calendar, designed first. This note is
-replaced when the backlog empties or a phase's hand checks pass.
+Next is the backlog in #426, one batch at a time; L4 (Jellyfin
+recordings' follow-ups) is in progress. After the backlog come two
+candidates, in an order the owner hasn't settled yet (2026-12-04):
+what's left of phase 1c (tool tokens and the Plex-compatible API, with
+Kometa tested; matches and dates added from Plex, the Matches screen;
+and Infuse, Jellyfin Media Player and Jellyfin for Android TV checked as
+well as Swiftfin), and notifications, with following shows and the
+calendar, designed first. This note is replaced when the backlog empties
+or a phase's hand checks pass.
 
 ## Under consideration
 
@@ -363,8 +364,9 @@ the schema (redesigned for global ids, sources and every kind of media).
    sorting covers every language ([catalog.md](specs/catalog.md#storage)).
 2. **The project's home and keys**, needed by phase 1d's release,
    the first public one: the repository is public (2026-11-28), under the
-   owner's account; still to settle are its packages and domain, the
-   project's own GitHub organization (it doesn't live under pley-media-server), and registering
+   owner's account, and moves to the project's own GitHub organization
+   soon (decided 2026-12-04; it doesn't live under pley-media-server);
+   still to settle are its packages and domain, and registering
    the TMDB and fanart.tv project keys, with TMDB's confirmation that a
    key may ship in open source builds
    ([scanning.md](specs/scanning.md#project-keys)).
