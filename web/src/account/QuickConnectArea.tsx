@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { when } from "../format";
+import { PlaceLine, PlacesCredit } from "../places";
 import type { components } from "../schema";
 import { asError } from "../settings/common";
 import { Face } from "../signin/Face";
@@ -296,6 +297,10 @@ function Check(props: {
 }) {
   const { t } = useTranslation("account");
   const { request } = props;
+  // The page's own word for where it asked from: a private network that
+  // isn't the home's, or a country, is away (places.tsx).
+  const place = request.place ?? { kind: request.home_network ? "home" : "none" };
+  const home = place.kind === "home";
   const picks = useQuery(picksQuery);
   const [chosen, setChosen] = useState<string>(props.me.profile.id);
   const [pin, setPin] = useState("");
@@ -384,19 +389,11 @@ function Check(props: {
       </div>
       <dl className="mt-5 grid grid-cols-[auto_1fr] gap-x-5 gap-y-2 border-t border-line pt-4 text-base max-sm:grid-cols-1 max-sm:gap-y-0.5">
         <dt className="text-muted">{t("quickConnect.from")}</dt>
-        <dd className="flex flex-wrap items-center gap-1.5 max-sm:mb-2">
-          {request.home_network ? (
-            <>
-              <Icon name="home" className="size-[18px] text-ink-soft" />
-              {t("quickConnect.homeNetwork")}
-            </>
-          ) : (
-            <>
-              <Icon name="offline" className="size-[18px] text-ink-soft" />
-              <strong className="font-semibold">{t("quickConnect.away")}</strong>
-            </>
-          )}
-          {request.address && <span className="font-mono">{`· ${request.address}`}</span>}
+        <dd className="flex flex-wrap items-center gap-x-1.5 max-sm:mb-2">
+          <Icon name={home ? "home" : "pin"} className="size-[18px] text-ink-soft" />
+          <span>
+            <PlaceLine place={place} address={request.address} home={t("quickConnect.homeNetwork")} strong />
+          </span>
         </dd>
         <dt className="text-muted">{t("quickConnect.asked")}</dt>
         <dd className="max-sm:mb-2">{when(request.created)}</dd>
@@ -406,14 +403,8 @@ function Check(props: {
           {` · ${t("quickConnect.endsIn", { count: minutes })}`}
         </dd>
       </dl>
-      {!request.home_network && (
-        <Notice
-          tone="trouble"
-          icon="alert"
-          live={false}
-          title={t("quickConnect.awayTitle")}
-          className="mt-4 bg-caution-soft [&>svg]:text-caution"
-        >
+      {!home && (
+        <Notice tone="caution" live={false} title={t("quickConnect.awayTitle")} className="mt-4">
           <p className="text-pretty">{t("quickConnect.awayLine")}</p>
         </Notice>
       )}
@@ -472,6 +463,7 @@ function Check(props: {
         </div>
         {shownError && <Problem error={shownError} className="mt-4" />}
       </form>
+      <PlacesCredit places={[place]} className="mt-5" />
     </div>
   );
 }

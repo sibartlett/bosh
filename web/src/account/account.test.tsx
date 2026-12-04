@@ -61,6 +61,11 @@ const sessions = [
     user_agent:
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
     address: "203.0.113.42",
+    place: {
+      kind: "country",
+      country: "PT",
+      places_by: { text: "IP Geolocation by DB-IP", link: "https://db-ip.com" },
+    },
     created: "2026-10-04T18:30:00Z",
     last_used: "2026-11-02T07:55:00Z",
     current: false,
@@ -490,7 +495,9 @@ test("sessions: where and when; one signed out, then everywhere else", async () 
   expect(await screen.findByText("Chrome on a Mac")).toBeTruthy();
   expect(screen.getByText("This browser")).toBeTruthy();
   expect(screen.getByText("Safari on an iPhone")).toBeTruthy();
-  expect(screen.getByText("From 203.0.113.42 · As Kids")).toBeTruthy();
+  const kids = screen.getByText("203.0.113.42").closest("small") as HTMLElement;
+  expect(kids.textContent).toBe("Portugal · 203.0.113.42 · As Kids");
+  expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
   expect(screen.getByText(/in use now/)).toBeTruthy();
   // This browser has no Sign out of its own.
   expect(screen.getAllByRole("button", { name: /^Sign out Safari on an iPhone, last used/ })).toHaveLength(1);
@@ -678,7 +685,7 @@ test("Quick Connect's address fills the code in, through signing in", async () =
   // Filled in only: looking it up stays the person's step.
   expect(screen.queryByRole("heading", { level: 2, name: /Swiftfin/ })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-  expect(await screen.findByText("Your home network")).toBeTruthy();
+  expect(await screen.findByText("Home network")).toBeTruthy();
   expect(screen.queryByText("This app asked from outside your home.")).toBeNull();
 });
 
@@ -738,6 +745,7 @@ const jellyfinApps = [
     signed_in_by: { by: "quick_connect", approved_by: { id: SIMON, name: "Simon" } },
     address: "192.168.1.51",
     home_network: true,
+    place: { kind: "home" },
     created: "2026-10-14T20:00:00Z",
     last_used: "2026-11-23T21:10:00Z",
   },
@@ -780,6 +788,9 @@ test("apps and devices lists Jellyfin apps and app passwords, and ends one after
   expect(within(jellyfin).getByText("Infuse")).toBeTruthy();
   expect(within(jellyfin).getByText(/Approved by Simon with Quick Connect/)).toBeTruthy();
   expect(within(jellyfin).getByText(/the app password Home Assistant/)).toBeTruthy();
+  expect(within(jellyfin).getByText("192.168.1.51").parentElement?.parentElement?.textContent).toBe(
+    "Home network · 192.168.1.51",
+  );
   const passwords = screen.getByRole("region", { name: "App passwords" });
   expect(within(passwords).getByText(/1 app signed in/)).toBeTruthy();
 
@@ -864,4 +875,38 @@ test("a profile that isn't the main one has its own apps and devices", async () 
   expect(within(passwords).getByText("Kodi")).toBeTruthy();
   expect(within(passwords).getByText(/not used yet/)).toBeTruthy();
   expect(within(screen.getByRole("region", { name: "Jellyfin apps" })).getByText("None.")).toBeTruthy();
+});
+
+test("Quick Connect names the country an app asked from, in bold, with the list's credit", async () => {
+  const dbip = { text: "IP Geolocation by DB-IP", link: "https://db-ip.com" };
+  signedIn({
+    "POST /api/v1/quick-connect/lookup": () => ({
+      status: 200,
+      body: { ...waiting, place: { kind: "country", country: "PT", places_by: dbip } },
+    }),
+  });
+  start("/account/quick-connect");
+  await userEvent.type(await screen.findByLabelText("Code from the app"), "482913");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  const from = (await screen.findByText("Portugal")).closest("dd") as HTMLElement;
+  expect(screen.getByText("Portugal").tagName).toBe("STRONG");
+  expect(from.textContent).toBe("Portugal · 203.0.113.42");
+  expect(screen.getByText("This app asked from outside your home.")).toBeTruthy();
+  expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
+});
+
+test("Quick Connect from a private network that isn't the home's says so, cautions, and credits no list", async () => {
+  signedIn({
+    "POST /api/v1/quick-connect/lookup": () => ({
+      status: 200,
+      body: { ...waiting, address: "10.8.0.6", home_network: false, place: { kind: "private" } },
+    }),
+  });
+  start("/account/quick-connect");
+  await userEvent.type(await screen.findByLabelText("Code from the app"), "482913");
+  await userEvent.click(screen.getByRole("button", { name: "Continue" }));
+  const from = (await screen.findByText("Private network")).closest("dd") as HTMLElement;
+  expect(from.textContent).toBe("Private network · 10.8.0.6");
+  expect(screen.getByText("This app asked from outside your home.")).toBeTruthy();
+  expect(screen.queryByText(/^Places:/)).toBeNull();
 });

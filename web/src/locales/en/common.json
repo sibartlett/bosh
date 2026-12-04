@@ -95,5 +95,12 @@
     "tb": "{{n}} TB",
     "mbps": "{{n}} Mbps",
     "kbps": "{{n}} kbps"
+  },
+  "places": {
+    "home": "Home network",
+    "private": "Private network",
+    "tailscale": "Tailscale",
+    "away": "Away from home",
+    "credit": "Places: <by/>"
   }
 }

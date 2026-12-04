@@ -12,6 +12,7 @@ import { useSearchParams } from "react-router";
 import { Segmented } from "../account/parts";
 import { andList, count, date, decimal, duration, size } from "../format";
 import { locale, t as word } from "../i18n";
+import { PlaceLine, placeName, PlacesCredit, type Place } from "../places";
 import { Icon, LaterBox, Notice, Problem, Skeleton } from "../ui";
 import { ChartCard, type Series } from "./Chart";
 import { knownZone } from "./work";
@@ -410,15 +411,26 @@ function sendingName(line: Sending): string {
   return line.profile?.name ?? line.address ?? word("activity:dashboard.sending.others");
 }
 
-/** What's under a line's name: its device and app, where it is, and its address beside a profile. */
-function sendingAbout(line: Sending): string {
+/**
+ * What's under a line's name: its device and app, then where it is
+ * (places.tsx), with its address beside a profile ("Home network · 192.168.1.40",
+ * "United Kingdom · 81.2.69.160"); a line with no sign-in is named by its
+ * address, so only its place.
+ */
+function SendingAbout({ line }: { line: Sending }) {
   const device = line.device ? deviceWords(line.device) : null;
   const app = line.device?.kind === "jellyfin" ? line.device.app : null;
-  const where =
-    line.address == null
-      ? word("activity:dashboard.sending.othersLine")
-      : word(`activity:dashboard.sending.${line.home ? "home" : "away"}`);
-  return [device, app, where, line.profile ? line.address : null].filter(Boolean).join(" · ");
+  const about = [device, app].filter(Boolean).join(" · ");
+  if (line.address == null) return <>{word("activity:dashboard.sending.othersLine")}</>;
+  const home = word("activity:dashboard.sending.home");
+  const place: Place | null | undefined =
+    line.place ?? (line.home ? { kind: "home" } : line.home === false ? { kind: "none" } : null);
+  return (
+    <>
+      {about && `${about} · `}
+      {line.profile ? <PlaceLine place={place} address={line.address} home={home} /> : placeName(place, home)}
+    </>
+  );
 }
 
 /** Who Bosh is sending to now, the busiest first, each with a bar of its share of it all. */
@@ -470,7 +482,9 @@ function SendingNow() {
                   {sendingName(line)}
                 </span>
                 <span className="m-fig">{mbps(line.kbps)}</span>
-                <span className="m-sub">{sendingAbout(line)}</span>
+                <span className="m-sub">
+                  <SendingAbout line={line} />
+                </span>
                 <span className="m-bar" aria-hidden="true">
                   <span style={{ width: `${all > 0 ? Math.max(1, (line.kbps / all) * 100) : 0}%` }} />
                 </span>
@@ -480,6 +494,7 @@ function SendingNow() {
           {clients > shown.length && (
             <p className="chart-line send-more">{t("dashboard.sending.more", { count: clients - shown.length })}</p>
           )}
+          <PlacesCredit places={shown.map((line) => line.place)} className="mt-3" />
         </>
       )}
     </section>

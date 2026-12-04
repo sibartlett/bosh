@@ -24,6 +24,10 @@ function asking(more: Record<string, Handler> = {}) {
     "GET /api/v1/network/settings": admin(() => ({ status: 200, body: status })),
     "GET /api/v1/network/devices": admin(() => ({ status: 200, body: [] })),
     "GET /api/v1/network/airplay-pairings": admin(() => ({ status: 200, body: [] })),
+    "GET /api/v1/network/places": admin(() => ({
+      status: 200,
+      body: { on: false, source: "dbip", file_from_config: false, state: "off" },
+    })),
     "GET /api/v1/integrations": admin(() => ({
       status: 200,
       body: { items: [{ id: "tmdb", roles: [], built_in: ["api_key"] }] },

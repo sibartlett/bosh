@@ -13904,6 +13904,180 @@
         "x-access": "session"
       }
     },
+    "/api/v1/network/places": {
+      "get": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Places for addresses: whether they're on, the list, and its state.",
+        "operationId": "get_places",
+        "responses": {
+          "200": {
+            "description": "The settings and state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Turns places on or off, or chooses the list: DB-IP's, downloaded from\ndb-ip.com each month, or a file on the server, read before this\nanswers. Off deletes the downloaded list.",
+        "operationId": "change_places",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PlacesChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body isn't settings, or the config file sets the file (`addressPlaces.setInConfig`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
+    "/api/v1/network/places/update": {
+      "post": {
+        "tags": [
+          "cast"
+        ],
+        "summary": "Try now: downloads DB-IP's list at once, or reads the file again.",
+        "operationId": "update_places",
+        "responses": {
+          "200": {
+            "description": "Asked: the state now",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlacesView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/network/settings": {
       "get": {
         "tags": [
@@ -21200,6 +21374,17 @@
               }
             ]
           },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where that address is (ops.md#places-for-addresses)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "position_ms": {
             "type": "integer",
             "format": "int64",
@@ -27539,6 +27724,17 @@
           "last_used": {
             "type": "string"
           },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where its address is (ops.md#places-for-addresses); none when the\naddress is unknown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profile": {
             "$ref": "#/components/schemas/AppProfile",
             "description": "The profile it's signed in as: its Jellyfin user."
@@ -28642,6 +28838,15 @@
           }
         }
       },
+      "ListMaker": {
+        "type": "string",
+        "description": "Who made the list.",
+        "enum": [
+          "dbip",
+          "geolite2",
+          "other"
+        ]
+      },
       "ListState": {
         "type": "object",
         "description": "Whether a work is in the profile's My List, after a change.",
@@ -28925,6 +29130,17 @@
           },
           "message": {
             "type": "string"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where the line's `address` field is (ops.md#places-for-addresses),\nlooked up as it's read; the line stays as written."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "request": {
             "type": [
@@ -30720,6 +30936,262 @@
             ],
             "format": "int64",
             "description": "The channel's place in the view, from 0; null when it isn't in it."
+          }
+        }
+      },
+      "PlaceKind": {
+        "type": "string",
+        "description": "What a place is.",
+        "enum": [
+          "home",
+          "private",
+          "country",
+          "none"
+        ]
+      },
+      "PlaceView": {
+        "type": "object",
+        "description": "Where an address is.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The country, as an ISO 3166 code; the client names it."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PlaceKind"
+          },
+          "network": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`tailscale`, for a private address in Tailscale's range."
+          },
+          "places_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacesByView",
+                "description": "With a country: the list's credit, for the foot of the page."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PlacesByView": {
+        "type": "object",
+        "description": "The credit a list's maker asks for on each page that shows its places.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its link, where it has one."
+          },
+          "text": {
+            "type": "string",
+            "description": "Its words: \"IP Geolocation by DB-IP\"."
+          }
+        }
+      },
+      "PlacesChange": {
+        "type": "object",
+        "description": "What changes; a field not sent stays.",
+        "properties": {
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file's path on the server: absolute, to a `.mmdb` file."
+          },
+          "on": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Off deletes the downloaded list, and places go at once."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`dbip` or `file`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PlacesDownloadView": {
+        "type": "object",
+        "description": "A download under way.",
+        "required": [
+          "month",
+          "got"
+        ],
+        "properties": {
+          "got": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Bytes so far.",
+            "minimum": 0
+          },
+          "month": {
+            "type": "string",
+            "description": "The month's list it fetches."
+          },
+          "of": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Bytes in all, when the answer said.",
+            "minimum": 0
+          }
+        }
+      },
+      "PlacesListView": {
+        "type": "object",
+        "description": "The list in use.",
+        "required": [
+          "maker",
+          "places_by"
+        ],
+        "properties": {
+          "maker": {
+            "$ref": "#/components/schemas/ListMaker"
+          },
+          "month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its month, `2026-12`: the downloaded one's, or a file's by when it\nwas made."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Another maker's list, by its own description."
+          },
+          "places_by": {
+            "$ref": "#/components/schemas/PlacesByView"
+          }
+        }
+      },
+      "PlacesStateKind": {
+        "type": "string",
+        "description": "What the list is doing.",
+        "enum": [
+          "off",
+          "downloading",
+          "ready",
+          "failed",
+          "stale",
+          "waiting",
+          "unreadable"
+        ]
+      },
+      "PlacesView": {
+        "type": "object",
+        "description": "Places for addresses: on or off, where the list comes from, and its state.",
+        "required": [
+          "on",
+          "source",
+          "file_from_config",
+          "state"
+        ],
+        "properties": {
+          "download": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacesDownloadView",
+                "description": "While downloading."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failing_since": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Since when downloads have failed."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last download failed: `unreachable`, `answer`, `notAList`,\n`tooLarge` or `notSaved`."
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The file's path, with `file`."
+          },
+          "file_from_config": {
+            "type": "boolean",
+            "description": "The config file sets the file (`places_file`): it's changed there."
+          },
+          "file_problem": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the file can't be used: `notAllowed` (an absolute path to a\n`.mmdb` file), `missing`, `notAList` or `tooLarge`."
+          },
+          "list": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlacesListView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_try": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the download is tried next, while one waits."
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "description": "`dbip`, DB-IP's list downloaded each month, or `file`, one on the server."
+          },
+          "state": {
+            "$ref": "#/components/schemas/PlacesStateKind"
+          },
+          "updated": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the list was downloaded, or the file read."
           }
         }
       },
@@ -32980,6 +33452,17 @@
             "type": "string",
             "format": "uuid",
             "description": "The request: approving names it with the code, so a code that ends\nand is given to another app meanwhile isn't approved by mistake."
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where its address is (ops.md#places-for-addresses); none when the\naddress is unknown."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "version": {
             "type": "string",
@@ -35561,6 +36044,17 @@
             "description": "What it's sent now, in kbps: over the last 10 seconds.",
             "minimum": 0
           },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where its address is (ops.md#places-for-addresses); null for the\nshared line."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "profile": {
             "oneOf": [
               {
@@ -35814,6 +36308,17 @@
           },
           "last_used": {
             "type": "string"
+          },
+          "place": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PlaceView",
+                "description": "Where its address is (ops.md#places-for-addresses); none for an\naddress that isn't one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "profile": {
             "$ref": "#/components/schemas/SessionProfile",

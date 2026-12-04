@@ -1,0 +1,110 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT places AS \"on: bool\", source, file, month, updated, failing_since, failure, next_try\n           FROM places_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "on: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "places"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "file",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "file"
+          }
+        }
+      },
+      {
+        "name": "month",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "month"
+          }
+        }
+      },
+      {
+        "name": "updated",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "updated"
+          }
+        }
+      },
+      {
+        "name": "failing_since",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "failing_since"
+          }
+        }
+      },
+      {
+        "name": "failure",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "failure"
+          }
+        }
+      },
+      {
+        "name": "next_try",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "places_settings",
+            "name": "next_try"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "06d03fd9a80466fd4515a699b7297a1892fb5df887db5753538dc2024c27db9c"
+}

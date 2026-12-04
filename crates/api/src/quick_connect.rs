@@ -20,6 +20,7 @@ use crate::auth::{error, session};
 use crate::error::{ApiError, ErrorCode};
 use crate::household::on_home_network;
 use crate::libraries::admin;
+use crate::places::{PlaceView, place_of};
 use crate::time::rfc3339;
 
 /// The code a Jellyfin app shows.
@@ -47,6 +48,9 @@ pub(crate) struct QuickConnectRequestView {
     /// It asked from a local network's address. Until proxies can be named
     /// (phase 1d), a request through a proxy looks local too.
     home_network: bool,
+    /// Where its address is (ops.md#places-for-addresses); none when the
+    /// address is unknown.
+    place: Option<PlaceView>,
     /// When it asked.
     created: String,
     /// When the code ends, unless approved first.
@@ -91,6 +95,7 @@ pub(crate) async fn look_up(
         Ok(waiting) => Json(QuickConnectRequestView {
             id: waiting.id,
             home_network: on_home_network(&waiting.address),
+            place: place_of(&state, &waiting.address),
             app: waiting.app,
             version: waiting.version,
             device: waiting.device,

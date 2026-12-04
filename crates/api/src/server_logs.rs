@@ -26,6 +26,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
+use crate::places::{PlaceView, place_of_ip};
 use crate::time::rfc3339;
 
 /// Lines in a page, unless asked for fewer.
@@ -69,6 +70,26 @@ pub(crate) struct LogLineView {
     /// The request's method and route.
     #[serde(skip_serializing_if = "Option::is_none")]
     route: Option<String>,
+    /// Where the line's `address` field is (ops.md#places-for-addresses),
+    /// looked up as it's read; the line stays as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    place: Option<PlaceView>,
+}
+
+impl LogLineView {
+    /// With the place of the client's address it names, when it names
+    /// one: `from` or `client`, else `address`. The server's own addresses
+    /// (unspecified, loopback or its own, as a listener's) have none.
+    fn placed(mut self, state: &AppState) -> Self {
+        let home = state.places.get().map(::places::Places::home);
+        self.place = ["from", "client", "address"]
+            .iter()
+            .filter_map(|key| self.fields.get(*key).and_then(|v| v.as_str()))
+            .filter_map(::places::parse_address)
+            .find(|ip| !ip.is_unspecified() && !ip.is_loopback() && !home.as_ref().is_some_and(|h| h.is_own(*ip)))
+            .map(|ip| place_of_ip(state, ip));
+        self
+    }
 }
 
 impl From<Shown> for LogLineView {
@@ -83,6 +104,7 @@ impl From<Shown> for LogLineView {
             fields: shown.line.fields,
             request: shown.line.request,
             route: shown.line.route,
+            place: None,
         }
     }
 }
@@ -298,7 +320,7 @@ pub(crate) async fn page(
     let transcoder_connected =
         (log == Log::Transcoder).then(|| state.playback.get().is_some_and(|p| p.transcoder().is_some()));
     Json(LogPage {
-        lines: page.lines.into_iter().map(LogLineView::from).collect(),
+        lines: page.lines.into_iter().map(|l| LogLineView::from(l).placed(&state)).collect(),
         earlier: page.earlier.map(|p| p.to_string()),
         end: page.end.to_string(),
         reaches: page.reaches,
@@ -460,7 +482,8 @@ fn lines(following: Following) -> impl Stream<Item = Result<SseEvent, Infallible
             match read {
                 Ok(lines) => {
                     for shown in lines.into_iter().filter(|s| f.filters.matches(&s.line)) {
-                        let data = serde_json::to_string(&LogLineView::from(shown)).unwrap_or_default();
+                        let data =
+                            serde_json::to_string(&LogLineView::from(shown).placed(&f.state)).unwrap_or_default();
                         f.pending.push_back(SseEvent::default().event("line").data(data));
                     }
                 }
@@ -548,8 +571,12 @@ pub(crate) async fn request(
     if support {
         return support_text(::logs::support::text(&lines, true));
     }
-    Json(RequestLines { lines: lines.into_iter().map(LogLineView::from).collect(), server_reaches, transcoder_reaches })
-        .into_response()
+    Json(RequestLines {
+        lines: lines.into_iter().map(|l| LogLineView::from(l).placed(&state)).collect(),
+        server_reaches,
+        transcoder_reaches,
+    })
+    .into_response()
 }
 
 /// An area logging more, until when.

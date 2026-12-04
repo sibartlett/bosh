@@ -49,6 +49,7 @@ mod needs_match;
 mod network;
 mod paging;
 mod people;
+mod places;
 mod play;
 mod playlists;
 mod problems;
@@ -231,6 +232,8 @@ pub(crate) struct Inner {
     pub(crate) logs: OnceLock<server_logs::LogsState>,
     /// Set once the server casts ([`Api::with_casting`]).
     pub(crate) casting: OnceLock<cast::Casting>,
+    /// Set once the server places addresses ([`Api::with_places`]).
+    pub(crate) places: OnceLock<::places::Places>,
     /// Live TV: set by [`Api::with_live`].
     pub(crate) live: OnceLock<live::Live>,
     /// Watching channels: set by [`Api::with_tuning`].
@@ -338,6 +341,7 @@ impl Api {
             previews: OnceLock::new(),
             logs: OnceLock::new(),
             casting: OnceLock::new(),
+            places: OnceLock::new(),
             live: OnceLock::new(),
             tuning: OnceLock::new(),
             recordings: OnceLock::new(),
@@ -486,6 +490,13 @@ impl Api {
     /// from `watcher` (scanning.md#progress).
     pub fn with_scans(self, scanner: Arc<scan::Scanner>, watcher: Arc<scan::watch::Watcher>) -> Self {
         let _ = self.state.scans.set((scanner, watcher));
+        self
+    }
+
+    /// Places for addresses (ops.md#places-for-addresses): answers carry
+    /// each address's place, and Settings → Network turns the list on.
+    pub fn with_places(self, places: ::places::Places) -> Self {
+        let _ = self.state.places.set(places);
         self
     }
 
@@ -873,6 +884,8 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(network::forget_device))
         .routes(routes!(network::list_pairings))
         .routes(routes!(network::forget_pairing))
+        .routes(routes!(places::get_places, places::change_places))
+        .routes(routes!(places::update_places))
 }
 
 /// A Schedules Direct connection's own screens: its account, finding and

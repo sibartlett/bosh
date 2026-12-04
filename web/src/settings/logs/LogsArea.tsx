@@ -49,6 +49,7 @@ import {
   type TimeChoice,
 } from "./data";
 import "./logs.css";
+import { placeName, PlacesCredit } from "../../places";
 
 /** Phones scroll the page; wider screens, the lines' own area (DESIGN.md#breakpoints). */
 const PHONE = "(max-width: 680px)";
@@ -1011,6 +1012,12 @@ function Line(props: {
               </span>
             </dd>
           </div>
+          {line.place && (
+            <div>
+              <dt>{t("logs.facts.place")}</dt>
+              <dd>{placeName(line.place)}</dd>
+            </div>
+          )}
           {line.request && (
             <div>
               <dt>{t("logs.facts.request")}</dt>
@@ -1020,6 +1027,7 @@ function Line(props: {
             </div>
           )}
         </dl>
+        {open && <PlacesCredit places={[line.place]} className="mt-2" />}
         <div className="lg-acts">
           {line.request && !props.source && (
             <Link

@@ -1454,7 +1454,10 @@ A box with an icon, a bold first sentence and what to do: **good**
 (`tint`), **trouble** (`well`; busy, offline, waiting, unavailable: a
 work whose folder is out of reach isn't anyone's mistake, so its icon is
 the offline one and never `danger`; on night, `on-night-soft` in a faint
-`on-night` circle), **problem** (`danger-soft`; wrong, refused, failed). Announced as `role="alert"`
+`on-night` circle), **problem** (`danger-soft`; wrong, refused, failed),
+**caution** (`caution-soft` with a `caution` edge at 40% and a `caution`
+icon; a warning to stop and decide, as Quick Connect's request from
+outside the home). Announced as `role="alert"`
 when they report an error the person caused, else `role="status"`.
 
 ### Appearance
@@ -1688,14 +1691,16 @@ Portugal), `/590317/check` (a private network that isn't the home's),
   version quiet beside it, and under it **"Says it's on Living Room Apple
   TV"**: the device's name is the app's own claim, so it's said as one.
 - **From, Asked and Code**: a two-column list under a `line` rule (one
-  column on phones), labels `muted`. From is "Your home network" with the
+  column on phones), labels `muted`. From is "Home network" with the
   house, or, with a pin, where the address is in semibold ("Portugal",
   "Private network", or "Away from home" with no place), then the address
   in mono ([Places for addresses](#places-for-addresses)); Asked is the
   relative time; Code is the code in mono, spaced "482 913", with "ends
   in 9 minutes", which counts down and, at the end, sends the person back
   to Enter with "That code ended before it was approved." A request from
-  away adds a caution notice, "This app asked from outside your home."
+  away adds a **caution** notice ([Notices](#notices)), "This app asked
+  from outside your home."; the last check, "Is this code on a screen in
+  front of you right now?", stays a neutral **trouble** notice.
 - **The profile choice**: "Sign it in as", radios in a `fieldset` whose
   rows are a face, the name and a quiet line ("You", or "Asks for Kids's
   PIN" with a lock), 56px tall; the chosen row `tint` with a 1.5px
@@ -1972,8 +1977,9 @@ busiest first:
   kbps under 1 Mbps, so nothing that's being sent reads as 0.
 - **Under the name**, `muted` `text-xs`, wrapping rather than cut short
   (a tooltip is no use on a phone or a TV): the device as the session card
-  names it, a Jellyfin app's name and version, **At home** or **Away from
-  home**, and the address beside a profile.
+  names it, a Jellyfin app's name and version, where it is (**Home
+  network**, a country, **Private network**, or **Away from home**), and
+  the address beside a profile.
 - **The bar**: its share of everything being sent, in `chart-2`, drawn for
   the eye only (the figure carries it): a share isn't a ratio to a limit,
   so it isn't a `meter`.
@@ -2937,8 +2943,9 @@ addresses** group picks the list's state, and `?places=` opens each
 - **How it reads**: the place first, then `·` and the address in mono,
   which never goes: "Portugal · 203.0.113.42". The dot and the address
   wrap together.
-  - **Home network** for the server's own network (Quick Connect says
-    "Your home network", Sending now "At home", Apps "the home network").
+  - **Home network** for the server's own network, in every list and
+    detail line (Quick Connect, Sending now and Apps too); **Home** on a
+    pill, as Activity's session card's.
   - **Private network** for a private address that isn't the home's, a
     VPN or another subnet; **Tailscale** in Tailscale's range.
   - **A country**, by its name in the person's language (the browser's
@@ -2988,6 +2995,12 @@ says what it does and that no address leaves the server.
     file's own heading (whose list, which month, when read). A file Bosh
     can't read is an error on the field naming what it reads: `.mmdb`
     files like DB-IP's or MaxMind's GeoLite2 Country.
+  - **Set in the config file** (`places_file`, built in G1, not drawn):
+    the switch on and disabled, no choice of list, the path read-only in
+    a `well` field with no border, its hint naming `places_file`, and no
+    **Use this file**. The facts and credit as for a file.
+- In the web client the section follows Casting's devices and AirPlay
+  pairings, the network's other sections, before the later note.
 - Turning it off deletes the downloaded list, and places go at once.
 - Phones: one column; the choice keeps its two segments.
 

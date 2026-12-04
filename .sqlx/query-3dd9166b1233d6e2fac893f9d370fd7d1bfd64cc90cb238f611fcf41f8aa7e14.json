@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE places_settings\n         SET places = ?1, source = ?2, file = ?3, month = ?4, updated = ?5, failing_since = ?6,\n             failure = ?7, next_try = ?8\n         WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "3dd9166b1233d6e2fac893f9d370fd7d1bfd64cc90cb238f611fcf41f8aa7e14"
+}

@@ -1,8 +1,9 @@
 // Settings → Network, of it what casting needs (specs/casting.md): the
 // casting switch, with why devices can't be reached where the server sees
 // it; devices added by address, for networks mDNS doesn't cross; and the
-// server's AirPlay pairings, each with Forget. Watching away from home,
-// addresses and relays come later.
+// server's AirPlay pairings, each with Forget; and places for addresses
+// (PlacesSection.tsx). Watching away from home, addresses and relays come
+// later.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
@@ -10,6 +11,7 @@ import { api, call } from "../api";
 import { date } from "../format";
 import type { components } from "../schema";
 import { Badge, Button, Field, Notice, Problem, Skeleton, Switch } from "../ui";
+import { PlacesSection } from "./PlacesSection";
 import { AreaHead, AskFirst, asError, fieldError, LaterNote, Section, useSay } from "./common";
 
 /** Bosh's option to listen on the network, as it takes it: the same in every language. */
@@ -47,6 +49,7 @@ export function NetworkArea() {
           <Casting status={status.data} />
           <AddedDevices />
           <Pairings />
+          <PlacesSection />
         </>
       )}
       <LaterNote>{t("network.later")}</LaterNote>

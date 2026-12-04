@@ -782,5 +782,11 @@
     "badRequestId": "That isn't a request id.",
     "badRaise": "More detail is debug or trace, for an hour.",
     "noLogs": "This server keeps no log files to read."
+  },
+  "addressPlaces": {
+    "notSettings": "The body isn't the settings for places.",
+    "setInConfig": "The config file sets the list's file, so it's changed there.",
+    "unavailable": "Places aren't available yet. Try again.",
+    "unreadable": "The settings for places couldn't be read or written."
   }
 }

@@ -26,6 +26,7 @@ logs.workspace = true
 limits.workspace = true
 metadata.workspace = true
 moving-in.workspace = true
+places.workspace = true
 playback.workspace = true
 rust-embed.workspace = true
 scan.workspace = true
@@ -52,6 +53,7 @@ live-m3u.workspace = true
 live-xmltv.workspace = true
 metadata-tmdb = { workspace = true, features = ["test-util"] }
 moving-in = { workspace = true, features = ["test-util"] }
+places = { workspace = true, features = ["test-util"] }
 schedulesdirect = { workspace = true, features = ["test-util"] }
 scan = { workspace = true, features = ["test-util"] }
 sources-local.workspace = true

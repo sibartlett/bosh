@@ -781,6 +781,12 @@
   width: 14px;
   height: 14px;
 }
+/* A country's name in the away pill, cut if it's long (DESIGN.md#places-for-addresses). */
+.where .where-name {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .where.is-home {
   background: var(--color-tint-soft);
   color: var(--color-primary-strong);

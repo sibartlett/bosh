@@ -10,6 +10,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { Trans, useTranslation } from "react-i18next";
 import { api, call, type Me } from "../api";
 import { when } from "../format";
+import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
 import { aboutFields, AskFirst, asError, fieldError, useSay } from "../settings/common";
 import { Button, Dialog, Field, Icon, Problem, Skeleton, Stale, type IconName } from "../ui";
@@ -127,6 +128,7 @@ export function AppsArea({ me }: { me: Me }) {
               {t("apps.new")}
             </Button>
           </div>
+          <PlacesCredit places={data.jellyfin.map((app) => app.place)} />
         </>
       )}
       {ending && (
@@ -205,6 +207,8 @@ function Row(props: {
   icon: IconName;
   name: string;
   lines: string[];
+  /** Where it was last, under its lines. */
+  place?: ReactNode;
   endLabel: string;
   held: boolean;
   onEnd: () => void;
@@ -222,6 +226,7 @@ function Row(props: {
             {line}
           </small>
         ))}
+        {props.place && <small className="text-sm break-words text-muted">{props.place}</small>}
       </span>
       <Button className="max-sm:ml-[3.375rem]" disabled={props.held} aria-label={props.endLabel} onClick={props.onEnd}>
         {t("apps.end")}
@@ -249,17 +254,14 @@ function JellyfinRow({ app, me, held, onEnd }: { app: JellyfinApp; me: Me; held:
   const name = appName(app);
   const first = when(app.created);
   const last = when(app.last_used);
-  const where = [
-    app.device && app.device !== name ? app.device : null,
-    t("apps.as", { name: app.profile.name }),
-    app.address ? t(app.home_network ? "apps.fromHome" : "apps.from", { address: app.address }) : null,
-  ];
+  const where = [app.device && app.device !== name ? app.device : null, t("apps.as", { name: app.profile.name })];
   return (
     <Row
       id={app.id}
       icon="tv"
       name={name}
       lines={[where.filter(Boolean).join(" · "), `${how(app, me)} · ${t("apps.firstLast", { first, last })}`]}
+      place={app.address ? <PlaceLine place={app.place} address={app.address} /> : undefined}
       endLabel={t("apps.endNamed", { name, last })}
       held={held}
       onEnd={onEnd}

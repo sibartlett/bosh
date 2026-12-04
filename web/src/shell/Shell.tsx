@@ -224,7 +224,7 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
               id="content"
               ref={main}
               tabIndex={-1}
-              className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28${browsing ? "" : "max-w-[1480px]"}`}
+              className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28 ${browsing ? "" : "max-w-[1480px]"}`}
             >
               {children}
             </main>

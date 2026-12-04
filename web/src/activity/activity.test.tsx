@@ -372,6 +372,11 @@ test("the network says what was sent at home and away, and who Bosh is sending t
         device: { kind: "jellyfin", name: "Living Room Apple TV", app: "Swiftfin 1.3" },
         address: "203.0.113.5",
         home: false,
+        place: {
+          kind: "country",
+          country: "PT",
+          places_by: { text: "IP Geolocation by DB-IP", link: "https://db-ip.com" },
+        },
         kbps: 11_800,
       },
       {
@@ -414,11 +419,12 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   await waitFor(() => expect(now.textContent).toMatch(/To 9 clients, 14\.5\sMbps in all, over the last 10 seconds\./));
   const lines = within(now).getAllByRole("listitem");
   expect(lines.map((line) => line.textContent?.replace(/\s/g, " "))).toEqual([
-    "Priya11.8 MbpsLiving Room Apple TV · Swiftfin 1.3 · Away from home · 203.0.113.5",
-    "Sam2.4 MbpsFirefox on Windows · At home · 192.168.1.20",
+    "Priya11.8 MbpsLiving Room Apple TV · Swiftfin 1.3 · Portugal · 203.0.113.5",
+    "Sam2.4 MbpsFirefox on Windows · Home network · 192.168.1.20",
     "198.51.100.91 kbpsAway from home",
   ]);
   expect(now.textContent).toMatch(/And 6 more, slower\./);
+  expect(within(now).getByRole("link", { name: "IP Geolocation by DB-IP" })).toBeTruthy();
   // The network is no longer a later phase.
   expect(screen.getByRole("region", { name: "Later phases" }).textContent).not.toMatch(/The network/);
 });
