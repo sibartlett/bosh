@@ -346,6 +346,184 @@
   letter-spacing: calc(-0.035em * var(--font-display-tracking));
 }
 
+/* Home's status strip: one slim line above the rows for a move from Plex
+   and the first scans, never two. The move leads when one runs, with the
+   scan it waits on as its progress; else the scan with the most left.
+   One action at most. On a phone it wraps to two short lines. */
+.home-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin: 0 0 24px;
+  padding: 6px 8px 6px 14px;
+  border-radius: var(--radius-md);
+  background: var(--color-sunken);
+  color: var(--color-ink-soft);
+  font: var(--text-sm) / 1.4 var(--font-sans);
+}
+.home-strip-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  color: var(--color-primary-soft);
+}
+.home-strip-icon svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.home-strip-icon.is-turning svg {
+  animation: states-pulse 2.4s ease-in-out infinite;
+}
+.home-strip-body {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-width: 0;
+}
+.home-strip-lead {
+  margin: 0;
+  color: var(--color-ink);
+  font: 600 var(--text-sm) / 1.4 var(--font-sans);
+}
+.home-strip-rest {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: 8px;
+  row-gap: 2px;
+  min-width: 0;
+}
+/* A dot before what follows the lead, and between its parts. */
+.home-strip-rest::before,
+.home-strip-rest > :not(:first-child, .sr-only)::before {
+  content: "·";
+  margin-inline-end: 8px;
+  color: var(--color-faint);
+}
+.home-strip-scan::before {
+  margin-inline-end: 0 !important;
+}
+.home-strip-scan {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+}
+.home-strip-lib {
+  color: var(--color-ink);
+}
+.home-strip-count,
+.home-strip-left {
+  font-variant-numeric: tabular-nums;
+}
+.home-strip-bar {
+  display: block;
+  width: 72px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-well);
+  overflow: hidden;
+}
+.home-strip-bar span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--color-accent);
+  transition: inline-size 0.9s linear;
+}
+.home-strip-more {
+  color: var(--color-muted);
+}
+.home-strip-go {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 12px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-full);
+  background: var(--color-raised);
+  color: var(--color-ink);
+  font: 500 var(--text-sm) / 1.2 var(--font-sans);
+  text-decoration: none;
+  cursor: pointer;
+}
+.home-strip-go:hover {
+  background: var(--color-paper);
+}
+.home-strip-go.is-primary {
+  border-color: transparent;
+  background: var(--color-primary);
+  color: var(--color-on-night);
+}
+.home-strip-go.is-primary:hover {
+  background: var(--color-primary-hover);
+}
+.home-strip.is-done {
+  background: var(--color-tint-soft);
+}
+.home-strip.is-done .home-strip-icon {
+  color: var(--color-primary);
+}
+.home-strip.is-quiet .home-strip-lead {
+  font-weight: 600;
+}
+/* A phone: two short lines. The lead and the action, then the rest under
+   the lead; the step's name and the library's are said, not shown. */
+@media (max-width: 680px) {
+  .home-strip {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 10px;
+    row-gap: 0;
+    padding-block: 8px;
+  }
+  .home-strip-body {
+    display: contents;
+  }
+  .home-strip-icon {
+    grid-area: 1 / 1;
+  }
+  .home-strip-lead {
+    grid-area: 1 / 2;
+  }
+  .home-strip-go {
+    grid-area: 1 / 3;
+  }
+  .home-strip-rest {
+    grid-area: 2 / 2 / 3 / 4;
+  }
+  .home-strip-rest::before {
+    content: none;
+  }
+  .home-strip-step-name,
+  .home-strip-paren,
+  .home-strip-lib {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .home-strip-bar {
+    width: 48px;
+  }
+  /* In a move's strip, how many more scans run is on its page. */
+  .home-strip.is-move .home-strip-more {
+    display: none;
+  }
+}
+
 /* The first scan's status, above Home's rows and in each library */
 .scan-status {
   container-type: inline-size;
@@ -754,6 +932,7 @@
 @media (prefers-reduced-motion: reduce) {
   .bone,
   .scan-chip svg,
+  .home-strip-icon svg,
   .notice-button .icon,
   .bar-button .icon {
     animation: none !important;
@@ -765,6 +944,7 @@
   }
   .entry .cover img.reveal,
   .stage-bar span,
+  .home-strip-bar span,
   .server-bar.leaving {
     transition: none;
   }

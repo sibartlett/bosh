@@ -442,7 +442,8 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   read, with time left once the pace can be told), the titles found, each
   person's history as it's read, and the steps checked off with what each
   brought. **Stop** keeps what came over. Home shows administrators one
-  line above the rows (the step, time left, and the way to Moving in),
+  slim line above the rows (the step, the first scan it waits on as its
+  progress, and the way to Moving in), in place of the scan's own,
   and the administrator's indicator lists the move.
 - **When it ends**, Moving in says how it went, with each person's sum
   and what didn't come over, and **See everything that came over** opens

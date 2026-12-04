@@ -1,5 +1,5 @@
-// Home while a library fills: its first scan above the rows, and the works
-// it finds arriving, marked as just found.
+// Home while a library fills: its first scan in the status strip above the
+// rows, and the works it finds arriving, marked as just found.
 import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -81,16 +81,21 @@ test("a first scan shows above Home's rows: the files ready, the time left once 
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   const panel = await screen.findByRole("region", { name: "First scan of Movies" });
-  expect(within(panel).getByText("Working out how long it will take")).toBeTruthy();
-  expect(within(panel).getByText("120 files ready so far")).toBeTruthy();
-  expect(within(panel).getByText("What's found so far can be played.")).toBeTruthy();
+  // One slim line: the files ready, briefly; said whole to screen readers.
+  expect(within(panel).getByText("120 so far")).toBeTruthy();
+  expect(
+    within(panel).getByText("120 files ready so far. Working out the time left… What's found so far can be played."),
+  ).toBeTruthy();
   // It comes before the rows.
   const shelf = screen.getByRole("heading", { name: "Recently Added in Movies" });
   expect(panel.compareDocumentPosition(shelf) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
   status = { ...scanning, seconds_left: 300 };
-  expect(await within(panel).findByText("About 5 minutes left")).toBeTruthy();
-  expect(within(panel).getByText("120 of 400 files ready")).toBeTruthy();
+  expect(await within(panel).findByText("~5 min")).toBeTruthy();
+  expect(within(panel).getByText("120 / 400")).toBeTruthy();
+  expect(
+    within(panel).getByText("120 of 400 files ready. About 5 minutes left. What's found so far can be played."),
+  ).toBeTruthy();
   expect(
     (within(panel).getByRole("progressbar", { name: "Movies's first scan, files ready" }) as HTMLProgressElement).value,
   ).toBe(0.3);
@@ -169,7 +174,7 @@ test("a first scan with nothing found yet shows above Home's empty state", async
   expect(await screen.findByText("Nothing here yet")).toBeTruthy();
   stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
   expect(await screen.findByRole("region", { name: "First scan of Movies" })).toBeTruthy();
-  expect(screen.getByText("0 files ready so far")).toBeTruthy();
+  expect(screen.getByText("0 so far")).toBeTruthy();
 });
 
 test("works a scan finds arrive marked as just found; those there before aren't", async () => {

@@ -366,12 +366,13 @@ time left on the end's status.
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
-  started or should know of: the first scan (how many files are ready
-  and the time left once the pace is known, with Details to its stages in
-  Settings for administrators; works arrive in Recently Added as they're
-  found), a move from Plex with its
-  steps ([moving-in.md](moving-in.md#progress-and-the-report)), a pairing
-  waiting to be confirmed.
+  started or should know of, in one slim strip, never stacked: a move from
+  Plex with its step, and the first scan it waits on as its progress
+  ([moving-in.md](moving-in.md#progress-and-the-report)); else the first
+  scan (how many files are ready and the time left once the pace is known,
+  with Details to its stages in Settings for administrators; with several,
+  the one with the most left and how many more; works arrive in Recently
+  Added as they're found); a pairing waiting to be confirmed.
 
 ## Libraries
 

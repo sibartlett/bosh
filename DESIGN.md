@@ -1452,10 +1452,28 @@ one set of rows (`queue.js`, `queue.css`; **Mockup states → Queue**).
 
 - Playback progress: a thin `spring` bar on art, a `progress` element named
   "Playback progress".
-- The scan status (`?state=filling#home`): time left once known, and one
-  bar of files ready, for everyone; administrators also get Details,
-  which opens the stages (found, read, grouped, identified, fetched, each
-  with a count) in Settings.
+- Home's status strip (`?state=filling#home`): one slim `sunken` line above
+  the rows, about 48px tall, never two. A move from Plex leads when one
+  runs ("Moving in from Plex · finding titles here (step 5 of 13)"), with
+  the first scan it waits on as its progress ("TV Shows 595 / 6,638", a
+  thin bar, "~9 min") and **See how it's going**; waiting for Plex or the
+  sign-in, the reason and its one action (**Sign in with Plex** in
+  `primary`). With no move, the first scan alone ("First scan of TV Shows
+  · 595 / 6,638 · bar · ~9 min" and Details for administrators, which
+  opens the stages in Settings); several scans show the one with the most
+  left, "+N more" folded into the link; finished, `tint-soft` with a check,
+  the files ready and **Dismiss**. A profile whose Plex history is coming
+  sees one quiet line, with the first scan's progress while one runs, and
+  no action. The scan that leads keeps the lead while it runs. Screen
+  readers hear the whole status: the library, the time left, that what's
+  found so far can be played, and each library that finished.
+  On a phone it wraps to two short lines (the lead and the action, then
+  the rest), the step's and library's names said rather than shown. The
+  bar's fill doesn't move with reduced motion.
+- A library's own first scan (`?state=filling#library`): time left once
+  known, and one bar of files ready, for everyone; administrators also get
+  Details, which opens the stages (found, read, grouped, identified,
+  fetched, each with a count) in Settings.
 - The server bar, under the top bar: out of reach (retrying, with Try
   now), connected again, or a newer server (Reload, Later).
 
@@ -2272,11 +2290,12 @@ every state below.
   sign-in** are `trouble` notices at the top (offline icon; key icon with
   **Sign in with Plex**), the current mark outlined; **Stopped** says what
   stayed and offers **Move in again** and the report.
-- **Elsewhere while it runs**: Home shows administrators one `sunken` line
-  above the rows, as the first scan does ("Moving in from Plex", the step,
-  time left, a bar, **See how it's going**; waiting or signed out, the
-  reason and the action), and a profile whose history is coming one quiet
-  line ("What you watched on Plex is on its way."); the indicator lists
+- **Elsewhere while it runs**: Home's status strip (see
+  [Progress and status bars](#progress-and-status-bars)) leads with the
+  move for administrators ("Moving in from Plex", the step, the first scan
+  it waits on as its progress, **See how it's going**; waiting or signed
+  out, the reason and the action), and a profile whose history is coming
+  sees one quiet line ("What you watched on Plex is on its way."); the indicator lists
   the move (and whether it waits); Activity → Tasks gives it a card of its
   own while it runs, first, with **Open** in place of Pause,
   since it's stopped where it's run.
