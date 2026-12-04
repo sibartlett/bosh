@@ -41,6 +41,7 @@ const kind = (more: Partial<Kind> = {}): Kind => ({
   off_for: [],
   state: "waiting",
   making: [],
+  retrying: [],
   waiting: "quiet_hours",
   asked_now: false,
   can_make_now: true,

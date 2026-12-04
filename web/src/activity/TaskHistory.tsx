@@ -4,16 +4,16 @@
 // numbers sit above the rows, and for seek previews the last 7 nights.
 // A night's seek previews are one row; failures never fold.
 import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState, type Ref } from "react";
+import { useRef, useState, type Ref } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { Segmented } from "../account/parts";
 import { api, call } from "../api";
-import { count, date } from "../format";
+import { count, date, percent } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
-import { Button, controlClass, Field, Icon, Problem, Skeleton } from "../ui";
+import { Button, controlClass, cx, Field, Icon, Problem, Skeleton, Spinner } from "../ui";
 import { jobsQuery, subjectWords, timeOf } from "./data";
 import { backgroundQuery } from "./background";
 import {
@@ -26,6 +26,8 @@ import {
   jobsOf,
   knownZone,
   previewFailuresQuery,
+  reasonWords,
+  TRYING_AGAIN_MS,
   previewRunsQuery,
   runItemsQuery,
   runKindName,
@@ -46,6 +48,7 @@ import {
 const NAMES_ITEMS: ReadonlySet<string> = new Set(["playback.previews", "playback.probe"]);
 
 type FailedFile = components["schemas"]["BackgroundFailedFile"];
+type FailedFiles = components["schemas"]["BackgroundFailedList"];
 
 /** Where each job kind's pages have got to: the next page's start, or done. */
 type Cursors = Record<string, string | null>;
@@ -157,15 +160,21 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
   const runs = useRuns(kinds, failed);
   const stats = useQuery(statsQuery);
   const withFiles = kind === null || kind === "previews";
-  const files = useQuery({ ...previewFailuresQuery, enabled: withFiles, refetchInterval: 60_000 });
+  // Asked again sooner while one is being tried again, to say how it's going.
+  const files = useQuery({
+    ...previewFailuresQuery,
+    enabled: withFiles,
+    refetchInterval: (query) =>
+      query.state.data?.items.some((f) => f.retry?.state === "waiting" || f.retry?.state === "making")
+        ? TRYING_AGAIN_MS
+        : 60_000,
+  });
   const jobs = useQuery(jobsQuery);
-  // What was asked to try again stays shown, saying so, after it leaves the lists it came from.
-  const [triedFiles, setTriedFiles] = useState<ReadonlyMap<string, FailedFile>>(new Map());
+  // A run asked to try again stays shown, saying so, after it leaves the list it came from.
+  // (A file's row says so itself: the server keeps it marked till it ends.)
   const [triedJobs, setTriedJobs] = useState<ReadonlySet<string>>(new Set());
   const tried: Tried = {
-    file: (file) => triedFiles.get(file.file)?.failed === file.failed,
     run: (run) => triedJobs.has(run),
-    onFile: (file) => setTriedFiles((m) => new Map(m).set(file.file, file)),
     onRun: (run) => setTriedJobs((s) => new Set(s).add(run)),
   };
   const pages = runs.data?.pages ?? [];
@@ -185,10 +194,7 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
     : 0;
   const shownRuns = loaded.filter((r) => new Date(r.ended).getTime() >= frontier);
   const fileRows: Row[] = withFiles
-    ? [
-        ...(files.data?.items ?? []),
-        ...[...triedFiles.values()].filter((f) => !files.data?.items.some((g) => g.file === f.file)),
-      ]
+    ? (files.data?.items ?? [])
         .filter((f) => new Date(f.failed).getTime() >= frontier)
         .map((file) => ({
           type: "file" as const,
@@ -330,18 +336,15 @@ function timeWords(row: Row, zone?: string): string {
 
 /** Who keeps what was asked to try again. */
 type Tried = {
-  /** This failure of the file, not a later one. */
-  file: (file: FailedFile) => boolean;
   /** This run's job, not a later run of it. */
   run: (run: string) => boolean;
-  onFile: (file: FailedFile) => void;
   onRun: (run: string) => void;
 };
 
 function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: boolean; tried: Tried; zone?: string }) {
   const { t } = useTranslation("activity");
   const [open, setOpen] = useState(false);
-  if (row.type === "file") return <FileRow row={row} tried={tried} zone={zone} />;
+  if (row.type === "file") return <FileRow row={row} zone={zone} />;
   if (row.type === "night") {
     const done = row.runs.reduce((n, r) => n + r.done, 0);
     const fails = row.runs.reduce((n, r) => n + r.failed, 0);
@@ -555,30 +558,16 @@ function RetryJob({ job, run, what, tried }: { job: string; run: string; what: s
   );
 }
 
-/** Why a seek preview couldn't be made, in plain words. */
-function reasonWords(reason: string): string {
-  switch (reason) {
-    case "unreadable":
-      return t("activity:tasks.reasons.unreadable");
-    case "refused":
-      return t("activity:tasks.reasons.refused");
-    case "answer_unreadable":
-      return t("activity:tasks.reasons.answerUnreadable");
-    case "ffprobe":
-      return t("activity:tasks.reasons.notRead");
-    case "probe_too_long":
-      return t("activity:tasks.reasons.tooLong");
-    case "transcoder_refused":
-      return t("activity:tasks.reasons.transcoderRefused");
-    default:
-      return t("activity:tasks.reasons.other");
-  }
-}
-
-function FileRow({ row, tried, zone }: { row: Extract<Row, { type: "file" }>; tried: Tried; zone?: string }) {
+/**
+ * A file seek previews couldn't be made for. Try again gives way in the row
+ * to how it's going, and then what came of it, in place: the server keeps
+ * it marked till it ends. Focus stays on the row's outcome.
+ */
+function FileRow({ row, zone }: { row: Extract<Row, { type: "file" }>; zone?: string }) {
   const { t } = useTranslation("activity");
   const say = useSay();
   const client = useQueryClient();
+  const out = useRef<HTMLSpanElement>(null);
   const file = row.file;
   const retry = useMutation({
     mutationFn: () =>
@@ -588,26 +577,64 @@ function FileRow({ row, tried, zone }: { row: Extract<Row, { type: "file" }>; tr
         }),
       ),
     onSuccess: () => {
-      say(t("tasks.history.tryingFileSaid"));
-      tried.onFile(file);
+      // The button goes: its place says how it's going, and focus moves there.
+      out.current?.focus();
+      client.setQueryData<FailedFiles>(previewFailuresQuery.queryKey, (list: FailedFiles | undefined) =>
+        list
+          ? {
+              ...list,
+              items: list.items.map((f) =>
+                f.file === file.file ? { ...f, retry: { state: "waiting" as const, same_way: false } } : f,
+              ),
+            }
+          : list,
+      );
       void client.invalidateQueries({ queryKey: backgroundQuery.queryKey });
     },
     onError: (error) => say(error.message),
   });
+  const state = file.retry?.state;
+  const trying = state === "waiting" || state === "making";
+  const made = state === "made";
+  const ended = file.retry?.ended ? timeOf(new Date(file.retry.ended), zone) : "";
   return (
-    <li className="tk-row is-failed">
+    <li className={cx("tk-row", trying ? "is-retrying" : !made && "is-failed")}>
       <time dateTime={row.ended.toISOString()}>{timeOf(row.ended, zone)}</time>
       <span className="tk-what">
         <strong>{workName("previews")}</strong>
         <span>{file.library.name}</span>
-        <small className="path">{file.path}</small>
+        {!made && <small className="path">{file.path}</small>}
       </span>
-      <span className="tk-out">
-        <Icon name="alert" className="tk-caution" />
-        <span>{tried.file(file) ? t("tasks.history.triedFile") : reasonWords(file.reason)}</span>
+      <span className="tk-out" ref={out} tabIndex={-1}>
+        {trying ? <Spinner /> : made ? <Icon name="check" /> : <Icon name="alert" className="tk-caution" />}
+        <span>
+          {trying ? (
+            state === "making" && file.retry?.progress != null ? (
+              <Trans
+                t={t}
+                i18nKey="tasks.history.retryAt"
+                values={{ pct: percent(file.retry.progress) }}
+                components={{ num: <span className="num" /> }}
+              />
+            ) : state === "making" ? (
+              t("tasks.history.retryMaking")
+            ) : (
+              t("tasks.history.retryWaiting")
+            )
+          ) : made ? (
+            t("tasks.history.madeAgain", { time: ended })
+          ) : state === "failed" ? (
+            t(file.retry?.same_way ? "tasks.history.failedAgainSame" : "tasks.history.failedAgain", {
+              time: ended,
+              why: reasonWords(file.reason),
+            })
+          ) : (
+            reasonWords(file.reason)
+          )}
+        </span>
       </span>
       <span className="tk-act">
-        {!tried.file(file) && (
+        {!trying && !made && (
           <Button
             kind="quiet"
             className="act-small"

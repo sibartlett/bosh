@@ -5,11 +5,11 @@
 // has failures comes first, in full; what's up to date or next at a time
 // after, small, and on phones folded to a line whose name opens it.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
-import { andList, count, when } from "../format";
+import { andList, count, percent, when } from "../format";
 import { t as i18nT } from "../i18n";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
@@ -49,6 +49,8 @@ export interface CardModel {
   tone: Tone;
   icon: IconName | "spinner";
   state: string;
+  /** How far the one video it's on has got, after the state: "· 38 %". */
+  pct?: number;
   line?: string;
   /** Change quiet hours, under the state. */
   quietLink?: boolean;
@@ -56,6 +58,8 @@ export interface CardModel {
   last?: string;
   /** What failed: files of a run, runs waiting to try again, or the last run itself. */
   fails?: { of: "files" | "runs" | "run"; count: number; words: string; retry: boolean };
+  /** Failures being tried again, in place of the failures' box until they end: how many, and which it's on. */
+  trying?: { count: number; on: string; progress: number | null };
   actions: Action[];
 }
 
@@ -323,6 +327,18 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
         retry: true,
       }
     : undefined;
+  // Tried again, one at a time: which it's on (the one being made, else the next).
+  const retrying = b?.retrying ?? [];
+  const on = retrying.find((r) => r.making) ?? retrying[0];
+  const trying = on
+    ? {
+        count: retrying.length,
+        on: on.title ?? tr("tasks.previews.aVideo"),
+        progress: on.making ? (on.progress ?? null) : null,
+      }
+    : undefined;
+  // How far the video it's on has got: only while it's on one.
+  const pct = b?.making.length === 1 ? (b.making[0]!.progress ?? undefined) : undefined;
   // The server makes none: it has no transcoder to make them with.
   if (data.background === null || b?.waiting === "transcoder") {
     return {
@@ -369,6 +385,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       progress: without,
       last: ranLastNight,
       fails,
+      trying,
       actions: ["resume"],
     };
   }
@@ -378,10 +395,15 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       tone: "busy",
       icon: "spinner",
       state: tr("tasks.previews.asked"),
-      line: b.making.length ? tr("tasks.previews.askedOn", { titles }) : tr("tasks.previews.askedLine"),
+      line: b.making.length
+        ? pct === undefined
+          ? tr("tasks.previews.askedOn", { titles })
+          : tr("tasks.previews.askedOnAt", { titles, pct: percent(pct) })
+        : tr("tasks.previews.askedLine"),
       progress: without,
       last: madeLastNight,
       fails,
+      trying,
       actions: ["backToQuiet", "pause"],
     };
   }
@@ -393,6 +415,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       tone: "busy",
       icon: "spinner",
       state: tr("tasks.state.workingOn", { what: titles }),
+      pct,
       line: opened
         ? tr("tasks.previews.opened")
         : hours
@@ -407,6 +430,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       progress: withNights,
       last: opened ? last : madeLastNight,
       fails,
+      trying,
       actions: ["pause"],
     };
   }
@@ -415,12 +439,18 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       id,
       tone: "done",
       icon: "check",
-      state: fails
-        ? tr("tasks.state.upToDateBut", { count: failed, shown: count(failed) })
-        : tr("tasks.state.upToDate"),
+      // Those being tried again are still failures until they're made.
+      state:
+        failed + retrying.length
+          ? tr("tasks.state.upToDateBut", {
+              count: failed + retrying.length,
+              shown: count(failed + retrying.length),
+            })
+          : tr("tasks.state.upToDate"),
       line: tr("tasks.previews.all", { count: b.files, shown: count(b.files) }),
       last,
       fails,
+      trying,
       actions: [],
     };
   }
@@ -434,6 +464,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       progress: withNights,
       last: ranLastNight,
       fails,
+      trying,
       actions: ["pause"],
     };
   }
@@ -446,6 +477,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       progress: withNights,
       last: ranLastNight,
       fails,
+      trying,
       actions: ["pause"],
     };
   }
@@ -458,8 +490,55 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
     progress: withNights,
     last: ranLastNight,
     fails,
+    trying,
     actions: [...(b.can_make_now ? (["makeNow"] as const) : []), "pause"],
   };
+}
+
+/**
+ * What came of failures tried again, said politely once the last of them
+ * ends: which were made, and how many failed again (the same way, or not).
+ */
+export function useRetriesSaid(background: Background | null | undefined) {
+  const { t } = useTranslation("activity");
+  const say = useSay();
+  const client = useQueryClient();
+  const watched = useRef(new Map<string, string>());
+  const retrying = background?.kinds.find((k) => k.kind === "previews")?.retrying;
+  const ids = (retrying ?? []).map((r) => r.file).join(" ");
+  useEffect(() => {
+    if (!retrying) return;
+    for (const r of retrying) watched.current.set(r.file, r.title ?? t("tasks.previews.aVideo"));
+    if (retrying.length || !watched.current.size) return;
+    const ended = [...watched.current];
+    watched.current.clear();
+    void client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 }).then((list) => {
+      const outcome = (file: string) => list.items.find((f) => f.file === file)?.retry;
+      const made = ended.filter(([file]) => outcome(file)?.state === "made").map(([, what]) => what);
+      const again = ended.filter(([file]) => outcome(file)?.state === "failed");
+      const same = again.every(([file]) => outcome(file)?.same_way);
+      if (!made.length && !again.length) return;
+      if (made.length + again.length === 1) {
+        const [, what] = ended.find(([file]) => outcome(file)) ?? ["", ""];
+        say(
+          made.length
+            ? t("tasks.fails.madeSaid", { what })
+            : t(same ? "tasks.fails.againSaid" : "tasks.fails.againOtherSaid", { what }),
+        );
+      } else if (made.length) {
+        const n = again.length;
+        say(
+          [
+            t("tasks.fails.workedSaid", { what: andList(made) }),
+            n ? t(same ? "tasks.fails.othersAgain" : "tasks.fails.othersFailed", { count: n, shown: count(n) }) : "",
+          ]
+            .filter(Boolean)
+            .join(" "),
+        );
+      } else say(t(same ? "tasks.fails.allAgain" : "tasks.fails.allFailed"));
+    });
+    // The list's files say when it changed; the rest is read through it.
+  }, [ids, retrying === undefined]);
 }
 
 /** A card: in full, or small; on phones a small one folds to a line its name opens. */
@@ -549,7 +628,10 @@ function CardBody({
       <div className={`wk-state is-${card.tone}`}>
         {card.icon === "spinner" ? <Spinner className="wk-icon" /> : <Icon name={card.icon} className="wk-icon" />}
         <p>
-          <strong>{card.state}</strong>
+          <strong>
+            {card.state}
+            {card.pct !== undefined && <span className="wk-pct"> · {percent(card.pct)}</span>}
+          </strong>
           {card.line && <span>{card.line}</span>}
           {card.quietLink && (
             <span>
@@ -578,9 +660,50 @@ function CardBody({
         </div>
       )}
       {card.last && <p className="wk-last">{card.last}</p>}
-      {card.fails && <Fails card={card} name={name} onHistory={onHistory} />}
+      {card.trying ? (
+        <Trying card={card} name={name} onHistory={onHistory} />
+      ) : (
+        card.fails && <Fails card={card} name={name} onHistory={onHistory} />
+      )}
       <Actions card={card} name={name} onHistory={onHistory} />
     </>
+  );
+}
+
+/** Failures being tried again: how many, which it's on and how far, and See which. */
+function Trying({
+  card,
+  name,
+  onHistory,
+}: {
+  card: CardModel;
+  name: string;
+  onHistory: (id: WorkId, failed?: boolean) => void;
+}) {
+  const { t } = useTranslation("activity");
+  const trying = card.trying!;
+  return (
+    <div className="wk-fail is-trying">
+      <Spinner className="wk-icon" />
+      <p>
+        {trying.count === 1
+          ? t("tasks.fails.tryingIt")
+          : t("tasks.fails.tryingSome", { count: trying.count, shown: count(trying.count) })}
+        <span>
+          {trying.progress === null
+            ? t("tasks.fails.tryingNext", { what: trying.on })
+            : t("tasks.fails.tryingAt", { what: trying.on, pct: percent(trying.progress) })}
+        </span>
+      </p>
+      <Button
+        kind="quiet"
+        className="act-small"
+        aria-label={t("tasks.fails.whichLabel", { kind: name })}
+        onClick={() => onHistory(card.id, true)}
+      >
+        {t("tasks.fails.which")}
+      </Button>
+    </div>
   );
 }
 

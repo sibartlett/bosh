@@ -117,6 +117,11 @@ export function size(bytes: number): string {
   return t(`size.${units[unit] ?? "kb"}`, { n: decimal(rounded, rounded >= 100 ? 0 : 1) });
 }
 
+/** How far, out of 100, kept with its unit on one line: "38 %". */
+export function percent(n: number): string {
+  return `${count(n)}\u00a0%`;
+}
+
 /** A count as it's said: "4,810". */
 export function count(n: number): string {
   return n.toLocaleString(locale());

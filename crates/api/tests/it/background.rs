@@ -34,6 +34,10 @@ struct Server {
     media: tempfile::TempDir,
     api: Api,
     jobs: jobs::Jobs,
+    db: db::Db,
+    context: Context,
+    catalog: catalog::Catalog,
+    connections: integrations::Connections,
 }
 
 impl Drop for Server {
@@ -69,15 +73,22 @@ async fn server(viewer: Option<Viewer>, previews: bool) -> Server {
     );
     let jobs = jobs::Jobs::builder(context.clone(), db.clone()).handler(made.clone()).build();
     made.set_jobs(jobs.clone());
-    let mut api =
-        Api::new(context.clone(), db.clone(), accounts, catalog, connections, jobs.clone(), Arc::new(Signed(viewer)));
+    let mut api = Api::new(
+        context.clone(),
+        db.clone(),
+        accounts,
+        catalog.clone(),
+        connections.clone(),
+        jobs.clone(),
+        Arc::new(Signed(viewer)),
+    );
     if previews {
         api = api.with_previews(made);
     }
     let media = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(media.path().join("Movies")).unwrap();
     std::fs::create_dir_all(media.path().join("Music")).unwrap();
-    Server { _dir: dir, media, api, jobs }
+    Server { _dir: dir, media, api, jobs, db, context, catalog, connections }
 }
 
 impl Server {
@@ -240,4 +251,54 @@ async fn members_and_servers_without_previews_are_refused() {
     let none = server(Some(OWNER), false).await;
     let read = none.send(Method::GET, "/api/v1/libraries/background", None).await;
     assert_eq!(read.status(), StatusCode::SERVICE_UNAVAILABLE);
+}
+
+#[tokio::test]
+async fn a_copys_seek_previews_say_where_they_are() {
+    let s = server(Some(OWNER), true).await;
+    std::fs::write(s.media.path().join("Movies").join("Heat (1995).mkv"), b"heat").unwrap();
+    let movies = s.library("Movies", "movies").await;
+    let location: Uuid = sqlx::query_scalar("SELECT id FROM locations").fetch_one(s.db.read()).await.unwrap();
+    scan::Scanner::new(s.context.clone(), s.catalog.clone(), s.connections.clone())
+        .scan(location, || false)
+        .await
+        .unwrap();
+    let mut video = transcoder_api::MediaStream {
+        kind: transcoder_api::StreamKind::Video,
+        codec: "h264".into(),
+        ..Default::default()
+    };
+    (video.width, video.height) = (Some(1920), Some(800));
+    let info = transcoder_api::MediaInfo { duration_ms: Some(600_000), streams: vec![video], ..Default::default() };
+    for file in s.catalog.files_to_probe(location, 1, None, 10).await.unwrap() {
+        let probed = catalog::Probed {
+            probe: serde_json::to_string(&info).unwrap(),
+            version: 1,
+            media: playback::probe::summary(&info),
+        };
+        assert!(s.catalog.probed(&file, &probed).await.unwrap());
+    }
+    let (work, copy, file): (Uuid, Uuid, Uuid) =
+        sqlx::query_as("SELECT c.work_id, c.id, p.file_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    let uri = format!("/api/v1/works/{work}/previews");
+    // No transcoder is running: its previews can't be made yet.
+    let read = json(s.send(Method::GET, &uri, None).await).await;
+    assert_eq!(read["items"][0]["copy"], copy.to_string());
+    assert_eq!(read["items"][0]["file"], file.to_string());
+    assert_eq!(read["items"][0]["state"], "no_transcoder");
+    // Off for its library, which it names.
+    let off = format!("/api/v1/libraries/{movies}");
+    let changed = s.send(Method::PATCH, &off, Some(json!({ "background": { "previews": false } }))).await;
+    assert_eq!(changed.status(), StatusCode::OK);
+    let read = json(s.send(Method::GET, &uri, None).await).await;
+    assert_eq!(read["items"][0]["state"], "off");
+    assert_eq!(read["items"][0]["library"]["name"], "Movies");
+    // A work that isn't there, and a member, are refused.
+    let nowhere = format!("/api/v1/works/{}/previews", Uuid::from_u128(97));
+    assert_eq!(s.send(Method::GET, &nowhere, None).await.status(), StatusCode::NOT_FOUND);
+    let member = server(Some(MEMBER), true).await;
+    assert_eq!(member.send(Method::GET, &uri, None).await.status(), StatusCode::FORBIDDEN);
 }

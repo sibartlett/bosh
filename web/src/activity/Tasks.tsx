@@ -10,7 +10,7 @@ import { useSearchParams } from "react-router";
 import { count, duration } from "../format";
 import { Icon, Problem, Skeleton, Stale } from "../ui";
 import { jobsQuery, timeOf } from "./data";
-import { cardModels, isSmall, TaskCard } from "./TaskCards";
+import { cardModels, isSmall, TaskCard, useRetriesSaid } from "./TaskCards";
 import { TaskHistory } from "./TaskHistory";
 import { backgroundQuery, hourOf, noneMade } from "./background";
 import {
@@ -59,6 +59,7 @@ export function Tasks() {
     },
     [params, setParams],
   );
+  useRetriesSaid(background.data);
 
   if (kinds.isPending) {
     return (

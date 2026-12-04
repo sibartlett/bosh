@@ -10,7 +10,16 @@
 // foot. My List and the profile's rating sit between Play and More.
 import { PartOf } from "./boxSets/BoxSets";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
+import {
+  Fragment,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+  type ReactNode,
+} from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate, useOutletContext, useParams } from "react-router";
 import { InCollections, useWorkListItems } from "./collections/WorkItems";
@@ -18,7 +27,20 @@ import { api, call, Failure, workQuery, type CopyInfo, type Me, type WorkDetail 
 import type { components } from "./schema";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { useWaiting } from "./waiting";
-import { andList, audioLabel, date, decimal, duration, isHdr, resolution, size, timeLeft } from "./format";
+import {
+  andList,
+  audioLabel,
+  count,
+  date,
+  decimal,
+  duration,
+  isHdr,
+  percent,
+  resolution,
+  size,
+  timeLeft,
+} from "./format";
+import { Announcer, useSay } from "./settings/common";
 import { i18n, locale, t } from "./i18n";
 import { NothingHere } from "./nothingHere";
 import { FromTheStart, PlayButton } from "./play";
@@ -255,7 +277,9 @@ function Loaded({ work }: { work: WorkDetail }) {
       {work.kind === "movie" && <PartOf work={work.id} />}
       <Credits work={work} />
       <InCollections work={work.id} libraryKind={work.library?.kind} />
-      {admin && work.copies.some((c) => (c.files ?? []).length > 0) && <CopiesAndFiles copies={work.copies} />}
+      {admin && work.copies.some((c) => (c.files ?? []).length > 0) && (
+        <CopiesAndFiles work={work.id} copies={work.copies} />
+      )}
     </article>
   );
 }
@@ -851,113 +875,310 @@ function videoLine(file: components["schemas"]["FileInfo"]): string {
  * administrators, folded away at the foot, as what's looked up now and
  * then rather than what the page is for.
  */
-export function CopiesAndFiles({ copies }: { copies: CopyInfo[] }) {
+export function CopiesAndFiles({ work, copies }: { work: string; copies: CopyInfo[] }) {
   const { t } = useTranslation("work");
   const heading = useId();
+  const previews = useQuery(copyPreviewsQuery(work));
   return (
-    <section className="adm-files" aria-labelledby={heading}>
-      <details className="files-fold">
-        <summary>
-          <h2 id={heading}>
-            <Trans t={t} i18nKey="files.title" components={{ pill: <span className="pill" /> }} />
-          </h2>
-          <Icon name="down" />
-        </summary>
-        <p className="files-sub">{t("files.sub")}</p>
-        <ul className="copy-files">
-          {copies.map((copy) => {
-            const files = copy.files ?? [];
-            const { bytes, files: distinct } = copyBytes(copy);
-            const title = [
-              copy.edition,
-              resolution(copy.width, copy.height) ?? t("notYetRead"),
-              copy.dynamic_range ? rangeWord(copy.dynamic_range) : null,
-            ]
-              .filter(Boolean)
-              .join(" · ");
-            return (
-              <li key={copy.id}>
-                <details>
-                  <summary>
-                    <Icon name="down" />
-                    <span className="cf-title">
-                      <strong>{title}</strong>
-                      <small>
-                        {size(bytes)} · {t("files.count", { count: distinct })}
-                      </small>
-                    </span>
-                    <span className={copy.available ? "pill ok" : "pill bad"}>
-                      {copy.available ? t("files.online") : t("files.offline")}
-                    </span>
-                  </summary>
-                  <dl className="probe">
-                    {files.map((file, i) => (
-                      // Parts, in the order it plays them: one file may be two.
-                      <Fragment key={i}>
+    <Announcer>
+      <section className="adm-files" aria-labelledby={heading}>
+        <details className="files-fold">
+          <summary>
+            <h2 id={heading}>
+              <Trans t={t} i18nKey="files.title" components={{ pill: <span className="pill" /> }} />
+            </h2>
+            <Icon name="down" />
+          </summary>
+          <p className="files-sub">{t("files.sub")}</p>
+          <ul className="copy-files">
+            {copies.map((copy) => {
+              const files = copy.files ?? [];
+              const { bytes, files: distinct } = copyBytes(copy);
+              const title = [
+                copy.edition,
+                resolution(copy.width, copy.height) ?? t("notYetRead"),
+                copy.dynamic_range ? rangeWord(copy.dynamic_range) : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <li key={copy.id}>
+                  <details>
+                    <summary>
+                      <Icon name="down" />
+                      <span className="cf-title">
+                        <strong>{title}</strong>
+                        <small>
+                          {size(bytes)} · {t("files.count", { count: distinct })}
+                        </small>
+                      </span>
+                      <span className={copy.available ? "pill ok" : "pill bad"}>
+                        {copy.available ? t("files.online") : t("files.offline")}
+                      </span>
+                    </summary>
+                    <dl className="probe">
+                      {files.map((file, i) => (
+                        // Parts, in the order it plays them: one file may be two.
+                        <Fragment key={i}>
+                          <div>
+                            <dt>{files.length > 1 ? t("files.part", { n: i + 1 }) : t("files.file")}</dt>
+                            <dd className="path">
+                              {file.path}
+                              {!file.available && ` ${t("files.unreachable")}`}
+                            </dd>
+                          </div>
+                          <div>
+                            <dt>{t("files.container")}</dt>
+                            <dd>{file.container ?? t("notYetRead")}</dd>
+                          </div>
+                          <div>
+                            <dt>{t("files.video")}</dt>
+                            <dd>{videoLine(file)}</dd>
+                          </div>
+                          {files.length > 1 && (
+                            <div>
+                              <dt>{t("files.size")}</dt>
+                              <dd>{size(file.size)}</dd>
+                            </div>
+                          )}
+                        </Fragment>
+                      ))}
+                      <div>
+                        <dt>{t("files.audio")}</dt>
+                        <dd>
+                          {copy.audio_tracks.length > 0 ? (
+                            <ul>
+                              {copy.audio_tracks.map((track) => (
+                                <li key={track.id}>{audioLabel(track)}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            t("files.none")
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{t("files.subtitles")}</dt>
+                        <dd>
+                          {copy.subtitle_tracks.length > 0 ? (
+                            <ul>
+                              {copy.subtitle_tracks.map((track) => (
+                                <li key={track.id}>{subtitleLabel(track)}</li>
+                              ))}
+                            </ul>
+                          ) : (
+                            t("files.none")
+                          )}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt>{distinct > 1 ? t("files.totalSize") : t("files.size")}</dt>
+                        <dd>{size(bytes)}</dd>
+                      </div>
+                      {previewsOf(copy.id) && (
                         <div>
-                          <dt>{files.length > 1 ? t("files.part", { n: i + 1 }) : t("files.file")}</dt>
-                          <dd className="path">
-                            {file.path}
-                            {!file.available && ` ${t("files.unreachable")}`}
+                          <dt>{t("files.previews")}</dt>
+                          <dd className="cf-previews">
+                            <CopyPreviews work={work} state={previewsOf(copy.id)!} />
                           </dd>
                         </div>
-                        <div>
-                          <dt>{t("files.container")}</dt>
-                          <dd>{file.container ?? t("notYetRead")}</dd>
-                        </div>
-                        <div>
-                          <dt>{t("files.video")}</dt>
-                          <dd>{videoLine(file)}</dd>
-                        </div>
-                        {files.length > 1 && (
-                          <div>
-                            <dt>{t("files.size")}</dt>
-                            <dd>{size(file.size)}</dd>
-                          </div>
-                        )}
-                      </Fragment>
-                    ))}
-                    <div>
-                      <dt>{t("files.audio")}</dt>
-                      <dd>
-                        {copy.audio_tracks.length > 0 ? (
-                          <ul>
-                            {copy.audio_tracks.map((track) => (
-                              <li key={track.id}>{audioLabel(track)}</li>
-                            ))}
-                          </ul>
-                        ) : (
-                          t("files.none")
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{t("files.subtitles")}</dt>
-                      <dd>
-                        {copy.subtitle_tracks.length > 0 ? (
-                          <ul>
-                            {copy.subtitle_tracks.map((track) => (
-                              <li key={track.id}>{subtitleLabel(track)}</li>
-                            ))}
-                          </ul>
-                        ) : (
-                          t("files.none")
-                        )}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>{distinct > 1 ? t("files.totalSize") : t("files.size")}</dt>
-                      <dd>{size(bytes)}</dd>
-                    </div>
-                  </dl>
-                </details>
-              </li>
-            );
-          })}
-        </ul>
-      </details>
-    </section>
+                      )}
+                    </dl>
+                  </details>
+                </li>
+              );
+            })}
+          </ul>
+        </details>
+      </section>
+    </Announcer>
   );
+
+  function previewsOf(copy: string): CopyPreviewsView | undefined {
+    return previews.data?.items.find((p) => p.copy === copy);
+  }
+}
+
+type CopyPreviewsView = components["schemas"]["CopyPreviewsView"];
+
+/** Why a copy's seek previews couldn't be made, in plain words, as Activity → Tasks says it. */
+function previewsReason(reason: string): string {
+  switch (reason) {
+    case "unreadable":
+      return t("work:files.reasons.unreadable");
+    case "refused":
+      return t("work:files.reasons.refused");
+    case "answer_unreadable":
+      return t("work:files.reasons.answerUnreadable");
+    case "transcoder_refused":
+      return t("work:files.reasons.transcoderRefused");
+    default:
+      return t("work:files.reasons.other");
+  }
+}
+
+/** While a copy's seek previews are being made or wait in line, how often it asks how they're going. */
+const PREVIEWS_AGAIN_MS = 2_000;
+/** How long what came of Try again is "just now". */
+const JUST_NOW_MS = 15 * 60_000;
+
+/** Each copy's seek previews, for administrators (DESIGN.md#hero-and-banner). */
+function copyPreviewsQuery(work: string) {
+  return {
+    queryKey: ["work", work, "previews"],
+    queryFn: () => call(api.GET("/api/v1/works/{id}/previews", { params: { path: { id: work } } })),
+    refetchInterval: (query: { state: { data?: { items: CopyPreviewsView[] } } }) =>
+      query.state.data?.items.some((p) => p.state === "making" || p.state === "waiting") ? PREVIEWS_AGAIN_MS : false,
+  };
+}
+
+/**
+ * A copy's seek previews in a line: made, being made and how far, in line,
+ * couldn't be made with Try again, off for its library, waiting for its
+ * folder, or none for a copy that can't have them. Try again keeps it
+ * marked until it ends, and says what came of it.
+ */
+function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsView }) {
+  const { t } = useTranslation("work");
+  const say = useSay();
+  const client = useQueryClient();
+  // Asked here: what comes of it is said when it ends.
+  const asked = useRef(false);
+  const retry = useMutation({
+    mutationFn: () =>
+      call(
+        api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
+          params: { path: { kind: "previews", file: p.file } },
+        }),
+      ),
+    onSuccess: () => {
+      asked.current = true;
+      say(t("files.previewsTryingSaid"));
+      void client.invalidateQueries({ queryKey: ["work", work, "previews"] });
+    },
+    onError: (error) => say(error.message),
+  });
+  const ended = p.state === "made" || p.state === "failed";
+  useEffect(() => {
+    if (!ended || !asked.current) return;
+    asked.current = false;
+    say(
+      p.state === "made"
+        ? t("files.previewsMadeSaid")
+        : p.same_way
+          ? t("files.previewsAgainSaid")
+          : t("files.previewsAgainOtherSaid"),
+    );
+  }, [ended, p.state, p.same_way, say, t]);
+  const justNow = p.ended ? Date.now() - new Date(p.ended).getTime() < JUST_NOW_MS : false;
+  const pct = p.progress != null && (
+    <>
+      {" · "}
+      <span className="num">{percent(p.progress)}</span>
+    </>
+  );
+  const why = p.reason ? previewsReason(p.reason) : "";
+  const tryAgain = (
+    <Button
+      kind="quiet"
+      className="act-small"
+      aria-label={t("files.previewsTryAgainLabel")}
+      busy={retry.isPending && t("files.previewsTrying")}
+      onClick={(event) => {
+        // Focus goes to the copy, as the button gives way to how it's going.
+        event.currentTarget.closest("details")?.querySelector("summary")?.focus();
+        retry.mutate();
+      }}
+    >
+      {t("files.previewsTryAgain")}
+    </Button>
+  );
+  const sheets =
+    p.sheets != null
+      ? {
+          sheets: t("files.previewsSheets", { count: p.sheets, shown: count(p.sheets) }),
+          size: size(p.bytes ?? 0),
+        }
+      : null;
+  switch (p.state) {
+    case "none":
+      return (
+        <>
+          <Icon name="minus" />
+          <span>{p.strm ? t("files.previewsStrm") : t("files.previewsRemote")}</span>
+        </>
+      );
+    case "off":
+      return (
+        <span>
+          <Trans
+            t={t}
+            i18nKey="files.previewsOff"
+            values={{ name: p.library?.name ?? "" }}
+            components={{ change: <Link to={`/settings/libraries/${p.library?.id ?? ""}`} /> }}
+          />
+        </span>
+      );
+    case "offline":
+      return <span>{t("files.previewsOffline")}</span>;
+    case "made":
+      return p.tried_again && justNow ? (
+        <>
+          <Icon name="check" className="cf-made" />
+          <span>{t("files.previewsMadeAgain", sheets ?? { sheets: "", size: "" })}</span>
+        </>
+      ) : (
+        <span>{t("files.previewsMade", sheets ?? { sheets: "", size: "" })}</span>
+      );
+    case "making":
+      return (
+        <>
+          <Spinner />
+          <span>
+            {p.tried_again
+              ? t("files.previewsMakingAgain")
+              : p.opened
+                ? t("files.previewsOpened")
+                : t("files.previewsMaking")}
+            {pct}
+          </span>
+        </>
+      );
+    case "waiting":
+      return p.tried_again ? (
+        <>
+          <Spinner />
+          <span>{t("files.previewsTrying")}</span>
+        </>
+      ) : (
+        <>
+          <Icon name="clock" />
+          <span>{t("files.previewsWaiting")}</span>
+        </>
+      );
+    case "no_transcoder":
+      return <span>{t("files.previewsNoTranscoder")}</span>;
+    case "failed":
+      return (
+        <>
+          <span>
+            {p.tried_again && p.ended
+              ? t(
+                  justNow
+                    ? p.same_way
+                      ? "files.previewsFailedAgainSame"
+                      : "files.previewsFailedAgain"
+                    : p.same_way
+                      ? "files.previewsFailedSame"
+                      : "files.previewsFailedOther",
+                  { why },
+                )
+              : t("files.previewsFailed", { why })}
+          </span>
+          {tryAgain}
+        </>
+      );
+  }
 }
 
 /* ---- More ---- */

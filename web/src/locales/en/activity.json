@@ -378,7 +378,22 @@
       "tryingSaid_other": "Trying {{shown}} again. Those that fail the same way stay listed.",
       "which": "See which",
       "whichLabel": "{{kind}}: see which failed",
-      "noReason": "It didn't say why."
+      "noReason": "It didn't say why.",
+      "tryingIt": "Trying it again",
+      "tryingSome_one": "Trying {{shown}} video again",
+      "tryingSome_other": "Trying {{shown}} videos again",
+      "tryingNext": "{{what}}: next in line",
+      "tryingAt": "{{what}}: {{pct}}",
+      "madeSaid": "{{what}}: seek previews made.",
+      "againSaid": "{{what}}: failed again, the same way.",
+      "againOtherSaid": "{{what}}: failed again.",
+      "workedSaid": "{{what}} worked.",
+      "othersAgain_one": "{{shown}} other failed again, the same way.",
+      "othersAgain_other": "{{shown}} others failed again, the same way.",
+      "othersFailed_one": "{{shown}} other failed again.",
+      "othersFailed_other": "{{shown}} others failed again.",
+      "allAgain": "They failed again, the same way.",
+      "allFailed": "They failed again."
     },
     "previews": {
       "lastNight_one": "Last night, {{quiet}}: made {{shown}}",
@@ -403,7 +418,8 @@
       "ranLastNight_other": "Last ran last night, {{quiet}}: made {{shown}}",
       "inQuiet": "In quiet hours, until {{to}}.",
       "inQuietMade_one": "In quiet hours, until {{to}}. {{shown}} made tonight.",
-      "inQuietMade_other": "In quiet hours, until {{to}}. {{shown}} made tonight."
+      "inQuietMade_other": "In quiet hours, until {{to}}. {{shown}} made tonight.",
+      "askedOnAt": "Working on {{titles}}, {{pct}}. It still gives way when something plays."
     },
     "progress": {
       "of": "of {{total}} videos",
@@ -474,8 +490,12 @@
       "tryAgainLabel": "Try again: {{what}}",
       "trying": "Trying again…",
       "tryingSaid": "It runs next.",
-      "tryingFileSaid": "Trying that file again. If it fails again, it's listed with why.",
-      "triedFile": "Tried again. If it fails again, it shows here with why."
+      "retryWaiting": "Trying again: next in line",
+      "retryMaking": "Trying again",
+      "retryAt": "Trying again · <num>{{pct}}</num>",
+      "madeAgain": "Made when tried again, {{time}}",
+      "failedAgainSame": "Failed again at {{time}}, the same way. {{why}}",
+      "failedAgain": "Failed again at {{time}}. {{why}}"
     },
     "historyLabel": "{{kind}}: its past runs",
     "nights": {
