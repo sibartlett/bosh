@@ -4,11 +4,12 @@
 // here at the work, as this browser's own Play would, so it plays with this
 // browser's session and its reports keep the profile's place
 // (specs/playback.md#sessions). The other commands are the player's.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { Me } from "../api";
 import type { Opened } from "../player/store";
-import { meQuery } from "../signin/session";
+import { meQuery, nowWatching } from "../signin/session";
 import { profileSwitched, startRemote, type PlayCommand } from "./socket";
 
 export function RemoteLink() {
@@ -52,8 +53,27 @@ export function RemoteLink() {
         go.current(`/play/${command.work}`, { state: opened });
       },
       onSignedOut: () => void client.invalidateQueries({ queryKey: ["me"] }),
-      onProfile: () => void client.invalidateQueries({ queryKey: ["me"] }),
+      onProfile: () => void switchedElsewhere(client),
     });
   }, [account, client]);
   return null;
+}
+
+/**
+ * The session switched profile, perhaps in another tab: who's signed in is
+ * asked again, and a profile other than the one shown is taken up as a
+ * switch here would (`nowWatching`): what plays here stops, as it was the
+ * profile before's (its reports would be refused now), and nothing that
+ * one saw shows to the new one. A switch made here has done so already.
+ */
+export async function switchedElsewhere(client: QueryClient) {
+  const was = client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
+  let me: Me;
+  try {
+    me = await client.fetchQuery({ ...meQuery, staleTime: 0 });
+  } catch {
+    // Signed out, or out of reach: the pages' own asking says so.
+    return;
+  }
+  if (me.profile.id !== was) nowWatching(client, me);
 }

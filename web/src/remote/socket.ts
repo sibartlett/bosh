@@ -139,7 +139,10 @@ interface Handlers {
   onPlay: (command: PlayCommand) => void;
   /** The server closed the socket for the sign-in. */
   onSignedOut: () => void;
-  /** The session switched profile, in another tab or this one: the socket stays, as the new profile. */
+  /**
+   * The session switched profile, in another tab or this one: the socket
+   * stays, as the new profile, and what plays here stops.
+   */
   onProfile: () => void;
 }
 
@@ -273,9 +276,11 @@ function receive(message: ServerMessage) {
       break;
     }
     case "profile":
-      // The new profile's targets follow; what plays here is said again.
+      // The new profile's targets follow. What played here was the profile
+      // before's: it stops (onProfile), and this player is idle as the new
+      // one, never playing the other's title.
       sentKey = "";
-      reportState(state);
+      reportState({ playing: "idle" });
       handlers?.onProfile();
       break;
     case "announced":

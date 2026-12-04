@@ -220,3 +220,29 @@ export const i18n = i18next;
  * `useTranslation`'s, so it redraws when the language changes.
  */
 export const t = i18next.t.bind(i18next);
+
+/**
+ * A sentence kept in a component's state (a notice, what became of a
+ * press), worded each time it's drawn rather than once as it's kept, so a
+ * change of language redraws it in the new one. `words` is given the `t`
+ * above, which follows the language: a component's own `t` keeps the one
+ * it was made in.
+ */
+export interface Sentence {
+  readonly words: (say: typeof t) => string;
+}
+
+/** A sentence to word as it's drawn, by the function given: it's handed the `t` to word it with. */
+export function sentence(words: (say: typeof t) => string): Sentence {
+  return { words };
+}
+
+/** Words that came worded already (the server's, in the language asked for): shown as they are. */
+export function asSaid(text: string): Sentence {
+  return { words: () => text };
+}
+
+/** A kept sentence's words, in the language shown now. */
+export function worded(said: Sentence): string {
+  return said.words(t);
+}

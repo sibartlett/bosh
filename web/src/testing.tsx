@@ -6,6 +6,7 @@ import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { App } from "./App";
+import { i18n } from "./i18n";
 import { forgetPins } from "./live/guide/pins";
 import { forgetListWait } from "./player/layer";
 import { forgetRemote } from "./remote/socket";
@@ -214,4 +215,25 @@ export function remoteSockets({ answers = false }: { answers?: boolean } = {}): 
   }
   vi.stubGlobal("WebSocket", Socket);
   return opened;
+}
+
+/**
+ * Words `area:key` as `text` while `check` runs, and redraws the page in
+ * them, as a change to another language would (only English is built in);
+ * the words are put back after.
+ */
+export async function inOtherWords(area: string, key: string, text: string, check: () => void | Promise<void>) {
+  const before = i18n.getResource("en", area, key) as string;
+  try {
+    i18n.addResource("en", area, key, text);
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+    await check();
+  } finally {
+    i18n.addResource("en", area, key, before);
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
+  }
 }

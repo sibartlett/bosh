@@ -1402,6 +1402,57 @@ async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
     assert!(quiet.is_err(), "nothing for a name");
 }
 
+#[tokio::test]
+async fn an_appearance_chosen_before_one_taken_already_is_let_be() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let choose = |theme: &str, at: i64| json!({ "appearance": { "theme": theme, "chosen_at": at } });
+    // The later choice arrives first (sent as the tab closed); the earlier one, still on its way, after.
+    let (status, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose("slate", 2_000))).await;
+    assert_eq!((status, now["appearance"]["theme"].as_str()), (StatusCode::OK, Some("slate")));
+    let (status, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose("tide", 1_000))).await;
+    assert_eq!((status, now["appearance"]["theme"].as_str()), (StatusCode::OK, Some("slate")), "the last choice wins");
+    // The same choice again (sent twice) and a later one are taken.
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose("slate", 2_000))).await;
+    assert_eq!(now["appearance"]["theme"].as_str(), Some("slate"));
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose("cocoa", 3_000))).await;
+    assert_eq!(now["appearance"]["theme"].as_str(), Some("cocoa"));
+    // Without a time, as before: taken as it comes.
+    let plain = json!({ "appearance": { "theme": "tide" } });
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(plain)).await;
+    assert_eq!(now["appearance"]["theme"].as_str(), Some("tide"));
+    // Another session of the profile orders its own choices: one of its own isn't held back by this one's.
+    let other = sign_in(&s, "Sam", PASSWORD).await;
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&other), Some(choose("slate", 10))).await;
+    assert_eq!(now["appearance"]["theme"].as_str(), Some("slate"));
+}
+
+#[tokio::test]
+async fn a_change_of_picture_reaches_the_profiles_other_clients() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let mut sams = send(&s, Method::GET, "/api/v1/events", Some(&sam), None).await.into_body();
+    let uri = format!("/api/v1/profiles/{sam_profile}/picture");
+    let request = Request::put(&uri)
+        .header("x-requested-with", "web")
+        .header(header::COOKIE, &sam)
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(&b"\x89PNG\r\n\x1a\n0000"[..]))
+        .unwrap();
+    let set = s.api.router().oneshot(request).await.unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let sent = chunk(&mut sams).await;
+    assert!(sent.contains("event: profile_changed\n"), "{sent}");
+    assert!(sent.contains(&format!("\"picture\":\"{uri}?v=")), "{sent}");
+    assert!(sent.contains("\"appearance\":{"), "the appearance comes too: {sent}");
+    // Removed: the picture is null.
+    assert_eq!(call(&s, Method::DELETE, &uri, Some(&sam), None).await.0, StatusCode::NO_CONTENT);
+    let sent = chunk(&mut sams).await;
+    assert!(sent.contains("event: profile_changed\n"), "{sent}");
+    assert!(sent.contains("\"picture\":null"), "{sent}");
+}
+
 async fn chunk(body: &mut Body) -> String {
     let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
     String::from_utf8(frame.into_data().unwrap_or_default().to_vec()).unwrap()

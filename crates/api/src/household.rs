@@ -604,7 +604,14 @@ pub(crate) struct AppearanceChangeRequest {
     fonts: Option<String>,
     #[schema(value_type = Option<TextSizeName>)]
     size: Option<String>,
+    /// When it was chosen, in milliseconds on the client's clock: one
+    /// chosen before another this session's change took already is let be,
+    /// so the last choice wins however the requests arrive.
+    chosen_at: Option<i64>,
 }
+
+/// How many sessions' latest choices are kept before they start afresh.
+const ORDER_KEPT: usize = 4096;
 
 /// Changes a profile's name and languages: by itself, its account's main
 /// profile or an administrator; and its appearance, by itself alone. A
@@ -633,7 +640,8 @@ pub(crate) async fn change_profile(
     Json(request): Json<ProfileChangeRequest>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    let change = ProfileChange {
+    let chosen_at = request.appearance.as_ref().and_then(|a| a.chosen_at);
+    let mut change = ProfileChange {
         name: request.name,
         language: request.language,
         audio_language: request.audio_language,
@@ -645,12 +653,37 @@ pub(crate) async fn change_profile(
             .unwrap_or_default(),
         autoplay: request.playing.and_then(|p| p.autoplay),
     };
+    // Held across the check and the write, so an older choice can't land after a later one.
+    let mut order = if change.appearance.is_empty() { None } else { Some(state.appearance_order.lock().await) };
+    if let (Some(order), Some(at)) = (order.as_deref_mut(), chosen_at) {
+        let key = (id, viewer.session);
+        if order.get(&key).is_some_and(|&last| at < last) {
+            // Chosen before one this session's change took already: the later one stands.
+            change.appearance = AppearanceChange::default();
+        } else {
+            if order.len() >= ORDER_KEPT && !order.contains_key(&key) {
+                order.clear();
+            }
+            order.insert(key, at);
+        }
+    }
     let looks = !change.appearance.is_empty();
     let changed = state.accounts.change_profile(&viewer, id, change).await;
+    drop(order);
     if looks && let Ok(profile) = &changed {
-        state.hub.publish(crate::Event::profile_changed(profile.id, AppearanceView::from(profile.appearance)));
+        publish_changed(&state, profile);
     }
     answer(changed, ProfileView::from)
+}
+
+/// Tells the profile's open clients its appearance and picture as they
+/// are now (`profile_changed`), so each redraws at once.
+fn publish_changed(state: &AppState, profile: &Profile) {
+    state.hub.publish(crate::Event::profile_changed(
+        profile.id,
+        AppearanceView::from(profile.appearance),
+        picture_address(profile.id, profile.picture),
+    ));
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -807,6 +840,7 @@ pub(crate) async fn get_picture(State(state): State<AppState>, headers: HeaderMa
 
 /// Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of
 /// at most 1 MiB): by the profile itself or its account's main profile.
+/// The profile's open clients are told (`profile_changed`).
 #[utoipa::path(
     put,
     path = "/profiles/{id}/picture",
@@ -834,11 +868,16 @@ pub(crate) async fn set_picture(
     if let Err(err) = state.accounts.set_picture(&viewer, id, body.to_vec()).await {
         return error(err);
     }
-    answer(state.accounts.profile(&viewer, id).await, ProfileView::from)
+    let profile = state.accounts.profile(&viewer, id).await;
+    if let Ok(profile) = &profile {
+        publish_changed(&state, profile);
+    }
+    answer(profile, ProfileView::from)
 }
 
 /// Removes a profile's picture: by the profile itself, its account's main
-/// profile, or an administrator.
+/// profile, or an administrator. The profile's open clients are told
+/// (`profile_changed`).
 #[utoipa::path(
     delete,
     path = "/profiles/{id}/picture",
@@ -859,7 +898,13 @@ pub(crate) async fn remove_picture(
     Path(id): Path<Uuid>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    done(state.accounts.remove_picture(&viewer, id).await)
+    let removed = state.accounts.remove_picture(&viewer, id).await;
+    if removed.is_ok()
+        && let Ok(profile) = state.accounts.profile(&viewer, id).await
+    {
+        publish_changed(&state, &profile);
+    }
+    done(removed)
 }
 
 #[derive(Deserialize, ToSchema)]

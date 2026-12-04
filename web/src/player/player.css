@@ -294,6 +294,14 @@
 .p-pill:hover {
   background: var(--color-night-raised);
 }
+/* Skip intro fades as the bars do, and stays in the page while out of sight. */
+.p-skip-intro {
+  transition: opacity 0.25s;
+}
+.p-skip-intro.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
 .p-pill[hidden],
 .p-notice[hidden],
 .p-upnext[hidden] {
@@ -1519,6 +1527,7 @@ body.has-mini main {
   .p-bottom,
   .p-center,
   .p-scrim,
+  .p-skip-intro,
   .p-track,
   .p-thumb,
   .p-volume input,

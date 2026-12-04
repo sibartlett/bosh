@@ -5,7 +5,7 @@
 import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { at, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
+import { at, inOtherWords, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { browserCodes, wordedName } from "./socket";
 
 vi.mock("hls.js", () => ({
@@ -334,6 +334,10 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   expect(tv.textContent).toContain("On another profile");
   await user.click(tv);
   expect(list.getByRole("status").textContent).toContain("is on another profile");
+  // Worded as it's drawn: a change of language redraws it (#206).
+  await inOtherWords("shell", "devices.onAnotherProfileNote", "{{name}}: another profile.", () =>
+    expect(list.getByRole("status").textContent).toBe("Chrome on Android: another profile."),
+  );
   expect(tv.getAttribute("aria-pressed")).toBe("false");
 
   // Choosing a player: the trigger names it, and the panel shows what it plays.
@@ -407,6 +411,11 @@ test("the menu lists the account's players, and Play goes to the one chosen", as
   await vi.waitFor(() => expect(screen.getByRole("button", { name: "Casting and remote control" })).toBeTruthy());
   await user.click(screen.getByRole("button", { name: "Play on Firefox on Linux" }));
   expect(await screen.findByText(/Firefox on Linux is on another profile/)).toBeTruthy();
+  await inOtherWords("remote", "awayOnAnotherProfile", "{{name}}: another profile.", () =>
+    expect(screen.getAllByRole("status").some((s) => s.textContent === "Firefox on Linux: another profile.")).toBe(
+      true,
+    ),
+  );
 
   // Choosing This browser plays here again.
   await user.click(trigger);

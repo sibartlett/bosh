@@ -1,15 +1,15 @@
 // The web client (specs/web.md): first-start setup and signing in, then
 // the shell (DESIGN.md#the-shell) around Home, the libraries, a work's
 // page and search; the player covers the whole window.
-import { useQuery } from "@tanstack/react-query";
-import { lazy, Suspense, useRef, type ReactNode } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Navigate, Outlet, Route, Routes, useLocation, useOutletContext, useParams } from "react-router";
 import { codeFrom, rememberCode } from "./account/quickConnectLink";
 import type { Me } from "./api";
 import { ConfirmAdmin } from "./confirm/ConfirmAdmin";
 import { HomePage } from "./home";
-import { useLanguage, withWords, type Language } from "./i18n";
+import { i18n, useLanguage, withWords, type Language } from "./i18n";
 import { LiveRoute, PlayerLayer, PlayerRoute } from "./player/layer";
 import { LibraryPage } from "./library";
 import { BoxSetPage, EditBoxSetPage } from "./boxSets/BoxSets";
@@ -62,11 +62,12 @@ const SetupPage = lazy(() => withWords(import("./setup/SetupPage"), ["setup", "b
 const InvitePage = lazy(() => withWords(import("./signin/InvitePage"), ["setup"]));
 
 export function App() {
+  useAnswersFollowLanguage();
   useTvFocus();
   // Drawn again when a controller turns TV mode on: pages read it as they draw.
   useTvMode();
   return (
-    <>
+    <SharedEvents>
       <Pages />
       {/* Beside the pages, so what plays carries on from page to page. */}
       <PlayerLayer />
@@ -74,8 +75,44 @@ export function App() {
       <RemoteLink />
       {/* The password again, for any administration request refused until it's confirmed. */}
       <ConfirmAdmin />
-    </>
+    </SharedEvents>
   );
+}
+
+/**
+ * Words the server sends come in the language asked for (`Accept-Language`):
+ * a change of language asks for every answer again, so they follow it
+ * (specs/web.md#languages). What's shown stays until each answer comes.
+ */
+function useAnswersFollowLanguage() {
+  const client = useQueryClient();
+  useEffect(() => {
+    let was = i18n.language;
+    const changed = (now: string) => {
+      if (now === was) return;
+      was = now;
+      void client.invalidateQueries();
+    };
+    i18n.on("languageChanged", changed);
+    return () => i18n.off("languageChanged", changed);
+  }, [client]);
+}
+
+/** The pages before a profile is chosen, or with no one signed in: no event stream there. */
+const noStream = /^\/(sign-in|setup|invite|profiles)(\/|$)/;
+
+/**
+ * One event stream for the shell's pages and the player alike (specs/web.md#shape),
+ * held above both, so moving between them never drops it and an event sent
+ * meanwhile isn't missed. Open while someone is signed in, as the profile
+ * the pages ask who's signed in for; a switch of profile opens it afresh.
+ */
+function SharedEvents({ children }: { children: ReactNode }) {
+  // Only read here: the pages ask who's signed in.
+  const me = useQuery({ ...meQuery, enabled: false });
+  const { pathname } = useLocation();
+  const profile = noStream.test(pathname) || signedOut(me.error) ? undefined : me.data?.profile.id;
+  return <Events profile={profile}>{children}</Events>;
 }
 function Pages() {
   const { t } = useTranslation("shell");
@@ -116,32 +153,11 @@ function Pages() {
       {/* Who's watching?, and a profile's PIN: signed in, before the shell. */}
       <Route path="/profiles" element={<SignedIn beforeProfile>{() => <WhoIsWatchingPage />}</SignedIn>} />
       <Route path="/profiles/:id" element={<SignedIn beforeProfile>{() => <ProfilePinPage />}</SignedIn>} />
-      {/* The player over the whole page, out of the shell, keeps its own
-          event stream: who stopped it, a channel ended, seek previews made. */}
-      <Route
-        path="/play/:work"
-        element={
-          <SignedIn>
-            {(me) => (
-              <Events profile={me.profile.id}>
-                <PlayerRoute />
-              </Events>
-            )}
-          </SignedIn>
-        }
-      />
-      <Route
-        path="/live/watch/:channel"
-        element={
-          <SignedIn>
-            {(me) => (
-              <Events profile={me.profile.id}>
-                <LiveRoute />
-              </Events>
-            )}
-          </SignedIn>
-        }
-      />
+      {/* The player over the whole page, out of the shell; it hears the
+          events of the stream held above both: who stopped it, a channel
+          ended, seek previews made. */}
+      <Route path="/play/:work" element={<SignedIn>{() => <PlayerRoute />}</SignedIn>} />
+      <Route path="/live/watch/:channel" element={<SignedIn>{() => <LiveRoute />}</SignedIn>} />
       {/* One shell for every page in it, kept as pages change. */}
       <Route element={<InShell />}>
         <Route path="/" element={<WithMe>{(me) => <HomePage me={me} />}</WithMe>} />

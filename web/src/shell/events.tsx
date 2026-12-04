@@ -1,10 +1,11 @@
 // The event stream (specs/api.md#events, specs/web.md#shape): one per
-// signed-in page, held by the shell. What it says refreshes what changed:
+// signed-in page, held above the shell and the player alike (App.tsx), so
+// moving between them keeps it. What it says refreshes what changed:
 // a library added, changed or removed; a scan's end, which brings what it
 // found; a library's works changed after it (matched, their pictures
 // fetched, refreshed in its language); the profile's own marks and place
 // on a work, from another tab, a play or a Jellyfin app; and the profile's
-// theme, fonts and text size, chosen on another screen; for administrators,
+// theme, fonts, text size and picture, chosen on another screen; for administrators,
 // Activity's sessions as they change; and a stop of what this profile plays,
 // for the player to say who stopped it; seek previews made for a file
 // this profile plays, for the player's seek bar; a channel of this profile's
@@ -133,8 +134,11 @@ export function useLocationScansEnded(location: string): number {
   return useContext(Ended).get(location) ?? 0;
 }
 
-/** The events of `profile`: a switch of profile opens the stream afresh, as the new one. */
-export function Events({ profile, children }: { profile: string; children: ReactNode }) {
+/**
+ * The events of `profile`: a switch of profile opens the stream afresh, as
+ * the new one. None while there's no profile (no one signed in yet).
+ */
+export function Events({ profile, children }: { profile: string | undefined; children: ReactNode }) {
   const client = useQueryClient();
   // The scans running: each one's library, by its number.
   const [scans, setScans] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -142,7 +146,7 @@ export function Events({ profile, children }: { profile: string; children: React
   const [live, setLive] = useState<{ open: boolean; lostAt: number | null }>({ open: true, lostAt: null });
   const retry = useRef<() => void>(() => {});
   useEffect(() => {
-    if (typeof EventSource === "undefined") return;
+    if (typeof EventSource === "undefined" || !profile) return;
     let last: string | null = null;
     let source: EventSource | null = null;
     let reopen: ReturnType<typeof setTimeout> | undefined;
@@ -197,6 +201,11 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["box-sets"] });
           void client.invalidateQueries({ queryKey: ["settings", "needs-match"] });
           void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
+          // What each profile sees, counted by library, and a title checked against its limits.
+          void client.invalidateQueries({
+            predicate: (query) =>
+              query.queryKey[0] === "limits" && (query.queryKey[2] === "sees" || query.queryKey[2] === "check"),
+          });
           return;
         case "box_set_changed":
           // Its page, the lists and a film's page that show it, and search.
@@ -252,16 +261,29 @@ export function Events({ profile, children }: { profile: string; children: React
           void client.invalidateQueries({ queryKey: ["settings", "close-calls"] });
           void client.invalidateQueries({ queryKey: ["settings", "problems"] });
           return;
-        case "profile_changed":
-          // Chosen on another screen: this one redraws in it (App.tsx draws who's signed in's).
-          if (typeof data.profile === "string" && data.appearance && typeof data.appearance === "object") {
-            const appearance = known(data.appearance);
-            client.setQueryData<Me>(meQuery.queryKey, (me) =>
-              me && me.profile.id === data.profile ? { ...me, profile: { ...me.profile, appearance } } : me,
-            );
-            void client.invalidateQueries({ queryKey: ["profile", data.profile] });
-          }
+        case "profile_changed": {
+          // Chosen on another screen: this one redraws in it (App.tsx draws
+          // who's signed in's), and the user menu shows the picture at once.
+          if (typeof data.profile !== "string") return;
+          const appearance =
+            data.appearance && typeof data.appearance === "object" ? { appearance: known(data.appearance) } : {};
+          // An address, or null for none (left out by an older server: as it was).
+          const picture =
+            typeof data.picture === "string"
+              ? { picture: data.picture }
+              : data.picture === null
+                ? { picture: undefined }
+                : {};
+          client.setQueryData<Me>(meQuery.queryKey, (me) =>
+            me && me.profile.id === data.profile
+              ? { ...me, profile: { ...me.profile, ...appearance, ...picture } }
+              : me,
+          );
+          void client.invalidateQueries({ queryKey: ["profile", data.profile] });
+          // The switcher's faces, and the account's page.
+          if ("picture" in data) void client.invalidateQueries({ queryKey: ["account", "picks"] });
           return;
+        }
         case "activity_session":
           // A session started, changed or ended: Activity's Now playing asks again.
           void client.invalidateQueries({ queryKey: ["activity", "sessions"] });

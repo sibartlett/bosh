@@ -60,10 +60,15 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       me && me.profile.id === profile.id ? { ...me, profile: { ...me.profile, appearance: drawn } } : me,
     );
   };
+  // Every part chosen since the last save ended, and when the latest was
+  // chosen: what a tab going away sends at once, in case the requests
+  // queued behind one on its way never go.
+  const unsaved = useRef<{ what: Partial<Appearance>; at: number } | null>(null);
   // Sends a choice: each in turn (the profile's scope); only the last one's end redraws and says so.
-  const send = (what: Partial<Appearance>, said: string, release: () => void) => {
+  // When it was chosen goes with it, so the server keeps the last choice however the requests arrive.
+  const send = (what: Partial<Appearance>, at: number, said: string, release: () => void) => {
     change
-      .mutateAsync({ change: { appearance: what }, said })
+      .mutateAsync({ change: { appearance: { ...what, chosen_at: at } }, said })
       .then((answer) => {
         if (savingFor(profile.id) > 1) return;
         draw(known(answer.appearance));
@@ -78,7 +83,10 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       })
       .finally(() => {
         release();
-        if (savingFor(profile.id) === 0) setChosen(null);
+        if (savingFor(profile.id) === 0) {
+          setChosen(null);
+          unsaved.current = null;
+        }
       });
   };
   // A choice arrowed to, drawn but not yet sent: arrowing through the
@@ -87,6 +95,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   type Saying = Partial<Record<keyof Appearance, string>>;
   const settling = useRef<{
     what: Partial<Appearance>;
+    at: number;
     said: Saying;
     release: () => void;
     timer: ReturnType<typeof setTimeout>;
@@ -98,7 +107,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     if (!waiting) return;
     settling.current = null;
     clearTimeout(waiting.timer);
-    send(waiting.what, words(waiting.said), waiting.release);
+    send(waiting.what, waiting.at, words(waiting.said), waiting.release);
   };
   const stillMine = () => client.getQueryData<Me>(meQuery.queryKey)?.profile.id === profile.id;
   // Leaving the page sends what was settling, rather than lose it; but
@@ -113,24 +122,41 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     waiting.release();
   };
   const leaveRef = useRef(leave);
+  const settleRef = useRef(settle);
   useEffect(() => {
     leaveRef.current = leave;
+    settleRef.current = settle;
   });
   useEffect(() => () => leaveRef.current(), []);
-  // The tab closed or reloaded: sent as the page goes, kept alive past it.
+  // The tab closed or reloaded (`gone`), or hidden (a phone's browser may
+  // discard a hidden tab without a word): what's unsent goes at once, kept
+  // alive past the page. Hidden, a choice still settling goes as it would
+  // have; gone, straight away. And while one is on its way, every part
+  // chosen since goes as the latest choice, since those queued behind it
+  // may never go. The server keeps the last chosen, so the one on its way
+  // can't land over it.
   useEffect(() => {
-    const going = () => {
+    const going = (gone: boolean) => {
       const waiting = settling.current;
-      if (!waiting) return;
+      if (!waiting && savingFor(profile.id) < 2) return;
       if (!stillMine()) return leaveRef.current();
-      settling.current = null;
-      clearTimeout(waiting.timer);
-      void api.PATCH("/api/v1/profiles/{id}", {
-        params: { path: { id: profile.id } },
-        body: { appearance: waiting.what },
-        keepalive: true,
-      });
-      waiting.release();
+      if (waiting && !gone) settleRef.current();
+      else if (waiting) {
+        settling.current = null;
+        clearTimeout(waiting.timer);
+      }
+      const latest = unsaved.current;
+      if (latest && (gone || savingFor(profile.id) > 1))
+        void api.PATCH("/api/v1/profiles/{id}", {
+          params: { path: { id: profile.id } },
+          body: { appearance: { ...latest.what, chosen_at: latest.at } },
+          keepalive: true,
+        });
+      if (waiting && gone) waiting.release();
+    };
+    const closed = () => going(true);
+    const hidden = () => {
+      if (document.visibilityState === "hidden") going(false);
     };
     // Back from the back/forward cache: the server's look, asked again.
     const back = (event: PageTransitionEvent) => {
@@ -138,11 +164,13 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       if (savingFor(profile.id) === 0) setChosen(null);
       void client.invalidateQueries({ queryKey: profileQuery(profile.id).queryKey });
     };
-    globalThis.addEventListener("pagehide", going);
+    globalThis.addEventListener("pagehide", closed);
     globalThis.addEventListener("pageshow", back);
+    document.addEventListener("visibilitychange", hidden);
     return () => {
-      globalThis.removeEventListener("pagehide", going);
+      globalThis.removeEventListener("pagehide", closed);
       globalThis.removeEventListener("pageshow", back);
+      document.removeEventListener("visibilitychange", hidden);
     };
   }, [profile.id]);
   const save = (what: Partial<Appearance>, said: string) => {
@@ -168,8 +196,10 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       delete saying[key];
       saying[key] = said;
     }
-    if (!byArrow) return send(all, words(saying), release);
-    settling.current = { what: all, said: saying, release, timer: setTimeout(settle, SETTLE_MS) };
+    const at = Date.now();
+    unsaved.current = { what: { ...unsaved.current?.what, ...all }, at };
+    if (!byArrow) return send(all, at, words(saying), release);
+    settling.current = { what: all, at, said: saying, release, timer: setTimeout(settle, SETTLE_MS) };
   };
   // Arrow keys move a radio group's choice as they go: those changes settle
   // first. The change comes in the same task as its key, so the mark goes after.

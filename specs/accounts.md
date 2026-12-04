@@ -553,7 +553,11 @@ How Bosh looks is partly the profile's and partly the screen's:
   from the lists above. A `PATCH` of the profile, from its own session, names only
   what changes, `{ "appearance": { "theme": "tide" } }`,
   and answers with the whole `appearance`; a name not in the list is
-  refused with the usual error, naming the field. The change goes out on
+  refused with the usual error, naming the field. A client may say when
+  it was chosen, `chosen_at`, in milliseconds on its own clock: a change
+  chosen before one the same session's change took already is let be, so
+  the last choice wins however the requests arrive (one sent as a tab
+  closes can overtake one still on its way). The change goes out on
   the event stream as the profile's, so the profile's other open browsers
   redraw. Jellyfin's apps never see it.
 - **Unknown names**: a client that doesn't know a name (an older client,

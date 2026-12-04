@@ -16768,7 +16768,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of\nat most 1 MiB): by the profile itself or its account's main profile.",
+        "summary": "Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of\nat most 1 MiB): by the profile itself or its account's main profile.\nThe profile's open clients are told (`profile_changed`).",
         "operationId": "set_profile_picture",
         "parameters": [
           {
@@ -16866,7 +16866,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Removes a profile's picture: by the profile itself, its account's main\nprofile, or an administrator.",
+        "summary": "Removes a profile's picture: by the profile itself, its account's main\nprofile, or an administrator. The profile's open clients are told\n(`profile_changed`).",
         "operationId": "remove_profile_picture",
         "parameters": [
           {
@@ -22031,6 +22031,14 @@
         "type": "object",
         "description": "A change to a profile's appearance: each a name from its list, or left\nout to keep it. A name not in the list is refused, naming the field.",
         "properties": {
+          "chosen_at": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "When it was chosen, in milliseconds on the client's clock: one\nchosen before another this session's change took already is let be,\nso the last choice wins however the requests arrive."
+          },
           "fonts": {
             "oneOf": [
               {

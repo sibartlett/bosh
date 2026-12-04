@@ -73,6 +73,7 @@ mod watched;
 mod web;
 mod works;
 
+use std::collections::HashMap;
 use std::future::Future;
 use std::io;
 use std::pin::Pin;
@@ -258,6 +259,11 @@ pub(crate) struct Inner {
     pub(crate) restart: OnceLock<watch::Sender<bool>>,
     /// Held while a backup to restore from is uploaded: one at a time.
     pub(crate) receiving: tokio::sync::Mutex<()>,
+    /// The latest appearance chosen from each session for each profile, by
+    /// when it was chosen on the client's clock: held across the check and
+    /// the write, so a choice that comes after a later one never lands over
+    /// it ([`household::change_profile`]).
+    pub(crate) appearance_order: tokio::sync::Mutex<HashMap<(Uuid, Uuid), i64>>,
     /// The server's language as the catalogs have it, once read
     /// ([`language`]): made here alone, and shared with what else writes
     /// words through [`Api::server_language`].
@@ -353,6 +359,7 @@ impl Api {
             moving_in: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
+            appearance_order: tokio::sync::Mutex::new(HashMap::new()),
             server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),

@@ -3,7 +3,8 @@ import { act, cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { Failure, retry } from "../api";
-import { at, me, serve, start, type Handler } from "../testing";
+import { i18n } from "../i18n";
+import { at, events, me, serve, start, type Handler } from "../testing";
 import { forgetPageVersion } from "./serverReach";
 import { forgetShellShown } from "./Shell";
 
@@ -336,5 +337,57 @@ test("Skip to content and Back from it, a fragment of the same page, leave the p
     expect(scrolled).not.toHaveBeenCalled();
   } finally {
     vi.restoreAllMocks();
+  }
+});
+
+test("a picture changed on another device shows in the user menu at once (#326)", async () => {
+  const stream = events();
+  signedIn();
+  start("/");
+  const menu = await screen.findByRole("button", { name: "User menu for Sam" });
+  expect(menu.querySelector("img")).toBeNull();
+  stream.send("profile_changed", {
+    profile: "p",
+    appearance: { theme: "bosh", fonts: "bosh", size: "standard" },
+    picture: "/api/v1/profiles/p/picture?v=2",
+  });
+  await vi.waitFor(() => expect(menu.querySelector("img")?.getAttribute("src")).toBe("/api/v1/profiles/p/picture?v=2"));
+  // Removed there: the initial again.
+  stream.send("profile_changed", {
+    profile: "p",
+    appearance: { theme: "bosh", fonts: "bosh", size: "standard" },
+    picture: null,
+  });
+  await vi.waitFor(() => expect(menu.querySelector("img")).toBeNull());
+});
+
+test("works changed refresh what each profile sees, by library (#345)", async () => {
+  const stream = events();
+  signedIn();
+  const { client } = start("/");
+  await screen.findByRole("navigation", { name: "Main navigation" });
+  client.setQueryData(["limits", "p2", "sees"], { libraries: [] });
+  client.setQueryData(["limits", "p2"], { limits: {} });
+  stream.send("works_changed", { library: "l1" });
+  expect(client.getQueryState(["limits", "p2", "sees"])?.isInvalidated).toBe(true);
+  // The limits themselves didn't change.
+  expect(client.getQueryState(["limits", "p2"])?.isInvalidated).toBe(false);
+});
+
+test("a change of language asks the server again, for the words it sends (#345)", async () => {
+  const sent = signedIn();
+  start("/");
+  await screen.findByRole("navigation", { name: "Main navigation" });
+  const asked = () => sent.filter((s) => s.route === "GET /api/v1/libraries").length;
+  const before = asked();
+  await act(async () => {
+    await i18n.changeLanguage("cimode");
+  });
+  try {
+    await vi.waitFor(() => expect(asked()).toBeGreaterThan(before));
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("en");
+    });
   }
 });
