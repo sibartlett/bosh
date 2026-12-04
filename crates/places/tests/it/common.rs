@@ -72,7 +72,11 @@ pub struct Setup {
 
 /// The server's home network in the tests: 192.168.1.0/24.
 pub fn home() -> Home {
-    Home { subnets: vec![Subnet { address: "192.168.1.10".parse().unwrap(), prefix: 24 }], bridged: false }
+    Home {
+        subnets: vec![Subnet { address: "192.168.1.10".parse().unwrap(), prefix: 24 }],
+        bridged: false,
+        own: Vec::new(),
+    }
 }
 
 pub async fn setup() -> Setup {

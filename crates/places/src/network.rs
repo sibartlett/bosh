@@ -55,12 +55,15 @@ pub struct Home {
     /// see the home's: any private address counts as home, as before
     /// places.
     pub bridged: bool,
+    /// This computer's own addresses, all but loopback: its Tailscale,
+    /// public and link-local ones too, which no subnet above holds.
+    pub own: Vec<IpAddr>,
 }
 
 impl Home {
     /// Whether `ip` is one of this computer's own addresses.
     pub fn is_own(&self, ip: IpAddr) -> bool {
-        self.subnets.iter().any(|s| s.address == ip)
+        self.own.contains(&ip) || self.subnets.iter().any(|s| s.address == ip)
     }
 
     /// This computer's, as its network interfaces say now.
@@ -68,7 +71,9 @@ impl Home {
         let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
         let mut subnets = Vec::new();
         let mut own_v4 = Vec::new();
+        let mut own = Vec::new();
         for interface in interfaces.iter().filter(|i| !i.is_loopback()) {
+            own.push(interface.ip());
             match &interface.addr {
                 if_addrs::IfAddr::V4(v4) => {
                     own_v4.push(v4.ip);
@@ -86,18 +91,18 @@ impl Home {
         }
         let docker = std::path::Path::new("/.dockerenv").exists();
         let podman = std::path::Path::new("/run/.containerenv").exists();
-        Self { subnets, bridged: (docker || podman) && bridged(&own_v4, podman) }
+        Self { subnets, bridged: (docker || podman) && bridged(&own_v4, podman), own }
     }
 }
 
 /// Whether `own` (not loopback) are all a bridge network's, as a
 /// container's are: Docker's (172.16.0.0/12), or, in Podman, its own
-/// (10.88.0.0/16).
+/// (10.88.0.0/16, and 10.89.0.0/16 for networks it makes).
 fn bridged(own: &[Ipv4Addr], podman: bool) -> bool {
     !own.is_empty()
         && own.iter().all(|ip| {
             let [a, b, ..] = ip.octets();
-            (a == 172 && (b & 0xf0) == 16) || (podman && a == 10 && b == 88)
+            (a == 172 && (b & 0xf0) == 16) || (podman && a == 10 && (b == 88 || b == 89))
         })
 }
 
@@ -158,7 +163,17 @@ mod tests {
                 Subnet { address: ip("2a02:8010:1::10"), prefix: 64 },
             ],
             bridged: false,
+            own: vec![ip("100.101.102.103")],
         }
+    }
+
+    #[test]
+    fn the_servers_own_addresses_are_known_tailscale_and_public_too() {
+        let home = home();
+        assert!(home.is_own(ip("192.168.1.10")));
+        assert!(home.is_own(ip("2a02:8010:1::10")));
+        assert!(home.is_own(ip("100.101.102.103")));
+        assert!(!home.is_own(ip("192.168.1.11")), "a neighbor on its network isn't it");
     }
 
     #[test]
@@ -190,7 +205,8 @@ mod tests {
 
     #[test]
     fn in_a_containers_bridge_network_every_private_address_is_home() {
-        let bridged = Home { subnets: vec![Subnet { address: ip("172.17.0.2"), prefix: 16 }], bridged: true };
+        let bridged =
+            Home { subnets: vec![Subnet { address: ip("172.17.0.2"), prefix: 16 }], bridged: true, own: Vec::new() };
         assert_eq!(network(ip("192.168.1.34"), &bridged), Network::Home);
         assert_eq!(network(ip("10.8.0.6"), &bridged), Network::Home);
         assert_eq!(network(ip("100.64.0.1"), &bridged), Network::Tailscale);

@@ -298,7 +298,6 @@ function atHome(session: Session): boolean | null | undefined {
  * address, cut if it's long, whole in its title and the details' Network
  * row; screen readers hear "Away, United Kingdom".
  */
-
 function Where({ session }: { session: Session }) {
   const { t } = useTranslation("activity");
   if (atHome(session)) {

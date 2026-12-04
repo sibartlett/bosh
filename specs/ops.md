@@ -805,7 +805,7 @@ for phase 1d.
     as a /128 holds only itself, as widening it would count a hosting
     provider's neighbors as home.
   - In a container's bridge network (Docker without the host's network,
-    its own addresses all in 172.16.0.0/12; or Podman's, 10.88.0.0/16),
+    its own addresses all in 172.16.0.0/12; or Podman's, 10.88.0.0/16 and 10.89.0.0/16),
     the server can't see the home's, so every private address counts as
     home, as before places; Tailscale's are still named.
   - Activity's session card says home or away by the place when it's the
