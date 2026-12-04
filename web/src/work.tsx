@@ -1081,7 +1081,7 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
   const tryAgain = (
     <Button
       kind="quiet"
-      className="act-small"
+      className="cf-retry"
       aria-label={t("files.previewsTryAgainLabel")}
       busy={retry.isPending && t("files.previewsTrying")}
       onClick={(event) => {

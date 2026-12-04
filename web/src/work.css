@@ -396,6 +396,10 @@
   flex: 1 1 0;
   min-width: 12ch;
 }
+/* Try again keeps to the line it's on: its whole height to tap, without growing the row. */
+.cf-previews .cf-retry {
+  margin-block: -10px;
+}
 .cf-previews .num {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
