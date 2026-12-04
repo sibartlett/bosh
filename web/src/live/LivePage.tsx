@@ -560,7 +560,11 @@ function GuidePage({
         <section className={popular.length > 0 ? "lv-start has-pop" : "lv-start"} aria-labelledby="lv-start-h">
           <div className="lv-start-text">
             <h2 id="lv-start-h">{t("first.title", { count: total, shown: count(total) })}</h2>
-            <p>{startShown.groups.length > 0 ? t("first.line") : t("first.lineNoPicks")}</p>
+            <p>
+              {startShown.groups.length > 0 ? t("first.line") : t("first.lineNoPicks")}
+              {/* A number is typed on the guide; on the grid, once it's built there. */}
+              {!grid && ` ${t("first.typeNumber")}`}
+            </p>
             <div className="lv-start-ways">
               <button type="button" className="lv-btn secondary" onClick={() => setPicker(true)}>
                 <Icon name="guide" className="lv-icon" />

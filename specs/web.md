@@ -728,7 +728,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - **A first look**: a profile with no favorites, nothing watched and
     nothing pinned sees what to do first, above the Start here groups:
     - how many channels there are;
-    - Browse groups, and that a channel's number can be typed;
+    - Browse groups, and, on the guide, that a channel's number can be
+      typed. The channel grid leaves that out: a number isn't typed there
+      yet, and the line says it again once it is;
     - the channels watched most in the home this week.
   - **Long lists draw what's in view.** A guide view of more than 120
     channels draws the rows on screen and a few either side, in a scroll

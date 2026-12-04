@@ -798,8 +798,9 @@
   "first": {
     "title_one": "{{shown}} channel. Here's a start.",
     "title_other": "{{shown}} channels. Here's a start.",
-    "line": "Below are the groups your administrator picked. Star a channel and it's first here next time. Pin a group you come back to. Know its number? Type it.",
-    "lineNoPicks": "Star a channel and it's first here next time. Pin a group you come back to. Know its number? Type it.",
+    "line": "Below are the groups your administrator picked. Star a channel and it's first here next time. Pin a group you come back to.",
+    "lineNoPicks": "Star a channel and it's first here next time. Pin a group you come back to.",
+    "typeNumber": "Know its number? Type it.",
     "browse_one": "Browse {{shown}} group",
     "browse_other": "Browse {{shown}} groups",
     "watchedMost": "Watched most in your home this week"

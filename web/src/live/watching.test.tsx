@@ -489,6 +489,24 @@ test("a first look lists what the home watched most this week beside it", async 
   expect(within(panel).getByText("Show 101")).toBeTruthy();
   expect(within(panel).getByRole("link", { name: /102 Nine/ })).toBeTruthy();
   expect(asked).toContain("4");
+  // A number is typed on the guide.
+  expect(within(panel).getByText(/Know its number\? Type it\.$/)).toBeTruthy();
+});
+
+test("the channel grid's first look doesn't say a number can be typed: it can't be there yet", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 3));
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: ["g0"], pinned: false },
+    }),
+    "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url, 101, 3) }),
+  });
+  start("/live/channels");
+  const panel = await screen.findByRole("region", { name: /Here's a start/ });
+  expect(within(panel).getByText(/Pin a group you come back to\.$/)).toBeTruthy();
+  expect(within(panel).queryByText(/Type it/)).toBeNull();
 });
 
 test("a program matched to a work shows its picture: in a wide guide cell, on a card, else the channel's plate", async () => {

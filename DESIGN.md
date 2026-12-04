@@ -2361,7 +2361,7 @@ ways inside itself, up to the window's height less the head.
 **The channel grid** (`#live/channels`): the same sections as cards in a
 grid, for zapping, each channel once (in its first section: a favorite
 isn't repeated under its group): what's on now as the work's picture (or the channel's
-plate, large, on `tint`), the logo as a badge on the picture, the star,
+plate, large, on `sunken`), the logo as a badge on the picture, the star,
 Recording on a `night` pill; under it the number and name in `muted`, the
 program, its line and time left, its progress, and what's next. Choosing
 a card watches the channel.
@@ -2563,8 +2563,9 @@ channels) or every group.
 - **A first look** for a profile with nothing starred, watched or pinned:
   - a `tint-soft` panel above the guide, "1,653 channels. Here's a
     start.";
-  - a line on starring, pinning and typing a number (Find a channel is
-    already above it);
+  - a line on starring, pinning and, on the guide, typing a number (Find
+    a channel is already above it). The channel grid's line leaves typing
+    out until a number can be typed there; it says it again then;
   - **Browse 144 groups**;
   - at the right, "Watched most in your home this week", four channels
     with what's on; on a phone, a row that scrolls sideways, so the guide
