@@ -993,7 +993,7 @@ all see and change the same one.
   itself, any remote of that profile ([api.md](api.md#remote-control)),
   and a Jellyfin app of that profile through `/Sessions`. Another profile
   of the account is refused `other_profile` (403), as the remote's other
-  commands are. An administrator sees the queue
+  commands are until switching a player's profile is built. An administrator sees the queue
   in Activity's session and may remove entries or clear it, as they may
   stop a session, but never adds or moves: they step in, they don't
   choose what someone watches ([web.md](web.md#activity)). They reach it

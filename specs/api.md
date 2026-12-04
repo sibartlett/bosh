@@ -579,7 +579,9 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
 - **Another profile's player**: a command reaches a player on the
   sender's own profile only. Another profile's player of the same account
   is listed (`reachable: false`, its name only: its state is shown idle)
-  and its commands answer `other_profile` (403).
+  and its commands answer `other_profile` (403), until switching a
+  player to the sender's profile ([casting.md](casting.md#who-may-cast))
+  is built.
 - **The queue** ([playback.md](playback.md#the-queue)): a
   target's state carries `queue`, with the `session` that plays, the
   queue's `version`, how many are in Up next and the first of them; a

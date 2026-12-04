@@ -106,7 +106,7 @@ moving in from Plex, in Settings; Settings → Logs; Background work and
 quiet hours; and places beside addresses.
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
-plain `night`); a
+plain `night`); why a session ended, but for an administrator's Stop; a
 Docker server with nothing mounted told apart (the Libraries step's note
 shows whenever the server runs in Docker), and the transcoder's address
 in its error; the event stream's `home_changed`, and collections and

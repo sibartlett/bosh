@@ -6,7 +6,8 @@ that learns from Pley, Plex and Jellyfin.
 It isn't ready for others yet. Phases 1a to 1b3 (movies, the household,
 shows, and Activity) are built and wait on their checks by hand. Most of
 phase 1c (leaving Plex) and of phase 3 (Live TV) is built ahead of its
-phase; what's left of 1c is the Plex-compatible API for tools. The first
+phase; what's left of 1c, mainly the Plex-compatible API for tools, is
+listed in the plan. The first
 public release is phase 1d. The order of work, and where it stands, is in
 [PLAN.md](PLAN.md), and what it is and must do in [specs/](specs/), starting
 with [specs/overview.md](specs/overview.md).
