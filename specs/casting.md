@@ -11,11 +11,13 @@ its commands over the remote socket; the routes `/api/v1/cast…`
 (devices, casting, PINs and pairing, and the subtitled playlists AirPlay
 devices fetch by key) and, for administrators, `/api/v1/network/…` with
 Settings → Network's casting part; in the web client, the device menu's
-cast devices and the PIN asked for where Play needs one. Until accounts
-can be marked home (phase 1b), the profiles of the owner's account are
-the household. Not yet: DLNA TVs, Live TV, music, shows and seasons (Next
-Up), the end after 45 seconds of nothing fetched, commands sent while a
-cast loads, tracks and next from the menu, and the setup's question.
+cast devices and the PIN asked for where Play needs one; and Live TV
+channels ([Live TV](#live-tv)). Casting doesn't follow accounts marked
+home yet: the profiles of the owner's account are the household. Not
+yet: DLNA TVs, music, shows and seasons (Next Up), the end after 45
+seconds of nothing fetched (a channel's has it), commands sent while a
+cast loads, tracks and next from the menu (a channel's up and down have
+them), and the setup's question.
 Meets CAST-1 to CAST-7 in the [overview](overview.md#casting-cast). Starts
 from Pley's casting (its `cast` and `airplay` modules and the Casting part
 of its API doc), which is brought over; DLNA TVs are new, and under
@@ -106,8 +108,7 @@ Contents: [Targets](#targets) · [Finding devices](#finding-devices) ·
   state reaches a client; it may still pause, resume or stop it, as the
   household's, but not move it or change its volume, which the device's
   listing doesn't offer it either (its `can` leaves out `seek` and
-  `volume` while what plays isn't that profile's to see). Until profiles' limits (phase 1b), the catalog's rule is
-  every work it has. A profile can't cast what it can't see.
+  `volume` while what plays isn't that profile's to see). A profile can't cast what it can't see.
 - The server's own players are listed to profiles of the same account
   only; casting to another account's player is never offered. Casting to a
   player on another profile of the same account switches it to the

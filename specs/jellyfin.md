@@ -26,8 +26,14 @@ item details and changing the password ([Browsing](#browsing)). Live TV is built
 `AllowAudioStreamCopy=false` convert what would be copied, and are in the
 `TranscodingUrl` ([Playing](#playing)). Favorites are My List and likes
 the profile's rating ([Watch state](#watch-state)). Pictures come at the
-size apps ask for ([Pictures](#pictures)). Not yet: seek previews, music,
-and the rest of phase 1c.
+size apps ask for ([Pictures](#pictures)). Seek previews are
+`Trickplay` ([Trickplay](#trickplay)), and intro and credits markers
+`/MediaSegments`; collections, playlists and box sets are served
+([Collections, playlists and editing](#collections-playlists-and-editing),
+[Box sets](#box-sets)); Home Assistant signs in with an app password;
+Infuse's startup probes are answered. Not yet: tool tokens and their
+scopes (so activity monitors and Seerr), editing metadata, SyncPlay,
+music, and the rest of phase 1c.
 Meets JF-1 to JF-7 in the [overview](overview.md#jellyfin-compatible-api-jf).
 Starts from Pley's Jellyfin-compatible API (its `jellyfin` module and the
 Jellyfin part of its COMPATIBILITY.md), and adds Quick Connect, Live TV,
@@ -747,8 +753,8 @@ queries (`crates/live/src/apps.rs`):
   with no pinned groups gets its start-here groups instead. One with
   neither, and no favorites, has no Live TV in the apps (no view, and
   `/LiveTv/Info` off) until it stars a channel or pins a group in the web
-  client: Jellyfin's apps can't star a channel here. The web client's
-  switch for the setting comes later.
+  client: Jellyfin's apps can't star a channel here. Settings → Live TV
+  sets it.
 
 ### Recordings and timers, as built
 
@@ -1143,8 +1149,7 @@ so people get it without installing anything:
 - **Signing in**: its form asks for the server's address, a name and a
   password. The account's own password works for an account without
   two-step sign-in; otherwise, or by choice, an app password made for
-  Home Assistant, which can be ended on its own (app passwords come in
-  phase 1d).
+  Home Assistant, which can be ended on its own.
 - **Whose sessions**: those of the account it signed in as, as for any
   Jellyfin app ([Sessions](#sessions-and-remote-control)), so it should
   sign in as the household's account to see the household's TVs.
@@ -1188,9 +1193,7 @@ so people get it without installing anything:
   doesn't see listed playing with no item, neither its id nor its title. Its run in
   Home Assistant itself is in [Apps tested](#apps-tested).
 - **Waiting**: music (phase
-  5a), for its music libraries and audio streams; and app passwords
-  (phase 1d), until which an account with two-step sign-in can't sign it
-  in.
+  5a), for its music libraries and audio streams.
 - **Pictures without a token**: as Jellyfin's apps load them, a work's
   pictures open by its id alone, and a session lists the id of what
   plays, so a profile in the account can load the poster of a title
@@ -1351,8 +1354,8 @@ them.
   a full and a recent sync finding a movie and a show's seasons by their
   TMDB and TheTVDB ids, and a person signing in;
 - Home Assistant's Jellyfin integration, in Home Assistant run in Docker,
-  configured against a test server: signing in with a password and (from
-  phase 1d) an app password, its media players following and controlling a session, its
+  configured against a test server: signing in with a password and an
+  app password, its media players following and controlling a session, its
   sensor, browsing, and a title played from its media browser.
 
 **Reported by people who use them**, not checked before a release:

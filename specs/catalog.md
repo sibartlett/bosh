@@ -44,7 +44,8 @@ the background and again at most every 30 seconds after a change, ranked
 as it says, Chinese and Japanese by characters; and people credited in
 works a profile can see, by a word of their name starting with each word
 searched for (folded for case and accents), those in the most works
-first. Not yet in search: characters, collections and Live TV. And
+first; and box sets by name, for a profile they show to. Not yet in
+search: characters, collections and Live TV. And
 [access](#access): profiles' limits in every query that lists, counts,
 finds or opens works, people or copies; works' labels; and each work's age
 from its rating.
@@ -53,7 +54,12 @@ their files and then from their provider ([Kinds](#kinds), [Show
 orders](#show-orders)), a double episode's copies sharing its file
 ([Copies](#copies)), each season's and show's availability from its
 episodes', and what a show's page reads ([Availability and
-wants](#availability-and-wants)).
+wants](#availability-and-wants)). Of people's data, also My List and the
+profile's own rating. [Collections and
+playlists](#collections-and-playlists), their smart rules and pinned
+rows, and [box sets](#box-sets) apart from them: each section says what's
+built. A copy's intro and credits markers and chapters, from named
+chapters and from Plex.
 Meets LIB-1 to LIB-8 and LIB-11, and the catalog's side of LIVE-3, AUTO-1 and SRC-8,
 in the [overview](overview.md#requirements).
 
@@ -883,8 +889,8 @@ deleted stays deleted until New collection makes it again.
 - Built: `GET` and `PUT /api/v1/rows/home` and
   `/api/v1/libraries/{id}/rows` (administrators; `PUT` sends every
   collection to be a row, in order), and `GET /api/v1/libraries/{id}/home`.
-  Collections of one name on Home follow each other in their rows'
-  order, each work once (they're not yet merged by a shared sort). A
+  Collections of one name on Home are one row, merged into the order
+  they share, else one after the other, each work once. A
   library of a kind without built-in collections (music and the rest,
   until they have them) keeps its Recently Added row on Home.
 

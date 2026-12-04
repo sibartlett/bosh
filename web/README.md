@@ -1,10 +1,13 @@
 # The web client
 
 First-start setup and signing in, then the shell around Home, the
-libraries, a work's page, shows (`src/shows/`), search, the player and its
-queue (`src/player/`, `src/queue/`), Live TV (`src/live/`), casting and
-remote control (`src/remote/`), Account, Settings and Users, and
-Activity (`src/activity/`) ([specs/web.md](../specs/web.md)).
+libraries with their collections, box sets and playlists
+(`src/collections/`, `src/boxSets/`), My List (`src/myList/`), a work's
+page, shows (`src/shows/`), search, the player and its queue
+(`src/player/`, `src/queue/`), Live TV (`src/live/`), casting and remote
+control (`src/remote/`), Account, Settings (moving in from Plex in
+`src/movingIn/`, Logs in `src/settings/logs/`) and Users, and Activity
+(`src/activity/`) ([specs/web.md](../specs/web.md)).
 Styled with Tailwind 4 over the design's tokens (`src/tokens.css`, the
 mockup's as is, mapped in `src/styles.css`); the shared components are
 in `src/ui/`, the shell in `src/shell/`, and the browsing pieces

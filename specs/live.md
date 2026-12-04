@@ -12,9 +12,10 @@ programs matched to works, recording rules, the schedule and its
 conflicts, and recordings imported into libraries ([As built:
 recordings](#as-built-recordings)). Built in the web client: the guide,
 the player with the pause buffer and the small player, and recordings,
-their rules and the schedule ([web.md](web.md#live-tv)). To come: for phase 3,
-casting channels, recordings on the calendar and their notifications,
-Plex's recording rules moved in, and sharing with paired servers; Live
+their rules and the schedule ([web.md](web.md#live-tv)). Built: casting channels ([casting.md](casting.md#live-tv)) and Plex's
+recording rules moved in ([moving-in.md](moving-in.md#recording-rules)).
+To come: for phase 3, recordings on the calendar and their
+notifications, and sharing with paired servers; Live
 TV through sources; and the gaps the sections below list as not yet,
 such as recordings in Activity.
 Meets LIVE-1 to LIVE-6 in the [overview](overview.md#live-tv-live). Starts
@@ -354,7 +355,7 @@ An antenna's channels have no guide of their own worth having: an
 HDHomeRun gives a few hours, and XMLTV for antenna lineups usually means
 running a grabber by hand. Schedules Direct, a paid, non-profit service
 built for this, sells the guide data TV makers use, for the US, Canada
-and other countries it lists. From phase 3:
+and other countries it lists.
 
 - **The connection** holds the owner's Schedules Direct name and password
   (kept as secrets; the service takes a hash of the password, never the

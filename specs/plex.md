@@ -1,6 +1,8 @@
 # Plex-compatible API
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes; the Plex-compatible API isn't
+implemented yet. Built, when moving in: [Plex collections that are box
+sets](#plex-collections-that-are-box-sets).
 Meets PLEX-1 to PLEX-5 in the [overview](overview.md#plex-compatible-api-plex).
 Starts from Pley's Plex-compatible API (its `plex` module and the Plex part
 of its COMPATIBILITY.md), checked against Plex's published OpenAPI

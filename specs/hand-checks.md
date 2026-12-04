@@ -3,9 +3,10 @@
 Status: **draft**. Expect changes. Covers what's built so far: watching
 locations and the scheduled walks, scanning, search, play sessions and
 resume, subtitles, copies of several parts, movies' NFOs, the Synology
-package, shows, Activity, Live TV, and the Jellyfin API's first slice,
-shows, Live TV, discovery and players. None has been run yet: [Waiting](#waiting) lists
-them.
+package, shows, Activity, Live TV and casting a channel, seek previews,
+markers, collections and box sets, places for addresses, Rockchip
+transcoding, moving in from Plex, and the Jellyfin API's slices. None has
+been run yet (2026-12-04): [Waiting](#waiting) lists them.
 
 CI builds and tests on Linux, Windows and macOS
 ([practices.md](practices.md#ci)), but its runners have none
@@ -181,6 +182,17 @@ it covers.
   `df -h`.
 - Covers: [ops.md: metrics](ops.md#metrics),
   [web.md: Activity](web.md#activity).
+
+**SYN-8 · Seek previews decode on VAAPI, one file at a time per array**
+- Set up: two libraries with seek previews on, on the same array, with an
+  H.264 1080p episode among them; the server started with
+  `BOSH_LOG=info,transcoder=debug`.
+- Do: Make them now in Activity → Tasks, and read the transcoder's log
+  while they're made.
+- Pass: the H.264 episode decodes on VAAPI, falling back to software
+  only for what VAAPI can't decode; no two files on the array are read
+  at once. Note the times against those measured in #420.
+- Covers: [scanning.md: seek previews](scanning.md#seek-previews).
 
 ## Linux VM
 
@@ -641,6 +653,69 @@ Against the Synology unless the results say otherwise.
 - Covers: [jellyfin.md: Trickplay](jellyfin.md#trickplay),
   [scanning.md: background work](scanning.md#background-work).
 
+**CLI-17 · Skip intro and the credits**
+- Set up: an episode moved in from Plex with intro and credits markers,
+  and a file with chapters named "Intro" and "End Credits" and no Plex
+  markers; Swiftfin and Infuse on the Apple TV.
+- Do: play each in the web player, on a computer and with `?tv=1`. Press
+  Skip intro, let it run into the credits, then stop. Do the same in
+  Swiftfin and Infuse.
+- Pass: Skip intro shows in the intro and seeks to its end; on a TV it
+  takes the focus and OK presses it. Up next comes at the credits, and
+  stopping there marks the episode watched. The file with chapters gets
+  its markers from them. Swiftfin offers to skip from `/MediaSegments`.
+  Note whether Infuse does, in [jellyfin.md](jellyfin.md#apps-tested).
+- Covers: [playback.md: progress and
+  markers](playback.md#progress-and-markers).
+
+**CLI-18 · Collections, box sets, playlists and favorites in Jellyfin's apps**
+- Set up: a movie library with a collection, a smart collection, two
+  films of one TMDB box set, and a playlist each for two profiles, one
+  of whose limits hide one of the set's films; Swiftfin and Infuse
+  signed in as each profile.
+- Do: open Collections, Box sets and Playlists in each app, and each one
+  in them. Favorite a film; in the web client, add another to My List.
+- Pass: Collections lists the two collections; Box sets is its own view,
+  with the films the server has; the limited profile doesn't see the
+  hidden film; each profile sees only its own playlist. The favorite is
+  in the web client's My List, and the web client's addition is a
+  favorite in the apps.
+- Covers: [jellyfin.md: collections, playlists and
+  editing](jellyfin.md#collections-playlists-and-editing),
+  [box sets](jellyfin.md#box-sets).
+
+**CLI-19 · Resized pictures on the Apple TV**
+- Set up: the Synology with `cache/pictures/` emptied; Swiftfin on the
+  Apple TV.
+- Do: open Swiftfin's home and a large library, timing the first screen.
+  Ask twice for a poster with `maxWidth=300`, the second time with its
+  `ETag`.
+- Pass: posters fill within a few seconds; the picture is no wider than
+  asked, and the second answer is `304`. Note the time and the cache's
+  size.
+- Covers: [jellyfin.md: pictures](jellyfin.md#pictures).
+
+**CLI-20 · Live TV falls back to 1080p**
+- Set up: a 4K channel that needs converting, and a browser that can't
+  decode the 4K picture.
+- Do: watch the channel in that browser, and in one that can at the same
+  time.
+- Pass: the first plays after a moment, from
+  `POST /api/v1/live/sessions/{id}/smaller`; the second keeps 4K. Note
+  the browser.
+- Covers: [live.md: as built: tuning](live.md#as-built-tuning),
+  [web.md: Live TV](web.md#live-tv).
+
+**CLI-21 · A game controller on a TV's browser**
+- Set up: a TV's browser or a TV box's Chrome, with a game controller.
+- Do: connect it, move about Home and a long library with the stick and
+  the d-pad, open a title with A and go back with B, then use the
+  shoulder buttons and triggers in the player.
+- Pass: connecting turns on the TV layout; focus moves as the remote's
+  arrows move it; A presses and B goes back. Note the TV, its browser
+  and the controller.
+- Covers: [DESIGN.md: focus and keyboard](../DESIGN.md#focus-and-keyboard).
+
 ## Outside services
 
 **SVC-1 · A lapsed Schedules Direct account**
@@ -653,6 +728,17 @@ Against the Synology unless the results say otherwise.
   runs out. Note whether the service still gave a token and the status:
   that isn't documented.
 - Covers: [live.md: Schedules Direct](live.md#schedules-direct).
+
+**SVC-2 · Places' country list from DB-IP**
+- Set up: the Synology reaching the internet; a phone on mobile data
+  signed in.
+- Do: in Settings → Network, turn on Places for addresses. Then give it a
+  file of your own instead, by `places_file` in `bosh.toml`.
+- Pass: the list is downloaded and the phone's session shows its country
+  in Activity, with DB-IP credited, while addresses at home show the
+  home network. With the file, nothing is downloaded, and a change to the
+  file is read again.
+- Covers: [ops.md: places for addresses](ops.md#places-for-addresses).
 
 **PLX-1 · Moving in from a real Plex server** (a Plex Media Server the
 owner's Plex account owns, with a Plex Pass for the DVR)
@@ -678,8 +764,9 @@ owner's Plex account owns, with a Plex Pass for the DVR)
   marked as kept by a tool without naming it; each person's video
   playlists, the music one left behind; the edits as the owner's,
   surviving Refresh metadata; the pictures, but not the overlaid poster;
-  markers for the analyzed episodes in the report's count (playback
-  doesn't read them yet); the series rule with its padding and keep, the
+  markers for the analyzed episodes in the report's count, with Skip
+  intro offered on them in the player; each person's Plex plays in
+  Activity → History, marked "Played on Plex"; the series rule with its padding and keep, the
   other listed with its channel. Move in again makes nothing twice, and a
   collection removed here stays removed. The report and log hold no Plex
   token.
@@ -737,7 +824,7 @@ Rockchip's own kernel, which has `/dev/mpp_service`; the bench has none)
 
 Every check above but FRE-1 (which waits for someone building on
 FreeBSD) waits on the owner, who runs them on the reference machines;
-none is written up in `bench-results/` yet (2026-11-28). For the phases
+none is written up in `bench-results/` yet (2026-12-04). For the phases
 built:
 
 - **1a and 1b**: SYN-1 to SYN-5, MAC-1, SHR-1 to SHR-5 and CLI-1 to
@@ -754,7 +841,13 @@ built:
   #236 until they're written here.
 - **Rockchip hardware transcoding**: RKM-1, which also waits for an
   RK3588 board.
-- **Moving in from Plex**: PLX-1.
+- **Moving in from Plex**: PLX-1, and CLI-17 for its markers.
+- **Built ahead for phase 1c**: CLI-17 (markers), CLI-18 (collections, box sets, playlists and
+  favorites), CLI-19 (resized pictures) and SYN-8 (seek previews on
+  VAAPI).
+- **Live TV's 1080p feed**: CLI-20.
+- **Game controllers**: CLI-21.
+- **Places for addresses**: SVC-2.
 
 ## Results
 

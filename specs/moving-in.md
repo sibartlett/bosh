@@ -1,6 +1,11 @@
 # Moving in
 
-Status: **draft**. Expect changes; nothing here is implemented yet.
+Status: **draft**. Expect changes. Built, in `crates/moving-in` and the
+web client: moving in from Plex, every step of it (people and their
+limits and pictures, libraries, watch state, progress, ratings and watch
+history, the library's care, smart collections and playlists, recording
+rules), the report, and moving in again. Not yet: matches Plex made
+differently, and earlier dates added (below).
 Meets LIB-9 in the [overview](overview.md#library-lib), and sketches LIB-10.
 Starts from Pley's Plex import (its `import` module and
 `docs/MOVING_FROM_PLEX.md`), which is brought over and adapted to this
