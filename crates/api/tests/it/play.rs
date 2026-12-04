@@ -337,6 +337,23 @@ async fn what_doesnt_play_says_why() {
 }
 
 #[tokio::test]
+async fn reading_ahead_answers_without_starting_anything() {
+    let ahead = |work: Uuid| json!({ "work": work, "device": DEVICE, "profile": browser(), "start_ms": 60_000 });
+    let s = server(None, true).await;
+    let answer = s.send(Method::POST, "/api/v1/play/ahead", Some(ahead(s.work)), &[]).await;
+    assert_eq!(answer.status(), StatusCode::UNAUTHORIZED);
+    let s = server(Some(SAM), true).await;
+    // No transcoder to read it: nothing to do.
+    let answer = s.send(Method::POST, "/api/v1/play/ahead", Some(ahead(s.work)), &[]).await;
+    assert_eq!(answer.status(), StatusCode::NO_CONTENT);
+    let missing = s.send(Method::POST, "/api/v1/play/ahead", Some(ahead(Uuid::from_u128(9))), &[]).await;
+    assert_eq!(missing.status(), StatusCode::NO_CONTENT, "no transcoder: nothing is looked up");
+    let malformed = json!({ "work": s.work, "profile": browser() });
+    let answer = s.send(Method::POST, "/api/v1/play/ahead", Some(malformed), &[]).await;
+    assert_eq!(answer.status(), StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn playing_needs_a_sign_in_and_playback() {
     let s = server(None, true).await;
     assert_eq!(s.play(browser()).await.status(), StatusCode::UNAUTHORIZED);

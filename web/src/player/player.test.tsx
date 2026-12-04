@@ -772,7 +772,7 @@ test("a step of Automatic in a report's answer plays again at Automatic, and say
   );
 });
 
-test("a stream that takes over mid-watch plays on muted where the browser refuses sound, the first waits", async () => {
+test("a stream the browser won't play with sound plays muted, and says so: the first, and one taking over", async () => {
   let n = 0;
   signedIn({
     "POST /api/v1/play": () => {
@@ -780,17 +780,18 @@ test("a stream that takes over mid-watch plays on muted where the browser refuse
       return { status: 200, body: { ...direct, session: `s${n}` } };
     },
   });
-  // Safari: no sound without a gesture.
+  // Safari, the press that asked long past (a slow answer): no sound without a gesture.
   vi.spyOn(HTMLMediaElement.prototype, "play").mockImplementation(function (this: HTMLMediaElement) {
     return this.muted ? Promise.resolve() : Promise.reject(new DOMException("No gesture", "NotAllowedError"));
   });
+  const user = userEvent.setup();
   start("/play/w1");
   const first = (await screen.findByLabelText("Video")) as HTMLVideoElement;
-  // Given its file, the stream listens for its failure too.
-  await vi.waitFor(() => expect(first.src).not.toBe(""));
+  expect(await screen.findByText("Playing without sound. Turn it on with the speaker button.")).toBeTruthy();
+  expect(first.muted).toBe(true);
+  // Turned on again, then the stream fails, and is asked for again replacing it.
+  await user.click(screen.getByRole("button", { name: "Unmute" }));
   expect(first.muted).toBe(false);
-  expect(screen.queryByText(/The sound was turned off/)).toBeNull();
-  // The stream fails, and is asked for again replacing it.
   first.dispatchEvent(new Event("error"));
   expect(await screen.findByText("The sound was turned off to play on: turn it on in the player.")).toBeTruthy();
   expect(video().muted).toBe(true);
@@ -1977,6 +1978,27 @@ test("a converted stream says so until its first picture comes, and not while it
   expect((await screen.findAllByRole("button", { name: "Play" })).length).toBeGreaterThan(0);
   await screen.findByLabelText("Video");
   expect(screen.queryByText(/Converting the video/)).toBeNull();
+});
+
+test("a stream of the file's own video says it's getting ready until its first picture; a file played as it is doesn't", async () => {
+  const remuxed = { ...decision, url: "/api/v1/streams/k3y/master.m3u8" };
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: remuxed }) });
+  let readyState = 0;
+  vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockImplementation(() => false);
+  vi.spyOn(HTMLMediaElement.prototype, "readyState", "get").mockImplementation(() => readyState);
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  expect(await screen.findByText("Getting the video ready for this browser.")).toBeTruthy();
+  readyState = 2;
+  act(() => void video().dispatchEvent(new Event("loadeddata")));
+  expect(screen.queryByText("Getting the video ready for this browser.")).toBeNull();
+  cleanup();
+
+  readyState = 0;
+  signedIn({ "POST /api/v1/play": () => ({ status: 200, body: direct }) });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await screen.findByLabelText("Video");
+  expect(screen.queryByText("Getting the video ready for this browser.")).toBeNull();
+  expect(screen.queryByText(/Starting/)).toBeNull();
 });
 
 test("the place offered is the one the server has now, not what a page had before", async () => {

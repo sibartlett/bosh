@@ -579,7 +579,21 @@ reports what it sees and does what the server answers.
   `MediaCapabilities.decodingInfo` and `MediaSource.isTypeSupported`,
   corrected by the web client's list of what each browser claims and fails,
   sends it with the play request, and plays the decision's address: direct
-  in `<video>`, or HLS.
+  in `<video>`, or HLS. Safari, which plays HLS itself, says it takes
+  QuickTime files (asked of `<video>`) and 5.1 sound, which it mixes down.
+- **Read ahead**: a work's page has the start of what its Play plays read
+  ahead as it opens, and again as Play or From the start is pointed at or
+  focused ([playback.md](playback.md#reading-ahead)).
+- **Until the first picture**: a stream (converted or not) shows the
+  Starting card until its first picture comes, saying the video is being
+  converted, or got ready, for this browser; only pausing does anything
+  meanwhile. A file played as it is shows the browser's own wait.
+- **Sound refused**: a browser that won't start the video with sound (the
+  press that asked to play long past, as Safari counts it, after a slow
+  answer) has it start muted, and says so, with Unmute in the controls;
+  so does a stream taking over from another. One the queue plays on its
+  own (the next episode) waits for a press instead: nobody may be there to
+  turn the sound on.
 - **A failing decoder** at start (a codec the profile claimed but the
   browser can't play) is reported, and the player asks again; the server
   avoids it from then on ([playback.md](playback.md#device-profiles)).
