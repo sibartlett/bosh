@@ -1231,6 +1231,21 @@ mod tests {
         safari.audio_channels = 6;
         let d = decided(&m, "mkv", &safari).unwrap();
         assert_eq!((d.method, d.audio), (Method::Remux, Some(1)));
+        // A quality asked for converts the video anyway: the track that fits.
+        safari.audio_channels = 2;
+        let lowered = decide(&Input {
+            media: Some(&m),
+            container: Some("mp4"),
+            profile: &safari,
+            audio: None,
+            asked: None,
+            no_copy: NoCopy::default(),
+            converter: Converter { fmp4_segments: true, ..Converter::default() },
+            quality: Some(QualityId::M4),
+            subtitles: &Wanted::Unchosen,
+        })
+        .unwrap();
+        assert_eq!(lowered.audio, Some(2), "{lowered:?}");
         // A player that switches tracks itself still gets the one that fits.
         let mut switches = browser();
         switches.audio_decode.push("ac3".into());

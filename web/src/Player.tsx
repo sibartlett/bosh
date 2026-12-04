@@ -319,8 +319,8 @@ export function PlayerPage(props: {
   const [handoff, setHandoff] = useState<number | null>(null);
   // The stream playing replaced another outright (a retry): it carries on muted where sound is refused.
   const [replaced, setReplaced] = useState(false);
-  // The stream playing was taken from the queue on its own (the next episode).
-  const [fromQueue, setFromQueue] = useState(false);
+  // The session the queue played on its own (the next episode), if one did.
+  const [autoplayed, setAutoplayed] = useState<string | null>(null);
   // A change of stream under way: others wait for it, and the menus show it.
   const changing = useRef(false);
   const [busy, setBusyState] = useState(false);
@@ -426,11 +426,12 @@ export function PlayerPage(props: {
         if (ask.beside) setNext(decided);
         else {
           setBusy(false);
-          // Taken from the queue, it starts as a first stream does, but
-          // waits for a press rather than play on muted where sound is
-          // refused: nobody may be there to turn it on.
+          // Taken from the queue, it starts as a first stream does. One
+          // the queue played on its own waits for a press rather than play
+          // on muted where sound is refused: nobody may be there to turn
+          // it on.
           setReplaced(!!ask.replaces && !ask.entry);
-          setFromQueue(!!ask.entry);
+          setAutoplayed(ask.autoplayed ? decided.session : null);
           setDecision(decided);
           // A list shuffled: the rest of it in Up next, once, in its order.
           const rest = opened?.then;
@@ -1336,7 +1337,7 @@ export function PlayerPage(props: {
               onNext={(said, at) => active && setNextUp((was) => asQueued(said ?? keptNext(was, at)))}
               touched={touched}
               onReady={ready}
-              waitsForPress={active && fromQueue}
+              waitsForPress={active && d.session === autoplayed}
               onMuted={() => {
                 setVolumeState((v) => ({ ...v, muted: true }));
                 setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));

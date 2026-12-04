@@ -19,7 +19,8 @@ export interface Ahead {
 /**
  * The same read isn't asked for again this soon. The server reads it once
  * a minute at most, but not one the transcoder put off (a playback was
- * starting): Play pointed at later asks again.
+ * starting): Play pointed at later asks again. A read refused (too many
+ * asked) or not sent may be asked for at once.
  */
 const AGAIN_MS = 10_000;
 /** Reads asked for lately, by what they read: when. */
@@ -27,7 +28,8 @@ const asked = new Map<string, number>();
 
 /** The key a read is known by. */
 function keyOf(ahead: Ahead): string {
-  return [ahead.work, ahead.start_ms ?? "place", ahead.copy ?? "", ahead.audio ?? "", ahead.subtitles ?? "-"].join(" ");
+  const subtitles = ahead.subtitles === undefined ? "chosen" : (ahead.subtitles ?? "off");
+  return [ahead.work, ahead.start_ms ?? "place", ahead.copy ?? "", ahead.audio ?? "", subtitles].join(" ");
 }
 
 /** Whether a read of `ahead` is asked for now, at `now` ms: not one asked for lately. Counts it. */
@@ -40,7 +42,7 @@ export function shouldAsk(ahead: Ahead, now: number): boolean {
   return true;
 }
 
-/** Asks the server to read ahead for `ahead`; one not taken may be asked again. */
+/** Asks the server to read ahead for `ahead`. */
 export function readAhead(ahead: Ahead): void {
   if (!shouldAsk(ahead, Date.now())) return;
   const forget = () => asked.delete(keyOf(ahead));
@@ -56,7 +58,7 @@ export function readAhead(ahead: Ahead): void {
         ...(ahead.subtitles === undefined ? {} : { subtitles: ahead.subtitles }),
       },
     })
-    .then(({ response }) => response.status !== 202 && forget(), forget);
+    .then(({ response }) => response.status === 429 && forget(), forget);
 }
 
 /** Forgets the reads asked for: for tests. */

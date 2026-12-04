@@ -1367,8 +1367,7 @@ impl Playback {
         let asking = self.asking(who, &request).await;
         let wanted = self.subtitles_wanted(who, &request).await;
         let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
-        let can_convert =
-            request.limits.conversion && self.inner.transcoders.current().is_some() && self.settings().convert_video;
+        let can_convert = request.limits.conversion && self.settings().convert_video;
         let candidates = candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted)?;
         // The copy that would play: the first, as `play_counted` tries them.
         let Some(candidate) =
@@ -1434,7 +1433,7 @@ impl Playback {
         let this = self.clone();
         let profile_id = who.profile;
         tokio::spawn(async move {
-            let read = match transcoder.prefetch(&path, offset).await {
+            let put_off = match transcoder.prefetch(&path, offset).await {
                 Ok(read) => {
                     tracing::debug!(
                         "read ahead at {offset} ms: {} bytes in {} ms{}",
@@ -1442,9 +1441,10 @@ impl Playback {
                         read.elapsed_ms,
                         read.skipped.as_ref().map(|why| format!(" (skipped: {why})")).unwrap_or_default()
                     );
-                    read.skipped.is_none()
+                    read.skipped.is_some()
                 }
-                // Older transcoders don't read ahead: nothing lost.
+                // Older transcoders don't read ahead: nothing lost, and
+                // not asked again sooner.
                 Err(err) => {
                     tracing::debug!("the transcoder can't read ahead: {err}");
                     false
@@ -1455,8 +1455,8 @@ impl Playback {
             }
             let mut state = this.state();
             state.reading_ahead = state.reading_ahead.saturating_sub(1);
-            // Not read (a playback was starting): it may be asked again.
-            if !read && state.read_ahead.get(&profile_id).is_some_and(|(was, _)| *was == what) {
+            // Put off (a playback was starting): it may be asked again.
+            if put_off && state.read_ahead.get(&profile_id).is_some_and(|(was, _)| *was == what) {
                 state.read_ahead.remove(&profile_id);
             }
         });
