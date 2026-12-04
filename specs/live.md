@@ -217,7 +217,8 @@ is paged.
   two or three capital letters before `|` or `:` (`UK| Sport`,
   `|US| News`, `DE: Sport`). Groups without one go under No region; the
   lineup editor's filter takes it as `no_region` (`GET /live/lineup`, and
-  a bulk change's `all_matching`), with channels in no group.
+  a bulk change's `all_matching`), with channels in no group; with a
+  region as well it's refused (`regionAndNoRegion`).
 - **Choosing what to bring in.** Nothing from a large provider is shown
   until an administrator chooses its regions and groups (Settings → Live
   TV, as the provider is added). The choice starts with the server's
@@ -794,7 +795,8 @@ the routes in `crates/api/src/live_recordings.rs`.
   records is `canceled` at once, but is still stopping until its task
   lets go: meanwhile it holds its connection in the schedule (nothing
   shares it), keeps its row when its rule goes or is replaced, and can't
-  be put back (`stillStopping`); one being deleted can't be put back
+  be put back (`stillStopping`, with `details.reason: still_stopping`, so
+  a client may ask again in a moment); one being deleted can't be put back
   either (`404`).
 - **Access.** Every route needs Live TV's `watch` and `record` in the
   profile's limits (`live_tv.record`), except an administrator's; a rule

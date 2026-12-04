@@ -49,6 +49,9 @@ pub const RULES_AT_MOST: usize = 1000;
 /// Why a rule is refused when its profile has one for the same program or
 /// series, on the same channel or any.
 pub const RULE_EXISTS: &str = "liveTv.invalid.ruleExists";
+/// Why a recording can't be put back while its stop is still finishing,
+/// which a moment later it may not be.
+pub const STILL_STOPPING: &str = "liveTv.invalid.stillStopping";
 /// The most recordings an answer lists.
 pub const LISTED_AT_MOST: i64 = 500;
 
@@ -1029,7 +1032,7 @@ impl Recordings {
         let stopping = inner.running.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id)
             || inner.removing.lock().unwrap_or_else(PoisonError::into_inner).contains_key(&id);
         if stopping {
-            return Err(invalid("id", "liveTv.invalid.stillStopping"));
+            return Err(invalid("id", STILL_STOPPING));
         }
         let Some(rule) = view.rule else { return Err(not_skipped()) };
         let Some(key) = sqlx::query_scalar!("SELECT program_key FROM live_recordings WHERE id = ?1", id)

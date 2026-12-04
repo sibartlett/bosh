@@ -699,13 +699,30 @@ test("Undo after a one-off's Stop makes its rule again", async () => {
     "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
     "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
     "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ id: "r2" }) }),
+    // Still stopping once, then finished: its rule's gone, so nothing's put back.
+    "POST /api/v1/live/recordings/rec1/restore": () =>
+      sent.filter((s) => s.route.endsWith("/restore")).length === 1
+        ? {
+            status: 422,
+            body: {
+              code: "invalid",
+              message: "It's still stopping. Try again in a moment.",
+              details: { reason: "still_stopping" },
+            },
+          }
+        : {
+            status: 422,
+            body: { code: "invalid", message: "Only a recording skipped or stopped can be put back." },
+          },
   });
   start("/live/recordings");
   await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
   const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
   await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
   await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
-  expect(await screen.findByText("Silo records again, from now.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(
+    await screen.findByText("Silo records again, from now.", { selector: ".lv-notice span" }, { timeout: 3000 }),
+  ).toBeTruthy();
   expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toMatchObject({
     kind: "program",
     channel: "ch101",
@@ -713,7 +730,8 @@ test("Undo after a one-off's Stop makes its rule again", async () => {
   });
   // Once its stop has finished, so the rule made again doesn't find the connection still held.
   const routes = sent.map((s) => s.route);
-  expect(routes.indexOf("POST /api/v1/live/recordings/rec1/restore")).toBeLessThan(
+  expect(routes.filter((r) => r.endsWith("/restore"))).toHaveLength(2);
+  expect(routes.lastIndexOf("POST /api/v1/live/recordings/rec1/restore")).toBeLessThan(
     routes.indexOf("POST /api/v1/live/rules"),
   );
 });

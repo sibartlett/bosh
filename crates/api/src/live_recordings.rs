@@ -394,7 +394,7 @@ pub(crate) async fn restore_recording(
     match recordings.restore_recording(&asker, id).await {
         Ok(recording) => Json(RestoredRecording { recording }).into_response(),
         // Its stop is finishing: worth asking again in a moment, as no other refusal is.
-        Err(live::LiveError::Invalid { field, why: why @ "liveTv.invalid.stillStopping" }) => {
+        Err(live::LiveError::Invalid { field, why }) if why == live::recordings::STILL_STOPPING => {
             ApiError::invalid(field, why)
                 .with_details(serde_json::json!({ "reason": "still_stopping" }))
                 .into_response()

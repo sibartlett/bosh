@@ -175,7 +175,10 @@ export async function stopFinished(recording: Pick<Recording, "id">): Promise<vo
   try {
     await putBack(recording);
   } catch (error) {
-    if (stillStopping(error)) throw error;
+    // Refused for anything but a stop finishing (not skipped, or gone) is
+    // finished; anything else (no answer, a failure) isn't known to be.
+    const finished = error instanceof Failure && (error.status === 404 || error.status === 422);
+    if (!finished || stillStopping(error)) throw error;
   }
 }
 
