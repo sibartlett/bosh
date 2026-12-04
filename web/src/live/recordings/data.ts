@@ -133,19 +133,24 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
   return rule;
 }
 
-/** How long putting back a stopped recording waits for its stop to finish, at most, and between tries. */
+/** How many times, and how far apart, putting back a recording asks while its stop finishes. */
 const STOPPING_TRIES = 6;
 const STOPPING_WAIT_MS = 500;
+
+/** Whether the server refused because a stop is still finishing, which a moment later it may not be. */
+function stillStopping(error: unknown): boolean {
+  return error instanceof Failure && error.status === 422 && error.reason === "still_stopping";
+}
 
 /**
  * Undoes a skip or a stop: the recording is put back, so its rule records
  * the program again (a stopped one, the rest of it). Answers the
  * recording the schedule has for it now; null when it didn't put one
  * back, or the schedule's still being worked out. A stop takes a moment
- * to finish, and until then it can't be put back (`422`): a stopped one
- * is tried again a few times before that's said.
+ * to finish, and until then the recording can't be put back: that's
+ * asked again a few times before it's said.
  */
-export async function putBack(recording: Pick<Recording, "id">, stopped: boolean): Promise<Recording | null> {
+export async function putBack(recording: Pick<Recording, "id">): Promise<Recording | null> {
   for (let tried = 1; ; tried++) {
     try {
       const answer = await call(
@@ -153,9 +158,24 @@ export async function putBack(recording: Pick<Recording, "id">, stopped: boolean
       );
       return answer.recording ?? null;
     } catch (error) {
-      if (!stopped || tried >= STOPPING_TRIES || !(error instanceof Failure && error.status === 422)) throw error;
+      if (tried >= STOPPING_TRIES || !stillStopping(error)) throw error;
       await new Promise((resolve) => setTimeout(resolve, STOPPING_WAIT_MS));
     }
+  }
+}
+
+/**
+ * Waits, a few seconds at most, for a stopped recording whose rule went
+ * with it (a one-off's) to finish stopping, so a rule made again for it
+ * doesn't find its connection still held. Putting it back is how the
+ * server says: with its rule gone, nothing's put back, and only a stop
+ * still finishing is refused as that.
+ */
+export async function stopFinished(recording: Pick<Recording, "id">): Promise<void> {
+  try {
+    await putBack(recording);
+  } catch (error) {
+    if (stillStopping(error)) throw error;
   }
 }
 

@@ -760,7 +760,11 @@ function PauseBuffer() {
                 spellCheck={false}
                 autoCapitalize="off"
                 autoComplete="off"
-                placeholder={t("providers.folderDefault")}
+                // The default's own path while it's the default; it's only shown, never saved.
+                placeholder={
+                  (!settings.data.recordings_folder_set && settings.data.recordings_folder) ||
+                  t("providers.folderDefault")
+                }
                 onChange={(event) => setFolder(event.target.value)}
               />
             )}

@@ -11549,7 +11549,7 @@
             }
           },
           "422": {
-            "description": "It wasn't skipped or stopped, its program has ended, or its stop is still finishing",
+            "description": "It wasn't skipped or stopped, or its program has ended; or its stop is still finishing (`details.reason`: `still_stopping`), which a moment later it may not be",
             "content": {
               "application/json": {
                 "schema": {

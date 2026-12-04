@@ -36,6 +36,7 @@ import {
   paddingWords,
   priorityWords,
   putBack,
+  stopFinished,
   raised,
   reasonWords,
   recordedQuery,
@@ -69,6 +70,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     setDoneOn(props.tab);
     setDone(null);
   }
+  const note = (next: Omit<DoneNote, "id">) => setDone((was) => ({ ...next, id: (was?.id ?? 0) + 1 }));
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
   const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
@@ -78,7 +80,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     rulesById,
     whose,
     onSaid: setSaid,
-    onDone: setDone,
+    onDone: note,
     onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: r.channel_name ?? "" } : null }),
   };
 
@@ -115,7 +117,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
           onDone={(words) => {
             setRule(null);
             setSaid(words);
-            setDone({ words });
+            note({ words });
           }}
         />
       )}
@@ -131,12 +133,14 @@ interface Context {
   whose: (profile: string) => string | null;
   onSaid: (words: string) => void;
   /** What was just done, said at the top of Coming up, with Undo where it's simple. */
-  onDone: (done: DoneNote | null) => void;
+  onDone: (done: Omit<DoneNote, "id">) => void;
   onRule: (rule: Rule) => void;
 }
 
 /** What was just done, and how to take it back, where that's simple. */
 interface DoneNote {
+  /** Each note's own, so its Undo starts afresh. */
+  id: number;
   words: string;
   /** `run` may answer what to say once it's undone, in place of `said`. */
   undo?: { run: () => Promise<unknown>; said: string };
@@ -162,8 +166,9 @@ function undoOf(
     const was = rule;
     return {
       said: again,
-      run: () =>
-        call(
+      run: async () => {
+        if (stopped) await stopFinished(r);
+        return call(
           api.POST("/api/v1/live/rules", {
             body: {
               kind: was.kind,
@@ -178,14 +183,19 @@ function undoOf(
               priority: was.priority,
             },
           }),
-        ),
+        );
+      },
     };
   }
   if (!r.rule) return undefined;
   return {
     said: again,
-    // Put back with nothing on the schedule for it (the library has it, or the schedule's still being worked out).
-    run: async () => ((await putBack(r, stopped)) ? again : t("rec.undonePutBack", { title: r.title })),
+    run: async () => {
+      const back = await putBack(r);
+      // Nothing on the schedule for it (the library has it, or the schedule's still being worked out).
+      if (!back) return t("rec.undonePutBack", { title: r.title });
+      return back.state === "conflict" ? t("rec.undoneWillMiss", { title: r.title }) : again;
+    },
   };
 }
 
@@ -242,7 +252,7 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
   if (items.length === 0)
     return (
       <>
-        {props.done && <Done done={props.done} />}
+        {props.done && <Done key={props.done.id} done={props.done} />}
         <EmptyState
           level={2}
           icon="record"
@@ -259,7 +269,7 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
     );
   return (
     <>
-      {props.done && <Done done={props.done} />}
+      {props.done && <Done key={props.done.id} done={props.done} />}
       {clashes.map((c) => (
         <ClashCard
           key={c.id}
@@ -292,6 +302,7 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
   );
 }
 
+/** What was just done, with Undo; drawn anew (`key`) for each note, so each is a new chance to undo. */
 function Done({ done }: { done: DoneNote }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
@@ -299,17 +310,11 @@ function Done({ done }: { done: DoneNote }) {
     mutationFn: () => done.undo!.run(),
     onSettled: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
-  // A new note is a new chance to undo.
-  const [of, setOf] = useState(done);
-  if (of !== done) {
-    setOf(done);
-    undo.reset();
-  }
   return (
     <div className="lv-notice good lv-done-note" role="status">
       <Icon name="check" className="lv-icon" />
       <span className="lv-grow">
-        {undo.isSuccess ? (typeof undo.data === "string" ? undo.data : done.undo!.said) : done.words}
+        {undo.isSuccess && done.undo ? (typeof undo.data === "string" ? undo.data : done.undo.said) : done.words}
       </span>
       {done.undo && !undo.isSuccess && (
         <button type="button" className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>

@@ -666,7 +666,7 @@ test("Undo after a series' Stop waits for the stop to finish, then records the r
           body: {
             code: "invalid",
             message: "It's still stopping. Try again in a moment.",
-            details: { fields: { id: "It's still stopping. Try again in a moment." } },
+            details: { fields: { id: "It's still stopping. Try again in a moment." }, reason: "still_stopping" },
           },
         };
       return { status: 200, body: { recording: recording({ id: "rec2", state: "recording" }) } };
@@ -711,7 +711,50 @@ test("Undo after a one-off's Stop makes its rule again", async () => {
     channel: "ch101",
     start: tonight,
   });
-  expect(sent.some((s) => s.route.endsWith("/restore"))).toBe(false);
+  // Once its stop has finished, so the rule made again doesn't find the connection still held.
+  const routes = sent.map((s) => s.route);
+  expect(routes.indexOf("POST /api/v1/live/recordings/rec1/restore")).toBeLessThan(
+    routes.indexOf("POST /api/v1/live/rules"),
+  );
+});
+
+test("a skip put back into a conflict says it will be missed, and a refusal that isn't a stop finishing is said at once", async () => {
+  let restores = 0;
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording(), recording({ id: "rec2" })] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/recordings/rec2": () => ({ status: 204 }),
+    "POST /api/v1/live/recordings/rec1/restore": () => ({
+      status: 200,
+      body: { recording: recording({ state: "conflict" }) },
+    }),
+    "POST /api/v1/live/recordings/rec2/restore": () => {
+      restores += 1;
+      return {
+        status: 422,
+        body: {
+          code: "invalid",
+          message: "Only a recording skipped or stopped can be put back, while its program is still to end.",
+          details: {
+            fields: { id: "Only a recording skipped or stopped can be put back, while its program is still to end." },
+          },
+        },
+      };
+    },
+  });
+  start("/live/recordings");
+  const skips = await screen.findAllByRole("button", { name: "Skip this one: Silo" });
+  await userEvent.click(skips[0]!);
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(
+    await screen.findByText("Put back Silo, but it will be missed.", { selector: ".lv-notice span" }),
+  ).toBeTruthy();
+  // A new note is a new chance to undo.
+  await userEvent.click(screen.getAllByRole("button", { name: "Skip this one: Silo" })[1]!);
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText(/Only a recording skipped or stopped can be put back/)).toBeTruthy();
+  expect(restores).toBe(1);
 });
 
 test("a skip put back with nothing to record says only that it's put back", async () => {

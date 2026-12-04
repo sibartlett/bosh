@@ -379,7 +379,7 @@ pub(crate) struct RestoredRecording {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "The profile doesn't record", body = ApiError),
         (status = 404, description = "There's no such recording the profile sees", body = ApiError),
-        (status = 422, description = "It wasn't skipped or stopped, its program has ended, or its stop is still finishing", body = ApiError),
+        (status = 422, description = "It wasn't skipped or stopped, or its program has ended; or its stop is still finishing (`details.reason`: `still_stopping`), which a moment later it may not be", body = ApiError),
         (status = 503, description = "The server has no Live TV", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
@@ -391,7 +391,16 @@ pub(crate) async fn restore_recording(
 ) -> Response {
     let (recordings, asker, _) = take!(recording(&state, &headers).await);
     let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
-    answer(recordings.restore_recording(&asker, id).await.map(|recording| RestoredRecording { recording }))
+    match recordings.restore_recording(&asker, id).await {
+        Ok(recording) => Json(RestoredRecording { recording }).into_response(),
+        // Its stop is finishing: worth asking again in a moment, as no other refusal is.
+        Err(live::LiveError::Invalid { field, why: why @ "liveTv.invalid.stillStopping" }) => {
+            ApiError::invalid(field, why)
+                .with_details(serde_json::json!({ "reason": "still_stopping" }))
+                .into_response()
+        }
+        Err(err) => failed(err),
+    }
 }
 
 /// Tells recordings' and schedules' changes to the event stream, each to

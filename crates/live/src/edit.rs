@@ -213,6 +213,10 @@ impl Live {
             Some(c) => c.parse::<i64>().ok().filter(|n| *n >= 0).ok_or(invalid("cursor", "liveTv.invalid.cursor"))?,
         };
         let limit = i64::from(limit.clamp(1, PAGE_AT_MOST));
+        // A region and no region match nothing: said, rather than an empty page.
+        if filter.no_region && filter.region.is_some() {
+            return Err(invalid("no_region", "liveTv.invalid.regionAndNoRegion"));
+        }
         let state = filter.state.map(|s| match s {
             State::Shown => "shown",
             State::Hidden => "hidden",

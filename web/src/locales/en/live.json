@@ -1166,6 +1166,7 @@
     "undoneRecord": "{{title}} records again.",
     "undoneStop": "{{title}} records again, from now.",
     "undonePutBack": "Put back {{title}}.",
+    "undoneWillMiss": "Put back {{title}}, but it will be missed.",
     "raisedUndone": "{{title}} is back to {{priority}} priority.",
     "play": "Play",
     "clashLine": "Unless something changes, {{title}} won’t record.",

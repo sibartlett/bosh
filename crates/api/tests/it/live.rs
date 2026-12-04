@@ -259,6 +259,16 @@ async fn live_tv_through_the_api_within_each_profiles_limits() {
     let (status, changed) = s.json("owner", Method::POST, "/api/v1/live/lineup/bulk", Some(body)).await;
     assert_eq!((status, changed["changed"].as_i64()), (StatusCode::OK, Some(3)), "{changed}");
 
+    // No region: News, whose group has none.
+    let (status, lineup) = s.get("owner", "/api/v1/live/lineup?no_region=true").await;
+    assert_eq!((status, lineup["counts"]["all"].as_i64()), (StatusCode::OK, Some(1)), "{lineup}");
+    assert_eq!(lineup["items"][0]["name"], "News 24");
+    let (status, _) = s.get("owner", "/api/v1/live/lineup?no_region=true&region=UK").await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "a region and no region together");
+    let body = json!({ "all_matching": { "no_region": true }, "hidden": false });
+    let (status, changed) = s.json("owner", Method::POST, "/api/v1/live/lineup/bulk", Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+
     // Groups hidden and shown many at once, as a region's Hide all.
     let news = groups["items"][2]["id"].as_str().unwrap().to_owned();
     let body = json!({ "ids": [movies, news], "hidden": true });

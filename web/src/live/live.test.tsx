@@ -862,8 +862,9 @@ test("the recordings folder is saved beside the pause buffer, and an empty one i
   });
   start("/settings/live-tv");
   const folder = await screen.findByRole("textbox", { name: "Recordings folder" });
-  // The default isn't set, so the field is empty, and saving it as it is keeps the default.
+  // The default isn't set, so the field is empty, showing its path, and saving it as it is keeps the default.
   expect(folder).toHaveProperty("value", "");
+  expect(folder).toHaveProperty("placeholder", "/data/recordings");
   expect(screen.queryByText(/Recording: the recordings folder/)).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>

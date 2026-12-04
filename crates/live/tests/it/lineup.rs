@@ -237,18 +237,25 @@ async fn the_editor_finds_channels_with_no_region() {
             ("BBC One", Some("bbc1"), "UK| General"),
             ("Das Erste", Some("ard"), "DE| General"),
             ("Local News", Some("local"), "News"),
+            ("Loose Feed", Some("loose"), ""),
         ],
     );
     let a = setup.add("a").await;
     setup.live.refresh(a).await.unwrap();
-    let names = |page: live::EditorPage| page.items.into_iter().map(|c| c.name).collect::<Vec<_>>();
+    let names = |page: live::EditorPage| {
+        let mut names: Vec<_> = page.items.into_iter().map(|c| c.name).collect();
+        names.sort();
+        names
+    };
     let none = EditorFilter { no_region: true, ..EditorFilter::default() };
     let page = setup.live.lineup(&none, None, 10).await.unwrap();
-    assert_eq!(page.counts.all, 1, "the counts follow the filter");
-    assert_eq!(names(page), ["Local News"], "only the group without a region");
+    assert_eq!(page.counts.all, 2, "the counts follow the filter");
+    assert_eq!(names(page), ["Local News", "Loose Feed"], "the group without a region, and no group");
     let uk = EditorFilter { region: Some("UK".into()), ..EditorFilter::default() };
     assert_eq!(names(setup.live.lineup(&uk, None, 10).await.unwrap()), ["BBC One"]);
-    assert_eq!(setup.live.matching(&none).await.unwrap().len(), 1, "all matching, for a bulk change");
+    assert_eq!(setup.live.matching(&none).await.unwrap().len(), 2, "all matching, for a bulk change");
+    let both = EditorFilter { no_region: true, region: Some("UK".into()), ..EditorFilter::default() };
+    assert!(setup.live.lineup(&both, None, 10).await.is_err(), "a region and no region are refused together");
 }
 
 #[tokio::test]
