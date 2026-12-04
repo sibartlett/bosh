@@ -138,6 +138,11 @@ export function takeUp(profile: string) {
   takenUp = profile;
 }
 
+/** For tests: a page just loaded, which has taken up no profile yet. */
+export function forgetTakenUp() {
+  takenUp = null;
+}
+
 /**
  * Someone else is watching now: another profile, or another account. What
  * plays stops, and everything asked as the one before is forgotten, so

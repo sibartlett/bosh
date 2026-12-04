@@ -24,15 +24,20 @@ export function RemoteLink() {
   const profile = !outside && !me.error ? me.data?.profile.id : undefined;
   // Another account (an invitation taken while signed in) connects afresh.
   const account = profile ? me.data?.account.id : undefined;
-  const was = useRef(profile);
+  const was = useRef<string | undefined>(undefined);
   useEffect(() => {
-    // The first profile this page is shown, or the first after signing in again, is the one it took up.
-    if (profile && !was.current) takeUp(profile);
-    if (profile && was.current && profile !== was.current) {
-      // Asked again and found switched elsewhere (another tab): taken up as a switch here would be.
-      if (profile !== profileTakenUp() && me.data) nowWatching(client, me.data);
-      profileSwitched();
+    if (!profile) {
+      was.current = profile;
+      return;
     }
+    // The first profile this page is shown is the one it took up. Another
+    // than the one taken up, asked again and found switched elsewhere
+    // (another tab, perhaps while this page was out of reach or signed
+    // out): taken up as a switch here would be.
+    const taken = profileTakenUp();
+    if (taken === null) takeUp(profile);
+    else if (profile !== taken && me.data) nowWatching(client, me.data);
+    if (was.current && profile !== was.current) profileSwitched();
     was.current = profile;
   }, [profile]);
   useEffect(() => {
@@ -71,9 +76,10 @@ export function RemoteLink() {
  * switch here would (`nowWatching`): what plays here stops, as it was the
  * profile before's (its reports would be refused now), and nothing that
  * one saw shows to the new one. A switch made here has done so already.
- * True when it was another profile.
+ * True when it was another profile than the one taken up as it began.
  */
 export async function switchedElsewhere(client: QueryClient): Promise<boolean> {
+  const before = profileTakenUp();
   let me: Me;
   try {
     me = await client.fetchQuery({ ...meQuery, staleTime: 0 });
@@ -82,8 +88,8 @@ export async function switchedElsewhere(client: QueryClient): Promise<boolean> {
     return false;
   }
   // Compared with the profile taken up here, not the one asked for last:
-  // asked again meanwhile (the window's focus), that may be the new one.
-  if (me.profile.id === profileTakenUp()) return false;
-  nowWatching(client, me);
-  return true;
+  // asked again meanwhile (the window's focus), that may be the new one,
+  // taken up by then (RemoteLink).
+  if (me.profile.id !== profileTakenUp()) nowWatching(client, me);
+  return me.profile.id !== before;
 }

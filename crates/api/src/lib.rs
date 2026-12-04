@@ -196,16 +196,73 @@ pub(crate) struct AppState(Arc<Inner>);
 /// last.
 #[derive(Default)]
 pub(crate) struct ChoiceOrders {
-    pub(crate) pages: HashMap<(Uuid, Uuid, Uuid), ChoicesTaken>,
-    pub(crate) taken: u64,
+    pages: HashMap<(Uuid, Uuid, Uuid), ChoicesTaken>,
+    /// The pages by their last change taken, oldest first.
+    by_last: std::collections::BTreeMap<u64, (Uuid, Uuid, Uuid)>,
+    taken: u64,
 }
 
 /// A page's latest choices of appearance taken: the number of the last
 /// that set the theme, the font set and the text size, and which change
 /// taken (of all pages') was its last.
-pub(crate) struct ChoicesTaken {
-    pub(crate) parts: [u64; 3],
-    pub(crate) last: u64,
+struct ChoicesTaken {
+    parts: [u64; 3],
+    last: u64,
+}
+
+impl ChoiceOrders {
+    /// The number of the page's last choice taken that set the theme, the
+    /// font set and the text size; 0 for none.
+    pub(crate) fn standing(&self, page: &(Uuid, Uuid, Uuid)) -> [u64; 3] {
+        self.pages.get(page).map(|t| t.parts).unwrap_or_default()
+    }
+
+    /// The page's choice `n` was taken, setting `parts` (the theme, the font
+    /// set, the text size). At most `kept` pages are kept: the one whose
+    /// last change is oldest goes first, as it's likely closed.
+    pub(crate) fn take(&mut self, page: (Uuid, Uuid, Uuid), n: u64, parts: [bool; 3], kept: usize) {
+        if self.pages.len() >= kept
+            && !self.pages.contains_key(&page)
+            && let Some((_, oldest)) = self.by_last.pop_first()
+        {
+            self.pages.remove(&oldest);
+        }
+        self.taken += 1;
+        let last = self.taken;
+        let set = self.pages.entry(page).or_insert(ChoicesTaken { parts: [0; 3], last });
+        self.by_last.remove(&set.last);
+        set.last = last;
+        self.by_last.insert(last, page);
+        for (part, changed) in set.parts.iter_mut().zip(parts) {
+            if changed {
+                *part = (*part).max(n);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod choice_orders {
+    use super::*;
+
+    #[test]
+    fn the_page_whose_last_change_is_oldest_makes_way() {
+        let page = |n: u128| (Uuid::nil(), Uuid::nil(), Uuid::from_u128(n));
+        let mut orders = ChoiceOrders::default();
+        orders.take(page(1), 4, [true, false, false], 2);
+        orders.take(page(2), 1, [false, true, false], 2);
+        // Page 1 chooses again: page 2's change is the oldest now.
+        orders.take(page(1), 5, [false, false, true], 2);
+        assert_eq!(orders.standing(&page(1)), [4, 0, 5]);
+        orders.take(page(3), 1, [true, true, true], 2);
+        assert_eq!(orders.standing(&page(2)), [0, 0, 0], "page 2 made way");
+        assert_eq!(orders.standing(&page(1)), [4, 0, 5], "page 1 kept");
+        assert_eq!(orders.standing(&page(3)), [1, 1, 1]);
+        // A later choice of a part is kept over an earlier one taken after it.
+        orders.take(page(3), 0, [true, false, false], 2);
+        assert_eq!(orders.standing(&page(3)), [1, 1, 1]);
+        assert_eq!((orders.pages.len(), orders.by_last.len()), (2, 2));
+    }
 }
 
 /// What answers in front of the API, given its router: see

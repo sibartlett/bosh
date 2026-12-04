@@ -10,6 +10,7 @@ import { i18n } from "./i18n";
 import { forgetPins } from "./live/guide/pins";
 import { forgetListWait } from "./player/layer";
 import { forgetRemote } from "./remote/socket";
+import { forgetTakenUp } from "./signin/session";
 
 export type Handler = (
   body: unknown,
@@ -78,6 +79,7 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   // A page newly loaded: no socket from a test before, and a stand-in for
   // one unless the test set its own (`remoteSockets`).
   forgetRemote();
+  forgetTakenUp();
   forgetListWait();
   forgetPins();
   if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
