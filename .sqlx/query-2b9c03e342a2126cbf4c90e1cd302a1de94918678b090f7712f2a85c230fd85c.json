@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id AS \"id!: Uuid\" FROM (\n                   SELECT id, ROW_NUMBER() OVER (PARTITION BY rule_id ORDER BY start, id) AS n\n                   FROM live_recordings\n                   WHERE state IN ('scheduled', 'conflict', 'recording') AND stop > ?1 AND start < ?2\n                     AND rule_id IS NOT NULL AND (?3 OR profile_id = ?4) AND (?5 IS NULL OR rule_id = ?5))\n               WHERE n = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2b9c03e342a2126cbf4c90e1cd302a1de94918678b090f7712f2a85c230fd85c"
+}

@@ -90,6 +90,40 @@ impl Recordings {
         self.0.views(asker, &ids).await
     }
 
+    /// Each rule's next recording that `asker` sees, from `from` to `to`
+    /// (ms since 1970): the first by start, scheduled, in conflict or under
+    /// way, as [`Recordings::app_schedule`] orders them; only rule `rule`'s
+    /// when given. Found for every rule, however many recordings there
+    /// are.
+    pub async fn next_of_rules(
+        &self,
+        asker: &Asker,
+        from: i64,
+        to: i64,
+        rule: Option<Uuid>,
+    ) -> Result<HashMap<Uuid, RecordingView>, LiveError> {
+        if to <= from {
+            return Err(crate::invalid("to", "liveTv.invalid.window"));
+        }
+        let ids = sqlx::query_scalar!(
+            r#"SELECT id AS "id!: Uuid" FROM (
+                   SELECT id, ROW_NUMBER() OVER (PARTITION BY rule_id ORDER BY start, id) AS n
+                   FROM live_recordings
+                   WHERE state IN ('scheduled', 'conflict', 'recording') AND stop > ?1 AND start < ?2
+                     AND rule_id IS NOT NULL AND (?3 OR profile_id = ?4) AND (?5 IS NULL OR rule_id = ?5))
+               WHERE n = 1"#,
+            from,
+            to,
+            asker.admin,
+            asker.profile,
+            rule
+        )
+        .fetch_all(self.0.live.0.db.read())
+        .await?;
+        let views = self.0.views(asker, &ids).await?;
+        Ok(views.into_iter().filter_map(|v| Some((v.rule?, v))).collect())
+    }
+
     /// The recording of each program in `programs` (its channel and its
     /// start, in ms since 1970) that `asker` sees: scheduled, in conflict
     /// or under way. Where two profiles record it, an administrator's
@@ -176,8 +210,7 @@ impl Recordings {
         if works.is_empty() {
             return Ok(HashSet::new());
         }
-        let ids = serde_json::to_string(&works.iter().map(|w| w.simple().to_string()).collect::<Vec<_>>())
-            .unwrap_or_else(|_| "[]".into());
+        let ids = super::ids_json(works);
         let found = sqlx::query_scalar!(
             r#"SELECT DISTINCT work_id AS "work!: Uuid" FROM live_recordings
                WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) AND state = 'recorded'
@@ -197,8 +230,7 @@ impl Recordings {
     /// counts as taken off: it won't record more, and replacing its rule
     /// leaves its row to its task ([`Recordings::add_rule_replacing`]).
     pub async fn taken_off(&self, asker: &Asker, rules: &[Uuid]) -> Result<Vec<Uuid>, LiveError> {
-        let ids = serde_json::to_string(&rules.iter().map(|r| r.simple().to_string()).collect::<Vec<_>>())
-            .unwrap_or_else(|_| "[]".to_owned());
+        let ids = super::ids_json(rules);
         Ok(sqlx::query_scalar!(
             r#"SELECT l.id AS "id: Uuid" FROM live_rules l
                WHERE l.id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR l.profile_id = ?3)
@@ -220,8 +252,7 @@ impl Recordings {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let ids = serde_json::to_string(&ids.iter().map(|r| r.simple().to_string()).collect::<Vec<_>>())
-            .unwrap_or_else(|_| "[]".to_owned());
+        let ids = super::ids_json(ids);
         let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", categories FROM live_recordings
                WHERE id IN (SELECT unhex(value) FROM json_each(?1)) AND (?2 OR profile_id = ?3)"#,

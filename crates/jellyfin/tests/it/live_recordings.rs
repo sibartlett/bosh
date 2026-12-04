@@ -350,6 +350,13 @@ impl Server {
         tx.commit().await.unwrap();
     }
 
+    /// Gives every recording `categories`, as JSON.
+    async fn categories(&self, categories: &str) {
+        let mut tx = self.db.write().await.unwrap();
+        sqlx::query("UPDATE live_recordings SET categories = ?1").bind(categories).execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    }
+
     /// Makes Sam a member, or gives back the role Sam had.
     async fn set_role(&self, role: i64) -> i64 {
         let was: i64 =
@@ -865,4 +872,102 @@ async fn the_timers_list_every_recording_scheduled_past_the_servers_own_page() {
     let answer = s.get(WEB, &token, "/LiveTv/Timers").await;
     assert_eq!(answer["TotalRecordCount"], 600);
     assert_eq!(answer["Items"].as_array().unwrap().len(), 600);
+}
+
+#[tokio::test]
+async fn a_series_timer_shows_its_next_recording_however_much_is_scheduled_before_it() {
+    let s = server().await;
+    let (token, user) = s.sign_in(WEB).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let bbc = s.channel("BBC One").await;
+    // A series timer made from the third episode, at 09:10: its next
+    // recording is the second's, at 08:10.
+    let third = s.program(&token, &user, bbc, "EastEnders", 70).await;
+    assert_eq!(s.record(&token, &id(&third), true, json!({})).await, StatusCode::NO_CONTENT);
+    // More recordings before it than an app's schedule reads.
+    let mut tx = s.db.write().await.unwrap();
+    for n in 0..=live::recordings::SCHEDULE_AT_MOST {
+        let start = T0 + (1 + n % 8) * MINUTE;
+        sqlx::query(
+            "INSERT INTO live_recordings (id, profile_id, library_id, program_key, channel_id, channel_name,
+                 program_start, program_stop, start, stop, title, state, created)
+             VALUES (?1, ?2, ?3, ?4, ?5, 'BBC One', ?6, ?7, ?6, ?7, 'Filler', 'scheduled', 0)",
+        )
+        .bind(Uuid::from_u128(1000 + u128::try_from(n).unwrap()))
+        .bind(profile)
+        .bind(s.shows)
+        .bind(format!("a:filler:{n}"))
+        .bind(bbc)
+        .bind(start)
+        .bind(start + MINUTE)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let listed = s.list(WEB, &token, "/LiveTv/SeriesTimers", "SeriesTimerInfoDto").await;
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["StartDate"], "2027-01-15T08:10:00.0000000Z", "{}", listed[0]);
+    let opened = s.get(WEB, &token, &format!("/LiveTv/SeriesTimers/{}", id(&listed[0]))).await;
+    assert_eq!(opened["StartDate"], listed[0]["StartDate"], "the list and the one opened agree");
+    assert_eq!(opened["ProgramId"], listed[0]["ProgramId"]);
+    // Its timers are listed too, past what the schedule reads in all.
+    let timers = s.timers(WEB, &token, &format!("?SeriesTimerId={}", id(&listed[0]))).await;
+    assert_eq!(timers.len(), 2, "{timers:?}");
+    assert_eq!(timers[0]["StartDate"], "2027-01-15T08:10:00.0000000Z");
+}
+
+#[tokio::test]
+async fn a_list_kept_for_next_pages_outlives_another_profiles_changes_but_not_its_own_access() {
+    let s = server().await;
+    s.set_role(3).await;
+    let (token, user) = s.sign_in(SWIFTFIN).await;
+    let profile = Uuid::parse_str(&user).unwrap();
+    let bbc = s.channel("BBC One").await;
+    let episode = s.program(&token, &user, bbc, "EastEnders", 10).await;
+    assert_eq!(s.record(&token, &id(&episode), false, json!({})).await, StatusCode::NO_CONTENT);
+    let timer = s.timers(SWIFTFIN, &token, "").await.remove(0);
+    s.at(10).await;
+    s.until_state(&id(&timer), "recording").await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    s.at(40).await;
+    s.until_state(&id(&timer), "recorded").await;
+
+    // A first page lists, and keeps the list for the next.
+    let page = |start: usize| format!("/LiveTv/Recordings?IsNews=false&StartIndex={start}&Limit=1");
+    assert_eq!(s.get(SWIFTFIN, &token, &page(0)).await["TotalRecordCount"], 1);
+    // Listed again, it would now count none.
+    s.categories(r#"["News"]"#).await;
+    // Kim's recording is taken off and put back: deleted, for Kim.
+    let kim = Asker { profile: s.other_profile().await, admin: false };
+    let new = NewRule {
+        kind: RuleKind::Program,
+        channel: bbc,
+        start: T0 + 70 * MINUTE,
+        library: s.shows,
+        only_this_channel: false,
+        padding_before: None,
+        padding_after: None,
+        keep: None,
+        keep_latest: None,
+        priority: None,
+    };
+    s.recordings.add_rule(&kim, new).await.unwrap();
+    let kims = s.recordings.schedule_of(&kim, T0, T0 + 600 * MINUTE).await.unwrap()[0].id;
+    let before = s.recordings.generation(&Asker { profile, admin: false }).seen;
+    s.recordings.remove_recording(&kim, kims).await.unwrap();
+    s.recordings.restore_recording(&kim, kims).await.unwrap();
+    assert_eq!(s.recordings.generation(&Asker { profile, admin: false }).seen, before);
+    let next = s.get(SWIFTFIN, &token, &page(1)).await;
+    assert_eq!(next["TotalRecordCount"], 1, "Kim's change leaves Sam's list kept");
+
+    // Sam's libraries change: the list kept goes.
+    s.categories("[]").await;
+    let movies: Uuid =
+        sqlx::query_scalar("SELECT id FROM libraries WHERE kind = 'movies'").fetch_one(s.db.read()).await.unwrap();
+    let only_movies = limits::Limits { libraries: Some(vec![movies]), ..limits::Limits::default() };
+    s.limits.set(profile, only_movies).await.unwrap();
+    let next = s.get(SWIFTFIN, &token, &page(1)).await;
+    assert_eq!(next["TotalRecordCount"], 0, "listed again for what Sam sees now");
 }
