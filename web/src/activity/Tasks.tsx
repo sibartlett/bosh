@@ -1,16 +1,17 @@
 // Activity → Tasks (specs/web.md#activity, DESIGN.md#activity): what the
-// server is doing, by kind of work, never as its queue. A card per kind,
-// placed by its state; a line on the order work goes in; Coming up beside
+// server is doing, by kind of work, never as its queue. One list, a row per
+// kind, grouped by its state; a line on the order work goes in; Coming up beside
 // the last 24 hours; then History, a row per finished job from the job
 // record, filtered by kind (the address keeps it) and by failures.
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { count, duration } from "../format";
-import { Icon, Problem, Skeleton, Stale } from "../ui";
+import { moveQuery } from "../movingIn/data";
+import { Problem, Skeleton, Stale } from "../ui";
 import { jobsQuery, timeOf } from "./data";
-import { cardModels, isSmall, TaskCard, useRetriesSaid } from "./TaskCards";
+import { cardModels, groupOf, GROUPS, TaskRow, useRetriesSaid } from "./TaskCards";
 import { TaskHistory } from "./TaskHistory";
 import { backgroundQuery, hourOf, noneMade } from "./background";
 import {
@@ -37,7 +38,12 @@ export function Tasks() {
   const jobs = useQuery(jobsQuery);
   const background = useQuery({ ...backgroundQuery, refetchInterval: 5_000 });
   const stats = useQuery(statsQuery);
-  // History's heading takes focus once a card's History has filtered it.
+  // The move from Plex's step, asked only while one is under way.
+  const moving = (kinds.data?.items ?? []).some((k) => jobsOf("moving").includes(k.kind) && k.state !== "idle");
+  const move = useQuery({ ...moveQuery, enabled: moving, refetchInterval: moving ? 5_000 : false });
+  // When the page was shown: an answer from before is an earlier visit's.
+  const [shownAt] = useState(() => Date.now());
+  // History's heading takes focus once a row's Past runs has filtered it.
   const [toHistory, setToHistory] = useState(0);
   const historyHead = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
@@ -60,15 +66,12 @@ export function Tasks() {
     [params, setParams],
   );
   useRetriesSaid(background.data);
+  const keptFocus = useKeptFocus();
 
   if (kinds.isPending) {
     return (
-      <div className="flex flex-col gap-3" aria-busy="true">
-        <div className="wk-grid">
-          <Skeleton className="h-44 rounded-lg" />
-          <Skeleton className="h-44 rounded-lg" />
-          <Skeleton className="h-44 rounded-lg" />
-        </div>
+      <div aria-busy="true">
+        <Skeleton className="h-72 rounded-lg" />
       </div>
     );
   }
@@ -82,9 +85,9 @@ export function Tasks() {
     previewStats: stats.data?.items.find((k) => k.kind === "playback.previews"),
     now: new Date(),
     zone: knownZone(stats.data?.time_zone),
+    // Not a move an earlier visit left in the cache.
+    move: moving && move.dataUpdatedAt >= shownAt ? move.data : undefined,
   });
-  const full = cards.filter((c) => !isSmall(c));
-  const small = cards.filter(isSmall);
   return (
     <>
       <Stale error={kinds.error} retry={() => void kinds.refetch()} className="act-notice" />
@@ -92,24 +95,26 @@ export function Tasks() {
         <Problem error={background.error} retry={() => void background.refetch()} />
       )}
       <h2 className="sr-only">{t("tasks.cardsHeading")}</h2>
-      {full.length > 0 && (
-        <div className="wk-grid">
-          {full.map((card) => (
-            <TaskCard key={card.id} card={card} small={false} onHistory={onHistory} />
-          ))}
+      <div className="wl-wrap">
+        <div className="wl-list" {...keptFocus}>
+          {GROUPS.map((group) => {
+            const rows = cards.filter((card) => groupOf(card) === group);
+            if (!rows.length) return null;
+            return (
+              <section key={group} className="wl-group" aria-labelledby={`wl-g-${group}`}>
+                <h3 id={`wl-g-${group}`}>{t(`tasks.groups.${group}`)}</h3>
+                {/* A list styled without bullets is still a list: Safari drops it otherwise. */}
+                <ul className="wl-rows" role="list">
+                  {rows.map((card) => (
+                    <TaskRow key={card.id} card={card} onHistory={onHistory} />
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
         </div>
-      )}
-      {small.length > 0 && (
-        <div className="wk-grid wk-quiet">
-          {small.map((card) => (
-            <TaskCard key={card.id} card={card} small onHistory={onHistory} />
-          ))}
-        </div>
-      )}
-      <p className="wk-order">
-        <Icon name="playlist" className="wk-icon" />
-        <span>{t("tasks.order")}</span>
-      </p>
+      </div>
+      <p className="wl-order">{t("tasks.order")}</p>
       <div className="tk-pair">
         <Coming kinds={kinds.data?.items ?? []} background={backgroundData} zone={knownZone(stats.data?.time_zone)} />
         <DayStrip />
@@ -117,6 +122,50 @@ export function Tasks() {
       <TaskHistory headRef={historyHead} />
     </>
   );
+}
+
+/**
+ * Keeps focus in a row that moves to another group (a new list, so a new
+ * row): the button that had it, found again by the row's name and its
+ * action, else the row's name. Focus moved elsewhere on purpose is left be.
+ */
+function useKeptFocus() {
+  const had = useRef<{ el: HTMLElement; name: string; action?: string } | null>(null);
+  useLayoutEffect(() => {
+    const was = had.current;
+    if (!was) return;
+    if (was.el.isConnected) {
+      // A busy button, disabled, lets focus fall to the page: it's kept for when the row moves.
+      const dropped = (was.el as HTMLButtonElement).disabled && document.activeElement === document.body;
+      if (document.activeElement !== was.el && !dropped) had.current = null;
+      return;
+    }
+    if (document.activeElement && document.activeElement !== document.body) {
+      had.current = null;
+      return;
+    }
+    const name = document.getElementById(was.name);
+    const target =
+      (was.action && name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${was.action}"]`)) || name;
+    target?.focus({ preventScroll: true });
+    had.current = target ? { el: target, name: was.name, action: target.dataset.action } : null;
+  });
+  return {
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      const name = event.target.closest("li.wl-row")?.getAttribute("aria-labelledby");
+      had.current = name ? { el: event.target, name, action: event.target.dataset.action } : null;
+    },
+    // Left for nothing in particular (a click on the page) while it's still there: let it go.
+    // Not for another window, nor a row taken away (looked at once the removal is done).
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      const el = event.target as HTMLButtonElement;
+      if (event.relatedTarget) return;
+      setTimeout(() => {
+        const away = document.hasFocus() && el.isConnected && !el.disabled && document.activeElement !== el;
+        if (away && had.current?.el === el) had.current = null;
+      }, 0);
+    },
+  };
 }
 
 /**

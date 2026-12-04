@@ -348,7 +348,10 @@
     },
     "state": {
       "moving": "Moving in",
-      "movingOn": "Working on {{what}}",
+      "movingStep": "{{step}}: step {{at}} of {{all}}",
+      "movingBar": "Moving in: step {{at}} of {{all}}",
+      "movingPlex": "Waiting for Plex to answer",
+      "movingSignIn": "Waiting for the Plex sign-in",
       "paused": "Paused",
       "pausedLine": "Nothing more runs until it's resumed.",
       "pausedBy": "By {{name}}, {{when}}. Nothing more runs until it's resumed.",
@@ -439,7 +442,14 @@
       "leftNights_one": "{{left}} to go, about a night",
       "leftNights_other": "{{left}} to go, about {{count}} nights"
     },
-    "unfold": "Open or fold",
+    "groups": {
+      "working": "Working",
+      "attention": "Needs attention",
+      "scheduled": "Scheduled",
+      "done": "Up to date",
+      "paused": "Paused"
+    },
+    "actLabel": "{{kind}}: {{action, lowercase}}",
     "changeQuiet": "Change quiet hours",
     "pause": "Pause",
     "resume": "Resume",

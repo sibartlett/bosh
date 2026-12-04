@@ -132,6 +132,7 @@ test("the rating opens five stars that keys move half a star at a time", async (
   const chip = await screen.findByRole("button", { name: "Your rating: Not rated" });
   expect(chip.textContent).toBe("Rate");
   expect(chip.getAttribute("title")).toBe("Your rating");
+  expect([...chip.classList]).toEqual(["sheet-secondary", "rate-chip"]);
   await user.click(chip);
   const menu = screen.getByRole("dialog", { name: "Your rating for Tenet" });
   const stars = within(menu).getByRole("slider", { name: "Your rating" });
@@ -154,6 +155,8 @@ test("the rating opens five stars that keys move half a star at a time", async (
   const rated = screen.getByRole("button", { name: "Your rating: 4 and a half stars" });
   expect(document.activeElement).toBe(rated);
   expect(rated.textContent).toBe("4½");
+  // A rated chip is marked so, apart from its other classes.
+  expect([...rated.classList]).toEqual(["sheet-secondary", "rate-chip", "is-rated"]);
 
   // Clear rating, and 0 clears too.
   await user.click(rated);
@@ -190,6 +193,11 @@ test("clicking a star's half sets the rating and closes the menu; clicking it ag
     y: 0,
     toJSON: () => ({}),
   });
+  // Pointing at a star previews it, marked apart from the slider's own class.
+  fireEvent.pointerMove(second, { clientX: 105 });
+  expect([...stars.classList]).toEqual(["my-stars", "is-hover"]);
+  fireEvent.pointerLeave(stars);
+  expect([...stars.classList]).toEqual(["my-stars"]);
   // Its left half: one point, so a star and a half.
   fireEvent.click(second, { clientX: 105 });
   await waitFor(() => expect(rating).toBe(3));

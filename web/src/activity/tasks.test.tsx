@@ -110,7 +110,10 @@ afterEach(() => {
 });
 
 const card = async (name: string) =>
-  (await screen.findByRole("article", { name: new RegExp(`^${name}`) })) as HTMLElement;
+  (await screen.findByRole("listitem", { name: new RegExp(`^${name}$`) })) as HTMLElement;
+/** The group a row sits in, by its heading: "Working", "Scheduled", … */
+const groupOf = (row: HTMLElement) =>
+  within(row.closest("section") as HTMLElement).getAllByRole("heading", { level: 3 })[0]!.textContent;
 
 test("times say their day where it isn't plain", () => {
   const evening = new Date(2026, 10, 26, 20, 0);
@@ -171,31 +174,34 @@ test("several requests all go, and any failure shows", async () => {
   await expect(settle([Promise.reject(new Failure(404, "gone")), go("e", true)])).resolves.toBe(2);
 });
 
-test("a card per kind: seek previews waiting comes first in full, the rest small; Ordering has none", async () => {
+test("a row per kind, grouped: seek previews waiting is scheduled, the rest up to date or scheduled; Ordering has none", async () => {
   signedIn();
   start("/activity/tasks");
   const seek = await card("Seek previews");
   expect(within(seek).getByText(/^Waits for quiet hours, 3–7/)).toBeTruthy();
-  expect(within(seek).getByRole("link", { name: "Change quiet hours" }).getAttribute("href")).toBe(
+  expect(within(seek).getByRole("link", { name: "Seek previews: change quiet hours" }).getAttribute("href")).toBe(
     "/settings/server#quiet-hours",
   );
   expect(within(seek).getByText("941")).toBeTruthy();
   expect(within(seek).getByText("6,221 to go, about 47 nights")).toBeTruthy();
-  expect(within(seek).getByRole("button", { name: "Make them now" })).toBeTruthy();
+  expect(within(seek).getByRole("button", { name: "Seek previews: make them now" })).toBeTruthy();
   expect(within(seek).getByRole("button", { name: "Pause Seek previews" })).toBeTruthy();
-  expect(within(seek).getByRole("button", { name: "See the last 7 nights" })).toBeTruthy();
-  expect(seek.classList.contains("is-compact")).toBe(false);
+  expect(within(seek).getByRole("button", { name: "Seek previews: see the last 7 nights" })).toBeTruthy();
+  expect(groupOf(seek)).toBe("Scheduled");
 
   const scans = await card("Scans");
-  expect(scans.classList.contains("is-compact")).toBe(true);
+  expect(groupOf(scans)).toBe("Up to date");
   expect(within(scans).getByText("Up to date")).toBeTruthy();
   expect(within(scans).getByText(/^Last ran .*: Found 2 new files$/)).toBeTruthy();
   // Nothing to pause when it's up to date.
   expect(within(scans).queryByRole("button", { name: /^Pause/ })).toBeNull();
   const backups = await card("Backups");
+  expect(groupOf(backups)).toBe("Scheduled");
   expect(within(backups).getByText(/^Next/)).toBeTruthy();
-  expect(within(backups).getByRole("button", { name: "Back up now" })).toBeTruthy();
-  expect(screen.queryByRole("article", { name: /Ordering/ })).toBeNull();
+  expect(within(backups).getByRole("button", { name: "Backups: back up now" })).toBeTruthy();
+  expect(screen.queryByRole("listitem", { name: /Ordering/ })).toBeNull();
+  // Within a group, most urgent first: seek previews, waiting for quiet hours, come last.
+  expect(backups.compareDocumentPosition(seek) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // The order line, and Coming up without frequent checks.
   expect(screen.getByText(/^Work goes in one order/)).toBeTruthy();
   const coming = screen.getByRole("region", { name: "Coming up" });
@@ -204,17 +210,126 @@ test("a card per kind: seek previews waiting comes first in full, the rest small
   expect(within(coming).getByText("The Live TV guide updates")).toBeTruthy();
 });
 
-test("a small card's name opens it in place, and folds it again", async () => {
-  signedIn();
+test("groups show in order, empty ones hidden; a scan names its library, its folder in the tooltip", async () => {
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: kinds([summary("scan.location", { state: "running" }), summary("metadata.artwork", { state: "paused" })]),
+    }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: {
+        ...queue,
+        running: [
+          {
+            id: "j",
+            kind: "scan.location",
+            class: "new",
+            holds: [],
+            started: ago(1000),
+            done: 0,
+            failed: 0,
+            subject: { library: "TV Shows", path: "/volume1/data/media/tv" },
+          },
+        ],
+      },
+    }),
+  });
   start("/activity/tasks");
-  const backups = await card("Backups");
-  const name = within(backups).getByRole("button", { name: /^Open or fold\s*Backups$/ });
-  expect(name.getAttribute("aria-expanded")).toBe("false");
-  await userEvent.click(name);
-  expect(name.getAttribute("aria-expanded")).toBe("true");
-  expect(backups.classList.contains("is-open")).toBe(true);
-  await userEvent.click(name);
-  expect(backups.classList.contains("is-open")).toBe(false);
+  const scans = await card("Scans");
+  expect(groupOf(scans)).toBe("Working");
+  const state = within(scans).getByText("Working on TV Shows");
+  expect(state.getAttribute("title")).toBe("/volume1/data/media/tv");
+  expect(within(scans).queryByText(/volume1/)).toBeNull();
+  expect(within(scans).getByRole("button", { name: "Pause Scans" })).toBeTruthy();
+  expect(within(scans).getByRole("button", { name: "Scans: its past runs" })).toBeTruthy();
+  expect(groupOf(await card("Artwork"))).toBe("Paused");
+  const list = scans.closest(".wl-list") as HTMLElement;
+  expect(
+    within(list)
+      .getAllByRole("heading", { level: 3 })
+      .map((h) => h.textContent),
+  ).toEqual(["Working", "Scheduled", "Up to date", "Paused"]);
+  // Every action is the same quiet button.
+  for (const action of within(list).getAllByRole("button")) expect(action.className).toContain("act-small");
+});
+
+test("moving in from Plex says its step, step N of M, with a bar and Open", async () => {
+  const steps = ["backup", "libraries", "people", "reading", "finding", "plays", "collections", "playlists"];
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: { items: [...kinds().items, summary("moving_in.plex", { state: "running" })] },
+    }),
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: {
+        state: "running",
+        signed_in: true,
+        report: false,
+        run: {
+          id: "00000000-0000-0000-0000-000000000001",
+          kind: "first",
+          server_id: "x",
+          server_name: "Plex",
+          started: Date.now(),
+          step: "finding",
+          steps,
+          progress: {},
+        },
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const move = await card("Moving in from Plex");
+  expect(groupOf(move)).toBe("Working");
+  expect(await within(move).findByText("Finding titles here: step 5 of 8")).toBeTruthy();
+  const bar = within(move).getByRole("progressbar", { name: "Moving in: step 5 of 8" });
+  expect(bar.getAttribute("max")).toBe("8");
+  expect(within(move).getByRole("link", { name: "Moving in from Plex: open" }).getAttribute("href")).toBe(
+    "/settings/moving-in",
+  );
+  expect(within(move).queryByRole("button", { name: /past runs/ })).toBeNull();
+});
+
+test("a run waiting to try again is scheduled, previews turned off are set aside, a lost Plex sign-in needs attention", async () => {
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: {
+        items: [
+          ...kinds([summary("live.guide", { state: "retrying" })]).items,
+          summary("moving_in.plex", { state: "running" }),
+        ],
+      },
+    }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: {
+        ...queue,
+        retrying: [
+          { id: "g", kind: "live.guide", class: "new", queued: ago(HOUR), attempts: 1, next: soon(HOUR), error: "x" },
+        ],
+        retrying_total: 1,
+      },
+    }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "off" })] },
+    }),
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: { state: "needs_sign_in", signed_in: false, report: false },
+    }),
+  });
+  start("/activity/tasks");
+  const guide = await card("Live TV guide");
+  await waitFor(() => expect(within(guide).getByText(/failed and waits to try again/)).toBeTruthy());
+  expect(groupOf(await card("Live TV guide"))).toBe("Scheduled");
+  expect(groupOf(await card("Seek previews"))).toBe("Paused");
+  const move = await card("Moving in from Plex");
+  await waitFor(() => expect(within(move).getByText("Waiting for the Plex sign-in")).toBeTruthy());
+  expect(groupOf(await card("Moving in from Plex"))).toBe("Needs attention");
 });
 
 test("Make them now asks, and Back to quiet hours takes its place with focus; Pause pauses only that kind", async () => {
@@ -228,10 +343,13 @@ test("Make them now asks, and Back to quiet hours takes its place with focus; Pa
     "POST /api/v1/jobs/kinds/playback.previews/pause": () => ({ status: 204 }),
   });
   start("/activity/tasks");
-  const seek = await card("Seek previews");
-  await userEvent.click(within(seek).getByRole("button", { name: "Make them now" }));
-  const back = await within(seek).findByRole("button", { name: "Back to quiet hours" });
+  let seek = await card("Seek previews");
+  await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: make them now" }));
+  // Made now, the row moves from Scheduled to Working, and focus follows it there.
+  const back = await screen.findByRole("button", { name: "Seek previews: back to quiet hours" });
   await waitFor(() => expect(document.activeElement).toBe(back));
+  seek = await card("Seek previews");
+  expect(groupOf(seek)).toBe("Working");
   expect(within(seek).getByText("Making them now, as you asked")).toBeTruthy();
   await userEvent.click(within(seek).getByRole("button", { name: "Pause Seek previews" }));
   await waitFor(() =>
@@ -251,7 +369,7 @@ test("states in words: giving way, paused, no transcoder, and working in quiet h
   let seek = await card("Seek previews");
   expect(within(seek).getByText("Giving way: something's playing")).toBeTruthy();
   expect(within(seek).getByText("It picks up a minute after playback stops.")).toBeTruthy();
-  expect(within(seek).queryByRole("button", { name: "Make them now" })).toBeNull();
+  expect(within(seek).queryByRole("button", { name: "Seek previews: make them now" })).toBeNull();
   cleanup();
 
   answer = previews({ state: "paused", waiting: null, paused: { by: "Simon", since: ago(60_000) } });
@@ -268,7 +386,7 @@ test("states in words: giving way, paused, no transcoder, and working in quiet h
   start("/activity/tasks");
   seek = await card("Seek previews");
   expect(within(seek).getByText("Can't run without the transcoder")).toBeTruthy();
-  expect(within(seek).getByRole("link", { name: "Transcoder settings" }).getAttribute("href")).toBe(
+  expect(within(seek).getByRole("link", { name: "Seek previews: transcoder settings" }).getAttribute("href")).toBe(
     "/settings/playback",
   );
   cleanup();
@@ -285,7 +403,7 @@ test("states in words: giving way, paused, no transcoder, and working in quiet h
   expect(within(seek).getByText(/^In quiet hours, until 7:00\sAM\./)).toBeTruthy();
 });
 
-test("failures put an up-to-date kind in front, with Try them again and See which", async () => {
+test("failures put an up-to-date kind under Needs attention, with Try them again and See which", async () => {
   const sent = signedIn({
     "GET /api/v1/libraries/background": () => ({
       status: 200,
@@ -311,7 +429,7 @@ test("failures put an up-to-date kind in front, with Try them again and See whic
   });
   start("/activity/tasks");
   const seek = await card("Seek previews");
-  expect(seek.classList.contains("is-compact")).toBe(false);
+  expect(groupOf(seek)).toBe("Needs attention");
   expect(within(seek).getByText("Up to date, but for 2 files")).toBeTruthy();
   expect(within(seek).getByText("2 videos couldn't be made")).toBeTruthy();
   await userEvent.click(within(seek).getByRole("button", { name: "Seek previews: try the failures again" }));
@@ -396,7 +514,7 @@ test("failures being tried again say which it's on and how far, in place of Try 
   expect(within(seek).getByText("Up to date, but for 3 files")).toBeTruthy();
   const box = within(seek)
     .getByText(/^Trying 2 videos again/)
-    .closest(".wk-fail") as HTMLElement;
+    .closest(".wl-fail") as HTMLElement;
   expect(box.classList.contains("is-trying")).toBe(true);
   expect(within(box).getByText(/^The X-Files S07E12: 38\s%$/)).toBeTruthy();
   expect(within(box).queryByRole("button", { name: "Seek previews: try the failures again" })).toBeNull();
@@ -697,14 +815,14 @@ test("Update now asks once for every guide, and Back up now isn't offered while 
   });
   start("/activity/tasks");
   const guide = await card("Live TV guide");
-  await userEvent.click(within(guide).getByRole("button", { name: "Update now" }));
+  await userEvent.click(within(guide).getByRole("button", { name: "Live TV guide: update now" }));
   await waitFor(() =>
     expect(sent.filter((s) => s.route.startsWith("POST /api/v1/live")).map((s) => s.route)).toEqual([
       "POST /api/v1/live/guides/refresh",
     ]),
   );
   const backups = await card("Backups");
-  expect(within(backups).queryByRole("button", { name: "Back up now" })).toBeNull();
+  expect(within(backups).queryByRole("button", { name: "Backups: back up now" })).toBeNull();
 });
 
 test("seek previews in quiet hours say how many tonight has made", async () => {

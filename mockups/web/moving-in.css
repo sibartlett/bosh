@@ -1159,96 +1159,6 @@
   justify-content: flex-end;
 }
 
-/* Home, while it runs: one line above the rows, as the first scan's is. */
-.mv-home {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  margin: 0 0 var(--space-section);
-  padding: 16px clamp(16px, 2vw, 24px);
-  border-radius: var(--radius-lg);
-  background: var(--color-sunken);
-}
-.mv-home-chip {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--color-tint-soft);
-  color: var(--color-primary-soft);
-}
-.mv-home-chip svg {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.7;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.mv-home-text {
-  flex: 1;
-  min-width: 0;
-}
-.mv-home h2 {
-  font: 600 var(--text-base)/1.35 var(--font-sans);
-}
-.mv-home p {
-  margin-top: 2px;
-  font-size: var(--text-sm);
-  color: var(--color-ink-soft);
-  text-wrap: pretty;
-}
-.mv-home.is-quiet p {
-  margin: 0;
-  font-size: var(--text-base);
-}
-.mv-home.is-quiet p strong {
-  color: var(--color-ink);
-  font-weight: 600;
-}
-.mv-home progress {
-  display: block;
-  width: 100%;
-  max-width: 480px;
-  height: 6px;
-  margin-top: 10px;
-  border: 0;
-  border-radius: var(--radius-full);
-  background: var(--color-well);
-  appearance: none;
-}
-.mv-home progress::-webkit-progress-bar {
-  background: var(--color-well);
-  border-radius: var(--radius-full);
-}
-.mv-home progress::-webkit-progress-value {
-  background: var(--color-accent);
-  border-radius: var(--radius-full);
-}
-.mv-home progress::-moz-progress-bar {
-  background: var(--color-accent);
-  border-radius: var(--radius-full);
-}
-.mv-home-go {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  min-height: 40px;
-  padding: 8px 16px;
-  border: 1px solid var(--color-line-control);
-  border-radius: var(--radius-full);
-  background: var(--color-raised);
-  color: var(--color-ink);
-  font: 500 var(--text-base)/1.2 var(--font-sans);
-  text-decoration: none;
-}
-.mv-home-go:hover {
-  background: var(--color-well);
-}
-
 @media (max-width: 900px) {
   .mv-how {
     grid-template-columns: minmax(0, 1fr);
@@ -1335,14 +1245,6 @@
   .mv-who-cards,
   .mv-r-people {
     grid-template-columns: minmax(0, 1fr);
-  }
-  .mv-home {
-    flex-wrap: wrap;
-    gap: 12px;
-  }
-  .mv-home-go {
-    width: 100%;
-    justify-content: center;
   }
   .mv-miss ul,
   .mv-miss-line,

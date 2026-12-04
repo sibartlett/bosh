@@ -47,7 +47,9 @@ const SettingsPage = lazy(() =>
 );
 
 // Activity loads on demand, as Settings do; the player's words name how a session plays.
-const ActivityPage = lazy(() => withWords(import("./activity/ActivityPage"), ["activity", "player", "account"]));
+const ActivityPage = lazy(() =>
+  withWords(import("./activity/ActivityPage"), ["activity", "player", "account", "movingIn"]),
+);
 
 // Account loads on demand, as Settings do.
 const AccountPage = lazy(() => withWords(import("./account/AccountPage"), ["account", "limits", "settings", "live"]));

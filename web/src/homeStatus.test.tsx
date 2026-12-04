@@ -1,0 +1,217 @@
+// Home's status strip: one slim line above the rows for a move from Plex
+// and the first scans, never two.
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { at, events, me, serve, start, type Handler } from "./testing";
+
+vi.mock("hls.js", () => ({ default: class {} }));
+
+const libraries = [
+  { id: "l1", name: "Movies", kind: "movies" },
+  { id: "l2", name: "TV Shows", kind: "shows" },
+];
+const member = { account: { id: "b", name: "Alex" }, profile: { id: "q", name: "Alex", role: "member" } };
+const scan = (found: number, grouped: number, more: Record<string, unknown> = {}) => ({
+  scanning: true,
+  first: true,
+  listed: true,
+  found,
+  to_read: found,
+  read: grouped,
+  grouped,
+  files: grouped,
+  identified: grouped,
+  fetched: grouped,
+  ...more,
+});
+const shows = scan(6638, 595, { seconds_left: 540 });
+const movies = scan(1342, 1000, { seconds_left: 120 });
+const finding = { history_coming: false, step: "finding", steps: 13, steps_done: 4 };
+const heat = { id: "w1", kind: "movie", title: "Heat", year: 1995, copies: 1, available: true, origin: "provider" };
+
+function signedIn(routes: Record<string, Handler> = {}, moving_in: unknown = null, who: unknown = me) {
+  return serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }],
+        moving_in,
+      },
+    }),
+    ...routes,
+  });
+}
+
+/** The strips Home shows. */
+const strips = () => document.querySelectorAll(".home-strip");
+
+beforeEach(() => localStorage.clear());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+test("a move from Plex leads the strip, with the first scan it waits on as its progress", async () => {
+  const stream = events();
+  signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }) }, finding);
+  start("/");
+  const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
+  expect(strip.textContent).toContain("finding titles here (step 5 of 13)");
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  const bar = await within(strip).findByRole("progressbar", { name: "TV Shows's first scan, files ready" });
+  expect((bar as HTMLProgressElement).value).toBeCloseTo(595 / 6638);
+  expect(within(strip).getByText("595 / 6,638")).toBeTruthy();
+  expect(within(strip).getByText("~9 min")).toBeTruthy();
+  expect(
+    within(strip).getByText("595 of 6,638 files ready. About 9 minutes left. What's found so far can be played."),
+  ).toBeTruthy();
+  // One strip, one action: the scan's own isn't shown beside it.
+  expect(strips()).toHaveLength(1);
+  expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
+  expect(within(strip).getAllByRole("link")).toHaveLength(1);
+  await userEvent.click(within(strip).getByRole("link", { name: "See how it's going" }));
+  expect(at.current).toBe("/settings/moving-in");
+});
+
+test("several first scans: the one with the most left, and how many more", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: movies }),
+    "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }),
+  });
+  start("/");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  const strip = await screen.findByRole("region", { name: "First scan of TV Shows" });
+  await within(strip).findByText("595 / 6,638");
+  expect(strips()).toHaveLength(1);
+  const details = within(strip).getByRole("link", { name: "+1 more · Details of 2 first scans" });
+  expect(details.textContent).toBe("+1 more · Details");
+  expect(details.getAttribute("href")).toBe("/settings/libraries");
+});
+
+test("a member sees how many more scans run, without Details", async () => {
+  const stream = events();
+  signedIn(
+    {
+      "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: movies }),
+      "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }),
+    },
+    null,
+    member,
+  );
+  start("/");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  const strip = await screen.findByRole("region", { name: "First scan of TV Shows" });
+  expect(await within(strip).findByText("+1 more")).toBeTruthy();
+  expect(within(strip).queryByRole("link")).toBeNull();
+});
+
+test("a move needing the sign-in says why, with the one thing to do", async () => {
+  const stream = events();
+  const sent = signedIn(
+    { "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }) },
+    {
+      ...finding,
+      waiting: "sign_in",
+    },
+  );
+  start("/");
+  const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
+  expect(within(strip).getByText("Bosh restarted: sign in with Plex again to carry on.")).toBeTruthy();
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  await waitFor(() => expect(sent.some((s) => s.route === "GET /api/v1/libraries/l2/scan")).toBe(true));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  const signIn = within(strip).getByRole("link", { name: "Sign in with Plex" });
+  expect(signIn.getAttribute("href")).toBe("/settings/moving-in");
+  expect(within(strip).getAllByRole("link")).toHaveLength(1);
+  // Waiting, the scan's progress gives way to the reason.
+  expect(within(strip).queryByRole("progressbar")).toBeNull();
+  expect(strips()).toHaveLength(1);
+});
+
+test("a move waiting for Plex says so", async () => {
+  signedIn({}, { ...finding, waiting: "plex" });
+  start("/");
+  const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
+  expect(within(strip).getByText("Waiting for Plex to answer. Bosh asks again every minute.")).toBeTruthy();
+  expect(within(strip).getByRole("link", { name: "See how it's going" })).toBeTruthy();
+});
+
+test("a profile whose Plex history is coming sees one quiet line, with the first scan, and nothing of the workings", async () => {
+  const stream = events();
+  signedIn({ "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: shows }) }, { history_coming: true }, member);
+  start("/");
+  const strip = await screen.findByRole("region", { name: "From Plex" });
+  expect(within(strip).getByText("What you watched on Plex is on its way.")).toBeTruthy();
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  expect(await within(strip).findByRole("progressbar", { name: "TV Shows's first scan, files ready" })).toBeTruthy();
+  expect(strips()).toHaveLength(1);
+  expect(within(strip).queryByRole("link")).toBeNull();
+});
+
+test("scans that have finished say so in one strip, dismissed together", async () => {
+  const stream = events();
+  let status: Record<string, Record<string, unknown>> = { l1: movies, l2: shows };
+  signedIn({
+    "GET /api/v1/libraries/l1/scan": () => ({ status: 200, body: status.l1 }),
+    "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status.l2 }),
+  });
+  start("/");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  stream.send("scan_started", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  await screen.findByRole("region", { name: "First scan of TV Shows" });
+  status = {
+    l1: { ...movies, scanning: false, first: false, files: 1342 },
+    l2: { ...shows, scanning: false, first: false, files: 6638 },
+  };
+  stream.send("scan_finished", { library: "l1", location: "o1", scan: 1 });
+  stream.send("scan_finished", { library: "l2", location: "o2", scan: 2 });
+  const done = await screen.findByRole("region", { name: /^First scan of (Movies|TV Shows) finished$/ });
+  expect(within(done).getByText("+1 more")).toBeTruthy();
+  // Screen readers hear each library that finished, as Dismiss clears them all.
+  expect(within(done).getByText(/^Also finished: (Movies|TV Shows)\.$/)).toBeTruthy();
+  expect(strips()).toHaveLength(1);
+  await userEvent.click(within(done).getByRole("button", { name: "Dismiss" }));
+  expect(screen.queryByRole("region", { name: /First scan/ })).toBeNull();
+  // The focus goes to the page's heading, not the top of the document.
+  expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1, name: "Home" }));
+});
+
+test("a first scan that finishes while a move holds the strip isn't said once the move ends", async () => {
+  const stream = events();
+  let status: Record<string, unknown> = shows;
+  let moving: unknown = finding;
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({ status: 200, body: me }),
+    "GET /api/v1/libraries": () => ({ status: 200, body: { items: libraries } }),
+    "GET /api/v1/home": () => ({
+      status: 200,
+      body: {
+        rows: [{ kind: "recently_added", title: "Recently Added in Movies", library: "l1", items: [heat] }],
+        moving_in: moving,
+      },
+    }),
+    "GET /api/v1/libraries/l2/scan": () => ({ status: 200, body: status }),
+  });
+  start("/");
+  const strip = await screen.findByRole("region", { name: "Moving in from Plex" });
+  stream.send("scan_started", { library: "l2", location: "o2", scan: 2 });
+  await within(strip).findByRole("progressbar");
+  status = { ...shows, scanning: false, first: false, files: 6638 };
+  stream.send("scan_finished", { library: "l2", location: "o2", scan: 2 });
+  await waitFor(() => expect(within(strip).queryByRole("progressbar")).toBeNull());
+  moving = null;
+  stream.send("moving_in_changed", {});
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Moving in from Plex" })).toBeNull());
+  expect(strips()).toHaveLength(0);
+});

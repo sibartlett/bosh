@@ -177,12 +177,39 @@
     <strong>${escapeText(title)}</strong><small>${year ? `<span class="media-meta">${year}</span> · ` : ""}${note}</small></a>`;
   }
 
+  // ---- Home's status strip: one slim line above the rows for a move from
+  // Plex and the first scans (moving-in.js builds on it). One action at most.
+  window.boshHomeStrip = ({
+    kind = "",
+    icon,
+    turning = false,
+    lead,
+    leadId = "home-strip-h",
+    parts = [],
+    go,
+    data = "",
+  }) =>
+    `<section class="home-strip${kind ? " is-" + kind : ""}" aria-labelledby="${leadId}"${data}>
+      <span class="home-strip-icon${turning ? " is-turning" : ""}">${draw(icon, "")}</span>
+      <div class="home-strip-body"><h2 class="home-strip-lead" id="${leadId}">${lead}</h2>${parts.some(Boolean) ? `<span class="home-strip-rest">${parts.filter(Boolean).join("")}</span>` : ""}</div>
+      ${
+        !go
+          ? ""
+          : go.dismiss
+            ? `<button type="button" class="home-strip-go" data-scan-dismiss>${go.text}</button>`
+            : `<a class="home-strip-go${go.primary ? " is-primary" : ""}" href="${go.href}"${go.label ? ` aria-label="${go.label}"` : ""}>${go.text}</a>`
+      }
+    </section>`;
+  window.boshStripPaths = paths;
+
   // ---- Loading: skeletons, then posters on their colour, then the pictures ----
   let loaded = state !== "loading",
     revealing = false;
 
   // ---- The first scan, while it fills the libraries ----
   const scan = state === "filling" ? startScan() : null;
+  // A move from Plex puts the scan it waits on in its own strip (moving-in.js).
+  window.boshScanStrip = scan ? scan.stripScan : null;
 
   // Posters: the colour first, a mark where the work can't play, and the
   // placeholder where there's no artwork yet.
@@ -428,12 +455,80 @@
       ${done ? "" : `<p class="scan-overall" data-stage="identified"><span class="stage-bar" aria-hidden="true"><span style="inline-size:${fraction("identified") * 100}%"></span></span><span class="stage-count"><span data-count>${number(fraction("identified") * files)}</span> of ${number(files)} files ready</span></p>`}
     </section>`;
     }
+    // Home's strip: the library with the most left, and how many more fill.
+    const shortLeft = () => {
+      if (seconds < 30) return "";
+      const left = Math.max(0, end - seconds);
+      return left < 60 ? "<1 min" : `~${Math.round(left / 60)} min`;
+    };
+    const stripLibrary = () => accessibleLibraries.find((l) => l.id === "shows");
+    const stripMore = () => accessibleLibraries.filter((l) => share[l.id] > 0 && l.id !== "shows").length;
+    /**
+     * The scan's part of Home's strip: `named` puts the library's name in, as
+     * a move's strip does; `more`, how many more fill, unless the link says it.
+     */
+    function stripScan(named, more = true) {
+      const library = stripLibrary(),
+        files = total * share.shows,
+        ready = fraction("identified");
+      const left = shortLeft();
+      return `<span class="home-strip-scan" data-strip-scan title="What's found so far can be played.">${named ? `<span class="home-strip-lib">${library.name}</span>` : ""}<span class="home-strip-count"><span data-count>${number(ready * files)}</span> / ${number(files)}</span><span class="home-strip-bar" role="progressbar" aria-label="${library.name}'s first scan, files ready" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(ready * 100)}"><span style="inline-size:${ready * 100}%"></span></span><span class="home-strip-left" data-strip-left${left ? "" : " hidden"}>${left}</span><span class="sr-only" data-strip-said>${timeLeft()}. What's found so far can be played.</span></span>${more && stripMore() ? `<span class="home-strip-more">+${stripMore()} more</span>` : ""}`;
+    }
+    function strip() {
+      const library = stripLibrary();
+      if (seconds >= end)
+        return window.boshHomeStrip({
+          kind: "done",
+          icon: "M5 12.5l4.5 4.5L19 7.5",
+          lead: `<span aria-hidden="true">First scan finished</span><span class="sr-only">First scan of ${library.name} finished</span>`,
+          parts: [
+            `<span class="home-strip-meta">${number(total * share.shows)} files in ${library.name} are ready.</span>`,
+            stripMore() ? `<span class="home-strip-more">+${stripMore()} more</span>` : "",
+          ],
+          go: { dismiss: true, text: "Dismiss" },
+        });
+      return window.boshHomeStrip({
+        icon: paths.scan,
+        turning: true,
+        lead: `First scan of ${library.name}`,
+        parts: [stripScan(false, !mock.admin)],
+        go: mock.admin
+          ? {
+              href: "#settings/libraries",
+              text: stripMore() ? `+${stripMore()} more · Details` : "Details",
+              label: stripMore()
+                ? `+${stripMore()} more · Details of ${stripMore() + 1} first scans`
+                : `Details of ${library.name}'s scan`,
+            }
+          : null,
+      });
+    }
     function tick(step = 1) {
       if (seconds >= end) return;
       const before = new Set([...films.map((f) => f[0]), ...shows.map((s) => s.id)]);
       const fetchedBefore = new Set([...allFilms.map((f) => f[0]), ...allShows.map((s) => s.id)].filter(fetched));
       seconds = Math.min(end, seconds + step);
       sync();
+      // Home's strip: in place, then finished (or, in a move's strip, gone).
+      for (const bar of view.querySelectorAll(".home-strip [data-strip-scan]")) {
+        const section = bar.closest(".home-strip");
+        if (seconds >= end) {
+          if (section.dataset.move) {
+            bar.nextElementSibling?.classList.contains("home-strip-more") && bar.nextElementSibling.remove();
+            bar.remove();
+          } else section.outerHTML = strip();
+          continue;
+        }
+        const files = total * share.shows,
+          ready = fraction("identified");
+        bar.querySelector("[data-count]").textContent = number(ready * files);
+        bar.querySelector(".home-strip-bar span").style.inlineSize = ready * 100 + "%";
+        bar.querySelector(".home-strip-bar").setAttribute("aria-valuenow", Math.round(ready * 100));
+        const left = bar.querySelector("[data-strip-left]");
+        left.textContent = shortLeft();
+        left.hidden = !shortLeft();
+        bar.querySelector("[data-strip-said]").textContent = `${timeLeft()}. What's found so far can be played.`;
+      }
       // Counts and bars, in place.
       for (const section of view.querySelectorAll(".scan-status")) {
         if (seconds >= end) {
@@ -494,6 +589,8 @@
     timer = setInterval(() => tick(1), 1000);
     return {
       panel,
+      strip,
+      stripScan,
       tick,
       fetched,
       parsedTitle,
@@ -507,7 +604,8 @@
   function fillingHome() {
     const recent = (list, render) => list.slice().reverse().map(render).join("");
     return (
-      scan.panel(null) +
+      '<h1 class="sr-only" tabindex="-1">Home</h1>' +
+      scan.strip() +
       shelf("Recently Added in Movies", recent(films, entry), '<a href="#library">All movies</a>').replace(
         '<div class="poster-row">',
         '<div class="poster-row" data-arrivals="library">',
@@ -667,6 +765,15 @@
     if (revealing) reveal();
   });
   if (scan) {
+    // Dismiss: the finished scan's strip goes.
+    view.addEventListener("click", (e) => {
+      const dismiss = e.target.closest("[data-scan-dismiss]");
+      if (!dismiss) return;
+      (dismiss.closest(".home-strip") || dismiss.closest(".scan-status"))?.remove();
+      const heading = view.querySelector("h1");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus();
+    });
     // Grids redraw on sorting and filtering; keep the "so far" count.
     view.addEventListener("change", () =>
       setTimeout(() => {

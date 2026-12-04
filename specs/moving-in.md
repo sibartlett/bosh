@@ -212,13 +212,16 @@ each Plex title among the server's works:
 - **Restrictions** become [limits](accounts.md#limits), as Pley's import
   makes them: an age limit from the ratings Plex allows, and label rules
   from Plex's labels. A rule that can't be kept becomes the strictest that
-  can, and the plan and the report say which. Plex writes a filter for
-  each kind of library (movies, TV, music): parts joined by `&` that must
-  all hold, each a choice of terms joined by `|` of which one must (a
-  rating is out only where every denial in the part has it and no list in
-  it allows it). Of music's filter only labels never shown are kept: its
-  ratings, labels shown alone and other fields would hold for movies and
-  TV here, so they're left, and it's said. The age is:
+  can, and the plan and the report say so in one line for each person,
+  however many weren't kept exactly, asking to check their limits. Limits
+  that couldn't be set at all on a profile the move made get a line of
+  their own in the report, asking to set them. Plex
+  writes a filter for each kind of library (movies, TV, music): parts
+  joined by `&` that must all hold, each a choice of terms joined by `|`
+  of which one must (a rating is out only where every denial in the part
+  has it and no list in it allows it). Of music's filter only labels
+  never shown are kept: its ratings, labels shown alone and other fields
+  would hold for movies and TV here, so they're left, and it's said. The age is:
   - **From a list of ratings allowed** (`contentRating=G,PG,PG-13`): the
     oldest one's age, 13. Where the list skips a rating of the library's
     kind between the youngest of that kind it allows and the oldest on
@@ -442,7 +445,8 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   read, with time left once the pace can be told), the titles found, each
   person's history as it's read, and the steps checked off with what each
   brought. **Stop** keeps what came over. Home shows administrators one
-  line above the rows (the step, time left, and the way to Moving in),
+  slim line above the rows (the step, the first scan it waits on as its
+  progress, and the way to Moving in), in place of the scan's own,
   and the administrator's indicator lists the move.
 - **When it ends**, Moving in says how it went, with each person's sum
   and what didn't come over, and **See everything that came over** opens

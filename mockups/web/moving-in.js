@@ -399,7 +399,7 @@
         ${SERVERS.map((s) => (s.own ? `<label class="mv-server${s.away ? " is-away" : ""}"><input type="radio" name="mv-server" value="${s.id}"${M.server === s.id ? " checked" : ""}><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}</small>${s.away ? `<small class="mv-away">${svg("offline")}Not answering at the addresses plex.tv gave. Give its address below.</small>` : ""}</span><span class="pill ok">Yours</span></label>` : `<div class="mv-server is-off"><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}. Only its owner can bring it over.</small></span><span class="pill">Shared with you</span></div>`)).join("")}
         </fieldset>
         ${M.server === "cabin" ? `<div class="field mv-by-address"><label for="mv-cabin">Cabin's address</label><input id="mv-cabin" class="mono" placeholder="10.0.4.12:32400" spellcheck="false" autocomplete="off" value="${typed("mv-cabin")}"><p class="hint">Where this server can reach it, with its port.</p></div>` : ""}
-        <div class="mv-foot"><a class="btn quiet" href="${at}">Cancel</a><button class="btn primary">Look through ${esc(SERVERS.find((s) => s.id === M.server).name)}</button></div>
+        <div class="mv-foot"><a class="btn quiet" href="${at}">Cancel</a><button class="btn primary">Continue with ${esc(SERVERS.find((s) => s.id === M.server).name)}</button></div>
       </form>`;
   }
 
@@ -530,7 +530,7 @@
   }
   function peoplePage() {
     return `${A.areaHead("moving-in", { title: `Who's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("people")}${flash()}${forgotNotice()}
-      <p class="area-sub mv-lede">Plex Home's people become profiles of your account, switched to from yours, with their pictures, PINs and limits. A limit Plex has that Bosh can't keep becomes the strictest one it can, and the report says which.</p>
+      <p class="area-sub mv-lede">Choose what each person becomes here. Their history and ratings come with them.</p>
       <ul class="mv-people">${PEOPLE.map(personRow).join("")}</ul>
       <p class="mv-friends">${svg("mvPerson")}<span><strong>${and(FRIENDS)}</strong>, friends this server is shared with, stay behind: nothing of theirs comes over. Invite them from <a href="#settings/users/invitations/new">Users</a> afterward, and they start fresh.</span></p>
       ${planFoot("libraries", "bring")}`;
@@ -1353,24 +1353,52 @@
           }
         : null,
   };
+  // Home: the move in the one status strip above the rows (states.js), with
+  // the first scan it waits on as its progress; waiting, the reason and the
+  // one thing to do.
   renderHooks.push((parts) => {
-    if (!running() || (parts[0] && parts[0] !== "home") || mock.state !== "normal") return;
-    const shelf = view.querySelector(".movie-shelf");
-    if (!shelf || view.querySelector(".mv-home")) return;
+    if (!running() || (parts[0] && parts[0] !== "home") || !["normal", "filling"].includes(mock.state)) return;
+    if (view.querySelector(".home-strip[data-move]") || !window.boshHomeStrip) return;
+    const scanStrip = view.querySelector(".home-strip");
     const me = PEOPLE.find((p) => p.name === mock.profile.name);
+    const icons = window.boshStripPaths;
     let html = "";
     if (mock.admin) {
       const waiting = M.scene === "waiting",
         signin = M.scene === "signin";
-      html = `<section class="mv-home" aria-labelledby="mv-home-h"><span class="mv-home-chip">${svg(waiting ? "offline" : signin ? "mvKey" : "mvMove")}</span><div class="mv-home-text">
-        <h2 id="mv-home-h">Moving in from Plex</h2><p>${waiting ? "Waiting for Plex: it isn't answering. Bosh asks again every minute." : signin ? "Bosh restarted and needs the Plex sign-in again to go on." : `${RUN[M.at].name}, step ${M.at + 1} of ${RUN.length}. About 14 minutes left. Continue Watching fills in as each person's history arrives.`}</p>
-        ${waiting || signin ? "" : `<progress max="${RUN.length}" value="${M.at + 0.5}" aria-label="Moving in: step ${M.at + 1} of ${RUN.length}"></progress>`}</div>
-        <a class="mv-home-go" href="${at}">${signin ? "Sign in with Plex" : "See how it's going"}</a></section>`;
+      const step = RUN[M.at].name;
+      html = window.boshHomeStrip({
+        icon: waiting ? icons.offline : signin ? A.P.mvKey : A.P.mvMove,
+        lead: "Moving in from Plex",
+        kind: waiting || signin ? "attention is-move" : "move",
+        data: ' data-move="1"',
+        parts: waiting
+          ? ['<span class="home-strip-meta">Waiting for Plex to answer. Bosh asks again every minute.</span>']
+          : signin
+            ? ['<span class="home-strip-meta">Bosh restarted: sign in with Plex again to carry on.</span>']
+            : [
+                `<span class="home-strip-step"><span class="home-strip-step-name">${step.charAt(0).toLowerCase() + step.slice(1)} </span><span class="home-strip-paren">(</span>step ${M.at + 1} of ${RUN.length}<span class="home-strip-paren">)</span></span>`,
+                scanStrip?.querySelector("[data-strip-scan]") && window.boshScanStrip ? window.boshScanStrip(true) : "",
+              ],
+        go: signin ? { href: at, text: "Sign in with Plex", primary: true } : { href: at, text: "See how it's going" },
+      });
     } else if (me && coming().includes(me) && M.at <= 4) {
       // Someone whose Plex history is on its way: what they'll see, in their words.
-      html = `<section class="mv-home is-quiet" aria-label="From Plex"><span class="mv-home-chip">${svg("mvMove")}</span><div class="mv-home-text"><p><strong>What you watched on Plex is on its way.</strong> Continue Watching and your lists fill in over the next few minutes.</p></div></section>`;
+      html = window.boshHomeStrip({
+        kind: "quiet",
+        icon: A.P.mvMove,
+        data: ' data-move="1"',
+        lead: "What you watched on Plex is on its way.",
+        parts: [
+          '<span class="home-strip-meta">It shows up here as it comes over.</span>',
+          scanStrip?.querySelector("[data-strip-scan]") && window.boshScanStrip ? window.boshScanStrip(true) : "",
+        ],
+      });
     }
-    if (html) shelf.insertAdjacentHTML("beforebegin", html);
+    if (!html) return;
+    // One strip, never two: the move's takes the scan's place.
+    if (scanStrip) scanStrip.outerHTML = html;
+    else (view.querySelector("h1.sr-only") || view.firstElementChild)?.insertAdjacentHTML("afterend", html);
   });
 
   /* ---------- The mock's controls ---------- */

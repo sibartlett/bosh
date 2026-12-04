@@ -29,6 +29,7 @@ import {
   filterNotKept,
   libraryProblem,
   notFoundWhy,
+  notKeptLines,
   personNotKept,
   personWhy,
   pinOutcome,
@@ -172,7 +173,7 @@ function PersonCard({ person, history }: { person: PersonProgress; history: bool
   const out = person.state === "left_out";
   const notes: { icon: "alert" | "lock" | "key" | "folder"; text: ReactNode; caution?: boolean }[] = [];
   if (person.why) notes.push({ icon: "alert", text: personWhy(person.why, person.name), caution: true });
-  for (const code of person.not_kept ?? [])
+  for (const code of notKeptLines(person.not_kept))
     notes.push({
       icon: code.includes("librar") ? "folder" : "alert",
       text: personNotKept(code, person.name),

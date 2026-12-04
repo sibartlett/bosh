@@ -366,12 +366,13 @@ time left on the end's status.
 - Each row scrolls sideways without a visible horizontal scrollbar and opens its whole list; Continue Watching
   items can be removed from it (hidden, [catalog.md](catalog.md#peoples-data)).
 - **Status** above the rows while something long runs that the person
-  started or should know of: the first scan (how many files are ready
-  and the time left once the pace is known, with Details to its stages in
-  Settings for administrators; works arrive in Recently Added as they're
-  found), a move from Plex with its
-  steps ([moving-in.md](moving-in.md#progress-and-the-report)), a pairing
-  waiting to be confirmed.
+  started or should know of, in one slim strip, never stacked: a move from
+  Plex with its step, and the first scan it waits on as its progress
+  ([moving-in.md](moving-in.md#progress-and-the-report)); else the first
+  scan (how many files are ready and the time left once the pace is known,
+  with Details to its stages in Settings for administrators; with several,
+  the one with the most left and how many more; works arrive in Recently
+  Added as they're found); a pairing waiting to be confirmed.
 
 ## Libraries
 
@@ -1197,8 +1198,8 @@ as an unknown one does.
   another computer adds its own processor and memory. With Live TV, its
   connections in use against each provider's limit, a row a provider.
 - **Tasks**: what the server is doing, by kind of work, never as its
-  queue ([DESIGN.md](../DESIGN.md#a-card-per-kind-of-work)):
-  - **A card per kind of work**: Seek previews, Scans, Reading files,
+  queue ([DESIGN.md](../DESIGN.md#a-row-per-kind-of-work)):
+  - **A row per kind of work**, in one list: Seek previews, Scans, Reading files,
     Identifying, Artwork, Backups, the Live TV guide (once the server has
     one), and Moving in from Plex while a move runs, each made of the
     queue's kinds that do it. Ordering background work has no card: its
@@ -1218,11 +1219,17 @@ as an unknown one does.
     or waiting; a pause is kept in the database, so it holds across
     restarts), and Past runs (seek previews': See the last 7 nights), which
     filters Past runs to the kind and moves focus there.
-  - **A card's place follows its state**: what's working, waiting,
-    paused, can't run or has failures comes first, in full; what's up to
-    date or next at a time after, small. On phones the small ones fold to
-    a line each (the kind, its state, Past runs), and the kind's name opens
-    the whole card in place.
+  - **Rows are grouped by state**, in order: Working, Needs attention
+    (can't run, a failed run, failures to look at or being tried again,
+    or a move from Plex that needs signing in again), Scheduled (waiting
+    for quiet hours or a time, a failed run's next try among them), Up to
+    date, Paused (and seek previews turned off everywhere); an empty group
+    doesn't show. A
+    row's columns are its name, what it's doing now (a scan says its
+    library; its folder is the tooltip), its last run and its actions, all
+    quiet buttons named with the kind ("Pause Scans"). Moving in from Plex
+    says its step ("Finding titles here: step 5 of 13") with a bar, and
+    Open. Narrow, a row stacks in the same order.
   - **Coming up**: quiet hours' start and what runs then, the nightly
     backup and the next guide update; in quiet hours, when they end. The
     frequent checks for work never show
