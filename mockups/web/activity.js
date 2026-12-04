@@ -664,7 +664,8 @@
     scene: "evening", // evening, quiet, yield, paused, failed, idle, notranscoder (the mock's switch)
     asked: false, // seek previews: Make them now
     paused: {}, // kinds paused here, beside the scene's
-    retried: {}, // failures tried again
+    retried: {}, // failures tried again: "made", or "again" when they failed the same way
+    retrying: {}, // failures being tried again: "line" while in line, else how far, in %
     kind: "all", // Past runs' filters
     failedOnly: false,
     more: false,
@@ -694,6 +695,10 @@
 
   // Seek previews' backlog: 7,162 videos in Movies and TV Shows on /volume1.
   const PREV = { total: 7162, done: 941, tonight: 38, perNight: 134 };
+  // How far the video it's on has got, from the transcoder's progress: the figure
+  // updates as it goes (quietly, never announced), and starts again for the next.
+  const PREV_ON = { quiet: 38, asked: 71 };
+  const pct = (n) => `${n}\u00a0%`;
   const prevDone = () => (TK.scene === "idle" ? PREV.total : PREV.done + (nightScene() ? PREV.tonight : 0));
   const prevLeft = () => PREV.total - prevDone();
   const nights = () => Math.ceil(prevLeft() / PREV.perNight);
@@ -715,6 +720,7 @@
       subject: "The X-Files S07E12 · “X-Cops”",
       path: "/volume1/media/TV Shows/The X-Files/Season 07/The X-Files S07E12.mkv",
       why: "The video stops 31 minutes in, though the file says it runs 44: it may not have finished copying.",
+      works: true, // finished copying since, so trying again makes them
     },
     {
       id: "f3",
@@ -733,8 +739,10 @@
       why: "The disk reported an error while reading it.",
     },
   ];
+  // When the mock's Try again finishes.
+  const RETRY_AT = "2026-11-24T21:02";
   const failsOf = (kind) =>
-    TK.scene === "failed" && !fresh() ? FAILS.filter((f) => f.kind === kind && !TK.retried[f.id]) : [];
+    TK.scene === "failed" && !fresh() ? FAILS.filter((f) => f.kind === kind && TK.retried[f.id] !== "made") : [];
 
   // The kinds, in the order work flows: found, read, identified, given
   // artwork; then what waits for quiet hours; then the server's own upkeep.
@@ -812,7 +820,7 @@
           icon: "busy",
           tone: "busy",
           state: "Making them now, as you asked",
-          line: "Working on The X-Files S06E14. It still gives way when something plays.",
+          line: `Working on The X-Files S06E14, ${pct(PREV_ON.asked)}. It still gives way when something plays.`,
           progress,
           last: madeLastNight,
           actions: `<button type="button" class="btn quiet small" data-tk-quiet>Back to quiet hours</button>${pauseBtn(id)}`,
@@ -822,6 +830,7 @@
           icon: "busy",
           tone: "busy",
           state: "Working on The X-Files S06E14",
+          pct: PREV_ON.quiet,
           line: `In quiet hours, until ${quiet().to}. ${PREV.tonight} made tonight.`,
           progress,
           last: madeLastNight,
@@ -922,15 +931,22 @@
   function kindCard(k) {
     const s = kindState(k.id);
     const fails = s.fails || [];
-    const failLine = fails.length
-      ? `<div class="wk-fail">${svg("alert")}<p>${k.id === "previews" ? `${plural(fails.length, "video")} couldn’t be made` : `${plural(fails.length, "file")} couldn’t be read`}</p>
+    // While failures are tried again, the box says which it's on and how far,
+    // until each is made or fails again (the server keeps them marked till then).
+    const trying = fails.filter((f) => f.id in TK.retrying);
+    const tryingOn = trying.find((f) => TK.retrying[f.id] !== "line") || trying[0];
+    const failLine = trying.length
+      ? `<div class="wk-fail is-trying">${svg("busy", "spin")}<p>Trying ${trying.length === 1 ? "it" : plural(trying.length, k.id === "previews" ? "video" : "file")} again<span>${esc(tryingOn.subject)}: ${TK.retrying[tryingOn.id] === "line" ? "next in line" : pct(TK.retrying[tryingOn.id])}</span></p>
+        <button type="button" class="btn quiet small" data-tk-history="${k.id}" data-tk-failed>See which</button></div>`
+      : fails.length
+        ? `<div class="wk-fail">${svg("alert")}<p>${k.id === "previews" ? `${plural(fails.length, "video")} couldn’t be made` : `${plural(fails.length, "file")} couldn’t be read`}</p>
         <button type="button" class="btn quiet small" data-tk-retry-all="${k.id}">Try ${fails.length === 1 ? "it" : "them"} again</button>
         <button type="button" class="btn quiet small" data-tk-history="${k.id}" data-tk-failed>See which</button></div>`
-      : "";
+        : "";
     // An up-to-date kind with failures says so in its state, as that's why it's in front.
     const stateWords =
       fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, "file")}` : s.state;
-    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(stateWords)}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}${s.link ? `<span>${s.link}</span>` : ""}</p></div>
+    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(stateWords)}${s.pct != null ? ` <span class="wk-pct">· ${pct(s.pct)}</span>` : ""}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}${s.link ? `<span>${s.link}</span>` : ""}</p></div>
       ${s.progress ? progressOf(s.progress) : ""}
       ${s.last ? `<p class="wk-last">${esc(s.last)}</p>` : ""}
       ${failLine}
@@ -1263,12 +1279,12 @@
     ],
   };
   function historySection() {
-    const fails = TK.scene === "failed" ? FAILS.filter((f) => !TK.retried[f.id]) : [];
+    const fails = TK.scene === "failed" ? FAILS : [];
     const rows = fresh()
       ? []
       : [
           ...RUNS.filter((r) => TK.scene !== "notranscoder" || r.kind !== "previews" || r.at < "2026-11-24"),
-          ...fails.map((f) => ({ ...f, failed: true })),
+          ...fails.map((f) => ({ ...f, failed: TK.retried[f.id] !== "made" })),
         ].sort((p, q) => (p.at < q.at ? 1 : -1));
     const list = rows.filter((r) => (TK.kind === "all" || r.kind === TK.kind) && (!TK.failedOnly || r.failed));
     const nFails = rows.filter((r) => r.failed && (TK.kind === "all" || r.kind === TK.kind)).length;
@@ -1290,11 +1306,29 @@
     const days = [...new Set(shown.map((r) => r.at.slice(0, 10)))];
     const t = (iso) => clock.format(new Date(iso));
     const row = (r) => {
+      // Tried again: in line, then how far, then made (in place, as the failure's
+      // own row) or failed again, the same way.
+      if (r.why && r.id in TK.retrying) {
+        const at = TK.retrying[r.id];
+        return `<li class="tk-row is-retrying" id="tk-${r.id}">
+          <time datetime="${r.at}">${t(r.at)}</time>
+          <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span><small class="path">${esc(r.path)}</small></span>
+          <span class="tk-out" tabindex="-1">${svg("busy", "spin")}<span>${at === "line" ? "Trying again: next in line" : `Trying again · <span class="num">${pct(at)}</span>`}</span></span>
+          <span class="tk-act"></span>
+        </li>`;
+      }
+      if (r.why && !r.failed)
+        return `<li class="tk-row" id="tk-${r.id}">
+          <time datetime="${r.at}">${t(r.at)}</time>
+          <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span></span>
+          <span class="tk-out">${svg("check")}<span>${r.kind === "previews" ? "Made" : "Read"} when tried again, ${t(RETRY_AT)}</span></span>
+          <span class="tk-act"></span>
+        </li>`;
       if (r.failed)
         return `<li class="tk-row is-failed" id="tk-${r.id}">
           <time datetime="${r.at}">${t(r.at)}</time>
           <span class="tk-what"><strong>${esc(kindName(r.kind))}</strong><span>${esc(r.subject)}</span><small class="path">${esc(r.path)}</small></span>
-          <span class="tk-out">${svg("alert")}<span>${esc(r.why)}</span></span>
+          <span class="tk-out">${svg("alert")}<span>${TK.retried[r.id] === "again" ? `Failed again at ${t(RETRY_AT)}, the same way. ` : ""}${esc(r.why)}</span></span>
           <span class="tk-act"><button type="button" class="btn quiet small" data-tk-retry="${r.id}" aria-label="Try ${esc(r.subject)} again">Try again</button></span>
         </li>`;
       const open = !!TK.open[r.id];
@@ -1978,6 +2012,49 @@
     render(["activity", "tasks"]);
     if (focus) view.querySelector(focus)?.focus();
   }
+  // Trying failures again, one at a time: each waits in line (it goes ahead of
+  // the backlog, as an opened title does), then shows how far it's got, then
+  // what came of it. Only one comes right here (it had finished copying since);
+  // the others fail the same way again.
+  function tryAgain(list, focus) {
+    list.forEach((f) => {
+      delete TK.retried[f.id];
+      TK.retrying[f.id] = "line";
+    });
+    redrawTasks(focus);
+    const step = (i) => {
+      const f = list[i];
+      if (!f) {
+        const made = list.filter((x) => TK.retried[x.id] === "made"),
+          again = list.length - made.length;
+        const what = (x) => (x.kind === "previews" ? "seek previews made" : "read");
+        A.say(
+          list.length === 1
+            ? `${list[0].subject}: ${made.length ? what(list[0]) : "failed again, the same way"}.`
+            : made.length
+              ? `${made.map((x) => x.subject).join(", ")} worked.${again ? ` ${plural(again, "other")} failed again, the same way.` : ""}`
+              : "They failed again, the same way.",
+        );
+        return;
+      }
+      [0, 38, 81].forEach((n, k) =>
+        A.later(
+          () => {
+            TK.retrying[f.id] = n;
+            redrawTasks(focus);
+          },
+          500 * (k + 1),
+        ),
+      );
+      A.later(() => {
+        delete TK.retrying[f.id];
+        TK.retried[f.id] = f.works ? "made" : "again";
+        redrawTasks(focus);
+        step(i + 1);
+      }, 2000);
+    };
+    A.later(() => step(0), 600);
+  }
   function tasksClick(t) {
     const pause = t.closest("[data-tk-pause]");
     if (pause) {
@@ -2024,38 +2101,15 @@
     }
     const retry = t.closest("[data-tk-retry]");
     if (retry) {
-      const f = FAILS.find((x) => x.id === retry.dataset.tkRetry);
-      retry.setAttribute("aria-disabled", "true");
-      retry.textContent = "Trying again…";
-      A.later(() => {
-        TK.retried[f.id] = true;
-        const row = document.getElementById("tk-" + f.id);
-        if (row) {
-          row.classList.remove("is-failed");
-          row.querySelector(".tk-out").innerHTML =
-            `${svg("check")}<span>${f.kind === "previews" ? "Made, just now" : "Read, just now"}</span>`;
-          retry.remove();
-        }
-        A.say(`${f.subject}: ${f.kind === "previews" ? "seek previews made" : "read"}.`);
-      }, 1200);
+      const id = retry.dataset.tkRetry;
+      // The row says how it's going in place of its button; focus stays on the row.
+      tryAgain([FAILS.find((x) => x.id === id)], `#tk-${id} .tk-out[tabindex], [data-tk-retry="${id}"]`);
       return true;
     }
     const all = t.closest("[data-tk-retry-all]");
     if (all) {
-      const id = all.dataset.tkRetryAll,
-        list = failsOf(id);
-      all.setAttribute("aria-disabled", "true");
-      all.textContent = "Trying again…";
-      A.later(() => {
-        // One comes right; the others fail the same way again, so they stay.
-        TK.retried[list[0].id] = true;
-        redrawTasks(`[data-tk-history="${id}"]`);
-        A.say(
-          list.length > 1
-            ? `${list[0].subject} worked. ${plural(list.length - 1, "other")} failed again, the same way.`
-            : `${list[0].subject} worked.`,
-        );
-      }, 1400);
+      const id = all.dataset.tkRetryAll;
+      tryAgain(failsOf(id), `[data-tk-history="${id}"][data-tk-failed]`);
       return true;
     }
     const unfold = t.closest("[data-tk-unfold]");
@@ -2285,11 +2339,23 @@
     TK.asked = false;
     TK.paused = {};
     TK.retried = {};
+    TK.retrying = {};
     group.querySelector("#mock-tk-scene").value = v;
   }
   // ?tasks=quiet (or another scene) opens Tasks in that state, for review tools.
   const askedScene = new URLSearchParams(location.search).get("tasks");
   if (askedScene) setScene(askedScene);
+  // ?retrying=f1 (with ?tasks=failed) shows those failures being tried again,
+  // the first at 38 %, the rest in line; ?retried=f2:made,f1:again shows what came of it.
+  for (const [i, id] of (new URLSearchParams(location.search).get("retrying") || "")
+    .split(",")
+    .filter(Boolean)
+    .entries())
+    TK.retrying[id] = i ? "line" : 38;
+  for (const pair of (new URLSearchParams(location.search).get("retried") || "").split(",").filter(Boolean)) {
+    const [id, what] = pair.split(":");
+    TK.retried[id] = what;
+  }
   // ?kind=previews opens Tasks with Past runs filtered to that kind.
   const askedKind = new URLSearchParams(location.search).get("kind");
   // ?unfold=backup opens that small card, as a tap on its name does on a phone.
