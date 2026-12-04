@@ -76,6 +76,8 @@ export function runKindName(jobKind: string): string {
 
 /** How often the cards ask again: work moves, and the queue has no events. */
 export const TASKS_AGAIN_MS = 5_000;
+/** While a failure is tried again, how often its row asks how it's going. */
+export const TRYING_AGAIN_MS = 2_000;
 /** The record's numbers move slowly. */
 const NUMBERS_AGAIN_MS = 60_000;
 
@@ -139,6 +141,26 @@ export const previewFailuresQuery = {
   queryFn: () =>
     call(api.GET("/api/v1/libraries/background/{kind}/failed", { params: { path: { kind: "previews" } } })),
 } as const;
+
+/** Why a seek preview couldn't be made, in plain words. */
+export function reasonWords(reason: string): string {
+  switch (reason) {
+    case "unreadable":
+      return t("activity:tasks.reasons.unreadable");
+    case "refused":
+      return t("activity:tasks.reasons.refused");
+    case "answer_unreadable":
+      return t("activity:tasks.reasons.answerUnreadable");
+    case "ffprobe":
+      return t("activity:tasks.reasons.notRead");
+    case "probe_too_long":
+      return t("activity:tasks.reasons.tooLong");
+    case "transcoder_refused":
+      return t("activity:tasks.reasons.transcoderRefused");
+    default:
+      return t("activity:tasks.reasons.other");
+  }
+}
 
 const DAY_MS = 86_400_000;
 

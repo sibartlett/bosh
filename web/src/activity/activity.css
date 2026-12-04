@@ -1133,6 +1133,30 @@
 .wk-fail .wk-wide {
   flex-basis: 100%;
 }
+/* Being tried again: still the caution box, as they're failures till they're made;
+   the spinner in ink-soft, and which it's on under it. */
+.wk-fail.is-trying {
+  align-items: flex-start;
+}
+.wk-fail.is-trying > .wk-icon {
+  margin-top: 2px;
+  color: var(--color-ink-soft);
+}
+.wk-fail.is-trying p span {
+  display: block;
+  font-weight: 400;
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+/* How far the video it's on has got, after its name: muted, tabular, kept whole. */
+.wk-state strong .wk-pct {
+  display: inline;
+  font-size: inherit;
+  font-weight: 400;
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
 .wk-act {
   display: flex;
   flex-wrap: wrap;
@@ -1439,9 +1463,20 @@
 .tk-row.is-failed .tk-out {
   color: var(--color-ink);
 }
+.tk-row.is-retrying .tk-out {
+  color: var(--color-ink);
+}
+.tk-row.is-retrying .tk-out svg {
+  color: var(--color-ink-soft);
+}
+.tk-row.is-retrying .num {
+  font-variant-numeric: tabular-nums;
+}
 .tk-act {
   display: flex;
   justify-content: flex-end;
+  /* Room for Try again or Which in every row, so outcomes line up down the list. */
+  min-width: 92px;
 }
 .tk-act .chev {
   width: 14px;
@@ -1683,6 +1718,7 @@
     grid-column: 1;
   }
   .tk-act {
+    min-width: 0;
     grid-column: 2;
     grid-row: 1 / 4;
     align-self: center;

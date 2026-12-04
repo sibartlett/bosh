@@ -1,4 +1,4 @@
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import { Failure } from "../api";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -28,6 +28,7 @@ const previews = (more: Partial<Kind> = {}): Kind => ({
   off_for: [],
   state: "waiting",
   making: [],
+  retrying: [],
   waiting: "quiet_hours",
   asked_now: false,
   can_make_now: true,
@@ -309,6 +310,190 @@ test("failures put an up-to-date kind in front, with Try them again and See whic
   await waitFor(() => expect(document.activeElement).toBe(history));
   // The files that failed are History's rows, each with Try again.
   expect(await screen.findByRole("button", { name: "Try again: /media/Movies/a.mkv" })).toBeTruthy();
+});
+
+test("the video being made says how far it's got, after its name, and when asked", async () => {
+  const making = [
+    { file: "f", since: ago(1000), title: "The X-Files S06E14", why: "quiet_hours" as const, progress: 38 },
+  ];
+  let answer = previews({ state: "making", waiting: null, can_make_now: false, making });
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({ status: 200, body: { quiet_hours: hours, kinds: [answer] } }),
+  });
+  start("/activity/tasks");
+  let seek = await card("Seek previews");
+  expect(within(seek).getByText("Working on The X-Files S06E14").textContent).toBe(
+    "Working on The X-Files S06E14 · 38\u00a0%",
+  );
+  cleanup();
+
+  answer = previews({
+    state: "making",
+    waiting: null,
+    asked_now: true,
+    can_make_now: false,
+    making: [{ ...making[0]!, why: "asked", progress: 71 }],
+  });
+  start("/activity/tasks");
+  seek = await card("Seek previews");
+  expect(
+    within(seek).getByText(/^Working on The X-Files S06E14, 71\s%\. It still gives way when something plays\.$/),
+  ).toBeTruthy();
+});
+
+const failure = (file: string, more: Record<string, unknown> = {}) => ({
+  file,
+  failed: ago(HOUR),
+  library: { id: "l", name: "Movies" },
+  path: `/media/Movies/${file}.mkv`,
+  reason: "unreadable",
+  root: "/media/Movies",
+  said: "",
+  ...more,
+});
+
+test("failures being tried again say which it's on and how far, in place of Try them again", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: hours,
+        kinds: [
+          previews({
+            state: "done",
+            to_go: 0,
+            done: 7162,
+            failed: 1,
+            retrying: [
+              { file: "b", making: false, title: "Heat" },
+              { file: "a", making: true, progress: 38, title: "The X-Files S07E12" },
+            ],
+          }),
+        ],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  // Still failures till they're made.
+  expect(within(seek).getByText("Up to date, but for 3 files")).toBeTruthy();
+  const box = within(seek)
+    .getByText(/^Trying 2 videos again/)
+    .closest(".wk-fail") as HTMLElement;
+  expect(box.classList.contains("is-trying")).toBe(true);
+  expect(within(box).getByText(/^The X-Files S07E12: 38\s%$/)).toBeTruthy();
+  expect(within(box).queryByRole("button", { name: "Seek previews: try the failures again" })).toBeNull();
+  expect(within(box).getByRole("button", { name: "Seek previews: see which failed" })).toBeTruthy();
+});
+
+test("a failure being made again with no figure yet says it's being made, not next in line", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: hours,
+        kinds: [previews({ state: "making", retrying: [{ file: "a", making: true, title: "Heat (1995)" }] })],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(within(seek).getByText("Heat (1995): being made")).toBeTruthy();
+});
+
+test("Past runs' Failed leaves out those made when tried again", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: {
+        total: 1,
+        items: [failure("made", { retry: { state: "made", ended: ago(60_000), same_way: false } }), failure("bad")],
+      },
+    }),
+  });
+  start("/activity/tasks?kind=previews&show=failed");
+  const history = (await screen.findByRole("heading", { name: "Past runs", level: 2 })).closest(
+    "section",
+  ) as HTMLElement;
+  expect(await within(history).findByText("/media/Movies/bad.mkv")).toBeTruthy();
+  expect(within(history).queryByText(/^Made when tried again/)).toBeNull();
+});
+
+test("Past runs: a failure tried again says how it's going, then what came of it, in its own row", async () => {
+  let asked = false;
+  const sent = signedIn({
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: {
+        total: 4,
+        items: [
+          failure("waits", { retry: { state: "waiting", same_way: false } }),
+          failure("makes", { retry: { state: "making", progress: 38, same_way: false } }),
+          failure("made", { retry: { state: "made", ended: ago(60_000), same_way: false } }),
+          failure("again", { retry: { state: "failed", ended: ago(60_000), same_way: true } }),
+          failure("fresh", asked ? { retry: { state: "waiting", same_way: false } } : {}),
+        ],
+      },
+    }),
+    "POST /api/v1/libraries/background/previews/failed/fresh/retry": () => {
+      asked = true;
+      return { status: 202, body: {} };
+    },
+  });
+  start("/activity/tasks?kind=previews");
+  const history = (await screen.findByRole("heading", { name: "Past runs", level: 2 })).closest(
+    "section",
+  ) as HTMLElement;
+  const row = async (file: string) =>
+    (await within(history).findByText(`/media/Movies/${file}.mkv`)).closest("li") as HTMLElement;
+  const waits = await row("waits");
+  expect(waits.classList.contains("is-retrying")).toBe(true);
+  expect(within(waits).getByText("Trying again: next in line")).toBeTruthy();
+  expect(within(waits).queryByRole("button")).toBeNull();
+  expect((await row("makes")).querySelector(".tk-out")?.textContent).toBe("Trying again · 38\u00a0%");
+  // Made: the path and the button go.
+  expect(within(history).queryByText("/media/Movies/made.mkv")).toBeNull();
+  const made = within(history)
+    .getByText(/^Made when tried again, /)
+    .closest("li") as HTMLElement;
+  expect(made.classList.contains("is-failed")).toBe(false);
+  expect(within(made).queryByRole("button")).toBeNull();
+  const again = await row("again");
+  expect(within(again).getByText(/^Failed again at .*, the same way\. /)).toBeTruthy();
+  expect(within(again).getByRole("button", { name: "Try again: /media/Movies/again.mkv" })).toBeTruthy();
+
+  // Try again: the row says how it's going in place of its button, focus on it.
+  const fresh = await row("fresh");
+  await userEvent.click(within(fresh).getByRole("button", { name: "Try again: /media/Movies/fresh.mkv" }));
+  expect(sent.some((s) => s.route === "POST /api/v1/libraries/background/previews/failed/fresh/retry")).toBe(true);
+  expect(await within(fresh).findByText("Trying again: next in line")).toBeTruthy();
+  expect(document.activeElement).toBe(fresh.querySelector(".tk-out"));
+});
+
+test("what came of failures tried again is said once the last ends", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  let retrying = [{ file: "a", making: true, progress: 81, title: "The X-Files S07E12" }];
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "done", to_go: 0, done: 7162, retrying })] },
+    }),
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: {
+        total: 1,
+        items: [failure("a", { retry: { state: "made", ended: ago(1000), same_way: false } })],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(within(seek).getByText("Trying it again")).toBeTruthy();
+  retrying = [];
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5_000);
+  });
+  expect(await screen.findByText("The X-Files S07E12: seek previews made.")).toBeTruthy();
 });
 
 test("a new server's cards say there's nothing to do yet, with no Add a library", async () => {

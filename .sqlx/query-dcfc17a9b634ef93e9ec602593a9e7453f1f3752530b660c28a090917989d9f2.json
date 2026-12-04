@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.file AS \"file!: Uuid\" FROM preview_retries r\n                   JOIN files f ON f.id = r.file JOIN locations l ON l.id = f.location_id\n                   JOIN libraries lib ON lib.id = l.library_id\n               WHERE r.outcome IS NULL AND f.missing_since IS NULL\n                   AND lib.kind IN ('movies', 'shows', 'videos')\n                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0\n               ORDER BY r.asked, r.file",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "file"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dcfc17a9b634ef93e9ec602593a9e7453f1f3752530b660c28a090917989d9f2"
+}

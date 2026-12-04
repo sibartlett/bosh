@@ -21,7 +21,8 @@ use transcoder_api::{
     BitrateChanged, BitrateRequest, ConversionStatus, CoverRequest, FileContainer, Fingerprint, FingerprintRequest,
     Frames, FramesRequest, HoldRequest, JobCreated, JobRequest, JobStatus, KeyframesRequest, LogFilterRequest,
     MediaInfo, PrefetchRequest, Prefetched, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER,
-    SubtitleRequest, TOKEN_ENV, ThumbnailRequest, TranscoderInfo, TranscoderStatus, TrickplayInfo, TrickplayRequest,
+    SubtitleRequest, TOKEN_ENV, ThumbnailRequest, TranscoderInfo, TranscoderStatus, TrickplayInfo, TrickplayProgress,
+    TrickplayRequest,
 };
 
 use crate::convert::Conversions;
@@ -177,6 +178,7 @@ pub fn router(state: Arc<AppState>) -> Router {
         .route("/fingerprint", post(fingerprint))
         .route("/frames", post(frames))
         .route("/trickplay", post(trickplay))
+        .route("/trickplay/progress", get(trickplay_progress))
         .route("/trickplay/{id}/{sheet}", get(trickplay_sheet))
         .route("/jobs", get(list_jobs).post(create_job))
         .route("/jobs/{id}", get(get_job).delete(delete_job))
@@ -436,6 +438,10 @@ async fn hold(State(state): Shared, Json(req): Json<HoldRequest>) -> StatusCode 
 
 async fn trickplay(State(state): Shared, Json(req): Json<TrickplayRequest>) -> ApiResult<Json<TrickplayInfo>> {
     Ok(Json(state.trickplay.generate(&req).await?))
+}
+
+async fn trickplay_progress(State(state): Shared) -> Json<Vec<TrickplayProgress>> {
+    Json(state.trickplay.progress())
 }
 
 async fn trickplay_sheet(State(state): Shared, Path((id, sheet)): Path<(String, String)>) -> ApiResult<Response> {
@@ -871,7 +877,7 @@ mod tests {
             Some("bearer s3cret"),
             Some("s3cret"),
         ] {
-            for path in ["/v1/info", "/v1/status", "/v1/jobs", "/metrics"] {
+            for path in ["/v1/info", "/v1/status", "/v1/jobs", "/v1/trickplay/progress", "/metrics"] {
                 let answer = request(addr, "GET", path, auth, None).await;
                 assert_eq!((answer.status, answer.code()), (401, "unauthorized".to_owned()), "{path} with {auth:?}");
             }
@@ -881,6 +887,9 @@ mod tests {
         let info = serde_json::from_str::<TranscoderInfo>(&info.body).unwrap();
         assert_eq!(info.version, "1.2.3");
         assert!(info.capabilities.fmp4_segments && info.capabilities.hls_variants, "{:?}", info.capabilities);
+        // Nothing's being made: no sets in progress.
+        let progress = request(addr, "GET", "/v1/trickplay/progress", Some("Bearer s3cret"), None).await;
+        assert_eq!((progress.status, progress.body.as_str()), (200, "[]"));
     }
 
     #[tokio::test]

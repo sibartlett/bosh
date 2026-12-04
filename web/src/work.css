@@ -375,6 +375,41 @@
   font-family: var(--font-mono);
   font-size: var(--text-sm);
 }
+/* A copy's seek previews: its state's icon, its words taking the rest of the line, and an action. */
+.probe dd.cf-previews {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px;
+}
+.cf-previews > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-top: 3px;
+  color: var(--color-ink-soft);
+}
+.cf-previews > svg.cf-made {
+  color: var(--color-primary);
+}
+.cf-previews > svg + span {
+  flex: 1 1 0;
+  min-width: 12ch;
+}
+/* Try again keeps to the line it's on: its whole height to tap, without growing the row. */
+.cf-previews .cf-retry {
+  margin-block: -10px;
+}
+.cf-previews .num {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.cf-previews a {
+  font-weight: 600;
+  color: var(--color-primary-strong);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 
 /* ---- Administrators' dialogs ---- */
 .adm-dialog.wide {

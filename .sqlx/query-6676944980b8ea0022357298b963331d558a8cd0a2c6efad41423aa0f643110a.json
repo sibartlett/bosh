@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO preview_retries (fingerprint, size, file, failed, error_code, error, asked,\n                                          before_made, before_code, before_error)\n             SELECT p.fingerprint, p.size, ?1, p.made, p.error_code, coalesce(p.error, ''), ?2,\n                    p.made, p.error_code, coalesce(p.error, '')\n             FROM previews p JOIN files f ON f.fingerprint = p.fingerprint AND f.size = p.size\n             WHERE f.id = ?1 AND p.error_code IS NOT NULL\n             ON CONFLICT (fingerprint, size) DO UPDATE SET\n                 file = excluded.file, asked = excluded.asked, ended = NULL, outcome = NULL,\n                 before_made = excluded.before_made, before_code = excluded.before_code,\n                 before_error = excluded.before_error, before_ended = ended, before_outcome = outcome,\n                 before_file = file, before_asked = asked,\n                 failed = CASE WHEN outcome = 'failed' THEN failed ELSE excluded.failed END,\n                 error_code = CASE WHEN outcome = 'failed' THEN error_code ELSE excluded.error_code END,\n                 error = CASE WHEN outcome = 'failed' THEN error ELSE excluded.error END",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "6676944980b8ea0022357298b963331d558a8cd0a2c6efad41423aa0f643110a"
+}

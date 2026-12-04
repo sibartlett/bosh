@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO previews (fingerprint, size, version, made, bytes, error_code, error, failed_file)\n             SELECT r.fingerprint, r.size, ?2, coalesce(r.before_made, r.failed), 0,\n                    coalesce(r.before_code, r.error_code), coalesce(r.before_error, r.error),\n                    coalesce(r.before_file, r.file)\n             FROM preview_retries r\n             WHERE r.file = ?1 AND r.outcome IS NULL AND r.asked <= ?3\n             ON CONFLICT (fingerprint, size) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "4f2fa8ba1b8e64b296974578c9f5c78d930c54d43ad911103e4613f36d44f49b"
+}

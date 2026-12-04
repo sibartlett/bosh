@@ -97,8 +97,8 @@ pub use playlists::{
     PlaylistEntries, PlaylistEntry, PlaylistPlace,
 };
 pub use previews::{
-    Background, BackgroundChange, FailedPreview, FileNamed, LibraryOff, PREVIEW_ERROR_AT_MOST, PreviewCounts,
-    PreviewFailure, PreviewKey, PreviewSet, PreviewsMade, ToPreview,
+    Background, BackgroundChange, FailedPreview, FileNamed, FilePreviews, LibraryOff, PREVIEW_ERROR_AT_MOST,
+    PreviewCounts, PreviewFailure, PreviewKey, PreviewRetry, PreviewSet, PreviewsMade, ToPreview,
 };
 pub use probed::{
     MediaSummary, PROBE_AGAIN_AT_MOST, PROBE_AGAIN_FIRST, PROBE_AT_MOST, PROBE_ERROR_AT_MOST, ProbeFailure, Probed,

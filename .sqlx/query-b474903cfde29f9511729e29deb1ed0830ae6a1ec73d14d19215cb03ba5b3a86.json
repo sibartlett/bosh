@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE preview_retries SET ended = ?3, outcome = 'failed'\n             WHERE fingerprint = ?1 AND size = ?2 AND outcome IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "b474903cfde29f9511729e29deb1ed0830ae6a1ec73d14d19215cb03ba5b3a86"
+}

@@ -34,7 +34,11 @@ Fix the match (the candidates with their scores and why, searching again,
 or an id from TMDB or IMDb), Edit details (each field saved as it's left,
 with the value it replaced and a way back), Choose artwork (poster and
 backdrop, each picture with its language, or the automatic choice) and
-Scan its folder, and Copies and files folded at the foot; a person's
+Scan its folder, and Copies and files folded at the foot (each copy's
+files, and its seek previews: made, being made and how far, in line,
+not made yet (in the backlog), couldn't be made with Try again and then what came of it, off for its
+library with Change, waiting for its folder, or none for a `.strm` copy
+or one not in a folder on this server); a person's
 page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
 by job with counts in the address); and search as it's typed, titles
@@ -1200,10 +1204,14 @@ as an unknown one does.
     runs show only in Past runs. Each says its state in plain words (Up to
     date; Next tonight, 3:00 AM; Waits for quiet hours, 3–7 AM; Working on
     …; Giving way: something's playing; Paused, by whom and when; Can't run
-    without the transcoder; Nothing to do yet on a new server), a
+    without the transcoder; Nothing to do yet on a new server), how far
+    the video it's on has got ("Working on … · 38 %", quietly), a
     backlog's progress with the nights left at the last week's pace, what
     its last run did, its failures with Try them again (seek previews'
-    files, or the jobs waiting to try again) and See which, and its
+    files, or the jobs waiting to try again) and See which (while seek
+    previews' failures are tried again, the box says how many, which it's
+    on and how far, with See which only, and a polite line says what came
+    of them once the last ends), and its
     actions: Make them now and Back to quiet hours for seek previews,
     Back up now, Update now, Pause or Resume (only while it has work going
     or waiting; a pause is kept in the database, so it holds across
@@ -1229,7 +1237,11 @@ as an unknown one does.
     and why, with Try again while its job waits to try again; a run some
     of whose files failed (reading) opens to them with why, and Try them
     again; seek previews that couldn't be made show as rows of their own,
-    each with Try again. Checks that found nothing fold into a line at
+    each with Try again, which gives way in the row to how it's going
+    ("Trying again: next in line", "Trying again · 38 %", focus staying
+    on the row) and then what came of it in place: "Made when tried
+    again, 9:02 PM", or "Failed again at 9:02 PM, the same way." with Try
+    again back. Checks that found nothing fold into a line at
     the foot of each day shown ("And 118 checks that found nothing new."), not with
     Failed. Times and days are on the server's clock, as quiet hours and
     nights are, here and on the cards and in Coming up. With one kind chosen, its last week's

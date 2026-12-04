@@ -6202,7 +6202,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "The files a kind couldn't be done for, in the libraries that have it\non: each with its reason and the transcoder's own words. They still\nplay; Bosh tries again when a file changes, or at Try again.",
+        "summary": "The files a kind couldn't be done for, in the libraries that have it\non: each with its reason and the transcoder's own words. They still\nplay; Bosh tries again when a file changes, or at Try again, which each\nkeeps until it ends, and then what came of it for 30 days: being tried,\nmade, or failed again.",
         "operationId": "list_background_failures",
         "parameters": [
           {
@@ -6265,7 +6265,7 @@
         "tags": [
           "libraries"
         ],
-        "summary": "Try again: a file the kind couldn't be done for is done again at once.\nWhat came of it shows in the kind's failures, or its numbers.",
+        "summary": "Try again: a file the kind couldn't be done for is done again at once,\nahead of the backlog. Its failure stays listed, being tried, until it's\nmade or fails again, which it then says.",
         "operationId": "retry_background_failure",
         "parameters": [
           {
@@ -20747,6 +20747,80 @@
         "x-access": "session"
       }
     },
+    "/api/v1/works/{id}/previews": {
+      "get": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "A work's copies' seek previews, for Copies and files: made, being made\nand how far, in line, couldn't be made (with Try again's\n`/libraries/background/previews/failed/{file}/retry`), off for its\nlibrary, offline, or none for a copy that can't have them. For\nadministrators; asked again every few seconds while any is being made.",
+        "operationId": "get_work_previews",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Its copies' seek previews",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyPreviewsList"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server makes no background work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/works/{id}/rating": {
       "put": {
         "tags": [
@@ -22413,7 +22487,7 @@
         "properties": {
           "failed": {
             "type": "string",
-            "description": "When (RFC 3339)."
+            "description": "When (RFC 3339): when it first failed, if it was tried again since."
           },
           "file": {
             "type": "string",
@@ -22429,6 +22503,17 @@
             "type": "string",
             "description": "Why, for the client to say plainly: `unreadable` (its video couldn't\nbe read: damaged, most likely), `refused` (the transcoder wouldn't:\nit found no video, or no length), `answer_unreadable` (the\ntranscoder's answer couldn't be read)."
           },
+          "retry": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundRetry",
+                "description": "Try again, since: absent if it wasn't."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "root": {
             "type": "string",
             "description": "The file's path in its location, and the location's folder."
@@ -22441,7 +22526,7 @@
       },
       "BackgroundFailedList": {
         "type": "object",
-        "description": "The files a kind couldn't be done for.",
+        "description": "The files a kind couldn't be done for, and those tried again since.",
         "required": [
           "items",
           "total"
@@ -22452,7 +22537,7 @@
             "items": {
               "$ref": "#/components/schemas/BackgroundFailedFile"
             },
-            "description": "The latest first, at most 200."
+            "description": "The latest first failure first, at most 200."
           },
           "total": {
             "type": "integer",
@@ -22505,6 +22590,7 @@
           "off_for",
           "state",
           "making",
+          "retrying",
           "asked_now",
           "can_make_now"
         ],
@@ -22583,6 +22669,13 @@
               }
             ]
           },
+          "retrying": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackgroundRetrying"
+            },
+            "description": "The files being tried again (Try again), in the order asked, until\neach is made or fails again; those made leave `failed`'s count, and\nthose that fail again come back to it."
+          },
           "state": {
             "$ref": "#/components/schemas/BackgroundState",
             "description": "What it's doing now."
@@ -22642,6 +22735,15 @@
             "type": "string",
             "format": "uuid"
           },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How far the transcoder has read the file, 0 to 100: only this\nfile's, starting again for the next; absent until it says, and from\ntranscoders that don't.",
+            "minimum": 0
+          },
           "since": {
             "type": "string",
             "description": "Since when (RFC 3339)."
@@ -22698,6 +22800,83 @@
             "type": "integer",
             "format": "int64",
             "description": "Bytes freed."
+          }
+        }
+      },
+      "BackgroundRetry": {
+        "type": "object",
+        "description": "Try again on a file that failed, and what came of it.",
+        "required": [
+          "state",
+          "same_way"
+        ],
+        "properties": {
+          "ended": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was made or failed again (RFC 3339)."
+          },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How far, 0 to 100, while `making` and the transcoder says.",
+            "minimum": 0
+          },
+          "same_way": {
+            "type": "boolean",
+            "description": "For `failed`: for the reason it first did."
+          },
+          "state": {
+            "$ref": "#/components/schemas/BackgroundRetryState",
+            "description": "`waiting` (in line: it goes ahead of the backlog), `making` (with\n`progress`), `made` (at `ended`), or `failed` again (at `ended`;\n`reason` and `said` are the new failure's)."
+          }
+        }
+      },
+      "BackgroundRetryState": {
+        "type": "string",
+        "enum": [
+          "waiting",
+          "making",
+          "made",
+          "failed"
+        ]
+      },
+      "BackgroundRetrying": {
+        "type": "object",
+        "description": "A file being tried again.",
+        "required": [
+          "file",
+          "making"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "making": {
+            "type": "boolean",
+            "description": "It's being made now (else it's in line)."
+          },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "How far, 0 to 100, while it's being made and the transcoder says.",
+            "minimum": 0
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What it's of, as `making` says it."
           }
         }
       },
@@ -25268,6 +25447,129 @@
             ],
             "format": "int64",
             "description": "Its picture's size, once known."
+          }
+        }
+      },
+      "CopyPreviewsList": {
+        "type": "object",
+        "description": "Each copy's seek previews, as Copies and files shows them.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CopyPreviewsView"
+            },
+            "description": "The work's copies of one file that can have them, in no order;\nthose that can't be told (several files, not a video) aren't there."
+          }
+        }
+      },
+      "CopyPreviewsState": {
+        "type": "string",
+        "enum": [
+          "none",
+          "off",
+          "offline",
+          "made",
+          "making",
+          "waiting",
+          "later",
+          "no_transcoder",
+          "failed"
+        ]
+      },
+      "CopyPreviewsView": {
+        "type": "object",
+        "description": "A copy's seek previews.",
+        "required": [
+          "copy",
+          "file",
+          "state"
+        ],
+        "properties": {
+          "bytes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "copy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The copy, as the work names it."
+          },
+          "ended": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "file": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its file, for Try again."
+          },
+          "library": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/BackgroundLibrary",
+                "description": "For `off`: the library that has them off."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opened": {
+            "type": "boolean"
+          },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "For `making`: how far, 0 to 100, when the transcoder says; and\nwhether because its title was opened.",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `failed`: why, as the failures list says it, and the\ntranscoder's words; after Try again, whether the same way."
+          },
+          "said": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "same_way": {
+            "type": "boolean"
+          },
+          "sheets": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "For `made`: its sheets, and their bytes."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CopyPreviewsState",
+            "description": "`none` (it gets none: `strm`, or not in a folder on this server),\n`off` (for `library`), `offline`, `made`, `making`, `waiting` (in\nline, a job of its own queued), `later` (for the backlog, in quiet\nhours), `no_transcoder`, or `failed`."
+          },
+          "strm": {
+            "type": "boolean",
+            "description": "For `none`: it's a `.strm` copy (else its location isn't a folder\non this server)."
+          },
+          "tried_again": {
+            "type": "boolean",
+            "description": "For `making` and `waiting`: by Try again. For `made` and `failed`:\nwhen Try again made them or they failed again (RFC 3339)."
           }
         }
       },

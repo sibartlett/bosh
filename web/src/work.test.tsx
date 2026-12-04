@@ -197,6 +197,91 @@ test("Copies and files, folded at the foot, says how each copy's files were read
   expect(within(files).getAllByText(/^58\.2\sGB$/).length).toBeGreaterThan(0);
 });
 
+/** Tenet's copy's seek previews as `state` says, and Copies and files and the copy opened. */
+async function copyPreviews(state: Record<string, unknown>, routes: Record<string, Handler> = {}) {
+  const sent = signedIn({
+    "GET /api/v1/works/w1/previews": () => ({ status: 200, body: { items: [{ copy: "c1", file: "f1", ...state }] } }),
+    ...routes,
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const files = await screen.findByRole("region", { name: "Copies and files Administrators" });
+  await user.click(within(files).getByRole("heading", { name: "Copies and files Administrators" }));
+  await user.click(within(files).getByText("4K · HDR10"));
+  const row = (await within(files).findByText("Seek previews")).nextElementSibling as HTMLElement;
+  return { sent, user, files, row };
+}
+
+const justNow = () => new Date(Date.now() - 60_000).toISOString();
+
+test.each([
+  [{ state: "made", sheets: 9, bytes: 3_200_000 }, /^Made · 9 sheets, 3\.2\sMB$/],
+  [{ state: "making", opened: true, progress: 62 }, /^Being made now, since this page opened · 62\s%$/],
+  [{ state: "waiting" }, /^In line behind another title someone opened$/],
+  [{ state: "waiting", tried_again: true }, /^Trying again: next in line$/],
+  [{ state: "making", tried_again: true, progress: 38 }, /^Being made again, as you asked · 38\s%$/],
+  [
+    { state: "made", sheets: 9, bytes: 3_200_000, tried_again: true, ended: justNow() },
+    /^Made just now, when tried again · 9 sheets, 3\.2\sMB$/,
+  ],
+  [{ state: "offline" }, /^Waiting for its folder to come back$/],
+  [{ state: "later" }, /^Not made yet: in the backlog$/],
+  [{ state: "none", strm: true }, /^None: \.strm copies don't get them\. The seek bar shows the time and chapter/],
+  [{ state: "none" }, /^None: only copies in folders on this server get them\./],
+])("a copy's seek previews say where they are: %o", async (state, words) => {
+  const { row } = await copyPreviews(state);
+  expect(row.textContent).toMatch(words);
+  expect(within(row).queryByRole("button")).toBeNull();
+});
+
+test("a copy's seek previews off for its library say so, with Change to its page", async () => {
+  const { row } = await copyPreviews({ state: "off", library: { id: "l1", name: "Movies" } });
+  expect(row.textContent).toBe("Off for Movies · Change");
+  expect(within(row).getByRole("link", { name: "Change" }).getAttribute("href")).toBe("/settings/libraries/l1");
+});
+
+test("a copy's seek previews that failed again say so, the same way, with Try again", async () => {
+  const { row } = await copyPreviews({
+    state: "failed",
+    reason: "unreadable",
+    tried_again: true,
+    ended: justNow(),
+    same_way: true,
+  });
+  expect(row.textContent).toMatch(/^Failed again just now, the same way: /);
+  expect(within(row).getByRole("button", { name: "Try making this copy's seek previews again" })).toBeTruthy();
+});
+
+test("Try again on a copy's seek previews keeps it marked as being tried again, focus on the copy", async () => {
+  let asked = false;
+  const { sent, user, row, files } = await copyPreviews(
+    { state: "failed", reason: "unreadable" },
+    {
+      "GET /api/v1/works/w1/previews": () => ({
+        status: 200,
+        body: {
+          items: [
+            asked
+              ? { copy: "c1", file: "f1", state: "waiting", tried_again: true }
+              : { copy: "c1", file: "f1", state: "failed", reason: "unreadable" },
+          ],
+        },
+      }),
+      "POST /api/v1/libraries/background/previews/failed/f1/retry": () => {
+        asked = true;
+        return { status: 202, body: { ok: true } };
+      },
+    },
+  );
+  expect(row.textContent).toMatch(/^Couldn't be made: /);
+  await user.click(within(row).getByRole("button", { name: "Try making this copy's seek previews again" }));
+  expect(sent.some((r) => r.route === "POST /api/v1/libraries/background/previews/failed/f1/retry")).toBe(true);
+  expect(await within(row).findByText("Trying again: next in line")).toBeTruthy();
+  expect(within(row).queryByRole("button")).toBeNull();
+  expect(document.activeElement).toBe(within(files).getByText("4K · HDR10").closest("summary"));
+  expect(await screen.findByText("Trying again. Its seek previews are next in line.")).toBeTruthy();
+});
+
 test("Fix the match lists the candidates with why they scored, and choosing one matches it", async () => {
   const sent = signedIn({
     "GET /api/v1/metadata/candidates": (_, url) => ({

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE preview_retries SET ended = before_ended, outcome = before_outcome,\n                 file = coalesce(before_file, file), asked = coalesce(before_asked, asked)\n             WHERE file = ?1 AND outcome IS NULL AND asked <= ?2 AND before_outcome IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "277b26e15cc2c6a81f0afb672753f4cbbe95d4b4d85d203ed1150247d7f5e6b3"
+}

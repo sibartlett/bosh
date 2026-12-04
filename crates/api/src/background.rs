@@ -99,6 +99,10 @@ pub(crate) struct BackgroundKind {
     state: BackgroundState,
     /// The files being done now, while `making`.
     making: Vec<BackgroundMaking>,
+    /// The files being tried again (Try again), in the order asked, until
+    /// each is made or fails again; those made leave `failed`'s count, and
+    /// those that fail again come back to it.
+    retrying: Vec<BackgroundRetrying>,
     /// Why it waits, while `waiting`.
     #[serde(skip_serializing_if = "Option::is_none")]
     waiting: Option<BackgroundWaiting>,
@@ -166,6 +170,25 @@ pub(crate) struct BackgroundMaking {
     why: BackgroundMakingWhy,
     /// Since when (RFC 3339).
     since: String,
+    /// How far the transcoder has read the file, 0 to 100: only this
+    /// file's, starting again for the next; absent until it says, and from
+    /// transcoders that don't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<u8>,
+}
+
+/// A file being tried again.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BackgroundRetrying {
+    file: Uuid,
+    /// What it's of, as `making` says it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    title: Option<String>,
+    /// It's being made now (else it's in line).
+    making: bool,
+    /// How far, 0 to 100, while it's being made and the transcoder says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<u8>,
 }
 
 #[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
@@ -198,10 +221,10 @@ pub(crate) struct QuietHoursRequest {
     to: Option<u8>,
 }
 
-/// The files a kind couldn't be done for.
+/// The files a kind couldn't be done for, and those tried again since.
 #[derive(Serialize, ToSchema)]
 pub(crate) struct BackgroundFailedList {
-    /// The latest first, at most 200.
+    /// The latest first failure first, at most 200.
     items: Vec<BackgroundFailedFile>,
     /// How many in all.
     total: u64,
@@ -222,8 +245,37 @@ pub(crate) struct BackgroundFailedFile {
     reason: String,
     /// The transcoder's own words.
     said: String,
-    /// When (RFC 3339).
+    /// When (RFC 3339): when it first failed, if it was tried again since.
     failed: String,
+    /// Try again, since: absent if it wasn't.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retry: Option<BackgroundRetry>,
+}
+
+/// Try again on a file that failed, and what came of it.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct BackgroundRetry {
+    /// `waiting` (in line: it goes ahead of the backlog), `making` (with
+    /// `progress`), `made` (at `ended`), or `failed` again (at `ended`;
+    /// `reason` and `said` are the new failure's).
+    state: BackgroundRetryState,
+    /// How far, 0 to 100, while `making` and the transcoder says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<u8>,
+    /// When it was made or failed again (RFC 3339).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ended: Option<String>,
+    /// For `failed`: for the reason it first did.
+    same_way: bool,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum BackgroundRetryState {
+    Waiting,
+    Making,
+    Made,
+    Failed,
 }
 
 /// What removing a library's made work freed.
@@ -303,7 +355,10 @@ async fn previews_view(
     names: &HashMap<Uuid, String>,
 ) -> Result<BackgroundKind, CatalogError> {
     let version = made.version();
-    let counts = state.catalog.preview_counts(version.unwrap_or(0)).await?;
+    // Copies that can't have them (not in a folder the transcoder reads)
+    // aren't counted: their own rows say why.
+    let without = made.without_previews().await?;
+    let counts = state.catalog.preview_counts(version.unwrap_or(0), &without).await?;
     let done_last_week = state.catalog.previews_made_since(now.saturating_sub(PACE_OVER_MS)).await?;
     let off_for: Vec<BackgroundLibrary> = state
         .catalog
@@ -323,8 +378,21 @@ async fn previews_view(
         } else {
             BackgroundMakingWhy::QuietHours
         };
-        making.push(BackgroundMaking { file: m.file, title, why, since: rfc3339(m.since) });
+        making.push(BackgroundMaking { file: m.file, title, why, since: rfc3339(m.since), progress: m.progress });
     }
+    // Their titles in one read: Try them again may have asked for many.
+    let tried = made.retrying().await?;
+    let ids: Vec<Uuid> = tried.iter().map(|(file, _)| *file).collect();
+    let mut named = state.catalog.files_named(&ids).await?;
+    let retrying: Vec<BackgroundRetrying> = tried
+        .into_iter()
+        .map(|(file, m)| BackgroundRetrying {
+            file,
+            title: named.remove(&file).and_then(|n| n.title),
+            making: m.is_some(),
+            progress: m.and_then(|m| m.progress),
+        })
+        .collect();
     let paused_kinds = state.jobs.paused_kinds().await.map_err(CatalogError::Write)?;
     let paused = paused_kinds
         .into_iter()
@@ -337,7 +405,8 @@ async fn previews_view(
     let left = counts.to_go > 0;
     let state_now = if libraries > 0 && off_for.len() as u64 >= libraries {
         BackgroundState::Off
-    } else if paused.is_some() && left {
+    // Tries again still to end wait while it's paused too: it says so.
+    } else if paused.is_some() && (left || !retrying.is_empty()) {
         BackgroundState::Paused
     } else if !making.is_empty() {
         BackgroundState::Making
@@ -385,6 +454,7 @@ async fn previews_view(
         off_for,
         state: state_now,
         making,
+        retrying,
         waiting,
         paused,
         asked_now,
@@ -513,7 +583,9 @@ pub(crate) async fn back_to_quiet_hours(
 
 /// The files a kind couldn't be done for, in the libraries that have it
 /// on: each with its reason and the transcoder's own words. They still
-/// play; Bosh tries again when a file changes, or at Try again.
+/// play; Bosh tries again when a file changes, or at Try again, which each
+/// keeps until it ends, and then what came of it for 30 days: being tried,
+/// made, or failed again.
 #[utoipa::path(
     get,
     path = "/libraries/background/{kind}/failed",
@@ -539,18 +611,38 @@ pub(crate) async fn failed(
     let Some(BackgroundKindName::Previews) = kind.ok().and_then(|Path(k)| BackgroundKindName::parse(&k)) else {
         return ApiError::not_found().into_response();
     };
+    let making: HashMap<Uuid, playback::previews::Making> =
+        state.previews.get().map(|made| made.making().into_iter().map(|m| (m.file, m)).collect()).unwrap_or_default();
     match state.catalog.failed_previews(FAILED_AT_MOST).await {
         Ok((items, total)) => Json(BackgroundFailedList {
             items: items
                 .into_iter()
-                .map(|f| BackgroundFailedFile {
-                    file: f.file,
-                    library: BackgroundLibrary { id: f.library, name: f.library_name },
-                    root: f.root,
-                    path: f.path,
-                    reason: f.code,
-                    said: f.said,
-                    failed: rfc3339(f.failed),
+                .map(|f| {
+                    let retry = f.retry.map(|r| {
+                        let now = making.get(&f.file);
+                        let state = match (r.ended, r.made, now) {
+                            (Some(_), true, _) => BackgroundRetryState::Made,
+                            (Some(_), false, _) => BackgroundRetryState::Failed,
+                            (None, _, Some(_)) => BackgroundRetryState::Making,
+                            (None, _, None) => BackgroundRetryState::Waiting,
+                        };
+                        BackgroundRetry {
+                            state,
+                            progress: now.and_then(|m| m.progress).filter(|_| r.ended.is_none()),
+                            ended: r.ended.map(rfc3339),
+                            same_way: r.same_way,
+                        }
+                    });
+                    BackgroundFailedFile {
+                        file: f.file,
+                        library: BackgroundLibrary { id: f.library, name: f.library_name },
+                        root: f.root,
+                        path: f.path,
+                        reason: f.code,
+                        said: f.said,
+                        failed: rfc3339(f.failed),
+                        retry,
+                    }
                 })
                 .collect(),
             total,
@@ -560,8 +652,9 @@ pub(crate) async fn failed(
     }
 }
 
-/// Try again: a file the kind couldn't be done for is done again at once.
-/// What came of it shows in the kind's failures, or its numbers.
+/// Try again: a file the kind couldn't be done for is done again at once,
+/// ahead of the backlog. Its failure stays listed, being tried, until it's
+/// made or fails again, which it then says.
 #[utoipa::path(
     post,
     path = "/libraries/background/{kind}/failed/{file}/retry",
@@ -651,6 +744,192 @@ pub(crate) async fn remove(
         }
         Err(err) => internal(&err),
     }
+}
+
+/// Each copy's seek previews, as Copies and files shows them.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CopyPreviewsList {
+    /// The work's copies of one file that can have them, in no order;
+    /// those that can't be told (several files, not a video) aren't there.
+    items: Vec<CopyPreviewsView>,
+}
+
+/// A copy's seek previews.
+#[derive(Serialize, ToSchema)]
+pub(crate) struct CopyPreviewsView {
+    /// The copy, as the work names it.
+    copy: Uuid,
+    /// Its file, for Try again.
+    file: Uuid,
+    /// `none` (it gets none: `strm`, or not in a folder on this server),
+    /// `off` (for `library`), `offline`, `made`, `making`, `waiting` (in
+    /// line, a job of its own queued), `later` (for the backlog, in quiet
+    /// hours), `no_transcoder`, or `failed`.
+    state: CopyPreviewsState,
+    /// For `none`: it's a `.strm` copy (else its location isn't a folder
+    /// on this server).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    strm: bool,
+    /// For `off`: the library that has them off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    library: Option<BackgroundLibrary>,
+    /// For `made`: its sheets, and their bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    sheets: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes: Option<i64>,
+    /// For `making`: how far, 0 to 100, when the transcoder says; and
+    /// whether because its title was opened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    progress: Option<u8>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    opened: bool,
+    /// For `making` and `waiting`: by Try again. For `made` and `failed`:
+    /// when Try again made them or they failed again (RFC 3339).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    tried_again: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    ended: Option<String>,
+    /// For `failed`: why, as the failures list says it, and the
+    /// transcoder's words; after Try again, whether the same way.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    said: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    same_way: bool,
+}
+
+#[derive(Serialize, ToSchema, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum CopyPreviewsState {
+    None,
+    Off,
+    Offline,
+    Made,
+    Making,
+    Waiting,
+    Later,
+    NoTranscoder,
+    Failed,
+}
+
+impl CopyPreviewsView {
+    fn new(copy: Uuid, file: Uuid, state: CopyPreviewsState) -> Self {
+        Self {
+            copy,
+            file,
+            state,
+            strm: false,
+            library: None,
+            sheets: None,
+            bytes: None,
+            progress: None,
+            opened: false,
+            tried_again: false,
+            ended: None,
+            reason: None,
+            said: None,
+            same_way: false,
+        }
+    }
+
+    fn of(copy: Uuid, file: Uuid, previews: playback::previews::CopyPreviews) -> Self {
+        use playback::previews::CopyPreviews as P;
+        match previews {
+            P::None { strm } => Self { strm, ..Self::new(copy, file, CopyPreviewsState::None) },
+            P::Off { library, name } => Self {
+                library: Some(BackgroundLibrary { id: library, name }),
+                ..Self::new(copy, file, CopyPreviewsState::Off)
+            },
+            P::Offline => Self::new(copy, file, CopyPreviewsState::Offline),
+            P::Made { sheets, bytes, tried_again } => Self {
+                sheets: Some(sheets),
+                bytes: Some(bytes),
+                tried_again: tried_again.is_some(),
+                ended: tried_again.map(rfc3339),
+                ..Self::new(copy, file, CopyPreviewsState::Made)
+            },
+            P::Making(m, tried_again) => Self {
+                progress: m.progress,
+                opened: m.opened,
+                tried_again,
+                ..Self::new(copy, file, CopyPreviewsState::Making)
+            },
+            P::Waiting(tried_again) => Self { tried_again, ..Self::new(copy, file, CopyPreviewsState::Waiting) },
+            P::Later => Self::new(copy, file, CopyPreviewsState::Later),
+            P::NoTranscoder => Self::new(copy, file, CopyPreviewsState::NoTranscoder),
+            P::Failed { code, said, again } => Self {
+                reason: Some(code),
+                said: Some(said),
+                tried_again: again.is_some(),
+                ended: again.map(|(at, _)| rfc3339(at)),
+                same_way: again.is_some_and(|(_, same)| same),
+                ..Self::new(copy, file, CopyPreviewsState::Failed)
+            },
+        }
+    }
+}
+
+/// A work's copies' seek previews, for Copies and files: made, being made
+/// and how far, in line, couldn't be made (with Try again's
+/// `/libraries/background/previews/failed/{file}/retry`), off for its
+/// library, offline, or none for a copy that can't have them. For
+/// administrators; asked again every few seconds while any is being made.
+#[utoipa::path(
+    get,
+    path = "/works/{id}/previews",
+    operation_id = "get_work_previews",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    responses(
+        (status = 200, description = "Its copies' seek previews", body = CopyPreviewsList),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work", body = ApiError),
+        (status = 503, description = "The server makes no background work", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn work(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+) -> Response {
+    let viewer = match crate::libraries::manager(&state, &headers).await {
+        Ok(viewer) => viewer,
+        Err(response) => return *response,
+    };
+    let Ok(Path(id)) = id else { return ApiError::not_found().into_response() };
+    let Some(made) = state.previews.get() else { return no_previews() };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let work = match state.catalog.work_to_play(&effective.access, id).await {
+        Ok(Some(work)) => work,
+        Ok(None) => return ApiError::not_found().into_response(),
+        Err(err) => return internal(&err),
+    };
+    // A copy of several files gets none yet (playback.md#progress-and-markers).
+    let files: Vec<(Uuid, Uuid)> = work
+        .copies
+        .iter()
+        .filter_map(|c| match c.parts.as_slice() {
+            [part] => Some((c.id, part.file)),
+            _ => None,
+        })
+        .collect();
+    let ids: Vec<Uuid> = files.iter().map(|(_, file)| *file).collect();
+    let mut states = match made.copies(&ids).await {
+        Ok(states) => states,
+        Err(err) => return internal(&err),
+    };
+    let items = files
+        .into_iter()
+        .filter_map(|(copy, file)| states.remove(&file).map(|p| CopyPreviewsView::of(copy, file, p)))
+        .collect();
+    Json(CopyPreviewsList { items }).into_response()
 }
 
 /// Someone opened `work`: its seek previews are made at once, if they

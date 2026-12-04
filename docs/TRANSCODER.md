@@ -153,6 +153,7 @@ Errors are `{"code": "...", "message": "..."}`:
 | POST | `/v1/thumbnail` | one frame, `image/jpeg` |
 | POST | `/v1/cover` | embedded cover art |
 | POST | `/v1/trickplay` | make seek-bar preview sheets |
+| GET | `/v1/trickplay/progress` | how far the sets being made have read |
 | GET | `/v1/trickplay/{id}/{n}.jpg` | preview sheet `n` |
 | POST | `/v1/subtitles` | a text subtitle track as `text/vtt` |
 | POST | `/v1/subtitles/mks` | a subtitle track copied into a Matroska file of its own |
@@ -242,6 +243,7 @@ before using what it names:
 | `fmp4_segments` | jobs make fMP4 segments when `segment_format` asks for them, except jobs without video ([fMP4 segments](#fmp4-segments)) |
 | `trickplay_version` | the version of the seek previews it makes (`TrickplayInfo.version`); `0` from older transcoders |
 | `trickplay_runs` | how many seek-preview sets it makes at once; `0` from older transcoders, which make one at a time and give a set up after an hour of running |
+| `trickplay_progress` | it answers `GET /v1/trickplay/progress`; `false` from older transcoders |
 | `remote_inputs` | probes, jobs, conversions and subtitle tracks take an `http://` address in place of a path ([Remote inputs](#remote-inputs)) |
 | `probe_version` | the version of what `POST /v1/probe` reads: it goes up whenever probes read more of a file that servers use (1: the first; not for `sample_aspect_ratio`, which only Rockchip's jobs read, again where it's missing: [Rockchip](#rockchip)), and a server probes again what an older version probed; `0` from older transcoders |
 | `audio_sample_rate` | jobs convert sound at `audio.sample_rate`; older transcoders ignore it, keeping the source's rate at 44.1 or 48 kHz, so the server asks none of them, and a copy's parts at both rates play each at its own, with a warning naming this capability |
@@ -350,6 +352,12 @@ each sheet holds `columns × rows` of them, left to right, top to bottom.
   made lack it (`0`).
 - A set is cached per file version for a day, or until every sheet has been
   fetched: fetch them all in one go and keep them.
+- `GET /v1/trickplay/progress` lists the sets being made now, by the
+  `path` each was asked for, with how far it has read, `0` to `1`
+  (`[{path, progress}]`, sorted by path; empty when none are). The figure
+  is FFmpeg's (`-progress`, every 2 s) over the file's length; it starts
+  again at `0` when a set is made again in software. A set waiting its
+  turn isn't listed.
 
 ### Subtitles
 

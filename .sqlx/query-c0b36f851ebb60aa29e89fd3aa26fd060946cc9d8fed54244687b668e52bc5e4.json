@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT l.id AS \"id!: Uuid\" FROM locations l JOIN libraries lib ON lib.id = l.library_id\n               WHERE l.reachable = 1 AND lib.kind IN ('movies', 'shows', 'videos')\n                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0\n                   AND EXISTS (\n                       SELECT 1 FROM files f WHERE f.location_id = l.id AND f.fingerprint IS NOT NULL\n                           AND f.missing_since IS NULL AND f.video_codec IS NOT NULL AND f.duration > 0\n                           AND f.strm_address IS NULL\n                           AND NOT EXISTS (SELECT 1 FROM previews p\n                               WHERE p.fingerprint = f.fingerprint AND p.size = f.size\n                                   AND (p.error_code IS NOT NULL OR p.version >= ?1)))\n               ORDER BY lib.position, l.position",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "c0b36f851ebb60aa29e89fd3aa26fd060946cc9d8fed54244687b668e52bc5e4"
+}

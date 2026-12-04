@@ -1,0 +1,224 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"file!: Uuid\", l.id AS \"location!: Uuid\", l.connection_id AS \"connection!: Uuid\",\n                      l.root, f.strm_address IS NOT NULL AS \"strm!: bool\", lib.id AS \"library!: Uuid\",\n                      lib.name AS \"library_name!\", lib.kind IN ('movies', 'shows', 'videos') AS \"video_library!: bool\",\n                      coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0 AS \"on!: bool\",\n                      (l.reachable = 1 AND f.missing_since IS NULL) AS \"reachable!: bool\",\n                      (f.fingerprint IS NOT NULL AND f.video_codec IS NOT NULL AND f.duration > 0) AS \"video!: bool\",\n                      p.version AS \"version?: i64\", p.sheets AS \"sheets?: i64\", coalesce(p.bytes, 0) AS \"bytes!: i64\",\n                      p.error_code AS \"code?: String\", p.error AS \"said?: String\",\n                      r.asked AS \"asked?: i64\", r.ended AS \"ended?: i64\", r.outcome AS \"outcome?: String\",\n                      r.error_code AS \"first_code?: String\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n                   LEFT JOIN previews p ON p.fingerprint = f.fingerprint AND p.size = f.size\n                   LEFT JOIN preview_retries r ON r.fingerprint = f.fingerprint AND r.size = f.size\n               WHERE f.id IN (SELECT unhex(value) FROM json_each(?1))",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "root",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "strm!: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library_name!",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "video_library!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "on!: bool",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "reachable!: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "video!: bool",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "version?: i64",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "version"
+          }
+        }
+      },
+      {
+        "name": "sheets?: i64",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "sheets"
+          }
+        }
+      },
+      {
+        "name": "bytes!: i64",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "code?: String",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "error_code"
+          }
+        }
+      },
+      {
+        "name": "said?: String",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "previews",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "asked?: i64",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "asked"
+          }
+        }
+      },
+      {
+        "name": "ended?: i64",
+        "ordinal": 17,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "name": "outcome?: String",
+        "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "name": "first_code?: String",
+        "ordinal": 19,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "error_code"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "130f255c83d4665abbfff8f458419a701ae59aac6be44c5a3ed85294886e2b17"
+}

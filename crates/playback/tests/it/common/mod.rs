@@ -18,7 +18,8 @@ use axum::routing::{get, post};
 use transcoder_api::{
     API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
     MediaInfo, MediaStream, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER, StreamKind,
-    SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayRequest, VideoCodec, VideoMode, VideoPlan,
+    SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayProgress, TrickplayRequest, VideoCodec, VideoMode,
+    VideoPlan,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -81,6 +82,12 @@ pub struct Fake {
     pub trickplay_version: u32,
     /// Seek previews asked for, by path.
     pub trickplays: Arc<Mutex<Vec<TrickplayRequest>>>,
+    /// Sets of files named `held` wait until this is true, saying they're
+    /// 38 % through meanwhile.
+    pub released: Arc<tokio::sync::watch::Sender<bool>>,
+    /// How far each set being made has got, as `GET /v1/trickplay/progress`
+    /// says.
+    pub reading: Arc<Mutex<Vec<TrickplayProgress>>>,
 }
 
 /// A sheet of seek previews as the fake makes it: `n`'s bytes.
@@ -113,6 +120,8 @@ impl Fake {
             ignores_after: false,
             trickplay_version: 1,
             trickplays: Arc::default(),
+            released: Arc::new(tokio::sync::watch::channel(false).0),
+            reading: Arc::default(),
         }
     }
 
@@ -134,6 +143,7 @@ impl Fake {
             .route("/v1/hold", post(hold))
             .route("/v1/subtitles", post(subtitles))
             .route("/v1/trickplay", post(trickplay))
+            .route("/v1/trickplay/progress", get(trickplay_progress))
             .route("/v1/trickplay/{id}/{file}", get(trickplay_sheet))
             .with_state(self);
         tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
@@ -171,6 +181,7 @@ async fn info(State(fake): State<Fake>, headers: HeaderMap) -> Response {
             hdr_transcode: fake.hdr_hardware,
             audio_sample_rate: fake.sample_rate,
             trickplay_version: fake.trickplay_version,
+            trickplay_progress: true,
             encoders: if fake.hdr_hardware {
                 vec![EncoderInfo {
                     name: "hevc_nvenc".into(),
@@ -401,9 +412,10 @@ async fn subtitles(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
 }
 
 /// Seek previews of a file: one named `damaged` FFmpeg can't read, one
-/// named `silent` has no video, one named `gone` is gone for now; any
-/// other is an hour, a thumbnail every 10 seconds, 360 of them on 4 sheets,
-/// taking two seconds for one named `slow`.
+/// named `silent` has no video, one named `gone` is gone for now, one named
+/// `flaky` can't be read the first time only; any other is an hour, a
+/// thumbnail every 10 seconds, 360 of them on 4 sheets, taking two seconds
+/// for one named `slow`, and until [`Fake::released`] for one named `held`.
 async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<TrickplayRequest>) -> Response {
     if !fake.allows(&headers) {
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -412,7 +424,13 @@ async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
     if request.path.contains("slow") {
         tokio::time::sleep(std::time::Duration::from_secs(2)).await;
     }
-    if request.path.contains("damaged") {
+    if request.path.contains("held") {
+        fake.reading.lock().unwrap().push(TrickplayProgress { path: request.path.clone(), progress: 0.38 });
+        let _ = fake.released.subscribe().wait_for(|released| *released).await;
+        fake.reading.lock().unwrap().retain(|r| r.path != request.path);
+    }
+    let first = fake.trickplays.lock().unwrap().iter().filter(|r| r.path == request.path).count() == 1;
+    if request.path.contains("damaged") || (request.path.contains("flaky") && first) {
         return (
             StatusCode::INTERNAL_SERVER_ERROR,
             Json(ErrorBody {
@@ -441,6 +459,13 @@ async fn trickplay(State(fake): State<Fake>, headers: HeaderMap, Json(request): 
         version: fake.trickplay_version,
     })
     .into_response()
+}
+
+async fn trickplay_progress(State(fake): State<Fake>, headers: HeaderMap) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    Json(fake.reading.lock().unwrap().clone()).into_response()
 }
 
 async fn trickplay_sheet(

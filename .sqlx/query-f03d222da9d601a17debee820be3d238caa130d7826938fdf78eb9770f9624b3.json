@@ -1,0 +1,146 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"file!: Uuid\", lib.id AS \"library!: Uuid\", lib.name AS \"library_name!\",\n                      l.root AS \"root!\", f.path AS \"path!\", r.error_code AS \"code!\", r.error AS \"said!\",\n                      r.failed AS \"failed!: i64\", r.asked AS \"asked!: i64\", r.ended AS \"ended?: i64\",\n                      r.outcome AS \"outcome?: String\"\n               FROM preview_retries r JOIN files f ON f.id = COALESCE(\n                       (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id\n                            JOIN libraries ob ON ob.id = ol.library_id\n                        WHERE o.id = r.file AND o.fingerprint = r.fingerprint\n                            AND o.size = r.size AND o.missing_since IS NULL\n                            AND ob.kind IN ('movies', 'shows', 'videos')\n                            AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0),\n                       (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id\n                            JOIN libraries ob ON ob.id = ol.library_id\n                        WHERE o.fingerprint = r.fingerprint AND o.size = r.size\n                            AND o.missing_since IS NULL\n                            AND ob.kind IN ('movies', 'shows', 'videos')\n                            AND coalesce(json_extract(ob.settings, '$.background.previews'), 1) != 0\n                        ORDER BY o.id LIMIT 1))\n                   JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n               WHERE (r.outcome IS NULL OR r.outcome = 'made') AND lib.kind IN ('movies', 'shows', 'videos')\n                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "library_name!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "libraries",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "root!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path!",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "code!",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "error_code"
+          }
+        }
+      },
+      {
+        "name": "said!",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "error"
+          }
+        }
+      },
+      {
+        "name": "failed!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "failed"
+          }
+        }
+      },
+      {
+        "name": "asked!: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "asked"
+          }
+        }
+      },
+      {
+        "name": "ended?: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "ended"
+          }
+        }
+      },
+      {
+        "name": "outcome?: String",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "outcome"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "f03d222da9d601a17debee820be3d238caa130d7826938fdf78eb9770f9624b3"
+}
