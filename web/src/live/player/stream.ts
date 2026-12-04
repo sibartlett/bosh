@@ -244,6 +244,8 @@ const UNDECODABLE = new Set(["bufferAppendError", "bufferIncompatibleCodecsError
 /** `MediaError`'s codes for a picture the browser can't decode, and a source it doesn't take. */
 const MEDIA_DECODE = 3;
 const MEDIA_NOT_SUPPORTED = 4;
+/** A media element's `readyState` with nothing loaded. */
+const HAVE_NOTHING = 0;
 /** Of those, the ones read from the playlist, which recovering can't mend. */
 const NOT_RECOVERED = new Set(["bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"]);
 
@@ -274,17 +276,31 @@ export function playHls(
   const playing = () => events.onWaiting(false);
   // The browser's own HLS (an older iPhone's Safari, without Media Source)
   // says a picture it can't decode as a decode error, or as a source it
-  // doesn't take (Safari's word for a codec it can't play, and for a
-  // playlist that didn't load: asked, the server says there's nothing
-  // smaller, or makes it): the player may ask for a smaller one, as
-  // hls.js's buffer errors do. Its words, where it gives any.
+  // doesn't take: the player may ask for a smaller one, as hls.js's buffer
+  // errors do. Safari says a playlist that didn't load as a source it
+  // doesn't take too: before anything played, the playlist is asked for
+  // again, and only one that loads is taken for a codec it can't play.
+  // Its words, where it gives any.
   const failed = () => {
     if (closed) return;
     const error = video.error;
     const message = error?.message ?? "";
-    const undecodable = error?.code === MEDIA_DECODE || error?.code === MEDIA_NOT_SUPPORTED;
-    if (native && undecodable) events.onUndecodable(message);
-    else events.onFailed(message);
+    if (!native || (error?.code !== MEDIA_DECODE && error?.code !== MEDIA_NOT_SUPPORTED)) {
+      events.onFailed(message);
+      return;
+    }
+    if (error.code === MEDIA_DECODE || video.readyState > HAVE_NOTHING) {
+      events.onUndecodable(message);
+      return;
+    }
+    void fetch(href, { cache: "no-store" })
+      .then((answer) => answer.ok)
+      .catch(() => false)
+      .then((loads) => {
+        if (closed) return;
+        if (loads) events.onUndecodable(message);
+        else events.onFailed(message);
+      });
   };
   video.addEventListener("waiting", waiting);
   video.addEventListener("playing", playing);

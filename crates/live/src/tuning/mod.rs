@@ -1082,7 +1082,7 @@ impl Tuning {
     /// tuners', by channel, and a background retry's last.
     pub fn in_use(&self, provider: Uuid) -> Vec<ConnectionUse> {
         let state = self.0.state();
-        let mut tuners: Vec<&Arc<Tuner>> = state.tuners.values().filter(|t| t.provider() == Some(provider)).collect();
+        let mut tuners: Vec<&Arc<Tuner>> = state.tuners.values().filter(|t| t.holds(provider)).collect();
         tuners.sort_by(|a, b| (&a.channel.name, a.id).cmp(&(&b.channel.name, b.id)));
         let mut out: Vec<ConnectionUse> = tuners
             .into_iter()
@@ -1713,7 +1713,7 @@ impl Inner {
     /// meanwhile is seen, or sees the claim.
     fn claim_retry(&self, provider: Uuid) -> bool {
         let mut state = self.state();
-        if state.tuners.values().any(|t| t.provider() == Some(provider)) {
+        if state.tuners.values().any(|t| t.holds(provider)) {
             return false;
         }
         state.retrying = Some(provider);
@@ -2272,6 +2272,10 @@ impl Inner {
                 state.provider = provider;
                 state.provider_name = name;
                 state.tried.push(index);
+                // Failed over: a move asked for meanwhile is over, and the
+                // connection it left closed.
+                state.switch_to = None;
+                state.leaving = None;
                 return Some(());
             }
         }

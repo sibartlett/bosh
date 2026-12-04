@@ -18,7 +18,7 @@ import { isAdmin } from "../shell";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import { myGroupsQuery } from "./data";
 import { ChannelGrid } from "./guide/ChannelGrid";
-import { pinQueue } from "./guide/pins";
+import { pinQueue, told, type Pin } from "./guide/pins";
 import { Guide } from "./guide/Guide";
 import { Picker } from "./guide/Picker";
 import { ProgramDialog } from "./guide/ProgramDialog";
@@ -57,12 +57,6 @@ type Tab = "guide" | "channels" | RecordingsTab;
 
 /** Channels Watched most lists, at most. */
 const POPULAR = 4;
-
-/** A pin asked for: a group pinned (last) or let go. */
-interface Pin {
-  group: string;
-  on: boolean;
-}
 
 /** `list` with `pin` made, at most 8. */
 function pinned(list: string[], pin: Pin): string[] {
@@ -252,15 +246,41 @@ function GuidePage({
     const now = client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
     return now !== undefined && now !== profile;
   };
-  const [pending, setPending] = useState<readonly Pin[]>([]);
+  // The pins still being sent, drawn by every guide of this profile's, one opened again too.
+  const [pending, setPending] = useState<readonly Pin[]>(() => [...pinning.asked]);
+  useEffect(() => {
+    const listener = () => setPending([...pinning.asked]);
+    pinning.listeners.add(listener);
+    listener();
+    return () => {
+      pinning.listeners.delete(listener);
+    };
+  }, [pinning]);
   const pin = (group: string, on: boolean) => {
     const q = pinning;
     const asked: Pin = { group, on };
-    q.queued += 1;
-    setPending((was) => [...was, asked]);
+    q.asked.push(asked);
+    told(q);
     const name = byId.get(group)?.name ?? "";
+    // Answered or not sent: off the list, and once the last is, the server's list read again.
+    const done = async (sent: boolean) => {
+      q.asked = q.asked.filter((p) => p !== asked);
+      const last = q.asked.length === 0;
+      const taken = last ? q.taken : null;
+      if (last) q.taken = null;
+      if (!sent) return told(q);
+      // The last sent: what the server took is drawn until it's read again.
+      if (taken && taken.length > 0)
+        client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: taken, pinned: true } : was));
+      told(q);
+      if (!last) return;
+      await Promise.all([
+        client.invalidateQueries({ queryKey: ["live", "start"] }),
+        client.invalidateQueries({ queryKey: ["live", "groups"] }),
+      ]);
+    };
     q.chain = q.chain.then(async () => {
-      if (switched()) return;
+      if (switched()) return done(false);
       const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
       try {
         await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
@@ -269,19 +289,7 @@ function GuidePage({
       } catch (failed) {
         setSaid(failed instanceof Error ? failed.message : String(failed));
       }
-      q.queued -= 1;
-      if (switched()) return;
-      const taken = q.queued === 0 ? q.taken : null;
-      // The last sent: what the server took is drawn until it's read again.
-      if (taken && taken.length > 0)
-        client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: taken, pinned: true } : was));
-      setPending((was) => was.filter((p) => p !== asked));
-      if (q.queued > 0) return;
-      q.taken = null;
-      await Promise.all([
-        client.invalidateQueries({ queryKey: ["live", "start"] }),
-        client.invalidateQueries({ queryKey: ["live", "groups"] }),
-      ]);
+      await done(!switched());
     });
   };
   const startShown = useMemo((): Start | undefined => {

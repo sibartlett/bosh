@@ -121,13 +121,6 @@ impl Tuner {
         !stopped && !self.state().ended
     }
 
-    /// The provider whose connection it holds, while it's live.
-    pub fn provider(&self) -> Option<Uuid> {
-        let stopped = *self.stop.borrow();
-        let state = self.state();
-        (!state.ended && !stopped).then(|| self.feeds[state.feed].provider)
-    }
-
     /// Whether it holds a connection of `provider`'s: its feed's, or the one
     /// it was just moved off and hasn't let go yet.
     pub fn holds(&self, provider: Uuid) -> bool {
@@ -191,11 +184,12 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         }
         let (index, provider) = {
             let mut state = tuner.state();
-            // Starting on the feed it was moved to: the connection it left
-            // is closed, and it isn't connected till the new one sends.
+            // A connection starting: the one before it is closed, whatever
+            // ended it. On the feed it was moved to, it isn't connected till
+            // the new one sends.
+            state.leaving = None;
             if state.switch_to == Some(state.feed) {
                 state.switch_to = None;
-                state.leaving = None;
                 state.connected = false;
             }
             (state.feed, state.provider.clone())

@@ -824,7 +824,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     since the recovery leaves the video paused without a `pause` event.
   - **A picture it can't decode**: a buffer error that comes back after
     hls.js's recovery (`bufferAppendError` on 4K H.264 some browsers
-    can't decode), or a playlist whose codecs the browser can't take,
+    can't decode), a playlist whose codecs the browser can't take, or,
+    in the browser's own HLS, a decode error or a source it doesn't take
+    (one before anything played only once the playlist, asked again,
+    loads: Safari says a playlist that didn't load the same way),
     asks the server for a smaller picture, once a session
     ([live.md](live.md#tuning)), asked once more if unheard, showing only
     the spinner meanwhile; given one, the player reads the same playlist

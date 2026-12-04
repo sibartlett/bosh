@@ -117,13 +117,26 @@ function nativeFailing(code: number) {
   return { events, stream };
 }
 
-test("the browser's own HLS asks for a smaller picture when it can't decode one", () => {
+test("the browser's own HLS asks for a smaller picture when it can't decode one", async () => {
+  const fetched = vi.fn(async () => new Response("#EXTM3U"));
+  vi.stubGlobal("fetch", fetched);
   for (const code of [3, 4]) {
     const { events, stream } = nativeFailing(code);
     expect(made).toHaveLength(0);
     // Its own words, none here: the card says its own line.
-    expect(events.onUndecodable).toHaveBeenCalledWith("");
+    await vi.waitFor(() => expect(events.onUndecodable).toHaveBeenCalledWith(""));
     expect(events.onFailed).not.toHaveBeenCalled();
+    stream.close();
+  }
+  // A decode error needs no second look; a source not taken asks the playlist again.
+  expect(fetched).toHaveBeenCalledOnce();
+
+  // A playlist that doesn't load, said as a source not taken, fails.
+  fetched.mockResolvedValueOnce(new Response("", { status: 404 }));
+  {
+    const { events, stream } = nativeFailing(4);
+    await vi.waitFor(() => expect(events.onFailed).toHaveBeenCalledOnce());
+    expect(events.onUndecodable).not.toHaveBeenCalled();
     stream.close();
   }
 
