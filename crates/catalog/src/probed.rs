@@ -274,14 +274,14 @@ impl Catalog {
         Ok(rows.into_iter().map(|r| (r.location, r.file)).collect())
     }
 
-    /// Whether probing is behind in `library`: a location's first scan
-    /// isn't done, or `at_least` of its files there have never been
+    /// Whether probing is behind in `library`: a reachable location's first
+    /// scan isn't done, or `at_least` of its files there have never been
     /// probed. Matching waits less for the probe then
     /// (scanning.md#identifying).
     pub async fn probing_behind(&self, library: Uuid, at_least: u32) -> Result<bool, CatalogError> {
         let at_least = i64::from(at_least);
         let behind = sqlx::query_scalar!(
-            r#"SELECT (EXISTS (SELECT 1 FROM locations WHERE library_id = ?1 AND scanned_at IS NULL)
+            r#"SELECT (EXISTS (SELECT 1 FROM locations WHERE library_id = ?1 AND reachable = 1 AND scanned_at IS NULL)
                    OR (SELECT COUNT(*) FROM (SELECT 1 FROM files f JOIN locations l ON l.id = f.location_id
                        WHERE l.library_id = ?1 AND l.reachable = 1 AND f.probe_version IS NULL
                            AND f.missing_since IS NULL LIMIT ?2)) >= ?2) AS "behind!: bool""#,

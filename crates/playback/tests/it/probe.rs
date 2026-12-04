@@ -304,15 +304,12 @@ async fn jobs_hold_their_storage_and_an_opened_title_is_probed_on_its_own() {
             .await
             .unwrap();
 
-    // A location's job takes its turn and the storage, as its scan and
-    // previews do; an opened file's goes beside them.
+    // A location's job holds the storage, as its scan and previews do (its
+    // turn where that isn't known); an opened file's goes beside them.
     let subject = playback::probe::file_subject(location, alien);
     assert_eq!(prober.claims(&location.to_string()), [Claim::new(playback::PROBE, 1)], "no storage known");
     prober.set_storage(Arc::new(|l| vec![Claim::new(format!("disk.{l}"), 1)]));
-    assert_eq!(
-        prober.claims(&location.to_string()),
-        [Claim::new(format!("disk.{location}"), 1), Claim::new(playback::PROBE, 1)]
-    );
+    assert_eq!(prober.claims(&location.to_string()), [Claim::new(format!("disk.{location}"), 1)]);
     assert_eq!(prober.claims(playback::EVERY_LOCATION), [Claim::new(playback::PROBE, 1)]);
     assert!(prober.claims(&subject).iter().all(|c| c.resource != playback::PROBE && !c.resource.starts_with("disk.")));
 

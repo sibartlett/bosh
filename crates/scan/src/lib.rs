@@ -397,8 +397,10 @@ impl Scanner {
     /// Queues the follow-ups of a scan of `location`, as new files' work:
     /// all of them when `files` changed, else only the server's (fetching
     /// pictures). A failure is logged: the follow-ups' own schedules catch
-    /// up.
-    async fn follow_up(&self, job: &JobCx, location: Uuid, files: bool) {
+    /// up. `going_on`, as a batch goes in, leaves out the location's own
+    /// (probing it): it would wait for the disk the scan holds, and want it
+    /// as New, stopping a scan of a worse class.
+    async fn follow_up(&self, job: &JobCx, location: Uuid, files: bool, going_on: bool) {
         let library = match self.catalog.scan_target(location).await {
             Ok(Some(target)) => target.library,
             Ok(None) => return,
@@ -409,6 +411,9 @@ impl Scanner {
         };
         for follow_up in &self.follow_ups {
             if !files && !matches!(follow_up, FollowUp::Server(_)) {
+                continue;
+            }
+            if going_on && matches!(follow_up, FollowUp::Location(_)) {
                 continue;
             }
             let (kind, subject) = match follow_up {
@@ -661,7 +666,7 @@ impl Scanner {
                     let files: Vec<ReadFile<'_>> = done.iter().filter_map(|key| batch.remove(key)).flatten().collect();
                     self.place_new(&batching, &mut nfos, files, scanned, &mut replaced).await?;
                     if let Some(job) = job {
-                        self.follow_up(job, location, true).await;
+                        self.follow_up(job, location, true, true).await;
                     }
                     since_batch = 0;
                     batch_at = self.now_ms();
@@ -1189,7 +1194,7 @@ impl Handler for Scanner {
             if result.is_err() && scanned.added > 0 {
                 // Batches put files in copies before it failed: a retry
                 // finds them known, so their works are followed up now.
-                self.follow_up(&job, location, true).await;
+                self.follow_up(&job, location, true, false).await;
             }
             match result {
                 Ok(()) => {}
@@ -1224,7 +1229,7 @@ impl Handler for Scanner {
             // local one went, to fetch.
             let pictures = files || scanned.artwork > 0 || scanned.missing > 0 || scanned.removed > 0;
             if files || pictures {
-                self.follow_up(&job, location, files).await;
+                self.follow_up(&job, location, files, false).await;
             }
             if scanned.stopped {
                 // Nothing to go on from: the next run compares again, and

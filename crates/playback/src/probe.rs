@@ -42,6 +42,12 @@ pub const EVERY_LOCATION: &str = "all";
 /// What a job probing one opened file holds instead of [`PROBE`] and the
 /// storage: it reads one file's header beside whatever runs.
 const PROBE_OPENED: &str = "playback.probe.opened";
+/// The scan's job (`scan::SCAN_LOCATION`, a crate this one doesn't
+/// depend on): a location's pass gives way to one waiting for its disk.
+const SCAN_LOCATION: &str = "scan.location";
+/// How soon a pass that gave way to its location's scan goes on, as
+/// upkeep; the scan's follow-ups queue it again sooner.
+const AFTER_SCAN: Duration = Duration::from_secs(60);
 /// How often every location is looked through for files to probe: files a
 /// scan adds after its location's probe job finished wait no longer than
 /// this. Looking costs one indexed query a location.
@@ -127,6 +133,8 @@ pub struct ProbeRun {
     pub skipped: usize,
     /// It stopped early, as asked.
     pub stopped: bool,
+    /// It stopped early for a scan of its location waiting for the disk.
+    pub gave_way: bool,
     /// The files probed, and those that failed with why (as its code), in
     /// order: [`jobs::ITEMS_KEPT`] of each at most.
     pub probed_files: Vec<Uuid>,
@@ -201,6 +209,17 @@ impl Prober {
     /// when `None`) that have no probe, or an older prober's. `stop` says
     /// when to stop early.
     pub async fn probe(&self, location: Option<Uuid>, stop: impl Fn() -> bool) -> Result<ProbeRun, ProbeError> {
+        self.probe_giving_way(location, None, stop).await
+    }
+
+    /// [`Prober::probe`], as `job`: a location's pass gives way to a scan
+    /// of it waiting, between pages.
+    async fn probe_giving_way(
+        &self,
+        location: Option<Uuid>,
+        job: Option<&JobCx>,
+        stop: impl Fn() -> bool,
+    ) -> Result<ProbeRun, ProbeError> {
         let transcoder = self.transcoders.current().ok_or(ProbeError::NoTranscoder)?;
         if !transcoder.can_probe() {
             return Err(ProbeError::NoFfprobe);
@@ -212,8 +231,8 @@ impl Prober {
         };
         let mut pass = Pass::default();
         for location in locations {
-            self.probe_location(&transcoder, location, version, &stop, &mut pass).await?;
-            if pass.run.stopped {
+            self.probe_location(&transcoder, location, version, job, &stop, &mut pass).await?;
+            if pass.run.stopped || pass.run.gave_way {
                 break;
             }
         }
@@ -245,15 +264,25 @@ impl Prober {
         transcoder: &Transcoder,
         location: Uuid,
         version: u32,
+        job: Option<&JobCx>,
         stop: &impl Fn() -> bool,
         pass: &mut Pass,
     ) -> Result<(), ProbeError> {
         // Files left for later are passed over, by their place in the
         // order, so each is tried once a pass.
         let mut after: Option<RankCursor> = None;
+        let subject = [location.to_string()];
         loop {
             if stop() {
                 pass.run.stopped = true;
+                return Ok(());
+            }
+            // A scan of the location waits for the disk this holds: it goes
+            // first, as what it finds is newer than what's left here.
+            if let Some(job) = job
+                && job.jobs().due(SCAN_LOCATION, &subject).await.is_ok_and(|due| !due.is_empty())
+            {
+                pass.run.gave_way = true;
                 return Ok(());
             }
             let files = self.catalog.files_to_probe_by_rank(location, version, after.as_ref(), PAGE).await?;
@@ -508,23 +537,28 @@ impl Handler for Prober {
             let Some(location) = self.catalog.forget_probe_failure(item).await.map_err(|err| err.to_string())? else {
                 return Ok(false);
             };
-            jobs.queue(PROBE, &location.to_string(), Class::Waiting, true).await.map_err(|err| err.to_string())?;
+            // The file alone, so a scan of its location isn't stopped for
+            // the location's whole pass.
+            jobs.queue(PROBE, &file_subject(location, item), Class::Waiting, true)
+                .await
+                .map_err(|err| err.to_string())?;
             Ok(true)
         })
     }
 
-    /// Location jobs run one at a time, holding the storage their files
-    /// are on, as scans and seek previews of them do: a hard disk is read
-    /// for one of them at once. Queueing every location holds its turn
-    /// too. A file whose title was opened holds neither, and goes beside
-    /// them, so it never waits for a scan nor stops one.
+    /// A location's job holds the storage its files are on, as scans and
+    /// seek previews of them do: a hard disk is read for one of them at
+    /// once, and locations on other storage are probed beside it. Where
+    /// storage isn't known, location jobs take turns. Queueing every
+    /// location holds that turn. A file whose title was opened holds
+    /// neither, and goes beside them, so it never waits for a scan nor
+    /// stops one.
     fn claims(&self, subject: &str) -> Vec<Claim> {
         match Subject::parse(subject) {
-            Some(Subject::Location(location)) => {
-                let mut claims = self.storage.get().map(|storage| storage(location)).unwrap_or_default();
-                claims.push(Claim::new(PROBE, 1));
-                claims
-            }
+            Some(Subject::Location(location)) => match self.storage.get() {
+                Some(storage) => storage(location),
+                None => vec![Claim::new(PROBE, 1)],
+            },
             Some(Subject::File { .. }) => vec![Claim::new(PROBE_OPENED, 1)],
             Some(Subject::Every) | None => vec![Claim::new(PROBE, 1)],
         }
@@ -542,7 +576,9 @@ impl Handler for Prober {
                     }
                     return Ok(Done::Finished);
                 }
-                Some(Subject::Location(location)) => self.probe(Some(location), || job.should_stop()).await,
+                Some(Subject::Location(location)) => {
+                    self.probe_giving_way(Some(location), Some(&job), || job.should_stop()).await
+                }
                 Some(Subject::File { file, .. }) => self.probe_file_now(file).await,
                 None => return Err(JobError::give_up("the subject isn't a location's or a file's")),
             };
@@ -579,11 +615,21 @@ impl Handler for Prober {
             }
             // Files just probed are videos to make seek previews for:
             // their locations are queued now, not at the next hour.
+            // An opened title's: its previews are made at once too, as
+            // they couldn't be queued before it was probed.
+            let previews = match Subject::parse(&job.subject) {
+                Some(Subject::File { location, file }) => {
+                    (crate::previews::file_subject(location, file), Class::Waiting)
+                }
+                _ => (crate::previews::EVERY_LOCATION.to_owned(), Class::Upkeep),
+            };
             if run.probed > 0
-                && let Err(err) =
-                    job.queue(crate::previews::PREVIEWS, crate::previews::EVERY_LOCATION, Class::Upkeep).await
+                && let Err(err) = job.queue(crate::previews::PREVIEWS, &previews.0, previews.1).await
             {
                 tracing::warn!("seek previews can't be queued for files just probed: {err}");
+            }
+            if run.gave_way {
+                return Ok(Done::After(AFTER_SCAN));
             }
             if run.stopped {
                 // Nothing to go on from: the next run asks the catalog
@@ -610,6 +656,17 @@ impl Prober {
             }
         };
         for location in locations {
+            // Only those with a file ready now: one whose files all wait to
+            // be tried again would take the disk from seek previews for
+            // nothing, every minute.
+            match self.catalog.files_to_probe_by_rank(location, transcoder.probe_version(), None, 1).await {
+                Ok(ready) if ready.is_empty() => continue,
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::warn!(%location, "a location's files to probe can't be read: {err}");
+                    continue;
+                }
+            }
             if let Err(err) = job.queue(PROBE, &location.to_string(), Class::Upkeep).await {
                 tracing::warn!(%location, "a location's probe can't be queued: {err}");
             }

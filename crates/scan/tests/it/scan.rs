@@ -2144,7 +2144,7 @@ async fn a_scan_as_a_job_follows_up_each_batch_and_holds_its_storage() {
         s.context.clone(),
         s.catalog.clone(),
         s.connections.clone(),
-        vec![scan::FollowUp::Location("probe")],
+        vec![scan::FollowUp::Location("probe"), scan::FollowUp::Library("match")],
         None,
     );
     scanner.set_batch_files(1);
@@ -2154,7 +2154,7 @@ async fn a_scan_as_a_job_follows_up_each_batch_and_holds_its_storage() {
     assert_eq!(scanner.claims(&location), [jobs::Claim::new(format!("disk.{location}"), 1)]);
 
     let jobs = jobs::Jobs::builder(s.context.clone(), s.db.clone()).handler(scanner).build();
-    let mut probes = jobs.changes("probe");
+    let (mut probes, mut matches) = (jobs.changes("probe"), jobs.changes("match"));
     scan::queue(&jobs, &[s.location], jobs::Class::New).await.unwrap();
     tokio::spawn({
         let jobs = jobs.clone();
@@ -2167,15 +2167,19 @@ async fn a_scan_as_a_job_follows_up_each_batch_and_holds_its_storage() {
     })
     .await
     .unwrap();
-    let mut queued = 0;
-    while probes.try_recv().is_ok() {
-        queued += 1;
-    }
-    // A batch of one each: each placed as it reads queues them, and the
-    // end once more.
-    assert!(queued > 2, "queued as batches went in, not only at the end: {queued}");
-    let probe = jobs.list(100).await.unwrap().into_iter().find(|j| j.kind == "probe").unwrap();
-    assert_eq!((probe.subject, probe.class), (location, jobs::Class::New));
+    let count = |changes: &mut tokio::sync::mpsc::UnboundedReceiver<jobs::QueueChange>| {
+        std::iter::from_fn(|| changes.try_recv().ok()).count()
+    };
+    // A batch of one each: each placed as it reads queues matching, and the
+    // end once more; probing, which needs the disk the scan holds, only at
+    // the end.
+    let matched = count(&mut matches);
+    assert!(matched > 2, "queued as batches went in, not only at the end: {matched}");
+    assert_eq!(count(&mut probes), 1);
+    let queued = jobs.list(100).await.unwrap();
+    let class = |kind: &str| queued.iter().find(|j| j.kind == kind).map(|j| (j.subject.clone(), j.class));
+    assert_eq!(class("probe"), Some((location, jobs::Class::New)));
+    assert_eq!(class("match"), Some((s.library.to_string(), jobs::Class::New)));
 }
 
 #[tokio::test]

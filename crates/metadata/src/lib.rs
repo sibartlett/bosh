@@ -180,9 +180,10 @@ pub struct Matcher {
     connections: Connections,
     announcer: Announcer,
     /// Works whose candidates tied while their files were yet to be probed,
-    /// at the revision they were read at, and when: not searched again
-    /// until the probe has read them, the wait is over, or they change.
-    held: Mutex<HashMap<Uuid, (i64, i64)>>,
+    /// at the revision they were read at, when, and their library's wait
+    /// then: not searched again until the probe has read them, the wait is
+    /// over, or they change.
+    held: Mutex<HashMap<Uuid, (i64, i64, i64)>>,
     /// The queue a run is in, while it runs: each batch of works matched
     /// queues fetching their pictures. Let go when the run ends, as the
     /// queue holds the matcher.
@@ -341,10 +342,11 @@ impl Matcher {
             // general enough for the job's `Send` future.
             let now = Now { at: self.now_ms(), wait: self.wait_for_probe(library).await? };
             let (works, language, catalog) = (&works, language.as_str(), &self.catalog);
-            let held: HashMap<Uuid, (i64, i64)> = {
+            let held: HashMap<Uuid, (i64, i64, i64)> = {
                 let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-                // Those held longer than the wait (or gone meanwhile) go.
-                held.retain(|_, (_, at)| now.at.saturating_sub(*at) < now.wait && *at <= now.at);
+                // Those held longer than their own library's wait (or gone
+                // meanwhile) go: another library's may be longer.
+                held.retain(|_, (_, at, wait)| now.at.saturating_sub(*at) < *wait && *at <= now.at);
                 held.clone()
             };
             let held = &held;
@@ -352,7 +354,7 @@ impl Matcher {
                 .map(|n| async move {
                     match works.get(n) {
                         // Held for the probe still: not asked of the provider again.
-                        Some(work) if held.get(&work.id).is_some_and(|(revision, _)| *revision == work.revision) => {
+                        Some(work) if held.get(&work.id).is_some_and(|(revision, ..)| *revision == work.revision) => {
                             match catalog.copy_lengths(work.id).await {
                                 Ok(lengths) if waits_for_probe(&lengths, now) => (n, Ok(Outcome::Later)),
                                 Ok(_) => (n, identify(provider, catalog, work, language, now).await),
@@ -375,7 +377,8 @@ impl Matcher {
                     let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
                     match &outcome {
                         Ok(Outcome::Later) => {
-                            held.entry(work.id).or_insert((work.revision, now.at)).0 = work.revision;
+                            let entry = held.entry(work.id).or_insert((work.revision, now.at, now.wait));
+                            (entry.0, entry.2) = (work.revision, now.wait);
                         }
                         _ => {
                             held.remove(&work.id);

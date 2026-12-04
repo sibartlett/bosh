@@ -114,10 +114,11 @@ step is a job of the server's queue
 arrive, a library's first scan among them (added, or made by a move from
 Plex), Waiting when someone asks, and a restart picks up where it was.
 
-- **As it goes**: each batch put in copies queues the scan's follow-ups,
-  the location's probe and its library's matching (New, as the files are
-  new; one already queued or running isn't queued twice), so posters
-  come while the scan still reads, not after it.
+- **As it goes**: each batch put in copies queues its library's matching
+  and fetching (New, as the files are new; one already queued or running
+  isn't queued twice), so posters come while the scan still reads, not
+  after it. The location's probe is queued at the scan's end, as it needs
+  the disk the scan holds.
 - **Reading**: new files' fingerprints are read up to 8 at once, in the
   reading's order (no more than the source wants at once), as a disk
   array's disks each seek for one and one disk orders what it's given.
@@ -295,11 +296,17 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   Home shows first first, 2 to 4 at once (half the processors: FFprobe's
   reads are a few seeks, its work the processor's). It holds the
   location's storage as its scan and seek previews do, so it waits for a
-  scan of that disk, and one location's job runs at a time. A file whose
-  title someone opens (its page, or Play) is probed at once on a job of
-  its own (Waiting, subject `{location}/{file}`), which holds neither, so
-  it never waits for a scan nor stops one. A metered location probes by
-  ranges, never reading whole files.
+  scan of that disk, and locations on other storage are probed beside it
+  (where storage isn't known, location jobs take turns). Between pages it
+  gives way to a scan of its location waiting for the disk, going on
+  after. A location is queued every minute only while it has a file
+  ready to probe, not one waiting to be tried again. A file whose title
+  someone opens (its page, or Play), or one an administrator tries again,
+  is probed at once on a job of its own (Waiting, subject
+  `{location}/{file}`), which holds neither, so it never waits for a scan
+  nor stops one; an opened title's seek previews are queued once it's
+  probed. A metered location probes by ranges, never reading whole
+  files.
 - **Tags**: for music, title, artists, album, disc and track, and any
   MusicBrainz ids (as Picard writes them); for books, title, authors,
   narrators, series and an ASIN where present; for video, title and date
@@ -565,9 +572,10 @@ A copy's work is decided by the first of these that answers:
   its own job, so a copy matched soon after its scan often has no
   duration yet: a tie with a file the probe is yet to read (not tried, or
   to be tried again) waits for it, up to 30 minutes after that file's copy
-  arrived (2 minutes while probing is behind in its library: a location's
-  first scan isn't done, or 200 of its files have never been probed, so
-  a first scan's posters aren't held for a probe far down the line),
+  arrived (2 minutes while probing is behind in its library: a reachable
+  location's first scan isn't done, or 200 of its files have never been
+  probed, so a first scan's posters aren't held for a probe far down the
+  line),
   without asking the provider again meanwhile, then is settled without
   the runtime. Settled so (by votes, popularity, the provider's
   order, or taken by its title alone by the year), it's decided again
@@ -1034,8 +1042,9 @@ its first episode.
   good.
 - **Opened titles** still go first, at once, in Waiting (above), whatever
   their place: their files' probes, their library's matching while the
-  title is yet to be matched (matching goes through a library's works
-  newest first, as Home's recent arrivals do), and their seek previews.
+  title is yet to be matched (unless it's waiting out a failure; matching
+  goes through a library's works newest first, as Home's recent arrivals
+  do), and their seek previews.
 
 ### Seek previews
 
