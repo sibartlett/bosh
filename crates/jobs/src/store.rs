@@ -127,6 +127,47 @@ pub(crate) async fn due(db: &Db, kind: &str, subjects: &[String], now: i64) -> R
     .await?)
 }
 
+/// Of `subjects`, those with a job of `kind` waiting its turn at `now`,
+/// at `class` or better: not running, its kind not paused, no wait left.
+pub(crate) async fn waiting_at(
+    db: &Db,
+    kind: &str,
+    subjects: &[String],
+    class: Class,
+    now: i64,
+) -> Result<Vec<String>, DbError> {
+    let subjects = serde_json::to_string(subjects).unwrap_or_default();
+    let class = class.number();
+    Ok(sqlx::query_scalar!(
+        "SELECT subject FROM jobs
+         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))
+             AND running = 0 AND not_before <= ?3 AND class <= ?4
+             AND kind NOT IN (SELECT kind FROM job_kinds_paused)
+         ORDER BY subject",
+        kind,
+        subjects,
+        now,
+        class,
+    )
+    .fetch_all(db.read())
+    .await?)
+}
+
+/// Of `subjects`, those with a job of `kind` that failed and waits to try
+/// again, its wait over or not.
+pub(crate) async fn failing(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+    let subjects = serde_json::to_string(subjects).unwrap_or_default();
+    Ok(sqlx::query_scalar!(
+        "SELECT subject FROM jobs
+         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2)) AND attempts > 0
+         ORDER BY subject",
+        kind,
+        subjects,
+    )
+    .fetch_all(db.read())
+    .await?)
+}
+
 /// Of `subjects`, those with a job of `kind` in the queue at all: due,
 /// running, waiting for a later time, or waiting out a failure.
 pub(crate) async fn queued(db: &Db, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
@@ -256,6 +297,23 @@ pub(crate) async fn after(db: &Db, id: Uuid, not_before: i64, now: i64, keep_che
         not_before,
         now,
         keep_checkpoint,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// A job gave way to other work: it goes on at `not_before` (at once if
+/// queued again or hurried meanwhile), keeping its class and checkpoint.
+pub(crate) async fn gave_way(db: &Db, id: Uuid, not_before: i64) -> Result<(), DbError> {
+    let mut tx = db.write().await?;
+    sqlx::query!(
+        "UPDATE jobs SET running = 0, not_before = CASE WHEN again = 1 OR hurried = 1 THEN 0 ELSE ?2 END,
+             again = 0, hurried = 0
+         WHERE id = ?1",
+        id,
+        not_before,
     )
     .execute(&mut *tx)
     .await?;

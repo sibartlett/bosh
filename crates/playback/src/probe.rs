@@ -277,10 +277,12 @@ impl Prober {
                 pass.run.stopped = true;
                 return Ok(());
             }
-            // A scan of the location waits for the disk this holds: it goes
-            // first, as what it finds is newer than what's left here.
+            // A scan of the location, as urgent as this or more, waits for
+            // the disk this holds: it goes first, as what it finds is newer
+            // than what's left here. One less urgent waits: this outranks
+            // it, and may have stopped it to run.
             if let Some(job) = job
-                && job.jobs().due(SCAN_LOCATION, &subject).await.is_ok_and(|due| !due.is_empty())
+                && job.jobs().waiting(SCAN_LOCATION, &subject, job.class).await.is_ok_and(|due| !due.is_empty())
             {
                 pass.run.gave_way = true;
                 return Ok(());
@@ -549,14 +551,23 @@ impl Handler for Prober {
     /// A location's job holds the storage its files are on, as scans and
     /// seek previews of them do: a hard disk is read for one of them at
     /// once, and locations on other storage are probed beside it. Where
-    /// storage isn't known, location jobs take turns. Queueing every
+    /// storage isn't known (only the location's own), those take turns. Queueing every
     /// location holds that turn. A file whose title was opened holds
     /// neither, and goes beside them, so it never waits for a scan nor
     /// stops one.
     fn claims(&self, subject: &str) -> Vec<Claim> {
         match Subject::parse(subject) {
             Some(Subject::Location(location)) => match self.storage.get() {
-                Some(storage) => storage(location),
+                Some(storage) => {
+                    let mut claims = storage(location);
+                    // Only the location's own: where its files are isn't
+                    // known, so it may share a disk with any other.
+                    let own = format!("disk.{location}");
+                    if claims.iter().all(|claim| claim.resource == own) {
+                        claims.push(Claim::new(PROBE, 1));
+                    }
+                    claims
+                }
                 None => vec![Claim::new(PROBE, 1)],
             },
             Some(Subject::File { .. }) => vec![Claim::new(PROBE_OPENED, 1)],
@@ -616,20 +627,22 @@ impl Handler for Prober {
             // Files just probed are videos to make seek previews for:
             // their locations are queued now, not at the next hour.
             // An opened title's: its previews are made at once too, as
-            // they couldn't be queued before it was probed.
+            // they couldn't be queued before it was probed, where it
+            // needs them.
             let previews = match Subject::parse(&job.subject) {
-                Some(Subject::File { location, file }) => {
-                    (crate::previews::file_subject(location, file), Class::Waiting)
+                Some(Subject::File { location, file }) if run.probed > 0 => {
+                    self.needs_previews(file).await.then(|| (crate::previews::file_subject(location, file), job.class))
                 }
-                _ => (crate::previews::EVERY_LOCATION.to_owned(), Class::Upkeep),
+                _ if run.probed > 0 => Some((crate::previews::EVERY_LOCATION.to_owned(), Class::Upkeep)),
+                _ => None,
             };
-            if run.probed > 0
-                && let Err(err) = job.queue(crate::previews::PREVIEWS, &previews.0, previews.1).await
+            if let Some((subject, class)) = previews
+                && let Err(err) = job.queue(crate::previews::PREVIEWS, &subject, class).await
             {
                 tracing::warn!("seek previews can't be queued for files just probed: {err}");
             }
             if run.gave_way {
-                return Ok(Done::After(AFTER_SCAN));
+                return Ok(Done::GaveWay(AFTER_SCAN));
             }
             if run.stopped {
                 // Nothing to go on from: the next run asks the catalog
@@ -643,6 +656,22 @@ impl Handler for Prober {
 }
 
 impl Prober {
+    /// Whether `file`, just probed, needs seek previews now: a video of a
+    /// library that makes them, with none made yet, and a transcoder that
+    /// makes them.
+    async fn needs_previews(&self, file: Uuid) -> bool {
+        let Some(version) = self.transcoders.current().map(|t| t.trickplay_version()).filter(|v| *v > 0) else {
+            return false;
+        };
+        match self.catalog.file_to_preview(file, version).await {
+            Ok(found) => found.is_some(),
+            Err(err) => {
+                tracing::warn!(%file, "whether a file needs seek previews can't be read: {err}");
+                false
+            }
+        }
+    }
+
     /// Queues the job of each location with files to probe, as upkeep:
     /// one already queued keeps its class. None while there's no
     /// transcoder to probe with.

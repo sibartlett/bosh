@@ -151,6 +151,10 @@ pub enum Done {
     /// to ask), and goes on from its checkpoint after this long, as
     /// upkeep: [`Done::After`], keeping the checkpoint.
     Held(Duration),
+    /// It stopped to let work it was holding up go first (a scan of the
+    /// disk it reads), and goes on after this long, keeping its class:
+    /// what it was queued for still waits as much as it did.
+    GaveWay(Duration),
 }
 
 /// A job failed.
@@ -229,6 +233,8 @@ pub struct JobCx {
     pub checkpoint: Option<Vec<u8>>,
     /// Failures before this run.
     pub attempts: u32,
+    /// Its class as it began.
+    pub class: Class,
     /// Why it's asked to stop ([`StopWhy::code`]); 0 while it isn't.
     stop: Arc<AtomicU8>,
     /// What it says of its run, recorded when it ends.
@@ -640,6 +646,18 @@ impl Jobs {
         store::due(&self.inner.db, kind, subjects, self.now()).await
     }
 
+    /// Of `subjects`, those with a job of `kind` waiting its turn now, at
+    /// `class` or better: not running, not paused, with no wait left.
+    pub async fn waiting(&self, kind: &str, subjects: &[String], class: Class) -> Result<Vec<String>, DbError> {
+        store::waiting_at(&self.inner.db, kind, subjects, class, self.now()).await
+    }
+
+    /// Of `subjects`, those with a job of `kind` that failed last time and
+    /// waits to try again, whether its wait is over or not.
+    pub async fn failing(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
+        store::failing(&self.inner.db, kind, subjects).await
+    }
+
     /// Of `subjects`, those with a job of `kind` in the queue at all: due,
     /// running, waiting for a later time, or waiting out a failure.
     pub async fn queued(&self, kind: &str, subjects: &[String]) -> Result<Vec<String>, DbError> {
@@ -685,7 +703,7 @@ impl Jobs {
         } else {
             match &ended.result {
                 Ok(Done::Finished | Done::After(_)) => (Outcome::Finished, None),
-                Ok(Done::Stopped) => (Outcome::Stopped, None),
+                Ok(Done::Stopped | Done::GaveWay(_)) => (Outcome::Stopped, None),
                 Ok(Done::Held(_)) => (Outcome::Waiting, None),
                 Err(err) if err.retry && ended.attempts.saturating_add(1) < ATTEMPTS => {
                     (Outcome::Failed, Some(err.message.clone()))
@@ -1350,6 +1368,7 @@ impl Jobs {
                 subject: job.subject.clone(),
                 checkpoint: checkpoints.remove(&job.id).flatten(),
                 attempts: job.attempts,
+                class: job.class,
                 stop,
                 report,
                 db: self.inner.db.clone(),
@@ -1406,6 +1425,7 @@ impl Jobs {
             Ok(Done::Stopped) => store::stopped(db, ended.id).await,
             Ok(Done::After(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, false).await,
             Ok(Done::Held(delay)) => store::after(db, ended.id, now.saturating_add(ms(*delay)), now, true).await,
+            Ok(Done::GaveWay(delay)) => store::gave_way(db, ended.id, now.saturating_add(ms(*delay))).await,
             Err(err) => {
                 let attempts = ended.attempts.saturating_add(1);
                 if err.retry && attempts < ATTEMPTS {

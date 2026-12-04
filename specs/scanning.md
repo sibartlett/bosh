@@ -291,21 +291,22 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   `read_ranges`, both ends at one open.
 - **Probe**: the transcoder's, kept whole on the file; the catalog's
   `media` summary comes from it. A location's probe job (`playback.probe`,
-  queued by its scan's batches, and every minute for each location with
+  queued as its scan ends, and every minute for each location with
   files to probe) goes through its files in [the order](#the-order), what
   Home shows first first, 2 to 4 at once (half the processors: FFprobe's
   reads are a few seeks, its work the processor's). It holds the
   location's storage as its scan and seek previews do, so it waits for a
   scan of that disk, and locations on other storage are probed beside it
-  (where storage isn't known, location jobs take turns). Between pages it
-  gives way to a scan of its location waiting for the disk, going on
-  after. A location is queued every minute only while it has a file
+  (where storage isn't known, those locations take turns). Between pages
+  it gives way to a scan of its location waiting for the disk, as urgent
+  or more (not a paused one, nor one it outranks), going on a minute
+  later at its own class. A location is queued every minute only while it has a file
   ready to probe, not one waiting to be tried again. A file whose title
   someone opens (its page, or Play), or one an administrator tries again,
   is probed at once on a job of its own (Waiting, subject
   `{location}/{file}`), which holds neither, so it never waits for a scan
-  nor stops one; an opened title's seek previews are queued once it's
-  probed. A metered location probes by ranges, never reading whole
+  nor stops one; its seek previews are queued once it's probed, at the
+  same class, where it's a video that needs them. A metered location probes by ranges, never reading whole
   files.
 - **Tags**: for music, title, artists, album, disc and track, and any
   MusicBrainz ids (as Picard writes them); for books, title, authors,

@@ -946,11 +946,12 @@ pub(crate) async fn opened(state: &AppState, work: Uuid) {
         Ok(libraries) if !libraries.is_empty() => {
             // One waiting out a failure (the provider down) keeps its wait:
             // a page opened isn't a reason to ask again sooner.
-            let failing: Vec<String> = match state.jobs.of_kind(metadata::MATCH, None, 100).await {
-                Ok((queued, _)) => queued.into_iter().filter(|j| j.attempts > 0).map(|j| j.subject).collect(),
+            let subjects: Vec<String> = libraries.iter().map(Uuid::to_string).collect();
+            let failing = match state.jobs.failing(metadata::MATCH, &subjects).await {
+                Ok(failing) => failing,
                 Err(err) => {
                     tracing::warn!(work = %work, "matching's queue can't be read: {err}");
-                    libraries.iter().map(Uuid::to_string).collect()
+                    Vec::new()
                 }
             };
             for library in libraries.iter().filter(|l| !failing.contains(&l.to_string())) {

@@ -308,8 +308,16 @@ async fn jobs_hold_their_storage_and_an_opened_title_is_probed_on_its_own() {
     // turn where that isn't known); an opened file's goes beside them.
     let subject = playback::probe::file_subject(location, alien);
     assert_eq!(prober.claims(&location.to_string()), [Claim::new(playback::PROBE, 1)], "no storage known");
-    prober.set_storage(Arc::new(|l| vec![Claim::new(format!("disk.{l}"), 1)]));
-    assert_eq!(prober.claims(&location.to_string()), [Claim::new(format!("disk.{location}"), 1)]);
+    // Its own disk for the location; storage found for any other.
+    prober.set_storage(Arc::new(move |l| {
+        vec![Claim::new(if l == location { format!("disk.{l}") } else { "disk.found".to_owned() }, 1)]
+    }));
+    assert_eq!(
+        prober.claims(&location.to_string()),
+        [Claim::new(format!("disk.{location}"), 1), Claim::new(playback::PROBE, 1)],
+        "only its own: it may share a disk with any other, so it takes turns"
+    );
+    assert_eq!(prober.claims(&Uuid::nil().to_string()), [Claim::new("disk.found", 1)]);
     assert_eq!(prober.claims(playback::EVERY_LOCATION), [Claim::new(playback::PROBE, 1)]);
     assert!(prober.claims(&subject).iter().all(|c| c.resource != playback::PROBE && !c.resource.starts_with("disk.")));
 

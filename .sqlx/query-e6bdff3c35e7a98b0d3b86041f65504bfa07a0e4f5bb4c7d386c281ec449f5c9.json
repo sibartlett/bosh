@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT subject FROM jobs\n         WHERE kind = ?1 AND subject IN (SELECT value FROM json_each(?2))\n             AND running = 0 AND not_before <= ?3 AND class <= ?4\n             AND kind NOT IN (SELECT kind FROM job_kinds_paused)\n         ORDER BY subject",
+  "describe": {
+    "columns": [
+      {
+        "name": "subject",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "jobs",
+            "name": "subject"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e6bdff3c35e7a98b0d3b86041f65504bfa07a0e4f5bb4c7d386c281ec449f5c9"
+}
