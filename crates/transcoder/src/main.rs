@@ -655,6 +655,7 @@ async fn run(args: Args) -> anyhow::Result<()> {
         capabilities: transcoder_api::Capabilities {
             trickplay_version: trickplay::VERSION,
             trickplay_runs: runs,
+            trickplay_progress: true,
             remote_inputs: true,
             probe_version: probe::VERSION,
             audio_sample_rate: true,

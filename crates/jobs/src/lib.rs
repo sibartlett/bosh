@@ -291,6 +291,13 @@ impl JobCx {
         self.report().stopped_for = Some(why);
     }
 
+    /// Says the run only tried an item of an earlier run again (Try
+    /// again): it's kept, and counted, but Past runs leave it out, as that
+    /// run's item says what came of it ([`Run::tried_again`]).
+    pub fn tried_again(&self) {
+        self.report().tried_again = true;
+    }
+
     /// Says the run found nothing to do: unless it counted something or
     /// said what it did, it isn't kept as a run, only as its kind's last
     /// check.
@@ -566,6 +573,15 @@ impl Jobs {
         (state.playing || now < state.played_until, state.quiet)
     }
 
+    /// Until when Idle work has been held for playback (milliseconds since
+    /// 1970): now while anything plays, else a minute after the last
+    /// stream ended; 0 if nothing has played since the start.
+    pub fn held_for_playback_until(&self) -> i64 {
+        let now = self.now();
+        let state = self.state();
+        if state.playing { now } else { state.played_until }
+    }
+
     /// Cancels a job: one waiting goes, one running is asked to stop and
     /// goes when it does. Returns whether it was there.
     pub async fn cancel(&self, id: Uuid) -> Result<bool, DbError> {
@@ -689,6 +705,7 @@ impl Jobs {
                 skipped: report.skipped,
                 summary: report.summary,
                 error,
+                tried_again: report.tried_again,
             };
             runs::insert(db, &run, &report.items).await
         };
@@ -945,6 +962,7 @@ impl Jobs {
                     skipped: report.skipped,
                     summary: None,
                     error: None,
+                    tried_again: report.tried_again,
                 }
             })
             .collect()

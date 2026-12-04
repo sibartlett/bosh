@@ -14,6 +14,7 @@ use common::Fake;
 use context::{Context, ManualClock, SeededRandom};
 use disks::{Disk, Disks, Source};
 use jobs::{Claim, Handler, Jobs};
+use playback::previews::CopyPreviews;
 use playback::profile::{DeviceProfile, Hls, Segments, VideoDecoder};
 use playback::{PlayRequest, Playback, Previews, Prober, StreamAnswer, SubtitlesAsked, Transcoder, Transcoders, Who};
 use reqwest::Url;
@@ -31,6 +32,7 @@ struct Setup {
     previews: Arc<Previews>,
     jobs: Jobs,
     fake: Fake,
+    connections: integrations::Connections,
     library: Uuid,
     location: Uuid,
     /// The files, as named.
@@ -102,7 +104,7 @@ async fn setup(names: &[&str]) -> Setup {
         dir.path().join("generated"),
         disks,
     );
-    let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections, transcoders);
+    let playback = Playback::new(context.clone(), db.clone(), catalog.clone(), connections.clone(), transcoders);
     playback.set_previews(previews.clone());
     let jobs = Jobs::builder(context, db.clone())
         .handler(previews.clone())
@@ -132,6 +134,7 @@ async fn setup(names: &[&str]) -> Setup {
         previews,
         jobs,
         fake,
+        connections,
         library: added.library.id,
         location: added.locations[0].id,
         files,
@@ -289,16 +292,123 @@ async fn a_file_that_fails_says_why_until_tried_again() {
     assert!(!failed.iter().any(|f| f.file == s.file("gone")));
     let version = s.previews.version().unwrap();
     assert_eq!(s.catalog.locations_to_preview(version).await.unwrap().len(), 1);
-    let counts = s.catalog.preview_counts(version).await.unwrap();
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
     assert_eq!((counts.files, counts.made, counts.failed, counts.to_go), (3, 0, 2, 1));
 
-    // Tried again, it's asked for at once, and fails again.
+    // Tried again, it's asked for at once, and stays listed, as being
+    // tried, at the time it first failed...
+    let first = damaged.failed;
+    s.clock.advance(Duration::from_secs(60));
     assert!(s.previews.try_again(&s.jobs, s.file("damaged")).await.unwrap());
-    assert_eq!(s.failed().await, 1);
-    s.until(|| async { s.failed().await == 2 }).await;
+    let row = |list: Vec<catalog::FailedPreview>| list.into_iter().find(|f| f.file == s.file("damaged")).unwrap();
+    // ...until it fails again, the same way, which its row then says.
+    s.until(|| async { row(s.catalog.failed_previews(10).await.unwrap().0).retry.is_some_and(|r| r.ended.is_some()) })
+        .await;
+    let again = row(s.catalog.failed_previews(10).await.unwrap().0);
+    assert_eq!((again.failed, again.code.as_str()), (first, "unreadable"));
+    let retry = again.retry.unwrap();
+    assert!(!retry.made && retry.same_way, "{retry:?}");
+    assert_eq!(s.failed().await, 2);
     assert_eq!(s.fake.trickplays.lock().unwrap().iter().filter(|r| r.path.contains("damaged")).count(), 2);
+    // The run that tried it again isn't a row of its own in Past runs.
+    let runs = s.jobs.runs(&jobs::RunFilter::default(), 50).await.unwrap();
+    let damaged_runs = runs.iter().filter(|r| r.subject.ends_with(&s.file("damaged").to_string())).count();
+    assert_eq!(damaged_runs, 1, "{runs:?}");
+    // Its copy says it failed again, the same way.
+    let copies = s.previews.copies(&[s.file("damaged")]).await.unwrap();
+    assert!(matches!(&copies[&s.file("damaged")], CopyPreviews::Failed { again: Some((_, true)), .. }), "{copies:?}");
     // A file that hadn't failed isn't tried.
     assert!(!s.previews.try_again(&s.jobs, s.file("gone")).await.unwrap());
+}
+
+#[tokio::test]
+async fn made_when_tried_again_its_failure_says_so_in_place() {
+    let s = setup(&["flaky"]).await;
+    let file = s.file("flaky");
+    s.previews.opened(s.work_of(file).await).await.unwrap();
+    s.until(|| async { s.failed().await == 1 }).await;
+    let first = s.catalog.failed_previews(10).await.unwrap().0[0].failed;
+    s.clock.advance(Duration::from_secs(60));
+    assert!(s.previews.try_again(&s.jobs, file).await.unwrap());
+    s.until(|| s.made(file)).await;
+    // The failure's row stays, at its time, saying they were made.
+    let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
+    assert_eq!(total, 1);
+    let retry = rows[0].retry.unwrap();
+    assert!(retry.made && retry.ended.is_some(), "{retry:?}");
+    assert_eq!(rows[0].failed, first);
+    // They leave the count of failures; nothing is left to make.
+    let version = s.previews.version().unwrap();
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.made, counts.failed, counts.to_go), (1, 0, 0));
+    assert!(s.previews.retrying().await.unwrap().is_empty());
+    // Its copy says they were made when tried again.
+    let copies = s.previews.copies(&[file]).await.unwrap();
+    assert!(matches!(copies[&file], CopyPreviews::Made { sheets: 4, tried_again: Some(_), .. }), "{copies:?}");
+}
+
+#[tokio::test]
+async fn how_far_the_video_being_made_has_got_is_said_and_only_its() {
+    let s = setup(&["held", "Heat"]).await;
+    let file = s.file("held");
+    s.previews.opened(s.work_of(file).await).await.unwrap();
+    s.until(|| async { s.previews.making().iter().any(|m| m.file == file && m.progress == Some(38)) }).await;
+    let copies = s.previews.copies(&[file, s.file("Heat")]).await.unwrap();
+    assert!(matches!(copies[&file], CopyPreviews::Making(m, false) if m.progress == Some(38)), "{copies:?}");
+    // The other isn't asked for: it isn't in line to be made now, but it
+    // would be once its title is opened.
+    assert!(matches!(copies[&s.file("Heat")], CopyPreviews::Waiting(false)), "{copies:?}");
+    s.fake.released.send_replace(true);
+    s.until(|| s.made(file)).await;
+    s.until(|| async { s.previews.making().is_empty() }).await;
+    let copies = s.previews.copies(&[file]).await.unwrap();
+    assert!(matches!(copies[&file], CopyPreviews::Made { sheets: 4, tried_again: None, .. }), "{copies:?}");
+}
+
+#[tokio::test]
+async fn a_librarys_previews_off_and_a_folder_away_say_so() {
+    let s = setup(&["Heat", "Ronin"]).await;
+    s.catalog
+        .set_library_background(s.library, BackgroundChange { previews: Some(false), ..Default::default() })
+        .await
+        .unwrap();
+    let copies = s.previews.copies(&[s.file("Heat")]).await.unwrap();
+    assert!(matches!(&copies[&s.file("Heat")], CopyPreviews::Off { name, .. } if name == "Movies"), "{copies:?}");
+    s.catalog
+        .set_library_background(s.library, BackgroundChange { previews: Some(true), ..Default::default() })
+        .await
+        .unwrap();
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE locations SET reachable = 0").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let copies = s.previews.copies(&[s.file("Heat")]).await.unwrap();
+    assert!(matches!(copies[&s.file("Heat")], CopyPreviews::Offline), "{copies:?}");
+}
+
+#[tokio::test]
+async fn a_strm_copy_gets_none_whatever_its_librarys_switch() {
+    let s = setup(&["Heat"]).await;
+    let file = s.file("Heat");
+    s.catalog
+        .set_library_background(s.library, BackgroundChange { strm: Some(true), ..Default::default() })
+        .await
+        .unwrap();
+    // A `.strm` copy: its file names an address (scanning.md#strm-files).
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE files SET strm_address = 'http://media.example/heat.mkv', fingerprint = NULL WHERE id = ?1")
+        .bind(file)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let copies = s.previews.copies(&[file]).await.unwrap();
+    assert_eq!(copies[&file], CopyPreviews::None { strm: true });
+    // Nor is it counted in what's left, nor its location queued.
+    let version = s.previews.version().unwrap();
+    assert_eq!(s.catalog.preview_counts(version, &[]).await.unwrap().files, 0);
+    assert!(s.catalog.locations_to_preview(version).await.unwrap().is_empty());
+    // Every location here is a folder the transcoder reads.
+    assert!(s.previews.without_previews().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -343,7 +453,7 @@ async fn the_backlog_is_made_in_quiet_hours_in_the_shared_order() {
         assert!(asked[at].contains(name), "{asked:?}");
     }
     s.until(|| async { s.made(s.file("Skyfall")).await }).await;
-    let counts = s.catalog.preview_counts(version).await.unwrap();
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
     assert_eq!((counts.files, counts.made, counts.to_go), (3, 3, 0));
     assert!(s.catalog.locations_to_preview(version).await.unwrap().is_empty());
 }

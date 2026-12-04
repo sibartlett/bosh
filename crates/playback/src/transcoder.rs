@@ -11,7 +11,7 @@ use reqwest::{StatusCode, Url};
 use tokio::sync::watch;
 use transcoder_api::{
     API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, LiveCreated, LiveRequest, LiveStatus, MediaInfo,
-    ProbeRequest, SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayRequest,
+    ProbeRequest, SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayProgress, TrickplayRequest,
 };
 
 /// How long the transcoder may take to take a connection.
@@ -182,6 +182,23 @@ impl Transcoder {
             return Err(TranscoderError::Unreadable("the set's id isn't a name".into()));
         }
         Ok(info)
+    }
+
+    /// How far a set of seek previews being made of the video at `input`
+    /// has got, 0 to 1: `None` when it isn't being made now (waiting its
+    /// turn), or the transcoder doesn't say ([`Transcoder::trickplay_progress_known`]).
+    pub async fn trickplay_progress(&self, input: &str) -> Result<Option<f64>, TranscoderError> {
+        if !self.trickplay_progress_known() {
+            return Ok(None);
+        }
+        let sets: Vec<TrickplayProgress> = self.get_json("v1/trickplay/progress", SHORT_TIMEOUT).await?;
+        Ok(sets.into_iter().find(|s| s.path == input).map(|s| s.progress.clamp(0.0, 1.0)).filter(|p| p.is_finite()))
+    }
+
+    /// Whether it says how far a set being made has got: older transcoders
+    /// don't.
+    pub fn trickplay_progress_known(&self) -> bool {
+        self.info.capabilities.trickplay_progress
     }
 
     /// Sheet `n` of a set of seek previews, as JPEG.

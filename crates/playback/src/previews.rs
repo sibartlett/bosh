@@ -34,8 +34,21 @@
 //! A file the transcoder can't make them for (it answers `failed`, or won't
 //! for want of a video) is marked with its reason and the transcoder's own
 //! words, and isn't tried again until it changes or an administrator says
-//! Try again. A file that can't be read now (offline, the transcoder away
-//! or timing out) is left for the next pass, and isn't the file's failure.
+//! Try again, which is kept until they're made or fail again, so its row in
+//! Activity says what came of it. A file that can't be read now (offline,
+//! the transcoder away or timing out) is left for the next pass, and isn't
+//! the file's failure.
+//!
+//! Files the transcoder doesn't read by path get none, whatever their
+//! library's switches (scanning.md#background-work): `.strm` copies (their
+//! library's "Also for .strm copies" is kept but not acted on, and not
+//! offered) and copies in locations that aren't folders on this server.
+//! Their locations aren't queued, and their files aren't counted in what's
+//! left ([`Previews::without_previews`]); a copy's row says why
+//! ([`CopyPreviews::None`]).
+//!
+//! While a set is made, the transcoder says how far it has read the file
+//! ([`Making::progress`]), for Activity → Tasks and the copy's row.
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -85,6 +98,10 @@ const SHEETS_AT_MOST: u32 = 1000;
 const BUSY_LOOK: Duration = Duration::from_secs(30);
 /// How often a set being made looks whether it should stop.
 const STOP_LOOK: Duration = Duration::from_millis(500);
+/// How often a set being made asks the transcoder how far it has got.
+const PROGRESS_LOOK: Duration = Duration::from_secs(2);
+/// How long what came of Try again is kept: as long as runs are.
+const RETRIES_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Files that get previews made at once are told about in at most this
 /// many changes before a slow listener misses some.
 const MADE_KEPT: usize = 64;
@@ -149,6 +166,34 @@ pub struct Making {
     pub opened: bool,
     /// Since when (milliseconds since 1970).
     pub since: i64,
+    /// How far the transcoder has read it, in whole percent: `None` until
+    /// it says, and from transcoders that don't. Only this video's.
+    pub progress: Option<u8>,
+}
+
+/// A copy's seek previews, as its row in Copies and files says them
+/// ([`Previews::copies`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CopyPreviews {
+    /// It gets none, whatever its library's switches: a `.strm` copy
+    /// (`strm`), or one in a location that isn't a folder on this server.
+    None { strm: bool },
+    /// Its library has them off.
+    Off { library: Uuid, name: String },
+    /// Its folder can't be reached now.
+    Offline,
+    /// Made: its sheets and their bytes; and when, if Try again made them.
+    Made { sheets: i64, bytes: i64, tried_again: Option<i64> },
+    /// Being made now: how far, and whether by Try again.
+    Making(Making, bool),
+    /// In line to be made, at once (its title was opened), or by Try again
+    /// (`true`).
+    Waiting(bool),
+    /// Not made yet, and nothing makes them: no transcoder makes previews.
+    NoTranscoder,
+    /// They couldn't be made: why, the transcoder's words, and, when Try
+    /// again failed again, when and whether the same way.
+    Failed { code: String, said: String, again: Option<(i64, bool)> },
 }
 
 /// What a pass did.
@@ -412,7 +457,7 @@ impl Previews {
     pub async fn find_storages(&self) {
         let (Some(jobs), Some(version)) = (self.jobs.get(), self.version()) else { return };
         let Ok(_one) = self.finding.try_lock() else { return };
-        let Ok(mut locations) = self.catalog.locations_to_preview(version).await else { return };
+        let Ok(mut locations) = self.locations_to_preview(version).await else { return };
         {
             let mut stuck = self.stuck.lock().unwrap_or_else(PoisonError::into_inner);
             stuck.retain(|location| locations.contains(location));
@@ -450,6 +495,83 @@ impl Previews {
         if up {
             self.find_storages().await;
         }
+    }
+
+    /// The locations with files to make previews for by a transcoder of
+    /// `version`, but those whose files can't have them.
+    async fn locations_to_preview(&self, version: u32) -> Result<Vec<Uuid>, CatalogError> {
+        let mut locations = self.catalog.locations_to_preview(version).await?;
+        if !locations.is_empty() {
+            let without = self.without_previews().await?;
+            locations.retain(|l| !without.contains(l));
+        }
+        Ok(locations)
+    }
+
+    /// The locations of libraries that can have previews whose files can't:
+    /// those the transcoder doesn't read by path (a bucket's, a source
+    /// server's), whatever their switches. Their files aren't counted in
+    /// what's left, nor queued.
+    pub async fn without_previews(&self) -> Result<Vec<Uuid>, CatalogError> {
+        Ok(self
+            .catalog
+            .preview_locations()
+            .await?
+            .into_iter()
+            .filter(|(_, connection, root)| !self.read_by_path(*connection, root))
+            .map(|(location, _, _)| location)
+            .collect())
+    }
+
+    /// The files being tried again (Try again), in the order asked, each
+    /// with how far it's got if it's being made now.
+    pub async fn retrying(&self) -> Result<Vec<(Uuid, Option<Making>)>, CatalogError> {
+        let making = self.making.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        Ok(self.catalog.retrying_previews().await?.into_iter().map(|file| (file, making.get(&file).copied())).collect())
+    }
+
+    /// Each of `files`' seek previews, as its copy's row says them; a file
+    /// that isn't a video, or isn't in a library that has them, isn't
+    /// there. Those to make wait for `queued` (whether each is in line).
+    pub async fn copies(&self, files: &[Uuid]) -> Result<HashMap<Uuid, CopyPreviews>, CatalogError> {
+        let version = self.version();
+        let making = self.making.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let mut states = HashMap::new();
+        for (file, f) in self.catalog.file_previews(files).await? {
+            if !f.video_library {
+                continue;
+            }
+            let retrying = f.retry.is_some_and(|r| r.ended.is_none());
+            let state = if f.strm {
+                CopyPreviews::None { strm: true }
+            } else if !self.read_by_path(f.connection, &f.root) {
+                CopyPreviews::None { strm: false }
+            } else if !f.on {
+                CopyPreviews::Off { library: f.library, name: f.library_name }
+            } else if let Some(m) = making.get(&file) {
+                CopyPreviews::Making(*m, retrying)
+            } else if let Some((code, said)) = f.failure {
+                let again = f.retry.and_then(|r| r.ended.filter(|_| !r.made).map(|at| (at, r.same_way)));
+                CopyPreviews::Failed { code, said, again }
+            } else if let Some(sheets) = f.sheets.filter(|_| f.version.is_some_and(|v| Some(v) >= version)) {
+                let tried_again = f.retry.filter(|r| r.made).and_then(|r| r.ended);
+                CopyPreviews::Made { sheets, bytes: f.bytes, tried_again }
+            } else if !f.reachable {
+                CopyPreviews::Offline
+            } else if !f.video {
+                continue;
+            } else if version.is_none() {
+                // An older transcoder's set still shows until it's made again.
+                match f.sheets {
+                    Some(sheets) => CopyPreviews::Made { sheets, bytes: f.bytes, tried_again: None },
+                    None => CopyPreviews::NoTranscoder,
+                }
+            } else {
+                CopyPreviews::Waiting(retrying)
+            };
+            states.insert(file, state);
+        }
+        Ok(states)
     }
 
     /// Whether the transcoder reads the files of a location at `root` of
@@ -493,6 +615,8 @@ impl Previews {
     /// so they're made again. How many sets went.
     pub async fn tidy(&self) -> Result<usize, PreviewsError> {
         let keys = self.catalog.forget_unused_previews().await?;
+        let kept = i64::try_from(RETRIES_KEPT.as_millis()).unwrap_or(i64::MAX);
+        self.catalog.forget_old_preview_retries(now_ms(&self.context).saturating_sub(kept)).await?;
         for key in &keys {
             self.remove_sheets(key).await;
         }
@@ -535,22 +659,20 @@ impl Previews {
         if let Some(version) = self.version()
             && let Some(jobs) = self.jobs.get()
         {
-            let locations = self.catalog.locations_to_preview(version).await?;
+            let locations = self.locations_to_preview(version).await?;
             // Make them now ends with the backlog, or once an hour has made
             // none and nothing is being made: what's left is files skipped
             // every pass (offline, timing out), which wait for quiet hours.
-            // Time while anything plays doesn't count: the backlog waits then.
+            // Time while anything plays doesn't count, whenever in the hour
+            // it played: the backlog waits then.
             let made = self.sets_made.load(Ordering::Relaxed);
             let now = now_ms(&self.context);
-            let (playing, _) = jobs.gates();
+            let held = jobs.held_for_playback_until();
             let stalled = {
                 let mut last = self.last_look.lock().unwrap_or_else(PoisonError::into_inner);
                 match *last {
-                    Some((before, since)) if self.asked_now() && before == made && !playing => {
-                        // An hour's looks are an hour apart as queued, give
-                        // or take the queue's turn: a minute's grace.
-                        let hour = i64::try_from(PREVIEWS_EVERY.as_millis()).unwrap_or(i64::MAX) - 60_000;
-                        self.making().is_empty() && now.saturating_sub(since) >= hour
+                    Some((before, since)) if self.asked_now() && before == made => {
+                        made_none_for_an_hour(since, held, now) && self.making().is_empty()
                     }
                     _ => {
                         *last = self.asked_now().then_some((made, now));
@@ -587,6 +709,10 @@ impl Previews {
             Subject::Every => {}
             Subject::File { file, .. } => {
                 if let Some(found) = self.catalog.file_to_preview(file, version).await? {
+                    // Try again's: its failure's row says what came of it.
+                    if self.catalog.preview_retrying(&found.key()).await? {
+                        job.tried_again();
+                    }
                     self.one(job, &transcoder, &found, version, true, &mut run, &mut trouble).await?;
                 }
             }
@@ -669,7 +795,7 @@ impl Previews {
         self.making
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .insert(file.id, Making { file: file.id, opened, since });
+            .insert(file.id, Making { file: file.id, opened, since, progress: None });
         let outcome = self.made_or_not(job, transcoder, file, &input, version).await;
         self.making.lock().unwrap_or_else(PoisonError::into_inner).remove(&file.id);
         self.keys.lock().unwrap_or_else(PoisonError::into_inner).remove(&key);
@@ -718,6 +844,7 @@ impl Previews {
         // from its start next time.
         let making = transcoder.trickplay(input, WIDTH);
         tokio::pin!(making);
+        let mut looked = tokio::time::Instant::now();
         let answer = loop {
             tokio::select! {
                 answer = &mut making => break answer,
@@ -728,6 +855,10 @@ impl Previews {
                     if !opened_now(job) && self.out_of_hours() {
                         job.stopped_for(StopWhy::QuietHours);
                         return Ok(Outcome::Stopped);
+                    }
+                    if transcoder.trickplay_progress_known() && looked.elapsed() >= PROGRESS_LOOK {
+                        looked = tokio::time::Instant::now();
+                        self.look_how_far(transcoder, file.id, input).await;
                     }
                 }
             }
@@ -797,6 +928,18 @@ impl Previews {
         tracing::info!(file = %file.id, sheets = info.sheets, bytes, "seek previews were made");
         let _ = self.made.send(files);
         Ok(Outcome::Made)
+    }
+
+    /// Asks the transcoder how far `file`'s set has got, and keeps it: what
+    /// it said last stays if it doesn't answer in time.
+    async fn look_how_far(&self, transcoder: &Transcoder, file: Uuid, input: &str) {
+        let asked = tokio::time::timeout(STOP_LOOK, transcoder.trickplay_progress(input)).await;
+        let Ok(Ok(Some(progress))) = asked else { return };
+        let percent = percent(progress);
+        if let Some(making) = self.making.lock().unwrap_or_else(PoisonError::into_inner).get_mut(&file) {
+            // A set the GPU failed starts again in software: so does its figure.
+            making.progress = Some(percent);
+        }
     }
 
     /// Fetches a set's sheets into its folder, in place of what was there:
@@ -1017,6 +1160,23 @@ pub fn quietest(plays: &[u64; 24]) -> (u8, u8) {
     (best.2, (best.2 + LEARNED_HOURS) % 24)
 }
 
+/// Whether Make them now has made nothing for an hour it could have:
+/// since the look at `since` that last saw a set made, and since playback
+/// last held it (`held`, [`Jobs::held_for_playback_until`]), at `now`. The
+/// hourly looks are an hour apart as queued, give or take the queue's turn:
+/// a minute's grace.
+fn made_none_for_an_hour(since: i64, held: i64, now: i64) -> bool {
+    let hour = i64::try_from(PREVIEWS_EVERY.as_millis()).unwrap_or(i64::MAX) - 60_000;
+    now.saturating_sub(since.max(held)) >= hour
+}
+
+/// A share, 0 to 1, in whole percent: 99 until it's whole, so a set read
+/// to its end but not yet kept doesn't say it's done.
+fn percent(progress: f64) -> u8 {
+    let progress = if progress.is_nan() { 0.0 } else { progress.clamp(0.0, 1.0) };
+    if progress < 1.0 { (progress * 100.0).floor().min(99.0) as u8 } else { 100 }
+}
+
 fn now_ms(context: &context::Context) -> i64 {
     context
         .clock()
@@ -1085,7 +1245,7 @@ impl Handler for Previews {
             let version = self.version()?;
             let zone = self.context.zone();
             let (quiet, (from, to)) = self.in_quiet_hours(now, &zone).await.ok()?;
-            if self.catalog.locations_to_preview(version).await.ok()?.is_empty() {
+            if self.locations_to_preview(version).await.ok()?.is_empty() {
                 return None;
             }
             if quiet || self.asked_now() {
@@ -1200,6 +1360,35 @@ mod tests {
             [union_claim.clone(), slot.clone(), backlog(TRANSCODER_SLOTS)]
         );
         assert_eq!(storage_claims(location, Some(&union), false), [union_claim, slot]);
+    }
+
+    /// Make them now ends after an hour that made nothing, but an hour
+    /// spent mostly watching, idle only at the look, doesn't count.
+    #[test]
+    fn an_hour_made_nothing_only_counting_time_nothing_played() {
+        let minute = 60_000;
+        let since = 1_000 * 60 * minute;
+        let now = since + 60 * minute;
+        assert!(made_none_for_an_hour(since, 0, now), "nothing played");
+        assert!(made_none_for_an_hour(since, since - 5 * minute, now), "played before the hour");
+        // Played until 10 minutes before the look: not an hour yet.
+        assert!(!made_none_for_an_hour(since, now - 10 * minute, now));
+        // An hour after that, with nothing made, it is.
+        assert!(made_none_for_an_hour(since, now - 10 * minute, now + 60 * minute));
+        // Playing at the look.
+        assert!(!made_none_for_an_hour(since, now, now));
+        // The looks a minute early, as the queue's turn may make them.
+        assert!(made_none_for_an_hour(since, 0, now - minute));
+        assert!(!made_none_for_an_hour(since, 0, now - 2 * minute));
+    }
+
+    #[test]
+    fn a_figure_is_whole_only_once_its_set_is() {
+        assert_eq!(percent(0.384), 38);
+        assert_eq!(percent(0.999), 99);
+        assert_eq!(percent(1.0), 100);
+        assert_eq!(percent(-1.0), 0);
+        assert_eq!(percent(f64::NAN), 0);
     }
 
     #[test]

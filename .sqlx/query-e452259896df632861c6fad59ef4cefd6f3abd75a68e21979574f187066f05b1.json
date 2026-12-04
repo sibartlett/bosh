@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM preview_retries WHERE NOT EXISTS\n                 (SELECT 1 FROM files f WHERE f.fingerprint = preview_retries.fingerprint\n                      AND f.size = preview_retries.size)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "e452259896df632861c6fad59ef4cefd6f3abd75a68e21979574f187066f05b1"
+}

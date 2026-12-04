@@ -35,7 +35,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt};
 use tokio::process::{Child, Command};
 use tokio::sync::watch;
 use tokio::time::Instant;
@@ -45,6 +45,8 @@ use crate::error::{ApiError, ApiResult};
 /// The longest a playback start holds background work (a process whose
 /// first segments are slow to come, a job creation probing a sleeping disk).
 pub const MAX_START: Duration = Duration::from_secs(20);
+/// The longest output line [`Background::run_reading`] hands on.
+const LINE_AT_MOST: usize = 4096;
 /// The longest a hold asked for from outside lasts.
 pub const MAX_HOLD: Duration = Duration::from_secs(60);
 /// Background work waits this long after the last transcode ends: a job's
@@ -258,6 +260,39 @@ impl Background {
         }
         let stdout = stdout.ok_or_else(|| ApiError::Failed(format!("more than {limit} bytes of output")))?;
         Ok((stdout, stderr))
+    }
+
+    /// [`Background::run`], each line of the output handed to `line` as it
+    /// comes rather than kept (FFmpeg's `-progress pipe:1`): its log, or an
+    /// error when it fails or runs longer than `timeout`.
+    pub async fn run_reading(
+        &self,
+        mut cmd: Command,
+        timeout: Duration,
+        mut line: impl FnMut(&str),
+    ) -> ApiResult<String> {
+        self.wait().await;
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        let mut child = cmd.spawn().map_err(|e| ApiError::Internal(anyhow::anyhow!("failed to start ffmpeg: {e}")))?;
+        let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+            return Err(ApiError::Internal(anyhow::anyhow!("ffmpeg pipes unavailable")));
+        };
+        let lines = async move {
+            // A line longer than that isn't progress: it's passed over.
+            let mut lines = tokio::io::BufReader::new(stdout).lines();
+            while let Ok(Some(text)) = lines.next_line().await {
+                if text.len() <= LINE_AT_MOST {
+                    line(&text);
+                }
+            }
+        };
+        let (status, (), stderr) = tokio::join!(self.supervise(&mut child, timeout), lines, read_all(stderr));
+        let stderr = String::from_utf8_lossy(&stderr).trim().to_owned();
+        if !status?.success() {
+            let message = stderr.lines().last().unwrap_or("ffmpeg failed").to_owned();
+            return Err(ApiError::Failed(message));
+        }
+        Ok(stderr)
     }
 
     /// Wait for a background process to end, pausing it while a playback

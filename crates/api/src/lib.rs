@@ -881,6 +881,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(background::failed))
         .routes(routes!(background::retry))
         .routes(routes!(background::remove))
+        .routes(routes!(background::work))
         .routes(routes!(libraries::scan, libraries::scan_status))
         .routes(routes!(libraries::scan_location))
         .routes(routes!(libraries::forget_location))

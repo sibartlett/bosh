@@ -1,0 +1,42 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"files!: i64\",\n                      COALESCE(SUM(p.error_code IS NULL AND p.sheets > 0), 0) AS \"made!: i64\",\n                      COALESCE(SUM(p.fingerprint IS NULL OR (p.error_code IS NULL AND p.version < ?1)), 0)\n                          AS \"to_go!: i64\",\n                      COALESCE(SUM(p.error_code IS NOT NULL), 0) AS \"failed!: i64\"\n               FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id\n                   LEFT JOIN previews p ON p.fingerprint = f.fingerprint AND p.size = f.size\n               WHERE lib.kind IN ('movies', 'shows', 'videos')\n                   AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0\n                   AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL\n                   AND f.duration > 0 AND l.id NOT IN (SELECT unhex(value) FROM json_each(?2))",
+  "describe": {
+    "columns": [
+      {
+        "name": "files!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "made!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "to_go!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "failed!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f043ef27ecfea32e35290831cfe0c609b148a7a9ee2c4f7ab1038cc1f0b2f4d7"
+}

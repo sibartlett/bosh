@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id!: Uuid\", r.job_id AS \"job_id!: Uuid\", r.kind AS \"kind!\", r.subject AS \"subject!\",\n                  r.class AS \"class!\", r.started AS \"started!\", r.ended AS \"ended!\", r.outcome AS \"outcome!\",\n                  r.stopped_for, r.done AS \"done!\", r.failed AS \"failed!\", r.skipped AS \"skipped!\", r.summary, r.error\n           FROM (SELECT kind, max(ended) AS ended FROM job_runs GROUP BY kind) AS l\n           JOIN job_runs r ON r.id = (SELECT id FROM job_runs WHERE kind = l.kind AND ended = l.ended\n                                      ORDER BY id DESC LIMIT 1)\n           ORDER BY r.kind",
+  "query": "SELECT r.id AS \"id!: Uuid\", r.job_id AS \"job_id!: Uuid\", r.kind AS \"kind!\", r.subject AS \"subject!\",\n                  r.class AS \"class!\", r.started AS \"started!\", r.ended AS \"ended!\", r.outcome AS \"outcome!\",\n                  r.stopped_for, r.done AS \"done!\", r.failed AS \"failed!\", r.skipped AS \"skipped!\", r.summary, r.error,\n                  r.tried_again AS \"tried_again!: bool\"\n           FROM (SELECT kind, max(ended) AS ended FROM job_runs GROUP BY kind) AS l\n           JOIN job_runs r ON r.id = (SELECT id FROM job_runs WHERE kind = l.kind AND ended = l.ended\n                                      ORDER BY id DESC LIMIT 1)\n           ORDER BY r.kind",
   "describe": {
     "columns": [
       {
@@ -156,6 +156,17 @@
             "name": "error"
           }
         }
+      },
+      {
+        "name": "tried_again!: bool",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "tried_again"
+          }
+        }
       }
     ],
     "parameters": {
@@ -175,8 +186,9 @@
       false,
       false,
       true,
-      true
+      true,
+      false
     ]
   },
-  "hash": "330a8acb370fe19b1c73f12019f0e767ea9f9d5e1be2dd49589f16453ec6a9df"
+  "hash": "0a19a4a13160aed30c0c681f044f1d991aaf4273a3da8f5ffaab0fc3a74ef1cb"
 }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM preview_retries WHERE ended < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "25e5ba921e59053906e0a22bfbfa2d1cc60d31a27d4d137b3145699591225f31"
+}

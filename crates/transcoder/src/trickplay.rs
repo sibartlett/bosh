@@ -34,7 +34,9 @@ use parking_lot::Mutex;
 use tokio::process::Command;
 use tokio::sync::Semaphore;
 use tokio::task::JoinError;
-use transcoder_api::{Capabilities, HwAccel, MediaStream, Tonemapper, TrickplayInfo, TrickplayRequest, decode_key};
+use transcoder_api::{
+    Capabilities, HwAccel, MediaStream, Tonemapper, TrickplayInfo, TrickplayProgress, TrickplayRequest, decode_key,
+};
 
 use crate::background::Background;
 use crate::cpuload::CpuMeter;
@@ -94,6 +96,47 @@ pub struct Trickplay {
     /// succeeded, or timed out on: their sets are made in software until a
     /// restart.
     vaapi_failed: Mutex<HashSet<String>>,
+    /// How far each set being made has got, by its file's path as asked
+    /// for: 0 to 1 ([`Trickplay::progress`]).
+    reading: Arc<Mutex<HashMap<String, f64>>>,
+}
+
+/// A set's place in [`Trickplay::progress`], let go however its run ends.
+struct Reading {
+    reading: Arc<Mutex<HashMap<String, f64>>>,
+    path: String,
+}
+
+impl Reading {
+    fn start(reading: &Arc<Mutex<HashMap<String, f64>>>, path: &str) -> Self {
+        reading.lock().insert(path.to_owned(), 0.0);
+        Self { reading: reading.clone(), path: path.to_owned() }
+    }
+
+    /// How far it has got: from the start again for a second run.
+    fn set(&self, progress: f64) {
+        if let Some(at) = self.reading.lock().get_mut(&self.path) {
+            *at = progress;
+        }
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.reading.lock().remove(&self.path);
+    }
+}
+
+/// How far a run has read its file, from a line of FFmpeg's `-progress`
+/// output: the furthest of its outputs, the sheets' (which come a hundred
+/// thumbnails at a time) or the video copied to nowhere beside them (which
+/// keeps up with the reading). `None` for other lines.
+fn progress_of(line: &str, duration_ms: i64) -> Option<f64> {
+    let us: f64 = line.strip_prefix("out_time_us=")?.trim().parse().ok()?;
+    if duration_ms <= 0 || !us.is_finite() {
+        return None;
+    }
+    Some((us / 1000.0 / duration_ms as f64).clamp(0.0, 1.0))
 }
 
 /// What decodes a set's keyframes and makes them small.
@@ -254,7 +297,21 @@ impl Trickplay {
             served: Mutex::default(),
             cpu,
             vaapi_failed: Mutex::default(),
+            reading: Arc::default(),
         }
+    }
+
+    /// How far each set being made now has got, by its file's path as asked
+    /// for; those waiting their turn aren't there.
+    pub fn progress(&self) -> Vec<TrickplayProgress> {
+        let mut sets: Vec<TrickplayProgress> = self
+            .reading
+            .lock()
+            .iter()
+            .map(|(path, progress)| TrickplayProgress { path: path.clone(), progress: *progress })
+            .collect();
+        sets.sort_by(|a, b| a.path.cmp(&b.path));
+        sets
     }
 
     /// Sets being made now, those paused or waiting for a playback's start
@@ -357,13 +414,21 @@ impl Trickplay {
         tokio::fs::create_dir_all(&part).await?;
         let threads = threads(self.cpu.quota());
         let started = std::time::Instant::now();
+        let reading = Reading::start(&self.reading, &req.path);
         let mut fell_back = false;
         let sheets = loop {
             let (filter, placebo) = filter(decoder);
             let cmd = self.command(path, video.index, &filter, placebo, decoder, threads.as_deref(), &part);
             // The run writes nothing while it is paused (a transcode may last
             // hours): its folder is marked as being written meanwhile.
-            let result = kept_fresh(self.background.run(cmd, run_limit(size)), KEEP_FRESH, || freshen(&part)).await;
+            reading.set(0.0);
+            let progress = |line: &str| {
+                if let Some(progress) = progress_of(line, duration) {
+                    reading.set(progress);
+                }
+            };
+            let run = self.background.run_reading(cmd, run_limit(size), progress);
+            let result = kept_fresh(run, KEEP_FRESH, || freshen(&part)).await;
             let result = result.map(|_| count_sheets(&part));
             // Too long on the GPU: software, which would take longer still,
             // isn't tried now, but makes that codec's next sets.
@@ -446,7 +511,7 @@ impl Trickplay {
         part: &Path,
     ) -> Command {
         let mut cmd = self.ff.command();
-        cmd.args(["-loglevel", "error"]);
+        cmd.args(["-loglevel", "error", "-nostats", "-progress", "pipe:1", "-stats_period", "2"]);
         if let Some(threads) = threads {
             cmd.args(["-filter_threads", threads]);
         }
@@ -466,6 +531,11 @@ impl Trickplay {
         cmd.args(["-map", &format!("0:{stream}"), "-an", "-sn", "-dn", "-vf", filter]);
         cmd.args(["-fps_mode", "passthrough", "-c:v", "mjpeg", "-q:v", QUALITY, "-start_number", "0"]);
         cmd.arg(part.join("%d.jpg"));
+        // How far it has read, for Activity: the sheets' output says so a
+        // hundred thumbnails at a time, so the video is copied to nowhere
+        // beside it too, which costs no decoding and keeps up with the
+        // reading ([`progress_of`]).
+        cmd.args(["-map", &format!("0:{stream}"), "-c", "copy", "-f", "null", "-"]);
         background_priority(&mut cmd);
         cmd
     }
@@ -523,6 +593,83 @@ mod tests {
     }
 
     #[test]
+    fn progress_is_read_from_ffmpegs_lines() {
+        assert_eq!(progress_of("out_time_us=30000000", 60_000), Some(0.5));
+        assert_eq!(progress_of("out_time_us=90000000", 60_000), Some(1.0), "never past the end");
+        assert_eq!(progress_of("out_time_us=N/A", 60_000), None);
+        assert_eq!(progress_of("out_time_us=-5", 60_000), Some(0.0));
+        assert_eq!(progress_of("frame=12", 60_000), None);
+        assert_eq!(progress_of("out_time_us=1000", 0), None, "no length");
+    }
+
+    /// A set's run says how far it has read as it goes, not only a sheet at
+    /// a time, and makes the same sheets as without.
+    #[tokio::test]
+    async fn a_run_reports_how_far_it_has_read() {
+        if !crate::testing::has_encoder("libx264") {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let movie = dir.path().join("movie.mkv");
+        let made = std::process::Command::new("ffmpeg")
+            .args(["-hide_banner", "-loglevel", "error", "-y"])
+            .args(["-f", "lavfi", "-i", "testsrc2=duration=240:size=320x180:rate=12"])
+            .args(["-c:v", "libx264", "-preset", "ultrafast", "-g", "24"])
+            .arg(&movie)
+            .status()
+            .unwrap();
+        assert!(made.success());
+        let ff = Arc::new(Ffmpeg {
+            ffmpeg: "ffmpeg".into(),
+            ffprobe: "ffprobe".into(),
+            caps: Default::default(),
+            segment_times_relative: true,
+        });
+        let prober = Arc::new(Prober::new(ff.clone(), Arc::new(crate::metrics::Metrics::default()), 1));
+        let background = Background::new();
+        let trickplay = Trickplay::new(ff, prober, background.clone(), dir.path().join("trickplay"), 1, Arc::default());
+        let part = dir.path().join("set.part");
+        std::fs::create_dir(&part).unwrap();
+        // Two seconds apart: 120 thumbnails, two sheets.
+        let filter = "fps=1000/2000,scale=160:90:flags=bilinear,tile=10x10";
+        let cmd = trickplay.command(&movie, 0, filter, false, Decoder::Software, None, &part);
+        let mut seen = Vec::new();
+        let run = background.run_reading(cmd, Duration::from_secs(120), |line| {
+            if let Some(progress) = progress_of(line, 240_000) {
+                seen.push(progress);
+            }
+        });
+        run.await.unwrap();
+        assert_eq!(count_sheets(&part), 2);
+        assert!(seen.windows(2).all(|w| w[0] <= w[1]), "{seen:?}");
+        // The copy beside the sheets reads to the end, which the sheets'
+        // output alone says only as its last sheet comes.
+        assert!(seen.last().is_some_and(|last| *last > 0.99), "{seen:?}");
+    }
+
+    #[tokio::test]
+    async fn a_set_is_in_progress_only_while_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let (trickplay, background, req) = without_ffmpeg(dir.path());
+        let starting = background.start();
+        let run = tokio::spawn({
+            let trickplay = trickplay.clone();
+            async move { trickplay.generate(&req).await }
+        });
+        // Waiting for a playback's start: not yet.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(trickplay.progress().is_empty());
+        let reading = Reading::start(&trickplay.reading, "other.mkv");
+        reading.set(0.38);
+        assert_eq!(trickplay.progress(), [TrickplayProgress { path: "other.mkv".into(), progress: 0.38 }]);
+        drop(reading);
+        // FFmpeg isn't there: once it has run, it's gone.
+        drop(starting);
+        assert!(run.await.unwrap().is_err());
+        assert!(trickplay.progress().is_empty());
+    }
+
+    #[test]
     fn the_time_limit_grows_with_the_file() {
         assert_eq!(run_limit(0), Duration::from_secs(3600));
         assert_eq!(run_limit(1_000_000_000), Duration::from_secs(3600), "1 GB: an hour");
@@ -552,7 +699,9 @@ mod tests {
         };
         let limited = args(Some("2"));
         assert!(
-            limited.starts_with("-hide_banner -nostdin -loglevel error -filter_threads 2 -threads 2 "),
+            limited.starts_with(
+                "-hide_banner -nostdin -loglevel error -nostats -progress pipe:1 -stats_period 2 -filter_threads 2 -threads 2 "
+            ),
             "{limited}"
         );
         assert!(limited.contains(" -threads 2 -skip_frame nokey -format_whitelist "), "{limited}");
@@ -626,7 +775,7 @@ mod tests {
         );
         let software = args(Decoder::Software);
         assert!(!software.contains("hwaccel"), "{software}");
-        assert!(software.contains("-loglevel error -skip_frame nokey "), "{software}");
+        assert!(software.contains("-stats_period 2 -skip_frame nokey "), "{software}");
     }
 
     #[test]

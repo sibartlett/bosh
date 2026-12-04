@@ -837,6 +837,10 @@ pub struct Capabilities {
     /// at a time, and give a set up after an hour.
     #[serde(default)]
     pub trickplay_runs: u32,
+    /// `GET /v1/trickplay/progress` says how far each set being made has
+    /// got ([`TrickplayProgress`]). Older transcoders lack it.
+    #[serde(default)]
+    pub trickplay_progress: bool,
     /// Probes, jobs, conversions and subtitle tracks take an `http://`
     /// address in place of a file's path: media the caller relays from
     /// elsewhere (what a `.strm` file names).
@@ -1949,6 +1953,17 @@ pub struct TrickplayInfo {
     /// lack it (0).
     #[serde(default)]
     pub version: u32,
+}
+
+/// `GET /v1/trickplay/progress`: how far each set being made now has got
+/// ([`Capabilities::trickplay_progress`]), those waiting their turn left out.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct TrickplayProgress {
+    /// The file, as `POST /v1/trickplay` named it.
+    pub path: String,
+    /// How far through the file it has read, 0 to 1: it starts again if a
+    /// set the GPU failed is made again in software.
+    pub progress: f64,
 }
 
 /// Error body returned by the transcoder for non-2xx responses.
