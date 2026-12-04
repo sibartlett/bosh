@@ -1,6 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { forgetReads } from "./player/ahead";
 import { at, me, serve, start, type Handler } from "./testing";
 
 // The player isn't tested here.
@@ -8,6 +9,7 @@ vi.mock("hls.js", () => ({ default: class {} }));
 
 beforeEach(() => {
   localStorage.clear();
+  forgetReads();
 });
 
 afterEach(() => {
@@ -130,6 +132,21 @@ test("a film's page has its facts, who directed it, and its cast and crew, each 
   await user.click(within(crew).getByRole("link", { name: "Christopher Nolan" }));
   expect(at.current).toBe("/people/p3");
   expect((await screen.findByRole("link", { name: "Tenet" })).getAttribute("href")).toBe("/works/w1");
+});
+
+test("opening a work's page has the start of what Play plays read ahead, and From the start's as it's pointed at", async () => {
+  const sent = signedIn({ "POST /api/v1/play/ahead": () => ({ status: 202 }) });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await screen.findByRole("heading", { level: 1, name: "Tenet" });
+  const reads = () =>
+    sent.filter((s) => s.route === "POST /api/v1/play/ahead").map((s) => s.body as { start_ms: unknown });
+  await waitFor(() => expect(reads().length).toBe(1));
+  // Not watched: Play plays from the start.
+  expect(reads()[0]).toMatchObject({ work: "w1", start_ms: 0 });
+  // Pointed at, Play is read already: not asked again.
+  await user.hover(screen.getByRole("button", { name: "Play" }));
+  expect(reads().length).toBe(1);
 });
 
 test("a long list of credits can be searched by name or role", async () => {

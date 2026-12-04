@@ -820,7 +820,7 @@ export function PlayerPage(props: {
     // Nothing there to play, while the work is read again: whether it's
     // gone or only the copy asked for is known once that's answered, so
     // neither the server's words nor Nothing here shows before (#192).
-    card = <StartingCard title={title} converting={false} onBack={props.onClose} />;
+    card = <StartingCard title={title} waiting="answer" onBack={props.onClose} />;
   } else if (error) {
     card = (
       <ErrorCard
@@ -840,14 +840,22 @@ export function PlayerPage(props: {
       />
     );
   } else if (!decision) {
-    card = <StartingCard title={title} converting={false} onBack={props.onClose} />;
+    card = <StartingCard title={title} waiting="answer" onBack={props.onClose} />;
   }
-  // Its first picture not come while playing is asked for: it's said, and
-  // only pausing does anything meanwhile.
-  const converting =
-    !card && !!decision && playsAs(decision) === "transcode" && firstStream && !media.loaded && !media.paused;
+  // A stream's first picture not come while playing is asked for: it's
+  // said, and only pausing does anything meanwhile. A file played as it is
+  // shows the browser's own wait.
+  const starting = !card && !!decision && decision.method !== "direct" && firstStream && !media.loaded && !media.paused;
   // Not focused: Space, pressed to pause meanwhile, mustn't press Back.
-  if (converting) card = <StartingCard title={title} converting focus={false} onBack={props.onClose} />;
+  if (starting)
+    card = (
+      <StartingCard
+        title={title}
+        waiting={playsAs(decision) === "transcode" ? "conversion" : "stream"}
+        focus={false}
+        onBack={props.onClose}
+      />
+    );
   const blocked = card !== null || !decision;
 
   // ---- The controls hide while it plays ----
@@ -886,7 +894,7 @@ export function PlayerPage(props: {
   // ---- Doing what's asked ----
   const toggle = () => {
     const video = handle?.video;
-    if (!video || (blocked && !converting)) return;
+    if (!video || (blocked && !starting)) return;
     if (video.paused) void video.play()?.catch(() => undefined);
     else video.pause();
   };
@@ -1054,7 +1062,7 @@ export function PlayerPage(props: {
       command !== "fullScreen" &&
       command !== "help" &&
       command !== "queue" &&
-      !(converting && command === "toggle")
+      !(starting && command === "toggle")
     )
       return;
     if (command === "queue" && !decision) return;
@@ -1076,7 +1084,7 @@ export function PlayerPage(props: {
   seekToRef.current = seekTo;
   sessionActions.current = {
     play: () => !blocked && void handle?.video.play()?.catch(() => undefined),
-    pause: () => (!blocked || converting) && handle?.video.pause(),
+    pause: () => (!blocked || starting) && handle?.video.pause(),
     seekbackward: () => seekBy(-10_000),
     seekforward: () => seekBy(10_000),
     nexttrack: () => !blocked && coming && playEntry(coming.entry),
@@ -1201,7 +1209,7 @@ export function PlayerPage(props: {
     touched.current = true;
     switch (command.type) {
       case "pause":
-        if (!handle || (blocked && !converting)) return false;
+        if (!handle || (blocked && !starting)) return false;
         handle.video.pause();
         return true;
       case "resume":
@@ -1305,7 +1313,6 @@ export function PlayerPage(props: {
               decision={d}
               active={active}
               handoff={active ? handoff : null}
-              takesOver={active && (handoff !== null || replaced)}
               position={position}
               prefs={prefs}
               offset={offset}
@@ -1326,7 +1333,7 @@ export function PlayerPage(props: {
               onReady={ready}
               onMuted={() => {
                 setVolumeState((v) => ({ ...v, muted: true }));
-                setNotice(sentence((t) => t("player:ui.soundTurnedOff")));
+                setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));
               }}
             />
           );
@@ -1918,8 +1925,6 @@ function Playing(props: {
   active: boolean;
   /** Where to take over from, in ms, once active. */
   handoff: number | null;
-  /** It takes over from another stream mid-watch, rather than starting the page's first. */
-  takesOver: boolean;
   /** Set, while active, to where it is. */
   position: { current: () => number };
   /** The volume and speed it takes on as it becomes the one playing. */
@@ -1949,7 +1954,7 @@ function Playing(props: {
   touched: { current: boolean };
   /** Made ready beside the one playing, it can play now. */
   onReady: () => void;
-  /** The browser wouldn't play it with sound on taking over: it plays muted. */
+  /** The browser wouldn't play it with sound: it plays muted. */
   onMuted: () => void;
 }) {
   const { t } = useTranslation(["common", "player"]);
@@ -2306,8 +2311,10 @@ function Playing(props: {
     if (props.handoff !== null && Math.abs(where.current() - props.handoff) > 250) {
       seekTo.current(props.handoff);
     }
-    // A browser that won't play sound without a gesture (Safari) plays it
-    // muted rather than stop; failing that, it shows its own play button.
+    // A browser that won't play sound without a gesture (Safari, once the
+    // press that asked to play is long past: a slow answer to it) plays it
+    // muted rather than stop, and says so; failing that, it shows its own
+    // play button.
     const muted = () => {
       video.muted = true;
       on.current.onMuted();
@@ -2316,8 +2323,7 @@ function Playing(props: {
     video.muted = prefs.muted || prefs.level === 0;
     try {
       void video.play()?.catch((err: unknown) => {
-        // Only in taking over: a first stream refused waits for the play button.
-        if (props.takesOver && err instanceof DOMException && err.name === "NotAllowedError") muted();
+        if (!video.muted && err instanceof DOMException && err.name === "NotAllowedError") muted();
       });
     } catch {
       // An old browser's play() returns nothing and throws nothing on refusal.

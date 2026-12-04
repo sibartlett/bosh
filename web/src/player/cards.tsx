@@ -84,7 +84,8 @@ export function ResumeCard(props: {
 
 export function StartingCard(props: {
   title: string | null;
-  converting: boolean;
+  /** What it waits for: the server's answer, a conversion's first picture, or a stream's. */
+  waiting: "answer" | "conversion" | "stream";
   focus?: boolean;
   onBack: () => void;
 }) {
@@ -101,7 +102,13 @@ export function StartingCard(props: {
           t("cards.starting")
         )}
       </h3>
-      <p>{props.converting ? t("cards.converting") : t("cards.asking")}</p>
+      <p>
+        {props.waiting === "conversion"
+          ? t("cards.converting")
+          : props.waiting === "stream"
+            ? t("cards.loading")
+            : t("cards.asking")}
+      </p>
       <div className="p-card-actions">
         <Back title={props.title} onBack={props.onBack} cancel />
       </div>

@@ -964,6 +964,7 @@ fn limits_and_settings() -> OpenApiRouter<AppState> {
         .routes(routes!(connections::change, connections::remove))
         .routes(routes!(connections::integrations))
         .routes(routes!(play::report))
+        .routes(routes!(play::read_ahead))
         .routes(routes!(backups::list, backups::back_up_now))
         .routes(routes!(backups::change))
         .routes(routes!(casting::devices))

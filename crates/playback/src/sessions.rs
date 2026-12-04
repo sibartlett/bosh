@@ -85,8 +85,15 @@ const PROFILES_AT_MOST: usize = 4096;
 /// A position this far from where the last report and the time since put
 /// it is a seek, written at once.
 const SEEK_AT_LEAST_MS: i64 = 30_000;
-/// HLS segments' length the transcoder is asked for (playback.md#streams).
-const SEGMENT_SECONDS: f64 = 6.0;
+/// HLS segments' length the transcoder is asked for (playback.md#streams):
+/// the first picture waits for a whole segment, converted or read from a
+/// waking disk, and players buffer one or two before they play. Copied
+/// video is cut at the file's keyframes, so its segments are at least this
+/// long. Pub for tests.
+pub const SEGMENT_SECONDS: f64 = 4.0;
+/// A file read ahead for a profile ([`Playback::read_ahead`]) isn't read
+/// ahead again for it, from the same place, this soon: it's in the cache.
+const READ_AHEAD_AGAIN: Duration = Duration::from_secs(60);
 /// How long a direct play holds the transcoder's background work, renewed
 /// with each report while it plays.
 const HOLD_MS: u64 = 60_000;
@@ -276,6 +283,9 @@ pub(crate) struct State {
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.
     plays: HashMap<Uuid, VecDeque<Duration>>,
+    /// What each profile last had read ahead ([`Playback::read_ahead`]),
+    /// and when.
+    read_ahead: HashMap<Uuid, (String, Duration)>,
     networks: Option<NetworkMemory>,
     /// The sessions' queues (playback.md#the-queue).
     pub(crate) queues: Queues,
@@ -1326,6 +1336,94 @@ impl Playback {
     pub async fn play(&self, who: Who, request: PlayRequest) -> Result<Played, PlayError> {
         self.count_play(who.profile)?;
         self.play_counted(who, request, false, &LimitsWait::default()).await
+    }
+
+    /// Has the transcoder read ahead what playing `request` would read
+    /// first (playback.md#reading-ahead): the file of the copy the server
+    /// would choose, from where it would start (the resume point, unless
+    /// asked), so that it comes from a cache, and the disk is awake, when
+    /// it plays. Asked as a work's page opens and as its Play is pointed
+    /// at. It starts no session, so the device's own plays on. The same
+    /// file from the same place isn't read again for the profile within
+    /// [`READ_AHEAD_AGAIN`]. Whether a read was asked for; it goes on in
+    /// the background.
+    pub async fn read_ahead(&self, who: Who, request: PlayRequest) -> Result<bool, PlayError> {
+        let Some(transcoder) = self.inner.transcoders.current() else { return Ok(false) };
+        let profile = request.profile.clone().bounded();
+        let work =
+            self.inner.catalog.work_to_play(&request.limits.access, request.work).await?.ok_or(PlayError::NotFound)?;
+        let asking = self.asking(who, &request).await;
+        let wanted = self.subtitles_wanted(who, &request).await;
+        let wanted = Subtitled { replaced: self.replaced_subtitles(who, &request, &wanted), wanted };
+        let can_convert = request.limits.conversion && self.settings().convert_video;
+        let candidates = candidates(&work, &request, &profile, self.converter(), can_convert, &asking, &wanted)?;
+        // The copy that would play: the first, as `play_counted` tries them.
+        let Some(candidate) = candidates.first() else { return Ok(false) };
+        let copy = candidate.copy;
+        let lengths: Option<Vec<i64>> = std::iter::once(candidate.media.as_ref())
+            .chain(candidate.others.iter().map(|p| p.media.as_ref()))
+            .map(|media| media.and_then(|m| m.duration_ms).filter(|d| *d > 0))
+            .collect();
+        let duration = copy.duration.or_else(|| lengths.as_ref().map(|l| l.iter().sum())).filter(|d| *d > 0);
+        let start = self.start_at(who, &work, copy, duration, request.start_ms).await?;
+        // The part it starts in, and where in it.
+        let (index, offset) = match &lengths {
+            _ if copy.parts.len() == 1 => (0, start),
+            Some(lengths) => parts::at(&parts::starts(lengths), start),
+            None => (0, 0),
+        };
+        let Some(part) = copy.parts.get(index) else { return Ok(false) };
+        let Some(open) = self.inner.connections.get(part.connection) else { return Ok(false) };
+        let Some(backend) = sources_api::source_of(open.as_ref()) else { return Ok(false) };
+        let (Ok(source), Ok(path)) = (backend.at(&part.root), SourcePath::new(&part.path)) else { return Ok(false) };
+        // A file on the transcoder's disks only: an address is read as it
+        // plays.
+        let Ok(Locator::Path(path)) = source.locate(&path, Reader::Transcoder).await else { return Ok(false) };
+        let Ok(path) = path.into_os_string().into_string() else { return Ok(false) };
+        {
+            // Within ten seconds is the same place: a read covers more.
+            let what = format!("{}@{}", path, offset / 10_000);
+            let now = self.now();
+            let mut state = self.state();
+            if state
+                .read_ahead
+                .get(&who.profile)
+                .is_some_and(|(was, at)| *was == what && now.saturating_sub(*at) < READ_AHEAD_AGAIN)
+            {
+                return Ok(false);
+            }
+            if state.read_ahead.len() >= PROFILES_AT_MOST {
+                state.read_ahead.retain(|_, (_, at)| now.saturating_sub(*at) < READ_AHEAD_AGAIN);
+                if state.read_ahead.len() >= PROFILES_AT_MOST {
+                    return Ok(false);
+                }
+            }
+            state.read_ahead.insert(who.profile, (what, now));
+        }
+        // Its video copied: cut at the file's keyframes, which a file without
+        // an index of its own has read in the background meanwhile.
+        let copied = candidate
+            .decision
+            .stream
+            .as_ref()
+            .and_then(|s| s.video.as_ref())
+            .is_some_and(|v| v.mode == VideoMode::Copy);
+        tokio::spawn(async move {
+            match transcoder.prefetch(&path, offset).await {
+                Ok(read) => tracing::debug!(
+                    "read ahead at {offset} ms: {} bytes in {} ms{}",
+                    read.bytes,
+                    read.elapsed_ms,
+                    read.skipped.map(|why| format!(" (skipped: {why})")).unwrap_or_default()
+                ),
+                // Older transcoders don't read ahead: nothing lost.
+                Err(err) => tracing::debug!("the transcoder can't read ahead: {err}"),
+            }
+            if copied && let Err(err) = transcoder.keyframes(&path).await {
+                tracing::debug!("the transcoder can't index keyframes: {err}");
+            }
+        });
+        Ok(true)
     }
 
     /// [`Playback::play`], counted; `fell_back` when a copy it named was

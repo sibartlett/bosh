@@ -792,6 +792,93 @@ pub(crate) async fn play(
     }
 }
 
+/// What a player may soon ask to play: as a play request says it.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ReadAheadBody {
+    work: Uuid,
+    /// The copy it would play; left out, the server chooses.
+    copy: Option<Uuid>,
+    /// The player's own id for the device it runs on.
+    device: Uuid,
+    /// What the device plays.
+    profile: ProfileBody,
+    /// Where it would start, in milliseconds; left out, the resume point.
+    start_ms: Option<i64>,
+    /// The audio track, by its stream index; left out, the server chooses.
+    audio: Option<i64>,
+    /// The quality; left out, the one chosen last on the device.
+    quality: Option<QualityName>,
+}
+
+/// Reads ahead what playing a work would read first (playback.md#reading-ahead):
+/// the transcoder reads the start of the file the server would play, from
+/// where it would start, so that a play asked for soon after starts sooner
+/// (a disk woken, the file's index read). Asked as a work's page opens and
+/// as its Play is pointed at; it starts no session, so what the device
+/// plays plays on. The reading goes on after the answer.
+#[utoipa::path(
+    post,
+    path = "/play/ahead",
+    operation_id = "read_ahead",
+    tag = "playback",
+    request_body = ReadAheadBody,
+    responses(
+        (status = 202, description = "The file is being read ahead"),
+        (status = 204, description = "Nothing to read: read lately, played from elsewhere, or not played now"),
+        (status = 400, description = "The body isn't a request", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 404, description = "No such work, or one the profile doesn't see", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn read_ahead(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Result<Json<ReadAheadBody>, JsonRejection>,
+) -> Response {
+    let Some(viewer) = state.auth.viewer(&headers).await else {
+        return ApiError::unauthorized().into_response();
+    };
+    let Ok(Json(body)) = body else {
+        return ApiError::new(ErrorCode::BadRequest, "play.notARequest").into_response();
+    };
+    let Some(playback) = state.playback.get() else {
+        return StatusCode::NO_CONTENT.into_response();
+    };
+    let effective = match crate::profile_limits::effective(&state, &viewer).await {
+        Ok(effective) => effective,
+        Err(response) => return *response,
+    };
+    let request = PlayRequest {
+        no_copy: playback::NoCopy::default(),
+        work: body.work,
+        copy: body.copy,
+        profile: body.profile.into_profile(),
+        start_ms: body.start_ms,
+        audio: body.audio,
+        asked: None,
+        replaces: None,
+        keep_previous: false,
+        carries: None,
+        quality: body.quality.map(QualityName::quality),
+        choose_quality: true,
+        address: None,
+        subtitles: SubtitlesAsked::Unasked,
+        choose_subtitles: true,
+        direct_only: false,
+        limits: crate::profile_limits::play_limits(effective),
+        client: playback::Client::default(),
+        queued: playback::Queued::default(),
+    };
+    match playback.read_ahead(Who { profile: viewer.profile, device: body.device }, request).await {
+        Ok(true) => StatusCode::ACCEPTED.into_response(),
+        Err(PlayError::NotFound) => ApiError::not_found().into_response(),
+        // Nothing that plays now, or a catalog that can't be read: a play
+        // asked for says why.
+        Ok(false) | Err(_) => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
 /// Where a player is, and what it measured since its last report, for
 /// Automatic (playback.md#automatic). Measure only while it plays or waits
 /// for data to play (not paused, seeking or starting a stream); leave out

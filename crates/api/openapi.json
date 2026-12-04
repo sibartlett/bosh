@@ -14554,6 +14554,64 @@
         "x-access": "session"
       }
     },
+    "/api/v1/play/ahead": {
+      "post": {
+        "tags": [
+          "playback"
+        ],
+        "summary": "Reads ahead what playing a work would read first (playback.md#reading-ahead):\nthe transcoder reads the start of the file the server would play, from\nwhere it would start, so that a play asked for soon after starts sooner\n(a disk woken, the file's index read). Asked as a work's page opens and\nas its Play is pointed at; it starts no session, so what the device\nplays plays on. The reading goes on after the answer.",
+        "operationId": "read_ahead",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadAheadBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "The file is being read ahead"
+          },
+          "204": {
+            "description": "Nothing to read: read lately, played from elsewhere, or not played now"
+          },
+          "400": {
+            "description": "The body isn't a request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such work, or one the profile doesn't see",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
+      }
+    },
     "/api/v1/playback/settings": {
       "get": {
         "tags": [
@@ -34062,6 +34120,65 @@
             "items": {
               "$ref": "#/components/schemas/RatingSystem"
             }
+          }
+        }
+      },
+      "ReadAheadBody": {
+        "type": "object",
+        "description": "What a player may soon ask to play: as a play request says it.",
+        "required": [
+          "work",
+          "device",
+          "profile"
+        ],
+        "properties": {
+          "audio": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The audio track, by its stream index; left out, the server chooses."
+          },
+          "copy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The copy it would play; left out, the server chooses."
+          },
+          "device": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The player's own id for the device it runs on."
+          },
+          "profile": {
+            "$ref": "#/components/schemas/ProfileBody",
+            "description": "What the device plays."
+          },
+          "quality": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QualityName",
+                "description": "The quality; left out, the one chosen last on the device."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_ms": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Where it would start, in milliseconds; left out, the resume point."
+          },
+          "work": {
+            "type": "string",
+            "format": "uuid"
           }
         }
       },

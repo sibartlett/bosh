@@ -10,8 +10,9 @@ use bytes::Bytes;
 use reqwest::{StatusCode, Url};
 use tokio::sync::watch;
 use transcoder_api::{
-    API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, LiveCreated, LiveRequest, LiveStatus, MediaInfo,
-    ProbeRequest, SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayProgress, TrickplayRequest,
+    API_VERSION, ErrorBody, HoldRequest, JobCreated, JobRequest, KeyframesRequest, LiveCreated, LiveRequest,
+    LiveStatus, MediaInfo, PrefetchRequest, Prefetched, ProbeRequest, SubtitleRequest, TranscoderInfo, TrickplayInfo,
+    TrickplayProgress, TrickplayRequest,
 };
 
 /// How long the transcoder may take to take a connection.
@@ -40,6 +41,9 @@ const SHEET_TIMEOUT: Duration = Duration::from_secs(60);
 const SHEET_AT_MOST: usize = 8 * 1024 * 1024;
 /// How long a small request (ending a job, a hold) may take.
 const SHORT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A read ahead: the transcoder spends ten seconds on one at most, waiting
+/// its turn included.
+const PREFETCH_TIMEOUT: Duration = Duration::from_secs(15);
 /// A job's id, as the transcoder makes them, at most.
 const JOB_ID_AT_MOST: usize = 128;
 /// The most of an answer read: a probe is kept only up to
@@ -337,6 +341,23 @@ impl Transcoder {
             Ok(_) | Err(TranscoderError::Refused { status: 404, .. }) => Ok(()),
             Err(err) => Err(err),
         }
+    }
+
+    /// Reads ahead what a playback of the file at `path` from `start_ms`
+    /// reads first (`POST /v1/prefetch`): its head, its index and its
+    /// start, so they come from a cache, and the disk is awake, when it
+    /// plays.
+    pub async fn prefetch(&self, path: &str, start_ms: i64) -> Result<Prefetched, TranscoderError> {
+        let request = PrefetchRequest { path: path.to_owned(), start_ms: Some(start_ms) };
+        let body = self.post("v1/prefetch", &request, PREFETCH_TIMEOUT).await?;
+        serde_json::from_slice(&body).map_err(|err| TranscoderError::Unreadable(err.to_string()))
+    }
+
+    /// Has the transcoder build the keyframe index of the file at `path`
+    /// in the background, where the file has none of its own
+    /// (`POST /v1/keyframes`): a copy of its video is cut at them.
+    pub async fn keyframes(&self, path: &str) -> Result<(), TranscoderError> {
+        self.post("v1/keyframes", &KeyframesRequest { path: path.to_owned() }, SHORT_TIMEOUT).await.map(drop)
     }
 
     /// Whether it makes live channels (`/v1/live`): older ones don't.

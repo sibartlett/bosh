@@ -39,6 +39,8 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     either('video/mp4; codecs="avc1.42E01E"') && "mp4",
     either('video/mp4; codecs="avc1.42E01E"') && "m4v",
     either('video/webm; codecs="vp9"') && "webm",
+    // QuickTime, which Safari plays as it does MP4; asked of the element alone, as Media Source takes none.
+    plays("video/quicktime") && "mov",
   ].filter((c): c is string => !!c);
 
   const decoders: Decoder[] = [];
@@ -82,7 +84,9 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     hdr: [],
     audio_decode: audio,
     audio_passthrough: [],
-    audio_channels: 2,
+    // A browser that plays HLS itself (Apple's) mixes 5.1 down to the speakers it has, so a 5.1 track plays as it
+    // is there; elsewhere two channels, as a conversion for Media Source keeps to.
+    audio_channels: plays("application/vnd.apple.mpegurl") ? 6 : 2,
     // Text comes beside the stream as WebVTT, which `<track>` shows; pictures are drawn into the video.
     subtitles: ["webvtt"],
     audio_track_switching: false,

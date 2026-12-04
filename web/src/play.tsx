@@ -9,13 +9,14 @@
 // notice): trouble, not a problem, with the offline icon, and who can
 // bring it back.
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { workQuery, type CopyInfo, type Me } from "./api";
 import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
+import { readAhead } from "./player/ahead";
 import { CastPin } from "./remote/CastPin";
 import { sentence, worded, type Sentence } from "./i18n";
 import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
@@ -174,6 +175,14 @@ export function PlayButton(props: {
   const { start, where, status } = usePlayWhere(props);
   const resume = props.resume;
   const place = share(resume);
+  // Played here, the start of what Play plays is read ahead as the page
+  // opens, and what the button pointed at plays as it is: it starts sooner.
+  const { copy, audio } = props.choice ?? {};
+  const ahead = (start_ms?: number) => {
+    if (props.available && !where) readAhead({ work: props.work, start_ms, copy, audio });
+  };
+  const resumes = !!resume;
+  useEffect(() => ahead(resumes ? undefined : 0), [props.work, props.available, where, copy, audio, resumes]);
   const verb = props.code
     ? t("play.verbCode", {
         verb: resume ? t("play.resume") : t("play.play"),
@@ -192,6 +201,8 @@ export function PlayButton(props: {
           aria-describedby={props.available ? undefined : `${props.work}-unavailable`}
           // Resume plays from the place; Play from the start.
           onClick={() => start(resume ? undefined : 0)}
+          onPointerEnter={() => ahead(resume ? undefined : 0)}
+          onFocus={() => ahead(resume ? undefined : 0)}
         >
           <PlayMark />
           {where ? t("play.verbOn", { verb, where }) : verb}
@@ -220,6 +231,8 @@ export function PlayButton(props: {
         <p className="menu-head">{t("play.justThisTime")}</p>
         <button
           type="button"
+          onPointerEnter={() => ahead(0)}
+          onFocus={() => ahead(0)}
           onClick={() => {
             setOpen(false);
             start(0);

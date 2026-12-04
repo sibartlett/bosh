@@ -292,18 +292,21 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
         return not_probed(input);
     };
     let video = media.video();
-    let audio = choose_audio(media, profile, input.audio);
+    // As it is?
+    let container_ok = input.container.is_some_and(|c| profile.plays_container(c));
+    let video_fits = video.map_or(Ok(()), |v| video_fits(v, media, profile));
+    let range_ok = video.is_none_or(|v| shows_range(v, profile));
+    // The file plays as it is but for its sound: a device that plays only
+    // the default track keeps to it where it plays it.
+    let as_it_is = container_ok && video_fits.is_ok() && range_ok && !profile.audio_track_switching;
+    let audio = choose_audio(media, profile, input.audio, as_it_is);
     let audio_language = audio.and_then(subtitles::language);
     let subtitle = subtitles::choose(media, input.subtitles, audio_language.as_deref());
     let mut reasons = Vec::new();
 
-    // As it is?
-    let container_ok = input.container.is_some_and(|c| profile.plays_container(c));
     if !container_ok {
         reasons.push(Reason::Container);
     }
-    let video_fits = video.map_or(Ok(()), |v| video_fits(v, media, profile));
-    let range_ok = video.is_none_or(|v| shows_range(v, profile));
     let audio_plays = audio.is_none_or(|a| profile.plays_audio(&a.codec));
     let track_ok = audio.is_none_or(|a| profile.audio_track_switching || is_default_audio(media, a.index));
     if let Err(reason) = video_fits {
@@ -795,8 +798,16 @@ pub(crate) fn convert_audio(a: &MediaStream, profile: &DeviceProfile, not_its_ow
 /// `en`) and the closest to its tag by RFC 4647 lookup
 /// ([`language::closeness`]), the main sound (not commentary), the one the
 /// device plays as it is, at no more channels than it takes, then the most
-/// channels, then the default.
-fn choose_audio<'a>(media: &'a MediaInfo, profile: &DeviceProfile, asked: Option<i64>) -> Option<&'a MediaStream> {
+/// channels, then the default. With `default_plays` (the file would play
+/// as it is on a device that plays only its default track), the default
+/// where the device plays it comes before the channels: another track
+/// would convert the stream, a device mixes more channels down itself.
+fn choose_audio<'a>(
+    media: &'a MediaInfo,
+    profile: &DeviceProfile,
+    asked: Option<i64>,
+    default_plays: bool,
+) -> Option<&'a MediaStream> {
     let tracks: Vec<&MediaStream> = media.streams.iter().filter(|s| s.kind == StreamKind::Audio).collect();
     if let Some(asked) = asked.and_then(|i| tracks.iter().find(|s| s.index == i)) {
         return Some(asked);
@@ -812,9 +823,10 @@ fn choose_audio<'a>(media: &'a MediaInfo, profile: &DeviceProfile, asked: Option
         .into_iter()
         .max_by_key(|(s, close)| {
             let plays = profile.plays_audio(&s.codec);
+            let kept = default_plays && s.index == default.index;
             let fits = channels(s) <= i64::from(profile.audio_channels) || profile.passes_through(&s.codec);
             let most = channels(s).min(i64::from(profile.audio_channels));
-            (*close, plays, fits, most, s.index == default.index, -s.index)
+            (*close, plays, kept, fits, most, s.index == default.index, -s.index)
         })
         .map(|(s, _)| s)
         .or(Some(default))
@@ -1191,6 +1203,32 @@ mod tests {
         assert_eq!(d.audio, Some(3), "the main sound the browser plays as it is");
         assert_eq!(d.method, Method::Remux, "not the default track, and a browser doesn't switch: remuxed");
         assert_eq!(d.reasons, [Reason::AudioTrack]);
+    }
+
+    #[test]
+    fn a_default_track_the_device_plays_keeps_the_file_playing_as_it_is_whatever_its_channels() {
+        // Safari: AC-3 and E-AC-3 decoded, stereo out (as it said before it
+        // said 5.1, which it mixes down).
+        let mut safari = browser();
+        safari.audio_decode.extend(["ac3".into(), "eac3".into()]);
+        let mut main = audio(1, "ac3", 6, "eng");
+        main.default = true;
+        let stereo = audio(2, "aac", 2, "eng");
+        let m = media(vec![video("h264", 1920, 1080), main, stereo]);
+        let d = decided(&m, "mp4", &safari).unwrap();
+        assert_eq!((d.method, d.audio), (Method::Direct, Some(1)), "the stereo track would convert it: {d:?}");
+        // Streamed anyway (Matroska), the track that fits is copied.
+        let d = decided(&m, "mkv", &safari).unwrap();
+        assert_eq!((d.method, d.audio), (Method::Remux, Some(2)));
+        // Saying 5.1, the default fits too.
+        safari.audio_channels = 6;
+        let d = decided(&m, "mkv", &safari).unwrap();
+        assert_eq!((d.method, d.audio), (Method::Remux, Some(1)));
+        // A player that switches tracks itself still gets the one that fits.
+        let mut switches = browser();
+        switches.audio_decode.push("ac3".into());
+        switches.audio_track_switching = true;
+        assert_eq!(decided(&m, "mp4", &switches).unwrap().audio, Some(2));
     }
 
     #[test]

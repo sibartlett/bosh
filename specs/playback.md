@@ -92,7 +92,7 @@ Contents: [Terms](#terms) · [Device profiles](#device-profiles) ·
 [HDR and Dolby Vision](#hdr-and-dolby-vision) · [Quality](#quality) ·
 [Automatic](#automatic) · [Several sizes](#several-sizes) ·
 [Sessions](#sessions) · [Streams](#streams) ·
-[The transcoder](#the-transcoder) ·
+[Reading ahead](#reading-ahead) · [The transcoder](#the-transcoder) ·
 [Copies on other servers](#copies-on-other-servers) ·
 [Copies at an address](#copies-at-an-address) ·
 [Progress and markers](#progress-and-markers) · [The queue](#the-queue) ·
@@ -322,6 +322,12 @@ Without a track asked for, the server chooses, as Pley does:
   rather than converted; the channels its output takes, a mix made for no
   more than that; lossless; Atmos or DTS:X when passed through; then the
   cheapest to convert; then the file's default.
+- **The default track keeps a file playing as it is**: on a device that
+  plays only a file's default track (`audio_track_switching` false), a
+  file it would otherwise play as it is keeps its default track when the
+  device decodes it, whatever its channels (5.1 on a stereo output): any
+  other track would make it a stream, and the device mixes the channels
+  down itself.
 - A copy whose video is converted anyway chooses again for the stream:
   a track the stream copies beats one it would convert.
 
@@ -608,7 +614,9 @@ them:
   source's own URL where the location allows direct links
   ([sources.md](sources.md#reading-files)).
 - **HLS**: a VOD playlist over the whole copy, so seeking is the player's;
-  MPEG-TS or fMP4 segments of about 6 seconds, as the profile prefers; a
+  MPEG-TS or fMP4 segments of about 4 seconds (copied video's cut at the
+  file's keyframes, so at least that), as the profile prefers: the first
+  picture waits for the first segment or two, so shorter ones start sooner; a
   multivariant playlist naming the codecs, and the sizes where adaptive. The
   transcoder makes segments on demand, from where the player is, and
   restarts at a seek; the layout is the
@@ -692,6 +700,33 @@ them:
   segment layout; when it can't be, segments answer `gone` and the player
   asks to play again from where it is.
 
+## Reading ahead
+
+A play's first seconds are mostly reading: a NAS's disk waking (several
+seconds), the file's index, the stretch it starts in. So the server has
+them read before the play is asked for.
+
+- `POST /api/v1/play/ahead`, with what a play request would send (work,
+  copy, device, profile, start, audio, quality), answers at once (`202`,
+  or `204` with nothing to read) and starts no session: what the device
+  plays plays on. The server chooses the copy and the start as a play
+  would (the resume point unless asked), and has the transcoder read the
+  start of its file (`POST /v1/prefetch`: its head, its index, the
+  stretch from the keyframe before the start): the disk is awake and the
+  bytes are in the cache when Play comes. A stream that copies the video
+  has the file's keyframes indexed too (`POST /v1/keyframes`), for a file
+  without an index of its own.
+- The web client asks as a work's page opens, for what its Play plays
+  (the place, or the start), and again as Play or From the start is
+  pointed at or focused, for that one; never for Play sent to another
+  player. The same read is asked for once a minute at most, by the client
+  and by the server (per profile); a file at an address isn't read ahead.
+- The transcoder reads ahead as background work: one file at a time, ten
+  seconds at most, and never while a playback starts.
+- Opening a work's page also queues its seek previews, which read the
+  whole file: they're background work, paused while a playback starts and
+  while a stream converts or copies, so they never compete with Play.
+
 ## The transcoder
 
 - The server talks to the transcoder only over HTTP, with the types in
@@ -715,6 +750,12 @@ them:
   A process it starts partway through (a seek, another bitrate or share of
   the GPU) takes over with no gap in the sound
   ([TRANSCODER.md](../docs/TRANSCODER.md#segments-on-demand)).
+- **A copy of the video waits for the file's index**: segments are cut at
+  its keyframes, which a Matroska or MP4 file lists itself. A walk of an
+  index that takes over 2 seconds (thousands of MP4 fragments on slow
+  storage) is finished in the background and the stream converts the
+  video meanwhile; the 2 seconds count from the file's first bytes read,
+  so a disk waking from sleep doesn't turn a copy into a conversion.
 - It can run on another computer; the server reaches it by address and
   token, and reads go through the read proxy over that address.
 - **Fenced in**, since FFmpeg parses files from anywhere: it reads media

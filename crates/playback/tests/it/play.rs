@@ -320,6 +320,33 @@ async fn watching_counts_people_not_sessions() {
 }
 
 #[tokio::test]
+async fn reading_ahead_reads_the_file_that_would_play_from_where_it_would_start_and_starts_nothing() {
+    let fake = Fake::new(TOKEN);
+    let s = setup(Some(fake.clone())).await;
+    let mut request = s.request(browser());
+    request.start_ms = Some(600_000);
+    assert!(s.playback.read_ahead(sam_on(PHONE), request.clone()).await.unwrap());
+    // Read in the background.
+    for _ in 0..500 {
+        if !fake.prefetched.lock().unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let read = fake.prefetched.lock().unwrap().clone();
+    assert_eq!(read.len(), 1);
+    assert!(read[0].0.ends_with("Heat (1995).mkv"), "{read:?}");
+    assert_eq!(read[0].1, Some(600_000));
+    assert!(fake.indexed.lock().unwrap().is_empty(), "its video is converted: no keyframes to cut at");
+    assert!(fake.jobs.lock().unwrap().is_empty() && s.playback.sessions() == 0, "no stream, no session");
+    // Asked again (Play pointed at), it's read already.
+    assert!(!s.playback.read_ahead(sam_on(PHONE), request.clone()).await.unwrap());
+    // From elsewhere, it's read again.
+    request.start_ms = Some(0);
+    assert!(s.playback.read_ahead(sam_on(PHONE), request).await.unwrap());
+}
+
+#[tokio::test]
 async fn a_file_the_device_doesnt_play_is_converted_by_the_transcoder() {
     let fake = Fake::new(TOKEN);
     let s = setup(Some(fake.clone())).await;
@@ -335,6 +362,7 @@ async fn a_file_the_device_doesnt_play_is_converted_by_the_transcoder() {
     let (_, job) = &jobs[0];
     assert!(job.input.ends_with("Heat (1995).mkv"), "read by its path: {}", job.input);
     assert_eq!(job.start_ms, Some(600_000));
+    assert_eq!(job.segment_seconds, Some(4.0), "short segments: the first picture waits for one");
     assert!(job.media.is_some(), "the probe is passed on");
     assert_eq!(job.video.as_ref().unwrap().codec, transcoder_api::VideoCodec::H264);
 

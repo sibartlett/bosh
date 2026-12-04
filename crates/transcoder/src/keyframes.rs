@@ -31,7 +31,11 @@ use crate::util::{MEDIA_INPUT_OPTIONS, background_priority, file_key, input_arg,
 const MEMORY_ENTRIES: usize = 256;
 /// How long creating a job may spend reading a file's own index (only walking
 /// thousands of movie fragments on slow storage comes near it); beyond that
-/// the job transcodes and the index is finished in the background.
+/// the job transcodes and the index is finished in the background. Counted
+/// from the file's first bytes read: a disk waking from sleep (seconds on a
+/// NAS) holds up a transcode as long, so waiting for it costs nothing, and a
+/// remux, which reads the file from there at the disk's speed, starts sooner
+/// than a transcode would.
 const READ_BUDGET: Duration = Duration::from_secs(2);
 /// The same for an address ([`crate::source`]), where every seek is a
 /// request to wherever the media is: the job transcodes when its index
@@ -136,7 +140,7 @@ impl KeyframeStore {
         let (store, file, started) = (self.clone(), path.to_path_buf(), Instant::now());
         // A file's index past the budget is the background scan's; an
         // address has none, so its reading goes on to the end.
-        let until = (!remote).then_some(deadline);
+        let until = (!remote).then_some(budget);
         let reading = tokio::spawn(async move {
             let index = {
                 let file = file.clone();
@@ -201,10 +205,13 @@ impl KeyframeStore {
 /// Keyframe times from the file's own index, recognized by content rather
 /// than by name: Matroska cues or MP4/MOV sample tables. `None` when it has
 /// none that can be trusted (the caller scans packets instead). Blocking.
-fn container_index(path: &Path, deadline: Option<Instant>) -> Option<(Vec<i64>, &'static str)> {
+/// With `budget`, it gives up on a walk that takes longer, counted once the
+/// file's first bytes are read (see [`READ_BUDGET`]).
+fn container_index(path: &Path, budget: Option<Duration>) -> Option<(Vec<i64>, &'static str)> {
     use std::io::Read;
     let mut head = Vec::with_capacity(12);
     Source::open(path).ok()?.take(12).read_to_end(&mut head).ok()?;
+    let deadline = budget.map(|budget| Instant::now() + budget);
     if head.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
         return crate::matroska::cue_keyframes(path).map(|times| (times, "Matroska cues"));
     }

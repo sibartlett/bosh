@@ -16,10 +16,10 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use transcoder_api::{
-    API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, Limits,
-    MediaInfo, MediaStream, ProbeRequest, SUBTITLES_AFTER_HEADER, SUBTITLES_COMPLETE_HEADER, StreamKind,
-    SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayProgress, TrickplayRequest, VideoCodec, VideoMode,
-    VideoPlan,
+    API_VERSION, Capabilities, DynamicRange, EncoderInfo, ErrorBody, HwAccel, JobCreated, JobRequest, KeyframesRequest,
+    Limits, MediaInfo, MediaStream, PrefetchRequest, Prefetched, ProbeRequest, SUBTITLES_AFTER_HEADER,
+    SUBTITLES_COMPLETE_HEADER, StreamKind, SubtitleRequest, TranscoderInfo, TrickplayInfo, TrickplayProgress,
+    TrickplayRequest, VideoCodec, VideoMode, VideoPlan,
 };
 
 /// Where the fake looks for the token it takes: given, or read from a file
@@ -88,7 +88,14 @@ pub struct Fake {
     /// How far each set being made has got, as `GET /v1/trickplay/progress`
     /// says.
     pub reading: Arc<Mutex<Vec<TrickplayProgress>>>,
+    /// Files read ahead, in order: their path and where from.
+    pub prefetched: Arc<Mutex<Vec<Prefetch>>>,
+    /// Files whose keyframes were asked to be indexed.
+    pub indexed: Arc<Mutex<Vec<String>>>,
 }
+
+/// A file read ahead: its path, and where from.
+pub type Prefetch = (String, Option<i64>);
 
 /// A sheet of seek previews as the fake makes it: `n`'s bytes.
 pub fn sheet(n: u32) -> Vec<u8> {
@@ -122,6 +129,8 @@ impl Fake {
             trickplays: Arc::default(),
             released: Arc::new(tokio::sync::watch::channel(false).0),
             reading: Arc::default(),
+            prefetched: Arc::default(),
+            indexed: Arc::default(),
         }
     }
 
@@ -141,6 +150,8 @@ impl Fake {
             .route("/v1/jobs/{id}/touch", post(touch_job))
             .route("/v1/jobs/{id}/{file}", get(job_file))
             .route("/v1/hold", post(hold))
+            .route("/v1/prefetch", post(prefetch))
+            .route("/v1/keyframes", post(keyframes))
             .route("/v1/subtitles", post(subtitles))
             .route("/v1/trickplay", post(trickplay))
             .route("/v1/trickplay/progress", get(trickplay_progress))
@@ -369,6 +380,22 @@ async fn hold(State(fake): State<Fake>, headers: HeaderMap) -> Response {
     }
     *fake.holds.lock().unwrap() += 1;
     StatusCode::NO_CONTENT.into_response()
+}
+
+async fn prefetch(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<PrefetchRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    fake.prefetched.lock().unwrap().push((request.path, request.start_ms));
+    Json(Prefetched { bytes: 4 << 20, ..Prefetched::default() }).into_response()
+}
+
+async fn keyframes(State(fake): State<Fake>, headers: HeaderMap, Json(request): Json<KeyframesRequest>) -> Response {
+    if !fake.allows(&headers) {
+        return error(StatusCode::UNAUTHORIZED, "unauthorized");
+    }
+    fake.indexed.lock().unwrap().push(request.path);
+    StatusCode::ACCEPTED.into_response()
 }
 
 /// A text track's cues, the first of them only when `partial`; or a
