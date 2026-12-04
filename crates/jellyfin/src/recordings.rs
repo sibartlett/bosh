@@ -633,21 +633,15 @@ fn is_series(rule: &Rule) -> bool {
 }
 
 /// Each rule's next recording, scheduled or under way; only `rule`'s
-/// when given.
+/// when given. Asked of each rule, so the list and one rule opened agree
+/// however much is scheduled.
 async fn next_of(
     jellyfin: &Jellyfin,
     recorder: &Recorder,
     rule: Option<Uuid>,
 ) -> JfResult<HashMap<Uuid, RecordingView>> {
     let now = now_ms(jellyfin);
-    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, rule).await.map_err(failed)?;
-    let mut next = HashMap::new();
-    for view in views {
-        if let Some(rule) = view.rule {
-            next.entry(rule).or_insert(view);
-        }
-    }
-    Ok(next)
+    recorder.recordings.next_of_rules(&recorder.asker, now, now + AHEAD, rule).await.map_err(failed)
 }
 
 /// `/LiveTv/SeriesTimers`: the series rules the caller sees, by name.
@@ -806,25 +800,36 @@ fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
 /// Each token's lists of finished recordings lately, by what was asked:
 /// the works listed, in order, so its next pages build only their own
 /// items. A first page is always listed again, and a list is out of date
-/// once a recording has been recorded or deleted since
-/// ([`Recordings::generation`]).
+/// once one of the recordings its token sees has been recorded or deleted
+/// since ([`Recordings::generation`]), or what its profile may see has
+/// changed.
 #[derive(Default)]
 pub(crate) struct Lists {
     /// By token and what was asked.
     lists: HashMap<(Uuid, String), Kept>,
 }
 
-/// A list kept: when it was listed, in ms since 1970, the recordings'
-/// generation it was listed at, and its works.
-type Kept = (i64, u64, Arc<Vec<Uuid>>);
+/// A list kept: when it was listed, in ms since 1970, what it was listed
+/// for ([`ListedFor`]), and its works.
+type Kept = (i64, ListedFor, Arc<Vec<Uuid>>);
+
+/// What a list was listed for: the generation of the recordings its asker
+/// sees, whether the asker was an administrator, and what its profile
+/// could see of the libraries.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct ListedFor {
+    generation: u64,
+    admin: bool,
+    access: catalog::Access,
+}
 
 impl Lists {
-    fn get(&self, token: Uuid, asked: &str, now: i64, generation: u64) -> Option<Arc<Vec<Uuid>>> {
+    fn get(&self, token: Uuid, asked: &str, now: i64, listed_for: &ListedFor) -> Option<Arc<Vec<Uuid>>> {
         let (at, of, works) = self.lists.get(&(token, asked.to_owned()))?;
-        (now.saturating_sub(*at) < LIST_KEPT_FOR && *of == generation).then(|| works.clone())
+        (now.saturating_sub(*at) < LIST_KEPT_FOR && of == listed_for).then(|| works.clone())
     }
 
-    fn put(&mut self, token: Uuid, asked: String, (now, generation): (i64, u64), works: Arc<Vec<Uuid>>) {
+    fn put(&mut self, token: Uuid, asked: String, (now, listed_for): (i64, ListedFor), works: Arc<Vec<Uuid>>) {
         self.lists.retain(|_, (at, _, _)| now.saturating_sub(*at) < LIST_KEPT_FOR);
         let key = (token, asked);
         if !self.lists.contains_key(&key) {
@@ -846,7 +851,7 @@ impl Lists {
                 self.lists.remove(&full);
             }
         }
-        self.lists.insert(key, (now, generation, works));
+        self.lists.insert(key, (now, listed_for, works));
     }
 }
 
@@ -942,8 +947,12 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
     // The generation is read first: a change while listing leaves the
     // list kept out of date.
     let (token, asked, now) = (caller.token.id, list_asked(&q), now_ms(&jellyfin));
-    let generation = recorder.recordings.generation();
-    let kept = if start == 0 { None } else { jellyfin.lists().get(token, &asked, now, generation) };
+    let listed_for = ListedFor {
+        generation: recorder.recordings.generation(&recorder.asker),
+        admin: recorder.asker.admin,
+        access: caller.limits.access.clone(),
+    };
+    let kept = if start == 0 { None } else { jellyfin.lists().get(token, &asked, now, &listed_for) };
     let (total, listed) = match kept {
         Some(works) => {
             let page: Vec<Uuid> = works.iter().skip(start).take(limit).copied().collect();
@@ -952,7 +961,7 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         None => {
             let listed = finished_works(&jellyfin, &caller, &recorder, &q).await?;
             let works = Arc::new(listed.iter().map(|l| l.id).collect::<Vec<Uuid>>());
-            jellyfin.lists().put(token, asked, (now, generation), works);
+            jellyfin.lists().put(token, asked, (now, listed_for), works);
             (listed.len(), listed.into_iter().skip(start).take(limit).collect())
         }
     };
@@ -1051,27 +1060,36 @@ pub(crate) async fn deletable(jellyfin: &Jellyfin, caller: &Caller, works: &[Uui
 mod tests {
     use super::*;
 
+    fn listed_for(generation: u64) -> ListedFor {
+        ListedFor { generation, admin: false, access: catalog::Access::everything() }
+    }
+
     #[test]
-    fn a_list_is_kept_a_minute_for_its_token_until_a_recording_changes() {
+    fn a_list_is_kept_a_minute_for_its_token_until_what_it_lists_changes() {
         let mut lists = Lists::default();
         let (sam, kim) = (Uuid::from_u128(1), Uuid::from_u128(2));
         let works = Arc::new(vec![Uuid::from_u128(9)]);
-        lists.put(sam, "all".into(), (0, 3), works.clone());
-        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR - 1, 3), Some(works.clone()));
-        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR, 3), None, "too old");
-        assert_eq!(lists.get(sam, "all", 0, 4), None, "a recording changed since");
-        assert_eq!(lists.get(sam, "movies", 0, 3), None, "asked for otherwise");
-        assert_eq!(lists.get(kim, "all", 0, 3), None, "another token's");
+        lists.put(sam, "all".into(), (0, listed_for(3)), works.clone());
+        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR - 1, &listed_for(3)), Some(works.clone()));
+        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR, &listed_for(3)), None, "too old");
+        assert_eq!(lists.get(sam, "all", 0, &listed_for(4)), None, "a recording changed since");
+        assert_eq!(lists.get(sam, "movies", 0, &listed_for(3)), None, "asked for otherwise");
+        assert_eq!(lists.get(kim, "all", 0, &listed_for(3)), None, "another token's");
+        let admin = ListedFor { admin: true, ..listed_for(3) };
+        assert_eq!(lists.get(sam, "all", 0, &admin), None, "made an administrator since");
+        let fewer =
+            ListedFor { access: catalog::Access::new(Some(vec![Uuid::from_u128(5)]), Vec::new()), ..listed_for(3) };
+        assert_eq!(lists.get(sam, "all", 0, &fewer), None, "its libraries changed since");
         // A token keeps a few, the oldest going first.
         for n in 0..=LISTS_A_TOKEN {
-            lists.put(sam, n.to_string(), (i64::try_from(n).unwrap(), 3), works.clone());
+            lists.put(sam, n.to_string(), (i64::try_from(n).unwrap(), listed_for(3)), works.clone());
         }
         assert_eq!(lists.lists.keys().filter(|(t, _)| *t == sam).count(), LISTS_A_TOKEN);
-        assert_eq!(lists.get(sam, "0", 10, 3), None);
-        assert!(lists.get(sam, &LISTS_A_TOKEN.to_string(), 10, 3).is_some());
+        assert_eq!(lists.get(sam, "0", 10, &listed_for(3)), None);
+        assert!(lists.get(sam, &LISTS_A_TOKEN.to_string(), 10, &listed_for(3)).is_some());
         // Everyone's are bounded too.
         for n in 0..LISTS_AT_MOST * 2 {
-            lists.put(Uuid::from_u128(100 + n as u128), "all".into(), (20, 3), works.clone());
+            lists.put(Uuid::from_u128(100 + n as u128), "all".into(), (20, listed_for(3)), works.clone());
         }
         assert!(lists.lists.len() <= LISTS_AT_MOST);
     }

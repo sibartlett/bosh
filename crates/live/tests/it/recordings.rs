@@ -521,6 +521,8 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     let news = s.channel("News").await;
     s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
     let id = s.schedule(&sam()).await[0].id;
+    let generations = || [owner(), sam(), kim()].map(|asker| s.recordings.generation(&asker));
+    let [owners, sams, kims] = generations();
 
     s.at(10).await;
     s.until_state(id, RecordingState::Recording).await;
@@ -568,12 +570,20 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
         .unwrap();
     assert_eq!(want, "met");
     assert!(s.catalog.has_copy_in(work, s.shows).await.unwrap());
+    // Recorded: the lists of finished recordings Sam and an administrator
+    // read are out of date, Kim's not.
+    let [owners_now, sams_now, kims_now] = generations();
+    assert!(owners_now > owners && sams_now > sams, "moved on for those who see it");
+    assert_eq!(kims_now, kims, "another member's stays");
 
     // Deleting it takes its file and copy, and it isn't recorded again.
     s.recordings.remove_recording(&sam(), id).await.unwrap();
     assert!(std::fs::metadata(&path).is_err());
     assert!(!s.catalog.has_copy_in(work, s.shows).await.unwrap());
     assert!(s.recordings.recording(&sam(), id).await.is_err());
+    let [owners_then, sams_then, kims_then] = generations();
+    assert!(owners_then > owners_now && sams_then > sams_now, "deleted: moved on again");
+    assert_eq!(kims_then, kims);
 }
 
 #[tokio::test]

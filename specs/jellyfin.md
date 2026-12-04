@@ -830,11 +830,15 @@ an administrator everyone's.
   and `IsSeries` (a movie is recorded into a movies library, the rest
   into shows, so the library says which), and `IsKids`, `IsNews` and
   `IsSports` by the guide's categories, which each recording keeps from
-  its program (one that ended before they were kept has none). With
+  its program (one that ended before they were kept took them from the
+  guide when the server was updated, where the guide still had its
+  program, and otherwise has none). With
   `IsInProgress` (or `Status=InProgress`), those recording now, as their
   programs. A first page lists them all, to count them; the token's next
   pages page what it listed, building only their own items, for a
-  minute or until a recording is recorded or deleted.
+  minute, or until a recording the token sees is recorded or deleted (a
+  member's own profile's; an administrator's, anyone's), or until what
+  its profile may see of the libraries changes.
   `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
   `Folders`, `Series` and `Groups` are empty: recordings sit in their
   libraries.
@@ -846,7 +850,8 @@ an administrator everyone's.
   (`403`).
 - **Programs of a series timer**: `/LiveTv/Programs?SeriesTimerId=` lists
   what it will record, paged. A series timer shows its next recording's
-  program, else the airing it was made from.
+  program, else the airing it was made from, the same in the list as
+  opened, however much is scheduled.
 - **The guide's marks** are the caller's own: an administrator's guide
   shows its own profile's timers, not everyone's, as everyone's would
   mark nearly every program.

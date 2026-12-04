@@ -1,6 +1,7 @@
 //! Live TV's schema (crates/db/migrations) as an older server's database
-//! meets its steps: duplicate rules folded into one, and recordings
-//! following works the catalog removed.
+//! meets its steps: duplicate rules folded into one, recordings
+//! following works the catalog removed, and recordings taking their
+//! categories from the guide.
 
 #![allow(clippy::unwrap_used)]
 
@@ -327,6 +328,92 @@ async fn a_movies_rule_folded_into_a_shows_library_takes_back_its_movies_library
         recordings,
         [(id(20), id(3)), (id(21), id(4)), (id(22), id(4)), (id(23), id(2)), (id(24), id(2))],
         "what it has scheduled goes there; what it recorded stays"
+    );
+    db.close().await;
+}
+
+#[tokio::test]
+async fn recordings_without_categories_take_them_from_the_guide_where_it_still_has_their_program() {
+    const STEP: i64 = 20_270_154_000_000;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bosh.db");
+    let pool = before(&path, STEP).await;
+    sql(&pool, "INSERT INTO accounts (id, name, created) VALUES (?1, 'a', 0)", &[1]).await;
+    sql(&pool, "INSERT INTO profiles (id, account_id, name, role, main, created) VALUES (?1, ?1, 'p', 1, 1, 0)", &[1])
+        .await;
+    sql(
+        &pool,
+        "INSERT INTO connections (id, integration, name, roles, config, created, updated)
+         VALUES (?1, 'xmltv', 'Guide', '[]', '{}', 0, 0)",
+        &[3],
+    )
+    .await;
+    sql(&pool, "INSERT INTO live_guides (connection_id, position) VALUES (?1, 0)", &[3]).await;
+    sql(
+        &pool,
+        "INSERT INTO live_channels (id, name, guide, guide_channel, created) VALUES (?1, 'One', ?2, 'one.uk', 0)",
+        &[4, 3],
+    )
+    .await;
+    // The guide still has the news at 100 and the quiz at 200, with
+    // categories, and a film at 300 without.
+    for (start, title, categories) in
+        [(100i64, "News", r#"["News"]"#), (200, "Quiz", r#"["Game Show"]"#), (300, "Film", "[]")]
+    {
+        sqlx::query(
+            "INSERT INTO live_programs (guide, channel, start, stop, title, categories)
+             VALUES (?1, 'one.uk', ?2, ?3, ?4, ?5)",
+        )
+        .bind(id(3))
+        .bind(start)
+        .bind(start + 50)
+        .bind(title)
+        .bind(categories)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    // The news recorded before categories were kept; the quiz's program
+    // now another at its time; the film's has none; one with its own;
+    // one the guide has moved on from.
+    for (n, start, title, categories) in [
+        (20u8, 100i64, "News", "[]"),
+        (21, 200, "Darts", "[]"),
+        (22, 300, "Film", "[]"),
+        (23, 100, "News", r#"["Movie"]"#),
+        (24, 10, "Old News", "[]"),
+    ] {
+        sqlx::query(
+            "INSERT INTO live_recordings (id, profile_id, library_id, program_key, channel_id, channel_name,
+                 program_start, program_stop, start, stop, title, state, created, categories)
+             VALUES (?1, ?2, ?3, 'k', ?4, 'One', ?5, ?5, ?5, ?5, ?6, 'recorded', 0, ?7)",
+        )
+        .bind(id(n))
+        .bind(id(1))
+        .bind(id(2))
+        .bind(id(4))
+        .bind(start)
+        .bind(title)
+        .bind(categories)
+        .execute(&pool)
+        .await
+        .unwrap();
+    }
+    pool.close().await;
+
+    let db = Db::open(&path).await.unwrap();
+    db.migrate().await.unwrap();
+    let categories: Vec<(Vec<u8>, String)> =
+        sqlx::query_as("SELECT id, categories FROM live_recordings ORDER BY id").fetch_all(db.read()).await.unwrap();
+    assert_eq!(
+        categories,
+        [
+            (id(20), r#"["News"]"#.to_owned()),
+            (id(21), "[]".to_owned()),
+            (id(22), "[]".to_owned()),
+            (id(23), r#"["Movie"]"#.to_owned()),
+            (id(24), "[]".to_owned()),
+        ]
     );
     db.close().await;
 }

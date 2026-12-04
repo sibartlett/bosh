@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", rule_id AS \"rule: Uuid\", profile_id AS \"profile: Uuid\",\n                          library_id AS \"library: Uuid\", work_id AS \"work: Uuid\", channel_id AS \"channel: Uuid\",\n                          channel_name, program_start, program_stop, start, stop, title, subtitle, description,\n                          season, episode, year, state, reason, conflicts, shares AS \"shares: Uuid\", moved_from,\n                          incomplete, size, copy_id AS \"copy: Uuid\"\n                   FROM live_recordings WHERE id = ?1",
+  "query": "SELECT r.id AS \"id: Uuid\", r.rule_id AS \"rule: Uuid\", r.profile_id AS \"profile: Uuid\",\n                      r.library_id AS \"library: Uuid\", r.work_id AS \"work: Uuid\", r.channel_id AS \"channel: Uuid\",\n                      r.channel_name, r.program_start, r.program_stop, r.start, r.stop, r.title, r.subtitle,\n                      r.description, r.season, r.episode, r.year, r.state, r.reason, r.conflicts,\n                      r.shares AS \"shares: Uuid\", r.moved_from, r.incomplete, r.size, r.copy_id AS \"copy: Uuid\"\n               FROM json_each(?1) j JOIN live_recordings r ON r.id = unhex(j.value)\n               WHERE ?2 OR r.profile_id = ?3\n               ORDER BY j.key",
   "describe": {
     "columns": [
       {
@@ -280,7 +280,7 @@
       }
     ],
     "parameters": {
-      "Right": 1
+      "Right": 3
     },
     "nullable": [
       false,
@@ -310,5 +310,5 @@
       true
     ]
   },
-  "hash": "d7246f2502075357902e0e757fe97fa0144cc3c2ce72d81d19f831b3f495a085"
+  "hash": "851f8f4142ddc1e3cb8d2648ed5964f090e440a3bfd71ebbc98565e7ad1e526b"
 }

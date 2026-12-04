@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT profile_id AS \"profile: Uuid\", title, channel_name FROM live_recordings WHERE id = ?1",
+  "query": "SELECT id AS \"id: Uuid\", profile_id AS \"profile: Uuid\", title, channel_name FROM live_recordings\n                   WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
-        "name": "profile: Uuid",
+        "name": "id: Uuid",
         "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 1,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "title",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "channel_name",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "bc5fa1d02c3284b1a5a9e6e34821d0fb5efc953f7f22a81272ccf4233c0887cd"
+  "hash": "6f89ea104ac58d3d81c28eab4fc571b2b23f0bb18037c536527f34c2c23b6627"
 }

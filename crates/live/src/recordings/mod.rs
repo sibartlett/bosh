@@ -440,8 +440,18 @@ pub(crate) struct Inner {
     scheduled_at: Mutex<Option<Duration>>,
     /// The guide refreshes it was worked out after.
     guides_read: std::sync::atomic::AtomicU64,
-    /// How many times a recording was recorded or deleted.
-    generation: std::sync::atomic::AtomicU64,
+    /// How many times a recording was recorded or deleted, in all and
+    /// by profile.
+    generations: Mutex<Generations>,
+}
+
+/// How many times a recording was recorded or deleted: `all` counts every
+/// one, and each profile's entry is what `all` was at its own latest, so
+/// a profile's moves on only with its own recordings.
+#[derive(Default)]
+struct Generations {
+    all: u64,
+    of: HashMap<Uuid, u64>,
 }
 
 /// How a recording under way is to stop.
@@ -488,7 +498,7 @@ impl Recordings {
             woken: Notify::new(),
             scheduled_at: Mutex::new(None),
             guides_read: std::sync::atomic::AtomicU64::new(0),
-            generation: std::sync::atomic::AtomicU64::new(0),
+            generations: Mutex::new(Generations::default()),
         }))
     }
 
@@ -496,10 +506,13 @@ impl Recordings {
         &self.0.live
     }
 
-    /// How many times a recording was recorded or deleted: a list of
-    /// finished recordings read before is out of date once it moves on.
-    pub fn generation(&self) -> u64 {
-        self.0.generation.load(Ordering::SeqCst)
+    /// Where the recordings `asker` sees are: it moves on whenever one of
+    /// them is recorded or deleted (for an administrator, anyone's; for a
+    /// member, its own profile's), so a list of finished recordings read
+    /// before is out of date once it does, and only then.
+    pub fn generation(&self, asker: &Asker) -> u64 {
+        let generations = self.0.generations.lock().unwrap_or_else(PoisonError::into_inner);
+        if asker.admin { generations.all } else { generations.of.get(&asker.profile).copied().unwrap_or(0) }
     }
 
     /// Holds every import just before it writes its recording recorded
@@ -1245,7 +1258,10 @@ impl Inner {
 
     fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
         if matches!(state, RecordingState::Recorded | RecordingState::Deleted) {
-            self.generation.fetch_add(1, Ordering::SeqCst);
+            let mut generations = self.generations.lock().unwrap_or_else(PoisonError::into_inner);
+            generations.all += 1;
+            let all = generations.all;
+            generations.of.insert(profile, all);
         }
         let _ = self.changes.send(RecordingChange::Changed { recording, profile, state });
     }
@@ -1326,58 +1342,75 @@ impl Inner {
         Ok(())
     }
 
-    /// The views of recordings `ids`, those `asker` sees, in order.
+    /// The views of recordings `ids`, those `asker` sees, in order: read
+    /// together, with the recordings they name, in two queries whatever
+    /// their number, as one moment.
     async fn views(&self, asker: &Asker, ids: &[Uuid]) -> Result<Vec<RecordingView>, LiveError> {
-        let mut out = Vec::with_capacity(ids.len());
-        let mut titles: HashMap<Uuid, (Uuid, String, String)> = HashMap::new();
-        for &id in ids {
-            let Some(r) = sqlx::query!(
-                r#"SELECT id AS "id: Uuid", rule_id AS "rule: Uuid", profile_id AS "profile: Uuid",
-                          library_id AS "library: Uuid", work_id AS "work: Uuid", channel_id AS "channel: Uuid",
-                          channel_name, program_start, program_stop, start, stop, title, subtitle, description,
-                          season, episode, year, state, reason, conflicts, shares AS "shares: Uuid", moved_from,
-                          incomplete, size, copy_id AS "copy: Uuid"
-                   FROM live_recordings WHERE id = ?1"#,
-                id
-            )
-            .fetch_optional(self.live.0.db.read())
-            .await?
-            else {
-                continue;
-            };
-            if !asker.sees(r.profile) {
-                continue;
-            }
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut read = self.live.0.db.read().begin().await?;
+        let rows = sqlx::query!(
+            r#"SELECT r.id AS "id: Uuid", r.rule_id AS "rule: Uuid", r.profile_id AS "profile: Uuid",
+                      r.library_id AS "library: Uuid", r.work_id AS "work: Uuid", r.channel_id AS "channel: Uuid",
+                      r.channel_name, r.program_start, r.program_stop, r.start, r.stop, r.title, r.subtitle,
+                      r.description, r.season, r.episode, r.year, r.state, r.reason, r.conflicts,
+                      r.shares AS "shares: Uuid", r.moved_from, r.incomplete, r.size, r.copy_id AS "copy: Uuid"
+               FROM json_each(?1) j JOIN live_recordings r ON r.id = unhex(j.value)
+               WHERE ?2 OR r.profile_id = ?3
+               ORDER BY j.key"#,
+            ids_json(ids),
+            asker.admin,
+            asker.profile
+        )
+        .fetch_all(&mut *read)
+        .await?;
+        // The recordings they name: those that took their connections, and
+        // those they share with.
+        let mut named: Vec<Uuid> = Vec::new();
+        let mut conflicts_of = Vec::with_capacity(rows.len());
+        for r in &rows {
             let others: Vec<Uuid> = serde_json::from_str(&r.conflicts).unwrap_or_default();
-            let mut conflicts = Vec::with_capacity(others.len());
-            for other in others {
-                if !titles.contains_key(&other)
-                    && let Some(o) = sqlx::query!(
-                        r#"SELECT profile_id AS "profile: Uuid", title, channel_name FROM live_recordings WHERE id = ?1"#,
-                        other
-                    )
-                    .fetch_optional(self.live.0.db.read())
-                    .await?
-                {
-                    titles.insert(other, (o.profile, o.title, o.channel_name));
-                }
-                let Some((profile, title, channel)) = titles.get(&other) else { continue };
-                let seen = asker.sees(*profile);
-                conflicts.push(ConflictView {
-                    recording: seen.then_some(other),
-                    title: seen.then(|| title.clone()),
-                    channel_name: seen.then(|| channel.clone()),
-                    yours: *profile == asker.profile,
-                });
-            }
+            named.extend(&others);
+            named.extend(r.shares);
+            conflicts_of.push(others);
+        }
+        named.sort_unstable();
+        named.dedup();
+        let others: HashMap<Uuid, (Uuid, String, String)> = if named.is_empty() {
+            HashMap::new()
+        } else {
+            sqlx::query!(
+                r#"SELECT id AS "id: Uuid", profile_id AS "profile: Uuid", title, channel_name FROM live_recordings
+                   WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
+                ids_json(&named)
+            )
+            .fetch_all(&mut *read)
+            .await?
+            .into_iter()
+            .map(|o| (o.id, (o.profile, o.title, o.channel_name)))
+            .collect()
+        };
+        read.commit().await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for (r, others_of) in rows.into_iter().zip(conflicts_of) {
+            let conflicts = others_of
+                .into_iter()
+                .filter_map(|other| {
+                    let (profile, title, channel) = others.get(&other)?;
+                    let seen = asker.sees(*profile);
+                    Some(ConflictView {
+                        recording: seen.then_some(other),
+                        title: seen.then(|| title.clone()),
+                        channel_name: seen.then(|| channel.clone()),
+                        yours: *profile == asker.profile,
+                    })
+                })
+                .collect();
             // Another profile's recording isn't named to a member.
             let shares = match r.shares {
                 Some(other) if !asker.admin => {
-                    sqlx::query_scalar!(r#"SELECT profile_id AS "p: Uuid" FROM live_recordings WHERE id = ?1"#, other)
-                        .fetch_optional(self.live.0.db.read())
-                        .await?
-                        .filter(|p| *p == asker.profile)
-                        .map(|_| other)
+                    others.get(&other).filter(|(profile, ..)| *profile == asker.profile).map(|_| other)
                 }
                 shares => shares,
             };
@@ -1411,6 +1444,12 @@ impl Inner {
         }
         Ok(out)
     }
+}
+
+/// Ids as a JSON list of hex, for `json_each`.
+pub(super) fn ids_json(ids: &[Uuid]) -> String {
+    serde_json::to_string(&ids.iter().map(|id| id.simple().to_string()).collect::<Vec<_>>())
+        .unwrap_or_else(|_| "[]".to_owned())
 }
 
 /// The path of `id`'s file while it records.
