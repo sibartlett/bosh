@@ -466,12 +466,12 @@ test("not kept: Plex limits matched only nearly are one line, however many; othe
   expect(notKeptLines(undefined)).toEqual([]);
 });
 
-function limitsNotKept(notKept: string[]) {
+function limitsNotKept(notKept: string[], sections: string[] | null = null) {
   return choosing({
     "GET /api/v1/moving-in/plex/plan": () => {
       const body = plan();
       body.plan.people[1] = person({
-        limits: { age: 13, hidden: [], shown: [], not_kept: notKept, sections: null },
+        limits: { age: sections ? null : 13, hidden: [], shown: [], not_kept: notKept, sections },
       });
       return { status: 200, body };
     },
@@ -481,20 +481,21 @@ function limitsNotKept(notKept: string[]) {
 const LIMITS_LINE = "Some Plex limits don't carry over exactly. Check them after moving in.";
 
 test("people: several Plex limits not kept exactly say so in one line", async () => {
-  limitsNotKept(["content_rating_filter", "filters_by_type", "rating_gap", "unrated_hidden"]);
+  limitsNotKept(["content_rating_filter", "filters_by_type", "rating_gap", "unrated_hidden", "picture_unread"]);
   start("/settings/moving-in/plan/people");
   const limits = await screen.findByRole("list", { name: "Robin's limits from Plex" });
   expect(within(limits).getAllByText(LIMITS_LINE)).toHaveLength(1);
+  // The age, the libraries it opens, and the one line: a picture's reason is the report's to say.
   expect(within(limits).getAllByRole("listitem")).toHaveLength(3);
 });
 
-test("people: a reason with a line of its own stays beside the limits line", async () => {
-  limitsNotKept(["rating_gap", "plex_limits_unread", "other_filter"]);
+test("people: limits Plex wouldn't say keep their own line", async () => {
+  limitsNotKept(["plex_limits_unread"], []);
   start("/settings/moving-in/plan/people");
   const limits = await screen.findByRole("list", { name: "Robin's limits from Plex" });
-  expect(within(limits).getAllByText(LIMITS_LINE)).toHaveLength(1);
+  expect(within(limits).getByText("Opens no libraries")).toBeTruthy();
   expect(within(limits).getByText("Plex wouldn't say what their limits are; set them after moving in.")).toBeTruthy();
-  expect(within(limits).getAllByRole("listitem")).toHaveLength(4);
+  expect(within(limits).queryByText(LIMITS_LINE)).toBeNull();
 });
 
 test("people: a protected one's PIN is checked with Plex before it counts", async () => {

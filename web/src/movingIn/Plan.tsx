@@ -53,6 +53,7 @@ import {
   type PlanPerson,
 } from "./data";
 import { ChoosingSteps, ForgotNotice, PlanFoot, useBack, type ChoosingStep } from "./MovingInArea";
+import { i18n } from "../i18n";
 import { itemsOf, notKeptLines, presetName } from "./words";
 
 const planSteps = ["libraries", "people", "bring", "check"] as const;
@@ -811,10 +812,10 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
     items.push({ icon: "folder", text: t("limits.opensAll") });
   if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: andList(l.hidden) }) });
   if (l.shown?.length) items.push({ icon: "tag", text: t("limits.shown", { labels: andList(l.shown) }) });
-  for (const code of notKeptLines(l.not_kept)) {
-    const text = t(`limits.notKept.${code}` as "limits.notKept.other", { defaultValue: t("limits.notKept.other") });
-    if (!items.some((item) => item.text === text)) items.push({ icon: "alert", text });
-  }
+  // Only the reasons the plan has words for: the rest (a picture's) are the report's to say.
+  for (const code of notKeptLines(l.not_kept))
+    if (i18n.exists(`movingIn:limits.notKept.${code}`))
+      items.push({ icon: "alert", text: t(`limits.notKept.${code}` as "limits.notKept.other") });
   if (items.length === 0) items.push({ icon: "check", text: t("limits.none") });
   return (
     <ul

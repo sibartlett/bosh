@@ -530,7 +530,7 @@
   }
   function peoplePage() {
     return `${A.areaHead("moving-in", { title: `Who's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("people")}${flash()}${forgotNotice()}
-      <p class="area-sub mv-lede">Plex Home's people become profiles of your account, switched to from yours, with their pictures, PINs and limits. A limit Plex has that Bosh can't keep becomes the strictest one it can, and the report says so.</p>
+      <p class="area-sub mv-lede">Choose what each person becomes here. Their history and ratings come with them.</p>
       <ul class="mv-people">${PEOPLE.map(personRow).join("")}</ul>
       <p class="mv-friends">${svg("mvPerson")}<span><strong>${and(FRIENDS)}</strong>, friends this server is shared with, stay behind: nothing of theirs comes over. Invite them from <a href="#settings/users/invitations/new">Users</a> afterward, and they start fresh.</span></p>
       ${planFoot("libraries", "bring")}`;
