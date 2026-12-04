@@ -84,9 +84,10 @@ export function deviceProfile(video: HTMLVideoElement = document.createElement("
     hdr: [],
     audio_decode: audio,
     audio_passthrough: [],
-    // A browser that plays HLS itself (Apple's) mixes 5.1 down to the speakers it has, so a 5.1 track plays as it
-    // is there; elsewhere two channels, as a conversion for Media Source keeps to.
-    audio_channels: plays("application/vnd.apple.mpegurl") ? 6 : 2,
+    // Safari, which plays HLS itself and has AirPlay, mixes 5.1 down to the speakers it has, so a 5.1 track plays
+    // as it is there. Elsewhere two channels, as a conversion for Media Source keeps to: other browsers that play
+    // HLS themselves (Chrome's, lately) aren't known to mix down as well.
+    audio_channels: plays("application/vnd.apple.mpegurl") && "webkitShowPlaybackTargetPicker" in video ? 6 : 2,
     // Text comes beside the stream as WebVTT, which `<track>` shows; pictures are drawn into the video.
     subtitles: ["webvtt"],
     audio_track_switching: false,

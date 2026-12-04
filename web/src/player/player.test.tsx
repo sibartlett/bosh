@@ -787,9 +787,7 @@ test("a stream the browser won't play with sound plays muted, and says so: the f
   const user = userEvent.setup();
   start("/play/w1");
   const first = (await screen.findByLabelText("Video")) as HTMLVideoElement;
-  expect(
-    await screen.findByText("The browser would only start this without sound: turn it on in the player."),
-  ).toBeTruthy();
+  expect(await screen.findByText("Playing without sound. Turn it on with the speaker button.")).toBeTruthy();
   expect(first.muted).toBe(true);
   // Turned on again, then the stream fails, and is asked for again replacing it.
   await user.click(screen.getByRole("button", { name: "Unmute" }));

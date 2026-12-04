@@ -244,7 +244,7 @@
     "play": "Play",
     "pause": "Pause",
     "soundTurnedOff": "The sound was turned off to play on: turn it on in the player.",
-    "soundOffToStart": "The browser would only start this without sound: turn it on in the player.",
+    "soundOffToStart": "Playing without sound. Turn it on with the speaker button.",
     "inPip": "Playing in picture in picture",
     "leaveKeeps": "Leave the player (it keeps playing)",
     "leave": "Leave the player",
