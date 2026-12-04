@@ -576,11 +576,10 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   then `targets` as that profile sees them, and its player stays listed
   under the same id as the new profile's, its state idle until it
   reports again and its commands waiting dropped.
-- **Profiles until phase 1b**: a command reaches a player on the sender's
-  own profile only. Another profile's player of the same account is
-  listed (`reachable: false`, its name only: its state is shown idle) and
-  its commands answer `other_profile` (403), until switching profile ([accounts.md](accounts.md#switching-profile))
-  lands with profiles, which then decides it.
+- **Another profile's player**: a command reaches a player on the
+  sender's own profile only. Another profile's player of the same account
+  is listed (`reachable: false`, its name only: its state is shown idle)
+  and its commands answer `other_profile` (403).
 - **The queue** ([playback.md](playback.md#the-queue)): a
   target's state carries `queue`, with the `session` that plays, the
   queue's `version`, how many are in Up next and the first of them; a

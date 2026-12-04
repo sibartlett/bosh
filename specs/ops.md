@@ -2,9 +2,13 @@
 
 Status: **draft**. Expect changes. Built so far, in `crates/backups`,
 `crates/bosh` and `crates/api`: [backups](#backups), [restoring](#restoring)
-and `bosh backup` and `bosh restore` ([the command line](#the-command-line)),
-as those sections say; the server's numbers ([Metrics](#metrics)), for
-Activity; and the Synology package in `deploy/synology`
+and `bosh backup`, `bosh restore` and `bosh health` ([the command line](#the-command-line)),
+as those sections say; [the server's time zone](#the-servers-time-zone);
+`/health/live` and `/health/ready` ([Health](#health)); the server's
+numbers and how long History is kept ([Metrics](#metrics)), for
+Activity; [Logs](#logs), with Settings → Logs (`crates/logs`);
+[places for addresses](#places-for-addresses) (`crates/places`); and the
+Docker image and the Synology package in `deploy/`
 ([where it runs](#where-it-runs)). The rest isn't implemented yet. Meets
 OPS-1 to OPS-3 and GEN-1 to GEN-3 in the
 [overview](overview.md#operations-ops), and the platforms and start time in

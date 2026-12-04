@@ -8,9 +8,10 @@ How the server is built, tested, versioned and released. It takes Pley's
 practices ([AGENTS.md in
 Pley](https://github.com/pley-media-server/pley/blob/master/AGENTS.md),
 [RELEASING.md](https://github.com/pley-media-server/pley/blob/master/docs/RELEASING.md))
-as they are, and says here only what's different or new. Once the repository
-exists, this page becomes its `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md`
-and `docs/RELEASING.md`.
+as they are, and says here only what's different or new. The repository's
+`AGENTS.md` covers how work moves and points here; at the public release
+this page also gives `CONTRIBUTING.md`, `SECURITY.md` and
+`docs/RELEASING.md`.
 
 Contents: [From Pley](#from-pley) · [The repository](#the-repository) ·
 [Rust](#rust) · [The database](#the-database) · [API

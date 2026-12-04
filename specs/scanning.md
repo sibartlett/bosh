@@ -33,10 +33,12 @@ probed now waits longer each time. Built in Settings → Libraries: Needs a
 match, Files with problems, each library's scan as it runs, and each
 location's row, with Forget for an offline one's files
 ([Needs a match](#needs-a-match), [Progress](#progress)). Not yet: probing
-as a step of the scan itself, NFOs of other kinds than movies, extras as
-works, `.plexignore`, scanning only the folders that changed, choosing
-among pictures by language, resizing them, people, ratings, collections, refreshing, other providers, and
-music.
+as a step of the scan itself, `season.nfo`, extras as works,
+`.plexignore`, scanning only the folders that changed, refreshing on a
+schedule or when asked (a change of language refreshes movies, not
+shows), other providers, and music. Seek previews are made in the
+background ([Background work](#background-work)), and TMDB's box sets
+kept ([catalog.md](catalog.md#box-sets)).
 Meets LIB-1 to LIB-5 in the [overview](overview.md#library-lib), with
 [catalog.md](catalog.md), which holds what this page fills in. Starts from
 Pley's scanner (`library`: walk, parse, NFO, sidecars, watcher) and its

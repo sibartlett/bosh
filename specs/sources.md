@@ -2,7 +2,7 @@
 
 Status: **draft**. Expect changes. Built so far: the traits and the shared
 test suite (`crates/sources-api`), and the `local` backend
-(`crates/sources-local`), finding changes by walking.
+(`crates/sources-local`), finding changes by watching and by walking.
 Meets SRC-7 to SRC-10 in the [overview](overview.md#sources-src).
 
 A source is anywhere files live. Each kind of source is a *backend*: an

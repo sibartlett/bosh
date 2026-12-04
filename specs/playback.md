@@ -51,7 +51,11 @@ with autoplay and Still watching?, for the web client's players, casts
 and Jellyfin's apps. History of plays, and stopping a session with a
 message, for Activity ([web.md](web.md#activity)). Subtitles for
 Jellyfin's apps, by their device profiles' subtitle profiles
-([jellyfin.md](jellyfin.md#playing)).
+([jellyfin.md](jellyfin.md#playing)). Seek previews, made in the
+background, in the play answer and by `previews_ready`; intro and
+credits markers from named chapters and from Plex, and the copy's
+chapters, in the play answer, with Skip intro, and watched and Up next
+at the credits ([Progress and markers](#progress-and-markers)).
 Not yet: stored device profiles and failing
 decoders, the edition last chosen, the profile's subtitle preferences
 (always, forced only, never; a language order), picture subtitles fetched
@@ -59,10 +63,11 @@ beside the stream, ASS styling, subtitle timing, subtitle files in a
 `Subs` folder or named by language's name (`English.srt`), added subtitles and providers,
 cutting a part's start and end (a part plays whole), copies of several
 parts for Jellyfin's apps that send no profile,
-markers, chapters and seek previews, the speed test (so Automatic starts at the Original on a
+markers from audio fingerprints or set by the owner, chapter pictures,
+seek previews for copies of several parts, the speed test (so Automatic starts at the Original on a
 network it doesn't know, away or not), changing a stream's bitrate for
 players that go black between streams (Automatic takes no steps on them
-yet), the quality limits of profiles and a server that converts no video
+yet), a profile's highest quality away from home and a server that converts no video
 (`original_only` is always false), Automatic's size kept to the screen by
 the server (the web client's hls.js keeps it to the player), watching
 together, downloads, music, copies on other servers and at
@@ -572,8 +577,7 @@ them:
   [web.md](web.md#activity)), or 90 seconds without a report (its
   conversion stops; segments answer `gone`). Forgotten after 15 minutes.
 - **Seen by**: the profile's account's remotes
-  ([api.md](api.md#remote-control): today as the state the player itself
-  reports there, since the server's own players are the only targets) and
+  ([api.md](api.md#remote-control), as each target reports its state) and
   administrators' activity view ([web.md](web.md#activity)): who,
   what, on which device, how it plays and why, from where (the source
   server's name for a copy elsewhere), what it sends, and whether the
@@ -989,7 +993,7 @@ all see and change the same one.
   itself, any remote of that profile ([api.md](api.md#remote-control)),
   and a Jellyfin app of that profile through `/Sessions`. Another profile
   of the account is refused `other_profile` (403), as the remote's other
-  commands are until profiles decide it. An administrator sees the queue
+  commands are. An administrator sees the queue
   in Activity's session and may remove entries or clear it, as they may
   stop a session, but never adds or moves: they step in, they don't
   choose what someone watches ([web.md](web.md#activity)). They reach it
