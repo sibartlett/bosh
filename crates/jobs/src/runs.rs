@@ -26,6 +26,8 @@ const SUMMARY_AT_MOST: usize = 200;
 const ERROR_AT_MOST: usize = 1000;
 /// The most items a run keeps of those done, and of those that failed.
 pub const ITEMS_KEPT: usize = 500;
+/// The longest name kept for what a waiting run waits for, in characters.
+const REASON_AT_MOST: usize = 40;
 /// The longest reason kept for an item that failed, in characters.
 const ITEM_ERROR_AT_MOST: usize = 300;
 /// Nights in a kind's series of nights.
@@ -149,6 +151,8 @@ pub(crate) struct Report {
     pub summary: Option<String>,
     pub stopped_for: Option<StopWhy>,
     pub nothing: bool,
+    /// What it waits for, if it ends [`Done::Held`](crate::Done::Held).
+    pub waiting_for: Option<String>,
     /// The items it named, in the order it named them: [`ITEMS_KEPT`] of
     /// those done and of those that failed, at most.
     pub items: Vec<Item>,
@@ -225,6 +229,9 @@ pub struct Run {
     /// It only tried an item of an earlier run again: Past runs leave it
     /// out ([`page`]), as that run's item says what came of it.
     pub tried_again: bool,
+    /// For `waiting`, what it waits for, as its job names it (`plex`,
+    /// `sign_in`, `files`); `None` where it named nothing.
+    pub waiting_for: Option<String>,
 }
 
 /// Which runs to list.
@@ -256,6 +263,16 @@ pub(crate) fn bounded_summary(text: &str) -> Option<String> {
     Some(bounded(text, SUMMARY_AT_MOST)).filter(|s| !s.is_empty())
 }
 
+/// What a run waits for, as kept: a short name of lowercase letters, digits
+/// and underscores, or nothing.
+pub(crate) fn bounded_reason(name: &str) -> Option<String> {
+    let name = name.trim();
+    let fits = !name.is_empty()
+        && name.chars().count() <= REASON_AT_MOST
+        && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+    fits.then(|| name.to_owned())
+}
+
 fn count(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
@@ -271,11 +288,12 @@ pub(crate) async fn insert(db: &Db, run: &Run, items: &[Item]) -> Result<(), DbE
     let (done, failed, skipped) = (signed(run.done), signed(run.failed), signed(run.skipped));
     let summary = run.summary.as_deref().and_then(bounded_summary);
     let error = run.error.as_deref().map(|e| bounded(e, ERROR_AT_MOST));
+    let waiting_for = run.waiting_for.as_deref().and_then(bounded_reason);
     let mut tx = db.write().await?;
     sqlx::query!(
         "INSERT INTO job_runs (id, job_id, kind, subject, class, started, ended, outcome, stopped_for, done, failed,
-             skipped, summary, error, tried_again)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)",
+             skipped, summary, error, tried_again, waiting_for)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16)",
         run.id,
         run.job,
         run.kind,
@@ -291,6 +309,7 @@ pub(crate) async fn insert(db: &Db, run: &Run, items: &[Item]) -> Result<(), DbE
         summary,
         error,
         run.tried_again,
+        waiting_for,
     )
     .execute(&mut *tx)
     .await?;
@@ -352,7 +371,8 @@ pub(crate) async fn items(db: &Db, run: Uuid) -> Result<Option<(Run, Vec<Item>)>
     let Some(row) = sqlx::query_as!(
         Row,
         r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
-                  stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool"
+                  stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool",
+                  waiting_for
            FROM job_runs WHERE id = ?1"#,
         run
     )
@@ -417,6 +437,7 @@ struct Row {
     summary: Option<String>,
     error: Option<String>,
     tried_again: bool,
+    waiting_for: Option<String>,
 }
 
 impl From<Row> for Run {
@@ -437,6 +458,7 @@ impl From<Row> for Run {
             summary: r.summary,
             error: r.error,
             tried_again: r.tried_again,
+            waiting_for: r.waiting_for,
         }
     }
 }
@@ -454,7 +476,8 @@ pub(crate) async fn page(db: &Db, filter: &RunFilter, limit: i64) -> Result<Vec<
         sqlx::query_as!(
             Row,
             r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
-                      stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool"
+                      stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool",
+                  waiting_for
                FROM job_runs
                WHERE (outcome IN ('failed', 'gave_up') OR failed > 0) AND tried_again = 0
                  AND (?1 IS NULL OR kind = ?1)
@@ -471,7 +494,8 @@ pub(crate) async fn page(db: &Db, filter: &RunFilter, limit: i64) -> Result<Vec<
         sqlx::query_as!(
             Row,
             r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
-                      stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool"
+                      stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool",
+                  waiting_for
                FROM job_runs
                WHERE tried_again = 0 AND (?1 IS NULL OR kind = ?1)
                  AND (?2 IS NULL OR ended < ?2 OR (ended = ?2 AND id < ?3))
@@ -494,7 +518,7 @@ pub(crate) async fn last_of_each_kind(db: &Db) -> Result<Vec<Run>, DbError> {
         r#"SELECT r.id AS "id!: Uuid", r.job_id AS "job_id!: Uuid", r.kind AS "kind!", r.subject AS "subject!",
                   r.class AS "class!", r.started AS "started!", r.ended AS "ended!", r.outcome AS "outcome!",
                   r.stopped_for, r.done AS "done!", r.failed AS "failed!", r.skipped AS "skipped!", r.summary, r.error,
-                  r.tried_again AS "tried_again!: bool"
+                  r.tried_again AS "tried_again!: bool", r.waiting_for
            FROM (SELECT kind, max(ended) AS ended FROM job_runs GROUP BY kind) AS l
            JOIN job_runs r ON r.id = (SELECT id FROM job_runs WHERE kind = l.kind AND ended = l.ended
                                       ORDER BY id DESC LIMIT 1)
@@ -516,7 +540,8 @@ pub(crate) async fn between(db: &Db, from: i64, to: i64) -> Result<Vec<Run>, DbE
     let rows = sqlx::query_as!(
         Row,
         r#"SELECT id AS "id: Uuid", job_id AS "job_id: Uuid", kind, subject, class, started, ended, outcome,
-                  stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool"
+                  stopped_for, done, failed, skipped, summary, error, tried_again AS "tried_again: bool",
+                  waiting_for
            FROM job_runs WHERE ended >= ?1 AND started <= ?2
            ORDER BY started, id"#,
         from,
@@ -732,6 +757,7 @@ mod tests {
             summary: None,
             error: None,
             tried_again: false,
+            waiting_for: None,
         }
     }
 

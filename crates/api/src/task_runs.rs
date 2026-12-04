@@ -105,6 +105,12 @@ pub(crate) struct RunView {
     summary: Option<String>,
     /// For `failed` and `gave_up`, why.
     error: Option<String>,
+    /// For `waiting`, what it waits for, as its kind names it: `files`
+    /// (new libraries' files to be scanned), `plex` (to answer), `sign_in` (to
+    /// Plex), `backup` (another to finish), `provider` (a metadata
+    /// provider to be set up), `sources` (artwork sites to answer); none
+    /// where it said nothing.
+    waiting_for: Option<String>,
 }
 
 fn run_view(run: Run, subjects: &Subjects) -> RunView {
@@ -123,6 +129,7 @@ fn run_view(run: Run, subjects: &Subjects) -> RunView {
         skipped: run.skipped,
         summary: run.summary,
         error: run.error,
+        waiting_for: run.waiting_for,
     }
 }
 

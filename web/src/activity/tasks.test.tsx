@@ -5,7 +5,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { components } from "../schema";
 import { forgetShellShown } from "../shell/Shell";
 import { at, me, serve, start, type Handler } from "../testing";
-import { comingTime, nextWords, nightState, quietShort, ranAt, settle, spanWords } from "./work";
+import { comingTime, nextWords, nightState, quietShort, ranAt, runWords, settle, spanWords } from "./work";
 
 type Kind = components["schemas"]["BackgroundKind"];
 type Summary = components["schemas"]["KindSummaryView"];
@@ -129,6 +129,23 @@ test("times say their day where it isn't plain", () => {
   expect(quietShort(3, 7)).toMatch(/^3–7\sAM$/);
   expect(quietShort(23, 4)).toMatch(/^11\sPM–4\sAM$/);
   expect(spanWords(107_000)).toMatch(/^1\smin 47\ss$/);
+});
+
+test("a run that ended waiting says what for, never nothing new", () => {
+  const waiting = (waiting_for: string | null, more: Partial<Run> = {}) =>
+    runWords(run("moving_in.plex", { outcome: "waiting", waiting_for, ...more }));
+  expect(waiting("files")).toBe("waiting for files to be scanned");
+  expect(waiting("plex")).toBe("waiting for Plex to answer");
+  expect(waiting("sign_in")).toBe("waiting for the Plex sign-in");
+  expect(waiting("backup")).toBe("waiting for the backup to finish");
+  expect(waiting(null)).toBe("waiting");
+  expect(waiting("something_new")).toBe("waiting");
+  // What it did before it waited comes first.
+  expect(waiting("plex", { done: 3 })).toBe("3 done · waiting for Plex to answer");
+  expect(waiting("files", { summary: "1 step done, 240 titles read" })).toBe(
+    "1 step done, 240 titles read · waiting for files to be scanned",
+  );
+  expect(runWords(run("moving_in.plex"))).toBe("nothing new");
 });
 
 test("a night is tonight until its quiet hours end, across midnight too", () => {

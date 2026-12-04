@@ -449,3 +449,34 @@ async fn ranking_every_file_goes_on_from_where_it_stopped() {
     assert_eq!(done.titles, 5);
     assert_eq!(s.tier("Heat").await, 2);
 }
+
+#[tokio::test]
+async fn a_pass_that_ranks_nothing_is_counted_as_a_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let context = Context::new(Arc::new(ManualClock::at_unix_secs(1_795_000_000)), Arc::new(SeededRandom::new(7)));
+    let catalog = Catalog::new(context.clone(), db.clone());
+    let jobs = jobs::Jobs::builder(context, db)
+        .handler(catalog::Ranks::new(catalog, Arc::new(catalog::SeesEverything)))
+        .cpu(jobs::CpuPool::new(1))
+        .build();
+    let runner = jobs.clone();
+    let task = tokio::spawn(async move { runner.run().await.unwrap() });
+    // The daily pass over every file, with no files: not listed in
+    // History, but counted with the day's checks.
+    jobs.queue(catalog::RANKS, catalog::RANK_ALL, jobs::Class::Upkeep, false).await.unwrap();
+    let mut counted = false;
+    for _ in 0..500 {
+        let stats = jobs.stats(1).await.unwrap();
+        if stats.iter().any(|k| k.kind == catalog::RANKS && k.checks == 1) {
+            counted = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(counted, "the pass is counted as a check");
+    assert!(jobs.runs(&jobs::RunFilter::default(), 10).await.unwrap().is_empty());
+    jobs.stop();
+    tokio::time::timeout(Duration::from_secs(15), task).await.unwrap().unwrap();
+}

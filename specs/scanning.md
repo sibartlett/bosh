@@ -975,7 +975,9 @@ its first episode.
   mark, My List, files added or gone, its episodes renumbered. A job
   (`background.rank`, Upkeep, one at a time) ranks marked titles again
   every quarter hour, and everything once a day, as the 30 days move on
-  (stopped, the daily one goes on from the title it got to). A new file
+  (stopped, the daily one goes on from the title it got to). A pass
+  that ranks no files, the daily one too, is a check, not a run History
+  lists, unless it went on from where one stopped ([overview.md](overview.md#work-and-the-scheduler)). A new file
   is ranked by its path, in the last tier, until then.
 - **Next up here keeps to each profile's limits**: a profile's place in
   a show is worked out from the episodes it may see (its limits, as the

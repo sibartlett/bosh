@@ -35612,6 +35612,13 @@
               "null"
             ],
             "description": "A short line on what it did, in English, where the kind says one."
+          },
+          "waiting_for": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `waiting`, what it waits for, as its kind names it: `files`\n(new libraries' files to be scanned), `plex` (to answer), `sign_in` (to\nPlex), `backup` (another to finish), `provider` (a metadata\nprovider to be set up), `sources` (artwork sites to answer); none\nwhere it said nothing."
           }
         }
       },
