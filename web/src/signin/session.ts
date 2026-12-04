@@ -42,6 +42,7 @@ export function useSignIn<T>(send: (fields: T) => Promise<Me>, done: (me: Me) =>
   return useMutation({
     mutationFn: send,
     onSuccess: (me) => {
+      takenUp = me.profile.id;
       client.setQueryData(setupQuery.queryKey, { needed: false });
       client.setQueryData(meQuery.queryKey, me);
       return done(me);
@@ -123,11 +124,27 @@ export function useSwitchProfile(done?: (me: Me) => void) {
 }
 
 /**
+ * The profile this page took up last: the first it was shown, then each
+ * one signed in or switched to here (`nowWatching`). One asked again that
+ * differs was switched to elsewhere (another tab): RemoteLink takes it up.
+ */
+let takenUp: string | null = null;
+
+export function profileTakenUp(): string | null {
+  return takenUp;
+}
+
+export function takeUp(profile: string) {
+  takenUp = profile;
+}
+
+/**
  * Someone else is watching now: another profile, or another account. What
  * plays stops, and everything asked as the one before is forgotten, so
  * nothing it saw shows to the one now.
  */
 export function nowWatching(client: QueryClient, me: Me) {
+  takenUp = me.profile.id;
   closePlayer();
   closeLive();
   forgetCastStops();

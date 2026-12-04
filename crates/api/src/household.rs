@@ -672,16 +672,17 @@ pub(crate) async fn change_profile(
     };
     let key = order.map(|o| (id, viewer.session, o.page));
     if let (Some(taken), Some(order), Some(key)) = (latest.as_deref(), order, key) {
-        // Each part a later choice of the page's set already stands.
-        let [theme, fonts, size] = taken.get(&key).copied().unwrap_or_default();
+        // Each part a later choice of the page's set already stands; a
+        // name not in its list is still refused, as any other.
+        let [theme, fonts, size] = taken.pages.get(&key).map(|t| t.parts).unwrap_or_default();
         let looks = &mut change.appearance;
-        if theme > order.n {
+        if theme > order.n && looks.theme.as_deref().is_some_and(|n| Theme::from_name(n).is_some()) {
             looks.theme = None;
         }
-        if fonts > order.n {
+        if fonts > order.n && looks.fonts.as_deref().is_some_and(|n| FontSet::from_name(n).is_some()) {
             looks.fonts = None;
         }
-        if size > order.n {
+        if size > order.n && looks.size.as_deref().is_some_and(|n| TextSize::from_name(n).is_some()) {
             looks.size = None;
         }
     }
@@ -691,11 +692,18 @@ pub(crate) async fn change_profile(
     let changed = state.accounts.change_profile(&viewer, id, change).await;
     // Taken: its parts are the page's latest now. A refused one counts for nothing.
     if let (Some(taken), Some(order), Some(key), Ok(_)) = (latest.as_deref_mut(), order, key, &changed) {
-        if taken.len() >= ORDER_KEPT && !taken.contains_key(&key) {
-            taken.clear();
+        // Full: the page whose last choice is oldest goes, as it's likely closed.
+        if taken.pages.len() >= ORDER_KEPT
+            && !taken.pages.contains_key(&key)
+            && let Some(oldest) = taken.pages.iter().min_by_key(|(_, t)| t.last).map(|(k, _)| *k)
+        {
+            taken.pages.remove(&oldest);
         }
-        let set = taken.entry(key).or_default();
-        for (part, changed) in set.iter_mut().zip(parts) {
+        taken.taken += 1;
+        let last = taken.taken;
+        let set = taken.pages.entry(key).or_insert(crate::ChoicesTaken { parts: [0; 3], last });
+        set.last = last;
+        for (part, changed) in set.parts.iter_mut().zip(parts) {
             if changed {
                 *part = (*part).max(order.n);
             }

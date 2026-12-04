@@ -1428,6 +1428,9 @@ async fn an_appearance_chosen_before_one_taken_already_is_let_be() {
     assert_eq!(theme(&now).as_deref(), Some("slate"));
     let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "cocoa" }), 3))).await;
     assert_eq!(theme(&now).as_deref(), Some("cocoa"));
+    // An older choice's name not in the list is still refused, naming the field.
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "neon" }), 1))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     // A refused choice counts for nothing: the one after it is taken.
     let wrong = choose(json!({ "theme": "neon" }), 9);
     assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(wrong)).await.0, StatusCode::UNPROCESSABLE_ENTITY);

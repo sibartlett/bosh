@@ -559,6 +559,8 @@ How Bosh looks is partly the profile's and partly the screen's:
   later choice of the same page's set already is let be, so the last
   choice wins however the requests arrive (one sent as a tab closes can
   overtake one still on its way); a refused change counts for nothing.
+  The order holds within one page: two pages, or a page and the one
+  loaded after it, are taken as their changes come.
   The change goes out on
   the event stream as the profile's, so the profile's other open browsers
   redraw. Jellyfin's apps never see it.

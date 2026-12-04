@@ -1863,6 +1863,24 @@ test("a switch of profile in another tab stops what plays here, and the player s
   expect(sent.filter((s) => s.route === "GET /api/v1/me").length).toBeGreaterThan(1);
 });
 
+test("a switch made in another tab, found by asking who's signed in again, stops what plays here (#221)", async () => {
+  let who: unknown = me;
+  signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  const { client } = start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await streaming();
+  who = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
+  // The window's focus asks again, before the socket says anything.
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["me"] });
+  });
+  await vi.waitFor(() => expect(screen.queryByLabelText("Video")).toBeNull());
+});
+
 test("the socket telling of a switch made here leaves what plays since alone (#221)", async () => {
   const sockets = remoteSockets();
   signedIn({

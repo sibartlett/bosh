@@ -191,6 +191,23 @@ pub struct Api {
 #[derive(Clone)]
 pub(crate) struct AppState(Arc<Inner>);
 
+/// Each page's latest choices of appearance taken, by profile, session and
+/// page; and how many changes have been taken, to tell which page's came
+/// last.
+#[derive(Default)]
+pub(crate) struct ChoiceOrders {
+    pub(crate) pages: HashMap<(Uuid, Uuid, Uuid), ChoicesTaken>,
+    pub(crate) taken: u64,
+}
+
+/// A page's latest choices of appearance taken: the number of the last
+/// that set the theme, the font set and the text size, and which change
+/// taken (of all pages') was its last.
+pub(crate) struct ChoicesTaken {
+    pub(crate) parts: [u64; 3],
+    pub(crate) last: u64,
+}
+
 /// What answers in front of the API, given its router: see
 /// [`Api::with_front`].
 pub type Front = Arc<dyn Fn(Router) -> Router + Send + Sync>;
@@ -263,7 +280,7 @@ pub(crate) struct Inner {
     /// profile, by its number, for the theme, the font set and the text
     /// size: held across the check and the write, so a choice that comes
     /// after a later one never lands over it ([`household::change_profile`]).
-    pub(crate) appearance_order: tokio::sync::Mutex<HashMap<(Uuid, Uuid, Uuid), [u64; 3]>>,
+    pub(crate) appearance_order: tokio::sync::Mutex<ChoiceOrders>,
     /// The server's language as the catalogs have it, once read
     /// ([`language`]): made here alone, and shared with what else writes
     /// words through [`Api::server_language`].
@@ -359,7 +376,7 @@ impl Api {
             moving_in: OnceLock::new(),
             restart: OnceLock::new(),
             receiving: tokio::sync::Mutex::new(()),
-            appearance_order: tokio::sync::Mutex::new(HashMap::new()),
+            appearance_order: tokio::sync::Mutex::new(ChoiceOrders::default()),
             server_language: i18n::ServerLanguage::new(),
             stopping: watch::Sender::new(false),
             stop_called: AtomicBool::new(false),

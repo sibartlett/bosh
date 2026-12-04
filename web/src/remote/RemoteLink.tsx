@@ -9,7 +9,7 @@ import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 import type { Me } from "../api";
 import type { Opened } from "../player/store";
-import { meQuery, nowWatching } from "../signin/session";
+import { meQuery, nowWatching, profileTakenUp, takeUp } from "../signin/session";
 import { profileSwitched, startRemote, type PlayCommand } from "./socket";
 
 export function RemoteLink() {
@@ -26,7 +26,13 @@ export function RemoteLink() {
   const account = profile ? me.data?.account.id : undefined;
   const was = useRef(profile);
   useEffect(() => {
-    if (profile && was.current && profile !== was.current) profileSwitched();
+    // The first profile this page is shown, or the first after signing in again, is the one it took up.
+    if (profile && !was.current) takeUp(profile);
+    if (profile && was.current && profile !== was.current) {
+      // Asked again and found switched elsewhere (another tab): taken up as a switch here would be.
+      if (profile !== profileTakenUp() && me.data) nowWatching(client, me.data);
+      profileSwitched();
+    }
     was.current = profile;
   }, [profile]);
   useEffect(() => {
@@ -68,7 +74,6 @@ export function RemoteLink() {
  * True when it was another profile.
  */
 export async function switchedElsewhere(client: QueryClient): Promise<boolean> {
-  const was = client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
   let me: Me;
   try {
     me = await client.fetchQuery({ ...meQuery, staleTime: 0 });
@@ -76,7 +81,9 @@ export async function switchedElsewhere(client: QueryClient): Promise<boolean> {
     // Signed out, or out of reach: the pages' own asking says so.
     return false;
   }
-  if (me.profile.id === was) return false;
+  // Compared with the profile taken up here, not the one asked for last:
+  // asked again meanwhile (the window's focus), that may be the new one.
+  if (me.profile.id === profileTakenUp()) return false;
   nowWatching(client, me);
   return true;
 }

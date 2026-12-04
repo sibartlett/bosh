@@ -298,13 +298,15 @@
 .p-skip-intro {
   transition: opacity 0.25s;
 }
-/* Out of the column's flow, where it was (the column's foot): notices above it settle down. */
 .p-skip-intro.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
+/* At the column's foot, out of its flow where it was: notices above it settle down. */
+.p-skip-intro.is-out:last-child {
   position: absolute;
   right: 0;
   bottom: 0;
-  opacity: 0;
-  pointer-events: none;
 }
 .p-pill[hidden],
 .p-notice[hidden],
