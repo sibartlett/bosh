@@ -743,7 +743,7 @@ span.live.is-stale:before {
 .wl-row.is-problem .wl-who > .adm-icon {
   color: var(--color-danger);
 }
-.wl-who > span:focus {
+.wl-who > span:focus:not(:focus-visible) {
   outline: none;
 }
 .wl-now {
@@ -850,8 +850,40 @@ span.live.is-stale:before {
   color: var(--color-muted);
   text-wrap: pretty;
 }
-/* Narrower: a row stacks, in the same order, under its name. */
+/* Narrower, or where subgrid isn't known (older TV browsers): a row
+   stacks, in the same order, under its name. */
 @container (max-width: 760px) {
+  .wl-list {
+    display: block;
+    padding: 0 14px;
+  }
+  .wl-group,
+  .wl-rows {
+    display: block;
+  }
+  .wl-row {
+    grid-template-columns: 18px minmax(0, 1fr);
+    column-gap: 10px;
+    row-gap: 4px;
+  }
+  .wl-who {
+    grid-column: 1 / -1;
+  }
+  .wl-now,
+  .wl-last,
+  .wl-acts,
+  .wl-fail {
+    grid-column: 2;
+  }
+  .wl-acts {
+    justify-content: flex-start;
+    margin: 0 0 -6px -10px;
+  }
+  .wl-fail {
+    margin-top: 4px;
+  }
+}
+@supports not (grid-template-columns: subgrid) {
   .wl-list {
     display: block;
     padding: 0 14px;

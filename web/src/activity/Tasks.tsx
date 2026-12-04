@@ -4,7 +4,7 @@
 // the last 24 hours; then History, a row per finished job from the job
 // record, filtered by kind (the address keeps it) and by failures.
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { count, duration } from "../format";
@@ -64,6 +64,7 @@ export function Tasks() {
     [params, setParams],
   );
   useRetriesSaid(background.data);
+  const onRowFocus = useKeptFocus();
 
   if (kinds.isPending) {
     return (
@@ -82,7 +83,8 @@ export function Tasks() {
     previewStats: stats.data?.items.find((k) => k.kind === "playback.previews"),
     now: new Date(),
     zone: knownZone(stats.data?.time_zone),
-    move: moving ? move.data : undefined,
+    // Not a move an earlier visit left in the cache.
+    move: moving && move.isFetchedAfterMount ? move.data : undefined,
   });
   return (
     <>
@@ -92,7 +94,7 @@ export function Tasks() {
       )}
       <h2 className="sr-only">{t("tasks.cardsHeading")}</h2>
       <div className="wl-wrap">
-        <div className="wl-list">
+        <div className="wl-list" onFocus={onRowFocus}>
           {GROUPS.map((group) => {
             const rows = cards.filter((card) => groupOf(card) === group);
             if (!rows.length) return null;
@@ -118,6 +120,36 @@ export function Tasks() {
       <TaskHistory headRef={historyHead} />
     </>
   );
+}
+
+/**
+ * Keeps focus in a row that moves to another group (a new list, so a new
+ * row): the button that had it, found again by the row's name and its
+ * action, else the row's name. Focus moved elsewhere on purpose is left be.
+ */
+function useKeptFocus() {
+  const had = useRef<{ el: HTMLElement; name: string; action?: string } | null>(null);
+  useLayoutEffect(() => {
+    const was = had.current;
+    if (!was) return;
+    if (was.el.isConnected) {
+      if (document.activeElement !== was.el) had.current = null;
+      return;
+    }
+    if (document.activeElement && document.activeElement !== document.body) {
+      had.current = null;
+      return;
+    }
+    const name = document.getElementById(was.name);
+    const target =
+      (was.action && name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${was.action}"]`)) || name;
+    target?.focus();
+    had.current = target ? { el: target, name: was.name, action: target.dataset.action } : null;
+  });
+  return (event: FocusEvent<HTMLElement>) => {
+    const name = event.target.closest("li.wl-row")?.getAttribute("aria-labelledby");
+    had.current = name ? { el: event.target, name, action: event.target.dataset.action } : null;
+  };
 }
 
 /**

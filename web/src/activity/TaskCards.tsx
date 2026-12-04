@@ -68,6 +68,8 @@ export interface CardModel {
   title?: string;
   /** Waits for a time: quiet hours, or a failed run's next try. */
   timed?: boolean;
+  /** Turned off everywhere. */
+  off?: boolean;
   /** How far the one video it's on has got, after the state: "· 38 %". */
   pct?: number;
   line?: string;
@@ -109,9 +111,12 @@ export function cardModels(data: CardData): CardModel[] {
 /** A row's group: what's working; what needs attention (it can't run, or failed); what waits for a time; what's up to date; what's paused. */
 export function groupOf(card: CardModel): Group {
   if (card.tone === "busy") return "working";
-  if (card.tone === "paused") return "paused";
-  if (card.tone === "problem" || card.fails || card.trying) return "attention";
+  // Turned off is set aside by hand, as a pause is.
+  if (card.tone === "paused" || card.off) return "paused";
+  if (card.tone === "problem") return "attention";
+  // Waiting goes where its work is, failures or not: about to run, or at a time.
   if (card.tone === "waiting") return card.timed ? "scheduled" : "working";
+  if (card.fails || card.trying) return "attention";
   // Up to date and next at a time: a kind that runs on a schedule waits for it.
   return card.icon === "clock" ? "scheduled" : "done";
 }
@@ -129,7 +134,9 @@ function movingState(move: MoveState | undefined): Pick<CardModel, "state" | "pr
   const run = move?.state === "running" ? move.run : null;
   if (!run || !run.steps.length) return null;
   const all = run.steps.length;
-  const at = Math.max(0, run.steps.indexOf(run.step)) + 1;
+  const at = run.steps.indexOf(run.step) + 1;
+  // A step it doesn't list: said by name, with no place among the rest.
+  if (!at) return { state: stepName(run.step) };
   return {
     state: tr("tasks.state.movingStep", { step: stepName(run.step), at, all }),
     progress: { done: at - 0.5, total: all, unit: "steps", label: tr("tasks.state.movingBar", { at, all }) },
@@ -176,11 +183,15 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const extra: Action[] = id === "backups" ? ["backupNow"] : id === "guide" ? ["updateNow"] : [];
   if (id === "moving") {
     if (!state("running") && !state("waiting") && !state("retrying") && !state("paused")) return null;
-    const waiting = data.move?.state === "waiting_for_plex" || data.move?.state === "needs_sign_in";
+    if (state("paused"))
+      return { id, tone: "paused", icon: "pause", state: tr("tasks.state.paused"), actions: ["open"] };
+    // Signing in again is the owner's to do; Plex not answering, Bosh asks again by itself.
+    const signIn = data.move?.state === "needs_sign_in";
+    const waiting = signIn || data.move?.state === "waiting_for_plex" || !state("running");
     return {
       id,
-      tone: waiting ? "waiting" : "busy",
-      icon: waiting ? "clock" : "spinner",
+      tone: signIn ? "problem" : waiting ? "waiting" : "busy",
+      icon: signIn ? "alert" : waiting ? "clock" : "spinner",
       state: tr("tasks.state.moving"),
       ...movingState(data.move),
       actions: ["open"],
@@ -408,6 +419,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       tone: "idle",
       icon: "minus",
       state: tr("tasks.previews.off"),
+      off: true,
       line: tr("tasks.previews.offLine"),
       last,
       actions: [],
@@ -658,8 +670,9 @@ export function TaskRow(props: { card: CardModel; onHistory: (id: WorkId, failed
 function focusAfter(id: WorkId, action: Action) {
   setTimeout(() => {
     const name = document.getElementById(`wl-${id}`);
-    const target = name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${action}"]`) ?? name;
-    target?.focus();
+    // The button, if it shows and takes focus (a busy one doesn't); else the name.
+    name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${action}"]`)?.focus();
+    if (!name?.closest("li")?.contains(document.activeElement)) name?.focus();
   }, 0);
 }
 
@@ -869,7 +882,8 @@ function Actions({
       data-action={action}
       kind="quiet"
       className="act-small"
-      aria-label={label}
+      // Busy, its words ("Asking…") are its name.
+      aria-label={busy ? undefined : label}
       busy={busy && t("tasks.asking")}
       onClick={onClick}
     >

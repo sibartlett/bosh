@@ -273,6 +273,46 @@ test("moving in from Plex says its step, step N of M, with a bar and Open", asyn
   expect(within(move).queryByRole("button", { name: /past runs/ })).toBeNull();
 });
 
+test("a run waiting to try again is scheduled, previews turned off are set aside, a lost Plex sign-in needs attention", async () => {
+  signedIn({
+    "GET /api/v1/jobs/kinds": () => ({
+      status: 200,
+      body: {
+        items: [
+          ...kinds([summary("live.guide", { state: "retrying" })]).items,
+          summary("moving_in.plex", { state: "running" }),
+        ],
+      },
+    }),
+    "GET /api/v1/jobs": () => ({
+      status: 200,
+      body: {
+        ...queue,
+        retrying: [
+          { id: "g", kind: "live.guide", class: "new", queued: ago(HOUR), attempts: 1, next: soon(HOUR), error: "x" },
+        ],
+        retrying_total: 1,
+      },
+    }),
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: { quiet_hours: hours, kinds: [previews({ state: "off" })] },
+    }),
+    "GET /api/v1/moving-in/plex": () => ({
+      status: 200,
+      body: { state: "needs_sign_in", signed_in: false, report: false },
+    }),
+  });
+  start("/activity/tasks");
+  const guide = await card("Live TV guide");
+  await waitFor(() => expect(within(guide).getByText(/failed and waits to try again/)).toBeTruthy());
+  expect(groupOf(await card("Live TV guide"))).toBe("Scheduled");
+  expect(groupOf(await card("Seek previews"))).toBe("Paused");
+  const move = await card("Moving in from Plex");
+  await waitFor(() => expect(within(move).getByText("Waiting for the Plex sign-in")).toBeTruthy());
+  expect(groupOf(await card("Moving in from Plex"))).toBe("Needs attention");
+});
+
 test("Make them now asks, and Back to quiet hours takes its place with focus; Pause pauses only that kind", async () => {
   let answer = previews();
   const sent = signedIn({

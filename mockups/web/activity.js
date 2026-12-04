@@ -946,8 +946,10 @@
   function groupOf(s, fails) {
     if (s.tone === "busy") return "working";
     if (s.tone === "paused") return "paused";
-    if (s.tone === "problem" || fails.length) return "attention";
+    if (s.tone === "problem") return "attention";
+    // Waiting goes where its work is, failures or not: about to run, or at a time.
     if (s.tone === "waiting") return s.icon === "clock" ? "scheduled" : "working";
+    if (fails.length) return "attention";
     return /^Next/.test(s.state) ? "scheduled" : "done";
   }
   const GROUPS = [
@@ -1010,7 +1012,7 @@
         count: false,
         label: `Moving in: step ${m.count[0] + 1} of ${m.count[1]}`,
       },
-      actions: `<a class="btn quiet small" href="${m.link}" aria-label="Open Moving in from Plex">Open</a>`,
+      actions: `<a class="btn quiet small" href="${m.link}" aria-label="Moving in from Plex: open">Open</a>`,
     });
   }
 
