@@ -22,7 +22,8 @@ matched likewise, by the ids in their folders' names or `tvshow.nfo`
 (TheTVDB's and IMDb's through TMDB's find) or by searching, with their
 seasons and episodes, their artwork, cast, creators and guest stars
 ([Identifying](#identifying)); each matched work's chosen poster and backdrop
-fetched into the blob store, as a job after matching and on a schedule,
+fetched into the blob store, as a job queued as each batch of works is
+matched, after matching, and on a schedule,
 from the public internet only, kept only if it's a JPEG, PNG, WebP or
 GIF, and tried again later, waiting longer each time, when it can't be.
 In `crates/playback`, the probe, as a job that
@@ -572,8 +573,9 @@ whole, never an episode alone. A TMDB id is looked up; a TheTVDB or IMDb
 id goes through TMDB's find; else TMDB's TV search by the show's title
 and its first year, scored as movies are without runtimes (a show's files
 don't tell it apart), with close calls kept. A match fetches the show,
-then each season (at most 100, with at most 500 episodes each and 20
-guest stars an episode), in the library's language, and writes them: each
+then its seasons (at most 100, with at most 500 episodes each and 20
+guest stars an episode), twenty a request appended to the show's own
+answer, in the library's language, and writes them: each
 season and episode found by its number or made, so the show lists the
 episodes not here yet, each with its title, summary, air date, runtime,
 rating, still, guest stars, director and writer; its aired and absolute

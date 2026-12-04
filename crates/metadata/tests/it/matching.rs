@@ -750,3 +750,25 @@ async fn a_box_sets_parts_and_pictures_are_read_once_its_film_is_matched() {
     s.run().await;
     assert_eq!(s.fake.requests(), asked, "read once until its films change");
 }
+
+#[tokio::test]
+async fn pictures_are_queued_as_each_batch_is_matched() {
+    // Fetching pictures is queued once a batch is written, not only when
+    // the whole run ends: a run that fails after it leaves it queued.
+    let s = setup().await;
+    s.add("Heat", Some(1995), &[("tmdb", "949")]).await;
+    s.add("Heat Wave", Some(1990), &[("tmdb", "4000")]).await;
+    s.fake.fail("4000");
+    let context = Context::new(s.clock.clone(), Arc::new(SeededRandom::new(3)));
+    let jobs = jobs::Jobs::builder(context, s.db.clone()).handler(s.matcher.clone()).build();
+    tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.run().await.unwrap() }
+    });
+    let mut queued = jobs.changes(metadata::FETCH);
+    metadata::queue(&jobs, s.library, jobs::Class::New).await.unwrap();
+    let change = tokio::time::timeout(Duration::from_secs(60), queued.recv()).await.unwrap().unwrap();
+    assert_eq!(change.subject, "");
+    let works = s.works().await;
+    assert!(works.iter().any(|(title, _, origin)| title == "Heat" && origin == "provider"), "{works:?}");
+}

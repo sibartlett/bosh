@@ -4,7 +4,7 @@
 //! searching for its title and year and scoring the candidates as movies'
 //! are (without runtimes, which a show's files don't tell apart). A show
 //! matched takes the provider's metadata, then its seasons and episodes,
-//! each season asked for in turn (catalog.md#kinds): episodes the files
+//! as many seasons a request as the provider answers for (catalog.md#kinds): episodes the files
 //! don't have yet are listed, and those numbered absolutely or by date move
 //! to their seasons.
 //!
@@ -63,6 +63,7 @@ impl Matcher {
             }
             let works = self.catalog.unmatched_works(library, "show", tried_before, after, BATCH).await?;
             let Some(last) = works.last() else { break };
+            let found_before = matched.matched + matched.merged;
             after = Some((last.added, last.id));
             let (works, asked_in) = (&works, asked_in.as_str());
             let outcomes: Vec<(usize, Result<Outcome, MatchError>)> = stream::iter(0..works.len())
@@ -119,6 +120,9 @@ impl Matcher {
                     }
                     Err(err) => failed = failed.or(Some(err)),
                 }
+            }
+            if matched.matched + matched.merged > found_before {
+                self.pictures_due().await;
             }
             if let Some(err) = failed {
                 return Err(err);
@@ -259,12 +263,8 @@ pub async fn fetch(
     language: &str,
 ) -> Result<Option<FoundShow>, ProviderError> {
     let Some(show) = provider.show(id, language).await? else { return Ok(None) };
-    let mut seasons = Vec::new();
-    for summary in show.seasons.iter().take(SEASONS_AT_MOST) {
-        if let Some(season) = provider.season(id, summary.number, language).await? {
-            seasons.push(season);
-        }
-    }
+    let numbers: Vec<u32> = show.seasons.iter().take(SEASONS_AT_MOST).map(|s| s.number).collect();
+    let seasons = provider.seasons(id, &numbers, language).await?;
     Ok(Some(FoundShow { show, seasons }))
 }
 

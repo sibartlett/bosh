@@ -1,8 +1,9 @@
 //! The `tmdb` integration ([scanning.md](../../../specs/scanning.md#providers)):
 //! The Movie Database, a `MetadataProvider` for movies, shows and the
 //! people in them. A movie or show is asked for once with its credits, age
-//! ratings and pictures (`append_to_response`); a show's seasons each on
-//! their own, with their episodes; a person on their own.
+//! ratings and pictures (`append_to_response`); a show's seasons, with
+//! their episodes, up to twenty a call, appended to the show's own answer;
+//! a person on their own.
 //!
 //! A connection takes one secret, the owner's API key: TMDB's v3 key (sent
 //! as `api_key`) or its v4 read access token (sent as a bearer token).
@@ -51,6 +52,9 @@ const ANSWER_AT_MOST: usize = 1024 * 1024;
 /// pictures: a blockbuster's whole crew and untagged backdrops can pass a
 /// MiB.
 const MOVIE_AT_MOST: usize = 8 * 1024 * 1024;
+/// The most seasons asked for in one call: TMDB appends at most 20
+/// answers to one.
+const SEASONS_A_CALL: usize = 20;
 /// How long one call to TMDB may take.
 const CALL_TIMEOUT: Duration = Duration::from_secs(20);
 
@@ -419,6 +423,55 @@ impl MetadataProvider for Client {
             let found: Option<tv::TmdbSeason> =
                 self.get_json_up_to(&["tv", show, "season", &season], &[("language", language)], MOVIE_AT_MOST).await?;
             Ok(found.map(|season| season.into_season(number)))
+        })
+    }
+
+    /// Up to [`SEASONS_A_CALL`] seasons a request, appended to the show's
+    /// own answer; a batch whose answer can't be read (too large, say) or
+    /// doesn't come is asked for a season at a time, as is a season the
+    /// answer leaves out.
+    fn seasons<'a>(
+        &'a self,
+        show: &'a str,
+        numbers: &'a [u32],
+        language: &'a str,
+    ) -> BoxFuture<'a, metadata_api::Result<Vec<Season>>> {
+        Box::pin(async move {
+            if !is_id(show) {
+                return Ok(Vec::new());
+            }
+            let mut seasons = Vec::new();
+            for batch in numbers.chunks(SEASONS_A_CALL) {
+                let names: Vec<String> = batch.iter().map(|n| format!("season/{n}")).collect();
+                let appended = names.join(",");
+                let query = [("language", language), ("append_to_response", appended.as_str())];
+                let answer: Option<tv::AppendedSeasons> =
+                    match self.get_json_up_to(&["tv", show], &query, MOVIE_AT_MOST).await {
+                        // Too large to read, or too long to come: a season
+                        // at a time, as each of those comes sooner.
+                        Err(ProviderError::Malformed(_) | ProviderError::Unavailable(_)) if batch.len() > 1 => {
+                            for number in batch {
+                                if let Some(season) = self.season(show, *number, language).await? {
+                                    seasons.push(season);
+                                }
+                            }
+                            continue;
+                        }
+                        answer => answer?,
+                    };
+                let Some(tv::AppendedSeasons(mut found)) = answer else { return Ok(seasons) };
+                for number in batch {
+                    if let Some(at) = found.iter().position(|(n, _)| n == number) {
+                        let (_, season) = found.swap_remove(at);
+                        seasons.push(season.into_season(*number));
+                    // The show lists it, so one left out is asked for on
+                    // its own: a 404 then says it has none.
+                    } else if let Some(season) = self.season(show, *number, language).await? {
+                        seasons.push(season);
+                    }
+                }
+            }
+            Ok(seasons)
         })
     }
 

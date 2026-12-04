@@ -283,6 +283,46 @@ impl TmdbShow {
     }
 }
 
+/// A show's answer with seasons appended (`append_to_response=season/1,…`):
+/// only the seasons are read, each as its own answer would be, and the
+/// rest passed over unread.
+pub(crate) struct AppendedSeasons(pub(crate) Vec<(u32, TmdbSeason)>);
+
+impl<'de> Deserialize<'de> for AppendedSeasons {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Seasons;
+        impl<'de> serde::de::Visitor<'de> for Seasons {
+            type Value = AppendedSeasons;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a show")
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let mut seasons = Vec::new();
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.strip_prefix("season/").and_then(|n| n.parse::<u32>().ok()) {
+                        Some(number) => {
+                            // One without its number isn't a season: an
+                            // error in its place, say.
+                            if let Some(season) = map.next_value::<Option<TmdbSeason>>()?
+                                && season.season_number.is_some()
+                            {
+                                seasons.push((number, season));
+                            }
+                        }
+                        None => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(AppendedSeasons(seasons))
+            }
+        }
+        deserializer.deserialize_map(Seasons)
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct TmdbSeason {
     #[serde(default)]

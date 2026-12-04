@@ -177,6 +177,10 @@ async fn a_show_found_by_search_takes_its_seasons_and_episodes() {
     s.numbered("Severance", "Severance", 1, 1).await;
     let matched = s.run().await;
     assert_eq!(matched.matched, 1, "{matched:?}");
+    // Its three seasons in one request, beside the show's own.
+    let paths = s.fake.paths();
+    assert!(!paths.iter().any(|p| p.contains("/season/")), "{paths:?}");
+    assert_eq!(paths.iter().filter(|p| p.ends_with("/tv/95396")).count(), 2, "{paths:?}");
     assert_eq!(
         s.episodes().await,
         [
