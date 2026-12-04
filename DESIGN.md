@@ -2988,6 +2988,12 @@ says what it does and that no address leaves the server.
     file's own heading (whose list, which month, when read). A file Bosh
     can't read is an error on the field naming what it reads: `.mmdb`
     files like DB-IP's or MaxMind's GeoLite2 Country.
+  - **Set in the config file** (`places_file`, built in G1, not drawn):
+    the switch on and disabled, no choice of list, the path read-only in
+    a `well` field with no border, its hint naming `places_file`, and no
+    **Use this file**. The facts and credit as for a file.
+- In the web client the section follows Casting's devices and AirPlay
+  pairings, the network's other sections, before the later note.
 - Turning it off deletes the downloaded list, and places go at once.
 - Phones: one column; the choice keeps its two segments.
 

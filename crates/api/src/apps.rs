@@ -18,6 +18,7 @@ use crate::AppState;
 use crate::auth::error;
 use crate::error::ApiError;
 use crate::household::on_home_network;
+use crate::places::{PlaceView, place_of};
 use crate::time::rfc3339;
 
 /// A profile something is signed in as.
@@ -65,6 +66,9 @@ pub(crate) struct JellyfinAppView {
     address: String,
     /// It signed in from a local network's address.
     home_network: bool,
+    /// Where its address is (ops.md#places-for-addresses); none when the
+    /// address is unknown.
+    place: Option<PlaceView>,
     /// When it signed in.
     created: String,
     last_used: String,
@@ -95,7 +99,7 @@ pub(crate) struct AppsView {
     app_passwords: Vec<AppPasswordView>,
 }
 
-fn jellyfin_view(app: JellyfinApp) -> JellyfinAppView {
+fn jellyfin_view(state: &AppState, app: JellyfinApp) -> JellyfinAppView {
     let signed_in_by = match app.signed_in_by {
         SignedInBy::Password => SignedInByView::Password,
         SignedInBy::QuickConnect { approved_by } => {
@@ -108,6 +112,7 @@ fn jellyfin_view(app: JellyfinApp) -> JellyfinAppView {
     JellyfinAppView {
         id: app.id,
         home_network: on_home_network(&app.address),
+        place: place_of(state, &app.address),
         app: app.app,
         device: app.device,
         version: app.version,
@@ -147,7 +152,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
     let viewer = with_session!(state, headers);
     match state.accounts.apps(&viewer).await {
         Ok(apps) => Json(AppsView {
-            jellyfin: apps.jellyfin.into_iter().map(jellyfin_view).collect(),
+            jellyfin: apps.jellyfin.into_iter().map(|app| jellyfin_view(&state, app)).collect(),
             app_passwords: apps.app_passwords.into_iter().map(app_password_view).collect(),
         })
         .into_response(),

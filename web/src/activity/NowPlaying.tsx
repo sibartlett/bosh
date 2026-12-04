@@ -12,6 +12,7 @@ import { useSay } from "../settings/common";
 import { mbpsOf, sessionsQuery, type Session, type Sessions } from "./data";
 import { SessionCard } from "./SessionCard";
 import { StopDialog, type Stopped } from "./StopDialog";
+import { PlacesCredit } from "../places";
 
 /** The time now, a second at a time, for the positions as they move on. */
 function useSecond(): number {
@@ -91,6 +92,7 @@ export function NowPlaying() {
           {t("empty.line")}
         </EmptyState>
       )}
+      <PlacesCredit places={shown.map((s) => s.place)} className="mt-5" />
       {stopping && <StopDialog session={stopping} onClose={() => setStopping(null)} onStopped={stopped} />}
     </>
   );

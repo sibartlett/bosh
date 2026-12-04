@@ -776,6 +776,8 @@ or a country. It fills the place wherever the web client shows an address
 (Account → Sessions, Quick Connect, Apps and devices, a user's sessions in
 Settings → Users, Activity, an opened log line;
 [web.md](web.md#administration), DESIGN.md → Places for addresses).
+Built (G1, the `places` crate), but for the proxy line below, which waits
+for phase 1d.
 
 - **Off by default.** Turning it on fetches a file from an outside service;
   like update checks, that waits until an administrator turns it on, in
@@ -789,12 +791,19 @@ Settings → Users, Activity, an opened log line;
   fe80::/10), as Quick Connect already decides it; unreliable behind a
   proxy until phase 1d, [#237](https://github.com/sibartlett/bosh/issues/237));
   a private network (RFC 1918, 100.64.0.0/10, fc00::/7), named Tailscale
-  in 100.64.0.0/10, Tailscale's range; then the country, as an ISO 3166
-  code. No list, or an address the list hasn't, answers no place, and the
-  client says "Away from home". Answers carry
-  `place: { kind: "home" | "private" | "country" | "none", network?: "tailscale", country? }`;
+  in 100.64.0.0/10 and fd7a:115c:a1e0::/48, Tailscale's ranges; then the
+  country, as an ISO 3166 code. No list, or an address the list hasn't,
+  answers no place, and the client says "Away from home". Answers carry
+  `place: { kind: "home" | "private" | "country" | "none", network?: "tailscale", country?, places_by? }`;
   the client names the country in the person's language
   (`Intl.DisplayNames`), so the server keeps no names.
+  - The server's own networks are its interfaces' private IPv4 networks
+    and IPv6 ones (a home's IPv6 network is public), read again each
+    minute. A public IPv4 network is a hosting provider's, shared with
+    strangers, so it isn't home.
+  - In a container's bridge network (Docker without the host's network),
+    the server can't see the home's, so every private address counts as
+    home, as before places; Tailscale's are still named.
 - **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
   4.0) in MaxMind DB form is 8 MB; the city one is 120 MB, and city-level
   guesses on free lists are often wrong and say more about a person than
@@ -807,16 +816,23 @@ Settings → Users, Activity, an opened log line;
   Bosh looks for the new month's once a day until it's there. A failed
   download tries again in an hour, then daily, keeping the list it has.
   More than two months since the list's month, Settings says it's out of
-  date; places still come from it.
+  date; places still come from it. The download is a `places.update` job,
+  looked at hourly, so its runs show in Activity → Tasks' History; it
+  reads at most 64 MB, unzips at most 256 MB, and goes through the
+  server's outside requests (public addresses only, its own budget).
+  The list is written beside the old one and renamed over it.
 - **Or a file** the administrator supplies, by its path on the server (or
   `places_file` in the config file, which then shows in Settings as set
-  there): any country list in MaxMind DB form, like DB-IP's or MaxMind's
-  GeoLite2 Country. Bosh reads it again when it changes and downloads
-  nothing. Its maker and month come from the file's own metadata.
+  there, and turns places on): any country list in MaxMind DB form, like
+  DB-IP's or MaxMind's GeoLite2 Country, by its absolute path, ending
+  `.mmdb`. Bosh reads it again when it changes (it looks every 30
+  seconds), keeping the list it read until the new one reads whole, and
+  downloads nothing. Its maker and month come from the file's own
+  metadata.
 - **Credit**: DB-IP's license asks for a link to db-ip.com on each page
-  that shows its results, worded "IP Geolocation by DB-IP". Every answer
-  that carries a country also carries `places_by`, the list's credit: its
-  words and link. Bosh knows DB-IP's and MaxMind's GeoLite2 wording, by
+  that shows its results, worded "IP Geolocation by DB-IP". Every place
+  that is a country also carries `places_by`, the list's credit: its
+  words and link (in the place, as some answers are bare lists). Bosh knows DB-IP's and MaxMind's GeoLite2 wording, by
   the file's metadata; another maker's file gives its own description and
   no link. The web client shows it at the foot of each list or section
   that shows a country, and in Settings with the license named. Whether a
@@ -825,10 +841,12 @@ Settings → Users, Activity, an opened log line;
 - **Turning it off** deletes `places/`. Backups leave the list out: it's
   downloaded again.
 - **API**: `GET`/`PATCH /api/v1/network/places` (administrators): on or
-  off, the source (`dbip` or a file's path), and the state: `downloading`
-  (with bytes), `ready` (list, month, updated), `failed` (reason, next try,
-  with or without a list), or a file it can't read. `POST
-  /api/v1/network/places/update` tries now.
+  off, the source (`dbip` or `file`, with the file's path), and the state:
+  `off`, `downloading` (with bytes), `ready` (list, month, updated),
+  `failed` (no list: reason, next try), `stale` (out of date, with since
+  when), `waiting` (a file chosen, with no path yet), or `unreadable` (a
+  file it can't use, and why). `POST /api/v1/network/places/update`
+  tries now, or reads the file again.
 - **Other clients**: Jellyfin apps don't see places; their answers are as
   Jellyfin's.
 

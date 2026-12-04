@@ -28,6 +28,7 @@ use crate::auth::{error, session};
 use crate::error::{ApiError, ErrorCode};
 use crate::events::{Audience, Event, EventType, Hub};
 use crate::household::{on_home_network, picture_address};
+use crate::places::{PlaceView, place_of, place_of_ip};
 use crate::play::{OutputAnswer, PlayMethod, QualityName};
 use crate::{AppState, time::rfc3339};
 
@@ -69,6 +70,8 @@ pub(crate) struct ActivitySession {
     home: Option<bool>,
     /// The address it plays from, where known.
     address: Option<String>,
+    /// Where that address is (ops.md#places-for-addresses).
+    place: Option<PlaceView>,
     method: PlayMethod,
     /// Why it plays this way, as `/play`'s decision's keys.
     reasons: Vec<String>,
@@ -248,7 +251,13 @@ pub(crate) async fn sessions(State(state): State<AppState>, headers: HeaderMap) 
         items.extend(watching.into_iter().map(|s| (s.started_ms, live_view(s, &profiles))));
         items.sort_by_key(|item| std::cmp::Reverse(item.0));
     }
-    let items = items.into_iter().map(|(_, item)| item).collect();
+    let items = items
+        .into_iter()
+        .map(|(_, mut item)| {
+            item.place = item.address.as_deref().and_then(|a| place_of(&state, a));
+            item
+        })
+        .collect();
     Json(ActivitySessions { items, totals }).into_response()
 }
 
@@ -282,6 +291,9 @@ pub(crate) struct SendingTo {
     /// Whether it's on the home network; null for the shared line, which
     /// can be both.
     home: Option<bool>,
+    /// Where its address is (ops.md#places-for-addresses); null for the
+    /// shared line.
+    place: Option<PlaceView>,
     /// What it's sent now, in kbps: over the last 10 seconds.
     kbps: u64,
 }
@@ -330,6 +342,7 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
                     user_agent: d.user_agent,
                     cast_by: None,
                 }),
+                place: s.client.address.map(|a| place_of_ip(&state, a.to_canonical())),
                 address: s.client.address.map(|a| a.to_canonical().to_string()),
                 // Up: a client sent anything is never at 0.
                 kbps: s.rate.saturating_mul(8).div_ceil(1000),
@@ -470,6 +483,7 @@ fn live_view(s: LiveSession, profiles: &HashMap<Uuid, Profile>) -> ActivitySessi
         started: rfc3339(s.started_ms),
         home: s.address.map(|a| on_home_network(&a.to_string())),
         address: s.address.map(|a| a.to_string()),
+        place: None,
         method: match s.delivery {
             Delivery::Ts => PlayMethod::Direct,
             Delivery::Hls => PlayMethod::Remux,
@@ -534,6 +548,7 @@ fn view(
         started: rfc3339(s.started_ms),
         home: s.address.map(|a| on_home_network(&a.to_string())),
         address: s.address.map(|a| a.to_string()),
+        place: None,
         method: PlayMethod::of(s.method),
         reasons: s.reasons.iter().map(|r| r.as_str().to_owned()).collect(),
         output: s.output.as_ref().map(OutputAnswer::from),

@@ -6,6 +6,7 @@ import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { when } from "../format";
+import { PlaceLine, PlacesCredit } from "../places";
 import { asError, useSay } from "../settings/common";
 import { Badge, Button, Dialog, Icon, Notice, Problem, Skeleton, Stale } from "../ui";
 import { appsQuery, browserOf, sessionsQuery, type Session } from "./data";
@@ -98,6 +99,7 @@ export function SessionsArea() {
             <Button onClick={() => setAsking(true)}>{t("sessions.everywhere")}</Button>
             <p className="text-sm text-muted">{t("sessions.everywhereHint")}</p>
           </div>
+          <PlacesCredit places={all.map((s) => s.place)} />
         </div>
       )}
       {asking && (
@@ -143,7 +145,8 @@ function Row({ session, busy, held, onEnd }: { session: Session; busy: boolean; 
           {session.current && <Badge tone="ok">{t("sessions.thisBrowser")}</Badge>}
         </strong>
         <small className="text-sm text-muted">
-          {`${t("sessions.from", { address: session.address })} · ${t("sessions.profile", { name: session.profile.name })}`}
+          <PlaceLine place={session.place} address={session.address} />
+          {` · ${t("sessions.profile", { name: session.profile.name })}`}
         </small>
         <small className="text-sm text-muted">
           {session.current ? t("sessions.firstNow", { first }) : t("sessions.firstLast", { first, last })}

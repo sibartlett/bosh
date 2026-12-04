@@ -38,6 +38,7 @@ metadata = { path = "crates/metadata" }
 metadata-api = { path = "crates/metadata-api" }
 metadata-tmdb = { path = "crates/metadata-tmdb" }
 moving-in = { path = "crates/moving-in" }
+places = { path = "crates/places" }
 playback = { path = "crates/playback" }
 scan = { path = "crates/scan" }
 schedulesdirect = { path = "crates/schedulesdirect" }

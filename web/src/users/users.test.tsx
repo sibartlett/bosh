@@ -729,3 +729,29 @@ test("an administrator's invitation offers Withdraw to the owner alone", async (
     cleanup();
   }
 });
+
+test("an account's sign-ins say where each is, with the list's credit when a country shows", async () => {
+  const dbip = { text: "IP Geolocation by DB-IP", link: "https://db-ip.com" };
+  signedIn({
+    [`GET /api/v1/accounts/${PRIYA_A}/sessions`]: () => ({
+      status: 200,
+      body: [
+        {
+          id: "s9",
+          profile: { id: PRIYA, name: "Priya" },
+          user_agent:
+            "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Safari/604.1",
+          address: "203.0.113.42",
+          place: { kind: "country", country: "PT", places_by: dbip },
+          created: "2026-10-04T18:30:00Z",
+          last_used: "2026-11-02T07:55:00Z",
+          current: false,
+        },
+      ],
+    }),
+  });
+  start(`/settings/users/a/${PRIYA_A}`);
+  const line = (await screen.findByText("203.0.113.42")).closest("small") as HTMLElement;
+  expect(line.textContent).toMatch(/^Portugal · 203\.0\.113\.42 · As Priya · last used /);
+  expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
+});

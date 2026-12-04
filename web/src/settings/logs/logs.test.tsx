@@ -201,3 +201,20 @@ test("copying the lines copies the server's text, with placeholders", async () =
   const said = screen.getAllByRole("status").filter((s) => /as a support bundle has them/.test(s.textContent ?? ""));
   expect(said).toHaveLength(1);
 });
+
+test("an opened line from an address says where it is, with the list's credit", async () => {
+  const dbip = { text: "IP Geolocation by DB-IP", link: "https://db-ip.com" };
+  const from = line(4, {
+    area: "auth",
+    message: "A sign-in failed",
+    fields: { address: "203.0.113.42" },
+    place: { kind: "country", country: "PT", places_by: dbip },
+  });
+  signedIn({ "GET /api/v1/server/logs": () => ({ status: 200, body: page({ lines: [...lines, from] }) }) });
+  start("/settings/logs");
+  expect(screen.queryByText("Portugal")).toBeNull();
+  await userEvent.click(await screen.findByRole("button", { name: /A sign-in failed/ }));
+  const place = await screen.findByText("Portugal");
+  expect(place.previousElementSibling?.textContent).toBe("Place");
+  expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
+});

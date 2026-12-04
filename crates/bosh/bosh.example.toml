@@ -25,3 +25,8 @@
 # from PATH].
 # ffmpeg = "/usr/bin/ffmpeg"
 # ffprobe = "/usr/bin/ffprobe"
+
+# A country list in MaxMind DB form (DB-IP's or MaxMind's GeoLite2
+# Country), for places beside addresses: Bosh reads it again when it
+# changes, and downloads nothing. Settings → Network shows it as set here.
+# places_file = "/var/lib/bosh/dbip-country-lite.mmdb"

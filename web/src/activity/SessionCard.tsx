@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { clock } from "../format";
+import { PlaceLine, placeName } from "../places";
 import { Face } from "../signin/Face";
 import { Icon, type IconName } from "../ui";
 import { qualityName } from "../quality";
@@ -142,12 +143,7 @@ export function SessionCard({
               <bdi>{device}</bdi> · <bdi>{appName(session)}</bdi>
             </small>
           </span>
-          {session.home != null && (
-            <span className={session.home ? "where is-home" : "where"}>
-              <Icon name={session.home ? "home" : "pin"} />
-              {session.home ? t("card.home") : t("card.away")}
-            </span>
-          )}
+          {session.home != null && <Where session={session} />}
         </div>
         <div className="sess-how">
           <span className="mode-pill">{modeWords(session)}</span>
@@ -261,7 +257,12 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
               : t("details.awayNetwork")}
           {session.address && (
             <>
-              , <span className="mono">{session.address}</span>
+              {", "}
+              {session.place?.kind === "country" ? (
+                <PlaceLine place={session.place} address={session.address} />
+              ) : (
+                <span className="mono">{session.address}</span>
+              )}
             </>
           )}
         </dd>
@@ -279,5 +280,38 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
         <dd>{timeOf(new Date(session.started))}</dd>
       </dl>
     </>
+  );
+}
+
+/**
+ * Home, or away: the country's name in its place when the list places the
+ * address, cut if it's long, whole in its title and the details' Network
+ * row; screen readers hear "Away, United Kingdom".
+ */
+function Where({ session }: { session: Session }) {
+  const { t } = useTranslation("activity");
+  if (session.home) {
+    return (
+      <span className="where is-home">
+        <Icon name="home" />
+        {t("card.home")}
+      </span>
+    );
+  }
+  if (session.place?.kind === "country") {
+    const name = placeName(session.place);
+    return (
+      <span className="where" title={name}>
+        <Icon name="pin" />
+        <span className="sr-only">{t("card.awayIn")}</span>
+        <span className="where-name">{name}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="where">
+      <Icon name="pin" />
+      {t("card.away")}
+    </span>
   );
 }

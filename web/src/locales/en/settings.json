@@ -100,7 +100,7 @@
     }
   },
   "network": {
-    "line": "Casting to TVs on your network: Google Cast and AirPlay devices.",
+    "line": "Casting to TVs on your network, and where addresses are.",
     "later": "Watching away from home, the server's addresses and relays come in a later version of Bosh.",
     "castingOn": "Casting on. Saved.",
     "castingOff": "Casting off. Saved.",
@@ -141,6 +141,82 @@
       "title": "Forget the pairing with {{name}}?",
       "confirm": "Forget the pairing",
       "more": "The next cast to it asks for a new PIN, unless it's open to everyone on your network."
+    },
+    "places": {
+      "title": "Places for addresses",
+      "line": "The country an address outside your home is in, shown beside it in Sessions, Quick Connect, Apps and devices, and Activity. Bosh looks each one up in a list on this server: no address is sent anywhere.",
+      "show": "Show places",
+      "offHint": "Off: addresses show alone. Turned on, Bosh downloads DB-IP’s free country list from db-ip.com, about 8 MB, and a new one each month.",
+      "useFile": "Use a file on this server instead",
+      "source": "The list",
+      "dbip": "DB-IP’s, updated monthly",
+      "file": "A file on this server",
+      "pill": {
+        "downloading": "Downloading",
+        "ready": "Working",
+        "failed": "Not downloaded",
+        "stale": "Out of date",
+        "unreadable": "Can’t read the file"
+      },
+      "downloading": "Downloading {{month}}’s list from db-ip.com…",
+      "downloadingSoon": "Downloading the list from db-ip.com…",
+      "got": "{{got}} of {{of}} MB",
+      "gotSoFar": "{{got}} MB",
+      "bar": "Downloading the country list",
+      "untilIn": "Until it’s in, addresses show without a place.",
+      "facts": {
+        "list": "List",
+        "updated": "Updated",
+        "read": "Read",
+        "next": "Next"
+      },
+      "lists": {
+        "dbip": "DB-IP’s free country list, {{month}}",
+        "dbipNoMonth": "DB-IP’s free country list",
+        "geolite2": "MaxMind’s GeoLite2 Country, {{month}}",
+        "geolite2NoMonth": "MaxMind’s GeoLite2 Country",
+        "other": "{{name}}, {{month}}",
+        "otherNoMonth": "{{name}}"
+      },
+      "nextMonth": "In early {{month}}, when DB-IP publishes it",
+      "credits": {
+        "dbip": "<by/>, under the CC BY 4.0 license. Each page that shows a place links to DB-IP too, as the license asks.",
+        "geolite2": "<by/>, under MaxMind’s GeoLite2 license. Each page that shows a place credits MaxMind too.",
+        "other": "Places come from <by/>. Each page that shows a place says so too."
+      },
+      "failedTitle": "Couldn’t download the list.",
+      "failedMore": "{{why}} Bosh tries again at {{time}}; until then, addresses show without a place.",
+      "failedMoreDay": "{{why}} Bosh tries again {{day}}; until then, addresses show without a place.",
+      "staleTitle": "Couldn’t update since {{date}}.",
+      "staleTitleNoDate": "The list hasn’t been updated in two months.",
+      "staleMore": "{{why}} Places still come from {{month}}’s list, so a few may be out of date.",
+      "staleMoreNoWhy": "Places still come from {{month}}’s list, so a few may be out of date.",
+      "why": {
+        "unreachable": "db-ip.com didn’t answer.",
+        "answer": "db-ip.com didn’t send the list.",
+        "notAList": "What came from db-ip.com wasn’t a country list.",
+        "tooLarge": "What came from db-ip.com was larger than a country list.",
+        "notSaved": "Bosh couldn’t save it in the data folder.",
+        "other": "The download failed."
+      },
+      "tryNow": "Try now",
+      "trying": "Trying…",
+      "path": "The list’s file, on this server",
+      "pathHint": "Bosh reads it again when it changes, and downloads nothing.",
+      "pathFromConfig": "Set by places_file in the config file, bosh.toml. Bosh reads it again when it changes, and downloads nothing.",
+      "pathEmpty": "Enter the file’s path on this server.",
+      "problems": {
+        "notAList": "That file isn’t a country list Bosh can read. It reads .mmdb files, like DB-IP’s or MaxMind’s GeoLite2 Country.",
+        "notAllowed": "That file isn’t a country list Bosh can read. It reads .mmdb files, like DB-IP’s or MaxMind’s GeoLite2 Country, by their whole path.",
+        "missing": "Bosh can’t find a file at that path.",
+        "tooLarge": "That file is larger than a country list."
+      },
+      "useThisFile": "Use this file",
+      "reading": "Reading…",
+      "in": "The country list is in. Places show beside addresses.",
+      "on": "Places on. Saved.",
+      "off": "Places off. Addresses show alone; the list is deleted.",
+      "fileSaved": "Saved. Places come from that file."
     }
   },
   "playback": {
@@ -632,6 +708,7 @@
     "facts": {
       "written": "Written",
       "file": "File",
+      "place": "Place",
       "request": "Request"
     },
     "today": "Today",

@@ -12,6 +12,7 @@ import { browserOf, type Account, type Profile } from "../account/data";
 import { useHeldOpen } from "../account/parts";
 import { Face } from "../signin/Face";
 import { andList, date, when } from "../format";
+import { PlaceLine, PlacesCredit } from "../places";
 import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
 import { librariesQuery } from "../shell/Shell";
@@ -415,11 +416,8 @@ function Sessions({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <strong className="font-medium">{device.name}</strong>
                     <small className="text-sm text-muted">
-                      {t("sessions.line", {
-                        profile: session.profile.name,
-                        address: session.address,
-                        when: when(session.last_used),
-                      })}
+                      <PlaceLine place={session.place} address={session.address} />
+                      {` · ${t("sessions.as", { profile: session.profile.name })} · ${t("sessions.lastUsed", { when: when(session.last_used) })}`}
                     </small>
                   </span>
                   {session.current ? (
@@ -453,6 +451,7 @@ function Sessions({
                   {t("sessions.all")}
                 </Button>
               )}
+          <PlacesCredit places={sessions.data.map((s) => s.place)} />
         </>
       )}
       {asking && (

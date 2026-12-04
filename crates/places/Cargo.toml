@@ -1,0 +1,42 @@
+[package]
+name = "places"
+description = "Places for addresses: the home network, a private network or a country, from a country list in MaxMind DB form kept on the server"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+context.workspace = true
+db.workspace = true
+# DB-IP's list comes gzipped.
+flate2.workspace = true
+futures-util.workspace = true
+# This computer's networks, which are the home's.
+if-addrs = "0.15.0"
+integrations.workspace = true
+jobs.workspace = true
+# Reading MaxMind DB files (ISC): DB-IP's country list, or GeoLite2's.
+maxminddb = "0.33.0"
+serde.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }
+tracing.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+context = { workspace = true, features = ["test-util"] }
+integrations = { workspace = true, features = ["test-util"] }
+places = { path = ".", features = ["test-util"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread"] }
+
+[features]
+# A small country list written in MaxMind DB form, for tests.
+test-util = []
+
+[lints]
+workspace = true

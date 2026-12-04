@@ -25,6 +25,7 @@ use uuid::Uuid;
 use crate::AppState;
 use crate::auth::{PeerAddress, RoleName, device, error};
 use crate::error::{ApiError, ErrorCode};
+use crate::places::{PlaceView, place_of};
 use crate::settings::present;
 use crate::time::rfc3339;
 
@@ -280,6 +281,9 @@ pub(crate) struct SessionView {
     /// through a proxy, or through a container's address translation
     /// (Docker Desktop, a published port), looks local too.
     home_network: bool,
+    /// Where its address is (ops.md#places-for-addresses); none for an
+    /// address that isn't one.
+    place: Option<PlaceView>,
     created: String,
     last_used: String,
     /// It's this session.
@@ -291,10 +295,11 @@ pub(crate) fn on_home_network(address: &str) -> bool {
     address.parse::<std::net::IpAddr>().is_ok_and(playback::network::home)
 }
 
-fn session_view(s: Session, current: Uuid) -> SessionView {
+fn session_view(state: &AppState, s: Session, current: Uuid) -> SessionView {
     SessionView {
         current: s.id == current,
         home_network: on_home_network(&s.address),
+        place: place_of(state, &s.address),
         id: s.id,
         profile: SessionProfile { id: s.profile, name: s.profile_name },
         user_agent: s.user_agent,
@@ -436,7 +441,7 @@ pub(crate) async fn own_sessions(State(state): State<AppState>, headers: HeaderM
 
 async fn sessions_of(state: &AppState, viewer: &SessionViewer, account: Uuid) -> Response {
     answer(state.accounts.sessions(viewer, account).await, |sessions| {
-        sessions.into_iter().map(|s| session_view(s, viewer.session)).collect::<Vec<_>>()
+        sessions.into_iter().map(|s| session_view(state, s, viewer.session)).collect::<Vec<_>>()
     })
 }
 

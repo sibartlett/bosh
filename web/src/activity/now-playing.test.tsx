@@ -250,3 +250,33 @@ test("Live says a page left for another address was without its stream, and is l
   await waitFor(() => expect(screen.queryByText("Live updates stopped.")).toBeNull());
   expect(screen.getByText("Live")).toBeTruthy();
 });
+
+test("a session away names its country on the card, with the list's credit under the sessions", async () => {
+  const dbip = { text: "IP Geolocation by DB-IP", link: "https://db-ip.com" };
+  signedIn({
+    "GET /api/v1/activity/sessions": () => ({
+      status: 200,
+      body: {
+        items: [
+          { ...priya, address: "203.0.113.42", place: { kind: "country", country: "PT", places_by: dbip } },
+          kids,
+        ],
+        totals,
+      },
+    }),
+  });
+  start("/activity");
+  const card = await screen.findByRole("listitem", { name: "Slow Horses: Priya on Living Room Apple TV" });
+  expect(within(card).getByText("Portugal")).toBeTruthy();
+  expect(card.querySelector(".where")?.textContent).toBe("Away, Portugal");
+  expect(screen.getByRole("link", { name: "IP Geolocation by DB-IP" }).getAttribute("href")).toBe("https://db-ip.com");
+  await userEvent.click(within(card).getByRole("button", { name: "How it plays" }));
+  expect(within(card).getByText("203.0.113.42").closest("dd")?.textContent).toMatch(/, Portugal · 203\.0\.113\.42$/);
+});
+
+test("no country shown means no credit", async () => {
+  signedIn();
+  start("/activity");
+  await screen.findByRole("listitem", { name: "Slow Horses: Priya on Living Room Apple TV" });
+  expect(screen.queryByText(/^Places:/)).toBeNull();
+});

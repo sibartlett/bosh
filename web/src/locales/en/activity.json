@@ -89,7 +89,6 @@
       "unread": "Bosh couldn't read who it's sending to. It tries again every 10 seconds.",
       "others": "Others",
       "othersLine": "More clients than Bosh counts apart, together",
-      "away": "Away from home",
       "home": "At home",
       "more_one": "And {{count, number}} more, slower.",
       "more_other": "And {{count, number}} more, slower.",
@@ -188,6 +187,7 @@
     "buffering": "Buffering",
     "home": "Home",
     "away": "Away",
+    "awayIn": "Away, ",
     "now": "{{rate}} now",
     "from": "From {{copy}}",
     "howItPlays": "How it plays",
@@ -283,6 +283,7 @@
       "live_due": "Checking Live TV for updates",
       "live_refresh": "Updating a Live TV lineup",
       "live_guide": "Updating a TV guide",
+      "places_update": "Updating the country list",
       "unknown": "Background work"
     },
     "cardsHeading": "What the server is doing",

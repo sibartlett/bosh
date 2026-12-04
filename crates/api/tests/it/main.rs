@@ -23,6 +23,7 @@ mod moving_in;
 mod my_list;
 mod paging;
 mod people;
+mod places;
 mod play;
 mod queue;
 mod remote;

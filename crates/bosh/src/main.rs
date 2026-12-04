@@ -225,6 +225,14 @@ fn run_once(
         let secret_key = integrations::SecretKey::derive(keys.secret.bytes());
         // Made before the database is open, so failing leaves nothing to close.
         let picture_client = metadata::picture_client(context.clone())?;
+        // DB-IP's country list, for places beside addresses: the public
+        // internet only, with a budget of its own.
+        let places_client = integrations::OutsideClient::new(
+            context.clone(),
+            integrations::Reach::Public,
+            integrations::Budget::new(context.clone(), integrations::Limits::default()),
+            integrations::Redactor::default(),
+        )?;
         // A migration or the backup before it can take a while on a large
         // library; a stop meanwhile ends it there (each migration is a
         // transaction, and the backup a partial file until it's whole).
@@ -417,6 +425,22 @@ fn run_once(
         );
         // Pictures chosen on Plex are kept in `blobs/`.
         moving_in.set_blobs(blobs.clone());
+        // Places beside addresses (ops.md#places-for-addresses): off until an
+        // administrator turns them on, then DB-IP's country list in
+        // `places/`, downloaded with its own budget, or a file the config
+        // file or Settings → Network names.
+        let places = places::Places::new(
+            context.clone(),
+            db.clone(),
+            places_client,
+            places::Options {
+                config_file: config.places_file.clone(),
+                ..places::Options::new(folder.path().join("places"))
+            },
+        );
+        if let Err(err) = places.load().await {
+            tracing::error!("the settings for places can't be read, so places are off for now: {err}");
+        }
         // The order per-file background work goes in (scanning.md#the-order).
         let [rank_changed, rank_all] = catalog::Ranks::schedules();
         let jobs = jobs::Jobs::builder(context.clone(), db.clone())
@@ -425,6 +449,8 @@ fn run_once(
             .handler(daily_backup)
             .handler(backup_now)
             .schedule(backups::jobs::schedule())
+            .handler(places::jobs::handler(&places))
+            .schedule(places::jobs::schedule())
             .handler(health_check)
             .schedule(health_schedule)
             .handler(scanner.clone())
@@ -455,6 +481,7 @@ fn run_once(
         // off the start, as a share may be slow to answer.
         tokio::spawn(previews.clone().find_storages_once_up());
         moving_in.set_jobs(jobs.clone());
+        places.set_jobs(jobs.clone());
         if let Err(err) = previews.forget_now(&jobs).await {
             tracing::error!("seek previews asked for now can't be put back to quiet hours: {err}");
         }
@@ -512,6 +539,7 @@ fn run_once(
         .with_logs(folder.path().to_path_buf(), levels.clone())
         .with_machine(machine.clone())
         .with_casting(casting)
+        .with_places(places.clone())
         .with_scans(scanner, watcher.clone())
         .with_backups(backups.clone(), restart.clone())
         .with_moving_in(moving_in.clone())
@@ -561,6 +589,8 @@ fn run_once(
         let (stop_playback, playback_stopping) = tokio::sync::watch::channel(false);
         let mut measuring = tokio::spawn(machine.run(playback::SystemMeasure::new(), playback_stopping.clone()));
         let mut tuned = tokio::spawn(tuning.clone().run(playback_stopping.clone()));
+        // A supplied country list is read again when it changes.
+        tokio::spawn(places.clone().watch(playback_stopping.clone()));
         let mut recorded = tokio::spawn(recordings.clone().run(playback_stopping.clone()));
         // Background work waits for quiet hours, and while anyone watches
         // (scanning.md#background-work).

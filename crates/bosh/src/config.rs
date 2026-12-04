@@ -78,6 +78,7 @@ struct File {
     transcoder: Option<PathBuf>,
     ffmpeg: Option<PathBuf>,
     ffprobe: Option<PathBuf>,
+    places_file: Option<PathBuf>,
 }
 
 /// The configuration the server runs with.
@@ -95,6 +96,9 @@ pub struct Config {
     /// FFmpeg's programs, for the transcoder; its own defaults when not set.
     pub ffmpeg: Option<PathBuf>,
     pub ffprobe: Option<PathBuf>,
+    /// A country list for places beside addresses (ops.md#places-for-addresses),
+    /// in place of DB-IP's downloaded one; from the data folder when relative.
+    pub places_file: Option<PathBuf>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -135,6 +139,7 @@ impl Config {
                 .unwrap_or_else(default_transcoder),
             ffmpeg: program(flags.ffmpeg.as_deref(), file.ffmpeg, &data_dir)?,
             ffprobe: program(flags.ffprobe.as_deref(), file.ffprobe, &data_dir)?,
+            places_file: file.places_file.map(|p| if p.is_absolute() { p } else { data_dir.join(p) }),
             data_dir,
         })
     }
@@ -283,6 +288,16 @@ mod tests {
         assert_eq!(all.log.as_deref(), Some("info"));
         assert_eq!(all.log_format, Some(LogFormat::Text));
         assert!(all.transcoder.is_some() && all.ffmpeg.is_some() && all.ffprobe.is_some());
+        assert!(all.places_file.is_some());
+    }
+
+    #[test]
+    fn a_places_file_relative_to_the_file_is_from_the_data_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        assert_eq!(Config::resolve(&flags(dir.path())).unwrap().places_file, None);
+        std::fs::write(dir.path().join(FILE_NAME), "places_file = \"lists/countries.mmdb\"\n").unwrap();
+        let config = Config::resolve(&flags(dir.path())).unwrap();
+        assert_eq!(config.places_file, Some(dir.path().join("lists/countries.mmdb")));
     }
 
     #[test]
