@@ -28,6 +28,7 @@ mod server_name;
 mod server_zone;
 mod setup_progress;
 
+use std::collections::{HashMap, HashSet};
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, UNIX_EPOCH};
@@ -449,6 +450,13 @@ struct Inner {
     /// undone, a device's sign-in replaced, a profile's least recently
     /// used past the most it holds).
     sign_ins_ended: tokio::sync::watch::Sender<()>,
+    /// Sessions' uses not written yet, by their tokens' hashes: recording
+    /// a use waits for the database's writer, which a request mustn't (a
+    /// scan can hold it for seconds), so it's written beside the request,
+    /// and a session's use counts from here meanwhile.
+    touched: Mutex<HashMap<Vec<u8>, i64>>,
+    /// Ended sessions being removed beside requests, each once.
+    removing: Mutex<HashSet<Uuid>>,
 }
 
 /// The accounts. Cheap to clone.
@@ -515,6 +523,8 @@ impl Accounts {
                 discovery_changed: tokio::sync::watch::Sender::new(()),
                 owner_changed: tokio::sync::watch::Sender::new(()),
                 sign_ins_ended: tokio::sync::watch::Sender::new(()),
+                touched: Mutex::new(HashMap::new()),
+                removing: Mutex::new(HashSet::new()),
             }),
         }
     }
@@ -572,6 +582,14 @@ impl Accounts {
 
     fn setup_state(&self) -> MutexGuard<'_, Setup> {
         self.inner.setup.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn touched(&self) -> MutexGuard<'_, HashMap<Vec<u8>, i64>> {
+        self.inner.touched.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn removing(&self) -> MutexGuard<'_, HashSet<Uuid>> {
+        self.inner.removing.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     fn attempts(&self) -> MutexGuard<'_, Attempts> {
@@ -916,6 +934,8 @@ impl Accounts {
             return Ok(None);
         }
         let hash = hash_token(token);
+        // Before the row: a use written meanwhile is in one or the other.
+        let pending = self.touched().get(&hash).copied();
         let row = sqlx::query!(
             r#"SELECT s.id AS "id: Uuid", s.account_id AS "account: Uuid", s.profile_id AS "profile: Uuid",
                       s.created, s.last_used, s.confirmed_until, p.role, p.main AS "main: bool",
@@ -928,20 +948,40 @@ impl Accounts {
         .await?;
         let Some(row) = row else { return Ok(None) };
         let now = self.now();
-        let ended = now - row.last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
+        let last_used = pending.map_or(row.last_used, |at| at.max(row.last_used));
+        let ended = now - last_used > ms(SESSION_IDLE) || now - row.created > ms(SESSION_AT_MOST);
         if ended || row.disabled {
-            if ended && let Err(err) = self.remove_session(row.id).await {
-                tracing::warn!("can't remove an ended session: {err}");
+            // Removed beside the request, as uses are written, and only if
+            // it's still ended then.
+            if ended && self.removing().insert(row.id) {
+                let accounts = self.clone();
+                tokio::spawn(async move {
+                    if let Err(err) = accounts.remove_ended_session(row.id, now).await {
+                        tracing::warn!("can't remove an ended session: {err}");
+                    }
+                    accounts.removing().remove(&row.id);
+                });
             }
             return Ok(None);
         }
-        // Writing when it was last used is for showing people; a session
-        // that can't be touched now still works.
-        if touch
-            && now - row.last_used > ms(TOUCH_EVERY)
-            && let Err(err) = self.touch_session(row.id, now).await
-        {
-            tracing::warn!("can't record a session's use: {err}");
+        // Written beside the request: the writer may be busy for seconds,
+        // and a session that can't be touched now still works.
+        if touch && now - last_used > ms(TOUCH_EVERY) {
+            self.touched().entry(hash.clone()).and_modify(|at| *at = (*at).max(now)).or_insert(now);
+            let accounts = self.clone();
+            let id = row.id;
+            tokio::spawn(async move {
+                // A use that can't be written is let go, as before: the
+                // database stays what every other reader goes by.
+                if let Err(err) = accounts.touch_session(id, now).await {
+                    tracing::warn!("can't record a session's use: {err}");
+                }
+                // Read from the database again, unless it was used since.
+                let mut touched = accounts.touched();
+                if touched.get(&hash) == Some(&now) {
+                    touched.remove(&hash);
+                }
+            });
         }
         Ok(Some(SessionViewer {
             session: row.id,
@@ -1026,16 +1066,28 @@ impl Accounts {
         }
     }
 
-    async fn remove_session(&self, id: Uuid) -> Result<(), AccountsError> {
+    /// Removes session `id` if it has ended by `now`: idle too long or too
+    /// old, as the database has it.
+    async fn remove_ended_session(&self, id: Uuid, now: i64) -> Result<(), AccountsError> {
+        let (idle_since, began_after) = (now - ms(SESSION_IDLE), now - ms(SESSION_AT_MOST));
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("DELETE FROM sessions WHERE id = ?1", id).execute(&mut *tx).await?;
+        sqlx::query!(
+            "DELETE FROM sessions WHERE id = ?1 AND (last_used < ?2 OR created < ?3)",
+            id,
+            idle_since,
+            began_after
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(())
     }
 
     async fn touch_session(&self, id: Uuid, now: i64) -> Result<(), AccountsError> {
         let mut tx = self.inner.db.write().await?;
-        sqlx::query!("UPDATE sessions SET last_used = ?2 WHERE id = ?1", id, now).execute(&mut *tx).await?;
+        sqlx::query!("UPDATE sessions SET last_used = MAX(last_used, ?2) WHERE id = ?1", id, now)
+            .execute(&mut *tx)
+            .await?;
         tx.commit().await?;
         Ok(())
     }

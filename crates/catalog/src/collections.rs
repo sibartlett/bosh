@@ -381,11 +381,10 @@ impl From<CollectionRow> for Collection {
 }
 
 impl Catalog {
-    /// Makes each library's built-in collections that weren't made yet:
-    /// Recently Added (on Home and the
-    /// library's home), Recently Released and Top Rated (on the library's
-    /// home) and Top Unwatched, for libraries of movies and shows. Once per
-    /// library. Whether any were made.
+    /// Makes each library's built-in collections that weren't made yet,
+    /// once per library: for libraries from before collections, as the
+    /// server starts. A library made since has them from its making.
+    /// Whether any were made.
     pub async fn make_built_in_collections(&self) -> Result<bool, CatalogError> {
         let waiting = sqlx::query!(r#"SELECT id AS "id!: Uuid", kind FROM libraries WHERE collections_made = 0"#)
             .fetch_all(self.db.read())
@@ -393,58 +392,64 @@ impl Catalog {
         if waiting.is_empty() {
             return Ok(false);
         }
-        let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         let mut made = false;
         for library in waiting {
-            let done = sqlx::query!(
-                "UPDATE libraries SET collections_made = 1 WHERE id = ?1 AND collections_made = 0",
-                library.id
-            )
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
-            if done == 0 {
-                continue;
-            }
-            let Some(kind) = top_kind(&library.kind) else { continue };
-            let seq = next_seq(&mut tx).await?;
-            for builtin in BUILT_IN {
-                let (home, here) = match *builtin {
-                    "recently_added" => (true, true),
-                    "top_unwatched" => (false, false),
-                    _ => (false, true),
-                };
-                let id = self.context.new_id();
-                let rule = built_in_rule(builtin, kind).to_json().to_string();
-                let title = built_in_title(builtin);
-                let sort_title = crate::sort_title(title);
-                sqlx::query!(
-                    "INSERT INTO collections (id, library_id, builtin, title, sort_title, kind, rule, sort,
-                                              home_position, library_position, created, updated, seq)
-                     VALUES (?1, ?2, ?3, ?4, ?5, 'smart', ?6, 'custom',
-                             CASE WHEN ?7 THEN (SELECT IFNULL(MAX(home_position), 0) + 1 FROM collections) END,
-                             CASE WHEN ?8 THEN (SELECT IFNULL(MAX(library_position), 0) + 1 FROM collections
-                                                WHERE library_id = ?2) END, ?9, ?9, ?10)",
-                    id,
-                    library.id,
-                    builtin,
-                    title,
-                    sort_title,
-                    rule,
-                    home,
-                    here,
-                    now,
-                    seq
-                )
-                .execute(&mut *tx)
-                .await?;
-                search_name(&mut tx, id, title).await?;
-            }
-            made = true;
+            made |= self.make_built_ins(&mut tx, library.id, &library.kind).await?;
         }
         tx.commit().await?;
         Ok(made)
+    }
+
+    /// Makes `library`'s built-in collections in `tx`, unless they were
+    /// made: Recently Added (on Home and the library's home), Recently
+    /// Released and Top Rated (on the library's home) and Top Unwatched,
+    /// for libraries of movies and shows. Whether this made them.
+    pub(crate) async fn make_built_ins(&self, tx: &mut Tx, library: Uuid, kind: &str) -> Result<bool, CatalogError> {
+        let done =
+            sqlx::query!("UPDATE libraries SET collections_made = 1 WHERE id = ?1 AND collections_made = 0", library)
+                .execute(&mut **tx)
+                .await?
+                .rows_affected();
+        if done == 0 {
+            return Ok(false);
+        }
+        let Some(kind) = top_kind(kind) else { return Ok(false) };
+        let now = now_ms(&self.context);
+        let seq = next_seq(tx).await?;
+        for builtin in BUILT_IN {
+            let (home, here) = match *builtin {
+                "recently_added" => (true, true),
+                "top_unwatched" => (false, false),
+                _ => (false, true),
+            };
+            let id = self.context.new_id();
+            let rule = built_in_rule(builtin, kind).to_json().to_string();
+            let title = built_in_title(builtin);
+            let sort_title = crate::sort_title(title);
+            sqlx::query!(
+                "INSERT INTO collections (id, library_id, builtin, title, sort_title, kind, rule, sort,
+                                          home_position, library_position, created, updated, seq)
+                 VALUES (?1, ?2, ?3, ?4, ?5, 'smart', ?6, 'custom',
+                         CASE WHEN ?7 THEN (SELECT IFNULL(MAX(home_position), 0) + 1 FROM collections) END,
+                         CASE WHEN ?8 THEN (SELECT IFNULL(MAX(library_position), 0) + 1 FROM collections
+                                            WHERE library_id = ?2) END, ?9, ?9, ?10)",
+                id,
+                library,
+                builtin,
+                title,
+                sort_title,
+                rule,
+                home,
+                here,
+                now,
+                seq
+            )
+            .execute(&mut **tx)
+            .await?;
+            search_name(tx, id, title).await?;
+        }
+        Ok(true)
     }
 
     /// One collection, as it's kept, whoever asks.

@@ -581,7 +581,9 @@ impl Catalog {
                    SELECT work_id, last_watched AS at FROM work_states
                    WHERE profile_id = ?1 AND last_watched IS NOT NULL
                    UNION ALL SELECT work_id, updated FROM progress WHERE profile_id = ?1) x
-               JOIN works e ON e.id = x.work_id AND e.kind = 'episode'
+               -- CROSS JOIN keeps the profile's few plays first: without it,
+               -- SQLite may read every episode and look each up among them.
+               CROSS JOIN works e ON e.id = x.work_id AND e.kind = 'episode'
                JOIN works w ON w.id = e.root_id
                WHERE -- Only what it did on episodes it sees, as Next up reads them.
                  -- The episode, as `w` here for the rules' text, hiding the outer `w`.
@@ -671,24 +673,18 @@ impl Catalog {
         let wanted = as_json(shows);
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
         Ok(sqlx::query!(
-            r#"SELECT w.root_id AS "show!: Uuid", COUNT(*) AS "all!: i64",
-                      SUM(COALESCE(st.watched, 0)) AS "all_watched!: i64",
-                      SUM(s."index" > 0) AS "run!: i64",
-                      SUM(s."index" > 0 AND COALESCE(st.watched, 0) = 1) AS "run_watched!: i64",
-                      SUM(own.yes) AS "all_files!: i64",
-                      SUM(own.yes AND COALESCE(st.watched, 0) = 1) AS "all_files_watched!: i64",
-                      SUM(own.yes AND s."index" > 0) AS "run_files!: i64",
-                      SUM(own.yes AND s."index" > 0 AND COALESCE(st.watched, 0) = 1) AS "run_files_watched!: i64",
-                      COUNT(DISTINCT w.parent_id) AS "seasons!: i64"
-               FROM works w JOIN works s ON s.id = w.parent_id
-               LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
-               JOIN (SELECT c.work_id, MAX(c.part_of IS NULL) AS yes FROM copies c GROUP BY c.work_id) own
-                 ON own.work_id = w.id
-               WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode'
-                 AND (w.date IS NULL OR w.date <= date(?3, 'unixepoch'))
-                 AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
-                   AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))
-                 AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
+            r#"WITH e AS MATERIALIZED (
+                   SELECT w.root_id, w.parent_id, s."index" AS season, COALESCE(st.watched, 0) AS watched,
+                          -- Whether it has a file of its own, not only part of another's: read
+                          -- for these episodes alone, not for every copy on the server.
+                          (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS yes
+                   FROM works w JOIN works s ON s.id = w.parent_id
+                   LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2
+                   WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode'
+                     AND (w.date IS NULL OR w.date <= date(?3, 'unixepoch'))
+                     AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0
+                       AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))
+                     AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (
     NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'
                 AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))
     AND ((json_extract(r.value, '$.only') = 0
@@ -696,7 +692,18 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-               GROUP BY w.root_id"#,
+               )
+               SELECT e.root_id AS "show!: Uuid", COUNT(*) AS "all!: i64",
+                      SUM(e.watched) AS "all_watched!: i64",
+                      SUM(e.season > 0) AS "run!: i64",
+                      SUM(e.season > 0 AND e.watched = 1) AS "run_watched!: i64",
+                      SUM(e.yes) AS "all_files!: i64",
+                      SUM(e.yes AND e.watched = 1) AS "all_files_watched!: i64",
+                      SUM(e.yes AND e.season > 0) AS "run_files!: i64",
+                      SUM(e.yes AND e.season > 0 AND e.watched = 1) AS "run_files_watched!: i64",
+                      COUNT(DISTINCT e.parent_id) AS "seasons!: i64"
+               FROM e WHERE e.yes IS NOT NULL
+               GROUP BY e.root_id"#,
             wanted,
             profile,
             today,

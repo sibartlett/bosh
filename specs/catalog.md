@@ -871,6 +871,11 @@ its newest eligible episode's arrival.
 **A library's home**: Continue Watching for that library, then the
 collections put on that library's home, in their order.
 
+Home and a library's home are the first screens people open, so they
+never wait for the database's writer, which a scan or a move-in can hold
+for seconds: what a visit records (a web session's last use) is written
+beside the request. Jellyfin apps' tokens still record their use in line.
+
 ### Built-in collections
 
 Each movie and show library starts with four smart collections, which
@@ -886,8 +891,9 @@ make again):
 
 Music and audiobook libraries have Recently Added only. Built-in names
 are in each profile's language until an administrator renames them. Built
-for movie and show libraries: each library's are made once (at its
-making, or at the server's start for libraries from before), and one
+for movie and show libraries: each library's are made once (with the
+library, or at the server's start for libraries from before, tried again
+in the background if the start couldn't), and one
 deleted stays deleted until New collection makes it again.
 
 ### Pinned rows
