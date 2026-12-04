@@ -808,6 +808,11 @@ pub(crate) struct ReadAheadBody {
     audio: Option<i64>,
     /// The quality; left out, the one chosen last on the device.
     quality: Option<QualityName>,
+    /// The subtitle track, or null for none; left out, the profile's
+    /// choice. Subtitles drawn in are read from their own file.
+    #[serde(default, deserialize_with = "present")]
+    #[schema(value_type = Option<i64>)]
+    subtitles: Option<Option<i64>>,
 }
 
 /// Reads ahead what playing a work would read first (playback.md#reading-ahead):
@@ -828,12 +833,14 @@ pub(crate) struct ReadAheadBody {
         (status = 400, description = "The body isn't a request", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 404, description = "No such work, or one the profile doesn't see", body = ApiError),
+        (status = 429, description = "`too_many_requests`: counted with the profile's play requests", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
 pub(crate) async fn read_ahead(
     State(state): State<AppState>,
     headers: HeaderMap,
+    address: PeerAddress,
     body: Result<Json<ReadAheadBody>, JsonRejection>,
 ) -> Response {
     let Some(viewer) = state.auth.viewer(&headers).await else {
@@ -862,8 +869,12 @@ pub(crate) async fn read_ahead(
         carries: None,
         quality: body.quality.map(QualityName::quality),
         choose_quality: true,
-        address: None,
-        subtitles: SubtitlesAsked::Unasked,
+        address: address.0,
+        subtitles: match body.subtitles {
+            None => SubtitlesAsked::Unasked,
+            Some(None) => SubtitlesAsked::Off,
+            Some(Some(track)) => SubtitlesAsked::Track(track),
+        },
         choose_subtitles: true,
         direct_only: false,
         limits: crate::profile_limits::play_limits(effective),
@@ -873,9 +884,14 @@ pub(crate) async fn read_ahead(
     match playback.read_ahead(Who { profile: viewer.profile, device: body.device }, request).await {
         Ok(true) => StatusCode::ACCEPTED.into_response(),
         Err(PlayError::NotFound) => ApiError::not_found().into_response(),
+        Err(err @ PlayError::TooMany) => play_error(err),
+        Ok(false) => StatusCode::NO_CONTENT.into_response(),
         // Nothing that plays now, or a catalog that can't be read: a play
         // asked for says why.
-        Ok(false) | Err(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(err) => {
+            tracing::debug!(work = %body.work, "nothing read ahead: {err:?}");
+            StatusCode::NO_CONTENT.into_response()
+        }
     }
 }
 

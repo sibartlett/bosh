@@ -14607,6 +14607,16 @@
                 }
               }
             }
+          },
+          "429": {
+            "description": "`too_many_requests`: counted with the profile's play requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
@@ -34175,6 +34185,14 @@
             ],
             "format": "int64",
             "description": "Where it would start, in milliseconds; left out, the resume point."
+          },
+          "subtitles": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The subtitle track, or null for none; left out, the profile's\nchoice. Subtitles drawn in are read from their own file."
           },
           "work": {
             "type": "string",

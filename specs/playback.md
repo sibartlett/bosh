@@ -719,10 +719,17 @@ them read before the play is asked for.
 - The web client asks as a work's page opens, for what its Play plays
   (the place, or the start), and again as Play or From the start is
   pointed at or focused, for that one; never for Play sent to another
-  player. The same read is asked for once a minute at most, by the client
-  and by the server (per profile); a file at an address isn't read ahead.
+  player. The client asks the same read once every ten seconds at most;
+  the server reads it once a minute at most per profile, unless the
+  transcoder put it off. Asks count with the profile's play requests (ten
+  a second), and the server has four reads under way at most. A file at
+  an address isn't read ahead.
 - The transcoder reads ahead as background work: one file at a time, ten
-  seconds at most, and never while a playback starts.
+  seconds at most, and never while a playback starts (it puts the read
+  off).
+- The copy and start are chosen as a play would choose them: a copy named
+  that can't be reached leaves the choice to the server, and limits that
+  allow no conversion keep to copies played as they are.
 - Opening a work's page also queues its seek previews, which read the
   whole file: they're background work, paused while a playback starts and
   while a stream converts or copies, so they never compete with Play.

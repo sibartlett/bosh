@@ -319,6 +319,8 @@ export function PlayerPage(props: {
   const [handoff, setHandoff] = useState<number | null>(null);
   // The stream playing replaced another outright (a retry): it carries on muted where sound is refused.
   const [replaced, setReplaced] = useState(false);
+  // The stream playing was taken from the queue on its own (the next episode).
+  const [fromQueue, setFromQueue] = useState(false);
   // A change of stream under way: others wait for it, and the menus show it.
   const changing = useRef(false);
   const [busy, setBusyState] = useState(false);
@@ -424,8 +426,11 @@ export function PlayerPage(props: {
         if (ask.beside) setNext(decided);
         else {
           setBusy(false);
-          // Taken from the queue, it starts as a first stream does: not muted for want of a tap.
+          // Taken from the queue, it starts as a first stream does, but
+          // waits for a press rather than play on muted where sound is
+          // refused: nobody may be there to turn it on.
           setReplaced(!!ask.replaces && !ask.entry);
+          setFromQueue(!!ask.entry);
           setDecision(decided);
           // A list shuffled: the rest of it in Up next, once, in its order.
           const rest = opened?.then;
@@ -1331,6 +1336,7 @@ export function PlayerPage(props: {
               onNext={(said, at) => active && setNextUp((was) => asQueued(said ?? keptNext(was, at)))}
               touched={touched}
               onReady={ready}
+              waitsForPress={active && fromQueue}
               onMuted={() => {
                 setVolumeState((v) => ({ ...v, muted: true }));
                 setNotice(sentence((t) => t(firstStream ? "player:ui.soundOffToStart" : "player:ui.soundTurnedOff")));
@@ -1954,6 +1960,8 @@ function Playing(props: {
   touched: { current: boolean };
   /** Made ready beside the one playing, it can play now. */
   onReady: () => void;
+  /** Where the browser won't play it with sound, it waits for a press rather than play muted. */
+  waitsForPress: boolean;
   /** The browser wouldn't play it with sound: it plays muted. */
   onMuted: () => void;
 }) {
@@ -2323,6 +2331,7 @@ function Playing(props: {
     video.muted = prefs.muted || prefs.level === 0;
     try {
       void video.play()?.catch((err: unknown) => {
+        if (props.waitsForPress) return;
         if (!video.muted && err instanceof DOMException && err.name === "NotAllowedError") muted();
       });
     } catch {

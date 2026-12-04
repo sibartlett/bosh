@@ -298,7 +298,14 @@ pub fn decide(input: &Input<'_>) -> Result<Decision, NotPlayable> {
     let range_ok = video.is_none_or(|v| shows_range(v, profile));
     // The file plays as it is but for its sound: a device that plays only
     // the default track keeps to it where it plays it.
-    let as_it_is = container_ok && video_fits.is_ok() && range_ok && !profile.audio_track_switching;
+    let as_it_is = container_ok
+        && video_fits.is_ok()
+        && range_ok
+        && !profile.audio_track_switching
+        && input.quality.is_none()
+        && !matches!(input.asked, Some(Asked::Stream | Asked::Convert))
+        && !input.no_copy.video
+        && !input.no_copy.audio;
     let audio = choose_audio(media, profile, input.audio, as_it_is);
     let audio_language = audio.and_then(subtitles::language);
     let subtitle = subtitles::choose(media, input.subtitles, audio_language.as_deref());

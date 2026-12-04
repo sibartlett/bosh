@@ -591,7 +591,9 @@ reports what it sees and does what the server answers.
 - **Sound refused**: a browser that won't start the video with sound (the
   press that asked to play long past, as Safari counts it, after a slow
   answer) has it start muted, and says so, with Unmute in the controls;
-  so does a stream taking over from another.
+  so does a stream taking over from another. One the queue plays on its
+  own (the next episode) waits for a press instead: nobody may be there to
+  turn the sound on.
 - **A failing decoder** at start (a codec the profile claimed but the
   browser can't play) is reported, and the player asks again; the server
   avoids it from then on ([playback.md](playback.md#device-profiles)).
