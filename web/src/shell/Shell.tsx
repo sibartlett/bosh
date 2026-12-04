@@ -23,7 +23,6 @@ import { Link, matchPath, NavLink, useLocation, useMatch } from "react-router";
 import { api, call, Failure, type Library, type Me } from "../api";
 import { locale } from "../i18n";
 import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from "../ui";
-import { Events } from "./events";
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
@@ -191,48 +190,46 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   const items = (libraries.data?.items ?? []).filter((library) => !library.hidden);
   return (
     <PageLibrary.Provider value={pageLibrary}>
-      <Events profile={me.profile.id}>
-        <div
-          className="shell min-h-dvh wide:grid"
-          data-rail={collapsed ? "collapsed" : undefined}
-          data-rail-moving={moving ? "" : undefined}
-          onTransitionEnd={(event: TransitionEvent) => {
-            if (event.target === event.currentTarget && event.propertyName === "grid-template-columns") settled();
-          }}
+      <div
+        className="shell min-h-dvh wide:grid"
+        data-rail={collapsed ? "collapsed" : undefined}
+        data-rail-moving={moving ? "" : undefined}
+        onTransitionEnd={(event: TransitionEvent) => {
+          if (event.target === event.currentTarget && event.propertyName === "grid-template-columns") settled();
+        }}
+      >
+        <a
+          href="#content"
+          className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
         >
-          <a
-            href="#content"
-            className="sr-only z-50 rounded-full bg-primary px-4 py-2 font-semibold text-on-night focus:not-sr-only focus:fixed focus:top-3 focus:left-3"
-          >
-            {t("skipToContent")}
-          </a>
-          <Sidebar libraries={items} live={live} collapsed={collapsed} moving={moving} onToggle={toggle} />
-          <div className="flex min-w-0 flex-col">
-            <TopBar me={me} />
-            {/* Always in the page, so what fills it is heard. */}
-            <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
-              {reach.state && (
-                <ServerBar
-                  state={reach.state}
-                  retrying={reach.retrying}
-                  onRetry={reach.retry}
-                  onReload={() => window.location.reload()}
-                  onLater={reach.later}
-                />
-              )}
-            </div>
-            <main
-              id="content"
-              ref={main}
-              tabIndex={-1}
-              className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28 ${browsing ? "" : "max-w-[1480px]"}`}
-            >
-              {children}
-            </main>
+          {t("skipToContent")}
+        </a>
+        <Sidebar libraries={items} live={live} collapsed={collapsed} moving={moving} onToggle={toggle} />
+        <div className="flex min-w-0 flex-col">
+          <TopBar me={me} />
+          {/* Always in the page, so what fills it is heard. */}
+          <div role="status" className="sticky top-[52px] z-10 wide:top-[60px]">
+            {reach.state && (
+              <ServerBar
+                state={reach.state}
+                retrying={reach.retrying}
+                onRetry={reach.retry}
+                onReload={() => window.location.reload()}
+                onLater={reach.later}
+              />
+            )}
           </div>
-          <BottomBar libraries={items} live={live} />
+          <main
+            id="content"
+            ref={main}
+            tabIndex={-1}
+            className={`mx-auto w-full flex-1 px-gutter pt-4 pb-section focus:outline-none max-wide:pb-28 ${browsing ? "" : "max-w-[1480px]"}`}
+          >
+            {children}
+          </main>
         </div>
-      </Events>
+        <BottomBar libraries={items} live={live} />
+      </div>
     </PageLibrary.Provider>
   );
 }

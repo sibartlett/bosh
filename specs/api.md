@@ -435,10 +435,11 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   for that at most every half minute, the last one after the wait.
   `home_changed` isn't sent yet: a client asks for Home again on
   `work_changed`.
-- When a profile changes its theme, font set or text size, that profile
-  alone gets `profile_changed`, with the `profile` and its whole
-  `appearance`, so its other open browsers redraw at once
-  ([accounts.md](accounts.md#appearance)).
+- When a profile changes its theme, font set or text size, or its
+  picture is set or removed, that profile alone gets `profile_changed`,
+  with the `profile` and what changed: its whole `appearance`, or its
+  `picture`'s address (null without one), so its other open browsers
+  redraw at once ([accounts.md](accounts.md#appearance)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).

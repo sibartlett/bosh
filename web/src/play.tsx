@@ -17,6 +17,7 @@ import { folderOf, useFolders, type Folder } from "./folders";
 import { timeLeft, when } from "./format";
 import { PlayMark, share } from "./browse";
 import { CastPin } from "./remote/CastPin";
+import { sentence, worded, type Sentence } from "./i18n";
 import { away, awayName, playsOn, Refused, sendCommand, useRemote } from "./remote/socket";
 import { Button, Icon, Menu, Notice } from "./ui";
 
@@ -52,7 +53,8 @@ export function usePlayWhere(props: {
   /** Says why when it can't play: for a start with no Unavailable notice beside it. */
   sayWhy?: boolean;
 }) {
-  const { t } = useTranslation("player");
+  // Drawn again as the language changes: what's said is worded as it's drawn.
+  useTranslation("player");
   const play = usePlay(props.work);
   const remote = useRemote();
   const on = playsOn(remote);
@@ -62,9 +64,10 @@ export function usePlayWhere(props: {
   const where = on?.name ?? missing;
   // What became of Play sent to another player, said while it's still
   // where Play goes.
-  const [said, say] = useState({ to: "", text: "" });
+  // Worded as it's drawn, so a change of language redraws it.
+  const [said, say] = useState<{ to: string; words: Sentence | null }>({ to: "", words: null });
   const to = on?.id ?? missing ?? "";
-  const setSaid = (text: string) => say({ to, text });
+  const setSaid = (words: Sentence | null) => say({ to, words });
   // An AirPlay device that wants a PIN first: Play is sent again once
   // paired.
   const [pairing, setPairing] = useState<{
@@ -77,19 +80,24 @@ export function usePlayWhere(props: {
     if (!props.available) {
       if (props.sayWhy) {
         // Said afresh each press, so it's read out again.
-        setSaid("");
-        requestAnimationFrame(() => setSaid(`${t("unavailable.title")} ${t("unavailable.inAFolder")}`));
+        setSaid(null);
+        requestAnimationFrame(() =>
+          setSaid(sentence((t) => `${t("player:unavailable.title")} ${t("player:unavailable.inAFolder")}`)),
+        );
       }
       return;
     }
     const choice = props.choice ?? {};
     if (why && !here) {
-      setSaid(why);
+      // As the remote was: worded again from it as it's drawn.
+      const was = remote;
+      setSaid(sentence(() => away(was) ?? ""));
       return;
     }
     if (on && !here) {
       const target = on;
-      setSaid(t("play.startingOn", { title: props.title, name: target.name }));
+      const title = props.title;
+      setSaid(sentence((t) => t("player:play.startingOn", { title, name: target.name })));
       sendCommand(target.id, {
         type: "play",
         work: props.work,
@@ -99,10 +107,10 @@ export function usePlayWhere(props: {
         ...(typeof choice.audio === "number" ? { audio: choice.audio } : {}),
         ...(choice.subtitles === undefined ? {} : { subtitles: choice.subtitles }),
       }).then(
-        () => setSaid(t("play.playingOn", { title: props.title, name: target.name })),
+        () => setSaid(sentence((t) => t("player:play.playingOn", { title, name: target.name }))),
         (failed: Error) => {
           if (failed instanceof Refused && failed.code === "pairing_needed") {
-            setSaid("");
+            setSaid(null);
             setPairing({
               id: target.id,
               name: target.name,
@@ -110,12 +118,12 @@ export function usePlayWhere(props: {
             });
             return;
           }
-          setSaid(t("play.cantPlayOn", { name: target.name, why: failed.message }));
+          setSaid(sentence((t) => t("player:play.cantPlayOn", { name: target.name, why: failed.message })));
         },
       );
       return;
     }
-    setSaid("");
+    setSaid(null);
     play({
       title: props.title,
       ...choice,
@@ -125,7 +133,7 @@ export function usePlayWhere(props: {
   const status = (
     <>
       <p role="status" className="mt-2 text-sm text-muted empty:hidden">
-        {said.to === to ? said.text : ""}
+        {said.to === to && said.words ? worded(said.words) : ""}
       </p>
       {pairing && pairing.id === to && (
         <CastPin

@@ -22,7 +22,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react"
 import { useLocation, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "./api";
 import { audioLabel, clock, timeLeft } from "./format";
-import { i18n, t } from "./i18n";
+import { asSaid, i18n, sentence, t, worded, type Sentence } from "./i18n";
 import { Measurer } from "./measure";
 import { cuesOfPart, partAt, playsParts, type Part } from "./parts";
 import { Details, modeWords, playsAs, SettingsPanel, TracksPanel, type PanelName } from "./player/panels";
@@ -291,7 +291,8 @@ export function PlayerPage(props: {
   // A stream being made ready to take over from `decision`.
   const [next, setNext] = useState<Decision | null>(null);
   const [error, setError] = useState<Error | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  // Worded as it's drawn, so a change of language redraws it.
+  const [notice, setNotice] = useState<Sentence | null>(null);
   // Up next's count from a queue this device left earlier, picked up as this played: said once.
   const [kept, setKept] = useState<number | null>(null);
   const [ended, setEnded] = useState<Ended | null>(null);
@@ -361,6 +362,10 @@ export function PlayerPage(props: {
       });
   }, [work, decision]);
 
+  // The request for the ask in hand, so an effect run again for the same
+  // ask (React's StrictMode, as the dev server runs it) takes its answer
+  // rather than asking twice: a second session would end the first (#415).
+  const asked = useRef<{ work: string; ask: Ask; answer: Promise<Decision> } | null>(null);
   useEffect(() => {
     if (!ask) return;
     let cancelled = false;
@@ -373,34 +378,39 @@ export function PlayerPage(props: {
       setHandle(null);
       setPart(null);
     }
-    askToPlay(
-      api.POST("/api/v1/play", {
-        body: {
-          work,
-          device: deviceId(),
-          profile: withoutRefused(deviceProfile(), refused.current),
-          start_ms: ask.start_ms ?? null,
-          replaces: ask.replaces ?? null,
-          keep_previous: !!ask.beside,
-          quality: ask.quality ?? null,
-          copy: ask.copy ?? null,
-          audio: ask.audio ?? null,
-          ...(ask.entry ? { entry: ask.entry } : {}),
-          ...(ask.autoplayed ? { autoplayed: true } : {}),
-          ...(ask.from
-            ? {
-                from: {
-                  kind: ask.from.kind,
-                  id: ask.from.id,
-                  ...(ask.from.at === undefined ? {} : { at: ask.from.at }),
-                },
-              }
-            : {}),
-          // Left out, the subtitles chosen before; null, none.
-          ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
-        },
-      }),
-    ).then(
+    const same = asked.current?.work === work && asked.current.ask === ask ? asked.current.answer : null;
+    const answer =
+      same ??
+      askToPlay(
+        api.POST("/api/v1/play", {
+          body: {
+            work,
+            device: deviceId(),
+            profile: withoutRefused(deviceProfile(), refused.current),
+            start_ms: ask.start_ms ?? null,
+            replaces: ask.replaces ?? null,
+            keep_previous: !!ask.beside,
+            quality: ask.quality ?? null,
+            copy: ask.copy ?? null,
+            audio: ask.audio ?? null,
+            ...(ask.entry ? { entry: ask.entry } : {}),
+            ...(ask.autoplayed ? { autoplayed: true } : {}),
+            ...(ask.from
+              ? {
+                  from: {
+                    kind: ask.from.kind,
+                    id: ask.from.id,
+                    ...(ask.from.at === undefined ? {} : { at: ask.from.at }),
+                  },
+                }
+              : {}),
+            // Left out, the subtitles chosen before; null, none.
+            ...(ask.subtitles === undefined ? {} : { subtitles: ask.subtitles }),
+          },
+        }),
+      );
+    asked.current = { work, ask, answer };
+    answer.then(
       (decided) => {
         if (cancelled) return;
         // Kept only as shown: subtitles left out aren't asked for again.
@@ -434,7 +444,7 @@ export function PlayerPage(props: {
         if (cancelled) return;
         setBusy(false);
         // The one playing plays on.
-        if (ask.beside) setNotice(t("player:ui.cantChange", { why: failed.message }));
+        if (ask.beside) setNotice(sentence((t) => t("player:ui.cantChange", { why: failed.message })));
         else setError(failed);
       },
     );
@@ -530,17 +540,22 @@ export function PlayerPage(props: {
   const changeSubtitles = (subtitles: number | null) => change({ subtitles });
 
   /** Automatic stepped: play again at `auto`, which carries the step on. */
-  const [lastStep, setLastStep] = useState<string | null>(null);
+  const [lastStep, setLastStep] = useState<Sentence | null>(null);
   const stepped = (step: Change) => {
     if (!decision || changing.current) return;
     changeTo("auto");
-    if (step.reason) {
-      const label = qualityLabel(step.quality, decision.quality.offered);
-      setNotice(t("player:ui.lowered", { label }));
-      setLastStep(t("player:ui.downTo", { label, at: clock(position.current()), why: loweredFor(step.reason) }));
+    const { offered } = decision.quality;
+    const at = clock(position.current());
+    const reason = step.reason;
+    if (reason) {
+      setNotice(sentence((t) => t("player:ui.lowered", { label: qualityLabel(step.quality, offered) })));
+      setLastStep(
+        sentence((t) =>
+          t("player:ui.downTo", { label: qualityLabel(step.quality, offered), at, why: loweredFor(reason) }),
+        ),
+      );
     } else {
-      const label = qualityLabel(step.quality, decision.quality.offered);
-      setLastStep(t("player:ui.upTo", { label, at: clock(position.current()) }));
+      setLastStep(sentence((t) => t("player:ui.upTo", { label: qualityLabel(step.quality, offered), at })));
     }
   };
 
@@ -1143,7 +1158,7 @@ export function PlayerPage(props: {
   // it is, the count is kept. Ended, it's over.
   const skipAlone = useSkipAlone(
     intro ? `${work}:${intro.start_ms}` : null,
-    !blocked && !mini,
+    !blocked && !mini && !pip,
     ended !== null || (live && handle !== null),
   );
   const [skipFocused, setSkipFocused] = useState(false);
@@ -1311,7 +1326,7 @@ export function PlayerPage(props: {
               onReady={ready}
               onMuted={() => {
                 setVolumeState((v) => ({ ...v, muted: true }));
-                setNotice(t("player:ui.soundTurnedOff"));
+                setNotice(sentence((t) => t("player:ui.soundTurnedOff")));
               }}
             />
           );
@@ -1408,10 +1423,12 @@ export function PlayerPage(props: {
           </div>
           <div className="p-cornered">
             <div className="p-notice" role="status" hidden={!notice}>
-              {notice}
+              {notice && worded(notice)}
             </div>
-            {intro && showSkip && (
+            {/* In the intro it stays in the page, faded out as the bars are while it doesn't show. */}
+            {intro && (
               <SkipIntro
+                shown={showSkip}
                 onSkip={() => skipIntro(true)}
                 onHover={(over) => (hovering.current = over)}
                 onFocused={setSkipFocused}
@@ -1445,9 +1462,9 @@ export function PlayerPage(props: {
                       queueChange.clear(session).then(
                         (answer) => {
                           client.setQueryData(queueQuery(answer.session).queryKey, answer);
-                          setNotice(t("queue:keptCleared", { count }));
+                          setNotice(sentence((t) => t("queue:keptCleared", { count })));
                         },
-                        (failed: Error) => setNotice(failed.message),
+                        (failed: Error) => setNotice(asSaid(failed.message)),
                       );
                     }}
                   >
@@ -1749,7 +1766,7 @@ export function PlayerPage(props: {
               copy={copy}
               audio={audioTracks.find((t) => t.id === audioPlaying)?.label ?? null}
               subtitles={subtitleTracks.find((t) => t.id === decision.subtitles?.track)?.label ?? null}
-              lastStep={lastStep}
+              lastStep={lastStep && worded(lastStep)}
               loadedAhead={media.loadedTo === null ? null : media.loadedTo - media.time}
               waiting={media.waiting}
               frames={frames ? { total: frames.totalVideoFrames, dropped: frames.droppedVideoFrames } : null}
@@ -1765,7 +1782,7 @@ export function PlayerPage(props: {
               onPlay={(entry) => playEntry(entry)}
               onClose={() => closeQueue()}
               say={say}
-              onProblem={setNotice}
+              onProblem={(message) => setNotice(asSaid(message))}
             />
           )}
           {help && <Help onClose={() => setHelp(false)} />}

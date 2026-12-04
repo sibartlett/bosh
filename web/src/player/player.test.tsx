@@ -7,7 +7,7 @@ import { MemoryRouter } from "react-router";
 import { App } from "../App";
 import { decodeFailure } from "../Player";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { at, events, me, serve, start, type Handler } from "../testing";
+import { at, events, inOtherWords, me, remoteSockets, serve, start, type Handler } from "../testing";
 import { STOPPED_EVENT } from "../shell/events";
 import { commandFor } from "./keys";
 import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
@@ -766,6 +766,10 @@ test("a step of Automatic in a report's answer plays again at Automatic, and say
   expect(await screen.findByText("Quality lowered to 4 Mbps 720p.")).toBeTruthy();
   await vi.waitFor(() => expect(plays(sent)).toHaveLength(2));
   expect(plays(sent)[1]).toMatchObject({ quality: "auto", replaces: "s1", keep_previous: true });
+  // Kept as what happened, worded as it's drawn: a change of language redraws it (#206).
+  await inOtherWords("player", "ui.lowered", "Lowered: {{label}}.", () =>
+    expect(screen.getByText("Lowered: 4 Mbps 720p.")).toBeTruthy(),
+  );
 });
 
 test("a stream that takes over mid-watch plays on muted where the browser refuses sound, the first waits", async () => {
@@ -1515,9 +1519,15 @@ test("Skip intro's 8 seconds by itself start as an intro is entered, once it can
     expect(result.current).toBe(true);
     rerender({ entered: "w1:100000", showable: true, known: true });
     act(() => void vi.advanceTimersByTime(5_000));
-    // A stream that failed, asked again: nothing known meanwhile, and the count goes on.
+    // A stream that failed, asked again: nothing known meanwhile, and the count waits.
     rerender({ entered: null, showable: true, known: false });
     expect(result.current).toBe(false);
+    act(() => void vi.advanceTimersByTime(20_000));
+    rerender({ entered: "w1:100000", showable: true, known: true });
+    expect(result.current).toBe(true);
+    // Small, or in picture in picture: it waits too, with its 3 seconds left.
+    rerender({ entered: "w1:100000", showable: false, known: true });
+    act(() => void vi.advanceTimersByTime(20_000));
     rerender({ entered: "w1:100000", showable: true, known: true });
     act(() => void vi.advanceTimersByTime(2_900));
     expect(result.current).toBe(true);
@@ -1539,7 +1549,13 @@ test("Skip intro's 8 seconds by itself start as an intro is entered, once it can
 
 describe("Skip intro, as it plays", () => {
   const intro = { kind: "intro", start_ms: 100_000, end_ms: 190_000 };
-  const skip = () => screen.queryByRole("button", { name: "Skip intro" });
+  /** The pill in the page, shown or faded out. */
+  const pill = () => screen.queryByRole("button", { name: "Skip intro" });
+  /** The pill as it shows: null while it's out of sight. */
+  const skip = () => {
+    const shown = pill();
+    return shown && !shown.classList.contains("is-out") ? shown : null;
+  };
   const idle = () => document.querySelector(".player")!.classList.contains("p-idle");
   const wait = (ms: number) => act(() => void vi.advanceTimersByTime(ms));
   /** The playhead moves to `seconds`, by a seek or by playing. */
@@ -1552,7 +1568,7 @@ describe("Skip intro, as it plays", () => {
 
   /** Playing from the start, before the intro: the controls' hiding and Skip's count both on the fake clock. */
   async function playing() {
-    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval"] });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance"] });
     vi.spyOn(HTMLMediaElement.prototype, "paused", "get").mockReturnValue(false);
     return signedIn({
       "POST /api/v1/play": () => ({ status: 200, body: { ...direct, start_ms: 0, markers: [intro] } }),
@@ -1584,8 +1600,32 @@ describe("Skip intro, as it plays", () => {
     expect(skip()).not.toBeNull();
     wait(4_000);
     expect(skip()).not.toBeNull();
-    // Past 8 seconds, gone with the controls: unmounted, so it can't take the focus.
+    // Past 8 seconds, gone with the controls: faded out, out of Tab's way,
+    // but still there for a screen reader's browse mode.
     wait(1_000);
+    expect(idle()).toBe(true);
+    expect(skip()).toBeNull();
+    expect(pill()!.tabIndex).toBe(-1);
+    // Pressed from there (browse mode), it skips.
+    act(() => void fireEvent.click(pill()!));
+    expect(screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuenow")).toBe("190");
+  });
+
+  test("its 8 seconds wait while it can't be seen, and go on from where they were", async () => {
+    await playingFromStart();
+    reach(101);
+    wait(5_000);
+    expect(skip()).not.toBeNull();
+    // A background tab: the count stops with 3 seconds left.
+    const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    wait(20_000);
+    hidden.mockReturnValue("visible");
+    act(() => void document.dispatchEvent(new Event("visibilitychange")));
+    expect(skip()).not.toBeNull();
+    wait(2_900);
+    expect(skip()).not.toBeNull();
+    wait(200);
     expect(idle()).toBe(true);
     expect(skip()).toBeNull();
   });
@@ -1794,6 +1834,107 @@ test("signing out stops what plays in the corner", async () => {
   await vi.waitFor(() =>
     expect(sent.find((s) => s.route === "POST /api/v1/playback/s1/report")?.body).toMatchObject({ state: "stopped" }),
   );
+});
+
+test("a switch of profile in another tab stops what plays here, and the player says it's idle (#221)", async () => {
+  const sockets = remoteSockets();
+  let who: unknown = me;
+  const sent = signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(sockets.length).toBe(1));
+  const socket = sockets[0]!;
+  socket.accept();
+  socket.say({ type: "announced", id: "me-1", at_ms: 0 });
+  await streaming();
+  // Another tab switched the session to Kid: the socket says so.
+  who = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
+  socket.sent.length = 0;
+  socket.say({ type: "profile", profile: "kid" });
+  // This player is idle as the new profile, never playing Sam's title.
+  await vi.waitFor(() =>
+    expect(socket.sent.filter((m) => m.type === "state").at(-1)).toMatchObject({ state: { playing: "idle" } }),
+  );
+  await vi.waitFor(() => expect(screen.queryByLabelText("Video")).toBeNull());
+  expect(sent.filter((s) => s.route === "GET /api/v1/me").length).toBeGreaterThan(1);
+});
+
+test("a switch made in another tab, found by asking who's signed in again, stops what plays here (#221)", async () => {
+  let who: unknown = me;
+  signedIn({
+    "GET /api/v1/me": () => ({ status: 200, body: who }),
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  const { client } = start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await streaming();
+  who = { ...me, profile: { id: "kid", name: "Kid", role: "member" } };
+  // The window's focus asks again, before the socket says anything.
+  await act(async () => {
+    await client.invalidateQueries({ queryKey: ["me"] });
+  });
+  await vi.waitFor(() => expect(screen.queryByLabelText("Video")).toBeNull());
+});
+
+test("the socket telling of a switch made here leaves what plays since alone (#221)", async () => {
+  const sockets = remoteSockets();
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+  });
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await vi.waitFor(() => expect(sockets.length).toBe(1));
+  const socket = sockets[0]!;
+  socket.accept();
+  socket.say({ type: "announced", id: "me-1", at_ms: 0 });
+  await streaming();
+  const playing = video();
+  // The same profile as shown (a switch this page made, taken up already): what plays goes on,
+  // and the player says so again once that's known.
+  socket.sent.length = 0;
+  socket.say({ type: "profile", profile: "p" });
+  await vi.waitFor(() => {
+    const said = socket.sent.filter((m) => m.type === "state").at(-1);
+    expect(said).toBeDefined();
+    expect(said).not.toMatchObject({ state: { playing: "idle" } });
+  });
+  expect(video()).toBe(playing);
+});
+
+test("in StrictMode, as the dev server runs it, Play asks to play once (#415)", async () => {
+  const sent = signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+  });
+  start("/play/w1", { strict: true, state: { title: "Heat", start_ms: 0 } });
+  await streaming();
+  expect(plays(sent)).toHaveLength(1);
+  expect(screen.queryByText(/Playback stopped/)).toBeNull();
+});
+
+test("one event stream serves the player and the pages, kept as the player is left (#355)", async () => {
+  const stream = events();
+  signedIn({
+    "GET /api/v1/works/w1": () => ({ status: 200, body: heat }),
+    "POST /api/v1/play": () => ({ status: 200, body: direct }),
+  });
+  const user = userEvent.setup();
+  start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
+  await streaming();
+  await vi.waitFor(() => expect(stream.opened.length).toBe(1));
+  await user.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  expect(at.current).toBe("/works/w1");
+  await screen.findByRole("button", { name: "Open the player" });
+  await user.click(screen.getByRole("button", { name: "Open the player" }));
+  expect(at.current).toBe("/play/w1");
+  // Never let go between them: nothing sent meanwhile is missed.
+  expect(stream.opened.length).toBe(1);
+  expect(stream.opened[0]!.readyState).toBe(1);
 });
 
 test("a converted stream says so until its first picture comes, and not while its play waits for a tap", async () => {

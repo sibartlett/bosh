@@ -5,11 +5,12 @@
 // `previews_ready` on the event stream); the pieces that use them (the
 // chapter ticks and list, Skip intro) show where it has them. What plays
 // next is the queue's: Up next at the credits comes from a report's answer.
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import type { Entry, NextUp } from "../queue/data";
 import { QIcon } from "../queue/icons";
 import type { components } from "../schema";
+import { cx } from "../ui/cx";
 import { PIcon } from "./icons";
 
 /** Seek previews as the server gives them: thumbnails tiled into sheets. */
@@ -255,39 +256,61 @@ export function inIntro(markers: Markers, time: number): { start_ms: number; end
 /** How long Skip intro shows by itself as the intro begins; after that, only with the controls. */
 export const SKIP_ALONE_MS = 8_000;
 
+function watchShown(changed: () => void) {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+}
+const pageShown = () => document.visibilityState !== "hidden";
+const shownAtFirst = () => true;
+
+/** Whether the page is shown: not a background tab, nor a minimized window. */
+function usePageShown(): boolean {
+  return useSyncExternalStore(watchShown, pageShown, shownAtFirst);
+}
+
 /**
- * Whether Skip intro shows by itself: for `SKIP_ALONE_MS` from when the
- * playhead enters an intro and the pill can be seen (`showable`: no card
- * over the picture, not the small player), so a slow start takes nothing
- * from it. `entered` names the intro entered (its work and start), or
- * null outside one: entering again, from outside or by playing up to it
- * again, gives a fresh count; a seek inside it doesn't, nor a new stream
- * of the same work. While no stream plays (`known` false: one failed and
- * is asked again) the count is kept as it is. After the count the pill
- * shows only with the controls (specs/web.md#the-player).
+ * Whether Skip intro shows by itself: for `SKIP_ALONE_MS` of the time the
+ * playhead is in an intro and the pill can be seen (`showable`: no card
+ * over the picture, not the small player nor picture in picture, and the
+ * page not hidden), so a slow start takes nothing from it. The time left
+ * is kept while it can't be seen, and the count goes on from there once it
+ * can. `entered` names the intro entered (its work and start), or null
+ * outside one: entering again, from outside or by playing up to it again,
+ * gives a fresh count; a seek inside it doesn't, nor a new stream of the
+ * same work. While no stream plays (`known` false: one failed and is asked
+ * again) the count waits too. After the count the pill shows only with
+ * the controls (specs/web.md#the-player).
  */
 export function useSkipAlone(entered: string | null, showable: boolean, known = true): boolean {
-  const [count, setCount] = useState<{ entered: string | null; counting: boolean; over: boolean }>({
+  const shown = usePageShown();
+  const [count, setCount] = useState<{ entered: string | null; left: number; over: boolean }>({
     entered,
-    counting: false,
+    left: SKIP_ALONE_MS,
     over: false,
   });
   let now = count;
-  if (known) {
-    // Another intro, or none: start over, at once rather than an effect later.
-    if (now.entered !== entered) now = { entered, counting: false, over: false };
-    if (entered !== null && showable && !now.counting) now = { ...now, counting: true };
-    if (now !== count) setCount(now);
+  // Another intro, or none: start over, at once rather than an effect later.
+  if (known && now.entered !== entered) {
+    now = { entered, left: SKIP_ALONE_MS, over: false };
+    setCount(now);
   }
+  const counting = known && now.entered !== null && showable && shown && !now.over;
   useEffect(() => {
-    if (now.entered === null || !now.counting) return;
+    if (!counting) return;
     const counted = now.entered;
+    const left = now.left;
+    const from = performance.now();
     const timer = setTimeout(
-      () => setCount((was) => (was.entered === counted ? { ...was, over: true } : was)),
-      SKIP_ALONE_MS,
+      () => setCount((was) => (was.entered === counted ? { ...was, left: 0, over: true } : was)),
+      left,
     );
-    return () => clearTimeout(timer);
-  }, [now.entered, now.counting]);
+    // Stopped before its end (it can't be seen, or another intro): the time left is kept.
+    return () => {
+      clearTimeout(timer);
+      const spent = performance.now() - from;
+      setCount((was) => (was.entered === counted && !was.over ? { ...was, left: Math.max(0, left - spent) } : was));
+    };
+  }, [now.entered, counting]);
   return known && entered !== null && !now.over;
 }
 
@@ -298,6 +321,11 @@ export function useSkipAlone(entered: string | null, showable: boolean, known = 
  * Only what it said itself is taken back: the bars share the hover.
  */
 export function SkipIntro(props: {
+  /**
+   * Shown, or faded out as the bars are: still in the page, so a screen
+   * reader's browse mode finds it, but out of Tab's way and the pointer's.
+   */
+  shown: boolean;
   onSkip: () => void;
   onHover: (over: boolean) => void;
   onFocused: (focused: boolean) => void;
@@ -338,7 +366,8 @@ export function SkipIntro(props: {
     <button
       ref={button}
       type="button"
-      className="p-pill p-skip-intro"
+      className={cx("p-pill p-skip-intro", !props.shown && "is-out")}
+      tabIndex={props.shown ? undefined : -1}
       title={t("ui.withKey", { what: t("ui.skipIntro"), key: "S" })}
       onClick={props.onSkip}
       onPointerEnter={() => hover(true)}

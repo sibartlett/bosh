@@ -4,11 +4,12 @@
 // here at the work, as this browser's own Play would, so it plays with this
 // browser's session and its reports keep the profile's place
 // (specs/playback.md#sessions). The other commands are the player's.
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
+import type { Me } from "../api";
 import type { Opened } from "../player/store";
-import { meQuery } from "../signin/session";
+import { meQuery, nowWatching, profileTakenUp, takeUp } from "../signin/session";
 import { profileSwitched, startRemote, type PlayCommand } from "./socket";
 
 export function RemoteLink() {
@@ -23,9 +24,20 @@ export function RemoteLink() {
   const profile = !outside && !me.error ? me.data?.profile.id : undefined;
   // Another account (an invitation taken while signed in) connects afresh.
   const account = profile ? me.data?.account.id : undefined;
-  const was = useRef(profile);
+  const was = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (profile && was.current && profile !== was.current) profileSwitched();
+    if (!profile) {
+      was.current = profile;
+      return;
+    }
+    // The first profile this page is shown is the one it took up. Another
+    // than the one taken up, asked again and found switched elsewhere
+    // (another tab, perhaps while this page was out of reach or signed
+    // out): taken up as a switch here would be.
+    const taken = profileTakenUp();
+    if (taken === null) takeUp(profile);
+    else if (profile !== taken && me.data) nowWatching(client, me.data);
+    if (was.current && profile !== was.current) profileSwitched();
     was.current = profile;
   }, [profile]);
   useEffect(() => {
@@ -52,8 +64,32 @@ export function RemoteLink() {
         go.current(`/play/${command.work}`, { state: opened });
       },
       onSignedOut: () => void client.invalidateQueries({ queryKey: ["me"] }),
-      onProfile: () => void client.invalidateQueries({ queryKey: ["me"] }),
+      onProfile: () => switchedElsewhere(client),
     });
   }, [account, client]);
   return null;
+}
+
+/**
+ * The session switched profile, perhaps in another tab: who's signed in is
+ * asked again, and a profile other than the one shown is taken up as a
+ * switch here would (`nowWatching`): what plays here stops, as it was the
+ * profile before's (its reports would be refused now), and nothing that
+ * one saw shows to the new one. A switch made here has done so already.
+ * True when it was another profile than the one taken up as it began.
+ */
+export async function switchedElsewhere(client: QueryClient): Promise<boolean> {
+  const before = profileTakenUp();
+  let me: Me;
+  try {
+    me = await client.fetchQuery({ ...meQuery, staleTime: 0 });
+  } catch {
+    // Signed out, or out of reach: the pages' own asking says so.
+    return false;
+  }
+  // Compared with the profile taken up here, not the one asked for last:
+  // asked again meanwhile (the window's focus), that may be the new one,
+  // taken up by then (RemoteLink).
+  if (me.profile.id !== profileTakenUp()) nowWatching(client, me);
+  return me.profile.id !== before;
 }

@@ -83,8 +83,7 @@ can't be reached says beneath Play that nothing has been removed, with Try
 again. Up Next at the credits, and next and previous, play from the
 [queue](#the-player); the seek bar's preview pictures show from the play
 answer's seek previews, or from `previews_ready` on the event stream once
-they're made while it plays (the player over the whole page keeps its own
-stream for it); chapters and Skip intro show from the play answer's
+they're made while it plays (from the one stream the pages share); chapters and Skip intro show from the play answer's
 `markers` and `chapters`, and on a TV Skip intro and Up next take the
 focus as they come, so the remote's OK presses them. Since phase 1b, also built: Who's watching?, PINs and a TV layout
 driven by the remote; Account, Settings → Users and Backups; shows, their
@@ -199,8 +198,10 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   opening a list that links to each.
 - **Live updates**: the web client holds the event stream
   ([api.md](api.md#events)) and refreshes what changed (a new episode, a
-  watched mark from the TV, a connection's health) without reloading. It
-  lets the stream go while the page is hidden or left for another
+  watched mark from the TV, a connection's health) without reloading.
+  One stream serves the shell's pages and the player alike, held above
+  both, so moving between them doesn't drop it or miss what came
+  meanwhile. It lets the stream go while the page is hidden or left for another
   address, and opens it again, caught up, as the page is shown.
 - **Phone widths**: every screen works at 360 pixels wide; navigation
   becomes a bottom bar; the player goes full screen.
@@ -225,7 +226,8 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
   size the client doesn't know (from a newer server) draws as Bosh's, or
   Standard. The logo in the app follows the theme; before a profile it is
   Bosh's green. A change on
-  another device arrives on the event stream and redraws the page.
+  another device arrives on the event stream and redraws the page, and a
+  picture changed there shows in the user menu at once.
 
 ## Signing in
 
@@ -590,9 +592,12 @@ reports what it sees and does what the server answers.
   address, the system's media controls).
 - **Skip intro** and **Next episode** at the markers. Skip intro shows
   by itself for its first 8 seconds as the playhead enters an intro, even
-  with the controls hidden, then only with the controls, hiding with
-  them (unmounted, so it can't be reached by Tab), or while the mouse is
-  over it or it has the focus. Entering the intro again, by a seek from
+  with the controls hidden, then only with the controls, fading out with
+  them over the same 250 ms (kept in the page for a screen reader's
+  browse mode, but out of Tab's way), or while the mouse is over it or it
+  has the focus. The 8 seconds count only while it can be seen: a card
+  over the picture, the small player, picture in picture, a hidden tab or
+  a stream asked for again keeps the time left. Entering the intro again, by a seek from
   outside it or by playing up to it again, gives a fresh 8 seconds; a
   seek inside it doesn't, nor a new stream of the same title (another
   quality or track, or one asked again after a failure). The window
@@ -1430,7 +1435,11 @@ confirmed web-client session:
   and the remote's socket can't set that header, so they have the
   browser's own.
 - Words the server sends (row titles, filter names, reasons, errors) come
-  in the request's language already, and are shown as they come. The
+  in the request's language already, and are shown as they come. A change
+  of language asks for every answer again, so those words follow it. A
+  sentence kept in a page's state (a notice, what became of Play) keeps
+  what happened and is worded as it's drawn, so it follows too; a reason
+  the server gave within it stays as it came. The
   client matches only the reasons it treats differently, by their exact
   id (a play problem's `details.why`: `offline`, `transcoder_down`). The
   reasons an integration gives (TMDB's key refused, missing, or out of

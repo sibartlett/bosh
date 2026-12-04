@@ -56,6 +56,14 @@ const heat = {
  * account, signed in as `who`; a change of appearance is kept, as the
  * server keeps it, and answered whole.
  */
+/** A change as sent, without its place among the page's choices (checked on its own). */
+function changeOf(sent: { body: unknown }): unknown {
+  const body = sent.body as { appearance?: Record<string, unknown> };
+  if (!body.appearance) return body;
+  const { order: _, ...appearance } = body.appearance;
+  return { ...body, appearance };
+}
+
 function household(who: "simon" | "kids", looks: { simon: Look; kids: Look }, more: Record<string, Handler> = {}) {
   let now = who;
   const kept = { ...looks };
@@ -80,7 +88,10 @@ function household(who: "simon" | "kids", looks: { simon: Look; kids: Look }, mo
           details: { reason: "appearance_not_yours" },
         },
       };
-    if (asked) kept[id] = { ...kept[id], ...asked };
+    if (asked) {
+      const { order: _, ...look } = asked as Partial<Look> & { order?: unknown };
+      kept[id] = { ...kept[id], ...look };
+    }
     return { status: 200, body: profileOf(id) };
   };
   return serve({
@@ -206,7 +217,7 @@ test("choosing saves at once, redraws the page in it, and Account links to Appea
   await user.click(within(section).getByRole("radio", { name: /^Clear: / }));
   await user.click(within(section).getByRole("radio", { name: "Larger" }));
   await waitFor(() => expect(drawn()).toEqual({ palette: "plum", fonts: "clear", size: "larger" }));
-  expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([
+  expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map(changeOf)).toEqual([
     { appearance: { theme: "plum" } },
     { appearance: { fonts: "clear" } },
     { appearance: { size: "larger" } },
@@ -236,7 +247,7 @@ test("arrowing through the themes draws each, and saves only the one it settles 
   const section = await screen.findByRole("region", { name: "Appearance" });
   const themes = within(section).getByRole("group", { name: "Theme" });
   await user.click(within(themes).getByRole("radio", { name: /^Tide/ }));
-  const patches = () => sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body);
+  const patches = () => sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map(changeOf);
   // A click saves at once.
   await waitFor(() => expect(patches()).toEqual([{ appearance: { theme: "tide" } }]));
   await waitFor(() => expect(within(section).getByText("Saved")).toBeTruthy());
@@ -269,7 +280,7 @@ test("a theme arrowed to is still saved when the page is left before it settles 
   expect(drawn().palette).toBe("plum");
   await user.click(within(screen.getByRole("complementary", { name: "Sidebar" })).getByRole("link", { name: "Home" }));
   await waitFor(() =>
-    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([
+    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map(changeOf)).toEqual([
       { appearance: { theme: "plum" } },
     ]),
   );
@@ -287,7 +298,7 @@ test("themes arrowed through, then another choice before they settle: one change
   await user.keyboard("{ArrowRight}{ArrowRight}");
   await user.click(within(section).getByRole("radio", { name: "Larger" }));
   await waitFor(() =>
-    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([
+    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map(changeOf)).toEqual([
       { appearance: { theme: "plum", size: "larger" } },
     ]),
   );
@@ -306,7 +317,7 @@ test("a theme still settling as the tab goes is sent as the page goes (#243)", a
   await user.keyboard("{ArrowRight}");
   globalThis.dispatchEvent(new Event("pagehide"));
   await waitFor(() =>
-    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map((s) => s.body)).toEqual([
+    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map(changeOf)).toEqual([
       { appearance: { theme: "tide" } },
     ]),
   );
@@ -612,4 +623,67 @@ test("the theme script draws the last profile's look before the page does, but n
   runScript("/");
   expect(drawn()).toEqual({ palette: undefined, fonts: undefined, size: undefined });
   history.replaceState(null, "", "/");
+});
+
+test("each change says its place among the page's choices, later for a later choice (#346)", async () => {
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  await user.click(within(section).getByRole("radio", { name: /^Tide/ }));
+  await user.click(within(section).getByRole("radio", { name: "Larger" }));
+  await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(2));
+  const orders = sent
+    .filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)
+    .map((s) => (s.body as { appearance: { order: { page: string; n: number } } }).appearance.order);
+  expect(orders[0]!.page).toMatch(/^[0-9a-f-]{36}$/);
+  expect(orders[1]!.page).toBe(orders[0]!.page);
+  expect(orders[1]!.n).toBeGreaterThan(orders[0]!.n);
+});
+
+test("a theme still settling as the tab is hidden is sent then, as a discarded tab would lose it (#346)", async () => {
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  within(within(section).getByRole("group", { name: "Theme" }))
+    .getByRole("radio", { name: /^Bosh/ })
+    .focus();
+  await user.keyboard("{ArrowRight}");
+  const hidden = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden");
+  document.dispatchEvent(new Event("visibilitychange"));
+  hidden.mockRestore();
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map(changeOf)).toEqual([
+      { appearance: { theme: "tide" } },
+    ]),
+  );
+  // Not sent again when it would have settled.
+  await new Promise((done) => setTimeout(done, 800));
+  expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(1);
+});
+
+test("choices queued behind one on its way go at once as the tab goes, as the latest (#346)", async () => {
+  // The first change waits on the server, so the next queues behind it.
+  let answer: (() => void) | null = null;
+  const sent = household("simon", { simon: bosh, kids: bosh });
+  const user = userEvent.setup();
+  start("/account/profile");
+  const section = await screen.findByRole("region", { name: "Appearance" });
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "PATCH" && !answer) await new Promise<void>((done) => (answer = done));
+    return fetched(request);
+  });
+  await user.click(within(section).getByRole("radio", { name: /^Tide/ }));
+  await user.click(within(section).getByRole("radio", { name: "Larger" }));
+  await waitFor(() => expect(answer).not.toBeNull());
+  globalThis.dispatchEvent(new Event("pagehide"));
+  // Both parts chosen since, sent kept alive, as the last choice.
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`).map(changeOf)).toContainEqual({
+      appearance: { theme: "tide", size: "larger" },
+    }),
+  );
+  answer!();
 });

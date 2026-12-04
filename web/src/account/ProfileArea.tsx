@@ -25,7 +25,8 @@ type Change = {
   audio_language?: string | null;
   subtitles?: Subtitles;
   subtitle_language?: string | null;
-  appearance?: Partial<Appearance>;
+  /** Its parts that change, and the choice's place among the page's: the server keeps the last chosen. */
+  appearance?: Partial<Appearance> & { order?: { page: string; n: number } };
   playing?: { autoplay?: boolean };
 };
 
@@ -58,7 +59,14 @@ export function useProfileChange(id: string) {
   return useMutation({
     scope: { id: `profile-${id}` },
     mutationFn: ({ change }: { change: Change; said: string }) =>
-      call(api.PATCH("/api/v1/profiles/{id}", { params: { path: { id } }, body: change })),
+      call(
+        api.PATCH("/api/v1/profiles/{id}", {
+          params: { path: { id } },
+          body: change,
+          // A look chosen is sent though the tab is hidden and discarded, or closed, meanwhile.
+          ...(change.appearance ? { keepalive: true } : {}),
+        }),
+      ),
     onSuccess: (answer) => {
       client.setQueryData(profileQuery(id).queryKey, answer);
       // Another change answered meanwhile may be older than this one: asked again.

@@ -1402,6 +1402,75 @@ async fn a_change_of_appearance_reaches_the_profiles_other_clients_alone() {
     assert!(quiet.is_err(), "nothing for a name");
 }
 
+#[tokio::test]
+async fn an_appearance_chosen_before_one_taken_already_is_let_be() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let uri = format!("/api/v1/profiles/{sam_profile}");
+    let page = "0b6f3c1e-1d2a-4c5b-8e9f-000000000001";
+    let choose = |look: Value, n: u64| {
+        let mut look = look;
+        look["order"] = json!({ "page": page, "n": n });
+        json!({ "appearance": look })
+    };
+    let theme = |v: &Value| v["appearance"]["theme"].as_str().map(str::to_owned);
+    // The later choice arrives first (sent as the tab closed); the earlier one, still on its way, after.
+    let (status, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "slate" }), 2))).await;
+    assert_eq!((status, theme(&now).as_deref()), (StatusCode::OK, Some("slate")));
+    let (status, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "tide" }), 1))).await;
+    assert_eq!((status, theme(&now).as_deref()), (StatusCode::OK, Some("slate")), "the last choice wins");
+    // Only the parts a later choice set stand: an earlier choice's other part is taken.
+    let earlier = choose(json!({ "theme": "tide", "size": "larger" }), 1);
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(earlier)).await;
+    assert_eq!((theme(&now).as_deref(), now["appearance"]["size"].as_str()), (Some("slate"), Some("larger")));
+    // The same choice again (sent twice) and a later one are taken.
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "slate" }), 2))).await;
+    assert_eq!(theme(&now).as_deref(), Some("slate"));
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "cocoa" }), 3))).await;
+    assert_eq!(theme(&now).as_deref(), Some("cocoa"));
+    // An older choice's name not in the list is still refused, naming the field.
+    let (status, body) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "neon" }), 1))).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    // A refused choice counts for nothing: the one after it is taken.
+    let wrong = choose(json!({ "theme": "neon" }), 9);
+    assert_eq!(call(&s, Method::PATCH, &uri, Some(&sam), Some(wrong)).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(choose(json!({ "theme": "plum" }), 4))).await;
+    assert_eq!(theme(&now).as_deref(), Some("plum"));
+    // Without an order, as before: taken as it comes.
+    let plain = json!({ "appearance": { "theme": "tide" } });
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(plain)).await;
+    assert_eq!(theme(&now).as_deref(), Some("tide"));
+    // Another page orders its own choices: none of this page's hold it back.
+    let other = json!({ "appearance": { "theme": "slate", "order": { "page": "0b6f3c1e-1d2a-4c5b-8e9f-000000000002", "n": 1 } } });
+    let (_, now) = call(&s, Method::PATCH, &uri, Some(&sam), Some(other)).await;
+    assert_eq!(theme(&now).as_deref(), Some("slate"));
+}
+
+#[tokio::test]
+async fn a_change_of_picture_reaches_the_profiles_other_clients() {
+    let s = server().await;
+    let (sam, sam_profile) = owner(&s).await;
+    let mut sams = send(&s, Method::GET, "/api/v1/events", Some(&sam), None).await.into_body();
+    let uri = format!("/api/v1/profiles/{sam_profile}/picture");
+    let request = Request::put(&uri)
+        .header("x-requested-with", "web")
+        .header(header::COOKIE, &sam)
+        .header(header::CONTENT_TYPE, "image/png")
+        .body(Body::from(&b"\x89PNG\r\n\x1a\n0000"[..]))
+        .unwrap();
+    let set = s.api.router().oneshot(request).await.unwrap();
+    assert_eq!(set.status(), StatusCode::OK);
+    let sent = chunk(&mut sams).await;
+    assert!(sent.contains("event: profile_changed\n"), "{sent}");
+    assert!(sent.contains(&format!("\"picture\":\"{uri}?v=")), "{sent}");
+    assert!(!sent.contains("\"appearance\""), "only what changed: {sent}");
+    // Removed: the picture is null.
+    assert_eq!(call(&s, Method::DELETE, &uri, Some(&sam), None).await.0, StatusCode::NO_CONTENT);
+    let sent = chunk(&mut sams).await;
+    assert!(sent.contains("event: profile_changed\n"), "{sent}");
+    assert!(sent.contains("\"picture\":null"), "{sent}");
+}
+
 async fn chunk(body: &mut Body) -> String {
     let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.unwrap().unwrap().unwrap();
     String::from_utf8(frame.into_data().unwrap_or_default().to_vec()).unwrap()

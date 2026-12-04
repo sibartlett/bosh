@@ -16768,7 +16768,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of\nat most 1 MiB): by the profile itself or its account's main profile.",
+        "summary": "Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of\nat most 1 MiB): by the profile itself or its account's main profile.\nThe profile's open clients are told (`profile_changed`).",
         "operationId": "set_profile_picture",
         "parameters": [
           {
@@ -16866,7 +16866,7 @@
         "tags": [
           "account"
         ],
-        "summary": "Removes a profile's picture: by the profile itself, its account's main\nprofile, or an administrator.",
+        "summary": "Removes a profile's picture: by the profile itself, its account's main\nprofile, or an administrator. The profile's open clients are told\n(`profile_changed`).",
         "operationId": "remove_profile_picture",
         "parameters": [
           {
@@ -22041,6 +22041,17 @@
               }
             ]
           },
+          "order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChoiceOrder",
+                "description": "Which of the page's choices this is: a part (theme, font set, text\nsize) a later choice of the same page's set already is let be, so\nthe last choice wins however the requests arrive."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "size": {
             "oneOf": [
               {
@@ -24304,6 +24315,28 @@
             "description": "What the choice starts with: the server's country, without its\nadult, shopping and radio groups."
           }
         }
+      },
+      "ChoiceOrder": {
+        "type": "object",
+        "description": "A choice's place among those of one page (a tab, from when it loaded\nuntil it closes or reloads).",
+        "required": [
+          "page",
+          "n"
+        ],
+        "properties": {
+          "n": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The choice's number, larger for each later choice of the page.",
+            "minimum": 0
+          },
+          "page": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The page's own id, new each time it loads."
+          }
+        },
+        "additionalProperties": false
       },
       "ChoiceRegion": {
         "type": "object",

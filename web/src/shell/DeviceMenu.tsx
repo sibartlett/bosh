@@ -9,7 +9,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type KeyboardEvent } from 
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
 import { clock } from "../format";
-import { i18n, t, withWords } from "../i18n";
+import { i18n, sentence, t, withWords, worded, type Sentence } from "../i18n";
 import { deviceId } from "../profile";
 import { away, chooseTarget, playsOn, sendCommand, useRemote, type Command, type Target } from "../remote/socket";
 import { cx, Icon, Menu } from "../ui";
@@ -87,7 +87,8 @@ export function DeviceMenu() {
   const remote = useRemote();
   const { t } = useTranslation(["shell", "queue"]);
   const [open, setOpen] = useState(false);
-  const [note, setNote] = useState("");
+  // Worded as it's drawn, so a change of language redraws it.
+  const [note, setNote] = useState<Sentence | null>(null);
   // A device's queue, shown in the menu in place of the list, by the target's id.
   const [queueOf, setQueueOf] = useState<string | null>(null);
   // Said to screen readers from the queue's view.
@@ -140,10 +141,11 @@ export function DeviceMenu() {
   const label = on ? t("devices.labelGoesTo", { name: on.name }) : t("devices.label");
   const choose = (target: Target | null) => {
     if (target && !target.reachable) {
-      setNote(t("devices.onAnotherProfileNote", { name: target.name }));
+      const name = target.name;
+      setNote(sentence((t) => t("shell:devices.onAnotherProfileNote", { name })));
       return;
     }
-    setNote("");
+    setNote(null);
     // The chosen one again goes back to here.
     chooseTarget(target && target.id !== on?.id ? target : null);
   };
@@ -265,7 +267,7 @@ export function DeviceMenu() {
               <p className="px-2.5 pt-1 pb-2 text-sm text-muted">{t("devices.none")}</p>
             ) : null}
             <p role="status" className="px-2.5 text-sm text-muted empty:hidden">
-              {note}
+              {note && worded(note)}
             </p>
           </>
         )}

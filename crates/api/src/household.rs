@@ -604,7 +604,25 @@ pub(crate) struct AppearanceChangeRequest {
     fonts: Option<String>,
     #[schema(value_type = Option<TextSizeName>)]
     size: Option<String>,
+    /// Which of the page's choices this is: a part (theme, font set, text
+    /// size) a later choice of the same page's set already is let be, so
+    /// the last choice wins however the requests arrive.
+    order: Option<ChoiceOrder>,
 }
+
+/// A choice's place among those of one page (a tab, from when it loaded
+/// until it closes or reloads).
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChoiceOrder {
+    /// The page's own id, new each time it loads.
+    page: Uuid,
+    /// The choice's number, larger for each later choice of the page.
+    n: u64,
+}
+
+/// How many pages' latest choices are kept before they start afresh.
+const ORDER_KEPT: usize = 4096;
 
 /// Changes a profile's name and languages: by itself, its account's main
 /// profile or an administrator; and its appearance, by itself alone. A
@@ -633,7 +651,8 @@ pub(crate) async fn change_profile(
     Json(request): Json<ProfileChangeRequest>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    let change = ProfileChange {
+    let order = request.appearance.as_ref().and_then(|a| a.order);
+    let mut change = ProfileChange {
         name: request.name,
         language: request.language,
         audio_language: request.audio_language,
@@ -645,12 +664,55 @@ pub(crate) async fn change_profile(
             .unwrap_or_default(),
         autoplay: request.playing.and_then(|p| p.autoplay),
     };
+    // A choice in its page's order: held across the check and the write,
+    // so an older choice can't land after a later one.
+    let mut latest = match order {
+        Some(_) if !change.appearance.is_empty() => Some(state.appearance_order.lock().await),
+        _ => None,
+    };
+    let key = order.map(|o| (id, viewer.session, o.page));
+    if let (Some(taken), Some(order), Some(key)) = (latest.as_deref(), order, key) {
+        // Each part a later choice of the page's set already stands; a
+        // name not in its list is still refused, as any other.
+        let [theme, fonts, size] = taken.standing(&key);
+        let looks = &mut change.appearance;
+        if theme > order.n && looks.theme.as_deref().is_some_and(|n| Theme::from_name(n).is_some()) {
+            looks.theme = None;
+        }
+        if fonts > order.n && looks.fonts.as_deref().is_some_and(|n| FontSet::from_name(n).is_some()) {
+            looks.fonts = None;
+        }
+        if size > order.n && looks.size.as_deref().is_some_and(|n| TextSize::from_name(n).is_some()) {
+            looks.size = None;
+        }
+    }
+    let parts =
+        [change.appearance.theme.is_some(), change.appearance.fonts.is_some(), change.appearance.size.is_some()];
     let looks = !change.appearance.is_empty();
     let changed = state.accounts.change_profile(&viewer, id, change).await;
+    // Taken: its parts are the page's latest now. A refused one counts for nothing.
+    if let (Some(taken), Some(order), Some(key), Ok(_)) = (latest.as_deref_mut(), order, key, &changed) {
+        taken.take(key, order.n, parts, ORDER_KEPT);
+    }
+    drop(latest);
     if looks && let Ok(profile) = &changed {
-        state.hub.publish(crate::Event::profile_changed(profile.id, AppearanceView::from(profile.appearance)));
+        state.hub.publish(crate::Event::profile_changed(
+            profile.id,
+            Some(AppearanceView::from(profile.appearance)),
+            None,
+        ));
     }
     answer(changed, ProfileView::from)
+}
+
+/// Tells the profile's open clients its picture as it is now
+/// (`profile_changed`), so each redraws it at once.
+fn publish_picture(state: &AppState, profile: &Profile) {
+    state.hub.publish(crate::Event::profile_changed(
+        profile.id,
+        None,
+        Some(picture_address(profile.id, profile.picture)),
+    ));
 }
 
 #[derive(Deserialize, ToSchema)]
@@ -807,6 +869,7 @@ pub(crate) async fn get_picture(State(state): State<AppState>, headers: HeaderMa
 
 /// Sets a profile's picture, as the request's body (a PNG, JPEG or WebP of
 /// at most 1 MiB): by the profile itself or its account's main profile.
+/// The profile's open clients are told (`profile_changed`).
 #[utoipa::path(
     put,
     path = "/profiles/{id}/picture",
@@ -834,11 +897,16 @@ pub(crate) async fn set_picture(
     if let Err(err) = state.accounts.set_picture(&viewer, id, body.to_vec()).await {
         return error(err);
     }
-    answer(state.accounts.profile(&viewer, id).await, ProfileView::from)
+    let profile = state.accounts.profile(&viewer, id).await;
+    if let Ok(profile) = &profile {
+        publish_picture(&state, profile);
+    }
+    answer(profile, ProfileView::from)
 }
 
 /// Removes a profile's picture: by the profile itself, its account's main
-/// profile, or an administrator.
+/// profile, or an administrator. The profile's open clients are told
+/// (`profile_changed`).
 #[utoipa::path(
     delete,
     path = "/profiles/{id}/picture",
@@ -859,7 +927,13 @@ pub(crate) async fn remove_picture(
     Path(id): Path<Uuid>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    done(state.accounts.remove_picture(&viewer, id).await)
+    let removed = state.accounts.remove_picture(&viewer, id).await;
+    if removed.is_ok()
+        && let Ok(profile) = state.accounts.profile(&viewer, id).await
+    {
+        publish_picture(&state, &profile);
+    }
+    done(removed)
 }
 
 #[derive(Deserialize, ToSchema)]
