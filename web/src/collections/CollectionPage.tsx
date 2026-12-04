@@ -334,11 +334,12 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                     void change
                       .addWorks(id, [row.key])
                       .then(() => info.refetch())
-                      .then((now) =>
-                        now.data?.sort === "custom"
+                      .then((now) => {
+                        if (now.error) throw now.error;
+                        return now.data?.sort === "custom"
                           ? change.moveWork(id, row.key, before ? { after: before } : { index: 0 })
-                          : undefined,
-                      )
+                          : undefined;
+                      })
                       .then(
                         () => setNote({ text: t("order.putBack", { title: row.work.title }) }),
                         (error: Error) => setNote({ text: error.message }),

@@ -6,15 +6,18 @@
 // browser's Back isn't asked about: the app's router can't hold it.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useLocation, useNavigate } from "react-router";
+import { useLocation } from "react-router";
 import { AskFirst } from "../settings/common";
 
-/** Where an ordinary click on `event`'s link goes in this app, if it's one to stop. */
-function leavingTo(event: MouseEvent, here: string): string | null {
+/** The link Leave clicks again, which goes as it would have. */
+let passing: HTMLAnchorElement | null = null;
+
+/** The link an ordinary click in `event` leaves this page by, if it's one to stop. */
+function leavingBy(event: MouseEvent, here: string): HTMLAnchorElement | null {
   if (event.defaultPrevented || event.button !== 0) return null;
   if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
   const link = (event.target as Element | null)?.closest?.("a[href]");
-  if (!(link instanceof HTMLAnchorElement)) return null;
+  if (!(link instanceof HTMLAnchorElement) || link === passing) return null;
   if (link.dataset.discards !== undefined || link.hasAttribute("download")) return null;
   if (link.target && link.target !== "_self") return null;
   const to = new URL(link.href, location.href);
@@ -22,7 +25,7 @@ function leavingTo(event: MouseEvent, here: string): string | null {
   const there = to.pathname + to.search;
   // A link to a place on this page isn't leaving it.
   if (there === here) return null;
-  return there + to.hash;
+  return link;
 }
 
 /** The page asking before it's left, if one is: given what leaving does, and what staying does. */
@@ -43,24 +46,32 @@ export function leaveThen(leave: () => void, stay?: () => void) {
  */
 export function useLeaving(unsaved: boolean, said: string) {
   const { t } = useTranslation("collections");
-  const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const here = pathname + search;
   const [asked, setAsked] = useState<{ leave: () => void; stay?: () => void } | null>(null);
   useEffect(() => {
     if (!unsaved) return;
     const click = (event: MouseEvent) => {
-      const to = leavingTo(event, here);
-      if (to === null) return;
-      // Nothing else acts on the click (the link's own handler, the
-      // router's) until it's answered.
+      const link = leavingBy(event, here);
+      if (link === null) return;
+      // Nothing else acts on the click (the link's own handler, a menu's,
+      // the router's) until it's answered; Leave clicks it again.
       event.preventDefault();
       event.stopPropagation();
-      setAsked({ leave: () => void navigate(to) });
+      setAsked({
+        leave: () => {
+          passing = link;
+          try {
+            link.click();
+          } finally {
+            passing = null;
+          }
+        },
+      });
     };
     // The latest way out asked for is the one Leave takes (the search
     // field asks again with each key).
-    const ask = (leave: () => void, stay?: () => void) => setAsked({ leave, stay });
+    const ask = (leave: () => void, stay?: () => void) => setAsked((was) => ({ leave, stay: stay ?? was?.stay }));
     asking = ask;
     const unload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
@@ -75,7 +86,7 @@ export function useLeaving(unsaved: boolean, said: string) {
       document.removeEventListener("click", click, true);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [unsaved, here, navigate]);
+  }, [unsaved, here]);
   return asked === null ? null : (
     <AskFirst
       title={t("leave.title")}

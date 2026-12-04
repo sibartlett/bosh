@@ -976,8 +976,8 @@ impl Playback {
             }
             _ => None,
         };
-        // Its own place first, where it was played or wherever it is; a
-        // whole show's place only when it isn't listed itself.
+        // Where it was played, as itself or for its whole show; else its
+        // own place wherever it is now, else its show's.
         let own = |at: &usize, work: Uuid| items.works.get(*at) == Some(&work);
         let show = |at: &usize| show_of_last.is_some_and(|show| items.listed.get(*at) == Some(&show));
         let at = last.and_then(|(work, at)| {
