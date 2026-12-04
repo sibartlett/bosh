@@ -134,7 +134,7 @@
       "transcoderRefused": "The transcoder wouldn't read it.",
       "other": "It couldn't be made."
     },
-    "previewsLater": "Not made yet: they're made in quiet hours"
+    "previewsLater": "Not made yet: in the backlog"
   },
   "providers": {
     "tmdb": "TMDB",

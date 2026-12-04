@@ -102,6 +102,9 @@ const STOP_LOOK: Duration = Duration::from_millis(500);
 /// got: every 2 seconds.
 const PROGRESS_LOOKS: u32 = 4;
 /// How long what came of Try again is kept: as long as runs are.
+/// How long a try again may be in line with no job before the hourly look
+/// puts its failure back (milliseconds): past any race with its queueing.
+const RETRY_LOST_AFTER: i64 = 10 * 60 * 1000;
 const RETRIES_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Files that get previews made at once are told about in at most this
 /// many changes before a slow listener misses some.
@@ -437,7 +440,7 @@ impl Previews {
                     .map_err(db_error)?;
             }
             _ => {
-                self.catalog.abandon_preview_retry(file, version).await?;
+                self.catalog.abandon_preview_retry(file, version, now_ms(&self.context)).await?;
             }
         }
         Ok(true)
@@ -447,9 +450,11 @@ impl Previews {
     /// failing (skipped: offline, the transcoder away or busy with an
     /// error of its own; or none to make them with): its failure is put
     /// back, with Try again, rather than left in line for good.
-    async fn tried_for_nothing(&self, subject: Subject) {
+    /// Only a try of the file's own, asked by `started`, when this job
+    /// began: not a copy's with the same fingerprint, nor one asked since.
+    async fn tried_for_nothing(&self, subject: Subject, started: i64) {
         let Subject::File { file, .. } = subject else { return };
-        if let Err(err) = self.catalog.abandon_preview_retry(file, self.version().unwrap_or(1)).await {
+        if let Err(err) = self.catalog.abandon_preview_retry(file, self.version().unwrap_or(1), started).await {
             tracing::warn!(file = %file, "a seek previews' Try again that came to nothing can't be put back: {err}");
         }
     }
@@ -559,6 +564,7 @@ impl Previews {
         let version = self.version();
         let making = self.making.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let mut states = HashMap::new();
+        let mut later = Vec::new();
         for (file, f) in self.catalog.file_previews(files).await? {
             if !f.video_library {
                 continue;
@@ -588,21 +594,28 @@ impl Previews {
                     Some(sheets) => CopyPreviews::Made { sheets, bytes: f.bytes, tried_again: None },
                     None => CopyPreviews::NoTranscoder,
                 }
-            } else if retrying || self.in_line(f.location, file).await {
-                CopyPreviews::Waiting(retrying)
+            } else if retrying {
+                CopyPreviews::Waiting(true)
             } else {
+                // In line or not: asked of the queue for all of them at once.
+                later.push((file_subject(f.location, file), file));
                 CopyPreviews::Later
             };
             states.insert(file, state);
         }
+        // In line: a job of its own is queued (its title was opened).
+        if let Some(jobs) = self.jobs.get()
+            && !later.is_empty()
+        {
+            let subjects: Vec<String> = later.iter().map(|(subject, _)| subject.clone()).collect();
+            let queued = jobs.queued(PREVIEWS, &subjects).await.unwrap_or_default();
+            for (subject, file) in later {
+                if queued.contains(&subject) {
+                    states.insert(file, CopyPreviews::Waiting(false));
+                }
+            }
+        }
         Ok(states)
-    }
-
-    /// Whether a job of `file`'s own is queued to make its previews.
-    async fn in_line(&self, location: Uuid, file: Uuid) -> bool {
-        let Some(jobs) = self.jobs.get() else { return false };
-        let subject = file_subject(location, file);
-        jobs.queued(PREVIEWS, std::slice::from_ref(&subject)).await.is_ok_and(|queued| !queued.is_empty())
     }
 
     /// Whether the transcoder reads the files of a location at `root` of
@@ -654,6 +667,9 @@ impl Previews {
         if let Err(err) = self.catalog.forget_old_preview_retries(now_ms(&self.context).saturating_sub(kept)).await {
             tracing::warn!("seek previews' old tries again can't be forgotten: {err}");
         }
+        if let Err(err) = self.put_back_lost_retries().await {
+            tracing::warn!("seek previews' tries again whose job is gone can't be put back: {err}");
+        }
         let mut missing = Vec::new();
         for key in self.catalog.made_preview_keys().await? {
             // One being made again is between its folders.
@@ -669,6 +685,29 @@ impl Previews {
             self.catalog.forget_previews(&missing).await?;
         }
         Ok(keys.len())
+    }
+
+    /// Tries again whose job is gone without an end (the queue gave up on
+    /// it, its file went), asked a while ago and not being made: their
+    /// failures are put back, with Try again, rather than left in line.
+    async fn put_back_lost_retries(&self) -> Result<(), PreviewsError> {
+        let Some(jobs) = self.jobs.get() else { return Ok(()) };
+        let now = now_ms(&self.context);
+        let making = self.making.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let version = self.version().unwrap_or(1);
+        for (file, location, asked) in self.catalog.pending_preview_retries().await? {
+            if now.saturating_sub(asked) < RETRY_LOST_AFTER || making.contains_key(&file) {
+                continue;
+            }
+            if let Some(location) = location {
+                let subject = file_subject(location, file);
+                if !jobs.queued(PREVIEWS, std::slice::from_ref(&subject)).await.map_err(db_error)?.is_empty() {
+                    continue;
+                }
+            }
+            self.catalog.abandon_preview_retry(file, version, asked).await?;
+        }
+        Ok(())
     }
 
     async fn remove_sheets(&self, key: &PreviewKey) {
@@ -1312,12 +1351,13 @@ impl Handler for Previews {
                     Err(err) => Err(JobError::retry(err.to_string())),
                 };
             }
+            let started = now_ms(&self.context);
             let (run, from) = match self.make(&job, subject).await {
                 Ok(done) => done,
                 // The schedule looks again when one is up: no failure.
                 Err(err @ (PreviewsError::NoTranscoder | PreviewsError::NoTrickplay)) => {
                     tracing::debug!("no seek previews are made: {err}");
-                    self.tried_for_nothing(subject).await;
+                    self.tried_for_nothing(subject, started).await;
                     return Ok(Done::Finished);
                 }
                 Err(err) => return Err(JobError::retry(err.to_string())),
@@ -1345,7 +1385,7 @@ impl Handler for Previews {
                 job.checkpoint(&from.map(|c| c.to_checkpoint()).unwrap_or_default()).await?;
                 return Ok(Done::Stopped);
             }
-            self.tried_for_nothing(subject).await;
+            self.tried_for_nothing(subject, started).await;
             Ok(Done::Finished)
         })
     }

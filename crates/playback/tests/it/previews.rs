@@ -371,13 +371,15 @@ async fn a_try_again_that_comes_to_nothing_puts_the_failure_back() {
     let version = s.previews.version().unwrap();
     let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
     assert_eq!((counts.failed, counts.to_go), (0, 0));
+    // Asked after the job that came to nothing began: not that job's to end.
+    assert!(!s.catalog.abandon_preview_retry(file, version, 0).await.unwrap());
     // Skipped (offline, the transcoder away): back as it was, Try again too.
-    assert!(s.catalog.abandon_preview_retry(file, version).await.unwrap());
+    assert!(s.catalog.abandon_preview_retry(file, version, i64::MAX).await.unwrap());
     let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
     assert_eq!(total, 1);
     assert_eq!((rows[0].failed, rows[0].retry), (first.failed, None));
     assert!(s.previews.retrying().await.unwrap().is_empty());
-    assert!(!s.catalog.abandon_preview_retry(file, version).await.unwrap(), "nothing's being tried");
+    assert!(!s.catalog.abandon_preview_retry(file, version, i64::MAX).await.unwrap(), "nothing's being tried");
 }
 
 #[tokio::test]

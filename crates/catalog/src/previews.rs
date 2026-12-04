@@ -729,12 +729,16 @@ impl Catalog {
         let now = now_ms(&self.context);
         let mut tx = self.db.write().await?;
         sqlx::query!(
-            "INSERT INTO preview_retries (fingerprint, size, file, failed, error_code, error, asked)
-             SELECT p.fingerprint, p.size, ?1, p.made, p.error_code, coalesce(p.error, ''), ?2
+            "INSERT INTO preview_retries (fingerprint, size, file, failed, error_code, error, asked,
+                                          before_made, before_code, before_error)
+             SELECT p.fingerprint, p.size, ?1, p.made, p.error_code, coalesce(p.error, ''), ?2,
+                    p.made, p.error_code, coalesce(p.error, '')
              FROM previews p JOIN files f ON f.fingerprint = p.fingerprint AND f.size = p.size
              WHERE f.id = ?1 AND p.error_code IS NOT NULL
              ON CONFLICT (fingerprint, size) DO UPDATE SET
                  file = excluded.file, asked = excluded.asked, ended = NULL, outcome = NULL,
+                 before_made = excluded.before_made, before_code = excluded.before_code,
+                 before_error = excluded.before_error, before_ended = ended, before_outcome = outcome,
                  failed = CASE WHEN outcome = 'failed' THEN failed ELSE excluded.failed END,
                  error_code = CASE WHEN outcome = 'failed' THEN error_code ELSE excluded.error_code END,
                  error = CASE WHEN outcome = 'failed' THEN error ELSE excluded.error END",
@@ -754,32 +758,59 @@ impl Catalog {
         Ok(done.rows_affected() > 0)
     }
 
-    /// Try again for `file` came to nothing (skipped, or none to make them
-    /// with): its failure is put back as it was first listed, and the try
-    /// forgotten. Nothing if it isn't being tried, or its set is made.
-    pub async fn abandon_preview_retry(&self, file: Uuid, version: u32) -> Result<bool, CatalogError> {
+    /// Try again for `file` (its own, asked at `asked_by` or before) came
+    /// to nothing (skipped, or none to make them with): its failure is put
+    /// back as it stood when it was asked, with what came of the try
+    /// before, and this try forgotten. Nothing if it isn't being tried for
+    /// that file, was asked since, or its set is made.
+    pub async fn abandon_preview_retry(&self, file: Uuid, version: u32, asked_by: i64) -> Result<bool, CatalogError> {
         let version = i64::from(version);
         let mut tx = self.db.write().await?;
         sqlx::query!(
             "INSERT INTO previews (fingerprint, size, version, made, bytes, error_code, error, failed_file)
-             SELECT r.fingerprint, r.size, ?2, r.failed, 0, r.error_code, r.error, r.file
-             FROM preview_retries r JOIN files f ON f.fingerprint = r.fingerprint AND f.size = r.size
-             WHERE f.id = ?1 AND r.outcome IS NULL
+             SELECT r.fingerprint, r.size, ?2, coalesce(r.before_made, r.failed), 0,
+                    coalesce(r.before_code, r.error_code), coalesce(r.before_error, r.error), r.file
+             FROM preview_retries r
+             WHERE r.file = ?1 AND r.outcome IS NULL AND r.asked <= ?3
              ON CONFLICT (fingerprint, size) DO NOTHING",
             file,
-            version
+            version,
+            asked_by
+        )
+        .execute(&mut *tx)
+        .await?;
+        // What came of the try before stays said; with none, the try goes.
+        let back = sqlx::query!(
+            "UPDATE preview_retries SET ended = before_ended, outcome = before_outcome
+             WHERE file = ?1 AND outcome IS NULL AND asked <= ?2 AND before_outcome IS NOT NULL",
+            file,
+            asked_by
         )
         .execute(&mut *tx)
         .await?;
         let gone = sqlx::query!(
-            "DELETE FROM preview_retries WHERE outcome IS NULL AND (fingerprint, size) IN
-                 (SELECT fingerprint, size FROM files WHERE id = ?1 AND fingerprint IS NOT NULL)",
-            file
+            "DELETE FROM preview_retries WHERE file = ?1 AND outcome IS NULL AND asked <= ?2",
+            file,
+            asked_by
         )
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(gone.rows_affected() > 0)
+        Ok(back.rows_affected() + gone.rows_affected() > 0)
+    }
+
+    /// Every Try again not yet ended: its file, the file's location (none
+    /// if it's gone), and when it was asked; for the hourly look, which
+    /// puts back those whose job is gone without an end.
+    pub async fn pending_preview_retries(&self) -> Result<Vec<(Uuid, Option<Uuid>, i64)>, CatalogError> {
+        let rows = sqlx::query!(
+            r#"SELECT r.file AS "file!: Uuid", f.location_id AS "location?: Uuid", r.asked AS "asked!: i64"
+               FROM preview_retries r LEFT JOIN files f ON f.id = r.file AND f.missing_since IS NULL
+               WHERE r.outcome IS NULL"#
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().map(|r| (r.file, r.location, r.asked)).collect())
     }
 
     /// Whether `key` is being tried again, asked for by Try again and not yet

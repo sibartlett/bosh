@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM preview_retries WHERE file = ?1 AND outcome IS NULL AND asked <= ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "e4d91312b9cfddc9eba4f089d2aae92e1584f2212a67659ec1e93527acd1ce99"
+}

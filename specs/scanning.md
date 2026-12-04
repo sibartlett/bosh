@@ -897,7 +897,11 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   backlog. Then its row says what came of it in place: made, and when, or
   failed again, and whether the same way (the new reason is the set's).
   The run that only tried it again isn't listed in Past runs
-  (`job_runs.tried_again`): the row says it. What came of it is kept 30
+  (`job_runs.tried_again`): the row says it. A try that comes to
+  nothing (its job skipped it: offline, the transcoder away; none to
+  make them with; or its job gone without an end, found by the hourly
+  look) puts the failure back as it stood when asked, with Try again, and
+  what came of the try before. What came of it is kept 30
   days, as runs are, and goes with the last file that has its
   fingerprint.
 - **How far**: the transcoder says how far each set it's making has read
@@ -931,9 +935,9 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   /api/v1/libraries/background/{kind}/failed` with `/{file}/retry` (each
   failure with what came of its last Try again), what's being made and
   tried again with how far, each copy's seek previews in `GET
-  /api/v1/works/{id}/previews` (made, being made and how far, in line,
-  failed, off for its library, offline, or none for a copy that can't
-  have them), and
+  /api/v1/works/{id}/previews` (made, being made and how far, in line (a
+  job of its own queued), not made yet (the backlog's), failed, off for
+  its library, offline, or none for a copy that can't have them), and
   each library's kinds in `PATCH /api/v1/libraries/{id}`
   (`background: {previews: true, …, strm: false}`); `DELETE
   /api/v1/libraries/{id}/background/{kind}` removes what was made for a

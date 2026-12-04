@@ -384,7 +384,7 @@ async fn previews_view(
     let tried = made.retrying().await?;
     let ids: Vec<Uuid> = tried.iter().map(|(file, _)| *file).collect();
     let mut named = state.catalog.files_named(&ids).await?;
-    let retrying = tried
+    let retrying: Vec<BackgroundRetrying> = tried
         .into_iter()
         .map(|(file, m)| BackgroundRetrying {
             file,
@@ -405,7 +405,8 @@ async fn previews_view(
     let left = counts.to_go > 0;
     let state_now = if libraries > 0 && off_for.len() as u64 >= libraries {
         BackgroundState::Off
-    } else if paused.is_some() && left {
+    // Tries again still to end wait while it's paused too: it says so.
+    } else if paused.is_some() && (left || !retrying.is_empty()) {
         BackgroundState::Paused
     } else if !making.is_empty() {
         BackgroundState::Making

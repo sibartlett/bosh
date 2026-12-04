@@ -22,6 +22,15 @@ CREATE TABLE preview_retries (
     -- (the new reason is the set's in `previews`). NULL while it's tried.
     ended       INTEGER,
     outcome     TEXT CHECK (outcome IN ('made', 'failed')),
+    -- While it's tried: the failure as it stood when Try again was asked
+    -- (when, why, the words) and what came of the try before, put back
+    -- as they were if this one comes to nothing (skipped: offline, the
+    -- transcoder away).
+    before_made    INTEGER,
+    before_code    TEXT,
+    before_error   TEXT,
+    before_ended   INTEGER,
+    before_outcome TEXT CHECK (before_outcome IN ('made', 'failed')),
     PRIMARY KEY (fingerprint, size)
 ) WITHOUT ROWID;
 

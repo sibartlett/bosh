@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE preview_retries SET ended = before_ended, outcome = before_outcome\n             WHERE file = ?1 AND outcome IS NULL AND asked <= ?2 AND before_outcome IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "d946d07884455752c6db656e85b481cffd4763a5f09342eee9ef8e8723f8ad06"
+}

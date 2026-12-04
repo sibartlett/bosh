@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.file AS \"file!: Uuid\", f.location_id AS \"location?: Uuid\", r.asked AS \"asked!: i64\"\n               FROM preview_retries r LEFT JOIN files f ON f.id = r.file AND f.missing_since IS NULL\n               WHERE r.outcome IS NULL",
+  "describe": {
+    "columns": [
+      {
+        "name": "file!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "file"
+          }
+        }
+      },
+      {
+        "name": "location?: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "asked!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "preview_retries",
+            "name": "asked"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "ba3891df61147b5e1727fd3796615a522d7784d42624a9f44ce5d35121c9c421"
+}
