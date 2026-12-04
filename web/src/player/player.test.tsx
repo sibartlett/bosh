@@ -1871,13 +1871,20 @@ test("the socket telling of a switch made here leaves what plays since alone (#2
   });
   start("/play/w1", { state: { title: "Heat", start_ms: 0 } });
   await vi.waitFor(() => expect(sockets.length).toBe(1));
-  sockets[0]!.accept();
+  const socket = sockets[0]!;
+  socket.accept();
+  socket.say({ type: "announced", id: "me-1", at_ms: 0 });
   await streaming();
   const playing = video();
-  // The same profile as shown (a switch this page made, taken up already): what plays goes on.
-  sockets[0]!.say({ type: "profile", profile: "p" });
-  await act(async () => {});
-  await act(async () => {});
+  // The same profile as shown (a switch this page made, taken up already): what plays goes on,
+  // and the player says so again once that's known.
+  socket.sent.length = 0;
+  socket.say({ type: "profile", profile: "p" });
+  await vi.waitFor(() => {
+    const said = socket.sent.filter((m) => m.type === "state").at(-1);
+    expect(said).toBeDefined();
+    expect(said).not.toMatchObject({ state: { playing: "idle" } });
+  });
   expect(video()).toBe(playing);
 });
 

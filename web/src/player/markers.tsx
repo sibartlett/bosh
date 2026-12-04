@@ -256,16 +256,16 @@ export function inIntro(markers: Markers, time: number): { start_ms: number; end
 /** How long Skip intro shows by itself as the intro begins; after that, only with the controls. */
 export const SKIP_ALONE_MS = 8_000;
 
+function watchShown(changed: () => void) {
+  document.addEventListener("visibilitychange", changed);
+  return () => document.removeEventListener("visibilitychange", changed);
+}
+const pageShown = () => document.visibilityState !== "hidden";
+const shownAtFirst = () => true;
+
 /** Whether the page is shown: not a background tab, nor a minimized window. */
 function usePageShown(): boolean {
-  return useSyncExternalStore(
-    (changed) => {
-      document.addEventListener("visibilitychange", changed);
-      return () => document.removeEventListener("visibilitychange", changed);
-    },
-    () => document.visibilityState !== "hidden",
-    () => true,
-  );
+  return useSyncExternalStore(watchShown, pageShown, shownAtFirst);
 }
 
 /**

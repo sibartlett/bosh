@@ -604,13 +604,24 @@ pub(crate) struct AppearanceChangeRequest {
     fonts: Option<String>,
     #[schema(value_type = Option<TextSizeName>)]
     size: Option<String>,
-    /// When it was chosen, in milliseconds on the client's clock: one
-    /// chosen before another this session's change took already is let be,
-    /// so the last choice wins however the requests arrive.
-    chosen_at: Option<i64>,
+    /// Which of the page's choices this is: a part (theme, font set, text
+    /// size) a later choice of the same page's set already is let be, so
+    /// the last choice wins however the requests arrive.
+    order: Option<ChoiceOrder>,
 }
 
-/// How many sessions' latest choices are kept before they start afresh.
+/// A choice's place among those of one page (a tab, from when it loaded
+/// until it closes or reloads).
+#[derive(Deserialize, ToSchema, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ChoiceOrder {
+    /// The page's own id, new each time it loads.
+    page: Uuid,
+    /// The choice's number, larger for each later choice of the page.
+    n: u64,
+}
+
+/// How many pages' latest choices are kept before they start afresh.
 const ORDER_KEPT: usize = 4096;
 
 /// Changes a profile's name and languages: by itself, its account's main
@@ -640,7 +651,7 @@ pub(crate) async fn change_profile(
     Json(request): Json<ProfileChangeRequest>,
 ) -> Response {
     let viewer = with_session!(state, headers);
-    let chosen_at = request.appearance.as_ref().and_then(|a| a.chosen_at);
+    let order = request.appearance.as_ref().and_then(|a| a.order);
     let mut change = ProfileChange {
         name: request.name,
         language: request.language,
@@ -653,36 +664,61 @@ pub(crate) async fn change_profile(
             .unwrap_or_default(),
         autoplay: request.playing.and_then(|p| p.autoplay),
     };
-    // Held across the check and the write, so an older choice can't land after a later one.
-    let mut order = if change.appearance.is_empty() { None } else { Some(state.appearance_order.lock().await) };
-    if let (Some(order), Some(at)) = (order.as_deref_mut(), chosen_at) {
-        let key = (id, viewer.session);
-        if order.get(&key).is_some_and(|&last| at < last) {
-            // Chosen before one this session's change took already: the later one stands.
-            change.appearance = AppearanceChange::default();
-        } else {
-            if order.len() >= ORDER_KEPT && !order.contains_key(&key) {
-                order.clear();
-            }
-            order.insert(key, at);
+    // A choice in its page's order: held across the check and the write,
+    // so an older choice can't land after a later one.
+    let mut latest = match order {
+        Some(_) if !change.appearance.is_empty() => Some(state.appearance_order.lock().await),
+        _ => None,
+    };
+    let key = order.map(|o| (id, viewer.session, o.page));
+    if let (Some(taken), Some(order), Some(key)) = (latest.as_deref(), order, key) {
+        // Each part a later choice of the page's set already stands.
+        let [theme, fonts, size] = taken.get(&key).copied().unwrap_or_default();
+        let looks = &mut change.appearance;
+        if theme > order.n {
+            looks.theme = None;
+        }
+        if fonts > order.n {
+            looks.fonts = None;
+        }
+        if size > order.n {
+            looks.size = None;
         }
     }
+    let parts =
+        [change.appearance.theme.is_some(), change.appearance.fonts.is_some(), change.appearance.size.is_some()];
     let looks = !change.appearance.is_empty();
     let changed = state.accounts.change_profile(&viewer, id, change).await;
-    drop(order);
+    // Taken: its parts are the page's latest now. A refused one counts for nothing.
+    if let (Some(taken), Some(order), Some(key), Ok(_)) = (latest.as_deref_mut(), order, key, &changed) {
+        if taken.len() >= ORDER_KEPT && !taken.contains_key(&key) {
+            taken.clear();
+        }
+        let set = taken.entry(key).or_default();
+        for (part, changed) in set.iter_mut().zip(parts) {
+            if changed {
+                *part = (*part).max(order.n);
+            }
+        }
+    }
+    drop(latest);
     if looks && let Ok(profile) = &changed {
-        publish_changed(&state, profile);
+        state.hub.publish(crate::Event::profile_changed(
+            profile.id,
+            Some(AppearanceView::from(profile.appearance)),
+            None,
+        ));
     }
     answer(changed, ProfileView::from)
 }
 
-/// Tells the profile's open clients its appearance and picture as they
-/// are now (`profile_changed`), so each redraws at once.
-fn publish_changed(state: &AppState, profile: &Profile) {
+/// Tells the profile's open clients its picture as it is now
+/// (`profile_changed`), so each redraws it at once.
+fn publish_picture(state: &AppState, profile: &Profile) {
     state.hub.publish(crate::Event::profile_changed(
         profile.id,
-        AppearanceView::from(profile.appearance),
-        picture_address(profile.id, profile.picture),
+        None,
+        Some(picture_address(profile.id, profile.picture)),
     ));
 }
 
@@ -870,7 +906,7 @@ pub(crate) async fn set_picture(
     }
     let profile = state.accounts.profile(&viewer, id).await;
     if let Ok(profile) = &profile {
-        publish_changed(&state, profile);
+        publish_picture(&state, profile);
     }
     answer(profile, ProfileView::from)
 }
@@ -902,7 +938,7 @@ pub(crate) async fn remove_picture(
     if removed.is_ok()
         && let Ok(profile) = state.accounts.profile(&viewer, id).await
     {
-        publish_changed(&state, &profile);
+        publish_picture(&state, &profile);
     }
     done(removed)
 }

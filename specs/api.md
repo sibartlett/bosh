@@ -437,9 +437,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   `work_changed`.
 - When a profile changes its theme, font set or text size, or its
   picture is set or removed, that profile alone gets `profile_changed`,
-  with the `profile`, its whole `appearance` and its `picture`'s address
-  (null without one), so its other open browsers redraw at once
-  ([accounts.md](accounts.md#appearance)).
+  with the `profile` and what changed: its whole `appearance`, or its
+  `picture`'s address (null without one), so its other open browsers
+  redraw at once ([accounts.md](accounts.md#appearance)).
 - When a connection's health changes, administrators get
   `connection_health`, with the connection's id and its health, or `null`
   when it's gone ([integrations.md](integrations.md#health)).

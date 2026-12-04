@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { api, workQuery, type Me, type WorkInfo } from "../api";
 import { duration } from "../format";
+import { newUuid } from "../profile";
 import { homeQuery } from "../home";
 import { asError, Section, useSay } from "../settings/common";
 import {
@@ -37,6 +38,14 @@ export const appearanceId = "appearance";
 /** How long an arrowed-to choice stands before it's sent. */
 export const SETTLE_MS = 600;
 
+/**
+ * This page's choices, in order: its own id, new each time it loads, and
+ * how many it has made. Each change sends its place, so the server keeps
+ * the last chosen however the requests arrive (accounts.md#appearance).
+ */
+const page = newUuid();
+let choices = 0;
+
 export function AppearancePart({ profile }: { profile: Profile }) {
   const { t } = useTranslation(["account", "common"]);
   const say = useSay();
@@ -63,12 +72,12 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   // Every part chosen since the last save ended, and when the latest was
   // chosen: what a tab going away sends at once, in case the requests
   // queued behind one on its way never go.
-  const unsaved = useRef<{ what: Partial<Appearance>; at: number } | null>(null);
+  const unsaved = useRef<{ what: Partial<Appearance>; n: number } | null>(null);
   // Sends a choice: each in turn (the profile's scope); only the last one's end redraws and says so.
-  // When it was chosen goes with it, so the server keeps the last choice however the requests arrive.
-  const send = (what: Partial<Appearance>, at: number, said: string, release: () => void) => {
+  // Its place among the page's choices goes with it, so the server keeps the last however the requests arrive.
+  const send = (what: Partial<Appearance>, n: number, said: string, release: () => void) => {
     change
-      .mutateAsync({ change: { appearance: { ...what, chosen_at: at } }, said })
+      .mutateAsync({ change: { appearance: { ...what, order: { page, n } } }, said })
       .then((answer) => {
         if (savingFor(profile.id) > 1) return;
         draw(known(answer.appearance));
@@ -95,7 +104,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
   type Saying = Partial<Record<keyof Appearance, string>>;
   const settling = useRef<{
     what: Partial<Appearance>;
-    at: number;
+    n: number;
     said: Saying;
     release: () => void;
     timer: ReturnType<typeof setTimeout>;
@@ -107,7 +116,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
     if (!waiting) return;
     settling.current = null;
     clearTimeout(waiting.timer);
-    send(waiting.what, waiting.at, words(waiting.said), waiting.release);
+    send(waiting.what, waiting.n, words(waiting.said), waiting.release);
   };
   const stillMine = () => client.getQueryData<Me>(meQuery.queryKey)?.profile.id === profile.id;
   // Leaving the page sends what was settling, rather than lose it; but
@@ -149,7 +158,7 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       if (latest && (gone || savingFor(profile.id) > 1))
         void api.PATCH("/api/v1/profiles/{id}", {
           params: { path: { id: profile.id } },
-          body: { appearance: { ...latest.what, chosen_at: latest.at } },
+          body: { appearance: { ...latest.what, order: { page, n: latest.n } } },
           keepalive: true,
         });
       if (waiting && gone) waiting.release();
@@ -196,10 +205,11 @@ export function AppearancePart({ profile }: { profile: Profile }) {
       delete saying[key];
       saying[key] = said;
     }
-    const at = Date.now();
-    unsaved.current = { what: { ...unsaved.current?.what, ...all }, at };
-    if (!byArrow) return send(all, at, words(saying), release);
-    settling.current = { what: all, at, said: saying, release, timer: setTimeout(settle, SETTLE_MS) };
+    choices += 1;
+    const n = choices;
+    unsaved.current = { what: { ...unsaved.current?.what, ...all }, n };
+    if (!byArrow) return send(all, n, words(saying), release);
+    settling.current = { what: all, n, said: saying, release, timer: setTimeout(settle, SETTLE_MS) };
   };
   // Arrow keys move a radio group's choice as they go: those changes settle
   // first. The change comes in the same task as its key, so the mark goes after.

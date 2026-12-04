@@ -141,9 +141,10 @@ interface Handlers {
   onSignedOut: () => void;
   /**
    * The session switched profile, in another tab or this one: the socket
-   * stays, as the new profile, and what plays here stops.
+   * stays, as the new profile. Settles once taken up, true when it was
+   * another profile than the one shown (what played here stopped).
    */
-  onProfile: () => void;
+  onProfile: () => Promise<boolean>;
 }
 
 /**
@@ -175,6 +176,8 @@ let obeyer: Obeyer | null = null;
 
 /** What this browser plays now, as the player last said. */
 let state: TargetState = { playing: "idle" };
+/** Switches of profile not yet taken up here: what plays is said to be idle meanwhile. */
+let hushes = 0;
 let sentKey = "";
 let sentAt = 0;
 /** A report held back until `reportEvery` has passed since the last. */
@@ -275,14 +278,25 @@ function receive(message: ServerMessage) {
       quickest(ahead, performance.now());
       break;
     }
-    case "profile":
-      // The new profile's targets follow. What played here was the profile
-      // before's: it stops (onProfile), and this player is idle as the new
-      // one, never playing the other's title.
+    case "profile": {
+      // The new profile's targets follow. Until it's known whether this
+      // page took the switch up already (one made here) or not (another
+      // tab's), this player says it's idle, never telling the new
+      // profile's remotes the title the one before plays. Another profile:
+      // what played here stopped, and idle it stays.
+      hushes += 1;
       sentKey = "";
-      reportState({ playing: "idle" });
-      handlers?.onProfile();
+      reportState(state);
+      const settled = (other: boolean) => {
+        hushes -= 1;
+        if (other) state = { playing: "idle" };
+        sentKey = "";
+        reportState(state);
+      };
+      if (handlers) handlers.onProfile().then(settled, () => settled(false));
+      else settled(false);
       break;
+    }
     case "announced":
       if (Number.isFinite(message.at_ms)) quickest(message.at_ms - performance.now(), performance.now());
       update({ self: message.id });
@@ -409,9 +423,11 @@ export function sendCommand(target: string, command: Command): Promise<void> {
  * The player says what plays: sent when it changes, and while it plays
  * every few seconds for its place.
  */
-export function reportState(next: TargetState) {
-  state = next;
+export function reportState(given: TargetState) {
+  state = given;
   if (!remote.self) return;
+  // A switch of profile not yet taken up: idle, as said there.
+  const next: TargetState = hushes > 0 ? { playing: "idle" } : given;
   // While it plays the place moves by itself: it's sent every few seconds.
   // Paused, a place that moved is a seek, sent soon.
   const playing = next.playing === "playing" || next.playing === "buffering";
@@ -526,6 +542,7 @@ export function forgetRemote() {
   obeyer = null;
   listed = [];
   state = { playing: "idle" };
+  hushes = 0;
   sentKey = "";
   sentAt = 0;
   clearTimeout(held);

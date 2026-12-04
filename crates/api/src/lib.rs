@@ -259,11 +259,11 @@ pub(crate) struct Inner {
     pub(crate) restart: OnceLock<watch::Sender<bool>>,
     /// Held while a backup to restore from is uploaded: one at a time.
     pub(crate) receiving: tokio::sync::Mutex<()>,
-    /// The latest appearance chosen from each session for each profile, by
-    /// when it was chosen on the client's clock: held across the check and
-    /// the write, so a choice that comes after a later one never lands over
-    /// it ([`household::change_profile`]).
-    pub(crate) appearance_order: tokio::sync::Mutex<HashMap<(Uuid, Uuid), i64>>,
+    /// The latest choice of appearance each page of a session made for a
+    /// profile, by its number, for the theme, the font set and the text
+    /// size: held across the check and the write, so a choice that comes
+    /// after a later one never lands over it ([`household::change_profile`]).
+    pub(crate) appearance_order: tokio::sync::Mutex<HashMap<(Uuid, Uuid, Uuid), [u64; 3]>>,
     /// The server's language as the catalogs have it, once read
     /// ([`language`]): made here alone, and shared with what else writes
     /// words through [`Api::server_language`].

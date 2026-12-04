@@ -56,11 +56,11 @@ const heat = {
  * account, signed in as `who`; a change of appearance is kept, as the
  * server keeps it, and answered whole.
  */
-/** A change as sent, without when it was chosen (checked on its own). */
+/** A change as sent, without its place among the page's choices (checked on its own). */
 function changeOf(sent: { body: unknown }): unknown {
   const body = sent.body as { appearance?: Record<string, unknown> };
   if (!body.appearance) return body;
-  const { chosen_at: _, ...appearance } = body.appearance;
+  const { order: _, ...appearance } = body.appearance;
   return { ...body, appearance };
 }
 
@@ -89,7 +89,7 @@ function household(who: "simon" | "kids", looks: { simon: Look; kids: Look }, mo
         },
       };
     if (asked) {
-      const { chosen_at: _, ...look } = asked as Partial<Look> & { chosen_at?: number };
+      const { order: _, ...look } = asked as Partial<Look> & { order?: unknown };
       kept[id] = { ...kept[id], ...look };
     }
     return { status: 200, body: profileOf(id) };
@@ -625,7 +625,7 @@ test("the theme script draws the last profile's look before the page does, but n
   history.replaceState(null, "", "/");
 });
 
-test("each change says when it was chosen, later for a later choice (#346)", async () => {
+test("each change says its place among the page's choices, later for a later choice (#346)", async () => {
   const sent = household("simon", { simon: bosh, kids: bosh });
   const user = userEvent.setup();
   start("/account/profile");
@@ -633,11 +633,12 @@ test("each change says when it was chosen, later for a later choice (#346)", asy
   await user.click(within(section).getByRole("radio", { name: /^Tide/ }));
   await user.click(within(section).getByRole("radio", { name: "Larger" }));
   await waitFor(() => expect(sent.filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)).toHaveLength(2));
-  const times = sent
+  const orders = sent
     .filter((s) => s.route === `PATCH /api/v1/profiles/${SIMON}`)
-    .map((s) => (s.body as { appearance: { chosen_at: number } }).appearance.chosen_at);
-  expect(times.every((at) => Number.isInteger(at))).toBe(true);
-  expect(times[1]).toBeGreaterThanOrEqual(times[0]!);
+    .map((s) => (s.body as { appearance: { order: { page: string; n: number } } }).appearance.order);
+  expect(orders[0]!.page).toMatch(/^[0-9a-f-]{36}$/);
+  expect(orders[1]!.page).toBe(orders[0]!.page);
+  expect(orders[1]!.n).toBeGreaterThan(orders[0]!.n);
 });
 
 test("a theme still settling as the tab is hidden is sent then, as a discarded tab would lose it (#346)", async () => {

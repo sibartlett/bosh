@@ -111,7 +111,9 @@ function SharedEvents({ children }: { children: ReactNode }) {
   // Only read here: the pages ask who's signed in.
   const me = useQuery({ ...meQuery, enabled: false });
   const { pathname } = useLocation();
-  const profile = noStream.test(pathname) || signedOut(me.error) ? undefined : me.data?.profile.id;
+  // Not while a password an administrator set waits to be changed: the server refuses the rest until then.
+  const waits = me.data?.account.password_change_needed === true;
+  const profile = noStream.test(pathname) || signedOut(me.error) || waits ? undefined : me.data?.profile.id;
   return <Events profile={profile}>{children}</Events>;
 }
 function Pages() {

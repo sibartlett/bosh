@@ -53,7 +53,7 @@ export function RemoteLink() {
         go.current(`/play/${command.work}`, { state: opened });
       },
       onSignedOut: () => void client.invalidateQueries({ queryKey: ["me"] }),
-      onProfile: () => void switchedElsewhere(client),
+      onProfile: () => switchedElsewhere(client),
     });
   }, [account, client]);
   return null;
@@ -65,15 +65,18 @@ export function RemoteLink() {
  * switch here would (`nowWatching`): what plays here stops, as it was the
  * profile before's (its reports would be refused now), and nothing that
  * one saw shows to the new one. A switch made here has done so already.
+ * True when it was another profile.
  */
-export async function switchedElsewhere(client: QueryClient) {
+export async function switchedElsewhere(client: QueryClient): Promise<boolean> {
   const was = client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
   let me: Me;
   try {
     me = await client.fetchQuery({ ...meQuery, staleTime: 0 });
   } catch {
     // Signed out, or out of reach: the pages' own asking says so.
-    return;
+    return false;
   }
-  if (me.profile.id !== was) nowWatching(client, me);
+  if (me.profile.id === was) return false;
+  nowWatching(client, me);
+  return true;
 }

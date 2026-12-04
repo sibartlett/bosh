@@ -324,17 +324,21 @@ impl Event {
     }
 
     /// A profile's appearance or picture changed: `profile_changed`, to
-    /// that profile alone, with both as they are now (the picture's
-    /// address, or null without one).
+    /// that profile alone, with what changed as it is now (the whole
+    /// appearance; the picture's address, or null without one).
     pub(crate) fn profile_changed(
         profile: Uuid,
-        appearance: crate::household::AppearanceView,
-        picture: Option<String>,
+        appearance: Option<crate::household::AppearanceView>,
+        picture: Option<Option<String>>,
     ) -> Self {
         let mut data = Map::new();
         data.insert("profile".to_owned(), Value::from(profile.to_string()));
-        data.insert("appearance".to_owned(), serde_json::to_value(appearance).unwrap_or_default());
-        data.insert("picture".to_owned(), picture.map_or(Value::Null, Value::from));
+        if let Some(appearance) = appearance {
+            data.insert("appearance".to_owned(), serde_json::to_value(appearance).unwrap_or_default());
+        }
+        if let Some(picture) = picture {
+            data.insert("picture".to_owned(), picture.map_or(Value::Null, Value::from));
+        }
         Self::new(EventType::ProfileChanged, Audience::Profile(profile), data)
     }
 }

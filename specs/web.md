@@ -1438,7 +1438,8 @@ confirmed web-client session:
   in the request's language already, and are shown as they come. A change
   of language asks for every answer again, so those words follow it. A
   sentence kept in a page's state (a notice, what became of Play) keeps
-  what happened and is worded as it's drawn, so it follows too. The
+  what happened and is worded as it's drawn, so it follows too; a reason
+  the server gave within it stays as it came. The
   client matches only the reasons it treats differently, by their exact
   id (a play problem's `details.why`: `offline`, `transcoder_down`). The
   reasons an integration gives (TMDB's key refused, missing, or out of

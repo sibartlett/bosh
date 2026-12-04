@@ -25,8 +25,8 @@ type Change = {
   audio_language?: string | null;
   subtitles?: Subtitles;
   subtitle_language?: string | null;
-  /** Its parts that change, and when they were chosen (on this clock): the server takes the last chosen. */
-  appearance?: Partial<Appearance> & { chosen_at?: number };
+  /** Its parts that change, and the choice's place among the page's: the server keeps the last chosen. */
+  appearance?: Partial<Appearance> & { order?: { page: string; n: number } };
   playing?: { autoplay?: boolean };
 };
 

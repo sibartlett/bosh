@@ -391,3 +391,17 @@ test("a change of language asks the server again, for the words it sends (#345)"
     });
   }
 });
+
+test("no event stream while a password an administrator set waits to be changed", async () => {
+  const stream = events();
+  serve({
+    "GET /api/v1/auth/setup": () => ({ status: 200, body: { needed: false } }),
+    "GET /api/v1/me": () => ({
+      status: 200,
+      body: { ...me, account: { ...me.account, password_change_needed: true } },
+    }),
+  });
+  start("/");
+  await screen.findByRole("heading", { name: /password/i });
+  expect(stream.opened).toHaveLength(0);
+});
