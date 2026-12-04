@@ -67,15 +67,28 @@ export function whereToWatch(channel: string, search: URLSearchParams, watching:
 /** How long a channel's address waits for the account's devices before it plays here, on a page just loaded. */
 export const LIST_WITHIN_MS = 5000;
 
+/** The page has waited for the devices once (listed, or not in time): it never waits again. */
+let waited = false;
+
 /**
  * Whether where a channel plays waits for the account's devices to be
  * listed: with neither `?on=` nor `?here`, Play may go to a device, or one
- * may play the channel already, which only the list says.
+ * may play the channel already, which only the list says. Only on a page
+ * just loaded: a socket down later doesn't hold up each channel opened.
  */
 function waitsForList(channel: string, search: URLSearchParams, watching: Watching | null): boolean {
-  if (!casts() || search.has("on") || search.has("here")) return false;
+  if (waited || !casts() || search.has("on") || search.has("here")) return false;
   if (watching?.channel === channel && watching.on === null) return false;
-  return !currentRemote().listed;
+  if (currentRemote().listed) {
+    waited = true;
+    return false;
+  }
+  return true;
+}
+
+/** For tests: a page just loaded again. */
+export function forgetListWait() {
+  waited = false;
 }
 
 /** A channel's address, `/live/watch/:channel`: watches it, here or on a device, once someone is signed in. */
@@ -101,6 +114,7 @@ export function LiveRoute() {
     const go = () => {
       if (done) return;
       done = true;
+      waited = true;
       stop();
       clearTimeout(timer);
       setWaiting(false);

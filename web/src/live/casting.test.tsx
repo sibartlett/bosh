@@ -12,6 +12,7 @@ import { closeLive } from "../player/store";
 import { chooseTarget, type Target } from "../remote/socket";
 import { at, events, me, remoteSockets, serve, start, type FakeSocket, type Handler } from "../testing";
 import { forgetCastStops } from "./cast";
+import { LIST_WITHIN_MS } from "../player/layer";
 
 vi.mock("./player/stream", async (original) => {
   const real = await original<typeof import("./player/stream")>();
@@ -588,4 +589,25 @@ test("a channel opened by its address plays here once the devices are listed and
   await connected(sockets, [kitchen]);
   await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
   expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
+});
+
+test("devices never listed hold up only the first channel a page opens", async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  try {
+    remoteSockets();
+    const sent = signedIn({
+      "POST /api/v1/live/channels/ch101/watch": () => ({ status: 409, body: { code: "x" } }),
+      "POST /api/v1/live/channels/ch102/watch": () => ({ status: 409, body: { code: "x" } }),
+    });
+    start("/live/watch/ch101");
+    await act(() => vi.advanceTimersByTimeAsync(LIST_WITHIN_MS));
+    await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
+    // The socket is still down: the next channel isn't held up again.
+    act(() => at.navigate("/live/watch/ch102"));
+    await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch102/watch")).toBe(true), {
+      timeout: 1000,
+    });
+  } finally {
+    vi.useRealTimers();
+  }
 });
