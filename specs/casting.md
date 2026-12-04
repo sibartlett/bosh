@@ -139,7 +139,9 @@ home video, track, album, artist, playlist, show or season), or a channel:
   one played while the new one got ready; a try that fails gives the play
   back to the old one, and one sent again before the last played takes it
   over. A cast that ends while the new one gets ready writes the play's end
-  itself; the new one carries it on only once it plays.
+  itself; the new one carries it on only once it plays. So does one ended
+  as the new one starts because the server has no room for both (one video
+  conversion at a time).
 
 Errors, in the API's shape ([api.md](api.md#errors)): `not_found` for a
 device the server can't find or a work the profile can't see;

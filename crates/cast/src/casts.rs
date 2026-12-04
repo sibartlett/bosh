@@ -600,7 +600,12 @@ impl Casting {
         match tuning {
             // A channel's viewer, ended now so the limit has room.
             Some(tuning) if channel => tuning.replaced(profile, session),
-            _ => self.end_session(profile, session, position_ms).await,
+            // The try that makes room carries its play on, when it's of
+            // the same title.
+            _ => {
+                self.inner.playback.gives_way(profile, session);
+                self.end_session(profile, session, position_ms).await;
+            }
         }
         true
     }

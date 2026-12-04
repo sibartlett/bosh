@@ -367,6 +367,9 @@ struct Session {
     shown: Shown,
     /// Who stopped it, and their message, once an administrator did.
     stopped: Option<StopNote>,
+    /// Ended to make room for a session of its device's that carries its
+    /// play on (a cast sent again, on a server with no room for both).
+    gave_way: bool,
 }
 
 /// What Activity shows of a session besides what playing it keeps.
@@ -2206,6 +2209,7 @@ impl Playback {
             record: Record::new(self.inner.context.new_id(), self.wall_ms()),
             shown: Shown::default(),
             stopped: None,
+            gave_way: false,
         };
         Ok((session, adaptive, output))
     }
@@ -2420,7 +2424,13 @@ impl Playback {
                         .iter()
                         .chain(request.carries.as_ref())
                         .filter_map(|old| state.sessions.get(old))
-                        .filter(|old| old.ended.is_none() && old.profile == who.profile && old.work == session.work)
+                        // The one it carries on may have ended just now to
+                        // make room for it: carried on all the same.
+                        .filter(|old| {
+                            (old.ended.is_none() || (old.gave_way && Some(old.id) == request.carries))
+                                && old.profile == who.profile
+                                && old.work == session.work
+                        })
                         .filter_map(|old| match old.record.handed {
                             false => Some((old, None)),
                             // One this ends, or a cast's try the one named
@@ -2445,8 +2455,18 @@ impl Playback {
                         // that still plays it, should this one fail too.
                         let lender = state.sessions.get(&old).and_then(|old| lender(&state, old));
                         if let Some(old) = state.sessions.get_mut(&old) {
-                            session.record = old.record.carried(old.id, old.state, now.saturating_sub(old.last_report));
-                            old.record.handed = true;
+                            let until = old.ended.unwrap_or(now);
+                            session.record =
+                                old.record.carried(old.id, old.state, until.saturating_sub(old.last_report));
+                            if old.ended.is_some() {
+                                // Ended to make room for this one: it wrote
+                                // the play's end itself, and this one writes
+                                // it only once it plays.
+                                session.record.waits = true;
+                                session.record.dirty = false;
+                            } else {
+                                old.record.handed = true;
+                            }
                         }
                         session.record.from = lender.or(session.record.from);
                     }
@@ -3487,6 +3507,17 @@ impl Playback {
     /// Sessions starting, changing, ending and stopped, from now on.
     pub fn changes(&self) -> tokio::sync::broadcast::Receiver<LiveChange> {
         self.inner.changes.subscribe()
+    }
+
+    /// Marks `profile`'s live session `id` as ending to make room for the
+    /// next of its device's, as a cast ends for the try sent to its device
+    /// when the server has no room for both: once ended, a session naming
+    /// it in [`PlayRequest::carries`] still carries its play on.
+    pub fn gives_way(&self, profile: Uuid, id: Uuid) {
+        let mut state = self.state();
+        if let Some(session) = state.sessions.get_mut(&id).filter(|s| s.profile == profile && s.ended.is_none()) {
+            session.gave_way = true;
+        }
     }
 
     /// Stops a live session for an administrator (web.md#activity): it

@@ -403,13 +403,27 @@ async fn a_new_cast_to_a_device_ends_the_one_before_once_it_plays() {
 
 #[tokio::test]
 async fn the_same_title_cast_again_to_its_device_is_the_same_play_in_history() {
+    cast_again_is_the_same_play(2).await;
+}
+
+#[tokio::test]
+async fn the_same_title_cast_again_is_the_same_play_where_the_first_cast_must_end_to_make_room() {
+    // One video conversion: the cast before ends for the next to start.
+    cast_again_is_the_same_play(1).await;
+}
+
+/// The same title cast again to the device it plays on, on a server
+/// converting `videos` videos at once: one play in History, carried on.
+async fn cast_again_is_the_same_play(videos: u32) {
     let s = setup().await;
+    let settings = playback::Settings { video_conversions: Some(videos), ..playback::Settings::default() };
+    s.playback.set_settings(settings).await.unwrap();
     let (address, mut sent, say, _) = fake_device().await;
     let tv = cast_device(address, "Chromecast");
     s.sees(vec![tv.clone()]);
-    let plays = async || -> Vec<(Uuid, i64)> {
+    let plays = async || -> Vec<(Uuid, i64, Option<i64>)> {
         s.playback.tick().await;
-        sqlx::query_as("SELECT id, played FROM history").fetch_all(s.casting.inner.db.read()).await.unwrap()
+        sqlx::query_as("SELECT id, played, ended FROM history").fetch_all(s.casting.inner.db.read()).await.unwrap()
     };
     // Said again until it's heard: the connection of the cast before may
     // take one while it closes.
@@ -432,13 +446,13 @@ async fn the_same_title_cast_again_to_its_device_is_the_same_play_in_history() {
     // Sent again from where it is: the same play, carried on.
     let again = s.casting.cast(SAM, Cast { start_ms: Some(60_000), ..s.cast(&tv) }).await.unwrap();
     next(&mut sent, "LOAD").await;
-    s.casts_become(1).await;
     assert_eq!(s.casting.sessions(SAM.account)[0].session, again.session);
     s.clock.advance(Duration::from_secs(5));
     at(65_000).await;
     let now = plays().await;
     assert_eq!(now.len(), 1, "one play: {now:?}");
     assert_eq!(now[0].0, first[0].0);
+    assert_eq!(now[0].2, None, "it plays on: {now:?}");
 }
 
 #[tokio::test]

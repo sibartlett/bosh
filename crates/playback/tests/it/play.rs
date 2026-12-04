@@ -2733,6 +2733,30 @@ async fn a_session_that_ended_is_not_carried_on() {
 }
 
 #[tokio::test]
+async fn a_session_ended_to_make_room_is_carried_on_once_the_one_after_plays() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(20);
+    // Ended for the one after it, which names it.
+    s.playback.gives_way(SAM, played.session);
+    s.report(sam_on(TV), &played, 20_000, PlayState::Stopped).await.unwrap();
+    let request = PlayRequest { carries: Some(played.session), ..s.request(plays_it_all()) };
+    let again = s.playback.play(sam_on(PHONE), request).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].3.is_some(), "ended until the one after plays: {rows:?}");
+    s.report(sam_on(PHONE), &again, 20_000, PlayState::Playing).await.unwrap();
+    s.later(5);
+    s.report(sam_on(PHONE), &again, 25_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    let now = history_rows(&s).await;
+    assert_eq!(now.len(), 1, "the same play: {now:?}");
+    assert_eq!((now[0].0, now[0].2, now[0].3), (rows[0].0, 25_000, None), "carried on: {now:?}");
+}
+
+#[tokio::test]
 async fn plays_left_open_by_a_stop_are_closed_at_the_next_start() {
     let s = setup(Some(Fake::new(TOKEN))).await;
     let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
