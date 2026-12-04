@@ -513,6 +513,16 @@ impl Live {
             )
             .execute(&mut *tx)
             .await?;
+            // The home's plays this week count for the channel it's merged into.
+            sqlx::query!(
+                "INSERT INTO live_plays (channel_id, day, plays)
+                 SELECT ?2, day, plays FROM live_plays WHERE channel_id = ?1
+                 ON CONFLICT (channel_id, day) DO UPDATE SET plays = plays + excluded.plays",
+                id,
+                into
+            )
+            .execute(&mut *tx)
+            .await?;
             sqlx::query!("DELETE FROM live_apart WHERE (channel_a = ?1 AND channel_b = ?2) OR (channel_a = ?2 AND channel_b = ?1)", id, into)
                 .execute(&mut *tx)
                 .await?;

@@ -32,6 +32,8 @@ pub(crate) struct Tuner {
     pub stop: watch::Sender<bool>,
     /// Breaks the connection: the sweep found it stalled.
     pub kick: Notify,
+    /// Moves to `switch_to`: a permit with nothing to move to is let be.
+    pub switch: Notify,
     /// The pull ended: its connection closed.
     pub done: watch::Sender<bool>,
     /// The transcoder's live channels, once an HLS viewer came, by the
@@ -74,9 +76,10 @@ pub(crate) struct TunerState {
     pub last_activity: Duration,
     /// Bytes counted at the start of the rate's window, and the last rate.
     pub rate: (Duration, u64, u64),
-    /// A feed to move to, by its place in `feeds`, at the next kick: its
-    /// own smaller picture for a player that can't decode the one pulled
-    /// ([`super::Tuning::smaller`]).
+    /// The feed the tuner was just moved to (`feed`), still to connect to:
+    /// its own smaller picture for a player that can't decode the one
+    /// pulled ([`super::Tuning::smaller`]). The pull leaves the connection
+    /// it reads and clears it as it starts on the new one.
     pub switch_to: Option<usize>,
 }
 
@@ -176,12 +179,17 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             break;
         }
         let (index, provider) = {
-            let state = tuner.state();
+            let mut state = tuner.state();
+            // Starting on the feed it was moved to.
+            if state.switch_to == Some(state.feed) {
+                state.switch_to = None;
+            }
             (state.feed, state.provider.clone())
         };
         let feed = tuner.feeds[index].clone();
         let before = tuner.state().bytes_in;
-        let outcome = attempt(&inner, &tuner, provider.as_ref(), &feed, &mut writer, &mut stop, &mut played).await;
+        let outcome =
+            attempt(&inner, &tuner, index, provider.as_ref(), &feed, &mut writer, &mut stop, &mut played).await;
         let got = tuner.state().bytes_in - before;
         if got >= WORKED_BYTES {
             failures = 0;
@@ -189,20 +197,9 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         let why = match outcome {
             Outcome::Stopped => break,
             Outcome::Switch => {
-                // Moved, in the same buffer at the same place, as a failover
-                // is; the feed it left may be failed over to again.
-                let to = tuner.state().switch_to.take();
-                if let Some(index) = to
-                    && let Some(provider) = inner.provider(tuner.feeds[index].provider)
-                {
-                    let name = inner.live.provider_name(tuner.feeds[index].provider).await;
-                    let mut state = tuner.state();
-                    state.feed = index;
-                    state.provider = provider;
-                    state.provider_name = name;
-                    state.tried = vec![index];
-                    state.connected = false;
-                }
+                // Moved already (`to_own_smaller`), in the same buffer at the
+                // same place, as a failover is; the feed it left may be
+                // failed over to again.
                 inner.tuner_changed(&tuner);
                 writer.new_stream();
                 failures = 0;
@@ -281,9 +278,18 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
     inner.take_away(&tuner).await;
 }
 
+/// Whether the tuner was moved to another feed than the one read, by its
+/// place in `feeds`.
+fn moved_off(tuner: &Tuner, index: usize) -> bool {
+    let state = tuner.state();
+    state.switch_to.is_some() && state.feed != index
+}
+
+#[expect(clippy::too_many_arguments, reason = "what one connection reads and where it writes")]
 async fn attempt(
     inner: &Inner,
     tuner: &Tuner,
+    index: usize,
     provider: &dyn LiveProvider,
     feed: &FeedRow,
     writer: &mut Writer,
@@ -306,7 +312,7 @@ async fn attempt(
     // Held while the stream is read: dropped, the provider's connection
     // closes.
     let _lease = tuned.lease;
-    if tuner.state().switch_to.is_some() {
+    if moved_off(tuner, index) {
         return Outcome::Switch;
     }
     tuner.state().last_byte = inner.now();
@@ -314,10 +320,13 @@ async fn attempt(
         let chunk = tokio::select! {
             chunk = stream.next() => chunk,
             () = tuner.kick.notified() => {
-                if tuner.state().switch_to.is_some() {
+                return Outcome::Broke(format!("the provider sent nothing for {} s", inner.timings.stall.as_secs()));
+            }
+            () = tuner.switch.notified() => {
+                if moved_off(tuner, index) {
                     return Outcome::Switch;
                 }
-                return Outcome::Broke(format!("the provider sent nothing for {} s", inner.timings.stall.as_secs()));
+                continue;
             }
             _ = stop.changed() => return Outcome::Stopped,
         };

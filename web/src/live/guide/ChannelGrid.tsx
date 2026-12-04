@@ -6,7 +6,7 @@
 // plays on, then the channel, the program, its time left and progress, and
 // what's next. In Your channels a dozen a section and "See all N in Sport";
 // a section alone 60 at a time, "Showing 60 of 412" and Show 60 more.
-import { useQueries } from "@tanstack/react-query";
+import { keepPreviousData, useQueries } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
@@ -43,6 +43,8 @@ function rowsQuery(filter: Filter, cursor: number, limit: number, window: { from
   return {
     queryKey: ["live", "guide", "grid", filter, cursor, limit, window.from],
     staleTime: 60_000,
+    // The window moving on (every five minutes): the cards stay, and focus with them, until the new answer.
+    placeholderData: keepPreviousData,
     queryFn: () =>
       call(
         api.GET("/api/v1/live/guide", {
@@ -70,6 +72,8 @@ function onAndNext(programs: ProgramView[], now: number): { on?: ProgramView; ne
 
 export function ChannelGrid(props: {
   sections: Section[];
+  /** A section's line when it has none. */
+  noneLine: (section: Section) => string;
   /** Your channels: a dozen a section, and See all. */
   capped: boolean;
   onSeeAll: (section: Section) => void;
@@ -137,6 +141,8 @@ export function ChannelGrid(props: {
             }}
             focusFrom={focusFrom}
             onSeeAll={() => props.onSeeAll(section)}
+            noneLine={props.noneLine}
+            alone={props.sections.length === 1}
             onStar={props.onStar}
             stars={props.stars}
             marks={props.marks}
@@ -160,6 +166,9 @@ function GridSection(props: {
   onMore: (shown: number) => void;
   focusFrom: RefObject<{ key: string; index: number } | null>;
   onSeeAll: () => void;
+  noneLine: (section: Section) => string;
+  /** The only section shown. */
+  alone: boolean;
   onStar: (channel: ChannelView, on: boolean) => void;
   stars: ReadonlyMap<string, boolean>;
   marks: ReadonlyMap<string, Recording>;
@@ -188,7 +197,8 @@ function GridSection(props: {
       props.focusFrom.current = null;
     }
   }, [loading, shown.length, section.key, props.focusFrom]);
-  if (!loading && shown.length === 0) return null;
+  // Emptied by the sections before it, it isn't shown; alone, it says why it's empty.
+  if (!loading && shown.length === 0 && !props.alone) return null;
   const id = `lvg-${section.key.replace(/\W/g, "")}`;
   const rest = total - shown.length;
   return (
@@ -199,6 +209,7 @@ function GridSection(props: {
         {section.title}
         {total > CAPPED && <small>{count(total)}</small>}
       </h2>
+      {!loading && shown.length === 0 && <p className="lv-chgroup-none">{props.noneLine(section)}</p>}
       <ul className="lv-cards" ref={list}>
         {shown.map((row) => (
           <Card

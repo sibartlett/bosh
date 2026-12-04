@@ -603,7 +603,8 @@ Wave 2 settled these:
   asked later stays, whichever plays first: the earlier is answered
   `410` with `reason: replaced`. A film on the device ends the same way,
   once the channel plays, so a channel that fails to start leaves the film
-  playing. Watching records the channel for Recently watched, and counts
+  playing; through the transcoder, as soon as the channel's tuner sends,
+  before its HLS needs the slot the film's conversion holds. Watching records the channel for Recently watched, and counts
   it for the home's Watched most (`live_plays`: a count a channel a day,
   not whose, kept a week).
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)

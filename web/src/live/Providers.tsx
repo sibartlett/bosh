@@ -247,14 +247,15 @@ function ProviderCard(props: {
           groups: count(p.groups),
           count: p.groups,
         });
-  const limit = p.connection_limit || p.own_limit || null;
+  // As the server counts: set here, else the provider's own, else 1.
+  const limit = p.connection_limit || p.own_limit || 1;
   const used = p.in_use.length;
   const facts = [
     {
       term: t("providers.facts.connections"),
       value: (
         <span className="lva-conn">
-          {limit !== null && limit <= METER_AT_MOST && (
+          {limit <= METER_AT_MOST && (
             <span
               className="lva-meter"
               role="meter"
@@ -270,11 +271,7 @@ function ProviderCard(props: {
             </span>
           )}
           <span>
-            <strong>
-              {limit !== null
-                ? t("providers.inUse", { used: count(used), limit: count(limit) })
-                : t("providers.inUseNoLimit", { used: count(used) })}
-            </strong>
+            <strong>{t("providers.inUse", { used: count(used), limit: count(limit) })}</strong>
             {used > 0 && <small>{p.in_use.map(holdingWords).join(" · ")}</small>}
           </span>
         </span>

@@ -100,11 +100,12 @@ test("a media error that comes back but isn't the picture refused fails", async 
 });
 
 /** The browser's own HLS, without Media Source (an older iPhone's Safari), its error `code`. */
-function nativeFailing(code: number) {
+function nativeFailing(code: number, readyState = 1) {
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
   const video = document.createElement("video");
   Object.defineProperty(video, "error", { value: { code, message: "" } });
+  Object.defineProperty(video, "readyState", { value: readyState });
   const events: StreamEvents = {
     onWaiting: vi.fn(),
     onMuted: vi.fn(),
@@ -121,10 +122,16 @@ test("the browser's own HLS asks for a smaller picture when it can't decode one"
   for (const code of [3, 4]) {
     const { events, stream } = nativeFailing(code);
     expect(made).toHaveLength(0);
-    expect(events.onUndecodable).toHaveBeenCalledOnce();
+    // Its own words, none here: the card says its own line.
+    expect(events.onUndecodable).toHaveBeenCalledWith("");
     expect(events.onFailed).not.toHaveBeenCalled();
     stream.close();
   }
+  // A source it doesn't take before its playlist was read: the playlist didn't load.
+  const unread = nativeFailing(4, 0);
+  expect(unread.events.onFailed).toHaveBeenCalledOnce();
+  expect(unread.events.onUndecodable).not.toHaveBeenCalled();
+  unread.stream.close();
   // A network error fails, as ever.
   const { events, stream } = nativeFailing(2);
   expect(events.onFailed).toHaveBeenCalledOnce();

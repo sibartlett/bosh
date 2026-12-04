@@ -776,6 +776,15 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
       at a time. Opening a channel stops a film's small player.
     - A player showing a card (no connection free, offline, taken over)
       has nothing playing, so leaving it stops it.
+  - **Reports** to the server every 10 s keep the session, from a
+    worker's timer, so a tab in the background (whose own timers the
+    browser holds to once a minute) doesn't lose it; where a worker can't
+    run or its script doesn't load, the page's own timer. Each says
+    whether it plays in the small player, for "No connection free".
+  - **A channel's address** with neither `?on=` nor `?here`, on a page
+    just loaded, waits up to 5 s for the account's devices to be listed,
+    so it plays where Play goes ([casting.md](casting.md#live-tv)); after
+    that first wait, a channel opened plays where the list says then.
 - **A channel played as it comes**: where the decision is the feed as the
   provider sends it, one MPEG-TS stream, the browser plays it through
   mpegts.js, with these rules from Pley's live player:

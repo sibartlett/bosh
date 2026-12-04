@@ -651,6 +651,53 @@ test("two groups pinned quickly both stay pinned", async () => {
   expect(pinned).toEqual(["g3", "g5"]);
 });
 
+test("pins still to send are sent after the guide goes", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "PUT /api/v1/live/pins": () => ({ status: 204 }),
+  });
+  // Each pin answered only when the test says.
+  const waiting: (() => void)[] = [];
+  const answer = () => waiting.shift()?.();
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "PUT" && new URL(request.url).pathname === "/api/v1/live/pins")
+      await new Promise<void>((done) => waiting.push(done));
+    return fetched(request);
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  // The first still unanswered, the guide goes (Home), and then it's answered.
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  act(() => at.navigate("/"));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Groups" })).toBeNull());
+  act(() => answer());
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  act(() => answer());
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins")).toHaveLength(2));
+  expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([
+    { groups: ["g3"] },
+    { groups: ["g3", "g5"] },
+  ]);
+});
+
+test("the grid says why a view of one section is empty", async () => {
+  signedIn({
+    "GET /api/v1/live/guide": (_, url) =>
+      url.searchParams.get("q")
+        ? { status: 200, body: { rows: [], total: 0 } }
+        : { status: 200, body: rows(url, 101, 3) },
+  });
+  start("/live/channels");
+  await screen.findByRole("link", { name: /^Watch 101 Seven/ });
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a channel by name or number" }), "zzz");
+  expect(await screen.findByText("No channel matches.")).toBeTruthy();
+});
+
 test("a pin the server refuses isn't sent again by the next, and is drawn unpinned", async () => {
   const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
   let pinned: string[] = [];

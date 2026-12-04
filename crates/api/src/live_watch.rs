@@ -365,7 +365,8 @@ pub(crate) async fn watch(
     };
     // One thing plays on a device: its film ends once the channel plays, so
     // a channel that fails to start leaves the film playing (as a change of
-    // channel leaves the one before, live.md#tuning).
+    // channel leaves the one before, live.md#tuning). A channel through the
+    // transcoder ended it already, before its HLS took the film's slot.
     if let Some(playback) = state.playback.get() {
         playback.end_device(caller.profile, body.device).await;
     }

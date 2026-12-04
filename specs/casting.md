@@ -273,6 +273,10 @@ As built (`crates/cast/src/channels.rs`; `POST /cast/channel` and
   use the device's own cast, so a provider with one connection still
   changes channel. A change that can't start leaves the device on its
   channel, unless that one connection had to be let go for it.
+- A channel's address opened in the web client without `?on=` or `?here`
+  waits for the devices to be listed (5 s at most, once a page) before
+  it chooses: to the device Play goes to, or one that plays the channel
+  already, else here.
 - The streams limit doesn't count what the cast takes the place of: the
   session it replaces and a film cast to the same device. At the limit,
   the same channel cast to another device moves: it stops once this plays,

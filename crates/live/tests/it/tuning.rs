@@ -1373,6 +1373,10 @@ async fn a_player_alone_on_a_channel_moves_to_its_own_1080p_feed() {
     // Its bar holds only what came since.
     let held = s.tuning.state_of(sam.profile, browser.session).unwrap().bounds.held_ms;
     assert!(held < 120_000, "it offers {held} ms its channel doesn't hold");
+    // Asked again (its answer lost): it has it, and nothing more is made.
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    assert_eq!(*maker.made.lock().unwrap(), [None, None]);
+    assert_eq!(s.open("SportFHD"), 1);
 }
 
 #[tokio::test]
@@ -1422,6 +1426,11 @@ async fn the_home_counts_what_it_watches_for_a_week() {
     let w = s.watch(&sam, news, 1).await.unwrap();
     s.tuning.leave(sam.profile, w.session, true).unwrap();
     assert_eq!(names(s.live.channels_for(&seeing, &most, None, 4).await.unwrap()), ["News"]);
+
+    // Merged into another channel, its plays count for that one.
+    s.live.merge(&[films, news]).await.unwrap();
+    let page = s.live.channels_for(&seeing, &most, None, 4).await.unwrap();
+    assert_eq!(page.items.iter().map(|c| c.id).collect::<Vec<_>>(), [films]);
 }
 
 #[tokio::test]

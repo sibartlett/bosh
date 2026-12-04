@@ -235,7 +235,6 @@
     "folderSaving": "Saving…",
     "folderSaid": "Saved. Recordings are written to {{folder}}.",
     "inUse": "{{used}} of {{limit}} in use",
-    "inUseNoLimit": "{{used}} in use",
     "inUseLabel": "{{name}}'s connections",
     "use": {
       "of": "{{channel}}: {{who}}",

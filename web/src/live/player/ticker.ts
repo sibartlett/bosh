@@ -8,9 +8,18 @@ export function every(ms: number, tick: () => void): () => void {
   if (typeof Worker === "function") {
     try {
       const worker = new Worker(new URL("./tick.worker.ts", import.meta.url), { type: "module" });
+      let timer: ReturnType<typeof setInterval> | undefined;
       worker.onmessage = () => tick();
+      // Its script didn't load (a server updated under an open tab): the page's own timer.
+      worker.onerror = () => {
+        worker.terminate();
+        timer ??= setInterval(tick, ms);
+      };
       worker.postMessage(ms);
-      return () => worker.terminate();
+      return () => {
+        worker.terminate();
+        clearInterval(timer);
+      };
     } catch {
       // Refused (a policy, a sandbox): the page's own timer.
     }

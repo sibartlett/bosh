@@ -244,6 +244,8 @@ const UNDECODABLE = new Set(["bufferAppendError", "bufferIncompatibleCodecsError
 /** `MediaError`'s codes for a picture the browser can't decode, and a source it doesn't take. */
 const MEDIA_DECODE = 3;
 const MEDIA_NOT_SUPPORTED = 4;
+/** `HTMLMediaElement.readyState` once its playlist was read. */
+const HAVE_METADATA = 1;
 /** Of those, the ones read from the playlist, which recovering can't mend. */
 const NOT_RECOVERED = new Set(["bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"]);
 
@@ -274,14 +276,16 @@ export function playHls(
   const playing = () => events.onWaiting(false);
   // The browser's own HLS (an older iPhone's Safari, without Media Source)
   // says a picture it can't decode as a decode error, or as a source it
-  // doesn't take: the player may ask for a smaller one, as hls.js's
-  // buffer errors do.
+  // doesn't take once its playlist was read (before, a playlist that
+  // didn't load says the same): the player may ask for a smaller one, as
+  // hls.js's buffer errors do. Its words, where it gives any.
   const failed = () => {
     if (closed) return;
     const error = video.error;
     const message = error?.message ?? "";
-    if (native && error && (error.code === MEDIA_DECODE || error.code === MEDIA_NOT_SUPPORTED))
-      events.onUndecodable(message || (error.code === MEDIA_DECODE ? "decodeError" : "notSupported"));
+    const undecodable =
+      error?.code === MEDIA_DECODE || (error?.code === MEDIA_NOT_SUPPORTED && video.readyState >= HAVE_METADATA);
+    if (native && undecodable) events.onUndecodable(message);
     else events.onFailed(message);
   };
   video.addEventListener("waiting", waiting);

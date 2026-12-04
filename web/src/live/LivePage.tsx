@@ -6,11 +6,12 @@
 // yet; a profile Live TV is off for is told so. Recordings is a tab
 // beside the guide for a profile that records (`/live/recordings`, with
 // `/recorded` and `/rules`).
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
+import { meQuery } from "../signin/session";
 import { count } from "../format";
 import { locale } from "../i18n";
 import { isAdmin } from "../shell";
@@ -242,20 +243,17 @@ function GuidePage({
   // made from the last list the server took: one refused isn't sent again
   // by the next. What's drawn is the server's answer with the pins still
   // to send on it, so a refetch meanwhile (the window refocused) undoes
-  // none. A guide that goes (a switch of profile) sends nothing more.
-  const pinning = useRef<{ chain: Promise<void>; queued: number; taken: string[] | null; gone: boolean }>({
+  // none. They go on when the guide does (a channel opened); after a switch
+  // of profile, none is sent as the next profile's.
+  const pinning = useRef<{ chain: Promise<void>; queued: number; taken: string[] | null }>({
     chain: Promise.resolve(),
     queued: 0,
     taken: null,
-    gone: false,
   });
-  useEffect(() => {
-    const q = pinning.current;
-    q.gone = false;
-    return () => {
-      q.gone = true;
-    };
-  }, []);
+  const switched = () => {
+    const now = client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
+    return now !== undefined && now !== profile;
+  };
   const [pending, setPending] = useState<readonly Pin[]>([]);
   const pin = (group: string, on: boolean) => {
     const q = pinning.current;
@@ -264,7 +262,7 @@ function GuidePage({
     setPending((was) => [...was, asked]);
     const name = byId.get(group)?.name ?? "";
     q.chain = q.chain.then(async () => {
-      if (q.gone) return;
+      if (switched()) return;
       const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
       try {
         await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
@@ -274,7 +272,7 @@ function GuidePage({
         setSaid(failed instanceof Error ? failed.message : String(failed));
       }
       q.queued -= 1;
-      if (q.gone) return;
+      if (switched()) return;
       const taken = q.queued === 0 ? q.taken : null;
       // The last sent: what the server took is drawn until it's read again.
       if (taken && taken.length > 0)
@@ -466,6 +464,7 @@ function GuidePage({
     queryKey: ["live", "guide", "watched-most", hour],
     enabled: first,
     staleTime: 60_000,
+    placeholderData: keepPreviousData,
     retry: false,
     queryFn: () =>
       call(
@@ -611,7 +610,8 @@ function GuidePage({
       ) : grid ? (
         <ChannelGrid
           sections={sections}
-          capped={view.kind === "start" && !find}
+          capped={sections.length > 1}
+          noneLine={noneLine}
           onSeeAll={(section) =>
             choose(
               section.kind === "favorites"
