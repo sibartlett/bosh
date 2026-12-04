@@ -912,6 +912,10 @@ async fn a_series_timer_shows_its_next_recording_however_much_is_scheduled_befor
     let opened = s.get(WEB, &token, &format!("/LiveTv/SeriesTimers/{}", id(&listed[0]))).await;
     assert_eq!(opened["StartDate"], listed[0]["StartDate"], "the list and the one opened agree");
     assert_eq!(opened["ProgramId"], listed[0]["ProgramId"]);
+    // Its timers are listed too, past what the schedule reads in all.
+    let timers = s.timers(WEB, &token, &format!("?SeriesTimerId={}", id(&listed[0]))).await;
+    assert_eq!(timers.len(), 2, "{timers:?}");
+    assert_eq!(timers[0]["StartDate"], "2027-01-15T08:10:00.0000000Z");
 }
 
 #[tokio::test]
@@ -951,10 +955,10 @@ async fn a_list_kept_for_next_pages_outlives_another_profiles_changes_but_not_it
     };
     s.recordings.add_rule(&kim, new).await.unwrap();
     let kims = s.recordings.schedule_of(&kim, T0, T0 + 600 * MINUTE).await.unwrap()[0].id;
-    let before = s.recordings.generation(&Asker { profile, admin: false });
+    let before = s.recordings.generation(&Asker { profile, admin: false }).seen;
     s.recordings.remove_recording(&kim, kims).await.unwrap();
     s.recordings.restore_recording(&kim, kims).await.unwrap();
-    assert_eq!(s.recordings.generation(&Asker { profile, admin: false }), before);
+    assert_eq!(s.recordings.generation(&Asker { profile, admin: false }).seen, before);
     let next = s.get(SWIFTFIN, &token, &page(1)).await;
     assert_eq!(next["TotalRecordCount"], 1, "Kim's change leaves Sam's list kept");
 

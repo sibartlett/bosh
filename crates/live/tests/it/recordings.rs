@@ -521,8 +521,9 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     let news = s.channel("News").await;
     s.recordings.add_rule(&sam(), Setup::rule(RuleKind::Program, news, 10, s.shows)).await.unwrap();
     let id = s.schedule(&sam()).await[0].id;
-    let generations = || [owner(), sam(), kim()].map(|asker| s.recordings.generation(&asker));
+    let generations = || [owner(), sam(), kim()].map(|asker| s.recordings.generation(&asker).seen);
     let [owners, sams, kims] = generations();
+    let all = s.recordings.generation(&owner()).all;
 
     s.at(10).await;
     s.until_state(id, RecordingState::Recording).await;
@@ -575,6 +576,9 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     let [owners_now, sams_now, kims_now] = generations();
     assert!(owners_now > owners && sams_now > sams, "moved on for those who see it");
     assert_eq!(kims_now, kims, "another member's stays");
+    // Its work is told, for lists that hold it whoever's they are.
+    assert_eq!(s.recordings.works_changed_after(all), Some(vec![work]));
+    assert_eq!(s.recordings.works_changed_after(s.recordings.generation(&owner()).all), Some(Vec::new()));
 
     // Deleting it takes its file and copy, and it isn't recorded again.
     s.recordings.remove_recording(&sam(), id).await.unwrap();

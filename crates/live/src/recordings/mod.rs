@@ -446,12 +446,31 @@ pub(crate) struct Inner {
 }
 
 /// How many times a recording was recorded or deleted: `all` counts every
-/// one, and each profile's entry is what `all` was at its own latest, so
-/// a profile's moves on only with its own recordings.
+/// one; each profile's entry, and each work's whose copies changed, is
+/// what `all` was at its latest, and when (ms since 1970). Those older
+/// than [`CHANGES_KEPT_FOR_MS`] go: a list read before then is out of
+/// date by its age anyway.
 #[derive(Default)]
 struct Generations {
     all: u64,
-    of: HashMap<Uuid, u64>,
+    of: HashMap<Uuid, (u64, i64)>,
+    works: HashMap<Uuid, (u64, i64)>,
+    /// The latest generation among the works' entries gone.
+    works_gone: u64,
+}
+
+/// How long a profile's or a work's latest change is told, in ms: longer
+/// than an app keeps a list of finished recordings.
+pub const CHANGES_KEPT_FOR_MS: i64 = 120_000;
+
+/// Where the recordings an asker sees are ([`Recordings::generation`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Generation {
+    /// Moves on when one the asker sees is recorded or deleted.
+    pub seen: u64,
+    /// Moves on when anyone's is; what [`Recordings::works_changed_after`]
+    /// is asked from.
+    pub all: u64,
 }
 
 /// How a recording under way is to stop.
@@ -506,13 +525,29 @@ impl Recordings {
         &self.0.live
     }
 
-    /// Where the recordings `asker` sees are: it moves on whenever one of
-    /// them is recorded or deleted (for an administrator, anyone's; for a
-    /// member, its own profile's), so a list of finished recordings read
-    /// before is out of date once it does, and only then.
-    pub fn generation(&self, asker: &Asker) -> u64 {
+    /// Where the recordings `asker` sees are: `seen` moves on whenever
+    /// one of them is recorded or deleted (for an administrator, anyone's;
+    /// for a member, its own profile's), so a list of finished recordings
+    /// read before is out of date once it does. A member's list also
+    /// depends on which libraries hold its works, which another profile's
+    /// recording of the same work changes: [`Self::works_changed_after`]
+    /// tells those.
+    pub fn generation(&self, asker: &Asker) -> Generation {
         let generations = self.0.generations.lock().unwrap_or_else(PoisonError::into_inner);
-        if asker.admin { generations.all } else { generations.of.get(&asker.profile).copied().unwrap_or(0) }
+        let all = generations.all;
+        let seen = if asker.admin { all } else { generations.of.get(&asker.profile).map_or(0, |(g, _)| *g) };
+        Generation { seen, all }
+    }
+
+    /// The works whose recorded copies came or went since the generation
+    /// `all` was read; `None` when that was too long ago to tell
+    /// ([`CHANGES_KEPT_FOR_MS`]): any may have.
+    pub fn works_changed_after(&self, all: u64) -> Option<Vec<Uuid>> {
+        let generations = self.0.generations.lock().unwrap_or_else(PoisonError::into_inner);
+        if generations.works_gone > all {
+            return None;
+        }
+        Some(generations.works.iter().filter(|(_, (g, _))| *g > all).map(|(w, _)| *w).collect())
     }
 
     /// Holds every import just before it writes its recording recorded
@@ -953,7 +988,10 @@ impl Recordings {
         let wanted = usize::try_from(limit).unwrap_or(0);
         let next = rows.get(wanted).and(rows.get(wanted.saturating_sub(1))).map(|r| (r.start, r.id));
         let ids: Vec<Uuid> = rows.into_iter().take(wanted).map(|r| r.id).collect();
-        Ok(RecordingsPage { items: self.0.views(asker, &ids).await?, total, next })
+        // Through the same reader: one moment, and one connection held.
+        let items = Inner::views_in(&mut read, asker, &ids).await?;
+        read.commit().await?;
+        Ok(RecordingsPage { items, total, next })
     }
 
     pub async fn recording(&self, asker: &Asker, id: Uuid) -> Result<RecordingView, LiveError> {
@@ -1257,11 +1295,42 @@ impl Inner {
     }
 
     fn changed(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
+        self.changed_of(recording, profile, state, None);
+    }
+
+    /// [`Inner::changed`], for a recording whose copy came or went: its
+    /// work is told too.
+    pub(super) async fn changed_copy(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
+        let work = sqlx::query_scalar!(r#"SELECT work_id AS "w: Uuid" FROM live_recordings WHERE id = ?1"#, recording)
+            .fetch_optional(self.live.0.db.read())
+            .await;
+        let work = work.unwrap_or_else(|err| {
+            tracing::warn!("a recording's work can't be read: {err}");
+            None
+        });
+        self.changed_of(recording, profile, state, work.flatten());
+    }
+
+    fn changed_of(&self, recording: Uuid, profile: Uuid, state: RecordingState, work: Option<Uuid>) {
         if matches!(state, RecordingState::Recorded | RecordingState::Deleted) {
+            let now = self.live.now();
             let mut generations = self.generations.lock().unwrap_or_else(PoisonError::into_inner);
             generations.all += 1;
             let all = generations.all;
-            generations.of.insert(profile, all);
+            generations.of.retain(|_, (_, at)| now.saturating_sub(*at) < CHANGES_KEPT_FOR_MS);
+            let mut gone = generations.works_gone;
+            generations.works.retain(|_, (g, at)| {
+                let kept = now.saturating_sub(*at) < CHANGES_KEPT_FOR_MS;
+                if !kept {
+                    gone = gone.max(*g);
+                }
+                kept
+            });
+            generations.works_gone = gone;
+            generations.of.insert(profile, (all, now));
+            if let Some(work) = work {
+                generations.works.insert(work, (all, now));
+            }
         }
         let _ = self.changes.send(RecordingChange::Changed { recording, profile, state });
     }
@@ -1350,6 +1419,20 @@ impl Inner {
             return Ok(Vec::new());
         }
         let mut read = self.live.0.db.read().begin().await?;
+        let views = Self::views_in(&mut read, asker, ids).await?;
+        read.commit().await?;
+        Ok(views)
+    }
+
+    /// [`Inner::views`], read through `read`.
+    async fn views_in(
+        read: &mut sqlx::SqliteConnection,
+        asker: &Asker,
+        ids: &[Uuid],
+    ) -> Result<Vec<RecordingView>, LiveError> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
         let rows = sqlx::query!(
             r#"SELECT r.id AS "id: Uuid", r.rule_id AS "rule: Uuid", r.profile_id AS "profile: Uuid",
                       r.library_id AS "library: Uuid", r.work_id AS "work: Uuid", r.channel_id AS "channel: Uuid",
@@ -1391,7 +1474,6 @@ impl Inner {
             .map(|o| (o.id, (o.profile, o.title, o.channel_name)))
             .collect()
         };
-        read.commit().await?;
         let mut out = Vec::with_capacity(rows.len());
         for (r, others_of) in rows.into_iter().zip(conflicts_of) {
             let conflicts = others_of

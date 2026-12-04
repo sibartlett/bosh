@@ -318,7 +318,7 @@ impl Recordings {
         } else {
             match self.import(job.id, path, incomplete).await {
                 Ok(Imported::Recorded(sharing)) => {
-                    inner.changed(job.id, job.profile, RecordingState::Recorded);
+                    inner.changed_copy(job.id, job.profile, RecordingState::Recorded).await;
                     inner.recorded(&sharing).await;
                     inner.keep_of(job.id).await;
                     return;
@@ -601,7 +601,7 @@ impl Inner {
     /// Tells of `sharing` recorded, and applies their rules' keeping.
     async fn recorded(&self, sharing: &[(Uuid, Uuid)]) {
         for &(other, profile) in sharing {
-            self.changed(other, profile, RecordingState::Recorded);
+            self.changed_copy(other, profile, RecordingState::Recorded).await;
             self.keep_of(other).await;
         }
     }
@@ -727,7 +727,7 @@ impl Inner {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        self.changed(id, r.profile, RecordingState::Deleted);
+        self.changed_copy(id, r.profile, RecordingState::Deleted).await;
         Ok(())
     }
 }

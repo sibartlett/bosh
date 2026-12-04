@@ -24,8 +24,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::{Json, Router};
 use live::recordings::{
-    Asker, KEEP_AT_MOST, Keep, NewRule, PADDING_AT_MOST, Priority, RecordingState, RecordingView, Recordings, Rule,
-    RuleAiring, RuleChange, RuleKind,
+    Asker, Generation, KEEP_AT_MOST, Keep, NewRule, PADDING_AT_MOST, Priority, RecordingState, RecordingView,
+    Recordings, Rule, RuleAiring, RuleChange, RuleKind,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -45,6 +45,8 @@ const AHEAD: i64 = 15 * 86_400_000;
 const PAGE_AT_MOST: usize = 500;
 /// How long a list of recordings is kept for its next pages, in ms.
 const LIST_KEPT_FOR: i64 = 60_000;
+// The changes a list is checked against are told at least as long.
+const _: () = assert!(LIST_KEPT_FOR < live::recordings::CHANGES_KEPT_FOR_MS);
 /// The most lists of recordings kept for a token, and for everyone.
 const LISTS_A_TOKEN: usize = 4;
 const LISTS_AT_MOST: usize = 64;
@@ -467,11 +469,12 @@ async fn timers(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> JfRes
         return Ok(Json(QueryResult::new(Vec::new(), 0, 0)));
     };
     let now = now_ms(&jellyfin);
-    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, None).await.map_err(failed)?;
-    let rules = rules_of(&recorder).await?;
-    let movies = movie_libraries(&jellyfin, views.iter().map(|v| v.library).collect()).await?;
     let channel = q.get("ChannelId").and_then(parse);
     let series = q.get("SeriesTimerId").and_then(parse);
+    // A series timer's are read on their own, so none are past the most.
+    let views = recorder.recordings.app_schedule(&recorder.asker, now, now + AHEAD, series).await.map_err(failed)?;
+    let rules = rules_of(&recorder).await?;
+    let movies = movie_libraries(&jellyfin, views.iter().map(|v| v.library).collect()).await?;
     let (active, scheduled) = (q.flag("IsActive"), q.flag("IsScheduled"));
     let items: Vec<TimerDto> = views
         .iter()
@@ -801,43 +804,75 @@ fn of_kind(movie: bool, categories: &[String], q: &Q) -> bool {
 /// the works listed, in order, so its next pages build only their own
 /// items. A first page is always listed again, and a list is out of date
 /// once one of the recordings its token sees has been recorded or deleted
-/// since ([`Recordings::generation`]), or what its profile may see has
-/// changed.
+/// since ([`Recordings::generation`]), once another profile's recording
+/// of one of its works was (which can change the libraries that hold it),
+/// or once what its profile may see has changed.
 #[derive(Default)]
 pub(crate) struct Lists {
     /// By token and what was asked.
     lists: HashMap<(Uuid, String), Kept>,
 }
 
-/// A list kept: when it was listed, in ms since 1970, what it was listed
-/// for ([`ListedFor`]), and its works.
-type Kept = (i64, ListedFor, Arc<Vec<Uuid>>);
+/// A list kept.
+struct Kept {
+    /// When it was listed, in ms since 1970.
+    at: i64,
+    listed_for: ListedFor,
+    /// The works it could have listed, before what the profile sees: one
+    /// of them recorded or deleted by anyone puts it out of date.
+    candidates: HashSet<Uuid>,
+    /// The works it listed, in order.
+    works: Arc<Vec<Uuid>>,
+}
 
 /// What a list was listed for: the generation of the recordings its asker
 /// sees, whether the asker was an administrator, and what its profile
 /// could see of the libraries.
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct ListedFor {
-    generation: u64,
+    generation: Generation,
     admin: bool,
     access: catalog::Access,
 }
 
 impl Lists {
-    fn get(&self, token: Uuid, asked: &str, now: i64, listed_for: &ListedFor) -> Option<Arc<Vec<Uuid>>> {
-        let (at, of, works) = self.lists.get(&(token, asked.to_owned()))?;
-        (now.saturating_sub(*at) < LIST_KEPT_FOR && of == listed_for).then(|| works.clone())
+    /// The list kept for `token` and `asked`, unless it's out of date:
+    /// `changed` tells the works recorded or deleted after a generation
+    /// ([`Recordings::works_changed_after`]).
+    fn get(
+        &self,
+        (token, asked): (Uuid, &str),
+        now: i64,
+        listed_for: &ListedFor,
+        changed: impl FnOnce(u64) -> Option<Vec<Uuid>>,
+    ) -> Option<Arc<Vec<Uuid>>> {
+        let kept = self.lists.get(&(token, asked.to_owned()))?;
+        if now.saturating_sub(kept.at) >= LIST_KEPT_FOR || kept.listed_for.generation.seen != listed_for.generation.seen
+        {
+            return None;
+        }
+        if kept.listed_for.admin != listed_for.admin || kept.listed_for.access != listed_for.access {
+            return None;
+        }
+        let changed = changed(kept.listed_for.generation.all)?;
+        changed.iter().all(|w| !kept.candidates.contains(w)).then(|| kept.works.clone())
     }
 
-    fn put(&mut self, token: Uuid, asked: String, (now, listed_for): (i64, ListedFor), works: Arc<Vec<Uuid>>) {
-        self.lists.retain(|_, (at, _, _)| now.saturating_sub(*at) < LIST_KEPT_FOR);
+    fn put(
+        &mut self,
+        token: Uuid,
+        asked: String,
+        (now, listed_for): (i64, ListedFor),
+        (candidates, works): (HashSet<Uuid>, Arc<Vec<Uuid>>),
+    ) {
+        self.lists.retain(|_, kept| now.saturating_sub(kept.at) < LIST_KEPT_FOR);
         let key = (token, asked);
         if !self.lists.contains_key(&key) {
             let oldest = |lists: &HashMap<(Uuid, String), Kept>, of_token: bool| {
                 lists
                     .iter()
                     .filter(|((t, _), _)| !of_token || *t == token)
-                    .min_by_key(|(_, (at, _, _))| *at)
+                    .min_by_key(|(_, kept)| kept.at)
                     .map(|(key, _)| key.clone())
             };
             let full = if self.lists.keys().filter(|(t, _)| *t == token).count() >= LISTS_A_TOKEN {
@@ -851,7 +886,7 @@ impl Lists {
                 self.lists.remove(&full);
             }
         }
-        self.lists.insert(key, (now, listed_for, works));
+        self.lists.insert(key, Kept { at: now, listed_for, candidates, works });
     }
 }
 
@@ -869,13 +904,14 @@ fn list_asked(q: &Q) -> String {
 }
 
 /// The works of the finished recordings the caller sees and the
-/// libraries list, as asked, the latest first, each once, as listed.
+/// libraries list, as asked, the latest first, each once, as listed; and
+/// those it could have listed, before what the caller's profile sees.
 async fn finished_works(
     jellyfin: &Jellyfin,
     caller: &Caller,
     recorder: &Recorder,
     q: &Q,
-) -> JfResult<Vec<crate::items::Listed>> {
+) -> JfResult<(Vec<crate::items::Listed>, HashSet<Uuid>)> {
     let channel = q.get("ChannelId").and_then(parse);
     let series = q.get("SeriesTimerId").and_then(parse);
     let finished = recorder.recordings.finished(&recorder.asker).await.map_err(failed)?;
@@ -889,8 +925,8 @@ async fn finished_works(
         .filter(|w| seen.insert(*w))
         .collect();
     let visible = jellyfin.inner.catalog.sees_all(&caller.limits.access, &works).await?;
-    let works: Vec<Uuid> = works.into_iter().filter(|w| visible.contains(w)).collect();
-    crate::items::named(jellyfin, caller, &works).await
+    let shown: Vec<Uuid> = works.iter().copied().filter(|w| visible.contains(w)).collect();
+    Ok((crate::items::named(jellyfin, caller, &shown).await?, seen))
 }
 
 /// `/LiveTv/Recordings`: finished recordings, the latest first, as their
@@ -952,16 +988,17 @@ async fn recordings(State(jellyfin): State<Jellyfin>, caller: Caller, q: Q) -> J
         admin: recorder.asker.admin,
         access: caller.limits.access.clone(),
     };
-    let kept = if start == 0 { None } else { jellyfin.lists().get(token, &asked, now, &listed_for) };
+    let changed = |all| recorder.recordings.works_changed_after(all);
+    let kept = if start == 0 { None } else { jellyfin.lists().get((token, &asked), now, &listed_for, changed) };
     let (total, listed) = match kept {
         Some(works) => {
             let page: Vec<Uuid> = works.iter().skip(start).take(limit).copied().collect();
             (works.len(), crate::items::named(&jellyfin, &caller, &page).await?)
         }
         None => {
-            let listed = finished_works(&jellyfin, &caller, &recorder, &q).await?;
+            let (listed, candidates) = finished_works(&jellyfin, &caller, &recorder, &q).await?;
             let works = Arc::new(listed.iter().map(|l| l.id).collect::<Vec<Uuid>>());
-            jellyfin.lists().put(token, asked, (now, listed_for), works);
+            jellyfin.lists().put(token, asked, (now, listed_for), (candidates, works));
             (listed.len(), listed.into_iter().skip(start).take(limit).collect())
         }
     };
@@ -1060,36 +1097,49 @@ pub(crate) async fn deletable(jellyfin: &Jellyfin, caller: &Caller, works: &[Uui
 mod tests {
     use super::*;
 
-    fn listed_for(generation: u64) -> ListedFor {
-        ListedFor { generation, admin: false, access: catalog::Access::everything() }
+    fn listed_for(seen: u64) -> ListedFor {
+        ListedFor { generation: Generation { seen, all: 10 }, admin: false, access: catalog::Access::everything() }
     }
 
     #[test]
     fn a_list_is_kept_a_minute_for_its_token_until_what_it_lists_changes() {
         let mut lists = Lists::default();
         let (sam, kim) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let works = Arc::new(vec![Uuid::from_u128(9)]);
-        lists.put(sam, "all".into(), (0, listed_for(3)), works.clone());
-        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR - 1, &listed_for(3)), Some(works.clone()));
-        assert_eq!(lists.get(sam, "all", LIST_KEPT_FOR, &listed_for(3)), None, "too old");
-        assert_eq!(lists.get(sam, "all", 0, &listed_for(4)), None, "a recording changed since");
-        assert_eq!(lists.get(sam, "movies", 0, &listed_for(3)), None, "asked for otherwise");
-        assert_eq!(lists.get(kim, "all", 0, &listed_for(3)), None, "another token's");
+        let (shown, hidden) = (Uuid::from_u128(9), Uuid::from_u128(8));
+        let works = Arc::new(vec![shown]);
+        let kept = || (HashSet::from([shown, hidden]), works.clone());
+        let none = |_| Some(Vec::new());
+        lists.put(sam, "all".into(), (0, listed_for(3)), kept());
+        assert_eq!(lists.get((sam, "all"), LIST_KEPT_FOR - 1, &listed_for(3), none), Some(works.clone()));
+        assert_eq!(lists.get((sam, "all"), LIST_KEPT_FOR, &listed_for(3), none), None, "too old");
+        assert_eq!(lists.get((sam, "all"), 0, &listed_for(4), none), None, "one of Sam's changed since");
+        assert_eq!(lists.get((sam, "movies"), 0, &listed_for(3), none), None, "asked for otherwise");
+        assert_eq!(lists.get((kim, "all"), 0, &listed_for(3), none), None, "another token's");
         let admin = ListedFor { admin: true, ..listed_for(3) };
-        assert_eq!(lists.get(sam, "all", 0, &admin), None, "made an administrator since");
-        let fewer =
-            ListedFor { access: catalog::Access::new(Some(vec![Uuid::from_u128(5)]), Vec::new()), ..listed_for(3) };
-        assert_eq!(lists.get(sam, "all", 0, &fewer), None, "its libraries changed since");
+        assert_eq!(lists.get((sam, "all"), 0, &admin, none), None, "made an administrator since");
+        let access = catalog::Access::new(Some(vec![Uuid::from_u128(5)]), Vec::new());
+        let fewer = ListedFor { access, ..listed_for(3) };
+        assert_eq!(lists.get((sam, "all"), 0, &fewer, none), None, "its libraries changed since");
+        // Another profile's recordings: only those of its works count,
+        // hidden ones too, from the generation it was listed at.
+        let other = |all| {
+            assert_eq!(all, 10);
+            Some(vec![Uuid::from_u128(7)])
+        };
+        assert!(lists.get((sam, "all"), 0, &listed_for(3), other).is_some(), "another work's");
+        let of_hidden = |_| Some(vec![hidden]);
+        assert_eq!(lists.get((sam, "all"), 0, &listed_for(3), of_hidden), None, "a work it holds, hidden");
+        assert_eq!(lists.get((sam, "all"), 0, &listed_for(3), |_| None), None, "too long ago to tell");
         // A token keeps a few, the oldest going first.
         for n in 0..=LISTS_A_TOKEN {
-            lists.put(sam, n.to_string(), (i64::try_from(n).unwrap(), listed_for(3)), works.clone());
+            lists.put(sam, n.to_string(), (i64::try_from(n).unwrap(), listed_for(3)), kept());
         }
         assert_eq!(lists.lists.keys().filter(|(t, _)| *t == sam).count(), LISTS_A_TOKEN);
-        assert_eq!(lists.get(sam, "0", 10, &listed_for(3)), None);
-        assert!(lists.get(sam, &LISTS_A_TOKEN.to_string(), 10, &listed_for(3)).is_some());
+        assert_eq!(lists.get((sam, "0"), 10, &listed_for(3), none), None);
+        assert!(lists.get((sam, &LISTS_A_TOKEN.to_string()), 10, &listed_for(3), none).is_some());
         // Everyone's are bounded too.
         for n in 0..LISTS_AT_MOST * 2 {
-            lists.put(Uuid::from_u128(100 + n as u128), "all".into(), (20, listed_for(3)), works.clone());
+            lists.put(Uuid::from_u128(100 + n as u128), "all".into(), (20, listed_for(3)), kept());
         }
         assert!(lists.lists.len() <= LISTS_AT_MOST);
     }
