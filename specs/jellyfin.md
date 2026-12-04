@@ -837,8 +837,10 @@ an administrator everyone's.
   programs. A first page lists them all, to count them; the token's next
   pages page what it listed, building only their own items, for a
   minute, or until a recording the token sees is recorded or deleted (a
-  member's own profile's; an administrator's, anyone's), or until what
-  its profile may see of the libraries changes.
+  member's own profile's; an administrator's, anyone's), until anyone
+  records or deletes one of the works it could list (which changes the
+  libraries that hold it), or until what its profile may see of the
+  libraries changes.
   `/LiveTv/Recordings/{id}` takes a work's id (or a recording's).
   `Folders`, `Series` and `Groups` are empty: recordings sit in their
   libraries.

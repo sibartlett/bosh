@@ -447,13 +447,13 @@ pub(crate) struct Inner {
 
 /// How many times a recording was recorded or deleted: `all` counts every
 /// one; each profile's entry, and each work's whose copies changed, is
-/// what `all` was at its latest, and when (ms since 1970). Those older
-/// than [`CHANGES_KEPT_FOR_MS`] go: a list read before then is out of
-/// date by its age anyway.
+/// what `all` was at its latest. Profiles' stay (one each); works' go
+/// after [`CHANGES_KEPT_FOR_MS`] (ms since 1970 when told): a list read
+/// before then is out of date by its age anyway.
 #[derive(Default)]
 struct Generations {
     all: u64,
-    of: HashMap<Uuid, (u64, i64)>,
+    of: HashMap<Uuid, u64>,
     works: HashMap<Uuid, (u64, i64)>,
     /// The latest generation among the works' entries gone.
     works_gone: u64,
@@ -535,7 +535,7 @@ impl Recordings {
     pub fn generation(&self, asker: &Asker) -> Generation {
         let generations = self.0.generations.lock().unwrap_or_else(PoisonError::into_inner);
         let all = generations.all;
-        let seen = if asker.admin { all } else { generations.of.get(&asker.profile).map_or(0, |(g, _)| *g) };
+        let seen = if asker.admin { all } else { generations.of.get(&asker.profile).copied().unwrap_or(0) };
         Generation { seen, all }
     }
 
@@ -1299,7 +1299,7 @@ impl Inner {
     }
 
     /// [`Inner::changed`], for a recording whose copy came or went: its
-    /// work is told too.
+    /// work is told too. One that can't be read is told as any work.
     pub(super) async fn changed_copy(&self, recording: Uuid, profile: Uuid, state: RecordingState) {
         let work = sqlx::query_scalar!(r#"SELECT work_id AS "w: Uuid" FROM live_recordings WHERE id = ?1"#, recording)
             .fetch_optional(self.live.0.db.read())
@@ -1308,16 +1308,17 @@ impl Inner {
             tracing::warn!("a recording's work can't be read: {err}");
             None
         });
-        self.changed_of(recording, profile, state, work.flatten());
+        self.changed_of(recording, profile, state, Some(work.flatten()));
     }
 
-    fn changed_of(&self, recording: Uuid, profile: Uuid, state: RecordingState, work: Option<Uuid>) {
+    /// [`Inner::changed`], with the work whose copy came or went: `None`
+    /// for none, `Some(None)` for one not known, which may be any.
+    pub(super) fn changed_of(&self, recording: Uuid, profile: Uuid, state: RecordingState, work: Option<Option<Uuid>>) {
         if matches!(state, RecordingState::Recorded | RecordingState::Deleted) {
             let now = self.live.now();
             let mut generations = self.generations.lock().unwrap_or_else(PoisonError::into_inner);
             generations.all += 1;
             let all = generations.all;
-            generations.of.retain(|_, (_, at)| now.saturating_sub(*at) < CHANGES_KEPT_FOR_MS);
             let mut gone = generations.works_gone;
             generations.works.retain(|_, (g, at)| {
                 let kept = now.saturating_sub(*at) < CHANGES_KEPT_FOR_MS;
@@ -1327,9 +1328,14 @@ impl Inner {
                 kept
             });
             generations.works_gone = gone;
-            generations.of.insert(profile, (all, now));
-            if let Some(work) = work {
-                generations.works.insert(work, (all, now));
+            generations.of.insert(profile, all);
+            match work {
+                Some(Some(work)) => {
+                    generations.works.insert(work, (all, now));
+                }
+                // Not known: any list may hold it.
+                Some(None) => generations.works_gone = all,
+                None => {}
             }
         }
         let _ = self.changes.send(RecordingChange::Changed { recording, profile, state });

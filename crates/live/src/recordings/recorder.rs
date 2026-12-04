@@ -675,7 +675,8 @@ impl Inner {
     /// doesn't record the program again.
     pub(super) async fn delete_recorded(&self, id: Uuid) -> Result<(), LiveError> {
         let Some(r) = sqlx::query!(
-            r#"SELECT copy_id AS "copy: Uuid", path, profile_id AS "profile: Uuid", want_id AS "want: Uuid", state
+            r#"SELECT copy_id AS "copy: Uuid", path, profile_id AS "profile: Uuid", want_id AS "want: Uuid", state,
+                      work_id AS "work: Uuid"
                FROM live_recordings WHERE id = ?1"#,
             id
         )
@@ -727,7 +728,8 @@ impl Inner {
             .execute(&mut *tx)
             .await?;
         tx.commit().await?;
-        self.changed_copy(id, r.profile, RecordingState::Deleted).await;
+        // Told at once: nothing waited on between the write and this.
+        self.changed_of(id, r.profile, RecordingState::Deleted, r.copy.map(|_| r.work));
         Ok(())
     }
 }
