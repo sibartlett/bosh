@@ -13941,6 +13941,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "x-access": "session"
@@ -13973,7 +13983,7 @@
             }
           },
           "400": {
-            "description": "The body isn't settings, or the config file sets the file (`places.setInConfig`)",
+            "description": "The body isn't settings, or the config file sets the file (`addressPlaces.setInConfig`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -13994,6 +14004,16 @@
           },
           "403": {
             "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -14036,6 +14056,16 @@
           },
           "403": {
             "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)",
             "content": {
               "application/json": {
                 "schema": {

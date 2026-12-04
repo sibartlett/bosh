@@ -493,9 +493,6 @@ impl Api {
         self
     }
 
-    /// Makes and restores backups with `backups`; a restore asks the
-    /// program to restart by sending `true` on `restart`. Without it,
-    /// backups' routes answer `unavailable`.
     /// Places for addresses (ops.md#places-for-addresses): answers carry
     /// each address's place, and Settings → Network turns the list on.
     pub fn with_places(self, places: ::places::Places) -> Self {
@@ -503,6 +500,9 @@ impl Api {
         self
     }
 
+    /// Makes and restores backups with `backups`; a restore asks the
+    /// program to restart by sending `true` on `restart`. Without it,
+    /// backups' routes answer `unavailable`.
     pub fn with_backups(self, backups: ::backups::Backups, restart: watch::Sender<bool>) -> Self {
         let _ = self.state.backups.set(backups);
         let _ = self.state.restart.set(restart);

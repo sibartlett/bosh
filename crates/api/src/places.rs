@@ -274,6 +274,7 @@ fn places_error(err: PlacesError) -> Response {
         (status = 200, description = "The settings and state", body = PlacesView),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 503, description = "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -295,9 +296,10 @@ pub(crate) async fn get_places(State(state): State<AppState>, headers: HeaderMap
     request_body = PlacesChange,
     responses(
         (status = 200, description = "Saved", body = PlacesView),
-        (status = 400, description = "The body isn't settings, or the config file sets the file (`places.setInConfig`)", body = ApiError),
+        (status = 400, description = "The body isn't settings, or the config file sets the file (`addressPlaces.setInConfig`)", body = ApiError),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 503, description = "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]
@@ -339,6 +341,7 @@ pub(crate) async fn change_places(
         (status = 200, description = "Asked: the state now", body = PlacesView),
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 503, description = "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)", body = ApiError),
     ),
     extensions(("x-access" = json!("session"))),
 )]

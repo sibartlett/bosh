@@ -24,6 +24,8 @@ export const placesQuery = {
 
 /** How often the state is asked while a download may be under way. */
 const WATCH_MS = 1_000;
+/** How often a download that waits its turn is looked at. */
+const WAITING_MS = 10_000;
 /** After Try now, how long the state is watched for the download to start. */
 const TRIED_FOR_MS = 20_000;
 
@@ -63,8 +65,10 @@ export function PlacesSection() {
     ...placesQuery,
     refetchInterval: (query) => {
       const data = query.state.data;
-      const waiting = data?.state === "downloading" || Date.now() - triedAt < TRIED_FOR_MS;
-      return waiting ? WATCH_MS : false;
+      // Each second while bytes come in or just after Try now; while a
+      // download only waits its turn (or the month's list isn't out), slower.
+      if (data?.download || Date.now() - triedAt < TRIED_FOR_MS) return WATCH_MS;
+      return data?.state === "downloading" ? WAITING_MS : false;
     },
   });
   const data = places.data;
@@ -221,12 +225,14 @@ function DbIpState({ data, trying, onTry }: { data: Places; trying: boolean; onT
     return (
       <Notice tone="problem" title={t("network.places.failedTitle")} action={tryButton}>
         <p>
-          {next && today
-            ? t("network.places.failedMore", { why, time: date(next, { hour: "numeric", minute: "2-digit" }) })
-            : t("network.places.failedMoreDay", {
-                why,
-                day: next ? date(next, { weekday: "long", hour: "numeric", minute: "2-digit" }) : "",
-              })}
+          {!next
+            ? t("network.places.failedMoreSoon", { why })
+            : today
+              ? t("network.places.failedMore", { why, time: date(next, { hour: "numeric", minute: "2-digit" }) })
+              : t("network.places.failedMoreDay", {
+                  why,
+                  day: date(next, { weekday: "long", hour: "numeric", minute: "2-digit" }),
+                })}
         </p>
       </Notice>
     );

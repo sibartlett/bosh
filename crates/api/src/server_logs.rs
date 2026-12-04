@@ -26,7 +26,7 @@ use utoipa::{IntoParams, ToSchema};
 use crate::AppState;
 use crate::error::{ApiError, ErrorCode};
 use crate::libraries::admin;
-use crate::places::{PlaceView, place_of};
+use crate::places::{PlaceView, place_of_ip};
 use crate::time::rfc3339;
 
 /// Lines in a page, unless asked for fewer.
@@ -77,9 +77,16 @@ pub(crate) struct LogLineView {
 }
 
 impl LogLineView {
-    /// With the place of its `address` field, when it has one.
+    /// With the place of the client's address it names, when it names
+    /// one: `from` or `client`, else `address`. The server's own addresses
+    /// (unspecified or loopback, as a listener's) have none.
     fn placed(mut self, state: &AppState) -> Self {
-        self.place = self.fields.get("address").and_then(|a| a.as_str()).and_then(|a| place_of(state, a));
+        self.place = ["from", "client", "address"]
+            .iter()
+            .filter_map(|key| self.fields.get(*key).and_then(|v| v.as_str()))
+            .filter_map(::places::parse_address)
+            .find(|ip| !ip.is_unspecified() && !ip.is_loopback())
+            .map(|ip| place_of_ip(state, ip));
         self
     }
 }

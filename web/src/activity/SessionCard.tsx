@@ -143,7 +143,7 @@ export function SessionCard({
               <bdi>{device}</bdi> · <bdi>{appName(session)}</bdi>
             </small>
           </span>
-          {session.home != null && <Where session={session} />}
+          {atHome(session) != null && <Where session={session} />}
         </div>
         <div className="sess-how">
           <span className="mode-pill">{modeWords(session)}</span>
@@ -250,9 +250,9 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
         <dd>{qualityName(session.quality.playing)}</dd>
         <dt>{t("details.network")}</dt>
         <dd>
-          {session.home == null
+          {atHome(session) == null
             ? t("details.unknownNetwork")
-            : session.home
+            : atHome(session)
               ? t("details.homeNetwork")
               : t("details.awayNetwork")}
           {session.address && (
@@ -288,9 +288,17 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
  * address, cut if it's long, whole in its title and the details' Network
  * row; screen readers hear "Away, United Kingdom".
  */
+/**
+ * Whether a session is at home: as its place says, which knows the
+ * server's own networks, else as playback counted it.
+ */
+function atHome(session: Session): boolean | null | undefined {
+  return session.place ? session.place.kind === "home" : session.home;
+}
+
 function Where({ session }: { session: Session }) {
   const { t } = useTranslation("activity");
-  if (session.home) {
+  if (atHome(session)) {
     return (
       <span className="where is-home">
         <Icon name="home" />

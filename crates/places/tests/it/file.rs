@@ -86,3 +86,41 @@ async fn a_file_set_in_the_config_file_is_used_and_cant_be_changed_here() {
     let refused = s.places.change(Change { on: Some(false), ..Change::default() }).await;
     assert!(matches!(refused, Err(PlacesError::SetInConfig)));
 }
+
+#[tokio::test]
+async fn a_file_kept_in_the_places_folder_stays_when_the_choice_leaves_db_ips() {
+    let s = setup().await;
+    s.served.list("2026-12", &TestList::dbip(made("2026-12")));
+    s.places.change(Change { on: Some(true), ..Change::default() }).await.unwrap();
+    s.places.update().await;
+    let kept = s.dir.path().join("places/GeoLite2-Country.mmdb");
+    std::fs::write(&kept, TestList::geolite2(made("2026-11")).bytes()).unwrap();
+    let status = s.places.change(file(&kept)).await.unwrap();
+    assert_eq!(status.state, State::Ready, "{status:?}");
+    assert!(kept.is_file());
+    assert!(!s.dir.path().join("places/list.mmdb").exists(), "only the downloaded list goes");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_file_bosh_couldnt_open_is_read_once_it_can_be() {
+    use std::os::unix::fs::PermissionsExt;
+    let s = setup().await;
+    let path = s.dir.path().join("countries.mmdb");
+    std::fs::write(&path, TestList::dbip(made("2026-11")).bytes()).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    if std::fs::read(&path).is_ok() {
+        return; // Running as root, which reads it anyway.
+    }
+    let status = s.places.change(file(&path)).await.unwrap();
+    assert!(matches!(status.state, State::Unreadable(_)), "{status:?}");
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    // Its stamp didn't change, but it's read again: by the check, and when
+    // given again.
+    s.places.check_file().await;
+    assert_eq!(s.places.status().state, State::Ready);
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+    s.places.change(file(&path)).await.unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(s.places.change(file(&path)).await.unwrap().state, State::Ready, "the same path, given again");
+}

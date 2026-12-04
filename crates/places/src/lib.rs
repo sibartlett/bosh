@@ -45,6 +45,9 @@ pub const RETRY_DAILY: Duration = Duration::from_secs(24 * 60 * 60);
 pub const STALE_AFTER_MONTHS: i32 = 2;
 /// How often a supplied file is looked at for changes.
 pub const FILE_CHECK_EVERY: Duration = Duration::from_secs(30);
+/// A try due this soon counts as due: the hourly check is queued a moment
+/// before the hour the last try set, and would otherwise wait an hour more.
+const DUE_WITHIN: Duration = Duration::from_secs(5 * 60);
 /// How long the server's own networks are kept before they're read again.
 const HOME_KEPT: Duration = Duration::from_secs(60);
 /// The downloaded list's file, in the places folder.
@@ -509,15 +512,20 @@ impl Places {
         {
             s = Settings { on: true, source, ..Settings::default() };
         }
+        // A path given is read again, the same or not: it may be readable
+        // now (its permissions changed).
+        let mut given = false;
         if s.on
             && s.source == Source::File
             && let Some(file) = change.file
         {
             let file = file.trim().to_owned();
             s.file = Some(file).filter(|f| !f.is_empty());
+            given = true;
         }
         store::write(&self.inner.db, &s).await?;
-        let dropped = !s.on || s.source != before.source || (s.source == Source::File && s.file != before.file);
+        let dropped =
+            !s.on || !before.on || s.source != before.source || (s.source == Source::File && s.file != before.file);
         if dropped {
             self.inner.generation.fetch_add(1, Ordering::SeqCst);
             self.swap(None);
@@ -527,10 +535,11 @@ impl Places {
         }
         lock(&self.inner.state).settings = s.clone();
         if before.source == Source::DbIp && (!s.on || s.source != Source::DbIp) && before.on {
-            // The downloaded list goes with the choice of it.
-            remove_folder(&self.inner.options.folder).await;
+            // The downloaded list goes with the choice of it, and only it:
+            // a supplied file may be kept in the same folder.
+            remove_list(&self.inner.options.folder).await;
         }
-        if s.on && s.source == Source::File && dropped {
+        if s.on && s.source == Source::File && (dropped || given) {
             self.read_file(s.file.as_deref()).await;
         }
         drop(changing);
@@ -616,6 +625,9 @@ impl Places {
         let Some(path) = s.file.clone().filter(|_| s.on && s.source == Source::File) else { return };
         let known = match lock(&self.inner.state).file {
             FileState::Read { stamp, .. } => Some(stamp),
+            // One Bosh couldn't open may be opened once its permissions
+            // change, which leaves its stamp as it was: tried each time.
+            FileState::Unreadable { problem: FileProblem::Missing, .. } => None,
             FileState::Unreadable { stamp, .. } => stamp,
             FileState::NotRead => None,
         };
@@ -645,7 +657,7 @@ impl Places {
     pub async fn update(&self) -> Updated {
         let s = self.settings();
         let now = self.now();
-        if !s.on || s.source != Source::DbIp || s.next_try.is_some_and(|at| at > now) {
+        if !s.on || s.source != Source::DbIp || s.next_try.is_some_and(|at| at > now.saturating_add(ms(DUE_WITHIN))) {
             return Updated::Nothing;
         }
         let Some(current) = Month::of_ms(now) else { return Updated::Nothing };
@@ -864,10 +876,12 @@ fn write_atomically(folder: &Path, name: &str, bytes: &[u8]) -> std::io::Result<
     Ok(())
 }
 
-async fn remove_folder(folder: &Path) {
-    match tokio::fs::remove_dir_all(folder).await {
-        Ok(()) => {}
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
-        Err(err) => tracing::warn!("the places folder can't be deleted: {err}"),
+async fn remove_list(folder: &Path) {
+    for name in [LIST_FILE.to_owned(), format!("{LIST_FILE}.part")] {
+        match tokio::fs::remove_file(folder.join(name)).await {
+            Ok(()) => {}
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
+            Err(err) => tracing::warn!("the downloaded country list can't be deleted: {err}"),
+        }
     }
 }

@@ -145,8 +145,13 @@ function Row({ session, busy, held, onEnd }: { session: Session; busy: boolean; 
           {session.current && <Badge tone="ok">{t("sessions.thisBrowser")}</Badge>}
         </strong>
         <small className="text-sm text-muted">
-          <PlaceLine place={session.place} address={session.address} />
-          {` · ${t("sessions.profile", { name: session.profile.name })}`}
+          {session.address ? (
+            <>
+              <PlaceLine place={session.place} address={session.address} />
+              {" · "}
+            </>
+          ) : null}
+          {t("sessions.profile", { name: session.profile.name })}
         </small>
         <small className="text-sm text-muted">
           {session.current ? t("sessions.firstNow", { first }) : t("sessions.firstLast", { first, last })}

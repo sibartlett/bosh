@@ -74,7 +74,10 @@ impl Home {
                 if_addrs::IfAddr::V6(v6) => {
                     let first = v6.ip.segments()[0];
                     if (first & 0xffc0) != 0xfe80 && !tailscale_v6(v6.ip) {
-                        subnets.push(Subnet { address: IpAddr::V6(v6.ip), prefix: prefix_v6(v6.netmask) });
+                        // An address given by DHCPv6 comes as a /128; its
+                        // network is the /64 it's in, as a home's is.
+                        let prefix = prefix_v6(v6.netmask).min(64);
+                        subnets.push(Subnet { address: IpAddr::V6(v6.ip), prefix });
                     }
                 }
             }
@@ -85,10 +88,14 @@ impl Home {
     }
 }
 
-/// Whether `own` (not loopback) are all a bridge network's
-/// (172.16.0.0/12), as a container's are.
+/// Whether `own` (not loopback) are all a bridge network's, as a
+/// container's are: Docker's (172.16.0.0/12) or Podman's (10.88.0.0/16).
 fn bridged(own: &[Ipv4Addr]) -> bool {
-    !own.is_empty() && own.iter().all(|ip| ip.octets()[0] == 172 && (ip.octets()[1] & 0xf0) == 16)
+    !own.is_empty()
+        && own.iter().all(|ip| {
+            let [a, b, ..] = ip.octets();
+            (a == 172 && (b & 0xf0) == 16) || (a == 10 && b == 88)
+        })
 }
 
 fn prefix_v4(mask: Ipv4Addr) -> u8 {
@@ -190,6 +197,7 @@ mod tests {
 
     fn bridged_check() -> bool {
         bridged(&["172.17.0.2".parse().unwrap()])
+            && bridged(&["10.88.0.5".parse().unwrap()])
             && !bridged(&["172.17.0.2".parse().unwrap(), "192.168.1.2".parse().unwrap()])
     }
 

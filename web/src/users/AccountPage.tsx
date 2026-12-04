@@ -416,8 +416,13 @@ function Sessions({
                   <span className="flex min-w-0 flex-1 flex-col">
                     <strong className="font-medium">{device.name}</strong>
                     <small className="text-sm text-muted">
-                      <PlaceLine place={session.place} address={session.address} />
-                      {` · ${t("sessions.as", { profile: session.profile.name })} · ${t("sessions.lastUsed", { when: when(session.last_used) })}`}
+                      {session.address ? (
+                        <>
+                          <PlaceLine place={session.place} address={session.address} />
+                          {" · "}
+                        </>
+                      ) : null}
+                      {`${t("sessions.as", { profile: session.profile.name })} · ${t("sessions.lastUsed", { when: when(session.last_used) })}`}
                     </small>
                   </span>
                   {session.current ? (

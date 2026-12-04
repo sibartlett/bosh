@@ -146,7 +146,7 @@
       "title": "Places for addresses",
       "line": "The country an address outside your home is in, shown beside it in Sessions, Quick Connect, Apps and devices, and Activity. Bosh looks each one up in a list on this server: no address is sent anywhere.",
       "show": "Show places",
-      "offHint": "Off: addresses show alone. Turned on, Bosh downloads DB-IP’s free country list from db-ip.com, about 8 MB, and a new one each month.",
+      "offHint": "Off: addresses show without their country. Turned on, Bosh downloads DB-IP’s free country list from db-ip.com, about 8 MB, and a new one each month.",
       "useFile": "Use a file on this server instead",
       "source": "The list",
       "dbip": "DB-IP’s, updated monthly",
@@ -187,6 +187,7 @@
       "failedTitle": "Couldn’t download the list.",
       "failedMore": "{{why}} Bosh tries again at {{time}}; until then, addresses show without a place.",
       "failedMoreDay": "{{why}} Bosh tries again {{day}}; until then, addresses show without a place.",
+      "failedMoreSoon": "{{why}} Bosh tries again shortly; until then, addresses show without a place.",
       "staleTitle": "Couldn’t update since {{date}}.",
       "staleTitleNoDate": "The list hasn’t been updated in two months.",
       "staleMore": "{{why}} Places still come from {{month}}’s list, so a few may be out of date.",
@@ -215,7 +216,7 @@
       "reading": "Reading…",
       "in": "The country list is in. Places show beside addresses.",
       "on": "Places on. Saved.",
-      "off": "Places off. Addresses show alone; the list is deleted.",
+      "off": "Places off. Addresses show without their country; the list is deleted.",
       "fileSaved": "Saved. Places come from that file."
     }
   },

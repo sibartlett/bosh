@@ -161,8 +161,37 @@ async fn turning_it_off_deletes_the_list_and_places_go_at_once() {
     let status = s.places.change(places::Change { on: Some(false), ..Default::default() }).await.unwrap();
     assert_eq!(status.state, State::Off);
     assert!(status.list.is_none());
-    assert!(!s.dir.path().join("places").exists());
+    assert!(!s.dir.path().join("places/list.mmdb").exists());
     assert_eq!(s.places.place(ip("203.0.113.42")), Place::None);
     let again = places_on(&s.context, &s.db, &s.dir, s.addr, None).await;
     assert_eq!(again.status().state, State::Off, "off is kept");
+}
+
+#[tokio::test]
+async fn turning_it_on_queues_the_download_at_once_each_time() {
+    let s = setup().await;
+    let jobs = jobs::Jobs::builder(s.context.clone(), s.db.clone()).build();
+    s.places.set_jobs(jobs.clone());
+    let queued = || async { jobs.queued(places::jobs::UPDATE, &[String::new()]).await.unwrap() };
+    assert!(queued().await.is_empty());
+    s.places.change(on()).await.unwrap();
+    assert_eq!(queued().await, vec![String::new()], "turned on: queued, not left to the hourly check");
+    for job in jobs.list(10).await.unwrap() {
+        jobs.cancel(job.id).await.unwrap();
+    }
+    assert!(queued().await.is_empty());
+    s.places.change(places::Change { on: Some(false), ..Default::default() }).await.unwrap();
+    s.places.change(on()).await.unwrap();
+    assert_eq!(queued().await, vec![String::new()], "and again when turned on again");
+}
+
+#[tokio::test]
+async fn a_try_due_in_a_few_minutes_is_made_by_the_check_before_it() {
+    let s = setup().await;
+    s.served.set("2026-12", Answer::Status(500));
+    s.places.change(on()).await.unwrap();
+    assert!(matches!(s.places.update().await, Updated::Failed(_)));
+    // The hourly check comes a moment before the hour the try set.
+    s.clock.advance(HOUR - std::time::Duration::from_secs(60));
+    assert!(matches!(s.places.update().await, Updated::Failed(_)), "tried, not left for another hour");
 }
