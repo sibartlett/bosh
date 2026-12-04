@@ -101,10 +101,10 @@ const STOP_LOOK: Duration = Duration::from_millis(500);
 /// How many of those looks to each asking the transcoder how far it has
 /// got: every 2 seconds.
 const PROGRESS_LOOKS: u32 = 4;
-/// How long what came of Try again is kept: as long as runs are.
 /// How long a try again may be in line with no job before the hourly look
 /// puts its failure back (milliseconds): past any race with its queueing.
 const RETRY_LOST_AFTER: i64 = 10 * 60 * 1000;
+/// How long what came of Try again is kept: as long as runs are.
 const RETRIES_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Files that get previews made at once are told about in at most this
 /// many changes before a slow listener misses some.
@@ -699,13 +699,21 @@ impl Previews {
             if now.saturating_sub(asked) < RETRY_LOST_AFTER || making.contains_key(&file) {
                 continue;
             }
+            // One that can't be looked at is left for the next look; the rest go on.
             if let Some(location) = location {
                 let subject = file_subject(location, file);
-                if !jobs.queued(PREVIEWS, std::slice::from_ref(&subject)).await.map_err(db_error)?.is_empty() {
-                    continue;
+                match jobs.queued(PREVIEWS, std::slice::from_ref(&subject)).await {
+                    Ok(queued) if !queued.is_empty() => continue,
+                    Ok(_) => {}
+                    Err(err) => {
+                        tracing::warn!(file = %file, "a seek previews' try again can't be looked at: {err}");
+                        continue;
+                    }
                 }
             }
-            self.catalog.abandon_preview_retry(file, version, asked).await?;
+            if let Err(err) = self.catalog.abandon_preview_retry(file, version, asked).await {
+                tracing::warn!(file = %file, "a seek previews' try again whose job is gone can't be put back: {err}");
+            }
         }
         Ok(())
     }

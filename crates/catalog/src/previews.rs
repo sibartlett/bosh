@@ -739,6 +739,7 @@ impl Catalog {
                  file = excluded.file, asked = excluded.asked, ended = NULL, outcome = NULL,
                  before_made = excluded.before_made, before_code = excluded.before_code,
                  before_error = excluded.before_error, before_ended = ended, before_outcome = outcome,
+                 before_file = file, before_asked = asked,
                  failed = CASE WHEN outcome = 'failed' THEN failed ELSE excluded.failed END,
                  error_code = CASE WHEN outcome = 'failed' THEN error_code ELSE excluded.error_code END,
                  error = CASE WHEN outcome = 'failed' THEN error ELSE excluded.error END",
@@ -769,7 +770,8 @@ impl Catalog {
         sqlx::query!(
             "INSERT INTO previews (fingerprint, size, version, made, bytes, error_code, error, failed_file)
              SELECT r.fingerprint, r.size, ?2, coalesce(r.before_made, r.failed), 0,
-                    coalesce(r.before_code, r.error_code), coalesce(r.before_error, r.error), r.file
+                    coalesce(r.before_code, r.error_code), coalesce(r.before_error, r.error),
+                    coalesce(r.before_file, r.file)
              FROM preview_retries r
              WHERE r.file = ?1 AND r.outcome IS NULL AND r.asked <= ?3
              ON CONFLICT (fingerprint, size) DO NOTHING",
@@ -781,7 +783,8 @@ impl Catalog {
         .await?;
         // What came of the try before stays said; with none, the try goes.
         let back = sqlx::query!(
-            "UPDATE preview_retries SET ended = before_ended, outcome = before_outcome
+            "UPDATE preview_retries SET ended = before_ended, outcome = before_outcome,
+                 file = coalesce(before_file, file), asked = coalesce(before_asked, asked)
              WHERE file = ?1 AND outcome IS NULL AND asked <= ?2 AND before_outcome IS NOT NULL",
             file,
             asked_by

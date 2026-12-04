@@ -23,9 +23,11 @@ CREATE TABLE preview_retries (
     ended       INTEGER,
     outcome     TEXT CHECK (outcome IN ('made', 'failed')),
     -- While it's tried: the failure as it stood when Try again was asked
-    -- (when, why, the words) and what came of the try before, put back
-    -- as they were if this one comes to nothing (skipped: offline, the
-    -- transcoder away).
+    -- (when, why, the words) and the try before (its file, when it was
+    -- asked and what came of it), put back as they were if this one comes
+    -- to nothing (skipped: offline, the transcoder away).
+    before_file    BLOB,
+    before_asked   INTEGER,
     before_made    INTEGER,
     before_code    TEXT,
     before_error   TEXT,

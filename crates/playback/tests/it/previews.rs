@@ -383,6 +383,54 @@ async fn a_try_again_that_comes_to_nothing_puts_the_failure_back() {
 }
 
 #[tokio::test]
+async fn a_try_that_comes_to_nothing_after_one_failed_again_says_failed_again_still() {
+    let s = setup(&["flaky"]).await;
+    let file = s.file("flaky");
+    s.previews.opened(s.work_of(file).await).await.unwrap();
+    s.until(|| async { s.failed().await == 1 }).await;
+    let first = s.catalog.failed_previews(10).await.unwrap().0[0].failed;
+    let version = s.previews.version().unwrap();
+    let (fingerprint, size): (Vec<u8>, i64) = sqlx::query_as("SELECT fingerprint, size FROM files WHERE id = ?1")
+        .bind(file)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let key = catalog::PreviewKey { fingerprint, size };
+    // Tried again, and failed again the same way.
+    s.clock.advance(Duration::from_secs(60));
+    assert!(s.catalog.forget_preview_failure(file).await.unwrap());
+    s.catalog.previews_failed(&key, file, version, catalog::PreviewFailure::Unreadable, "again").await.unwrap();
+    let before = s.catalog.failed_previews(10).await.unwrap().0[0].retry.unwrap();
+    // Tried again, and it came to nothing: failed again, as before.
+    s.clock.advance(Duration::from_secs(60));
+    assert!(s.catalog.forget_preview_failure(file).await.unwrap());
+    // Another file's job (a copy with the same fingerprint) doesn't end it.
+    assert!(!s.catalog.abandon_preview_retry(s.work_of(file).await, version, i64::MAX).await.unwrap());
+    assert!(s.catalog.abandon_preview_retry(file, version, i64::MAX).await.unwrap());
+    let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
+    assert_eq!((rows.len(), total), (1, 1));
+    assert_eq!((rows[0].file, rows[0].failed), (file, first));
+    assert_eq!(rows[0].retry, Some(before));
+}
+
+#[tokio::test]
+async fn the_hourly_look_puts_back_a_try_whose_job_is_gone() {
+    let s = setup(&["flaky"]).await;
+    let file = s.file("flaky");
+    s.previews.opened(s.work_of(file).await).await.unwrap();
+    s.until(|| async { s.failed().await == 1 }).await;
+    // Asked, but no job of its own: the queue gave up on it.
+    assert!(s.catalog.forget_preview_failure(file).await.unwrap());
+    s.previews.tidy().await.unwrap();
+    assert_eq!(s.previews.retrying().await.unwrap().len(), 1, "a moment's no job is the queueing's race");
+    s.clock.advance(Duration::from_secs(11 * 60));
+    s.previews.tidy().await.unwrap();
+    assert!(s.previews.retrying().await.unwrap().is_empty());
+    let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
+    assert_eq!((rows.len(), total, rows[0].retry), (1, 1, None));
+}
+
+#[tokio::test]
 async fn how_far_the_video_being_made_has_got_is_said_and_only_its() {
     let s = setup(&["held", "Heat"]).await;
     let file = s.file("held");
