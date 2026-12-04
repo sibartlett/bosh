@@ -456,7 +456,10 @@ test("people: your own PIN is offered when your Plex profile has one", async () 
 });
 
 test("not kept: Plex limits matched only nearly are one line, however many; other reasons keep their own", () => {
-  expect(notKeptLines(["content_rating_filter", "rating_gap", "unrated_hidden", "limits"])).toEqual(["other"]);
+  expect(notKeptLines(["content_rating_filter", "rating_gap", "unrated_hidden"])).toEqual(["other"]);
+  // Limits that couldn't be set at all aren't a near match: their own line.
+  expect(notKeptLines(["rating_gap", "limits"])).toEqual(["other", "limits"]);
+  expect(personNotKept("limits", "Violet")).toBe("Violet's limits couldn't be set. Set them in Users.");
   expect(notKeptLines(["rating_gap", "libraries_closed", "filters_by_type", "history_unread"])).toEqual([
     "other",
     "libraries_closed",
@@ -906,7 +909,7 @@ test("a catch-up whose server the server no longer has chosen asks to choose it 
   expect(await screen.findByText("DS920 isn't chosen any more")).toBeTruthy();
   expect(screen.getByText(/Choose DS920 again, then choose Move in again\./)).toBeTruthy();
   expect(chosen).toBe(0);
-  await user.click(screen.getByRole("button", { name: "Continue with DS920" }));
+  await user.click(screen.getByRole("button", { name: "Choose DS920 again" }));
   await waitFor(() => expect(chosen).toBe(1));
   expect(sentTo(sent, "POST /api/v1/moving-in/plex/server")[0]?.body).toEqual({ id: "m1" });
 });

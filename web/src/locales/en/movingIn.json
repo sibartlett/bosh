@@ -436,7 +436,7 @@
     "pickedUpSaid": "Picked up where it stopped.",
     "chooseAgainTitle": "{{name}} isn't chosen any more",
     "chooseAgainLine": "Bosh restarted, or another Plex server was chosen since. Choose {{name}} again, then choose Move in again.",
-    "chooseAgain": "Continue with {{name}}"
+    "chooseAgain": "Choose {{name}} again"
   },
   "report": {
     "title": "Moving in: the report",
@@ -610,6 +610,7 @@
     "playlists_unread": "Plex wouldn't give {{name}}'s playlists. Move in again to try once more.",
     "picture_unread": "Plex wouldn't give {{name}}'s picture. Move in again to try once more.",
     "picture_unsupported": "{{name}}'s Plex picture can't be a profile picture here: choose one in Users.",
+    "limits": "{{name}}'s limits couldn't be set. Set them in Users.",
     "other": "Some of {{name}}'s Plex limits didn't carry over exactly. Check them in Users."
   },
   "pinOutcome": {

@@ -56,6 +56,8 @@ const NOT_KEPT_OWN_LINE = new Set([
   "playlists_unread",
   "picture_unread",
   "picture_unsupported",
+  // None of their limits could be set, so not a near match: a child's profile would open everything.
+  "limits",
 ]);
 
 /**
@@ -73,7 +75,7 @@ export function notKeptLines(codes: readonly string[] | null | undefined): strin
 }
 
 /** Reasons only the report says: a picture is brought as the move runs. */
-const REPORT_ONLY_NOT_KEPT = new Set(["picture_unread", "picture_unsupported"]);
+const REPORT_ONLY_NOT_KEPT = new Set(["picture_unread", "picture_unsupported", "limits"]);
 
 /** A line of what isn't kept in a person's plan, or null for a reason only the report says. */
 export function planNotKept(code: string): string | null {
