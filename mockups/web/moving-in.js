@@ -399,7 +399,7 @@
         ${SERVERS.map((s) => (s.own ? `<label class="mv-server${s.away ? " is-away" : ""}"><input type="radio" name="mv-server" value="${s.id}"${M.server === s.id ? " checked" : ""}><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}</small>${s.away ? `<small class="mv-away">${svg("offline")}Not answering at the addresses plex.tv gave. Give its address below.</small>` : ""}</span><span class="pill ok">Yours</span></label>` : `<div class="mv-server is-off"><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}. Only its owner can bring it over.</small></span><span class="pill">Shared with you</span></div>`)).join("")}
         </fieldset>
         ${M.server === "cabin" ? `<div class="field mv-by-address"><label for="mv-cabin">Cabin's address</label><input id="mv-cabin" class="mono" placeholder="10.0.4.12:32400" spellcheck="false" autocomplete="off" value="${typed("mv-cabin")}"><p class="hint">Where this server can reach it, with its port.</p></div>` : ""}
-        <div class="mv-foot"><a class="btn quiet" href="${at}">Cancel</a><button class="btn primary">Look through ${esc(SERVERS.find((s) => s.id === M.server).name)}</button></div>
+        <div class="mv-foot"><a class="btn quiet" href="${at}">Cancel</a><button class="btn primary">Continue with ${esc(SERVERS.find((s) => s.id === M.server).name)}</button></div>
       </form>`;
   }
 
@@ -530,7 +530,7 @@
   }
   function peoplePage() {
     return `${A.areaHead("moving-in", { title: `Who's on ${PLEX.name}`, back: [at, "Moving in"] })}${stepper("people")}${flash()}${forgotNotice()}
-      <p class="area-sub mv-lede">Plex Home's people become profiles of your account, switched to from yours, with their pictures, PINs and limits. A limit Plex has that Bosh can't keep becomes the strictest one it can, and the report says which.</p>
+      <p class="area-sub mv-lede">Choose what each person becomes here. Their history and ratings come with them.</p>
       <ul class="mv-people">${PEOPLE.map(personRow).join("")}</ul>
       <p class="mv-friends">${svg("mvPerson")}<span><strong>${and(FRIENDS)}</strong>, friends this server is shared with, stay behind: nothing of theirs comes over. Invite them from <a href="#settings/users/invitations/new">Users</a> afterward, and they start fresh.</span></p>
       ${planFoot("libraries", "bring")}`;

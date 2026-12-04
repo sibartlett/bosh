@@ -41,7 +41,7 @@
     "addressOf": "{{name}}'s address",
     "addressHint": "Plex couldn't say where it is. Type its address with its port, such as http://192.168.1.20:32400.",
     "addressMissing": "Enter {{name}}'s address, or choose another server.",
-    "look": "Look through {{name}}",
+    "look": "Continue with {{name}}",
     "choosing": "Connecting…",
     "unreachableTitle": "{{name}} isn't answering",
     "unreachableLine": "Check that it's on and that this server can reach it, then try again, or type its address.",
@@ -222,20 +222,13 @@
     "opensAll": "Opens every library",
     "opensNone": "Opens no libraries",
     "notKept": {
-      "content_rating_filter": "Plex's rating filter can't be kept exactly; set an age here after moving in.",
-      "other_filter": "A Plex filter can't be kept; check their limits after moving in.",
-      "filters_by_type": "Plex filters movies and shows differently; here one age covers both. Check it after moving in.",
-      "rating_gap": "Plex's rating filter skips some ratings; an age limit can't, so some titles Plex showed stay hidden. Check it after moving in.",
-      "rating_unknown": "Plex's rating filter hides a rating Bosh doesn't know, so only titles for all ages show. Check it after moving in.",
-      "unrated_hidden": "Plex showed some unrated titles; here they stay hidden. Let unrated works show after moving in if they should.",
       "plex_limits_unread": "Plex wouldn't say what their limits are; set them after moving in.",
       "only_libraries_brought": "Only libraries you bring open to them.",
       "libraries_closed": "Some libraries stay closed to them, as on Plex.",
-      "limits": "Their limits come over as near as Bosh can match them.",
       "history_unread": "Plex wouldn't give their history.",
       "plays_unread": "Plex wouldn't give their plays.",
       "playlists_unread": "Plex wouldn't give their playlists.",
-      "other": "Part of their limits can't be kept; check them after moving in."
+      "other": "Some Plex limits don't carry over exactly. Check them after moving in."
     }
   },
   "pin": {
@@ -442,8 +435,8 @@
     "startedSaid": "Catching up has started.",
     "pickedUpSaid": "Picked up where it stopped.",
     "chooseAgainTitle": "{{name}} isn't chosen any more",
-    "chooseAgainLine": "Bosh restarted, or another Plex server was chosen since. Look through it again, then choose Move in again.",
-    "chooseAgain": "Look through {{name}} again"
+    "chooseAgainLine": "Bosh restarted, or another Plex server was chosen since. Choose {{name}} again, then choose Move in again.",
+    "chooseAgain": "Choose {{name}} again"
   },
   "report": {
     "title": "Moving in: the report",
@@ -609,22 +602,16 @@
     "other": "Something went wrong with {{name}}. Move in again to try once more."
   },
   "personNotKept": {
-    "content_rating_filter": "{{name}}'s Plex rating filter isn't kept exactly: check their age limit in Users.",
-    "other_filter": "A Plex filter on {{name}} isn't kept: check their limits in Users.",
-    "filters_by_type": "Plex filtered movies and shows differently for {{name}}; here one age covers both. Check it in Users.",
-    "rating_gap": "Plex's rating filter for {{name}} skips some ratings; their age limit can't, so some titles Plex showed stay hidden. Check it in Users.",
-    "rating_unknown": "Plex's rating filter for {{name}} hides a rating Bosh doesn't know, so only titles for all ages show: check their age limit in Users.",
-    "unrated_hidden": "Plex showed {{name}} some unrated titles; here they stay hidden. Let unrated works show in Users if they should.",
     "plex_limits_unread": "Plex wouldn't say what {{name}}'s limits are: set them in Users.",
     "only_libraries_brought": "{{name}} only opens the libraries you brought; open others in Users.",
     "libraries_closed": "Some libraries stay closed to {{name}}, as on Plex.",
-    "limits": "{{name}}'s limits came as near as Bosh could match them: check them in Users.",
     "history_unread": "Plex wouldn't give {{name}}'s history. Move in again to try once more.",
     "plays_unread": "Plex wouldn't give {{name}}'s plays. Move in again to try once more.",
     "playlists_unread": "Plex wouldn't give {{name}}'s playlists. Move in again to try once more.",
     "picture_unread": "Plex wouldn't give {{name}}'s picture. Move in again to try once more.",
     "picture_unsupported": "{{name}}'s Plex picture can't be a profile picture here: choose one in Users.",
-    "other": "Part of {{name}}'s setup on Plex isn't kept: check them in Users."
+    "limits": "{{name}}'s limits couldn't be set. Set them in Users.",
+    "other": "Some of {{name}}'s Plex limits didn't carry over exactly. Check them in Users."
   },
   "pinOutcome": {
     "kept": "{{name}}'s Plex PIN is their PIN here.",

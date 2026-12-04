@@ -1065,7 +1065,7 @@ test("bringing a Plex server over: Your Plex server takes Libraries' place, and 
   await user.type(await screen.findByLabelText("Plex server address"), "192.168.1.20:32400");
   await user.type(screen.getByLabelText("Plex token"), "token");
   await user.click(screen.getByRole("button", { name: "Connect" }));
-  await user.click(await screen.findByRole("button", { name: "Look through DS920" }));
+  await user.click(await screen.findByRole("button", { name: "Continue with DS920" }));
   expect(await screen.findByRole("heading", { name: "Playback" })).toBeTruthy();
   expect(await screen.findByText(/Bosh is looking through DS920 meanwhile/)).toBeTruthy();
   await vi.waitFor(() =>
