@@ -2862,7 +2862,11 @@ as the section links, each with a count of what needs a look.
   the page. Choosing a page's channels offers **Choose all N
   matching**, and the sticky bar's Hide and Show act on all of them. The
   rows stay ticked and live: unticking one leaves it out ("1,280 chosen,
-  everything matching but 2").
+  everything matching but 2"). While another filter's or page's channels
+  come (or a name is still being typed), the last page stays at half
+  opacity, `aria-busy`, and the count line is the spinner and
+  "Updating…"; its rows, choosing the page and the sticky bar's actions
+  wait for the answer. Another filter starts on page 1.
   Merge takes 2 to 10 and says why when more are chosen.
 - **Groups at 2,048**: the groups by region, each region with **Show
   all** and **Hide all** and its counts; a group row has **Start here**

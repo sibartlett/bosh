@@ -256,6 +256,15 @@ is paged.
     groups is a small answer.
   - Search finds channels by name or number on the server. A number gives
     that channel's place in a view, for jumping to it.
+  - The administrators' lineup editor (`GET /live/lineup`) reads only
+    what a page needs: a group's or a region's channels from those
+    groups; every channel, or every shown or hidden one, in the lineup's
+    order, stopping once the page is full; and a page's channels, feeds
+    and kept-apart pairs in one query each. The counts are of the
+    channels of each state the filter matches, not the page. A bulk
+    change to "all matching" reads every id the filter matches at once.
+    While another filter's page is on its way, the web client keeps the
+    last one, dimmed, and says it's updating.
 - **Hidden means not sent.** Hidden channels and groups reach only the
   administrators' lineup editor, never a profile's guide, the
   Jellyfin-compatible API ([jellyfin.md](jellyfin.md#live-tv)) or a paired

@@ -1,11 +1,22 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT f.provider AS \"provider: Uuid\", f.feed_id, f.name, f.quality, f.missing_since, f.pinned\n               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n               WHERE f.channel_id = ?1 ORDER BY p.position, f.position",
+  "query": "SELECT f.channel_id AS \"channel!: Uuid\", f.provider AS \"provider: Uuid\", f.feed_id, f.name, f.quality,\n                      f.missing_since, f.pinned\n               FROM live_feeds f JOIN live_providers p ON p.connection_id = f.provider\n               WHERE f.channel_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY p.position, f.position",
   "describe": {
     "columns": [
       {
-        "name": "provider: Uuid",
+        "name": "channel!: Uuid",
         "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_feeds",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "name": "provider: Uuid",
+        "ordinal": 1,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -16,7 +27,7 @@
       },
       {
         "name": "feed_id",
-        "ordinal": 1,
+        "ordinal": 2,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -27,7 +38,7 @@
       },
       {
         "name": "name",
-        "ordinal": 2,
+        "ordinal": 3,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +49,7 @@
       },
       {
         "name": "quality",
-        "ordinal": 3,
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -49,7 +60,7 @@
       },
       {
         "name": "missing_since",
-        "ordinal": 4,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +71,7 @@
       },
       {
         "name": "pinned",
-        "ordinal": 5,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -74,6 +85,7 @@
       "Right": 1
     },
     "nullable": [
+      true,
       false,
       false,
       false,
@@ -82,5 +94,5 @@
       false
     ]
   },
-  "hash": "4305e27188906b367ab1e06af28bac6bf7ed6af4a7c823f5b3d50aa986cae1cd"
+  "hash": "8ec5c24ee318b4c0db7ca6ff79d7e0ce0c4de484ea82794ec113c75a4cc4bdbc"
 }

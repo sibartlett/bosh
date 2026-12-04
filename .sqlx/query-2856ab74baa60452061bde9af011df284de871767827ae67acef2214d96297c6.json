@@ -1,0 +1,52 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT shown, offline, COUNT(*) AS \"n!: i64\", COUNT(guide) AS \"guided!: i64\"\n                   FROM live_channels GROUP BY shown, offline",
+  "describe": {
+    "columns": [
+      {
+        "name": "shown",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "shown"
+          }
+        }
+      },
+      {
+        "name": "offline",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "offline"
+          }
+        }
+      },
+      {
+        "name": "n!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "guided!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2856ab74baa60452061bde9af011df284de871767827ae67acef2214d96297c6"
+}

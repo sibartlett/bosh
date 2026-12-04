@@ -11,7 +11,20 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { count } from "../format";
 import { AreaHead, AskFirst, asError, useFlash, useSay } from "../settings/common";
-import { Button, cx, Dialog, EmptyState, Field, Icon, IconButton, Notice, Problem, Skeleton, Switch } from "../ui";
+import {
+  Button,
+  cx,
+  Dialog,
+  EmptyState,
+  Field,
+  Icon,
+  IconButton,
+  Notice,
+  Problem,
+  Skeleton,
+  Spinner,
+  Switch,
+} from "../ui";
 import {
   adminGroupsQuery,
   byRegion,
@@ -59,7 +72,6 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
   // A large lineup opens on what's shown, not 25,000 rows.
   const [filter, setFilter] = useState<Filter>(() => ({ ...noFilter, state: large ? "shown" : "" }));
   const [typed, q, setTyped] = useTyped("", 300);
-  const [page, setPage] = useState(1);
   const [picked, setPicked] = useState<Picked>(none);
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<EditorChannel | null>(null);
@@ -67,10 +79,17 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
   const [splitting, setSplitting] = useState<{ channel: EditorChannel; feed: EditorFeed } | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const shown = useMemo(() => ({ ...filter, q }), [filter, q]);
+  // The page is the filter's: another filter starts on page 1 at once,
+  // never asking for this page of it first.
+  const [paged, setPaged] = useState<{ filter: Filter | null; page: number }>({ filter: null, page: 1 });
+  const page = paged.filter === shown ? paged.page : 1;
+  const setPage = (to: number) => setPaged({ filter: shown, page: to });
   const lineup = useQuery({ ...lineupQuery(shown, page), placeholderData: keepPreviousData });
-  // A filter changed: back to page 1, and nothing chosen.
+  // Another filter's or page's channels are on their way, or a name is
+  // still being typed: the last answer stays, dimmed, and says so.
+  const updating = lineup.isPlaceholderData || typed !== q;
+  // A filter changed: nothing chosen.
   useEffect(() => {
-    setPage(1);
     setPicked(none);
   }, [shown]);
   const data = lineup.data;
@@ -79,8 +98,8 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
   const pages = Math.max(1, Math.ceil(total / PER_PAGE));
   // A change that shrinks the lineup can leave this page past the last.
   useEffect(() => {
-    if (data && page > pages) setPage(pages);
-  }, [data, page, pages]);
+    if (data && page > pages) setPaged({ filter: shown, page: pages });
+  }, [data, page, pages, shown]);
   const groupById = new Map((groups.data?.items ?? []).map((g) => [g.id, g]));
   const guideById = new Map((guides.data?.items ?? []).map((g) => [g.id, g]));
   const providerById = new Map(providers.map((p) => [p.id, p]));
@@ -252,7 +271,9 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
             />
             {t(`channels.states.${s || "all"}`)}
             {stateCount(s) !== undefined && (
-              <small className="text-xs font-normal text-muted tabular-nums">{count(stateCount(s) ?? 0)}</small>
+              <small className={cx("text-xs font-normal text-muted tabular-nums", updating && "opacity-50")}>
+                {count(stateCount(s) ?? 0)}
+              </small>
             )}
           </label>
         ))}
@@ -287,7 +308,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
           <Button
             kind="secondary"
             icon="merge"
-            disabled={picked.all || pickedCount < 2 || tooMany || chosenRows.length !== pickedCount}
+            disabled={updating || picked.all || pickedCount < 2 || tooMany || chosenRows.length !== pickedCount}
             aria-describedby={tooMany ? "live-merge-why" : undefined}
             onClick={() => setMerging(chosenRows)}
           >
@@ -297,6 +318,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
             <Button
               kind="secondary"
               icon="apart"
+              disabled={updating}
               busy={apart.isPending && t("saving")}
               onClick={() => apart.mutate(chosenRows)}
             >
@@ -307,6 +329,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
             kind="secondary"
             icon="hidden"
             busy={bulk.isPending && bulk.variables && t("saving")}
+            disabled={updating}
             onClick={() => bulk.mutate(true)}
           >
             {t("channels.bulk.hide")}
@@ -315,6 +338,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
             kind="secondary"
             icon="eye"
             busy={bulk.isPending && bulk.variables === false && t("saving")}
+            disabled={updating}
             onClick={() => bulk.mutate(false)}
           >
             {t("channels.bulk.show")}
@@ -333,13 +357,13 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
       {lineup.error && <Problem error={lineup.error} retry={() => void lineup.refetch()} />}
       {!data && lineup.isPending && <Skeleton className="h-96 w-full" />}
       {data && (
-        <div className="flex flex-col gap-3">
+        <div className="flex flex-col gap-3" aria-busy={updating || undefined}>
           <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
             <label className="inline-flex min-h-11 cursor-pointer items-center gap-2.5 text-sm font-semibold">
               <input
                 type="checkbox"
                 checked={pageAll}
-                disabled={!items.length}
+                disabled={!items.length || updating}
                 onChange={(e) =>
                   pick(
                     items.map((c) => c.id),
@@ -350,7 +374,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
               />
               {t("channels.pickPage")}
             </label>
-            {pageAll && !picked.all && total > items.length && (
+            {pageAll && !picked.all && total > items.length && !updating && (
               <button
                 type="button"
                 className="min-h-11 cursor-pointer text-sm font-semibold text-primary-strong underline-offset-2 hover:underline"
@@ -363,64 +387,77 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
               </button>
             )}
             <p className="ml-auto text-sm text-ink-soft tabular-nums">
-              {total
-                ? t("channels.showing", {
-                    from: count((page - 1) * PER_PAGE + 1),
-                    to: count((page - 1) * PER_PAGE + items.length),
-                    total: count(total),
-                    count: total,
-                  })
-                : t("channels.noneMatching")}{" "}
-              {counts && (
+              {updating ? (
+                <span className="inline-flex items-center gap-2">
+                  <Spinner />
+                  {t("channels.updating")}
+                </span>
+              ) : total ? (
+                t("channels.showing", {
+                  from: count((page - 1) * PER_PAGE + 1),
+                  to: count((page - 1) * PER_PAGE + items.length),
+                  total: count(total),
+                  count: total,
+                })
+              ) : (
+                t("channels.noneMatching")
+              )}{" "}
+              {counts && !updating && (
                 <span className="text-muted">
                   {t("channels.shownHidden", { shown: count(counts.shown), hidden: count(counts.hidden) })}
                 </span>
               )}
             </p>
           </div>
-          {items.length ? (
-            <ul className="flex flex-col divide-y divide-line border-y border-line">
-              {items.map((c) => (
-                <ChannelRow
-                  key={c.id}
-                  channel={c}
-                  group={c.group ? groupById.get(c.group) : undefined}
-                  guide={c.guide ? guideById.get(c.guide) : undefined}
-                  providers={providerById}
-                  picked={isPicked(c.id)}
-                  open={open.has(c.id)}
-                  onPick={(on) => pick([c.id], on)}
-                  onOpen={() => {
-                    const next = new Set(open);
-                    if (next.has(c.id)) next.delete(c.id);
-                    else next.add(c.id);
-                    setOpen(next);
-                  }}
-                  onEdit={() => setEditing(c)}
-                  onSplit={(feed) => setSplitting({ channel: c, feed })}
-                />
-              ))}
-            </ul>
-          ) : (
-            <EmptyState
-              icon="search"
-              title={t("channels.noneTitle")}
-              action={
-                <Button
-                  kind="secondary"
-                  onClick={() => {
-                    setFilter(noFilter);
-                    setTyped("");
-                  }}
-                >
-                  {t("channels.showEvery")}
-                </Button>
-              }
-            >
-              {large ? t("channels.noneLineLarge") : t("channels.noneLine")}
-            </EmptyState>
-          )}
-          {pages > 1 && <Pager page={page} pages={pages} onPage={setPage} />}
+          {/* The last answer, while another comes: dimmed, its rows not to act
+              on. The empty state's button and the pager stay live, so focus
+              on them isn't lost. */}
+          <div className={cx("transition-opacity motion-reduce:transition-none", updating && "opacity-50")}>
+            {items.length ? (
+              <ul className="flex flex-col divide-y divide-line border-y border-line" inert={updating}>
+                {items.map((c) => (
+                  <ChannelRow
+                    key={c.id}
+                    channel={c}
+                    group={c.group ? groupById.get(c.group) : undefined}
+                    guide={c.guide ? guideById.get(c.guide) : undefined}
+                    providers={providerById}
+                    picked={isPicked(c.id)}
+                    open={open.has(c.id)}
+                    onPick={(on) => pick([c.id], on)}
+                    onOpen={() => {
+                      const next = new Set(open);
+                      if (next.has(c.id)) next.delete(c.id);
+                      else next.add(c.id);
+                      setOpen(next);
+                    }}
+                    onEdit={() => setEditing(c)}
+                    onSplit={(feed) => setSplitting({ channel: c, feed })}
+                  />
+                ))}
+              </ul>
+            ) : (
+              <EmptyState
+                icon="search"
+                title={t("channels.noneTitle")}
+                action={
+                  <Button
+                    kind="secondary"
+                    onClick={() => {
+                      setFilter(noFilter);
+                      setTyped("");
+                    }}
+                  >
+                    {t("channels.showEvery")}
+                  </Button>
+                }
+              >
+                {large ? t("channels.noneLineLarge") : t("channels.noneLine")}
+              </EmptyState>
+            )}
+          </div>
+          {/* Another filter's pages aren't known till it's answered. */}
+          {pages > 1 && !(updating && paged.filter !== shown) && <Pager page={page} pages={pages} onPage={setPage} />}
         </div>
       )}
       {editing && (
