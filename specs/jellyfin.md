@@ -80,8 +80,10 @@ control](#sessions-and-remote-control) · [Discovery](#discovery) ·
   `/Sessions`, `/System`, `/QuickConnect`, `/UserViews`, `/socket`, and
   every other family of its API) goes to it. The server's own API is under
   `/api/v1` and the web client at `/`, so paths don't meet; a path both
-  could claim goes to Jellyfin's only with a Jellyfin app's
-  `Authorization: MediaBrowser …` header or token.
+  could claim (`/Libraries`, `/Collections`, `/Library`, `/Playlists`,
+  `/Search`, which the web client's pages use too) goes to Jellyfin's only
+  with a Jellyfin app's `Authorization: MediaBrowser …` header or token,
+  so reloading a web page there opens the page.
 - **No port of its own**: Jellyfin's apps take an address with any port,
   and [discovery](#discovery) tells them the server's. Where something must
   find it on Jellyfin's 8096 (an app set up for a Jellyfin that Bosh

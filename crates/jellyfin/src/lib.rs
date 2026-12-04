@@ -91,7 +91,6 @@ const ONLY_JELLYFIN: &[&str] = &[
     "branding",
     "channels",
     "clientlog",
-    "collections",
     "devices",
     "displaypreferences",
     "environment",
@@ -99,7 +98,6 @@ const ONLY_JELLYFIN: &[&str] = &[
     "genres",
     "getutctime",
     "items",
-    "libraries",
     "livestreams",
     "livetv",
     "localization",
@@ -135,9 +133,11 @@ const ONLY_JELLYFIN: &[&str] = &[
     "years",
 ];
 
-/// Paths the web client may one day use too (`/library/…`, `/search`,
-/// `/playlists`): Jellyfin's only with a Jellyfin app's header or token.
-const SHARED: &[&str] = &["library", "playlists", "search"];
+/// Paths the web client uses too (`/libraries/…`, `/collections/…`,
+/// `/search`, `/playlists`) or may one day (`/library/…`): Jellyfin's only
+/// with a Jellyfin app's header or token, so reloading the web client's
+/// page there opens the page. Jellyfin's own calls under them all sign in.
+const SHARED: &[&str] = &["collections", "libraries", "library", "playlists", "search"];
 
 /// The Jellyfin-compatible API. Cheap to clone.
 #[derive(Clone)]
@@ -566,6 +566,12 @@ mod tests {
         assert!(is_jellyfin_request(&request("/Search/Hints?searchTerm=x", &auth)));
         assert!(is_jellyfin_request(&request("/Playlists/abc/Items?api_key=t", &[])));
         assert!(!is_jellyfin_request(&request("/search", &[])), "the web client's, without a Jellyfin header");
+        // The web client's pages, reloaded: a library's tabs and a collection.
+        for uri in ["/libraries/abc", "/libraries/abc/recommended", "/collections/abc"] {
+            assert!(!is_jellyfin_request(&request(uri, &[])), "{uri}: the web client's, without a Jellyfin header");
+        }
+        assert!(is_jellyfin_request(&request("/Libraries/AvailableOptions", &auth)));
+        assert!(is_jellyfin_request(&request("/Collections?Name=x&api_key=t", &[])));
         assert!(!is_jellyfin_request(&request("/api/v1/libraries", &auth)), "the server's API, whatever it carries");
     }
 
