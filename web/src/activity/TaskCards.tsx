@@ -1,19 +1,20 @@
-// Activity → Tasks' cards (DESIGN.md#a-card-per-kind-of-work): one per
+// Activity → Tasks' list (DESIGN.md#a-row-per-kind-of-work): a row per
 // kind of work, each its state in plain words with its icon, a backlog's
-// progress, what happened last, its failures and its actions. A card's
-// place follows its state: what's working, waiting, paused, can't run or
-// has failures comes first, in full; what's up to date or next at a time
-// after, small, and on phones folded to a line whose name opens it.
+// progress as a thin bar, what happened last, its failures and its
+// actions. Rows are grouped by state: working, needing attention, waiting
+// for a time, up to date, then paused.
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
 import { andList, count, percent, when } from "../format";
 import { t as i18nT } from "../i18n";
+import type { MoveState } from "../movingIn/data";
+import { stepName } from "../movingIn/words";
 import type { components } from "../schema";
 import { useSay } from "../settings/common";
-import { buttonClass, Button, cx, Icon, Problem, Spinner, type IconName } from "../ui";
+import { buttonClass, Button, Icon, Problem, Spinner, type IconName } from "../ui";
 import { jobsQuery, subjectWords, type Jobs } from "./data";
 import { backgroundQuery, hourOf } from "./background";
 import {
@@ -41,20 +42,41 @@ type Previews = components["schemas"]["BackgroundKind"];
 
 export type Tone = "busy" | "waiting" | "paused" | "problem" | "done" | "idle";
 
-type Action = "makeNow" | "backToQuiet" | "pause" | "resume" | "backupNow" | "updateNow" | "transcoder" | "open";
+type Action =
+  | "makeNow"
+  | "backToQuiet"
+  | "changeQuiet"
+  | "pause"
+  | "resume"
+  | "backupNow"
+  | "updateNow"
+  | "transcoder"
+  | "open"
+  | "history";
 
-/** What a card says and offers. */
+/** The list's groups, in the order they show. */
+export const GROUPS = ["working", "attention", "scheduled", "done", "paused"] as const;
+export type Group = (typeof GROUPS)[number];
+
+/** What a row says and offers. */
 export interface CardModel {
   id: WorkId;
   tone: Tone;
   icon: IconName | "spinner";
   state: string;
+  /** What the state leaves out, as its tooltip: a scan's folder. */
+  title?: string;
+  /** Waits for a time: quiet hours, or a failed run's next try. */
+  timed?: boolean;
+  /** Turned off everywhere. */
+  off?: boolean;
   /** How far the one video it's on has got, after the state: "· 38 %". */
   pct?: number;
   line?: string;
-  /** Change quiet hours, under the state. */
-  quietLink?: boolean;
-  progress?: { done: number; total: number; unit: "videos"; left?: string };
+  /** A thin bar: with its count under it ("941 of 7,162 videos"), or, for steps, with none. */
+  progress?:
+    | { done: number; total: number; unit: "videos"; left?: string }
+    | { done: number; total: number; unit: "steps"; label: string };
   last?: string;
   /** What failed: files of a run, runs waiting to try again, or the last run itself. */
   fails?: { of: "files" | "runs" | "run"; count: number; words: string; retry: boolean };
@@ -63,7 +85,7 @@ export interface CardModel {
   actions: Action[];
 }
 
-/** What the cards are made from. */
+/** What the rows are made from. */
 export interface CardData {
   kinds: KindSummary[];
   jobs: Jobs | undefined;
@@ -73,9 +95,11 @@ export interface CardData {
   now: Date;
   /** The server's time zone, whose clock the page's times are on. */
   zone?: string;
+  /** The move from Plex, while one runs. */
+  move?: MoveState;
 }
 
-/** The kinds of the server's that have a card, each as it is now. */
+/** The kinds of the server's that have a row, each as it is now. */
 export function cardModels(data: CardData): CardModel[] {
   const known = new Set(data.kinds.map((k) => k.kind));
   const fresh = data.kinds.every((k) => !k.last_run && !k.last_checked);
@@ -84,9 +108,42 @@ export function cardModels(data: CardData): CardModel[] {
     .filter((card): card is CardModel => card !== null);
 }
 
-/** Whether a card is small: nothing going on and nothing wrong. */
-export function isSmall(card: CardModel): boolean {
-  return (card.tone === "done" || card.tone === "idle") && !card.fails;
+/**
+ * A row's group: what's working; what needs attention (it can't run, or has failures to look
+ * at); what waits for a time (quiet hours, or a failed run's next try); what's up to date;
+ * what's paused or turned off.
+ */
+export function groupOf(card: CardModel): Group {
+  if (card.tone === "busy") return "working";
+  // Turned off is set aside by hand, as a pause is.
+  if (card.tone === "paused" || card.off) return "paused";
+  // Failures to look at, or being tried again; a run that tries again by itself waits for its time.
+  if (card.tone === "problem" || card.trying || (card.fails && card.fails.of !== "runs")) return "attention";
+  if (card.tone === "waiting") return card.timed ? "scheduled" : "working";
+  // Up to date and next at a time: a kind that runs on a schedule waits for it.
+  return card.icon === "clock" ? "scheduled" : "done";
+}
+
+/** What a job is on, in short: its library, or else its folder; and the folder, when the library is said, for its tooltip. */
+function onWords(subject: Jobs["running"][number]["subject"]): { what: string; title?: string } {
+  if (subject?.library) return { what: subject.library, title: subject.path ?? undefined };
+  return { what: subjectWords(subject) };
+}
+
+/** Where the move from Plex is: its step, "step 5 of 13", and a bar; or what it waits for. */
+function movingState(move: MoveState | undefined): Pick<CardModel, "state" | "progress"> | null {
+  if (move?.state === "waiting_for_plex") return { state: tr("tasks.state.movingPlex") };
+  if (move?.state === "needs_sign_in") return { state: tr("tasks.state.movingSignIn") };
+  const run = move?.state === "running" ? move.run : null;
+  if (!run || !run.steps.length) return null;
+  const all = run.steps.length;
+  const at = run.steps.indexOf(run.step) + 1;
+  // A step it doesn't list: said by name, with no place among the rest.
+  if (!at) return { state: stepName(run.step) };
+  return {
+    state: tr("tasks.state.movingStep", { step: stepName(run.step), at, all }),
+    progress: { done: at - 0.5, total: all, unit: "steps", label: tr("tasks.state.movingBar", { at, all }) },
+  };
 }
 
 function summariesOf(id: WorkId, data: CardData): KindSummary[] {
@@ -129,14 +186,17 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   const extra: Action[] = id === "backups" ? ["backupNow"] : id === "guide" ? ["updateNow"] : [];
   if (id === "moving") {
     if (!state("running") && !state("waiting") && !state("retrying") && !state("paused")) return null;
-    const running = data.jobs?.running.find((j) => jobKinds.includes(j.kind));
+    if (state("paused"))
+      return { id, tone: "paused", icon: "pause", state: tr("tasks.state.paused"), actions: ["open"] };
+    // Signing in again is the owner's to do; Plex not answering, Bosh asks again by itself.
+    const signIn = data.move?.state === "needs_sign_in";
+    const waiting = signIn || data.move?.state === "waiting_for_plex" || !state("running");
     return {
       id,
-      tone: "busy",
-      icon: "spinner",
-      state: running
-        ? tr("tasks.state.movingOn", { what: subjectWords(running.subject) || workName(id) })
-        : tr("tasks.state.moving"),
+      tone: signIn ? "problem" : waiting ? "waiting" : "busy",
+      icon: signIn ? "alert" : waiting ? "clock" : "spinner",
+      state: tr("tasks.state.moving"),
+      ...movingState(data.move),
       actions: ["open"],
     };
   }
@@ -187,12 +247,13 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
   }
   if (state("running")) {
     const running = data.jobs?.running.find((j) => jobKinds.includes(j.kind));
-    const what = running ? subjectWords(running.subject) : "";
+    const { what, title } = onWords(running?.subject);
     return {
       id,
       tone: "busy",
       icon: "spinner",
       state: what ? tr("tasks.state.workingOn", { what }) : tr("tasks.state.working"),
+      title,
       last,
       fails,
       actions: ["pause"],
@@ -207,6 +268,7 @@ function kindCard(id: WorkId, data: CardData, fresh: boolean): CardModel | null 
       id,
       tone: "waiting",
       icon: "refresh",
+      timed: true,
       state: at
         ? tr("tasks.state.retryingAt", { time: comingTime(new Date(at), data.now, data.zone) })
         : tr("tasks.state.retrying"),
@@ -360,6 +422,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
       tone: "idle",
       icon: "minus",
       state: tr("tasks.previews.off"),
+      off: true,
       line: tr("tasks.previews.offLine"),
       last,
       actions: [],
@@ -487,12 +550,12 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
     tone: "waiting",
     icon: "clock",
     state: tr("tasks.previews.waits", { quiet }),
-    quietLink: true,
+    timed: true,
     progress: withNights,
     last: ranLastNight,
     fails,
     trying,
-    actions: [...(b.can_make_now ? (["makeNow"] as const) : []), "pause"],
+    actions: [...(b.can_make_now ? (["makeNow"] as const) : []), "changeQuiet", "pause"],
   };
 }
 
@@ -546,133 +609,83 @@ export function useRetriesSaid(background: Background | null | undefined) {
   }, [ids, retrying === undefined]);
 }
 
-/** A card: in full, or small; on phones a small one folds to a line its name opens. */
-export function TaskCard(props: {
-  card: CardModel;
-  small: boolean;
-  onHistory: (id: WorkId, failed?: boolean) => void;
-}) {
-  const { card, small } = props;
+/**
+ * A row: the kind with its state's icon | what it's doing now, with a thin bar when there's a
+ * count | its last run | its actions. Its failures sit under it, across the last three.
+ */
+export function TaskRow(props: { card: CardModel; onHistory: (id: WorkId, failed?: boolean) => void }) {
+  const { card, onHistory } = props;
   const { t } = useTranslation("activity");
-  const [open, setOpen] = useState(false);
   const name = workName(card.id);
-  const headId = `wk-${card.id}`;
-  const moreId = `wk-${card.id}-more`;
-  const body = <CardBody card={card} name={name} onHistory={props.onHistory} />;
-  if (!small) {
-    return (
-      <article className={`wk is-${card.tone}`} aria-labelledby={headId}>
-        <h3 id={headId} tabIndex={-1}>
-          {name}
-        </h3>
-        {body}
-      </article>
-    );
-  }
+  const nameId = `wl-${card.id}`;
+  const progress = card.progress;
   return (
-    <article className={cx(`wk is-${card.tone} is-compact`, open && "is-open")} aria-labelledby={headId}>
-      <h3 id={headId} tabIndex={-1}>
-        <span className="wk-name">{name}</span>
-        <button
-          type="button"
-          className="wk-unfold"
-          aria-expanded={open}
-          aria-controls={moreId}
-          onClick={() => setOpen(!open)}
-        >
-          <span className="sr-only">{t("tasks.unfold")} </span>
+    <li className={`wl-row is-${card.tone}`} aria-labelledby={nameId}>
+      <p className="wl-who">
+        {card.icon === "spinner" ? <Spinner className="wl-icon" /> : <Icon name={card.icon} className="wl-icon" />}
+        <span id={nameId} tabIndex={-1}>
           {name}
-          <Icon name="down" className="chev" />
-        </button>
-      </h3>
-      <div className="wk-more" id={moreId}>
-        {body}
+        </span>
+      </p>
+      <div className="wl-now">
+        <p className="wl-state" title={card.title}>
+          {card.state}
+          {card.pct !== undefined && <span className="wl-pct"> · {percent(card.pct)}</span>}
+        </p>
+        {card.line && <p className="wl-line">{card.line}</p>}
+        {progress && (
+          <progress
+            className="scan-bar"
+            max={Math.max(1, progress.total)}
+            value={progress.done}
+            aria-label={
+              progress.unit === "steps"
+                ? progress.label
+                : t("tasks.progress.label", { done: count(progress.done), total: count(progress.total) })
+            }
+          />
+        )}
+        {progress?.unit === "videos" && (
+          <p className="wl-count">
+            <span>
+              <b>{count(progress.done)}</b> {t("tasks.progress.of", { total: count(progress.total) })}
+            </span>
+            {progress.left && <span>{progress.left}</span>}
+          </p>
+        )}
       </div>
-    </article>
+      <p className="wl-last">{card.last}</p>
+      <Actions card={card} name={name} onHistory={onHistory} />
+      {card.trying ? (
+        <Trying card={card} name={name} onHistory={onHistory} />
+      ) : (
+        card.fails && <Fails card={card} name={name} onHistory={onHistory} />
+      )}
+    </li>
   );
 }
 
 /**
- * Moves focus to the button that took the pressed one's place. The card can move between the
- * grids as its state changes, so it's found again in the page; when the button isn't there,
- * focus goes to the card's name rather than getting lost.
+ * Moves focus to the button that took the pressed one's place. The row can move between the
+ * groups as its state changes, so it's found again in the page; when the button isn't there,
+ * focus goes to the row's name rather than getting lost.
  */
-function focusAfter(id: WorkId, action: Action) {
+function focusAfter(id: WorkId, action: Action | "which") {
   setTimeout(() => {
-    const card = document.getElementById(`wk-${id}`)?.closest("article");
-    // The button, if it shows; else a folded card's unfold button, if it shows; else the name.
-    for (const selector of [`[data-action="${action}"]`, ".wk-unfold", "h3"]) {
-      const target = card?.querySelector<HTMLElement>(selector);
-      target?.focus();
-      if (target && document.activeElement === target) return;
-    }
+    const name = document.getElementById(`wl-${id}`);
+    // The button, if it shows and takes focus (a busy one doesn't); else the name.
+    name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${action}"]`)?.focus();
+    if (!name?.closest("li")?.contains(document.activeElement)) name?.focus();
   }, 0);
 }
 
-/** Asks the cards' sources again after a change. */
+/** Asks the rows' sources again after a change. */
 function useChanged() {
   const client = useQueryClient();
   return () => {
     void client.invalidateQueries({ queryKey: ["activity"] });
     void client.invalidateQueries({ queryKey: ["settings", "background"] });
   };
-}
-
-function CardBody({
-  card,
-  name,
-  onHistory,
-}: {
-  card: CardModel;
-  name: string;
-  onHistory: (id: WorkId, failed?: boolean) => void;
-}) {
-  const { t } = useTranslation("activity");
-  return (
-    <>
-      <div className={`wk-state is-${card.tone}`}>
-        {card.icon === "spinner" ? <Spinner className="wk-icon" /> : <Icon name={card.icon} className="wk-icon" />}
-        <p>
-          <strong>
-            {card.state}
-            {card.pct !== undefined && <span className="wk-pct"> · {percent(card.pct)}</span>}
-          </strong>
-          {card.line && <span>{card.line}</span>}
-          {card.quietLink && (
-            <span>
-              <Link to="/settings/server#quiet-hours">{t("tasks.changeQuiet")}</Link>
-            </span>
-          )}
-        </p>
-      </div>
-      {card.progress && (
-        <div className="wk-progress">
-          <progress
-            className="scan-bar"
-            max={Math.max(1, card.progress.total)}
-            value={card.progress.done}
-            aria-label={t("tasks.progress.label", {
-              done: count(card.progress.done),
-              total: count(card.progress.total),
-            })}
-          />
-          <p className="wk-count">
-            <span>
-              <b>{count(card.progress.done)}</b> {t("tasks.progress.of", { total: count(card.progress.total) })}
-            </span>
-            {card.progress.left && <span>{card.progress.left}</span>}
-          </p>
-        </div>
-      )}
-      {card.last && <p className="wk-last">{card.last}</p>}
-      {card.trying ? (
-        <Trying card={card} name={name} onHistory={onHistory} />
-      ) : (
-        card.fails && <Fails card={card} name={name} onHistory={onHistory} />
-      )}
-      <Actions card={card} name={name} onHistory={onHistory} />
-    </>
-  );
 }
 
 /** Failures being tried again: how many, which it's on and how far, and See which. */
@@ -688,8 +701,8 @@ function Trying({
   const { t } = useTranslation("activity");
   const trying = card.trying!;
   return (
-    <div className="wk-fail is-trying">
-      <Spinner className="wk-icon" />
+    <div className="wl-fail is-trying">
+      <Spinner className="wl-icon" />
       <p>
         {trying.count === 1
           ? t("tasks.fails.tryingIt")
@@ -705,6 +718,7 @@ function Trying({
       <Button
         kind="quiet"
         className="act-small"
+        data-action="which"
         aria-label={t("tasks.fails.whichLabel", { kind: name })}
         onClick={() => onHistory(card.id, true)}
       >
@@ -753,19 +767,26 @@ function Fails({
     onError: () => changed(),
     onSuccess: (n) => {
       say(t("tasks.fails.tryingSaid", { count: n, shown: count(n) }));
+      // The box becomes the one trying them, See which kept in both.
+      focusAfter(card.id, "which");
       changed();
     },
   });
   return (
-    <div className="wk-fail">
-      <Icon name="alert" className="wk-icon" />
+    <div className="wl-fail">
+      <Icon name="alert" className="wl-icon" />
       <p>{fails.words}</p>
       {fails.retry && (
         <Button
           kind="quiet"
           className="act-small"
+          data-action="retryFails"
           busy={retry.isPending && t("tasks.fails.trying")}
-          aria-label={t("tasks.fails.retryLabel", { kind: name })}
+          aria-label={
+            retry.isPending
+              ? t("tasks.actLabel", { kind: name, action: t("tasks.fails.trying") })
+              : t("tasks.fails.retryLabel", { kind: name })
+          }
           onClick={() => retry.mutate()}
         >
           {fails.count === 1 ? t("tasks.fails.retryOne") : t("tasks.fails.retry")}
@@ -774,12 +795,13 @@ function Fails({
       <Button
         kind="quiet"
         className="act-small"
+        data-action="which"
         aria-label={t("tasks.fails.whichLabel", { kind: name })}
         onClick={() => onHistory(card.id, true)}
       >
         {t("tasks.fails.which")}
       </Button>
-      {retry.error && <Problem error={retry.error} className="wk-wide" />}
+      {retry.error && <Problem error={retry.error} className="wl-wide" />}
     </div>
   );
 }
@@ -864,106 +886,75 @@ function Actions({
     },
   });
   const error = pause.error ?? now.error ?? backup.error ?? guide.error;
+  // Every action is a quiet text button named with its kind: "Pause Scans", "Backups: back up now".
+  const named = (words: string) => t("tasks.actLabel", { kind: name, action: words });
+  const button = (action: Action, words: string, onClick: () => void, busy: boolean, label = named(words)) => (
+    <Button
+      key={action}
+      data-action={action}
+      kind="quiet"
+      className="act-small"
+      // Busy, its words are its kind's and "Asking…".
+      aria-label={busy ? named(t("tasks.asking")) : label}
+      busy={busy && t("tasks.asking")}
+      onClick={onClick}
+    >
+      {words}
+    </Button>
+  );
+  const link = (action: Action, to: string, words: string) => (
+    <Link
+      key={action}
+      to={to}
+      data-action={action}
+      className={buttonClass("quiet", "act-small")}
+      aria-label={named(words)}
+    >
+      {words}
+    </Link>
+  );
+  const nights = card.id === "previews" && card.tone !== "idle";
   return (
     <>
-      {error && <Problem error={error} />}
-      <div className="wk-act">
+      <div className="wl-acts">
         {card.actions.map((action) => {
           switch (action) {
             case "makeNow":
-              return (
-                <Button
-                  key={action}
-                  data-action={action}
-                  kind="secondary"
-                  className="act-small"
-                  busy={now.isPending && t("tasks.asking")}
-                  onClick={() => now.mutate(true)}
-                >
-                  {t("tasks.previews.makeNow")}
-                </Button>
-              );
+              return button(action, t("tasks.previews.makeNow"), () => now.mutate(true), now.isPending);
             case "backToQuiet":
-              return (
-                <Button
-                  key={action}
-                  data-action={action}
-                  kind="quiet"
-                  className="act-small"
-                  busy={now.isPending && t("tasks.asking")}
-                  onClick={() => now.mutate(false)}
-                >
-                  {t("tasks.previews.backToQuiet")}
-                </Button>
-              );
+              return button(action, t("tasks.previews.backToQuiet"), () => now.mutate(false), now.isPending);
+            case "changeQuiet":
+              return link(action, "/settings/server#quiet-hours", t("tasks.changeQuiet"));
             case "pause":
             case "resume":
-              return (
-                <Button
-                  key={action}
-                  data-action={action}
-                  kind={action === "resume" ? "secondary" : "quiet"}
-                  className="act-small"
-                  icon={action === "resume" ? "play" : "pause"}
-                  aria-label={t(action === "resume" ? "tasks.resumeLabel" : "tasks.pauseLabel", { kind: name })}
-                  busy={pause.isPending && t("tasks.asking")}
-                  onClick={() => pause.mutate(action === "resume")}
-                >
-                  {action === "resume" ? t("tasks.resume") : t("tasks.pause")}
-                </Button>
+              return button(
+                action,
+                action === "resume" ? t("tasks.resume") : t("tasks.pause"),
+                () => pause.mutate(action === "resume"),
+                pause.isPending,
+                t(action === "resume" ? "tasks.resumeLabel" : "tasks.pauseLabel", { kind: name }),
               );
             case "backupNow":
-              return (
-                <Button
-                  key={action}
-                  kind="quiet"
-                  className="act-small"
-                  busy={backup.isPending && t("tasks.asking")}
-                  onClick={() => backup.mutate()}
-                >
-                  {t("tasks.backupNow")}
-                </Button>
-              );
+              return button(action, t("tasks.backupNow"), () => backup.mutate(), backup.isPending);
             case "updateNow":
-              return (
-                <Button
-                  key={action}
-                  kind="quiet"
-                  className="act-small"
-                  busy={guide.isPending && t("tasks.asking")}
-                  onClick={() => guide.mutate()}
-                >
-                  {t("tasks.updateNow")}
-                </Button>
-              );
+              return button(action, t("tasks.updateNow"), () => guide.mutate(), guide.isPending);
             case "transcoder":
-              return (
-                <Link key={action} to="/settings/playback" className={buttonClass("secondary", "act-small")}>
-                  {t("tasks.transcoderSettings")}
-                </Link>
-              );
+              return link(action, "/settings/playback", t("tasks.transcoderSettings"));
             case "open":
-              return (
-                <Link key={action} to="/settings/moving-in" className={buttonClass("secondary", "act-small")}>
-                  {t("tasks.open")}
-                </Link>
-              );
+              return link(action, "/settings/moving-in", t("tasks.open"));
           }
           return null;
         })}
-        {card.id !== "moving" && (
-          <Button
-            kind="quiet"
-            className="act-small wk-history"
-            aria-label={
-              card.id === "previews" && card.tone !== "idle" ? undefined : t("tasks.historyLabel", { kind: name })
-            }
-            onClick={() => onHistory(card.id)}
-          >
-            {card.id === "previews" && card.tone !== "idle" ? t("tasks.nightsLink") : t("tasks.historyButton")}
-          </Button>
-        )}
+        {card.id !== "moving" &&
+          button(
+            "history",
+            nights ? t("tasks.nightsLink") : t("tasks.historyButton"),
+            () => onHistory(card.id),
+            false,
+            nights ? named(t("tasks.nightsLink")) : t("tasks.historyLabel", { kind: name }),
+          )}
       </div>
+      {error && <Problem error={error} className="wl-wide" />}
     </>
   );
 }

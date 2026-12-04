@@ -1814,10 +1814,10 @@ to play.
   A failure is a problem notice in the dialog, and the button says Try
   again.
 - **Tasks**: what the server is doing, by kind of work, never as its
-  queue: no classes, job counts or "in line". From the top: [a card per
-  kind of work](#a-card-per-kind-of-work), a `muted` line on the order
-  work goes in, then **Coming up** beside **The last 24 hours**, then
-  **History**. No lede: the cards say it.
+  queue: no classes, job counts or "in line". From the top: [one list, a
+  row per kind of work](#a-row-per-kind-of-work), a `muted` line on the
+  order work goes in, then **Coming up** beside **The last 24 hours**,
+  then **History**. No lede: the rows say it.
 - **Coming up**: `subheading`, then hairline rows, the time then what,
   only what's worth knowing, in plain words: when quiet hours start and
   what runs then ("3:00 AM Quiet hours start: seek previews carry on,
@@ -2045,48 +2045,55 @@ with a line on who holds them and the reserve, and a link to Providers;
 the dashboard adds **Live TV connections, by provider**, stacked columns
 in the three chart steps, a provider a step, its limit in the legend.
 
-### A card per kind of work
+### A row per kind of work
 
-Activity → Tasks (`index.html#activity/tasks`): one card for each kind of
-work the server does, so the owner reads what each is doing, not how the
-queue holds it. The mock's **Activity** group has a **Tasks** switch for
-each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
-`notranscoder` in the address; `?kind=previews` opens Past runs on a kind).
+Activity → Tasks (`index.html#activity/tasks`): one list with a row for
+each kind of work the server does, so the owner reads what each is doing,
+not how the queue holds it. The mock's **Activity** group has a **Tasks**
+switch for each state below (or `?tasks=quiet`, `yield`, `paused`,
+`failed`, `idle`, `notranscoder` in the address; `?kind=previews` opens
+Past runs on a kind; `?moving=running` adds a move from Plex).
 
-- **The kinds**, each an equal card: **Seek previews**, **Scans**,
-  **Reading files**, **Identifying**, **Artwork**, **Backups**, **Live TV
-  guide**, and **Moving in from Plex** while a move runs. Kinds built
-  later (intro and credits markers, chapter pictures, subtitles) join as
-  cards. Ordering background work has no card: it decides nothing the
-  owner does, so its runs show only in Past runs.
-- **Place follows state, not kind**: what's working, waiting, paused,
-  can't run or has failures comes first, in full, in a grid
-  (`minmax(320px, 1fr)`); what's up to date or next at a time comes
-  after, small, in its own grid (`minmax(240px, 1fr)`). Within each, the
-  kinds keep the order above (the way a new file goes), so on a night
-  artwork is busy, Artwork leads. On phones the small ones fold into one
-  `raised` box, a hairline row each: the kind, its state with its icon,
-  and Past runs. The kind's name is a button (48px tall, a chevron that
-  turns, `aria-expanded`): a tap opens the whole card in place, in the
-  box, with its last run and every action (Back up now, Update now), and
-  another tap folds it again. More than one can be open. Wider screens
-  show small cards whole, so the name is plain text there (`?unfold=backup`
-  opens one in the mock).
-- **The card**: `raised`, a `line` edge, `radius-lg`, each its own
-  height. Its name in
-  semibold `text-md`; its **state** with an icon, in `ink` at weight 500,
-  with a `muted` line under it only when it adds something; **progress**
-  where there's a backlog: the scan bar, then "**941** of 7,162 videos" and
-  "6,221 to go, about 47 nights" at the right, tabular (the nights at the
-  pace of the last week's); **what happened last**, `ink-soft` `text-sm`:
-  "Last ran 8:31 PM: matched 2 episodes of The X-Files"; failures; and
-  its **actions** at the foot as small quiet buttons, the one to act on
-  as secondary, **Past runs** last (it filters Past runs to the kind and
-  moves focus there; Seek previews' says **See the last 7 nights**, as
-  that's where its chart is). **Pause** shows only while a kind has work
-  going or waiting: a kind that's up to date has nothing to pause. A
-  small card is its name at `text-base`, its state in `ink-soft`
-  `text-sm`, its last run in `muted` `text-xs`, and its actions.
+- **The kinds**, each a row: **Seek previews**, **Scans**, **Reading
+  files**, **Identifying**, **Artwork**, **Backups**, **Live TV guide**,
+  and **Moving in from Plex** while a move runs. Kinds built later (intro
+  and credits markers, chapter pictures, subtitles) join as rows.
+  Ordering background work has no row: it decides nothing the owner
+  does, so its runs show only in Past runs.
+- **The list**: one `raised` box, a `line` edge, `radius-lg`. Rows sit
+  under small group headings (`muted`, semibold `text-sm`), in this
+  order: **Working** (working, giving way, waiting its turn), **Needs
+  attention** (can't run, its last run failed, failures to look at or
+  being tried again, a move from Plex that needs signing in again),
+  **Scheduled** (waiting for quiet hours or a time: next at, a failed
+  run's try again at), **Up to date** (and nothing to do yet), **Paused**
+  (and seek previews turned off everywhere). A group with no rows doesn't
+  show. Within a group, the kinds keep the order above (the
+  way a new file goes). Rows are split by hairlines.
+- **A row** has four columns that line up across every group (a subgrid):
+  the kind's **name**, semibold `text-base`, after its state's icon |
+  **what it's doing now**, short, `ink` at weight 500, with a `muted`
+  line under it only when it adds something, and a thin (4px) scan bar
+  when there's a count, its count under it in `muted` `text-sm`, tabular
+  ("**979** of 7,162 videos · 6,183 to go, about 46 nights", the nights
+  at the pace of the last week's) | its **last run**, `muted` `text-sm`
+  ("Last ran 8:31 PM: matched 2 episodes of The X-Files") | its
+  **actions**, at the right. The state names a scan's library only
+  ("Working on TV Shows"); its folder is the state's tooltip, and in Past
+  runs. Moving in from Plex says its step and where that is ("Finding
+  titles here: step 5 of 13"), with the bar, and **Open**.
+- **Actions** are all the same small quiet text buttons, none primary:
+  Make them now, Back to quiet hours, Change quiet hours, Pause or
+  Resume, Back up now, Update now, Transcoder settings, Open, and **Past
+  runs** last (it filters Past runs to the kind and moves focus there;
+  Seek previews' says **See the last 7 nights**, as that's where its
+  chart is). Each is named with its kind for screen readers ("Pause
+  Scans", "Backups: back up now"). **Pause** shows only while a kind has
+  work going or waiting: a kind that's up to date has nothing to pause.
+- **Narrower** than 760px (the list's own width), a row stacks in the
+  same order: the icon and name, then what it's doing with its bar, then
+  its last run, then its actions, under the name. Actions are 44px tall
+  on touch.
 - **States, in words** (each with its icon; color never alone):
   - *Working*: a small spinner and what it's on, with how far that video
     has got after it in `muted` at weight 400, tabular: "Working on The
@@ -2106,8 +2113,8 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     too. Either way "Last ran …" sits under it, with its day too ("Last
     ran this morning, 3:00 AM: 418 MB, checked").
   - *Waiting for quiet hours*: a clock, "Waits for quiet hours, 3–7 AM",
-    and under it **Change quiet hours** (underlined, to Settings →
-    Server), with **Make them now** (secondary) and **Pause**.
+    with **Make them now**, **Change quiet hours** (to Settings →
+    Server) and **Pause**.
   - *Giving way*: a clock (pause is Paused's alone), "Giving way:
     something's playing", and "It picks
     up a minute after playback stops." No action: making it go would
@@ -2118,15 +2125,15 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     quiet hours** takes Make them now's place, and focus moves to it.
   - *Paused*: pause, "Paused", "By Simon, today at 7:12 PM. Nothing more
     is made until it's resumed."; the name and state go `ink-soft`, the
-    bar fades, and **Resume** is secondary. Pausing a kind pauses only
+    bar fades, and **Resume** takes Pause's place. Pausing a kind pauses only
     it; the rest goes on.
   - *Can't run*: a `danger` alert, "Can't run without the transcoder",
     "Bosh can't find FFmpeg on this server.", the bar kept without
     nights, and **Transcoder settings** (to Settings → Playback).
     Coming up says seek previews need the transcoder first.
   - *Failures*: an up-to-date kind's state says it ("Up to date, but for
-    1 file"), as that's why it's in front; then a `caution-soft` box under
-    what happened last, a
+    1 file"), and it sits under Needs attention; then a `caution-soft`
+    line under the row, across its last three columns, a
     `caution` alert and "3 videos couldn't be made", **Try them again**
     and **See which** (Past runs, the kind and Failed chosen). Never
     `danger`: they still play, so nothing is added to the attention
@@ -2136,7 +2143,7 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
     how far ("The X-Files S07E12 · "X-Cops": 38 %", or "next in line"),
     with See which. Those made leave the count; those that fail the same
     way stay, and a polite line says how many.
-- **The last 7 nights** isn't on the card: it's part of Seek previews'
+- **The last 7 nights** isn't in the row: it's part of Seek previews'
   numbers in Past runs (see Past runs on Tasks), under its stat
   strip, as a chart card: **The last 7 nights**, a `muted` line on what
   matters ("Fewest on **Friday**, when something played from 3:50 AM.";
@@ -2149,7 +2156,7 @@ each state below (or `?tasks=quiet`, `yield`, `paused`, `failed`, `idle`,
   are quiet hours' start and end, and the strip's ends when wider. It has an
   accessible name with each night's count, and **Show as a table**
   (night, made, what played when).
-- **The order**: one `muted` line under the cards, with a list icon:
+- **The order**: one `muted` line under the list:
   "Work goes in one order: what someone opened first, then new files, then
   what's likely to be watched next. Playback always comes first." That's
   all of the queue the page shows.
