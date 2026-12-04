@@ -86,11 +86,14 @@ pub(crate) struct Guide {
     log: Log,
     /// One fetch at a time: a second waits, then finds the days fetched.
     fetching: tokio::sync::Mutex<()>,
+    /// The kept days' folder looked over for days kept before airings said
+    /// whether they're live: once, before anything reads or writes it.
+    looked_over: tokio::sync::OnceCell<()>,
 }
 
 impl Guide {
     pub(crate) fn new(lineups: Arc<Lineups>, cache: CacheDir, log: Log) -> Self {
-        Self { lineups, cache, log, fetching: tokio::sync::Mutex::new(()) }
+        Self { lineups, cache, log, fetching: tokio::sync::Mutex::new(()), looked_over: tokio::sync::OnceCell::new() }
     }
 
     /// Where stations' days are kept. Days kept before airings kept
@@ -98,19 +101,24 @@ impl Guide {
     /// fetched again, and are read meanwhile as they are.
     async fn folder(&self) -> Result<PathBuf, SdError> {
         let folder = self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("stations");
-        let marked = folder.join(LIVE_READ);
-        if !tokio::fs::try_exists(&marked).await.unwrap_or(true) {
-            if let Ok(mut entries) = tokio::fs::read_dir(&folder).await {
-                while let Ok(Some(entry)) = entries.next_entry().await {
-                    if entry.file_name().to_string_lossy().ends_with(".hashes.json") {
-                        let _ = tokio::fs::remove_file(entry.path()).await;
+        self.looked_over
+            .get_or_init(|| async {
+                let marked = folder.join(LIVE_READ);
+                if tokio::fs::try_exists(&marked).await.unwrap_or(true) {
+                    return;
+                }
+                if let Ok(mut entries) = tokio::fs::read_dir(&folder).await {
+                    while let Ok(Some(entry)) = entries.next_entry().await {
+                        if entry.file_name().to_string_lossy().ends_with(".hashes.json") {
+                            let _ = tokio::fs::remove_file(entry.path()).await;
+                        }
                     }
                 }
-            }
-            if tokio::fs::create_dir_all(&folder).await.is_ok() {
-                let _ = tokio::fs::write(&marked, b"").await;
-            }
-        }
+                if tokio::fs::create_dir_all(&folder).await.is_ok() {
+                    let _ = tokio::fs::write(&marked, b"").await;
+                }
+            })
+            .await;
         Ok(folder)
     }
 

@@ -229,7 +229,7 @@ async fn a_lineup_is_found_added_and_removed() {
 async fn only_the_days_that_changed_are_fetched() {
     let setup = setup().await;
     setup.fake.add_lineup("USA-OTA-60030");
-    let (_, connection) = setup.open().await;
+    let (id, connection) = setup.open().await;
     let guide = guide(&connection);
     let channels: Vec<GuideChannelId> = guide.guide_channels().await.unwrap().into_iter().map(|c| c.id).collect();
     let window = at("2026-11-27T00:00:00Z")..at("2026-11-30T00:00:00Z");
@@ -294,13 +294,27 @@ async fn only_the_days_that_changed_are_fetched() {
     assert_eq!(evening.len(), 6, "each station's 12:00 and 18:00");
 
     // Days kept before airings said whether they're live are fetched
-    // again, once.
+    // again, once, when the connection opens next.
     let marks = files_named(setup._dir.path(), "live-read");
     assert_eq!(marks.len(), 1);
     std::fs::remove_file(&marks[0]).unwrap();
-    assert_eq!(read(window.clone()).await.len(), programs.len());
+    setup.connections.open(id).await.unwrap();
+    let reopened = setup.connections.get(id).unwrap();
+    let all = {
+        use futures_util::TryStreamExt;
+        guide_source_of(reopened.as_ref())
+            .unwrap()
+            .programs(&channels, window.clone())
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap()
+    };
+    assert_eq!(all.len(), programs.len());
     assert_eq!(setup.fake.count("POST schedules"), 3, "every day again");
-    read(window.clone()).await;
+    {
+        use futures_util::TryStreamExt;
+        guide_source_of(reopened.as_ref()).unwrap().programs(&channels, window).try_collect::<Vec<_>>().await.unwrap();
+    }
     assert_eq!(setup.fake.count("POST schedules"), 3, "once");
 }
 

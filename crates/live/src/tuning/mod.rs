@@ -1651,15 +1651,16 @@ impl Inner {
     }
 
     /// A provider's connections: `set` by hand, else its own where it
-    /// says, else 1. While its last ask failed, what it last said is used
-    /// at once, and it's asked again in the background when due: a tune
-    /// doesn't wait on a provider that isn't answering.
+    /// says, else 1. While its last ask failed, a limit it gave before is
+    /// used at once, and it's asked again in the background when due: a
+    /// tune doesn't wait on a provider that isn't answering. One that never
+    /// gave a limit is waited on, as one gives more than the 1 used without.
     async fn provider_limit(self: &Arc<Self>, provider_id: Uuid, set: Option<i64>) -> u32 {
         if let Some(limit) = set.filter(|l| *l > 0) {
             return u32::try_from(limit).unwrap_or(u32::MAX);
         }
-        let failed = self.state().limits.get(&provider_id).is_some_and(|known| known.failed);
-        let limit = if failed { self.known_limit(provider_id) } else { self.own_limit(provider_id).await };
+        let kept = self.state().limits.get(&provider_id).is_some_and(|known| known.failed && known.limit.is_some());
+        let limit = if kept { self.known_limit(provider_id) } else { self.own_limit(provider_id).await };
         limit.unwrap_or(1).max(1)
     }
 
