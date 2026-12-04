@@ -108,6 +108,7 @@ impl Entry {
             original_air_date: None,
             year: self.year.and_then(|y| i16::try_from(y).ok()),
             new: self.new,
+            live: self.live,
             genres: self.categories,
             ratings: self.rating.map(|code| ProgramRating { body: None, code }).into_iter().collect(),
         })
@@ -494,6 +495,8 @@ mod tests {
         assert_eq!((ee.rating.as_deref(), ee.new), (Some("12"), true));
         let news = &programs[1];
         assert_eq!((news.live, news.season, news.episode, news.stop - news.start), (true, Some(2), Some(14), HOUR));
+        assert!(news.clone().into_program().unwrap().live, "kept as a program");
+        assert!(!ee.clone().into_program().unwrap().live);
     }
 
     #[test]

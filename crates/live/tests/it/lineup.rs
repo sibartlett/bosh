@@ -519,6 +519,18 @@ async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_fee
     assert!(!shown.contains(&"Big Sport".to_owned()));
     assert!(!shown.contains(&"Big News".to_owned()), "chosen by no one: {shown:?}");
     assert!(shown.contains(&"Small News".to_owned()));
+    // It's new, to look over, for the large provider only; the group it
+    // already left out isn't.
+    let groups = setup.live.groups().await.unwrap();
+    let news = groups.iter().find(|g| g.name == "News").unwrap();
+    assert!(news.is_new && !news.hidden, "flagged, and still shown for the other provider");
+    assert!(!groups.iter().find(|g| g.id == sport).unwrap().is_new);
+    assert_eq!(setup.live.provider(big).await.unwrap().new_groups, 1);
+    assert_eq!(setup.live.provider(small).await.unwrap().new_groups, 0, "a small provider has none");
+    // Looked over, it stays as it is: left out.
+    setup.live.change_groups(&[news.id], None, true).await.unwrap();
+    assert_eq!(setup.live.provider(big).await.unwrap().new_groups, 0);
+    assert!(!setup.names(&everyone(), &Filter::default()).await.contains(&"Big News".to_owned()));
 
     // Merged by hand, a group keeps what the large provider chose in it.
     let groups = setup.live.groups().await.unwrap();

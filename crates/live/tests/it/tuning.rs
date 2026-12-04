@@ -126,6 +126,13 @@ const SAYS: u32 = 4;
 /// Times a [`Says`] provider was asked its connections.
 static SAYS_ASKED: AtomicUsize = AtomicUsize::new(0);
 
+/// The [`Says`] providers that fail when asked, by connection.
+static SAYS_FAILING: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+
+/// Each ask of a [`Says`] provider's connections, by connection: a test's
+/// own, whatever others run beside it.
+static SAYS_ASKED_BY: Mutex<Vec<Uuid>> = Mutex::new(Vec::new());
+
 /// An M3U playlist whose provider says how many connections it has, as an
 /// Xtream server does.
 struct Says;
@@ -154,10 +161,11 @@ impl Integration for Says {
         secrets: Secrets,
     ) -> BoxFuture<'a, Result<Opened, OpenError>> {
         Box::pin(async move {
+            let id = cx.id;
             let opened = live_m3u::M3u.open(cx, config, secrets).await?;
             let inner = provider_of(opened.connection.as_ref()).expect("a provider");
             let capabilities = LiveCapabilities { limit_known: true, ..*inner.capabilities() };
-            let provider = Arc::new(SaysProvider { inner, capabilities });
+            let provider = Arc::new(SaysProvider { inner, capabilities, id });
             Ok(Opened { connection: Arc::new(SaysConnection(provider)), summary: opened.summary })
         })
     }
@@ -178,6 +186,8 @@ impl Connection for SaysConnection {
 struct SaysProvider {
     inner: Arc<dyn LiveProvider>,
     capabilities: LiveCapabilities,
+    /// Its connection, for [`SAYS_FAILING`].
+    id: Uuid,
 }
 
 impl LiveProvider for SaysProvider {
@@ -192,8 +202,13 @@ impl LiveProvider for SaysProvider {
     /// A slow answer, as a far server's is.
     fn connections(&self) -> BoxFuture<'_, LiveResult<ConnectionStatus>> {
         SAYS_ASKED.fetch_add(1, Ordering::SeqCst);
-        Box::pin(async {
+        SAYS_ASKED_BY.lock().unwrap().push(self.id);
+        let failing = SAYS_FAILING.lock().unwrap().contains(&self.id);
+        Box::pin(async move {
             tokio::time::sleep(Duration::from_millis(200)).await;
+            if failing {
+                return Err(live_api::LiveError::Unavailable("down".into()));
+            }
             Ok(ConnectionStatus { limit: Some(SAYS), in_use: None, subscription: None })
         })
     }
@@ -1197,6 +1212,68 @@ async fn providers_say_their_own_limit_and_who_holds_each_connection() {
     assert_eq!(s.tuning.limit(b, None).await, SAYS);
     assert_eq!(s.tuning.limit(b, Some(2)).await, 2);
     assert_eq!(s.tuning.limit(a, None).await, 1, "one, where neither says");
+}
+
+#[tokio::test]
+async fn a_provider_that_cant_be_asked_keeps_its_last_limit_and_is_asked_again_soon() {
+    let s = setup().await;
+    let b = s
+        .serve_as("says", "keeps", &format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"sport.uk\",Sport\n{}/s/Sport.ts\n", s.base))
+        .await;
+    let asked = || SAYS_ASKED_BY.lock().unwrap().iter().filter(|a| **a == b).count();
+    assert_eq!(s.tuning.limit(b, None).await, SAYS);
+
+    // Due again, the ask fails: the last limit is kept, not one.
+    SAYS_FAILING.lock().unwrap().push(b);
+    s.clock.advance(Timings::default().limit_for);
+    let before = asked();
+    assert_eq!(s.tuning.limit(b, None).await, SAYS, "the last limit it gave");
+    assert_eq!(asked() - before, 1);
+    // Not asked again at once, but soon.
+    s.clock.advance(Duration::from_secs(1));
+    assert_eq!(s.tuning.limit(b, None).await, SAYS);
+    assert_eq!(asked() - before, 1, "not asked again within the retry");
+    s.clock.advance(Timings::default().limit_retry);
+    SAYS_FAILING.lock().unwrap().retain(|a| *a != b);
+    // Due again while its last ask failed, a tune doesn't wait for it: the
+    // last limit, and it's asked again in the background.
+    let kept = tokio::time::timeout(Duration::from_millis(190), s.tuning.limit(b, None)).await;
+    assert_eq!(kept.expect("not waited on: the provider takes 200 ms"), SAYS);
+    for _ in 0..100 {
+        if asked() - before == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(asked() - before, 2, "asked again a retry on");
+    // Answered (in 200 ms), it's kept the full while again.
+    tokio::time::sleep(Duration::from_millis(1000)).await;
+    s.clock.advance(Timings::default().limit_retry);
+    assert_eq!(s.tuning.limit(b, None).await, SAYS);
+    assert_eq!(asked() - before, 2, "an answer is kept a minute");
+}
+
+#[tokio::test]
+async fn a_provider_that_never_gave_a_limit_is_asked_again_in_the_background() {
+    let s = setup().await;
+    let c = s
+        .serve_as("says", "never", &format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"film.uk\",Film\n{}/s/Film.ts\n", s.base))
+        .await;
+    SAYS_FAILING.lock().unwrap().push(c);
+    assert_eq!(s.tuning.limit(c, None).await, 1, "one, while it has never said");
+    // Answering again, it's asked within a retry, with no tune needed.
+    SAYS_FAILING.lock().unwrap().retain(|a| *a != c);
+    s.clock.advance(Timings::default().limit_retry);
+    s.tuning.sweep();
+    let mut limit = 0;
+    for _ in 0..150 {
+        limit = s.tuning.limit(c, None).await;
+        if limit == SAYS {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(limit, SAYS, "its own, once it answers: not one");
 }
 
 /// A transcoder that makes live channels, as far as tuning asks of one:

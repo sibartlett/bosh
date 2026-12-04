@@ -465,6 +465,7 @@ fn program(channel: &str, item: &Value) -> Option<Program> {
         original_air_date: air_date,
         year: None,
         new: false,
+        live: false,
         genres: item["Filter"]
             .as_array()
             .into_iter()

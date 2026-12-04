@@ -147,6 +147,12 @@ impl Buffer {
         self.state().codecs.clone()
     }
 
+    /// The bytes it may still grow by before its oldest go.
+    pub fn room(&self) -> u64 {
+        let state = self.state();
+        self.bytes_at_most.saturating_sub(state.end - state.start)
+    }
+
     /// Whether anything came yet.
     pub fn has_data(&self) -> bool {
         self.state().end > 0

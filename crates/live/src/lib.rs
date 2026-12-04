@@ -131,6 +131,8 @@ struct Inner {
     guides_read: std::sync::atomic::AtomicU64,
     /// The channels shown, held for a while ([`apps::ShownChannels`]).
     shown: apps::ShownChannels,
+    /// The program on each channel, held for a while ([`tuning::OnAir`]).
+    on_air: tuning::OnAir,
     /// Logos that couldn't be fetched lately ([`logos::Failed`]).
     logos_failed: logos::Failed,
 }
@@ -159,6 +161,7 @@ impl Live {
             recordings_default: std::sync::OnceLock::new(),
             guides_read: std::sync::atomic::AtomicU64::new(0),
             shown: apps::ShownChannels::default(),
+            on_air: tuning::OnAir::default(),
             logos_failed: logos::Failed::default(),
         }))
     }
@@ -333,8 +336,9 @@ impl Live {
                            AND f.missing_since IS NULL AND f.divider = 0) AS "feeds!: i64",
                       (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id
                            AND s.missing_since IS NULL) AS "groups!: i64",
-                      (SELECT COUNT(*) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id
-                           WHERE s.provider = p.connection_id AND g.is_new = 1) AS "new_groups!: i64"
+                      (SELECT COUNT(DISTINCT s.group_id) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id
+                           WHERE s.provider = p.connection_id AND p.large = 1 AND g.is_new = 1
+                             AND s.missing_since IS NULL AND (g.hidden = 1 OR s.left_out = 1)) AS "new_groups!: i64"
                FROM live_providers p ORDER BY p.position"#
         )
         .fetch_all(self.0.db.read())
@@ -541,7 +545,9 @@ pub struct ProviderView {
     pub large: bool,
     /// Large, and nothing chosen from it yet: nothing of it is shown.
     pub choosing: bool,
-    /// Groups it added since the choice, hidden until looked over.
+    /// Groups it added since the choice, hidden (or, where another
+    /// provider lists them too, left out) until looked over. A small
+    /// provider has none.
     pub new_groups: i64,
     /// `active`, `trial`, `expired` or `disabled`, where it says.
     pub subscription: Option<String>,

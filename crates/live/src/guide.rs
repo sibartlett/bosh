@@ -211,6 +211,7 @@ impl Live {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        self.0.on_air.forget();
         self.rebuild().await?;
         // Its programs matched to works, those not yet matched tried again:
         // the catalog may have them now.
@@ -233,8 +234,7 @@ impl Live {
         let mut written = 0;
         for p in batch.iter() {
             let categories = serde_json::to_string(&p.genres).unwrap_or_else(|_| "[]".into());
-            let image: Option<&str> = None;
-            let (new, live) = (i64::from(p.new), 0_i64);
+            let (new, live) = (i64::from(p.new), i64::from(p.live));
             let (start, stop) = (p.start.as_millisecond(), p.end.as_millisecond());
             let (season, episode, year) = (p.season.map(i64::from), p.episode.map(i64::from), p.year.map(i64::from));
             let air_date = p.original_air_date.map(|d| d.to_string());
@@ -242,12 +242,12 @@ impl Live {
             let search_title = p.title.to_lowercase();
             written += sqlx::query!(
                 "INSERT INTO live_programs (guide, channel, start, stop, title, subtitle, description, categories,
-                     image, season, episode, year, series_id, episode_id, original_air_date, new, live, rating, seen,
+                     season, episode, year, series_id, episode_id, original_air_date, new, live, rating, seen,
                      search_title)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
                  ON CONFLICT (guide, channel, start) DO UPDATE SET
                      stop = excluded.stop, title = excluded.title, search_title = excluded.search_title, subtitle = excluded.subtitle,
-                     description = excluded.description, categories = excluded.categories, image = excluded.image,
+                     description = excluded.description, categories = excluded.categories,
                      season = excluded.season, episode = excluded.episode, year = excluded.year,
                      series_id = excluded.series_id, episode_id = excluded.episode_id,
                      original_air_date = excluded.original_air_date, new = excluded.new, live = excluded.live,
@@ -268,7 +268,6 @@ impl Live {
                 p.episode_title,
                 p.description,
                 categories,
-                image,
                 season,
                 episode,
                 year,
@@ -286,6 +285,7 @@ impl Live {
             .rows_affected();
         }
         tx.commit().await?;
+        self.0.on_air.forget();
         batch.clear();
         Ok(usize::try_from(written).unwrap_or(usize::MAX))
     }

@@ -229,7 +229,7 @@ async fn a_lineup_is_found_added_and_removed() {
 async fn only_the_days_that_changed_are_fetched() {
     let setup = setup().await;
     setup.fake.add_lineup("USA-OTA-60030");
-    let (_, connection) = setup.open().await;
+    let (id, connection) = setup.open().await;
     let guide = guide(&connection);
     let channels: Vec<GuideChannelId> = guide.guide_channels().await.unwrap().into_iter().map(|c| c.id).collect();
     let window = at("2026-11-27T00:00:00Z")..at("2026-11-30T00:00:00Z");
@@ -262,6 +262,7 @@ async fn only_the_days_that_changed_are_fetched() {
     let first = programs.iter().find(|p| p.channel.as_str() == "11299").unwrap();
     assert_eq!(first.start, at("2026-11-27T00:00:00Z"));
     assert_eq!(first.title, "College Football");
+    assert!(first.live && !simpsons.live, "as the airing says");
 
     // Nothing changed: the hashes alone are asked for.
     let again = read(window.clone()).await;
@@ -291,6 +292,44 @@ async fn only_the_days_that_changed_are_fetched() {
     // A window within the days kept gives what overlaps it.
     let evening = read(at("2026-11-28T17:00:00Z")..at("2026-11-28T19:00:00Z")).await;
     assert_eq!(evening.len(), 6, "each station's 12:00 and 18:00");
+
+    // Days kept before airings said whether they're live are fetched
+    // again, once, when the connection opens next.
+    let marks = files_named(setup._dir.path(), "live-read");
+    assert_eq!(marks.len(), 1);
+    std::fs::remove_file(&marks[0]).unwrap();
+    setup.connections.open(id).await.unwrap();
+    let reopened = setup.connections.get(id).unwrap();
+    let all = {
+        use futures_util::TryStreamExt;
+        guide_source_of(reopened.as_ref())
+            .unwrap()
+            .programs(&channels, window.clone())
+            .try_collect::<Vec<_>>()
+            .await
+            .unwrap()
+    };
+    assert_eq!(all.len(), programs.len());
+    assert_eq!(setup.fake.count("POST schedules"), 3, "every day again");
+    {
+        use futures_util::TryStreamExt;
+        guide_source_of(reopened.as_ref()).unwrap().programs(&channels, window).try_collect::<Vec<_>>().await.unwrap();
+    }
+    assert_eq!(setup.fake.count("POST schedules"), 3, "once");
+}
+
+/// The files under `folder` named `name`.
+fn files_named(folder: &std::path::Path, name: &str) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(folder).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files_named(&path, name));
+        } else if entry.file_name() == name {
+            found.push(path);
+        }
+    }
+    found
 }
 
 #[tokio::test]

@@ -2,6 +2,10 @@
 //! the order a feed is chosen, the program on now, and feeds that didn't
 //! play, offline until they do.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Mutex, PoisonError};
+
 use live_api::{FeedId, Quality};
 use uuid::Uuid;
 
@@ -44,6 +48,61 @@ pub struct Now {
     /// In ms since 1970.
     pub start: i64,
     pub stop: i64,
+}
+
+/// The longest a channel's program is held before its guide is read
+/// again: what changes it unseen (a guide removed) shows within this.
+const HELD_FOR_MS: i64 = 60_000;
+/// Channels whose program is held at most: past that, they're all forgotten.
+const HELD_AT_MOST: usize = 4096;
+
+/// The program on each channel as last read, so Activity and players asking
+/// every few seconds don't each read the guide: held from when it was read
+/// until it ends or the next program starts, a minute at most, and
+/// forgotten by each rebuild of the channels and each write of a guide's
+/// programs.
+#[derive(Default)]
+pub(crate) struct OnAir {
+    held: Mutex<HashMap<Uuid, Held>>,
+    /// Raised by each forgetting, so a read begun before one isn't kept.
+    generation: AtomicU64,
+}
+
+struct Held {
+    /// The moments (ms since 1970) it holds for: `from..until`.
+    from: i64,
+    until: i64,
+    now: Option<Now>,
+}
+
+impl OnAir {
+    fn held(&self) -> std::sync::MutexGuard<'_, HashMap<Uuid, Held>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn get(&self, channel: Uuid, at: i64) -> Option<Option<Now>> {
+        self.held().get(&channel).filter(|h| (h.from..h.until).contains(&at)).map(|h| h.now.clone())
+    }
+
+    /// Keeps what was read when the generation was `read`, unless the
+    /// programs or channels changed since.
+    fn keep(&self, read: u64, channel: Uuid, held: Held) {
+        let mut all = self.held();
+        if self.generation.load(Ordering::SeqCst) != read {
+            return;
+        }
+        if all.len() >= HELD_AT_MOST && !all.contains_key(&channel) {
+            all.clear();
+        }
+        all.insert(channel, held);
+    }
+
+    /// Forgets every program held: the channels or a guide changed.
+    pub(crate) fn forget(&self) {
+        let mut all = self.held();
+        self.generation.fetch_add(1, Ordering::SeqCst);
+        all.clear();
+    }
 }
 
 impl Live {
@@ -97,8 +156,15 @@ impl Live {
             .collect())
     }
 
-    /// What's on channel `id` at `now` (ms since 1970), from its guide.
+    /// What's on channel `id` at `now` (ms since 1970), from its guide,
+    /// held a while ([`OnAir`]).
     pub(crate) async fn now_on(&self, id: Uuid, now: i64) -> Result<Option<Now>, LiveError> {
+        let on_air = &self.0.on_air;
+        if let Some(held) = on_air.get(id, now) {
+            return Ok(held);
+        }
+        let read = on_air.generation.load(Ordering::SeqCst);
+        let db = self.0.db.read();
         let row = sqlx::query!(
             r#"SELECT p.title, p.subtitle, p.start, p.stop
                FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
@@ -107,9 +173,24 @@ impl Live {
             id,
             now
         )
-        .fetch_optional(self.0.db.read())
+        .fetch_optional(db)
         .await?;
-        Ok(row.map(|r| Now { title: r.title, subtitle: r.subtitle, start: r.start, stop: r.stop }))
+        // What starts next ends what's held: a program then takes over.
+        let next: Option<i64> = sqlx::query_scalar!(
+            r#"SELECT MIN(p.start) AS "start: i64"
+               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
+               WHERE c.id = ?1 AND p.start > ?2"#,
+            id,
+            now
+        )
+        .fetch_one(db)
+        .await?;
+        let on = row.map(|r| Now { title: r.title, subtitle: r.subtitle, start: r.start, stop: r.stop });
+        let held = now.saturating_add(HELD_FOR_MS);
+        let ends = on.as_ref().map_or(held, |on| on.stop.min(held));
+        let until = next.map_or(ends, |next| ends.min(next));
+        on_air.keep(read, id, Held { from: now, until, now: on.clone() });
+        Ok(on)
     }
 
     /// Feed `feed` of `provider` was tuned and gave nothing: offline until

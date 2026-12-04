@@ -44,6 +44,9 @@ const BATCH_AT_MOST: usize = 64 * 1024 * 1024;
 const DAYS_AT_MOST: usize = 21;
 /// The most airings a station's day keeps.
 const AIRINGS_A_DAY_AT_MOST: usize = 500;
+/// Marks a folder of kept days whose airings say whether they're live
+/// ([`Guide::folder`]).
+const LIVE_READ: &str = "live-read";
 /// The longest an airing may be: past this, it's misread.
 const AIRING_AT_MOST_SECS: i64 = 7 * 24 * 60 * 60;
 
@@ -83,15 +86,41 @@ pub(crate) struct Guide {
     log: Log,
     /// One fetch at a time: a second waits, then finds the days fetched.
     fetching: tokio::sync::Mutex<()>,
+    /// The kept days' folder looked over for days kept before airings said
+    /// whether they're live: once, before anything reads or writes it.
+    looked_over: tokio::sync::OnceCell<()>,
 }
 
 impl Guide {
     pub(crate) fn new(lineups: Arc<Lineups>, cache: CacheDir, log: Log) -> Self {
-        Self { lineups, cache, log, fetching: tokio::sync::Mutex::new(()) }
+        Self { lineups, cache, log, fetching: tokio::sync::Mutex::new(()), looked_over: tokio::sync::OnceCell::new() }
     }
 
+    /// Where stations' days are kept. Days kept before airings kept
+    /// whether they're live lack it: their hashes go, once, so they're
+    /// fetched again, and are read meanwhile as they are.
     async fn folder(&self) -> Result<PathBuf, SdError> {
-        Ok(self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("stations"))
+        let folder = self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("stations");
+        // Looked over again next time if the mark can't be written.
+        let _ = self
+            .looked_over
+            .get_or_try_init(|| async {
+                let marked = folder.join(LIVE_READ);
+                if tokio::fs::try_exists(&marked).await.unwrap_or(true) {
+                    return Ok(());
+                }
+                if let Ok(mut entries) = tokio::fs::read_dir(&folder).await {
+                    while let Ok(Some(entry)) = entries.next_entry().await {
+                        if entry.file_name().to_string_lossy().ends_with(".hashes.json") {
+                            let _ = tokio::fs::remove_file(entry.path()).await;
+                        }
+                    }
+                }
+                tokio::fs::create_dir_all(&folder).await?;
+                tokio::fs::write(&marked, b"").await
+            })
+            .await;
+        Ok(folder)
     }
 
     /// Yesterday, in UTC: the service has nothing older, and what's kept
@@ -438,6 +467,7 @@ fn program_of(station: &str, airing: &wire::Airing, details: &wire::ProgramAnswe
         original_air_date: details.original_air_date.as_deref().and_then(|d| d.trim().parse().ok()),
         year: details.movie.as_ref().and_then(|m| m.year).and_then(|y| i16::try_from(y).ok()),
         new: airing.new,
+        live: airing.live_tape_delay.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("live")),
         genres: details.genres.iter().filter_map(|g| bounded(g, TEXT_AT_MOST)).take(LIST_AT_MOST).collect(),
         ratings,
     })
@@ -464,6 +494,7 @@ mod tests {
             duration: 1800,
             md5: Some("abc".into()),
             new: true,
+            live_tape_delay: None,
             ratings: vec![wire::Rating { body: Some("USA Parental Rating".into()), code: Some("TVPG".into()) }],
         };
         let details: wire::ProgramAnswer = serde_json::from_value(serde_json::json!({
@@ -486,7 +517,22 @@ mod tests {
         assert_eq!(program.series_id.as_deref(), Some("SH012599310000"));
         assert_eq!(program.kind, Some(ProgramKind::Episode));
         assert!(program.new);
+        assert!(!program.live);
         assert_eq!(program.ratings.len(), 1, "the same rating twice is one");
         assert_eq!(program.start.duration_until(program.end).as_secs(), 1800);
+    }
+
+    #[test]
+    fn an_airing_said_to_be_live_is() {
+        let airing: wire::Airing = serde_json::from_value(serde_json::json!({
+            "programID": "SP003154760000", "airDateTime": "2026-11-27T19:00:00Z", "duration": 7200,
+            "liveTapeDelay": "Live",
+        }))
+        .unwrap();
+        let details: wire::ProgramAnswer =
+            serde_json::from_value(serde_json::json!({ "titles": [{ "title120": "Football" }] })).unwrap();
+        assert!(program_of("11299", &airing, &details).unwrap().live);
+        let taped = wire::Airing { live_tape_delay: Some("Tape".into()), ..airing };
+        assert!(!program_of("11299", &taped, &details).unwrap().live);
     }
 }

@@ -324,7 +324,8 @@ Wave 1 settled these:
   named) while their channel is in it. Showing or hiding the group by hand
   applies to every provider's feeds in it, and a channel moved to another
   group by hand counts them again. A shared group the provider starts
-  listing after its choice comes in left out.
+  listing after its choice comes in left out, and new, to look over as its
+  other new groups are (only a large provider counts new groups).
 - **A to Z** sorts by the rules of the server's language (Settings →
   Server), else by Unicode's own order.
 - **Limits.** A profile's Live TV groups are `live_groups` in its limits
@@ -575,7 +576,9 @@ Wave 2 settled these:
   tuner running are tuned for their first bytes; one that sends is online
   again. A lineup refresh leaves the mark alone.
 - **The limit** is the administrator's, else the provider's own where it
-  says (asked at most once a minute), else 1. **The reserve** is kept only
+  says (asked at most once a minute), else 1. While the provider can't be
+  asked, the last limit it gave (else 1) is used, and it's asked again
+  every 5 s in the background: a tune doesn't wait on it. **The reserve** is kept only
   from paired viewers and recordings, and only when the limit is more
   than 1; the stored value is used as it is (its default of 1 comes with
   pairings). A tuner no one watches, lingering, lets its connection go to
@@ -646,14 +649,19 @@ Wave 2 settled these:
 - **The pause buffer** is on disk in `cache/live/<tuner>`, files of 2 to
   8 s cut at keyframes, bounded by time (`buffer_minutes`, 1 to 60,
   default 5) and by size (`buffer_megabytes`, 64 to 65,536, default
-  4,096), the oldest going first. `stream.ts?behind_ms=` starts at the
+  4,096), the oldest going first. A tuner's size is also held to a quarter
+  of the space free where the cache is when it starts, less what the
+  buffers running may still take (64 MB at least), so a small disk isn't
+  filled; where that can't be read, the setting alone. `stream.ts?behind_ms=` starts at the
   keyframe at or before that far back, tables first: pausing a raw stream
   is closing it and opening it again from where it was. A reader whose
   place went starts again from the oldest keyframe held.
 - **Activity** lists live sessions in Now playing with their channel
   (`work.kind` is `live`, its title the program on now, `channel` beside
   it) and counts them in its totals; Stop with a message ends one with
-  `reason: stopped`, `stopped_by` and `message`.
+  `reason: stopped`, `stopped_by` and `message`. The program on each
+  channel is held until it ends or the next starts, a minute at most, and
+  forgotten when the channels are rebuilt or a guide is read.
 - **Streams.** A live session counts toward its profile's streams limit
   with its plays (accounts.md#limits): watching over it answers `429
   limit_reached` (`details.limit`: `streams`, `sessions` those holding
