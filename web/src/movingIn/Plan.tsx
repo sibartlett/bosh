@@ -53,7 +53,7 @@ import {
   type PlanPerson,
 } from "./data";
 import { ChoosingSteps, ForgotNotice, PlanFoot, useBack, type ChoosingStep } from "./MovingInArea";
-import { itemsOf, presetName } from "./words";
+import { itemsOf, notKeptLines, presetName } from "./words";
 
 const planSteps = ["libraries", "people", "bring", "check"] as const;
 type PlanStep = (typeof planSteps)[number];
@@ -811,7 +811,7 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
     items.push({ icon: "folder", text: t("limits.opensAll") });
   if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: andList(l.hidden) }) });
   if (l.shown?.length) items.push({ icon: "tag", text: t("limits.shown", { labels: andList(l.shown) }) });
-  for (const code of l.not_kept ?? [])
+  for (const code of notKeptLines(l.not_kept))
     items.push({
       icon: "alert",
       text: t(`limits.notKept.${code}` as "limits.notKept.other", { defaultValue: t("limits.notKept.other") }),

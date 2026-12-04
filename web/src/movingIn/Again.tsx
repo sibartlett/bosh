@@ -323,7 +323,7 @@ function AgainSignedIn({
             </Button>
           }
         >
-          {t("again.chooseAgainLine")}
+          {t("again.chooseAgainLine", { name: run.server_name })}
         </Notice>
       )}
       {start.error != null &&

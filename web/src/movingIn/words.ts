@@ -46,6 +46,32 @@ export function personNotKept(code: string, name: string): string {
   return coded((c) => `movingIn:personNotKept.${c}`, code, { name });
 }
 
+/** The reasons a person's Plex part isn't kept that are said in a line of their own. */
+const NOT_KEPT_OWN_LINE = new Set([
+  "plex_limits_unread",
+  "only_libraries_brought",
+  "libraries_closed",
+  "history_unread",
+  "plays_unread",
+  "playlists_unread",
+  "picture_unread",
+  "picture_unsupported",
+]);
+
+/**
+ * A person's not-kept codes as the lines to say: each with a line of its own
+ * as it is, and every other (Plex limits matched only nearly, or a code not
+ * known yet) once, as `other`, where the first of them came.
+ */
+export function notKeptLines(codes: readonly string[] | null | undefined): string[] {
+  const lines: string[] = [];
+  for (const code of codes ?? []) {
+    const line = NOT_KEPT_OWN_LINE.has(code) ? code : "other";
+    if (!lines.includes(line)) lines.push(line);
+  }
+  return lines;
+}
+
 /** What became of a person's Plex PIN. */
 export function pinOutcome(outcome: string, name: string): string {
   return coded((c) => `movingIn:pinOutcome.${c}`, outcome === "had_one" ? "had_pin" : outcome, { name });

@@ -399,7 +399,7 @@
         ${SERVERS.map((s) => (s.own ? `<label class="mv-server${s.away ? " is-away" : ""}"><input type="radio" name="mv-server" value="${s.id}"${M.server === s.id ? " checked" : ""}><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}</small>${s.away ? `<small class="mv-away">${svg("offline")}Not answering at the addresses plex.tv gave. Give its address below.</small>` : ""}</span><span class="pill ok">Yours</span></label>` : `<div class="mv-server is-off"><span class="mv-server-text"><strong>${esc(s.name)}</strong><small>${esc(s.line)}. Only its owner can bring it over.</small></span><span class="pill">Shared with you</span></div>`)).join("")}
         </fieldset>
         ${M.server === "cabin" ? `<div class="field mv-by-address"><label for="mv-cabin">Cabin's address</label><input id="mv-cabin" class="mono" placeholder="10.0.4.12:32400" spellcheck="false" autocomplete="off" value="${typed("mv-cabin")}"><p class="hint">Where this server can reach it, with its port.</p></div>` : ""}
-        <div class="mv-foot"><a class="btn quiet" href="${at}">Cancel</a><button class="btn primary">Look through ${esc(SERVERS.find((s) => s.id === M.server).name)}</button></div>
+        <div class="mv-foot"><a class="btn quiet" href="${at}">Cancel</a><button class="btn primary">Continue with ${esc(SERVERS.find((s) => s.id === M.server).name)}</button></div>
       </form>`;
   }
 
