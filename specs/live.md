@@ -577,8 +577,8 @@ Wave 2 settled these:
   again. A lineup refresh leaves the mark alone.
 - **The limit** is the administrator's, else the provider's own where it
   says (asked at most once a minute), else 1. While the provider can't be
-  asked, the last limit it gave is kept, and it's asked again 5 s on, in
-  the background: a tune doesn't wait on it. **The reserve** is kept only
+  asked, the last limit it gave (else 1) is used, and it's asked again
+  every 5 s in the background: a tune doesn't wait on it. **The reserve** is kept only
   from paired viewers and recordings, and only when the limit is more
   than 1; the stored value is used as it is (its default of 1 comes with
   pairings). A tuner no one watches, lingering, lets its connection go to

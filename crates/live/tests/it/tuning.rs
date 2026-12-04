@@ -1254,16 +1254,26 @@ async fn a_provider_that_cant_be_asked_keeps_its_last_limit_and_is_asked_again_s
 }
 
 #[tokio::test]
-async fn a_provider_that_never_gave_a_limit_is_waited_on_once_it_answers() {
+async fn a_provider_that_never_gave_a_limit_is_asked_again_in_the_background() {
     let s = setup().await;
     let c = s
         .serve_as("says", "never", &format!("#EXTM3U\n#EXTINF:-1 tvg-id=\"film.uk\",Film\n{}/s/Film.ts\n", s.base))
         .await;
     SAYS_FAILING.lock().unwrap().push(c);
     assert_eq!(s.tuning.limit(c, None).await, 1, "one, while it has never said");
+    // Answering again, it's asked within a retry, with no tune needed.
     SAYS_FAILING.lock().unwrap().retain(|a| *a != c);
     s.clock.advance(Timings::default().limit_retry);
-    assert_eq!(s.tuning.limit(c, None).await, SAYS, "its own, once it answers: not one");
+    s.tuning.sweep();
+    let mut limit = 0;
+    for _ in 0..150 {
+        limit = s.tuning.limit(c, None).await;
+        if limit == SAYS {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(limit, SAYS, "its own, once it answers: not one");
 }
 
 /// A transcoder that makes live channels, as far as tuning asks of one:

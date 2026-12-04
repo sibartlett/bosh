@@ -101,11 +101,13 @@ impl Guide {
     /// fetched again, and are read meanwhile as they are.
     async fn folder(&self) -> Result<PathBuf, SdError> {
         let folder = self.cache.path().await.map_err(|err| SdError::Unavailable(err.to_string()))?.join("stations");
-        self.looked_over
-            .get_or_init(|| async {
+        // Looked over again next time if the mark can't be written.
+        let _ = self
+            .looked_over
+            .get_or_try_init(|| async {
                 let marked = folder.join(LIVE_READ);
                 if tokio::fs::try_exists(&marked).await.unwrap_or(true) {
-                    return;
+                    return Ok(());
                 }
                 if let Ok(mut entries) = tokio::fs::read_dir(&folder).await {
                     while let Ok(Some(entry)) = entries.next_entry().await {
@@ -114,9 +116,8 @@ impl Guide {
                         }
                     }
                 }
-                if tokio::fs::create_dir_all(&folder).await.is_ok() {
-                    let _ = tokio::fs::write(&marked, b"").await;
-                }
+                tokio::fs::create_dir_all(&folder).await?;
+                tokio::fs::write(&marked, b"").await
             })
             .await;
         Ok(folder)
