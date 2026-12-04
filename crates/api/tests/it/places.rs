@@ -178,12 +178,13 @@ async fn a_file_is_read_where_it_is_allowed_and_refused_otherwise() {
     let (status, places) = call(&s, Method::PATCH, uri, Some(&sam), Some(on)).await;
     assert_eq!((status, places["state"].as_str()), (StatusCode::OK, Some("waiting")), "{places}");
 
-    // A relative path, or one that isn't a list's, is never read.
-    for (file, problem) in [
-        ("GeoLite2-Country.mmdb", "notAllowed"),
-        ("/etc/passwd", "notAllowed"),
-        ("/nowhere/GeoLite2-Country.mmdb", "missing"),
-    ] {
+    // A relative path, or one that isn't a list's, is never read. The
+    // missing one is absolute on every platform (`/nowhere` has no drive
+    // letter on Windows).
+    let missing = s.dir.path().join("nowhere").join("GeoLite2-Country.mmdb");
+    for (file, problem) in
+        [("GeoLite2-Country.mmdb", "notAllowed"), ("/etc/passwd", "notAllowed"), (missing.to_str().unwrap(), "missing")]
+    {
         let (status, places) = call(&s, Method::PATCH, uri, Some(&sam), Some(json!({ "file": file }))).await;
         assert_eq!(status, StatusCode::OK, "{file}: {places}");
         assert_eq!(
