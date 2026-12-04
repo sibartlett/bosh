@@ -10,8 +10,8 @@ Tailwind 4, the theme script, the shared components in `web/src/ui/`);
 the shell with its sidebar, top bar and bottom bar on phones, the user
 menu with profile switching and Sign out, Settings (Libraries and Playback
 whole, of Network casting's part (on or off, devices added by address,
-AirPlay pairings), and of Server and Connections what setup lets you skip; the other
-areas' entries say they come later), Skip to content, `/` to search and the server bar; Home's rows from
+AirPlay pairings), and of Server and Connections what setup lets you skip;
+only the areas that are built are listed), Skip to content, `/` to search and the server bar; Home's rows from
 `/api/v1/home` (a manual carousel of the newest playable arrivals across
 visible libraries, Continue Watching with a × and Undo for each work,
 and each library's Recently Added), unknown row kinds skipped, and filling while
@@ -37,8 +37,8 @@ backdrop, each picture with its language, or the automatic choice) and
 Scan its folder, and Copies and files folded at the foot; a person's
 page (photo or initials, what they're known for, born, a biography
 clamped to three lines, and their works here with their part, narrowed
-by job with counts in the address); and search as it's typed, titles
-and people, with the recent searches (kept in the browser for now) and
+by job with counts in the address); and search as it's typed, titles,
+people and box sets, with the recent searches (kept in the browser for now) and
 the libraries to browse; the event stream, for libraries changed, their
 works changed after a scan (`works_changed`: matched, their pictures
 fetched or refreshed in another language, asked for again wherever they
@@ -86,7 +86,7 @@ answer's seek previews, or from `previews_ready` on the event stream once
 they're made while it plays (from the one stream the pages share); chapters and Skip intro show from the play answer's
 `markers` and `chapters`, and on a TV Skip intro and Up next take the
 focus as they come, so the remote's OK presses them. Since phase 1b, also built: Who's watching?, PINs and a TV layout
-driven by the remote; Account, Settings → Users and Backups; shows, their
+driven by the remote or a game controller; Account, Settings → Users and Backups; shows, their
 seasons and episode rows; Filters (watch status, genre, availability)
 in film and show libraries; the playback
 queue in the player and the cast menu; [Live TV](#live-tv)'s guide,
@@ -98,21 +98,22 @@ rating (the star among a work's actions and its five stars); long lists
 drawn only near the window, and Back and Forward returning to where a
 page was. A show
 added to My List isn't followed yet: following comes with
-[automation.md](automation.md#following).
+[automation.md](automation.md#following). Also built: a library's
+Recommended, Collections (one grid, with sort and a search by name) and,
+for films, Box sets; a collection's, box set's and playlist's pages;
+Playlists; the rule builder; pinned rows on Home and a library's home;
+moving in from Plex, in Settings; Settings → Logs; Background work and
+quiet hours; and places beside addresses.
 Not yet: the sign-in page's
 backdrop (the server has no address for art before signing in, so it's
-plain `night`), and the server saying why a session ended (the page
-says it ended, and names the reason once the server gives one); a
+plain `night`); a
 Docker server with nothing mounted told apart (the Libraries step's note
 shows whenever the server runs in Docker), and the transcoder's address
-in its error; the event stream's
-other live updates (matching's and fetching's changes to works after a
-scan among them: they show on the next refresh);
-collections, playlists; "Starring" and the best
-match's works under People in search; candidates' posters (the page's
-policy loads pictures only from the server); uploading artwork;
-splitting copies, merging works and editions; sorts,
-the other filters (year, resolution, dynamic range, from the browse
+in its error; the event stream's `home_changed`, and collections and
+playlists changed elsewhere (they show on the next refresh); "Starring"
+and the best match's works under People in search; uploading artwork;
+splitting copies, merging works and editions; a library's works in
+another order than by title, the other filters (year, resolution, dynamic range, from the browse
 description), saved views and the alphabet bar;
 choosing a player moving what plays here there; Now playing for players
 other than the one chosen, and its seek, tracks and volume; the bar
@@ -122,7 +123,7 @@ copy that plays here as it is, offered when the one asked for can't;
 the works a finished first scan made ready, by kind (the scan's status
 counts files, so Home says how many files are ready); Not matched on
 search's results (they don't say a work's origin), and on a work waiting
-beyond the newest 100 Needs a match lists; end-to-end tests.
+beyond the newest 200 Needs a match lists; end-to-end tests.
 The only first-party client in version 1 ([overview](overview.md#clients)).
 Meets GEN-4 for the web client, and its side of API-2 (the generated
 TypeScript library), AUTO-6 (the calendar) and NOTE-2 (the bell and web
