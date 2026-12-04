@@ -8,6 +8,7 @@ import type { en } from "../locales/en";
 import { Face } from "../signin/Face";
 import { PinPad, pinRefusal, refusedWords, restingFor, typeFocus, usePinSwitch } from "../signin/pin";
 import { picksQuery, useSwitchProfile, type Pick } from "../signin/session";
+import { leaveThen } from "../collections/leaving";
 import { dropLook } from "./look";
 
 type Role = keyof (typeof en)["common"]["roles"];
@@ -106,7 +107,12 @@ export function UserMenu({ me }: { me: Me }) {
           <Icon name="right" className="ml-auto size-5 shrink-0 text-muted" />
         </Link>
         <hr className="my-1 border-line" />
-        <button type="button" className={menuItemClass} onClick={() => signOut.mutate()} disabled={signOut.isPending}>
+        <button
+          type="button"
+          className={menuItemClass}
+          onClick={() => leaveThen(() => signOut.mutate())}
+          disabled={signOut.isPending}
+        >
           {signOut.isPending ? t("signingOut") : t("signOut")}
         </button>
         {signOut.error && <Problem error={signOut.error} />}

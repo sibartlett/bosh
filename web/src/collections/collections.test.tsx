@@ -451,6 +451,20 @@ test("leaving the editor with changes asks first; Cancel and an untouched editor
   );
   await waitFor(() => expect(at.current).toBe("/"));
 
+  // Searching from the top bar asks too; staying keeps the field as it was.
+  cleanup();
+  start("/playlists/new");
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  await user.type(search, "h");
+  await user.click(
+    within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", {
+      name: "Cancel",
+    }),
+  );
+  expect(at.current).toBe("/playlists/new");
+  expect((search as HTMLInputElement).value).toBe("");
+
   // The editor's own Cancel says what it does: no question.
   cleanup();
   start("/playlists/new");

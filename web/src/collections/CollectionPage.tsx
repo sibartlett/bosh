@@ -321,8 +321,10 @@ function Collection_({ id, me }: { id: string; me: Me }) {
               await works.refetch();
             }}
             onRemove={async (row, at) => {
-              // Undo puts it back after the one that was before it.
+              // Undo puts it back after the one that was before it; in a
+              // sorted one, its order puts it back, and nothing moves.
               const before = items[at - 1]?.id;
+              const sorted = collection.sort !== "custom";
               try {
                 await change.removeWork(id, row.key);
                 await works.refetch();
@@ -332,7 +334,9 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                   undo: () =>
                     void change
                       .addWorks(id, [row.key])
-                      .then(() => change.moveWork(id, row.key, before ? { after: before } : { index: 0 }))
+                      .then(() =>
+                        sorted ? undefined : change.moveWork(id, row.key, before ? { after: before } : { index: 0 }),
+                      )
                       .then(
                         () => setNote({ text: t("order.putBack", { title: row.work.title }) }),
                         (error: Error) => setNote({ text: error.message }),

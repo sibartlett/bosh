@@ -530,7 +530,7 @@ Kept per profile, on works, never on copies or files:
 | Watched | Watched or not, times watched, last watched |
 | History | One row per play: the work, copy, device, when, how long, how it played |
 | Rating | The person's own, stored as 1 to 10 for every kind; shown as five stars, half stars allowed (a half star is one point), for every kind. The API and imports use 1 to 10 |
-| My List | Works saved to watch, in the order added: works at the top of their tree (a movie, a show, an artist, a book), never a season, an episode or an extra. Listed the latest added first |
+| My List | Works saved to watch, in the order added: works at the top of their tree (a movie, a show, an artist, a book), never a season, an episode or an extra. Listed the latest added first. A work's card, page and search result say whether it can be listed (`listable`), so a client never guesses from its kind |
 | Edition | The edition last chosen, per work |
 | Tracks | Audio and subtitle choices, per show or per work |
 | Hidden | Works or shows hidden from Continue Watching |

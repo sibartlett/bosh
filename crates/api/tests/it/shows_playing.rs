@@ -795,4 +795,9 @@ async fn a_whole_show_in_a_playlist_queues_its_next_episode_in_turn() {
     let body = json!({ "entry": queue["source"]["next"][0]["id"], "replaces": session });
     let session = s.play(s1e3, body).await["session"].as_str().unwrap().to_owned();
     assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e1]);
+
+    // Watched, the show has nothing left at its place, and the playlist
+    // still goes on after it.
+    s.watched(SAM.profile, s1e3).await;
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e1]);
 }

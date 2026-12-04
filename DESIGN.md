@@ -935,12 +935,13 @@ has the room it needs and a phone gets the whole screen. Its title at
   as checkboxes with where each goes.
 - The foot: **Make the collection** (or Save) and Cancel.
 - **Unsaved changes**: Cancel and the way back leave as they say. Any
-  other link away, with something changed, asks first in the usual
+  other link away, searching from the top bar or Sign out, with something
+  changed, asks first in the usual
   question ([Confirming before what can't be undone](#confirming-before-what-cant-be-undone)):
   "Leave without saving?", "Your changes to Late Night aren’t saved." (or
   "The new collection isn’t made yet."), **Leave without saving** in
   `danger` and Cancel, which has focus and stays. Closing or reloading the
-  tab asks as the browser does.
+  tab asks as the browser does; the browser's Back doesn't ask.
 - **Errors**: Save checks first: a missing name on its field; a condition
   with nothing chosen on its row ("Choose a genre, or remove this
   condition."), focus on the first. Then the server checks the rule; what

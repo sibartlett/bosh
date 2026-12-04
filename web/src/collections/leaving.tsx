@@ -1,8 +1,9 @@
 // Leaving the editor with changes not saved (DESIGN.md, the editor): a
-// link elsewhere asks first, in the app's question before what can't be
-// undone (AskFirst), and closing or reloading the tab asks as the browser
-// does. Cancel, and the way back marked as it (`data-discards`), leave
-// without asking: they say what they do.
+// link elsewhere, the top bar's search and Sign out ask first, in the app's
+// question before what can't be undone (AskFirst), and closing or reloading
+// the tab asks as the browser does. Cancel, and the way back marked as it
+// (`data-discards`), leave without asking: they say what they do. The
+// browser's Back isn't asked about: the app's router can't hold it.
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router";
@@ -24,6 +25,18 @@ function leavingTo(event: MouseEvent, here: string): string | null {
   return there + to.hash;
 }
 
+/** The page asking before it's left, if one is: given what leaving does, and what staying does. */
+let asking: ((leave: () => void, stay?: () => void) => void) | null = null;
+
+/**
+ * Does `leave`, a way out of the page that isn't a link (the search field,
+ * Sign out), once the page with changes not saved has asked; else `stay`.
+ */
+export function leaveThen(leave: () => void, stay?: () => void) {
+  if (asking) asking(leave, stay);
+  else leave();
+}
+
 /**
  * While `unsaved`, leaving asks first. Gives the question to draw, when
  * one is asked; its Leave goes where the link went.
@@ -33,16 +46,19 @@ export function useLeaving(unsaved: boolean, said: string) {
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const here = pathname + search;
-  const [asked, setAsked] = useState<string | null>(null);
+  const [asked, setAsked] = useState<{ leave: () => void; stay?: () => void } | null>(null);
   useEffect(() => {
     if (!unsaved) return;
     const click = (event: MouseEvent) => {
       const to = leavingTo(event, here);
       if (to === null) return;
+      // The router's link goes nowhere once this is set; the click still
+      // reaches the rest (a menu closing on a click outside it).
       event.preventDefault();
-      event.stopPropagation();
-      setAsked(to);
+      setAsked({ leave: () => void navigate(to) });
     };
+    const ask = (leave: () => void, stay?: () => void) => setAsked((was) => was ?? { leave, stay });
+    asking = ask;
     const unload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
       // Older browsers ask only with this set.
@@ -52,19 +68,23 @@ export function useLeaving(unsaved: boolean, said: string) {
     document.addEventListener("click", click, true);
     window.addEventListener("beforeunload", unload);
     return () => {
+      if (asking === ask) asking = null;
       document.removeEventListener("click", click, true);
       window.removeEventListener("beforeunload", unload);
     };
-  }, [unsaved, here]);
+  }, [unsaved, here, navigate]);
   return asked === null ? null : (
     <AskFirst
       title={t("leave.title")}
       confirm={t("leave.leave")}
       onConfirm={() => {
         setAsked(null);
-        void navigate(asked);
+        asked.leave();
       }}
-      onCancel={() => setAsked(null)}
+      onCancel={() => {
+        setAsked(null);
+        asked.stay?.();
+      }}
     >
       <p>{said}</p>
     </AskFirst>
