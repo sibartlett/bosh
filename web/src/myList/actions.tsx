@@ -199,7 +199,7 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
       <button
         ref={trigger}
         type="button"
-        className={`sheet-secondary rate-chip${rating ? "is-rated" : ""}`}
+        className={["sheet-secondary rate-chip", rating && "is-rated"].filter(Boolean).join(" ")}
         aria-label={t("rating.chip", { value: starWords(rating) })}
         aria-expanded={open}
         aria-haspopup="dialog"
@@ -223,7 +223,7 @@ export function RatingButton({ work, onProblem }: { work: WorkDetail; onProblem:
         <p className="menu-head">{t("rating.name")}</p>
         <div
           ref={stars}
-          className={`my-stars${hover !== null ? "is-hover" : ""}`}
+          className={["my-stars", hover !== null && "is-hover"].filter(Boolean).join(" ")}
           role="slider"
           tabIndex={0}
           aria-label={t("rating.name")}
