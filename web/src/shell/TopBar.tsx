@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useMatch, useNavigate, useSearchParams } from "react-router";
 import type { Me } from "../api";
 import { Icon } from "../ui";
+import { leaveThen } from "../collections/leaving";
 import { DeviceMenu } from "./DeviceMenu";
 import { UserMenu } from "./UserMenu";
 
@@ -40,7 +41,7 @@ export function TopBar({ me }: { me: Me }) {
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    go(typed, !!onSearch, true);
+    leaveThen(() => go(typed, !!onSearch, true));
   };
   return (
     <header
@@ -60,8 +61,12 @@ export function TopBar({ me }: { me: Me }) {
           maxLength={200}
           value={typed}
           onChange={(e) => {
-            setTyped(e.target.value);
-            go(e.target.value, !!onSearch);
+            const value = e.target.value;
+            setTyped(value);
+            leaveThen(
+              () => go(value, !!onSearch),
+              () => setTyped(asked),
+            );
           }}
           className="peer h-10 w-full rounded-full border border-line bg-sunken pr-4 pl-10 text-base text-ink placeholder:text-muted wide:pointer-fine:pr-10"
         />

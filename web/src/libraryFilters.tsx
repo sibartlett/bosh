@@ -5,7 +5,7 @@
 // server filters (`watch`, `genre`, `available`); the genres to choose
 // from are the library's (`GET /libraries/{id}/genres`).
 import { useQuery } from "@tanstack/react-query";
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router";
 import { api, call } from "./api";
@@ -51,11 +51,14 @@ export function LibraryFilters({
   filters,
   onChange,
   count,
+  end,
 }: {
   library: string;
   filters: Filters;
   onChange: (next: Filters) => void;
   count: string;
+  /** What goes at the bar's end, as New collection does on Collections' (Scan now). */
+  end?: ReactNode;
 }) {
   const { t } = useTranslation("library");
   const [open, setOpen] = useState(false);
@@ -94,6 +97,7 @@ export function LibraryFilters({
           {chosen.length > 0 ? t("filters.titleCount", { count: chosen.length }) : t("filters.title")}
         </button>
         <span role="status">{count}</span>
+        {end && <span className="tools-end">{end}</span>}
       </div>
       <div id={panel} className="filter-panel" hidden={!open}>
         <label>

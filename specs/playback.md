@@ -922,7 +922,10 @@ all see and change the same one.
   when it's reached, so an episode of
   that show added by hand and played moves the show on past it; an
   episode already in Up next is skipped. For a playlist or a collection,
-  the item after the last of its items played, in its order. The queue's
+  the item after the last of its items played, in its order; a whole show
+  in it is the show's next episode for the profile (what its Play plays),
+  and once that plays it carries on after the show, so each show in it
+  gives one episode in turn. The queue's
   view shows the source's next three: for a show, the next by Next up's
   rules from the episode last played, then on in order, seen episodes
   passed over unless it's going through the show again (the episode
@@ -946,7 +949,10 @@ all see and change the same one.
   its first). A season, a show for Play
   shuffled, a playlist or a collection, its items, in order, up to the
   queue's limit: aired episodes with a copy here, and only what the
-  profile sees.
+  profile sees; a whole show in a playlist or a collection, its next
+  episode, as a show added alone. A show or a season with nothing to play
+  is refused alone, and passed over among other titles (a list played in
+  another order puts its shows in Up next so).
 - **Autoplay**: at the credits marker (else 30 seconds before the end),
   the report's answer names what plays next: Up next's first entry, else
   the source's next. Players count down 10 seconds, with Play now and

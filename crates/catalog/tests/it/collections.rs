@@ -273,6 +273,35 @@ async fn built_in_collections_are_made_once() {
     );
 }
 
+/// A collection listed by title keeps that order until a work in it is
+/// moved; the first move is from the order it was listed in, which becomes
+/// its own.
+#[tokio::test]
+async fn a_sorted_collection_takes_its_listed_order_at_the_first_move() {
+    let (f, [inception, heat, up, _]) = movies().await;
+    let new = NewCollection {
+        library: MOVIES,
+        title: "Late Night".into(),
+        summary: None,
+        rule: None,
+        works: vec![up, inception, heat],
+        builtin: None,
+        kept_by: None,
+    };
+    let late = f.catalog.add_collection(new).await.unwrap();
+    let by_title = CollectionChange { sort: Some("title".into()), ..CollectionChange::default() };
+    let late = f.catalog.change_collection(late.id, by_title).await.unwrap().unwrap();
+    let all = Access::everything();
+    let (works, _) = f.catalog.collection_works(&all, PROFILE, &late, None, 0, 10).await.unwrap();
+    assert_eq!(works, vec![heat, inception, up], "by title");
+    // Up moved to the front of the order shown: the rest stay by title.
+    f.catalog.move_in_collection(late.id, up, MoveTo::Index(0)).await.unwrap().unwrap();
+    let late = f.catalog.collection(late.id).await.unwrap().unwrap();
+    assert_eq!(late.sort, "custom");
+    let (works, _) = f.catalog.collection_works(&all, PROFILE, &late, None, 0, 10).await.unwrap();
+    assert_eq!(works, vec![up, heat, inception]);
+}
+
 #[tokio::test]
 async fn a_manual_collection_keeps_its_order() {
     let (f, [inception, heat, up, paddington]) = movies().await;

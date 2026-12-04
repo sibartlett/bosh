@@ -46,8 +46,9 @@ test("the shell leads to Home, the libraries and Settings, and the page takes fo
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   expect(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href")).toBe("#content");
 
+  // A library opens on Recommended.
   await user.click(await within(nav).findByRole("link", { name: "Movies" }));
-  expect(at.current).toBe("/libraries/l1");
+  expect(at.current).toBe("/libraries/l1/recommended");
   expect(within(nav).getByRole("link", { name: "Movies" }).getAttribute("aria-current")).toBe("page");
   expect(document.activeElement?.id).toBe("content");
   expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
@@ -90,7 +91,7 @@ test("the phone bar links straight to My List and opens a picker for libraries",
   const picker = within(screen.getByRole("dialog", { name: "Libraries" }));
   expect(picker.queryByRole("link", { name: "My List" })).toBeNull();
   await user.click(await picker.findByRole("link", { name: "Movies" }));
-  expect(at.current).toBe("/libraries/l1");
+  expect(at.current).toBe("/libraries/l1/recommended");
   expect(libraries.getAttribute("aria-current")).toBe("location");
   expect(screen.queryByRole("dialog", { name: "Libraries" })).toBeNull();
 });
@@ -298,7 +299,7 @@ test("Back returns to where the page was scrolled, and to the title focus was on
     await user.click(
       within(screen.getByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Movies" }),
     );
-    expect(at.current).toBe("/libraries/l1");
+    expect(at.current).toBe("/libraries/l1/recommended");
     expect(scrolled).toHaveBeenLastCalledWith(0, 0);
     // And Forward again from Back: where each was.
     act(() => at.go(-2));

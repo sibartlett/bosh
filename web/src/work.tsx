@@ -46,7 +46,7 @@ import { markWatched, refreshWatchState, type WatchedChange, type WatchedState }
 import { episodePath } from "./shows/episodes";
 import { ShowPage } from "./shows/ShowPage";
 import { ListButton, RatingButton } from "./myList/actions";
-import { listable } from "./myList/myList";
+import { libraryHome } from "./libraryHome";
 import "./work.css";
 
 type Credit = components["schemas"]["CreditInfo"];
@@ -190,9 +190,7 @@ function Loaded({ work }: { work: WorkDetail }) {
                 choice={choice}
               />
             )}
-            {listable(work.kind) && (
-              <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
-            )}
+            {work.listable && <ListButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />}
             <RatingButton work={work} onProblem={(title) => setFlash({ tone: "problem", title })} />
             <MoreMenu work={work} admin={admin} onDone={setFlash} onMarked={setNote} />
             {work.copies.length > 0 && (
@@ -356,7 +354,7 @@ export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | 
 
 function BackLink({ library, plain }: { library: NonNullable<WorkDetail["library"]>; plain?: boolean }) {
   return (
-    <Link className={plain ? "back" : "back on-art"} to={`/libraries/${library.id}`}>
+    <Link className={plain ? "back" : "back on-art"} to={libraryHome(library)}>
       <Icon name="left" />
       {library.name}
     </Link>

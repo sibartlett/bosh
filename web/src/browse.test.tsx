@@ -358,7 +358,10 @@ test("a work's page says how it will play, and plays it as chosen", async () => 
   expect(screen.getByText("A thief and a detective.")).toBeTruthy();
   expect(screen.getByText("8 min left")).toBeTruthy();
   // Its library is where it goes back to, and current in the sidebar, as the page of something in it.
-  expect(screen.getByRole("link", { name: "Movies", current: true }).getAttribute("href")).toBe("/libraries/l1");
+  // A library opens on Recommended.
+  expect(screen.getByRole("link", { name: "Movies", current: true }).getAttribute("href")).toBe(
+    "/libraries/l1/recommended",
+  );
   // An administrator is told of the offline copy: only they can bring it back.
   const line = screen.getByRole("button", { name: "1080p (4K offline) · English 5.1 · English · Forced subtitles" });
 
@@ -443,7 +446,7 @@ test("search finds titles as the person types, and keeps what was sent", async (
   expect(await screen.findByRole("heading", { level: 1, name: "Search" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "matirx" }).getAttribute("href")).toBe("/search?q=matirx");
   const browse = screen.getByRole("region", { name: "Browse" });
-  expect(within(browse).getByRole("link", { name: "Movies" }).getAttribute("href")).toBe("/libraries/l1");
+  expect(within(browse).getByRole("link", { name: "Movies" }).getAttribute("href")).toBe("/libraries/l1/recommended");
   await user.click(screen.getByRole("button", { name: "Remove “matirx” from recent searches" }));
   expect(screen.queryByRole("link", { name: "matirx" })).toBeNull();
 

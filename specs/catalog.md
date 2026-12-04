@@ -530,7 +530,7 @@ Kept per profile, on works, never on copies or files:
 | Watched | Watched or not, times watched, last watched |
 | History | One row per play: the work, copy, device, when, how long, how it played |
 | Rating | The person's own, stored as 1 to 10 for every kind; shown as five stars, half stars allowed (a half star is one point), for every kind. The API and imports use 1 to 10 |
-| My List | Works saved to watch, in the order added: works at the top of their tree (a movie, a show, an artist, a book), never a season, an episode or an extra. Listed the latest added first |
+| My List | Works saved to watch, in the order added: works at the top of their tree (a movie, a show, an artist, a book), never a season, an episode or an extra. Listed the latest added first. A work's card, page and search result say whether it can be listed (`listable`), so a client never guesses from its kind |
 | Edition | The edition last chosen, per work |
 | Tracks | Audio and subtitle choices, per show or per work |
 | Hidden | Works or shows hidden from Continue Watching |
@@ -646,7 +646,9 @@ Kept per profile, on works, never on copies or files:
   default, `added` or `updated`; `q`: the words a name holds, accents and
   case aside),
   `/api/v1/collections/{id}` (and `/works`, `/works/{work}`,
-  `/works/{work}/position`), `/api/v1/works/{id}/collections`,
+  `/works/{work}/position`: a move in one listed in another order, by
+  title say, is from the order it's listed in, which becomes its own
+  order then, not before), `/api/v1/works/{id}/collections`,
   `/api/v1/playlists` (and `/{id}`, `/{id}/entries`,
   `/{id}/entries/{entry}`, `/{id}/entries/{entry}/position`),
   `/api/v1/works/{id}/playlists`, and
@@ -680,9 +682,8 @@ listed, so its works follow the library:
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.
-- **Labels** in a rule are for those who see labels: administrators, an
-  account's main profile, and a profile without limits
-  ([accounts.md](accounts.md#limits)). Saving
+- **Labels** in a rule are for those who see labels: administrators and
+  an account's main profile ([accounts.md](accounts.md#limits)). Saving
   a playlist rule with a label condition from any other profile answers
   `422` naming the condition, and the builder doesn't offer it.
 - **Checking** names what's wrong, so the editor can draw it on the

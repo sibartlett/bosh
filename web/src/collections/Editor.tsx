@@ -36,6 +36,7 @@ import {
   type Playlist,
 } from "./data";
 import { GroupBox, type BuilderContext } from "./RuleBuilder";
+import { useLeaving } from "./leaving";
 import {
   conditions,
   fieldName,
@@ -155,10 +156,34 @@ function Editor(props: {
   const nameRef = useRef<HTMLInputElement>(null);
   const ruleHead = useRef<HTMLHeadingElement>(null);
   const formId = useId();
+  // What's on the page, to tell whether anything has changed since it opened.
+  const shown = JSON.stringify({
+    name: name.trim(),
+    summary: summary.trim(),
+    smart,
+    rule: smart ? writeRule(rule).json : null,
+    onHome,
+    onLibrary,
+  });
+  const opened = useRef(shown);
   // A kind the library doesn't hold (a rule from elsewhere) is kept as it is.
   useEffect(() => {
-    if (!existingRule && library && !kinds.includes(rule.kind)) setRule((r) => ({ ...r, kind: kinds[0] ?? r.kind }));
+    if (!existingRule && library && !kinds.includes(rule.kind)) {
+      const kind = kinds[0] ?? rule.kind;
+      setRule((r) => ({ ...r, kind }));
+      // Put right as it opened: not a change of the person's.
+      const was = JSON.parse(opened.current) as { rule: { kind?: string } | null };
+      if (was.rule) opened.current = JSON.stringify({ ...was, rule: { ...was.rule, kind } });
+    }
   }, [library?.kind]);
+  const leaving = useLeaving(
+    !saving && shown !== opened.current,
+    existing
+      ? t("leave.changes", { name: existing.title })
+      : target.kind === "collection"
+        ? t("leave.newCollection")
+        : t("leave.newPlaylist"),
+  );
 
   const collections = list.data?.items.filter((c) => c.id !== props.collection?.id) ?? [];
   const context: BuilderContext = {
@@ -400,8 +425,9 @@ function Editor(props: {
   );
   return (
     <div className={showPreview ? "cl-editor has-preview" : "cl-editor"}>
+      {leaving}
       <form id={formId} className="cl-ed-main" onSubmit={(event) => void save(event)} noValidate>
-        <Link className="cl-back" to={back}>
+        <Link className="cl-back" to={back} data-discards>
           <Icon name="left" />
           {t("editor.cancel")}
         </Link>
@@ -612,7 +638,7 @@ function Editor(props: {
                 ? t("editor.makeCollection")
                 : t("editor.makePlaylist")}
           </Button>
-          <Link className={buttonClass("quiet")} to={back}>
+          <Link className={buttonClass("quiet")} to={back} data-discards>
             {t("editor.cancel")}
           </Link>
           {showPreview && (

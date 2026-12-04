@@ -1058,20 +1058,37 @@ impl Catalog {
 
     /// Moves `work` to `index` (from 0) in a manual collection's own order,
     /// which becomes the order it's listed in. `None` if there's no such
-    /// collection, or the work isn't in it.
+    /// collection, or the work isn't in it. One listed in another order (by
+    /// title, say) takes the order it's listed in as its own first, so the
+    /// move is from what was shown; until a move, its order is left as is.
     pub async fn move_in_collection(&self, id: Uuid, work: Uuid, to: MoveTo) -> Result<Option<()>, CatalogError> {
         let mut tx = self.db.write().await?;
-        let Some(kind) =
-            sqlx::query_scalar!("SELECT kind FROM collections WHERE id = ?1", id).fetch_optional(&mut *tx).await?
+        let Some(found) =
+            sqlx::query!("SELECT kind, sort FROM collections WHERE id = ?1", id).fetch_optional(&mut *tx).await?
         else {
             return Ok(None);
         };
-        if kind != "manual" {
+        if found.kind != "manual" {
             return Err(invalid("works", "catalog.collections.notManual"));
         }
+        // As `fixed_works` orders them, for every work in it.
         let mut order = sqlx::query_scalar!(
-            r#"SELECT work_id AS "w!: Uuid" FROM collection_works WHERE collection_id = ?1 ORDER BY position, work_id"#,
-            id
+            r#"WITH held AS (
+                 SELECT w.id, cw.position, lower(w.sort_title) AS title,
+                        COALESCE(w.date, CAST(w.year AS TEXT)) AS released,
+                        (SELECT MAX(v.added) FROM library_works v JOIN collections c ON c.id = cw.collection_id
+                         WHERE v.work_id = w.id AND v.library_id = c.library_id) AS added
+                 FROM collection_works cw JOIN works w ON w.id = cw.work_id
+                 WHERE cw.collection_id = ?1
+               )
+               SELECT id AS "w!: Uuid" FROM held
+               ORDER BY CASE ?2 WHEN 'title' THEN title WHEN 'release' THEN released IS NULL
+                                WHEN 'added' THEN added IS NULL ELSE 0 END,
+                        CASE ?2 WHEN 'release' THEN IFNULL(released, '') WHEN 'added' THEN -IFNULL(added, 0)
+                                ELSE 0 END,
+                        position, title, id"#,
+            id,
+            found.sort
         )
         .fetch_all(&mut *tx)
         .await?;

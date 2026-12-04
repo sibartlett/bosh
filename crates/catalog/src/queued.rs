@@ -50,7 +50,12 @@ pub enum ListKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ListItems {
     pub title: String,
+    /// What plays for each of its items, in its order: a whole show as the
+    /// profile's next episode of it, or the show itself when it has none
+    /// (which no queue takes), so each stays at its item's place.
     pub works: Vec<Uuid>,
+    /// The item each of `works` stands for: the show, for its episode.
+    pub listed: Vec<Uuid>,
 }
 
 impl Catalog {
@@ -139,8 +144,9 @@ impl Catalog {
                     return Ok(None);
                 };
                 let (works, _) = self.collection_works(access, profile, &collection, None, 0, at_most).await?;
-                let works = self.playable_steps(access, profile, &works).await?;
-                Ok(Some(ListItems { title: collection.title, works }))
+                let listed = works;
+                let works = self.playable_steps(access, profile, &listed).await?;
+                Ok(Some(ListItems { title: collection.title, works, listed }))
             }
             ListKind::BoxSet => {
                 let Some(view) = self.box_set(access, id, false).await? else { return Ok(None) };
@@ -151,29 +157,27 @@ impl Catalog {
                     .take(QUEUED_AT_MOST)
                     .collect();
                 let works = self.playable_steps(access, profile, &ids).await?;
-                Ok(Some(ListItems { title: view.set.name, works }))
+                Ok(Some(ListItems { title: view.set.name, works, listed: ids }))
             }
             ListKind::Playlist => {
                 let Some(playlist) = self.playlist(profile, id).await? else { return Ok(None) };
                 let entries = self.playlist_entries(access, &playlist).await?;
                 let ids: Vec<Uuid> = entries.iter().take(QUEUED_AT_MOST).map(|e| e.work).collect();
                 let works = self.playable_steps(access, profile, &ids).await?;
-                Ok(Some(ListItems { title: playlist.title, works }))
+                Ok(Some(ListItems { title: playlist.title, works, listed: ids }))
             }
         }
     }
 
-    /// `works` as a queue plays them, in order: a show as `profile`'s
-    /// next episode of it (left out when it has none).
+    /// `works` as a queue plays them, one for each in order: a show as
+    /// `profile`'s next episode of it, or itself when it has none.
     async fn playable_steps(&self, access: &Access, profile: Uuid, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
         let kinds = self.work_summaries(access, works).await?;
         let mut steps = Vec::with_capacity(works.len());
         for work in works {
             if kinds.get(work).is_some_and(|w| w.kind == "show") {
                 let episodes = self.show_episodes(access, profile, *work).await?;
-                if let Some(next) = crate::show_next(&episodes) {
-                    steps.push(next.episode.id);
-                }
+                steps.push(crate::show_next(&episodes).map_or(*work, |next| next.episode.id));
             } else {
                 steps.push(*work);
             }

@@ -15,6 +15,7 @@ import { BoxSetCard } from "./boxSets/BoxSets";
 import { episodeCode, episodePath } from "./shows/episodes";
 import { knownAs, Portrait } from "./person";
 import { Button, EmptyState, Icon, kindIcon, Problem, Stale } from "./ui";
+import { libraryHome } from "./libraryHome";
 
 /** How long typing pauses before a search is sent. */
 const SEARCH_PAUSE_MS = 250;
@@ -312,7 +313,7 @@ function Start({ recent }: { recent: ReturnType<typeof useRecent> }) {
           <h2 id="browse-heading">{t("start.browse")}</h2>
           <p className="browse-links">
             {libraries.data.items.map((library) => (
-              <Link key={library.id} to={`/libraries/${library.id}`}>
+              <Link key={library.id} to={libraryHome(library)}>
                 <Icon name={kindIcon(library.kind)} />
                 {library.name}
               </Link>

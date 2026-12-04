@@ -2,7 +2,8 @@
 // Play plays its titles in the page's order, and the queue names it ("Next
 // in Late Night"); Shuffle plays one at random and puts the rest in Up next
 // in a random order. A whole show plays on from the profile's next episode
-// (catalog.md#collections-and-playlists): one with none left is passed by.
+// (catalog.md#collections-and-playlists), one of its episodes in turn with
+// the list's other titles: one with none left is passed by.
 // Play goes where the casting and remote control menu says
 // (specs/web.md#casting-and-remote-control), carrying the list with it, so
 // the queue there follows it as it would here.
@@ -29,9 +30,15 @@ export function shuffled<T>(items: readonly T[], random: () => number = Math.ran
   return out;
 }
 
-/** What Up next takes of a list: its films and episodes (a whole show waits for Play, which plays it on). */
+/**
+ * What Up next takes of a list: its films and episodes, and each whole show,
+ * which the server puts in as the profile's next episode of it, in turn
+ * (one with none left passed over).
+ */
 function queueable(works: WorkInfo[]): string[] {
-  return works.filter((w) => w.available && (w.kind === "movie" || w.kind === "episode")).map((w) => w.id);
+  return works
+    .filter((w) => w.kind === "show" || (w.available && (w.kind === "movie" || w.kind === "episode")))
+    .map((w) => w.id);
 }
 
 /** Plays a list from a place in it, or shuffled; says false when there's nothing it can play. */

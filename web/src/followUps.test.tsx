@@ -200,6 +200,7 @@ test("the first page put in place keeps what it pushed out, and where it ended, 
       origin: "provider",
       ids: [],
       watched: false,
+      listable: true,
     })),
   });
   const old = page(["a1", "a2", "a3"], "a3");

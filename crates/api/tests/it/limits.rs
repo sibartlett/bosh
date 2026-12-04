@@ -476,12 +476,9 @@ async fn who_reads_and_sets_limits_and_labels() {
     // The account's main profile and administrators read and set them.
     assert_eq!(s.get("owner", &limits).await.0, StatusCode::OK);
     assert_eq!(s.get("sam", &limits).await.0, StatusCode::OK);
-    // A member no limits keep anything from is an adult's: it reads
-    // labels, for its own rules.
-    assert_eq!(s.get("kid", "/api/v1/labels").await.0, StatusCode::OK);
-    let (status, _) = s.limit_kid(json!({ "libraries": [s.movies] })).await;
-    assert_eq!(status, StatusCode::OK);
-    // The profile itself never reads them, nor, limited, labels.
+    // The profile itself never reads them, nor labels, even with no
+    // limits keeping anything from it (a member's labels are its main
+    // profile's to read).
     let (status, said) = s.get("kid", &limits).await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(said["code"], "forbidden");

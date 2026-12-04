@@ -1350,14 +1350,10 @@ async fn swiftfin_filters_sorts_and_searches_a_library() {
         assert!(s.items(&token, &search(kind, "sev")).await.is_empty(), "{kind}");
     }
 
-    // A member profile without limits is an adult's, and sees labels; a
-    // limited one doesn't: the Tags filter answers none, and the filters
-    // list none.
+    // A member profile doesn't see labels, even with no limits: the Tags
+    // filter answers none, and the filters list none.
     let profile = Uuid::parse_str(&user).unwrap();
     run(&s.db, "UPDATE profiles SET role = 3, main = 0 WHERE id = ?1", profile).await;
-    assert_eq!(names(&s.items(&token, &shows("tags=Office")).await), ["Severance"]);
-    let limited = limits::Limits { hidden: vec!["Gore".into()], ..limits::Limits::default() };
-    s.limits.set(profile, limited).await.unwrap();
     assert!(s.items(&token, &shows("tags=Office")).await.is_empty());
     let filters = s.get(&token, &format!("/Items/Filters2?parentId={library}")).await;
     assert_eq!(filters["Tags"], json!([]));

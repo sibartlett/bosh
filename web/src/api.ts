@@ -11,7 +11,7 @@ export type Library = components["schemas"]["LibraryInfo"];
 /** A work as a list shows it: a library's or a row's. */
 export type WorkInfo = components["schemas"]["WorkInfo"];
 /** A work as a card shows it: a list's, or what a search found. */
-export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "available" | "poster"> &
+export type WorkSummary = Pick<WorkInfo, "id" | "kind" | "title" | "year" | "available" | "poster" | "listable"> &
   Partial<
     Pick<
       WorkInfo,

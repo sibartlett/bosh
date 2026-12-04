@@ -25,7 +25,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import type { Me, WorkSummary } from "../api";
-import { listable, refreshList, setListed } from "../myList/myList";
+import { refreshList, setListed } from "../myList/myList";
 import { usePlayWhere } from "../play";
 import { QueueMenuItems, useQueueTarget } from "../queue/QueueMenuItems";
 import { showQuery } from "../shows/progress";
@@ -316,7 +316,7 @@ function CardMenuPanel(props: {
           <Icon name="play" />
           <span>{work.resume ? t("player:play.resume") : t("player:play.play")}</span>
         </button>
-        {listable(work.kind) && (
+        {work.listable && (
           <button type="button" aria-pressed={listed} onClick={() => void toggleList()}>
             <Icon name={listed ? "check" : "myList"} />
             <span>{listed ? t("myList:inList") : t("myList:addToList")}</span>

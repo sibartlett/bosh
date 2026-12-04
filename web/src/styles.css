@@ -200,26 +200,37 @@
 }
 
 /* Selects draw the field's own chevron (DESIGN.md#form-fields-and-errors), in
-   `ink-soft`, rather than the browser's arrow. Outside the layers, so it
-   holds over a select's padding utilities. */
+   `ink-soft`, rather than the browser's arrow: two strokes drawn from the
+   theme's own colour, so every theme, light or dark, has it. Outside the
+   layers, so it holds over a select's padding utilities. */
 select {
   appearance: none;
   padding-inline-end: 2.5rem;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23405347' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E");
+  background-image:
+    linear-gradient(
+      45deg,
+      transparent calc(50% - 1px),
+      var(--color-ink-soft) calc(50% - 1px),
+      var(--color-ink-soft) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    ),
+    linear-gradient(
+      135deg,
+      transparent calc(50% - 1px),
+      var(--color-ink-soft) calc(50% - 1px),
+      var(--color-ink-soft) calc(50% + 1px),
+      transparent calc(50% + 1px)
+    );
   background-repeat: no-repeat;
-  background-size: 1.25rem;
-  background-position: right 0.75rem center;
+  background-size: 6px 6px;
+  background-position:
+    right calc(0.75rem + 9px) center,
+    right calc(0.75rem + 3px) center;
 }
 select:dir(rtl) {
-  background-position: left 0.75rem center;
-}
-:root[data-theme="dark"] select {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c0cdbf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E");
-}
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) select {
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23c0cdbf' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 10l5 5 5-5'/%3E%3C/svg%3E");
-  }
+  background-position:
+    left calc(0.75rem + 3px) center,
+    left calc(0.75rem + 9px) center;
 }
 select[multiple],
 select[size]:not([size="1"]) {
@@ -250,4 +261,23 @@ select[size]:not([size="1"]) {
     text-align: center;
     line-height: 1.2;
   }
+}
+
+/* WebKit's clear button in a search field, drawn in the theme's `ink-soft`
+   rather than the browser's own grey or white. */
+input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 1rem;
+  height: 1rem;
+  margin-inline-start: 0.25rem;
+  background-color: var(--color-ink-soft);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round'%3E%3Cpath d='M6 6l12 12M18 6L6 18'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+  cursor: pointer;
+}
+input[type="search"]::-webkit-search-cancel-button:hover {
+  background-color: var(--color-ink);
 }

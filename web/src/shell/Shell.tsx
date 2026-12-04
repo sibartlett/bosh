@@ -28,6 +28,7 @@ import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
 import { isSidebarKey, onTv, toggleSidebar, useSidebarCollapsed } from "./sidebar";
+import { libraryHome } from "../libraryHome";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
 
@@ -565,7 +566,7 @@ function LibraryLink({ library, initial }: { library: Library; initial?: boolean
   // Read for the redraw when the language changes; the tag is locale()'s.
   useTranslation();
   return (
-    <Link to={`/libraries/${library.id}`} aria-current={current(library.id)} className={navItem}>
+    <Link to={libraryHome(library)} aria-current={current(library.id)} className={navItem}>
       <Icon name={kindIcon(library.kind)} className="size-5" />
       <span className="rail-name truncate">{library.name}</span>
       {initial && (
@@ -631,7 +632,7 @@ function BottomBar({ libraries, live }: { libraries: Library[]; live: boolean })
         {libraries.map((library) => (
           <Link
             key={library.id}
-            to={`/libraries/${library.id}`}
+            to={libraryHome(library)}
             aria-current={current(library.id)}
             className={menuItemClass}
             onClick={() => setOpen(false)}

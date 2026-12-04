@@ -32,6 +32,7 @@ const tenet = {
   credits: [],
   copies: [],
   in_my_list: false,
+  listable: true,
   rating: null,
 };
 
@@ -93,8 +94,9 @@ test("My List on a film's page puts it in the list and takes it out", async () =
   expect(listed).toBe(false);
 });
 
-test("an episode's page can be rated but has no My List", async () => {
-  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, kind: "episode" } }) });
+test("a page the server says My List can't hold can be rated but has no My List", async () => {
+  // The server decides (an episode, a season, an extra), not the kind.
+  signedIn({ "GET /api/v1/works/w1": () => ({ status: 200, body: { ...tenet, kind: "episode", listable: false } }) });
   start("/works/w1");
   expect(await screen.findByRole("button", { name: "Your rating: Not rated" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "My List" })).toBeNull();

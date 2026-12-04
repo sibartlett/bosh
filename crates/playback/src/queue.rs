@@ -966,9 +966,25 @@ impl Playback {
             }
         };
         let Some(items) = items else { return Ok(Vec::new()) };
-        // After where the last played is, else its first place in it.
+        // After where the last played is, else its first place in it. An
+        // episode played for a whole show in it stands at the show's place,
+        // whichever of its episodes stands there now (playback.md#the-queue).
+        let show_of_last = match last {
+            Some((work, at)) if at.is_none_or(|at| items.works.get(at) != Some(&work)) => {
+                let titles = self.inner_catalog().queue_titles(access, &[work]).await?;
+                titles.into_iter().find(|t| t.id == work).and_then(|t| t.show_id)
+            }
+            _ => None,
+        };
+        // Where it was played, as itself or for its whole show; else its
+        // own place wherever it is now, else its show's.
+        let own = |at: &usize, work: Uuid| items.works.get(*at) == Some(&work);
+        let show = |at: &usize| show_of_last.is_some_and(|show| items.listed.get(*at) == Some(&show));
         let at = last.and_then(|(work, at)| {
-            at.filter(|at| items.works.get(*at) == Some(&work)).or_else(|| items.works.iter().position(|w| *w == work))
+            at.filter(|at| own(at, work))
+                .or_else(|| at.filter(show))
+                .or_else(|| (0..items.works.len()).find(|at| own(at, work)))
+                .or_else(|| (0..items.works.len()).find(show))
         });
         let after = at.map_or(0, |at| at + 1);
         let candidates: Vec<(usize, Uuid)> =
@@ -976,7 +992,7 @@ impl Playback {
         let today = today(self.inner_context());
         let mut next = Vec::new();
         // In pages, as some may not be queueable (an extra in a
-        // collection).
+        // collection, a show with nothing left).
         for page in candidates.chunks(SOURCE_SHOWN * 4) {
             let works: Vec<Uuid> = page.iter().map(|(_, w)| *w).collect();
             let titles = self.inner_catalog().queue_titles(access, &works).await?;
@@ -1052,10 +1068,13 @@ impl Playback {
     }
 
     /// The titles `works` add, as `access` (and each of `group`'s) sees
-    /// them, in order: a film or an episode itself; a playlist or a
-    /// collection, its items (what isn't queued in it left out). A title it
-    /// doesn't see answers [`QueueError::NotFound`], one never queued
-    /// [`QueueError::NotQueueable`]. [`ADD_AT_MOST`] at most.
+    /// them, in order: a film or an episode itself; a show its next
+    /// episode, a season its episodes; a playlist or a collection, its
+    /// items (what isn't queued in it left out). A title it doesn't see
+    /// answers [`QueueError::NotFound`], one never queued
+    /// [`QueueError::NotQueueable`]; a show or a season with nothing to
+    /// play is that alone, and passed over among others. [`ADD_AT_MOST`]
+    /// at most.
     async fn titles_to_add(
         &self,
         profile: Uuid,
@@ -1079,8 +1098,10 @@ impl Playback {
                     let items = catalog.queue_titles(access, &episodes).await?;
                     let before = titles.len();
                     titles.extend(items.into_iter().filter(|t| queueable(t, &today)).take(room));
-                    // Nothing to play in it: as a title never queued.
-                    if titles.len() == before {
+                    // Nothing to play in it: as a title never queued, alone;
+                    // among others (a list's shows put in Up next), passed
+                    // over.
+                    if titles.len() == before && works.len() == 1 {
                         return Err(QueueError::NotQueueable);
                     }
                     continue;
@@ -1101,7 +1122,8 @@ impl Playback {
                         .ok_or(QueueError::NotFound)?,
                 },
             };
-            // In its order, a title in it twice added twice.
+            // In its order, a title in it twice added twice, a whole show
+            // as its next episode.
             let room = ADD_AT_MOST - titles.len();
             let items = catalog.queue_titles(access, &list.works).await?;
             let items: Vec<&QueueTitle> = items.iter().filter(|t| queueable(t, &today)).collect();
