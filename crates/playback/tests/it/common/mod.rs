@@ -92,6 +92,8 @@ pub struct Fake {
     pub prefetched: Arc<Mutex<Vec<Prefetch>>>,
     /// Files whose keyframes were asked to be indexed.
     pub indexed: Arc<Mutex<Vec<String>>>,
+    /// Reads ahead are put off, as while a playback starts.
+    pub puts_off_reads: Arc<Mutex<bool>>,
 }
 
 /// A file read ahead: its path, and where from.
@@ -131,6 +133,7 @@ impl Fake {
             reading: Arc::default(),
             prefetched: Arc::default(),
             indexed: Arc::default(),
+            puts_off_reads: Arc::default(),
         }
     }
 
@@ -387,6 +390,10 @@ async fn prefetch(State(fake): State<Fake>, headers: HeaderMap, Json(request): J
         return error(StatusCode::UNAUTHORIZED, "unauthorized");
     }
     fake.prefetched.lock().unwrap().push((request.path, request.start_ms));
+    if *fake.puts_off_reads.lock().unwrap() {
+        return Json(Prefetched { skipped: Some("a playback is starting".into()), ..Prefetched::default() })
+            .into_response();
+    }
     Json(Prefetched { bytes: 4 << 20, ..Prefetched::default() }).into_response()
 }
 

@@ -94,6 +94,8 @@ const SEGMENT_SECONDS: f64 = 4.0;
 /// A file read ahead for a profile ([`Playback::read_ahead`]) isn't read
 /// ahead again for it, from the same place, this soon: it's in the cache.
 const READ_AHEAD_AGAIN: Duration = Duration::from_secs(60);
+/// Reads ahead remembered at most, for every profile.
+const READS_AHEAD_KEPT: usize = 4096;
 /// Reads ahead under way at once, for every profile.
 const READING_AHEAD_AT_MOST: usize = 4;
 /// How long a direct play holds the transcoder's background work, renewed
@@ -285,9 +287,9 @@ pub(crate) struct State {
     keys: HashMap<String, Uuid>,
     /// Each profile's play requests in the last second.
     plays: HashMap<Uuid, VecDeque<Duration>>,
-    /// What each profile last had read ahead ([`Playback::read_ahead`]),
+    /// What each profile had read ahead lately ([`Playback::read_ahead`]),
     /// and when.
-    read_ahead: HashMap<Uuid, (String, Duration)>,
+    read_ahead: HashMap<(Uuid, String), Duration>,
     /// Reads ahead under way.
     reading_ahead: usize,
     networks: Option<NetworkMemory>,
@@ -1398,28 +1400,26 @@ impl Playback {
         let Ok(path) = path.into_os_string().into_string() else { return Ok(false) };
         // Within ten seconds is the same place: a read covers more.
         let what = format!("{}@{}", path, offset / 10_000);
+        let key = (who.profile, what);
         {
             let now = self.now();
             let mut state = self.state();
-            if state
-                .read_ahead
-                .get(&who.profile)
-                .is_some_and(|(was, at)| *was == what && now.saturating_sub(*at) < READ_AHEAD_AGAIN)
-            {
+            if state.read_ahead.get(&key).is_some_and(|at| now.saturating_sub(*at) < READ_AHEAD_AGAIN) {
                 return Ok(false);
             }
             // A few at a time: each holds a request to the transcoder, which
-            // reads one file at a time.
+            // reads one file at a time. Refused as too many, it may be asked
+            // again at once.
             if state.reading_ahead >= READING_AHEAD_AT_MOST {
-                return Ok(false);
+                return Err(PlayError::TooMany);
             }
-            if state.read_ahead.len() >= PROFILES_AT_MOST && !state.read_ahead.contains_key(&who.profile) {
-                state.read_ahead.retain(|_, (_, at)| now.saturating_sub(*at) < READ_AHEAD_AGAIN);
-                if state.read_ahead.len() >= PROFILES_AT_MOST {
-                    return Ok(false);
+            if state.read_ahead.len() >= READS_AHEAD_KEPT {
+                state.read_ahead.retain(|_, at| now.saturating_sub(*at) < READ_AHEAD_AGAIN);
+                if state.read_ahead.len() >= READS_AHEAD_KEPT {
+                    return Err(PlayError::TooMany);
                 }
             }
-            state.read_ahead.insert(who.profile, (what.clone(), now));
+            state.read_ahead.insert(key.clone(), now);
             state.reading_ahead += 1;
         }
         // Its video copied: cut at the file's keyframes, which a file without
@@ -1431,7 +1431,6 @@ impl Playback {
             .and_then(|s| s.video.as_ref())
             .is_some_and(|v| v.mode == VideoMode::Copy);
         let this = self.clone();
-        let profile_id = who.profile;
         tokio::spawn(async move {
             let put_off = match transcoder.prefetch(&path, offset).await {
                 Ok(read) => {
@@ -1441,13 +1440,17 @@ impl Playback {
                         read.elapsed_ms,
                         read.skipped.as_ref().map(|why| format!(" (skipped: {why})")).unwrap_or_default()
                     );
-                    read.skipped.is_some()
+                    read.skipped.is_some() || read.stopped
                 }
                 // Older transcoders don't read ahead: nothing lost, and
                 // not asked again sooner.
-                Err(err) => {
-                    tracing::debug!("the transcoder can't read ahead: {err}");
+                Err(err @ TranscoderError::Refused { status: 404 | 405, .. }) => {
+                    tracing::debug!("the transcoder doesn't read ahead: {err}");
                     false
+                }
+                Err(err) => {
+                    tracing::debug!("the transcoder can't read ahead now: {err}");
+                    true
                 }
             };
             if copied && let Err(err) = transcoder.keyframes(&path).await {
@@ -1455,9 +1458,10 @@ impl Playback {
             }
             let mut state = this.state();
             state.reading_ahead = state.reading_ahead.saturating_sub(1);
-            // Put off (a playback was starting): it may be asked again.
-            if put_off && state.read_ahead.get(&profile_id).is_some_and(|(was, _)| *was == what) {
-                state.read_ahead.remove(&profile_id);
+            // Put off or cut short (a playback was starting, the
+            // transcoder unreachable): it may be asked again.
+            if put_off {
+                state.read_ahead.remove(&key);
             }
         });
         Ok(true)

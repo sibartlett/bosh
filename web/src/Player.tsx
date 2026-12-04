@@ -431,7 +431,8 @@ export function PlayerPage(props: {
           // on muted where sound is refused: nobody may be there to turn
           // it on.
           setReplaced(!!ask.replaces && !ask.entry);
-          setAutoplayed(ask.autoplayed ? decided.session : null);
+          // Played again after a failure, it still does.
+          setAutoplayed((was) => (ask.autoplayed || (!!ask.replaces && ask.replaces === was) ? decided.session : null));
           setDecision(decided);
           // A list shuffled: the rest of it in Up next, once, in its order.
           const rest = opened?.then;

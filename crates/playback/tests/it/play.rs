@@ -341,9 +341,28 @@ async fn reading_ahead_reads_the_file_that_would_play_from_where_it_would_start_
     assert!(fake.jobs.lock().unwrap().is_empty() && s.playback.sessions() == 0, "no stream, no session");
     // Asked again (Play pointed at), it's read already.
     assert!(!s.playback.read_ahead(sam_on(PHONE), request.clone()).await.unwrap());
-    // From elsewhere, it's read again.
-    request.start_ms = Some(0);
-    assert!(s.playback.read_ahead(sam_on(PHONE), request).await.unwrap());
+    // From elsewhere, it's read too.
+    let mut start = request.clone();
+    start.start_ms = Some(0);
+    assert!(s.playback.read_ahead(sam_on(PHONE), start).await.unwrap());
+    // A read the transcoder put off (a playback was starting) may be asked
+    // again at once.
+    *fake.puts_off_reads.lock().unwrap() = true;
+    let mut later = request.clone();
+    later.start_ms = Some(1_200_000);
+    assert!(s.playback.read_ahead(sam_on(PHONE), later.clone()).await.unwrap());
+    // Once the transcoder has answered (counted with plays: ten a second).
+    let mut again = false;
+    for _ in 0..100 {
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        if fake.prefetched.lock().unwrap().len() == 3
+            && matches!(s.playback.read_ahead(sam_on(PHONE), later.clone()).await, Ok(true))
+        {
+            again = true;
+            break;
+        }
+    }
+    assert!(again, "asked again once put off");
 }
 
 #[tokio::test]

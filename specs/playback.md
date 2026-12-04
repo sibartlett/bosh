@@ -721,9 +721,10 @@ them read before the play is asked for.
   pointed at or focused, for that one; never for Play sent to another
   player. The client asks the same read once every ten seconds at most;
   the server reads it once a minute at most per profile, unless the
-  transcoder put it off. Asks count with the profile's play requests (ten
-  a second), and the server has four reads under way at most. A file at
-  an address isn't read ahead.
+  transcoder put it off or cut it short (a playback started). Asks count with the profile's play requests (ten
+  a second), and the server has four reads under way at most (more are
+  refused as too many, and may be asked again at once). A file at an
+  address isn't read ahead.
 - The transcoder reads ahead as background work: one file at a time, ten
   seconds at most, and never while a playback starts (it puts the read
   off).
