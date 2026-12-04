@@ -292,7 +292,8 @@ fn stream_address(key: &str, delivery: Delivery) -> String {
 }
 
 /// Watches a channel: joins its tuner, or starts one on the best feed with
-/// a connection free (live.md#tuning). What the device played ends. With
+/// a connection free (live.md#tuning). What the device played ends once
+/// it plays. With
 /// none free, `no_connection_free` says what holds each, and whether the
 /// caller may take one over (`take_over`).
 #[utoipa::path(
@@ -342,11 +343,6 @@ pub(crate) async fn watch(
     if let Err(err) = tuning.fits(caller.profile, body.device, streams) {
         return tune_error(err, &caller);
     }
-    // One thing plays on a device: its film ends, freeing its conversion
-    // for the channel's.
-    if let Some(playback) = state.playback.get() {
-        playback.end_device(caller.profile, body.device).await;
-    }
     crate::history::describe_browser(&state, &headers, body.device).await;
     let request = Watch {
         viewer: Viewer { account: caller.account, profile: caller.profile, admin: caller.admin, name },
@@ -367,6 +363,12 @@ pub(crate) async fn watch(
         Ok(watching) => watching,
         Err(err) => return tune_error(err, &caller),
     };
+    // One thing plays on a device: its film ends once the channel plays, so
+    // a channel that fails to start leaves the film playing (as a change of
+    // channel leaves the one before, live.md#tuning).
+    if let Some(playback) = state.playback.get() {
+        playback.end_device(caller.profile, body.device).await;
+    }
     let session = match tuning.state_of(caller.profile, watching.session) {
         Ok(session) => session,
         Err(err) => return gone(err),

@@ -74,6 +74,10 @@ pub(crate) struct TunerState {
     pub last_activity: Duration,
     /// Bytes counted at the start of the rate's window, and the last rate.
     pub rate: (Duration, u64, u64),
+    /// A feed to move to, by its place in `feeds`, at the next kick: its
+    /// own smaller picture for a player that can't decode the one pulled
+    /// ([`super::Tuning::smaller`]).
+    pub switch_to: Option<usize>,
 }
 
 impl Tuner {
@@ -155,6 +159,8 @@ enum Outcome {
     /// The pause buffer can't be written: no feed would play, and none is
     /// to blame.
     Failed,
+    /// Asked to move to another feed (`switch_to`).
+    Switch,
 }
 
 /// Pulls the tuner's feed while it lives, connecting again when it breaks
@@ -182,6 +188,27 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         }
         let why = match outcome {
             Outcome::Stopped => break,
+            Outcome::Switch => {
+                // Moved, in the same buffer at the same place, as a failover
+                // is; the feed it left may be failed over to again.
+                let to = tuner.state().switch_to.take();
+                if let Some(index) = to
+                    && let Some(provider) = inner.provider(tuner.feeds[index].provider)
+                {
+                    let name = inner.live.provider_name(tuner.feeds[index].provider).await;
+                    let mut state = tuner.state();
+                    state.feed = index;
+                    state.provider = provider;
+                    state.provider_name = name;
+                    state.tried = vec![index];
+                    state.connected = false;
+                }
+                inner.tuner_changed(&tuner);
+                writer.new_stream();
+                failures = 0;
+                played = false;
+                continue;
+            }
             Outcome::Failed => {
                 // Its viewers are told the channel can't be watched now.
                 tuner.state().offline = true;
@@ -279,11 +306,17 @@ async fn attempt(
     // Held while the stream is read: dropped, the provider's connection
     // closes.
     let _lease = tuned.lease;
+    if tuner.state().switch_to.is_some() {
+        return Outcome::Switch;
+    }
     tuner.state().last_byte = inner.now();
     loop {
         let chunk = tokio::select! {
             chunk = stream.next() => chunk,
             () = tuner.kick.notified() => {
+                if tuner.state().switch_to.is_some() {
+                    return Outcome::Switch;
+                }
                 return Outcome::Broke(format!("the provider sent nothing for {} s", inner.timings.stall.as_secs()));
             }
             _ = stop.changed() => return Outcome::Stopped,

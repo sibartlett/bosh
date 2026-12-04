@@ -237,6 +237,11 @@ is paged.
 
   Pins are the profile's own, kept with Favorites. Every channel, by
   number, is one choice away, not the default.
+- **Watched most in the home.** A profile with nothing of its own yet is
+  shown the channels watched most in the home this week, of those it
+  sees: the channel list and the guide take `watched_most=true`, most
+  watched first. The server counts each watch of a channel, a day at a
+  time, for the whole home and never by whom.
 - **Paged everywhere.** Clients never get a whole lineup:
   - The guide is asked for a window of rows (at most 100 channels) and a
     window of time.
@@ -596,7 +601,11 @@ Wave 2 settled these:
   holds it, and where that connection has to be let go for the new
   channel, it ends then. Of two changes at once on a device, the one
   asked later stays, whichever plays first: the earlier is answered
-  `410` with `reason: replaced`. Watching records the channel for Recently watched.
+  `410` with `reason: replaced`. A film on the device ends the same way,
+  once the channel plays, so a channel that fails to start leaves the film
+  playing. Watching records the channel for Recently watched, and counts
+  it for the home's Watched most (`live_plays`: a count a channel a day,
+  not whose, kept a week).
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)
   when the device lists `ts` and plays the PMT's codecs (a starting tuner
   is waited for, 15 s at most, to know them); else the transcoder's HLS
@@ -614,6 +623,21 @@ Wave 2 settled these:
   `{ smaller: false }` where the picture isn't known to be taller (no transcoder, a radio
   channel, a channel made for a 1080-line screen). The smaller channel
   ends with the last session that asked for it, and with the tuner.
+  - **The channel's own 1080p feed first.** Where the session is the only
+    one on its tuner (no other viewer, no recording), the channel has a
+    feed whose name says 1080p (FHD), and that feed's provider has a
+    connection free (the tuner's own counts as free, as it's let go),
+    the tuner moves to that feed, written on in the same buffer as a
+    failover is, and the channel's HLS is made again from it at the next
+    read. The picture then comes from the source and the transcoder does
+    far less. Quality is read only from feed names, so a mislabeled feed
+    may still need the smaller picture. Not moved within the first bytes'
+    wait (15 s), the smaller channel is made as above. A tuner others
+    share keeps its feed: their picture isn't changed for one player.
+  - **What's held.** A live channel made for the session after it asked
+    holds only what came since: its state's `held_ms` is no more than
+    that, so its player's bar doesn't offer a pause buffer it can't
+    reach.
 - **The pause buffer** is on disk in `cache/live/<tuner>`, files of 2 to
   8 s cut at keyframes, bounded by time (`buffer_minutes`, 1 to 60,
   default 5) and by size (`buffer_megabytes`, 64 to 65,536, default

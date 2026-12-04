@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id: Uuid\", c.name, c.number, c.group_id AS \"group_id: Uuid\", c.quality,\n                      c.logo_url IS NOT NULL AS \"logo!: bool\", c.offline,\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\"\n               FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))\n                 AND (?3 IS NULL OR c.group_id = ?3)\n                 AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))\n                 AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))\n                 AND (?7 IS NULL OR c.name LIKE ?7 ESCAPE '\\' OR c.number = ?8)\n               ORDER BY CASE WHEN ?5 = 1 THEN\n                            -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)\n                        ELSE c.rank END, c.rank\n               LIMIT ?9 OFFSET ?10",
+  "query": "SELECT c.id AS \"id: Uuid\", c.name, c.number, c.group_id AS \"group_id: Uuid\", c.quality,\n                      c.logo_url IS NOT NULL AS \"logo!: bool\", c.offline,\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\"\n               FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))\n                 AND (?3 IS NULL OR c.group_id = ?3)\n                 AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))\n                 AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))\n                 AND (?7 IS NULL OR c.name LIKE ?7 ESCAPE '\\' OR c.number = ?8)\n                 AND (?11 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?12))\n               ORDER BY CASE WHEN ?5 = 1 THEN\n                            -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)\n                        WHEN ?11 = 1 THEN\n                            -(SELECT SUM(p.plays) FROM live_plays p WHERE p.channel_id = c.id AND p.day > ?12)\n                        ELSE c.rank END, c.rank\n               LIMIT ?9 OFFSET ?10",
   "describe": {
     "columns": [
       {
@@ -83,7 +83,7 @@
       }
     ],
     "parameters": {
-      "Right": 10
+      "Right": 12
     },
     "nullable": [
       false,
@@ -96,5 +96,5 @@
       false
     ]
   },
-  "hash": "e4ffb9530825e01218ad32ea2acc4fb80ef0153335ee2ced8a1adb082fb1e23a"
+  "hash": "7b8c4e822e4ec23932b89f56f8b1c70f0f99b59829d60433c5184aa212db7b9d"
 }

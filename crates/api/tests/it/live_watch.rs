@@ -1,7 +1,7 @@
 //! Watching Live TV through the API: a session started, its raw stream
 //! read, reported and stopped; a profile limited to its groups refused a
 //! channel outside them; No connection free, saying what holds each, and
-//! taking one over; Recently watched; a profile's streams limit; a session
+//! taking one over; Recently watched and Watched most; a profile's streams limit; a session
 //! ended once its profile's groups no longer have its channel; a player
 //! saying it's in the small player; the providers' connections in use; and
 //! a provider's address never sent.
@@ -225,6 +225,9 @@ async fn a_channel_is_watched_read_reported_and_stopped() {
     // Recently watched has it (#276).
     let (_, recent) = s.json("sam", Method::GET, "/api/v1/live/channels?recent=true", None).await;
     assert_eq!(recent["items"][0]["name"], "News 24", "{recent}");
+    // And the home's Watched most, to anyone in it.
+    let (_, most) = s.json("owner", Method::GET, "/api/v1/live/channels?watched_most=true", None).await;
+    assert_eq!((most["total"].as_i64(), most["items"][0]["name"].as_str()), (Some(1), Some("News 24")), "{most}");
 
     // Stopped on purpose: its connection is let go at once; its player's
     // next report learns it ended.

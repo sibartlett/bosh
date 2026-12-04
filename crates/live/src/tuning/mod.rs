@@ -368,6 +368,10 @@ struct Session {
     /// When its watch was asked, in order: of two on a device, the later
     /// stays.
     zap: u64,
+    /// Since when what it reads holds the channel, where that's later than
+    /// the pause buffer's start: a live channel the transcoder made for it
+    /// only after it asked for a smaller picture.
+    held_from: Option<Duration>,
 }
 
 struct State {
@@ -579,6 +583,7 @@ impl Tuning {
             smaller: None,
             replaces: watch.replaces,
             zap,
+            held_from: None,
         };
         let (profile, device) = (watch.viewer.profile, watch.device);
         let on_it = |s: &Session| s.viewer.profile == profile && s.device == device && s.id != id;
@@ -708,10 +713,27 @@ impl Tuning {
         if !made.is_some_and(|made| made > i64::from(lines)) {
             return Ok(false);
         }
+        // The channel's own 1080p feed, where it has one and its provider a
+        // connection free: the picture comes from the source, and the
+        // transcoder does far less. Only for a tuner no one else uses.
+        if lines == SMALLER && self.0.to_own_smaller(&tuner, id, &transcoder).await {
+            let mut state = self.0.state();
+            let now = self.0.now();
+            return match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
+                Some(session) => {
+                    session.held_from = Some(now);
+                    Ok(true)
+                }
+                None => Err(gone_by_id(&state, profile, id)),
+            };
+        }
+        let now = self.0.now();
         let mut state = self.0.state();
         match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
             Some(session) if session.smaller.is_none() => {
                 session.smaller = Some(lines);
+                // Its channel holds only what comes from now.
+                session.held_from = Some(now);
                 tuner.ask(lines, true);
                 tracing::info!(channel = %tuner.channel.id, session = %id, "a player asked for the channel at {lines}p");
             }
@@ -896,6 +918,21 @@ impl Tuning {
             tuner.halt();
         }
         Ok(())
+    }
+
+    /// Stops `profile`'s sessions on `device` on purpose, as its player
+    /// would: a switch of profile on the device, once it's made. How many.
+    pub fn leave_device(&self, profile: Uuid, device: Uuid) -> usize {
+        let ids: Vec<Uuid> = {
+            let state = self.0.state();
+            state
+                .sessions
+                .values()
+                .filter(|s| s.viewer.profile == profile && s.device == device)
+                .map(|s| s.id)
+                .collect()
+        };
+        ids.into_iter().filter(|id| self.leave(profile, *id, true).is_ok()).count()
     }
 
     /// Ends what `profile` watches on `device`: a film started there.
@@ -1454,13 +1491,18 @@ impl Inner {
 
     fn session_state(&self, session: &Session) -> SessionState {
         let tuner = session.tuner.state();
+        let mut bounds = session.tuner.buffer.bounds();
+        if let Some(from) = session.held_from {
+            let since = u64::try_from(self.now().saturating_sub(from).as_millis()).unwrap_or(u64::MAX);
+            bounds.held_ms = bounds.held_ms.min(since);
+        }
         SessionState {
             session: session.id,
             channel: session.tuner.channel.clone(),
             delivery: session.delivery,
             state: session.state,
             behind_ms: self.behind(session),
-            bounds: session.tuner.buffer.bounds(),
+            bounds,
             now: None,
             failing_over: tuner.failing_over,
             connected: tuner.connected,
@@ -1936,6 +1978,7 @@ impl Inner {
                 last_byte: now,
                 last_activity: now,
                 rate: (now, 0, 0),
+                switch_to: None,
             }),
             stop: watch::channel(false).0,
             kick: Notify::new(),
@@ -2073,6 +2116,85 @@ impl Inner {
     /// provider has a connection free, the tuner's own counted free.
     /// The tuner is moved to it at once, nothing awaited between deciding
     /// and moving, so a background retry sees its provider taken.
+    /// Moves `tuner`, which only the session `id` watches, to the
+    /// channel's own 1080p feed (as its feed's name says) where that feed's
+    /// provider has a connection free, and waits for it to play. Its HLS is
+    /// then made again from it. Whether it moved.
+    async fn to_own_smaller(&self, tuner: &Arc<Tuner>, id: Uuid, transcoder: &Transcoder) -> bool {
+        let alone = {
+            let state = self.state();
+            state.sessions.values().all(|s| s.tuner.id != tuner.id || s.id == id)
+                && !state.recordings.contains_key(&tuner.id)
+                && !state.joining.contains_key(&tuner.id)
+        };
+        let current = tuner.state().feed;
+        if !alone || tuner.feeds.get(current).is_some_and(|f| f.quality == Some(Quality::Fhd)) {
+            return false;
+        }
+        let mut order: Vec<usize> = (0..tuner.feeds.len())
+            .filter(|i| *i != current && tuner.feeds[*i].quality == Some(Quality::Fhd) && !tuner.feeds[*i].offline)
+            .collect();
+        order.sort_by_key(|i| (tuner.feeds[*i].position, *i));
+        let mut chosen = None;
+        for index in order {
+            let feed = &tuner.feeds[index];
+            if self.provider(feed.provider).is_none() {
+                continue;
+            }
+            let limit = self.limit_of(feed).await;
+            let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
+            // The tuner's own connection counts as free: it lets it go.
+            let held = self.state();
+            let in_use = uses(&held, &holding(&held, feed.provider, Some(tuner.id), None), feed.provider);
+            if decide(Holder::LocalViewers, limit, reserve, &in_use) == Decision::Free {
+                tuner.state().switch_to = Some(index);
+                chosen = Some(index);
+                break;
+            }
+        }
+        let Some(index) = chosen else { return false };
+        // A permit, kept if the pull isn't reading just now.
+        tuner.kick.notify_one();
+        let mut stop = tuner.stop.subscribe();
+        let wait = async {
+            loop {
+                {
+                    let state = tuner.state();
+                    if state.ended || (state.switch_to.is_none() && (state.feed != index || state.connected)) {
+                        break;
+                    }
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_millis(50)) => {}
+                    _ = stop.changed() => break,
+                }
+            }
+        };
+        let _ = tokio::time::timeout(self.timings.first_bytes, wait).await;
+        let moved = {
+            let state = tuner.state();
+            !state.ended && state.feed == index && state.connected
+        };
+        if !moved {
+            // Not moved in time: it's left to the pull, and the picture is made smaller.
+            let mut state = tuner.state();
+            if state.switch_to == Some(index) {
+                state.switch_to = None;
+            }
+            return false;
+        }
+        tracing::info!(channel = %tuner.channel.id, session = %id, "a player that can't decode the picture moved to the channel's 1080p feed");
+        // The channel's HLS was made from the bigger picture: made again
+        // from this one at the next read.
+        let own = tuner.hls.lock().await.remove(&None);
+        if let Some(own) = own
+            && let Err(err) = transcoder.delete_live(&own.id).await
+        {
+            tracing::warn!("the transcoder's live channel can't be ended: {err}");
+        }
+        true
+    }
+
     pub(crate) async fn next_feed(&self, tuner: &Tuner) -> Option<()> {
         let tried = tuner.state().tried.clone();
         let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| !tried.contains(i)).collect();

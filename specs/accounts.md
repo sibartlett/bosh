@@ -585,6 +585,11 @@ account:
   ([Confirming for administration](#confirming-for-administration)).
 - The profile picker ("Who's watching?") shows the account's profiles at
   sign-in and whenever the person asks.
+- **What plays stops** once the switch is made: the film's place is kept
+  for the profile that watched it (the switch carries its stop), and a
+  channel the profile before watched on the device the switch names
+  (`device`) is stopped on purpose, its connection free at once. A switch
+  that's refused (a wrong PIN) stops nothing.
 
 Apps that switch profiles (the native apps, later) follow the same rules,
 with the `profiles` scope. A Jellyfin token never switches: each profile is

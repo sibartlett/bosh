@@ -10,6 +10,9 @@ use uuid::Uuid;
 
 use crate::{GUIDE_ROWS_AT_MOST, Live, LiveError, PAGE_AT_MOST, PINS_AT_MOST, RECENT_FOR, invalid};
 
+/// A day, in milliseconds: the home's plays are counted a day at a time.
+const DAY_MS: i64 = 86_400_000;
+
 /// Who's looking, and the groups its limits let it see (`None`: every
 /// group). Whether it may watch Live TV at all is asked before.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,6 +51,10 @@ pub struct Filter {
     /// Its Recently watched, most recent first.
     #[serde(default)]
     pub recent: bool,
+    /// The channels watched most in the home this week, most first: those
+    /// watched at all.
+    #[serde(default)]
+    pub watched_most: bool,
     /// Channels whose name holds this, or whose number it is.
     pub q: Option<String>,
 }
@@ -212,7 +219,8 @@ impl Live {
         let groups = seeing.groups_json();
         let (like, number) = search_of(filter.q.as_deref());
         let since = self.now() - RECENT_FOR;
-        let (favorites, recent) = (filter.favorites, filter.recent);
+        let (favorites, recent, most) = (filter.favorites, filter.recent, filter.watched_most);
+        let week = (self.now() - RECENT_FOR).div_euclid(DAY_MS);
         let rows = sqlx::query!(
             r#"SELECT c.id AS "id: Uuid", c.name, c.number, c.group_id AS "group_id: Uuid", c.quality,
                       c.logo_url IS NOT NULL AS "logo!: bool", c.offline,
@@ -225,8 +233,11 @@ impl Live {
                  AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
                  AND (?7 IS NULL OR c.name LIKE ?7 ESCAPE '\' OR c.number = ?8)
+                 AND (?11 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?12))
                ORDER BY CASE WHEN ?5 = 1 THEN
                             -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)
+                        WHEN ?11 = 1 THEN
+                            -(SELECT SUM(p.plays) FROM live_plays p WHERE p.channel_id = c.id AND p.day > ?12)
                         ELSE c.rank END, c.rank
                LIMIT ?9 OFFSET ?10"#,
             seeing.profile,
@@ -238,7 +249,9 @@ impl Live {
             like,
             number,
             limit,
-            offset
+            offset,
+            most,
+            week
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -249,7 +262,8 @@ impl Live {
                  AND (?3 IS NULL OR c.group_id = ?3)
                  AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
-                 AND (?7 IS NULL OR c.name LIKE ?7 ESCAPE '\' OR c.number = ?8)"#,
+                 AND (?7 IS NULL OR c.name LIKE ?7 ESCAPE '\' OR c.number = ?8)
+                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))"#,
             seeing.profile,
             groups,
             filter.group,
@@ -257,7 +271,9 @@ impl Live {
             recent,
             since,
             like,
-            number
+            number,
+            most,
+            week
         )
         .fetch_one(self.0.db.read())
         .await?;
@@ -489,11 +505,26 @@ impl Live {
         Ok(pins)
     }
 
-    /// Remembers that `profile` watched `channel`, for Recently watched;
-    /// those past a week are forgotten.
+    /// Remembers that `profile` watched `channel`, for Recently watched,
+    /// and counts it for the home's Watched most; those past a week are
+    /// forgotten.
     pub async fn watched(&self, profile: Uuid, channel: Uuid) -> Result<(), LiveError> {
         let now = self.now();
         let gone = now - RECENT_FOR;
+        // The home's count, for Watched most: a day at a time, a week kept.
+        // Apart from the profile's own, which it doesn't need.
+        let (day, old_day) = (now.div_euclid(DAY_MS), gone.div_euclid(DAY_MS));
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO live_plays (channel_id, day, plays) VALUES (?1, ?2, 1)
+             ON CONFLICT (channel_id, day) DO UPDATE SET plays = plays + 1",
+            channel,
+            day
+        )
+        .execute(&mut *tx)
+        .await?;
+        sqlx::query!("DELETE FROM live_plays WHERE day < ?1", old_day).execute(&mut *tx).await?;
+        tx.commit().await?;
         let mut tx = self.0.db.write().await?;
         sqlx::query!(
             "INSERT INTO live_recent (profile_id, channel_id, watched) VALUES (?1, ?2, ?3)
