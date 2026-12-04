@@ -949,9 +949,11 @@ pub(crate) async fn opened(state: &AppState, work: Uuid) {
             let subjects: Vec<String> = libraries.iter().map(Uuid::to_string).collect();
             let failing = match state.jobs.failing(metadata::MATCH, &subjects).await {
                 Ok(failing) => failing,
+                // Not known: none is asked sooner, rather than one waiting
+                // out a failure.
                 Err(err) => {
                     tracing::warn!(work = %work, "matching's queue can't be read: {err}");
-                    Vec::new()
+                    subjects.clone()
                 }
             };
             for library in libraries.iter().filter(|l| !failing.contains(&l.to_string())) {

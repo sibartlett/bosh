@@ -410,6 +410,15 @@ impl Scanner {
             }
         };
         for follow_up in &self.follow_ups {
+            // As the scan ends, one of the location's that gave way to it
+            // waits no longer, files found or not: what it waited for is
+            // done.
+            if let FollowUp::Location(kind) = follow_up
+                && !going_on
+                && let Err(err) = job.jobs().hurry(kind, Some(&location.to_string())).await
+            {
+                tracing::error!(%location, kind, "a scan's follow-up can't be hurried: {err}");
+            }
             if !files && !matches!(follow_up, FollowUp::Server(_)) {
                 continue;
             }

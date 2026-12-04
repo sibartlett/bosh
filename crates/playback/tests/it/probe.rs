@@ -314,7 +314,7 @@ async fn jobs_hold_their_storage_and_an_opened_title_is_probed_on_its_own() {
     }));
     assert_eq!(
         prober.claims(&location.to_string()),
-        [Claim::new(format!("disk.{location}"), 1), Claim::new(playback::PROBE, 1)],
+        [Claim::new(format!("disk.{location}"), 1), Claim::new("playback.probe.unknown", 1)],
         "only its own: it may share a disk with any other, so it takes turns"
     );
     assert_eq!(prober.claims(&Uuid::nil().to_string()), [Claim::new("disk.found", 1)]);

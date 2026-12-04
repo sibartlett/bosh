@@ -45,8 +45,11 @@ const PROBE_OPENED: &str = "playback.probe.opened";
 /// The scan's job (`scan::SCAN_LOCATION`, a crate this one doesn't
 /// depend on): a location's pass gives way to one waiting for its disk.
 const SCAN_LOCATION: &str = "scan.location";
-/// How soon a pass that gave way to its location's scan goes on, as
-/// upkeep; the scan's follow-ups queue it again sooner.
+/// The turn location jobs whose storage isn't known take, apart from
+/// [`PROBE`]'s so the job queueing every location isn't held by them.
+const PROBE_UNKNOWN: &str = "playback.probe.unknown";
+/// How soon a pass that gave way to its location's scan goes on, at its
+/// class; the scan's end hurries it sooner.
 const AFTER_SCAN: Duration = Duration::from_secs(60);
 /// How often every location is looked through for files to probe: files a
 /// scan adds after its location's probe job finished wait no longer than
@@ -282,7 +285,7 @@ impl Prober {
             // than what's left here. One less urgent waits: this outranks
             // it, and may have stopped it to run.
             if let Some(job) = job
-                && job.jobs().waiting(SCAN_LOCATION, &subject, job.class).await.is_ok_and(|due| !due.is_empty())
+                && job.jobs().waiting(SCAN_LOCATION, &subject, job.class()).await.is_ok_and(|due| !due.is_empty())
             {
                 pass.run.gave_way = true;
                 return Ok(());
@@ -564,7 +567,7 @@ impl Handler for Prober {
                     // known, so it may share a disk with any other.
                     let own = format!("disk.{location}");
                     if claims.iter().all(|claim| claim.resource == own) {
-                        claims.push(Claim::new(PROBE, 1));
+                        claims.push(Claim::new(PROBE_UNKNOWN, 1));
                     }
                     claims
                 }
@@ -630,9 +633,10 @@ impl Handler for Prober {
             // they couldn't be queued before it was probed, where it
             // needs them.
             let previews = match Subject::parse(&job.subject) {
-                Some(Subject::File { location, file }) if run.probed > 0 => {
-                    self.needs_previews(file).await.then(|| (crate::previews::file_subject(location, file), job.class))
-                }
+                Some(Subject::File { location, file }) if run.probed > 0 => self
+                    .needs_previews(file)
+                    .await
+                    .then(|| (crate::previews::file_subject(location, file), job.class())),
                 _ if run.probed > 0 => Some((crate::previews::EVERY_LOCATION.to_owned(), Class::Upkeep)),
                 _ => None,
             };

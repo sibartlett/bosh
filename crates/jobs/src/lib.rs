@@ -233,8 +233,6 @@ pub struct JobCx {
     pub checkpoint: Option<Vec<u8>>,
     /// Failures before this run.
     pub attempts: u32,
-    /// Its class as it began.
-    pub class: Class,
     /// Why it's asked to stop ([`StopWhy::code`]); 0 while it isn't.
     stop: Arc<AtomicU8>,
     /// What it says of its run, recorded when it ends.
@@ -327,6 +325,12 @@ impl JobCx {
     }
 
     /// The queue it runs in.
+    /// Its class now: as it began, or better if it was queued again at a
+    /// better one while it runs.
+    pub fn class(&self) -> Class {
+        self.jobs.state().running.get(&self.id).map_or(Class::Idle, |running| running.class)
+    }
+
     pub fn jobs(&self) -> &Jobs {
         &self.jobs
     }
@@ -702,8 +706,10 @@ impl Jobs {
             (Outcome::Canceled, None)
         } else {
             match &ended.result {
-                Ok(Done::Finished | Done::After(_)) => (Outcome::Finished, None),
-                Ok(Done::Stopped | Done::GaveWay(_)) => (Outcome::Stopped, None),
+                // One that gave way did what it could before, as planned:
+                // not stopped by the queue.
+                Ok(Done::Finished | Done::After(_) | Done::GaveWay(_)) => (Outcome::Finished, None),
+                Ok(Done::Stopped) => (Outcome::Stopped, None),
                 Ok(Done::Held(_)) => (Outcome::Waiting, None),
                 Err(err) if err.retry && ended.attempts.saturating_add(1) < ATTEMPTS => {
                     (Outcome::Failed, Some(err.message.clone()))
@@ -1368,7 +1374,6 @@ impl Jobs {
                 subject: job.subject.clone(),
                 checkpoint: checkpoints.remove(&job.id).flatten(),
                 attempts: job.attempts,
-                class: job.class,
                 stop,
                 report,
                 db: self.inner.db.clone(),

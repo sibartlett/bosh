@@ -299,8 +299,8 @@ changes from the cursor ([sources.md](sources.md#finding-changes)).
   scan of that disk, and locations on other storage are probed beside it
   (where storage isn't known, those locations take turns). Between pages
   it gives way to a scan of its location waiting for the disk, as urgent
-  or more (not a paused one, nor one it outranks), going on a minute
-  later at its own class. A location is queued every minute only while it has a file
+  or more (not a paused one, nor one it outranks), going on at its own
+  class as the scan ends, or a minute later. A location is queued every minute only while it has a file
   ready to probe, not one waiting to be tried again. A file whose title
   someone opens (its page, or Play), or one an administrator tries again,
   is probed at once on a job of its own (Waiting, subject
