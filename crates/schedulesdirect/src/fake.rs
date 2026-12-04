@@ -424,6 +424,7 @@ fn answer(state: &State, head: &str, body: &[u8]) -> (u16, Value) {
                                 "duration": 6 * 60 * 60,
                                 "md5": md5_of(program),
                                 "new": program == CHANGED,
+                                "liveTapeDelay": if program.starts_with("SP") { "Live" } else { "Tape" },
                                 "audioProperties": ["stereo", "cc"],
                                 "ratings": [{ "body": "USA Parental Rating", "code": "TVPG" }],
                             })

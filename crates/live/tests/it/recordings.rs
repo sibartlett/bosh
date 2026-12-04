@@ -1047,7 +1047,7 @@ async fn the_rule_a_new_one_would_be_refused_for_is_found_from_any_airing() {
 }
 
 #[tokio::test]
-async fn the_program_on_air_is_held_until_it_ends_and_read_again_when_a_guide_is() {
+async fn the_program_on_air_is_held_a_while_and_read_again_when_a_guide_is() {
     let s = setup().await;
     s.provider("a", &[("News", "news.uk")], 1).await;
     s.guide(&[P("news.uk", 0, 30, "Morning", ""), P("news.uk", 30, 30, "Midday", "")]).await;
@@ -1062,14 +1062,16 @@ async fn the_program_on_air_is_held_until_it_ends_and_read_again_when_a_guide_is
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    s.clock.advance(Duration::from_secs(29 * 60));
-    assert_eq!(on().await.as_deref(), Some("Morning"), "held while it's on");
-    // ...but the next program is, once it starts.
-    s.clock.advance(Duration::from_secs(60));
+    s.clock.advance(Duration::from_secs(30));
+    assert_eq!(on().await.as_deref(), Some("Morning"), "held");
+    // ...but it's read again within a minute.
+    s.clock.advance(Duration::from_secs(31));
     assert_eq!(on().await.as_deref(), Some("Changed"));
 
-    // A guide read is seen at once.
+    // A guide read is seen at once, and the next program once it starts.
     s.guide(&[P("news.uk", 0, 30, "Morning", ""), P("news.uk", 30, 30, "Lunch", "")]).await;
+    assert_eq!(on().await.as_deref(), Some("Morning"));
+    s.clock.advance(Duration::from_secs(29 * 60));
     assert_eq!(on().await.as_deref(), Some("Lunch"));
 
     // Past the guide, nothing is on.

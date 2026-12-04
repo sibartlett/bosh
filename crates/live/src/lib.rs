@@ -336,8 +336,9 @@ impl Live {
                            AND f.missing_since IS NULL AND f.divider = 0) AS "feeds!: i64",
                       (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id
                            AND s.missing_since IS NULL) AS "groups!: i64",
-                      (SELECT COUNT(*) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id
-                           WHERE s.provider = p.connection_id AND p.large = 1 AND g.is_new = 1) AS "new_groups!: i64"
+                      (SELECT COUNT(DISTINCT s.group_id) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id
+                           WHERE s.provider = p.connection_id AND p.large = 1 AND g.is_new = 1
+                             AND s.missing_since IS NULL AND (g.hidden = 1 OR s.left_out = 1)) AS "new_groups!: i64"
                FROM live_providers p ORDER BY p.position"#
         )
         .fetch_all(self.0.db.read())

@@ -211,6 +211,7 @@ impl Live {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        self.0.on_air.forget();
         self.rebuild().await?;
         // Its programs matched to works, those not yet matched tried again:
         // the catalog may have them now.

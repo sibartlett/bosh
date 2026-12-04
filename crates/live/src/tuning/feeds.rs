@@ -50,17 +50,17 @@ pub struct Now {
     pub stop: i64,
 }
 
-/// How long a channel with nothing on is taken to have nothing on, at
-/// most, before its guide is read again.
-const NOTHING_HELD_MS: i64 = 60_000;
+/// The longest a channel's program is held before its guide is read
+/// again: what changes it unseen (a guide removed) shows within this.
+const HELD_FOR_MS: i64 = 60_000;
 /// Channels whose program is held at most: past that, they're all forgotten.
 const HELD_AT_MOST: usize = 4096;
 
 /// The program on each channel as last read, so Activity and players asking
 /// every few seconds don't each read the guide: held from when it was read
-/// until it ends or the next program starts (a minute at most where nothing
-/// is on), and forgotten by each rebuild of the channels and each write of
-/// a guide's programs.
+/// until it ends or the next program starts, a minute at most, and
+/// forgotten by each rebuild of the channels and each write of a guide's
+/// programs.
 #[derive(Default)]
 pub(crate) struct OnAir {
     held: Mutex<HashMap<Uuid, Held>>,
@@ -186,7 +186,8 @@ impl Live {
         .fetch_one(db)
         .await?;
         let on = row.map(|r| Now { title: r.title, subtitle: r.subtitle, start: r.start, stop: r.stop });
-        let ends = on.as_ref().map_or(now.saturating_add(NOTHING_HELD_MS), |on| on.stop);
+        let held = now.saturating_add(HELD_FOR_MS);
+        let ends = on.as_ref().map_or(held, |on| on.stop.min(held));
         let until = next.map_or(ends, |next| ends.min(next));
         on_air.keep(read, id, Held { from: now, until, now: on.clone() });
         Ok(on)

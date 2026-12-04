@@ -649,8 +649,9 @@ Wave 2 settled these:
   8 s cut at keyframes, bounded by time (`buffer_minutes`, 1 to 60,
   default 5) and by size (`buffer_megabytes`, 64 to 65,536, default
   4,096), the oldest going first. A tuner's size is also held to a quarter
-  of the space free where the cache is when it starts (64 MB at least), so
-  a small disk isn't filled; where that can't be read, the setting alone. `stream.ts?behind_ms=` starts at the
+  of the space free where the cache is when it starts, less what the
+  buffers running may still take (64 MB at least), so a small disk isn't
+  filled; where that can't be read, the setting alone. `stream.ts?behind_ms=` starts at the
   keyframe at or before that far back, tables first: pausing a raw stream
   is closing it and opening it again from where it was. A reader whose
   place went starts again from the oldest keyframe held.
@@ -658,8 +659,8 @@ Wave 2 settled these:
   (`work.kind` is `live`, its title the program on now, `channel` beside
   it) and counts them in its totals; Stop with a message ends one with
   `reason: stopped`, `stopped_by` and `message`. The program on each
-  channel is held until it ends or the next starts (a minute where nothing
-  is on), forgotten when the channels are rebuilt or a guide is read.
+  channel is held until it ends or the next starts, a minute at most, and
+  forgotten when the channels are rebuilt or a guide is read.
 - **Streams.** A live session counts toward its profile's streams limit
   with its plays (accounts.md#limits): watching over it answers `429
   limit_reached` (`details.limit`: `streams`, `sessions` those holding

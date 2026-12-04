@@ -1235,9 +1235,19 @@ async fn a_provider_that_cant_be_asked_keeps_its_last_limit_and_is_asked_again_s
     assert_eq!(asked() - before, 1, "not asked again within the retry");
     s.clock.advance(Timings::default().limit_retry);
     SAYS_FAILING.lock().unwrap().retain(|a| *a != b);
-    assert_eq!(s.tuning.limit(b, None).await, SAYS);
+    // Due again while its last ask failed, a tune doesn't wait for it: the
+    // last limit, and it's asked again in the background.
+    let kept = tokio::time::timeout(Duration::from_millis(150), s.tuning.limit(b, None)).await;
+    assert_eq!(kept.expect("not waited on: the provider takes 200 ms"), SAYS);
+    for _ in 0..100 {
+        if asked() - before == 2 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     assert_eq!(asked() - before, 2, "asked again a retry on");
     // Answered, it's kept the full while again.
+    tokio::time::sleep(Duration::from_millis(500)).await;
     s.clock.advance(Timings::default().limit_retry);
     assert_eq!(s.tuning.limit(b, None).await, SAYS);
     assert_eq!(asked() - before, 2, "an answer is kept a minute");

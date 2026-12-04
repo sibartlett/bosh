@@ -1422,6 +1422,8 @@ struct KnownLimit {
     /// When it's asked again: a [`Timings::limit_for`] after an answer, a
     /// [`Timings::limit_retry`] after an ask that failed.
     due: Duration,
+    /// The last ask failed: `limit` is what it said before.
+    failed: bool,
 }
 
 impl Drop for Asking<'_> {
@@ -1446,10 +1448,10 @@ impl Drop for AskGone<'_> {
 }
 
 /// The most a tuner's pause buffer holds, in bytes: `megabytes` (the
-/// setting), held to a quarter of the space `free` where the cache is, so
-/// that a small disk isn't filled, though never below the setting's least.
-/// A quarter: tuners started one after another each take a quarter of what
-/// the others left, so together they never take it all.
+/// setting), held to a quarter of the space `free` where the cache is
+/// (less what the buffers running may still take), so that a small disk
+/// isn't filled, though never below the setting's least. A quarter leaves
+/// the rest to recordings and the cache's other files.
 fn buffer_bytes(megabytes: u32, free: Option<u64>) -> u64 {
     let set = u64::from(megabytes.max(1)) << 20;
     let least = u64::from(crate::BUFFER_MEGABYTES_AT_LEAST) << 20;
@@ -1644,17 +1646,21 @@ impl Inner {
 
     /// The limit of a provider's connections: set by hand, else what it
     /// says, else one; kept a while.
-    async fn limit_of(&self, feed: &FeedRow) -> u32 {
+    async fn limit_of(self: &Arc<Self>, feed: &FeedRow) -> u32 {
         self.provider_limit(feed.provider, feed.limit).await
     }
 
     /// A provider's connections: `set` by hand, else its own where it
-    /// says, else 1.
-    async fn provider_limit(&self, provider_id: Uuid, set: Option<i64>) -> u32 {
+    /// says, else 1. While its last ask failed, what it last said is used
+    /// at once, and it's asked again in the background when due: a tune
+    /// doesn't wait on a provider that isn't answering.
+    async fn provider_limit(self: &Arc<Self>, provider_id: Uuid, set: Option<i64>) -> u32 {
         if let Some(limit) = set.filter(|l| *l > 0) {
             return u32::try_from(limit).unwrap_or(u32::MAX);
         }
-        self.own_limit(provider_id).await.unwrap_or(1).max(1)
+        let failed = self.state().limits.get(&provider_id).is_some_and(|known| known.failed);
+        let limit = if failed { self.known_limit(provider_id) } else { self.own_limit(provider_id).await };
+        limit.unwrap_or(1).max(1)
     }
 
     /// A provider's own limit as last asked, without asking: asked in the
@@ -1713,14 +1719,19 @@ impl Inner {
             },
             None => None,
         };
+        // Due again counted from the answer: a slow ask isn't due at once.
+        let answered = self.now();
         // An answer asked for later, already kept, isn't overwritten.
         let mut state = self.state();
         let before = state.limits.get(&provider_id).copied();
         let known = match answer {
-            Some(limit) => KnownLimit { limit, at: now, due: now + self.timings.limit_for },
-            None => {
-                KnownLimit { limit: before.and_then(|known| known.limit), at: now, due: now + self.timings.limit_retry }
-            }
+            Some(limit) => KnownLimit { limit, at: now, due: answered + self.timings.limit_for, failed: false },
+            None => KnownLimit {
+                limit: before.and_then(|known| known.limit),
+                at: now,
+                due: answered + self.timings.limit_retry,
+                failed: true,
+            },
         };
         if before.is_none_or(|known| known.at <= now) {
             state.limits.insert(provider_id, known);
@@ -2021,12 +2032,22 @@ impl Inner {
         let id = self.context.new_id();
         let minutes = u64::from(settings.buffer_minutes.max(1));
         let cache = self.cache.clone();
-        let free = tokio::task::spawn_blocking(move || playback::machine::free_space(&cache)).await.ok().flatten();
+        let free = tokio::task::spawn_blocking(move || {
+            // Made first: a folder not there yet has no space to read.
+            let _ = std::fs::create_dir_all(&cache);
+            playback::machine::free_space(&cache)
+        })
+        .await
+        .ok()
+        .flatten();
+        // What the buffers running may still take isn't free for this one.
+        let running: Vec<Arc<Tuner>> = self.state().tuners.values().filter(|t| t.is_live()).cloned().collect();
+        let promised: u64 = running.iter().map(|t| t.buffer.room()).sum();
         let (buffer, writer) = Buffer::new(
             self.cache.join(id.simple().to_string()),
             self.context.clone(),
             Duration::from_secs(minutes * 60),
-            buffer_bytes(settings.buffer_megabytes, free),
+            buffer_bytes(settings.buffer_megabytes, free.map(|free| free.saturating_sub(promised))),
         )
         .await?;
         let now = self.now();
@@ -2191,7 +2212,7 @@ impl Inner {
     /// moved in one look, as [`Inner::next_feed`] does, so the connection is
     /// counted taken at once. Its HLS is then made again from it, if still
     /// no one else watches. Whether it plays from that feed now.
-    async fn to_own_smaller(&self, tuner: &Arc<Tuner>, id: Uuid, transcoder: &Transcoder) -> bool {
+    async fn to_own_smaller(self: &Arc<Self>, tuner: &Arc<Tuner>, id: Uuid, transcoder: &Transcoder) -> bool {
         let current = tuner.state().feed;
         if tuner.feeds.get(current).is_some_and(|f| f.quality == Some(Quality::Fhd)) {
             return false;
@@ -2286,7 +2307,7 @@ impl Inner {
     /// provider has a connection free, the tuner's own counted free.
     /// The tuner is moved to it at once, nothing awaited between deciding
     /// and moving, so a background retry sees its provider taken.
-    pub(crate) async fn next_feed(&self, tuner: &Tuner) -> Option<()> {
+    pub(crate) async fn next_feed(self: &Arc<Self>, tuner: &Tuner) -> Option<()> {
         let tried = tuner.state().tried.clone();
         let mut order: Vec<usize> = (0..tuner.feeds.len()).filter(|i| !tried.contains(i)).collect();
         order.sort_by_key(|i| (tuner.feeds[*i].offline, tuner.feeds[*i].position, *i));
