@@ -743,8 +743,13 @@ span.live.is-stale:before {
 .wl-row.is-problem .wl-who > .adm-icon {
   color: var(--color-danger);
 }
-.wl-who > span:focus:not(:focus-visible) {
+.wl-who > span:focus {
   outline: none;
+}
+.wl-who > span:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .wl-now {
   display: grid;

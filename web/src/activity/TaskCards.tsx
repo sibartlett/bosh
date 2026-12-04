@@ -113,7 +113,8 @@ export function groupOf(card: CardModel): Group {
   if (card.tone === "busy") return "working";
   // Turned off is set aside by hand, as a pause is.
   if (card.tone === "paused" || card.off) return "paused";
-  if (card.tone === "problem") return "attention";
+  // A failure being tried again, or a kind that can't run, needs a look whatever else it waits for.
+  if (card.tone === "problem" || card.trying) return "attention";
   // Waiting goes where its work is, failures or not: about to run, or at a time.
   if (card.tone === "waiting") return card.timed ? "scheduled" : "working";
   if (card.fails || card.trying) return "attention";
@@ -715,6 +716,7 @@ function Trying({
       <Button
         kind="quiet"
         className="act-small"
+        data-action="which"
         aria-label={t("tasks.fails.whichLabel", { kind: name })}
         onClick={() => onHistory(card.id, true)}
       >
@@ -774,8 +776,13 @@ function Fails({
         <Button
           kind="quiet"
           className="act-small"
+          data-action="retryFails"
           busy={retry.isPending && t("tasks.fails.trying")}
-          aria-label={t("tasks.fails.retryLabel", { kind: name })}
+          aria-label={
+            retry.isPending
+              ? t("tasks.actLabel", { kind: name, action: t("tasks.fails.trying") })
+              : t("tasks.fails.retryLabel", { kind: name })
+          }
           onClick={() => retry.mutate()}
         >
           {fails.count === 1 ? t("tasks.fails.retryOne") : t("tasks.fails.retry")}
@@ -784,6 +791,7 @@ function Fails({
       <Button
         kind="quiet"
         className="act-small"
+        data-action="which"
         aria-label={t("tasks.fails.whichLabel", { kind: name })}
         onClick={() => onHistory(card.id, true)}
       >
@@ -882,8 +890,8 @@ function Actions({
       data-action={action}
       kind="quiet"
       className="act-small"
-      // Busy, its words ("Asking…") are its name.
-      aria-label={busy ? undefined : label}
+      // Busy, its words are its kind's and "Asking…".
+      aria-label={busy ? named(t("tasks.asking")) : label}
       busy={busy && t("tasks.asking")}
       onClick={onClick}
     >

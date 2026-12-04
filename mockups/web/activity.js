@@ -943,10 +943,10 @@
   }
 
   // Which group a row sits in: working, needing a look, waiting for a time, up to date, or paused.
-  function groupOf(s, fails) {
+  function groupOf(s, fails, trying) {
     if (s.tone === "busy") return "working";
     if (s.tone === "paused") return "paused";
-    if (s.tone === "problem") return "attention";
+    if (s.tone === "problem" || trying.length) return "attention";
     // Waiting goes where its work is, failures or not: about to run, or at a time.
     if (s.tone === "waiting") return s.icon === "clock" ? "scheduled" : "working";
     if (fails.length) return "attention";
@@ -986,7 +986,7 @@
           ? `<button type="button" class="btn quiet small" data-tk-history="previews" aria-label="Seek previews: see the last 7 nights">See the last 7 nights</button>`
           : historyBtn(id);
     return {
-      group: groupOf(s, fails),
+      group: groupOf(s, fails, trying),
       html: `<li class="wl-row is-${s.tone}" aria-labelledby="wl-${id}">
         <p class="wl-who">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<span id="wl-${id}" tabindex="-1">${esc(name)}</span></p>
         <div class="wl-now"><p class="wl-state"${s.title ? ` title="${esc(s.title)}"` : ""}>${esc(stateWords)}${s.pct != null ? ` <span class="wl-pct">· ${pct(s.pct)}</span>` : ""}</p>${

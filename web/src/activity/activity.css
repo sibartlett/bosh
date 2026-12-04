@@ -1052,8 +1052,13 @@
 .wl-row.is-problem .wl-who > .wl-icon {
   color: var(--color-danger);
 }
-.wl-who > span:focus:not(:focus-visible) {
+.wl-who > span:focus {
   outline: none;
+}
+.wl-who > span:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
 }
 .wl-now {
   display: grid;
@@ -1159,6 +1164,12 @@
   color: var(--color-muted);
   text-wrap: pretty;
 }
+.wl-wide {
+  grid-column: 2 / -1;
+}
+.wl-fail .wl-wide {
+  flex-basis: 100%;
+}
 /* Narrower, or where subgrid isn't known (older TV browsers): a row
    stacks, in the same order, under its name. */
 @container (max-width: 760px) {
@@ -1228,12 +1239,6 @@
   .wl-wide {
     grid-column: 2;
   }
-}
-.wl-wide {
-  grid-column: 2 / -1;
-}
-.wl-fail .wl-wide {
-  flex-basis: 100%;
 }
 
 /* The last 7 nights, in History when it shows seek previews: a row a night. */

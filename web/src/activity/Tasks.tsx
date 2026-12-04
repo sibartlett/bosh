@@ -64,7 +64,7 @@ export function Tasks() {
     [params, setParams],
   );
   useRetriesSaid(background.data);
-  const onRowFocus = useKeptFocus();
+  const keptFocus = useKeptFocus();
 
   if (kinds.isPending) {
     return (
@@ -84,7 +84,7 @@ export function Tasks() {
     now: new Date(),
     zone: knownZone(stats.data?.time_zone),
     // Not a move an earlier visit left in the cache.
-    move: moving && move.isFetchedAfterMount ? move.data : undefined,
+    move: moving && move.isFetchedAfterMount && !move.isError ? move.data : undefined,
   });
   return (
     <>
@@ -94,7 +94,7 @@ export function Tasks() {
       )}
       <h2 className="sr-only">{t("tasks.cardsHeading")}</h2>
       <div className="wl-wrap">
-        <div className="wl-list" onFocus={onRowFocus}>
+        <div className="wl-list" {...keptFocus}>
           {GROUPS.map((group) => {
             const rows = cards.filter((card) => groupOf(card) === group);
             if (!rows.length) return null;
@@ -133,7 +133,9 @@ function useKeptFocus() {
     const was = had.current;
     if (!was) return;
     if (was.el.isConnected) {
-      if (document.activeElement !== was.el) had.current = null;
+      // A busy button, disabled, lets focus fall to the page: it's kept for when the row moves.
+      const dropped = (was.el as HTMLButtonElement).disabled && document.activeElement === document.body;
+      if (document.activeElement !== was.el && !dropped) had.current = null;
       return;
     }
     if (document.activeElement && document.activeElement !== document.body) {
@@ -146,9 +148,16 @@ function useKeptFocus() {
     target?.focus();
     had.current = target ? { el: target, name: was.name, action: target.dataset.action } : null;
   });
-  return (event: FocusEvent<HTMLElement>) => {
-    const name = event.target.closest("li.wl-row")?.getAttribute("aria-labelledby");
-    had.current = name ? { el: event.target, name, action: event.target.dataset.action } : null;
+  return {
+    onFocus: (event: FocusEvent<HTMLElement>) => {
+      const name = event.target.closest("li.wl-row")?.getAttribute("aria-labelledby");
+      had.current = name ? { el: event.target, name, action: event.target.dataset.action } : null;
+    },
+    // Left for nothing in particular (a click on the page) while it's still there: let it go.
+    onBlur: (event: FocusEvent<HTMLElement>) => {
+      const el = event.target as HTMLButtonElement;
+      if (!event.relatedTarget && el.isConnected && !el.disabled && had.current?.el === el) had.current = null;
+    },
   };
 }
 
