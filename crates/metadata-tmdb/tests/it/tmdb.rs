@@ -8,7 +8,7 @@ use context::Context;
 use integrations::{Connections, OpenFailed, Registry, Role, SecretKey};
 use metadata_api::{MetadataProvider, MovieSearch, provider_of};
 use metadata_tmdb::Tmdb;
-use metadata_tmdb::fake::{FakeMovie, FakeTmdb};
+use metadata_tmdb::fake::{FakeEpisode, FakeMovie, FakeSeason, FakeShow, FakeTmdb};
 use uuid::Uuid;
 
 const KEY: &str = "0123456789abcdef0123456789abcdef";
@@ -118,4 +118,25 @@ async fn tmdb_down_is_a_failure_worth_trying_again() {
     let err = tmdb.movie("949", "en-US").await.unwrap_err();
     assert!(matches!(err, metadata_api::ProviderError::Unavailable(_)), "{err:?}");
     assert!(!err.to_string().contains(KEY), "the key is never in an error");
+}
+
+#[tokio::test]
+async fn a_shows_seasons_come_twenty_a_request() {
+    let fake = FakeTmdb::start(KEY, Vec::new()).await;
+    let seasons = (1..=25)
+        .map(|number| FakeSeason { number, episodes: vec![FakeEpisode::new(1, "Pilot", "2001-01-01")] })
+        .collect();
+    fake.add_show(FakeShow { seasons, ..FakeShow::new(100, "Long Runner", "2001-01-01") });
+    let setup = setup(&fake).await;
+    let tmdb = setup.provider(setup.add(serde_json::json!({ "api_key": KEY })).await).await;
+    let before = fake.paths().len();
+    // 26 isn't one it has: left out of the answer, then asked for on its
+    // own, and left out as a season it answers 404 for is.
+    let asked: Vec<u32> = (1..=26).rev().collect();
+    let found = tmdb.seasons("100", &asked, "en-US").await.unwrap();
+    let numbers: Vec<u32> = found.iter().map(|s| s.number).collect();
+    assert_eq!(numbers, (1..=25).rev().collect::<Vec<_>>(), "in the order asked");
+    assert_eq!(found[0].episodes.len(), 1);
+    let paths = &fake.paths()[before..];
+    assert_eq!(paths, ["/3/tv/100", "/3/tv/100/season/26", "/3/tv/100"], "two batches, and the one left out");
 }

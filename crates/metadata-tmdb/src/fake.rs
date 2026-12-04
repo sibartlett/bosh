@@ -2,7 +2,8 @@
 //! are never called in CI ([practices.md](../../../specs/practices.md#testing)).
 //! It knows the movies, shows and people it's given, answers
 //! `configuration`, `movie/{id}` (with its credits, age ratings and
-//! pictures), `tv/{id}` (the same, and its other ids), `tv/{id}/season/{n}`,
+//! pictures), `tv/{id}` (the same, its other ids, and the seasons asked for
+//! as `season/{n}`), `tv/{id}/season/{n}`,
 //! `person/{id}`, `find/{id}` (IMDb's and TheTVDB's), `search/movie` and
 //! `search/tv` as TMDB does, in shape, and refuses any other key than its
 //! own.
@@ -12,6 +13,7 @@
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -178,9 +180,13 @@ struct State {
     paths: Mutex<Vec<String>>,
     /// Ids whose `movie/{id}` answers can't be read.
     garbled: Mutex<Vec<String>>,
+    /// Ids whose `movie/{id}` fails, as a server in trouble does.
+    failing: Mutex<Vec<String>>,
     /// Films a collection lists that no fake movie is: (collection, id,
     /// title, date).
     unmade: Mutex<Vec<(u64, u64, &'static str, &'static str)>>,
+    /// How long each answer waits, as TMDB's would across the internet.
+    delay: Mutex<Duration>,
 }
 
 /// The running fake. It stops when the test's runtime does.
@@ -204,7 +210,9 @@ impl FakeTmdb {
             down: AtomicBool::new(false),
             paths: Mutex::new(Vec::new()),
             garbled: Mutex::new(Vec::new()),
+            failing: Mutex::new(Vec::new()),
             unmade: Mutex::new(Vec::new()),
+            delay: Mutex::new(Duration::ZERO),
         });
         let serving = state.clone();
         tokio::spawn(async move {
@@ -224,6 +232,10 @@ impl FakeTmdb {
                         }
                     }
                     let head = String::from_utf8_lossy(&buf[..read]).into_owned();
+                    let delay = *state.delay.lock().unwrap();
+                    if !delay.is_zero() {
+                        tokio::time::sleep(delay).await;
+                    }
                     let (status, body) = answer(&state, &head);
                     let body = body.to_string();
                     let reason = match status {
@@ -270,6 +282,11 @@ impl FakeTmdb {
         self.state.garbled.lock().unwrap().push(id.to_owned());
     }
 
+    /// From now on, `movie/{id}` fails for `id` with a 500.
+    pub fn fail(&self, id: &str) {
+        self.state.failing.lock().unwrap().push(id.to_owned());
+    }
+
     /// From now on, it knows `show` too, in place of one with its id.
     pub fn add_show(&self, show: FakeShow) {
         let mut shows = self.state.shows.lock().unwrap();
@@ -280,6 +297,11 @@ impl FakeTmdb {
     /// From now on, it knows `person` too.
     pub fn add_person(&self, person: FakePerson) {
         self.state.people.lock().unwrap().push(person);
+    }
+
+    /// From now on, each answer waits `delay` first.
+    pub fn set_delay(&self, delay: Duration) {
+        *self.state.delay.lock().unwrap() = delay;
     }
 
     /// While down, every request fails with a 500.
@@ -307,6 +329,9 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
     let segments: Vec<&str> = url.path_segments().map(Iterator::collect).unwrap_or_default();
     match segments.as_slice() {
         ["3", "configuration"] => (200, json!({"images": {"secure_base_url": "https://image.tmdb.org/t/p/"}})),
+        ["3", "movie", id] if state.failing.lock().unwrap().iter().any(|f| f == id) => {
+            (500, json!({"status_code": 11, "status_message": "Internal error."}))
+        }
         ["3", "movie", id] if state.garbled.lock().unwrap().iter().any(|g| g == id) => {
             (200, json!({"id": "not a number", "title": 7}))
         }
@@ -375,7 +400,18 @@ fn answer(state: &State, head: &str) -> (u16, Value) {
             (200, json!({"movie_results": [], "tv_results": shows}))
         }
         ["3", "tv", id] => match state.shows.lock().unwrap().iter().find(|s| s.id.to_string() == *id) {
-            Some(show) => (200, show_details(show)),
+            Some(show) => {
+                let mut details = show_details(show);
+                // Seasons appended as `season/{n}`, each as its own call
+                // answers; one the show hasn't is left out, as TMDB does.
+                for asked in query("append_to_response").unwrap_or_default().split(',') {
+                    let Some(number) = asked.strip_prefix("season/") else { continue };
+                    if let Some(season) = show.seasons.iter().find(|s| s.number.to_string() == number) {
+                        details[asked] = season_details(show, season);
+                    }
+                }
+                (200, details)
+            }
             None => not_found(),
         },
         ["3", "tv", id, "season", number] => {

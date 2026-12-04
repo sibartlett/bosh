@@ -17,7 +17,7 @@
 //!
 //! A movie matched takes its credits and age ratings too; a movie matched
 //! before those were fetched is asked for again, once, by the same job.
-//! A run that matched works queues [`artwork::FETCH`], which downloads
+//! Each batch of works matched queues [`artwork::FETCH`], which downloads
 //! their chosen pictures and their people's photos into the [`Blobs`]
 //! store. A person's biography and dates are fetched when their page is
 //! first opened ([`people`]), and an administrator's Fix the match is
@@ -176,6 +176,10 @@ pub struct Matcher {
     /// at the revision they were read at, and when: not searched again
     /// until the probe has read them, the wait is over, or they change.
     held: Mutex<HashMap<Uuid, (i64, i64)>>,
+    /// The queue a run is in, while it runs: each batch of works matched
+    /// queues fetching their pictures. Let go when the run ends, as the
+    /// queue holds the matcher.
+    jobs: Mutex<Option<jobs::Jobs>>,
 }
 
 /// What the provider said of one work.
@@ -192,7 +196,24 @@ enum Outcome {
 
 impl Matcher {
     pub fn new(context: Context, catalog: Catalog, connections: Connections) -> Arc<Self> {
-        Arc::new(Self { context, catalog, connections, announcer: Announcer::default(), held: Mutex::default() })
+        Arc::new(Self {
+            context,
+            catalog,
+            connections,
+            announcer: Announcer::default(),
+            held: Mutex::default(),
+            jobs: Mutex::new(None),
+        })
+    }
+
+    /// Queues fetching the pictures of a batch of works just matched, so
+    /// their posters come while the rest are matched, not after
+    /// (catalog.md#artwork). One fetching already queues itself again.
+    pub(crate) async fn pictures_due(&self) {
+        let jobs = self.jobs.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        if let Some(jobs) = jobs {
+            queue_pictures(&jobs).await;
+        }
     }
 
     /// Each library whose works a run changed, from now on.
@@ -298,6 +319,7 @@ impl Matcher {
             let Some(last) = works.last() else {
                 break;
             };
+            let found_before = matched.matched + matched.merged;
             after = Some((last.added, last.id));
             // By index, not reference: a closure over a reference isn't
             // general enough for the job's `Send` future.
@@ -372,6 +394,9 @@ impl Matcher {
                     }
                     Err(err) => failed = failed.or(Some(err)),
                 }
+            }
+            if matched.matched + matched.merged > found_before {
+                self.pictures_due().await;
             }
             if let Some(err) = failed {
                 return Err(err);
@@ -860,6 +885,30 @@ pub async fn queue_all(jobs: &jobs::Jobs, class: Class) -> Result<(), db::DbErro
     Ok(())
 }
 
+/// Queues fetching pictures, unless it's waiting out a wait of its own
+/// (its servers down, or a failure to try again later): queuing it would
+/// end the wait, and the pictures are fetched when it's over.
+async fn queue_pictures(jobs: &jobs::Jobs) {
+    let subject = [String::new()];
+    // Due first: a run that ends between the two reads is then taken as
+    // not waiting, and queued.
+    let waiting = match jobs.due(artwork::FETCH, &subject).await {
+        Ok(due) if due.is_empty() => jobs.queued(artwork::FETCH, &subject).await.map(|queued| !queued.is_empty()),
+        Ok(_) => Ok(false),
+        Err(err) => Err(err),
+    };
+    let waiting = match waiting {
+        Ok(waiting) => waiting,
+        Err(err) => {
+            tracing::warn!("fetching pictures can't be queued: {err}");
+            return;
+        }
+    };
+    if !waiting && let Err(err) = artwork::queue(jobs, Class::New).await {
+        tracing::warn!("fetching pictures can't be queued: {err}");
+    }
+}
+
 /// A match run's line for its record: what changed besides the works
 /// matched, which it counts.
 fn match_summary(m: &Matched) -> String {
@@ -890,12 +939,18 @@ impl Handler for Matcher {
         Box::pin(async move {
             let stop = || job.should_stop();
             let result = if job.subject.is_empty() {
-                self.match_all(stop).await
+                *self.jobs.lock().unwrap_or_else(PoisonError::into_inner) = Some(job.jobs().clone());
+                let result = self.match_all(stop).await;
+                self.jobs.lock().unwrap_or_else(PoisonError::into_inner).take();
+                result
             } else {
                 let Ok(library) = job.subject.parse::<Uuid>() else {
                     return Err(JobError::give_up("the subject isn't a library's id"));
                 };
-                self.match_library(library, stop).await
+                *self.jobs.lock().unwrap_or_else(PoisonError::into_inner) = Some(job.jobs().clone());
+                let result = self.match_library(library, stop).await;
+                self.jobs.lock().unwrap_or_else(PoisonError::into_inner).take();
+                result
             };
             let matched = match result {
                 Ok(matched) => matched,
@@ -919,11 +974,10 @@ impl Handler for Matcher {
                     "works were matched"
                 );
             }
-            // The works matched have pictures to fetch, and people's photos.
-            if matched.matched + matched.merged + matched.credited + matched.box_sets > 0
-                && let Err(err) = job.queue(artwork::FETCH, "", Class::New).await
-            {
-                tracing::warn!("fetching pictures can't be queued: {err}");
+            // The works matched have pictures to fetch, and people's photos:
+            // queued again, for the credits and box sets read after them.
+            if matched.matched + matched.merged + matched.credited + matched.box_sets > 0 {
+                queue_pictures(job.jobs()).await;
             }
             if matched.stopped {
                 // Nothing to go on from: what was matched is out of the

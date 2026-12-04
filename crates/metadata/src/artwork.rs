@@ -4,10 +4,13 @@
 //! over once fetched), then the photos of the people credited
 //! (catalog.md#people). What's seen first comes first: posters of movies
 //! and shows, then their other pictures, then seasons', then episodes'
-//! stills ([`Catalog::artwork_to_fetch`]); each page is read from the top,
-//! so posters recorded during a run come ahead of the stills it has left.
-//! A picture an administrator looks at to choose is fetched as they wait
-//! ([`Fetcher::fetch_now`]).
+//! stills ([`Catalog::artwork_to_fetch`]); the list is read from the top
+//! whenever what was read runs out, so posters recorded during a run come
+//! ahead of the stills it has left. Pictures are fetched continuously,
+//! as many at once as [`PICTURE_LIMITS`] lets, each started as another
+//! ends, and pages showing works are told of those fetched as they come,
+//! at most every [`TELL_EVERY`]. A picture an administrator looks at to
+//! choose is fetched as they wait ([`Fetcher::fetch_now`]).
 //!
 //! Pictures come from where the provider said, which is untrusted: each is
 //! fetched through an [`OutsideClient`] that reaches only the public
@@ -17,20 +20,22 @@
 //! week when trying soon won't help, as the catalog keeps
 //! ([`Catalog::fetch_later`]).
 //!
-//! A blob that can't be written ends the run after its page, and a server
-//! that asks to slow down leaves the rest for the next run. A picture
-//! server that fails [`OUTAGE_IN_A_ROW`] times in a row, for now, is taken
-//! as down for [`OUTAGE_WAIT`]: its pictures are passed over, not tried
-//! and put off one by one, by this run and those after it, however they
-//! were queued, while other servers' are fetched. A run that fetched
-//! nothing, every server it needed down, waits as long before the next.
+//! A blob that can't be written ends the run once those being fetched are
+//! written, and a server that asks to slow down leaves the rest for the
+//! next run. A picture server that fails [`OUTAGE_IN_A_ROW`] times in a
+//! row, for now, is taken as down for [`OUTAGE_WAIT`]: its pictures are
+//! passed over, not tried and put off one by one, by this run and those
+//! after it, however they were queued, while other servers' are fetched. A
+//! run that fetched nothing, every server it needed down, waits as long
+//! before the next.
 //!
-//! The job is queued after a run of matching that matched something, and
-//! on a schedule; it finds its own work in the catalog. Pictures are kept
-//! as the provider gives them: resizing to the widths clients ask for
-//! comes later.
+//! The job is queued as each batch of works is matched, so posters come
+//! while the rest are matched; after a run of matching that matched
+//! something; and on a schedule. It finds its own work in the catalog.
+//! Pictures are kept as the provider gives them: resizing to the widths
+//! clients ask for comes later.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 use std::sync::PoisonError;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -41,6 +46,7 @@ use context::Context;
 use futures_util::{StreamExt, stream};
 use integrations::{Budget, Call, Limits, OutsideClient, OutsideError, Reach, Redactor, StatusCode};
 use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Schedule};
+use uuid::Uuid;
 
 use crate::blobs::Blobs;
 use crate::{Announcer, WorksChange};
@@ -57,8 +63,16 @@ pub const PICTURE_TIMEOUT: Duration = Duration::from_secs(60);
 const PICTURE_WAITS_AT_MOST: Duration = Duration::from_secs(2 * 60);
 /// Pictures read from the catalog at a time.
 const PAGE: u32 = 32;
-/// Pictures fetched at once.
-const AT_ONCE: usize = 4;
+/// Pictures fetched at once: as many as the picture client's budget lets
+/// at once ([`PICTURE_LIMITS`]).
+const AT_ONCE: usize = PICTURE_LIMITS.at_once as usize;
+/// How often, at most, pages showing works are told of the pictures
+/// fetched while a run goes on; the first is told at once, the rest at its
+/// end.
+pub const TELL_EVERY: Duration = Duration::from_secs(2);
+/// Pictures fetched before the list is read again after it was found
+/// short, while others are still being fetched: not after each one.
+const READ_AGAIN_AFTER: usize = AT_ONCE / 2;
 /// Pictures a run tries and leaves, before it ends for the next run to
 /// start afresh: each page reads past them.
 const TRIED_AT_MOST: usize = 1024;
@@ -66,8 +80,10 @@ const TRIED_AT_MOST: usize = 1024;
 /// ends: each page reads past them too.
 const PASSED_AT_MOST: usize = 4096;
 /// A picture server whose pictures fail this many times in a row, for
-/// now, is taken as down for the rest of the run.
-pub const OUTAGE_IN_A_ROW: usize = 16;
+/// now, is taken as down for the rest of the run: well above how many are
+/// fetched at once, so a moment's trouble with those in flight together
+/// isn't taken as an outage.
+pub const OUTAGE_IN_A_ROW: usize = 3 * AT_ONCE;
 /// How long a run that found every picture's server down waits before
 /// the next.
 pub const OUTAGE_WAIT: Duration = Duration::from_secs(30 * 60);
@@ -146,10 +162,15 @@ pub struct Fetcher {
     down_until: std::sync::Mutex<HashMap<String, Duration>>,
 }
 
+/// What the picture client may send: TMDB's pictures come from a content
+/// delivery network, which takes more than its API does; one that asks
+/// to slow down is still waited for (integrations.md#budgets).
+pub const PICTURE_LIMITS: Limits = Limits { per_window: 40, window: Duration::from_secs(1), at_once: 16 };
+
 /// A client for pictures: the public internet only, with a budget of its
 /// own.
 pub fn picture_client(context: Context) -> Result<OutsideClient, OutsideError> {
-    let budget = Budget::new(context.clone(), Limits::default());
+    let budget = Budget::new(context.clone(), PICTURE_LIMITS);
     OutsideClient::new(context, Reach::Public, budget, Redactor::default())
 }
 
@@ -221,18 +242,27 @@ impl Fetcher {
     /// photo.
     pub async fn fetch_all(&self, stop: impl Fn() -> bool) -> Result<Fetched, FetchError> {
         let mut fetched = Fetched::default();
-        let mut owners = HashSet::new();
-        let works = self.fetch_works(&stop, &mut fetched, &mut owners).await;
-        // Pages showing works without their pictures refresh, though the
-        // run ended early; people's photos aren't on those pages.
-        self.announce(owners).await;
-        works?;
-        if fetched.stopped || fetched.slowed {
-            return Ok(fetched);
+        // Works' pictures this run tried and left, or passed over.
+        let mut left = Vec::new();
+        loop {
+            let mut owners = HashSet::new();
+            let works = self.fetch_works(&stop, &mut fetched, &mut owners, &mut left).await;
+            // Pages showing works without their pictures refresh, though the
+            // run ended early; people's photos aren't on those pages.
+            self.announce(owners).await;
+            let full = works?;
+            if fetched.stopped || fetched.slowed {
+                return Ok(fetched);
+            }
+            // People's photos come from the same servers: a down one's are
+            // passed over too. Works' pictures recorded meanwhile (by
+            // matching still going on) come first, unless the run has
+            // tried as many as it may.
+            let works_first = (!full).then_some(left.as_slice());
+            if !self.fetch_photos(&stop, &mut fetched, works_first).await? {
+                break;
+            }
         }
-        // People's photos come from the same servers: a down one's are
-        // passed over too.
-        self.fetch_photos(&stop, &mut fetched).await?;
         // What waits on servers down now, read or not: a run that did
         // nothing else waits for them (catalog.md#artwork).
         let down: Vec<String> = self.still_down().into_iter().collect();
@@ -253,19 +283,27 @@ impl Fetcher {
         }
     }
 
-    async fn fetch_photos(&self, stop: &impl Fn() -> bool, fetched: &mut Fetched) -> Result<(), FetchError> {
+    /// People's photos; with `works_first`, those works' pictures this
+    /// run left, only until others are waiting: `true` then, for them to
+    /// be fetched first.
+    async fn fetch_photos(
+        &self,
+        stop: &impl Fn() -> bool,
+        fetched: &mut Fetched,
+        works_first: Option<&[Uuid]>,
+    ) -> Result<bool, FetchError> {
         let mut after = None;
         let mut down = self.still_down();
         let mut in_a_row: HashMap<String, usize> = HashMap::new();
         loop {
             if stop() {
                 fetched.stopped = true;
-                return Ok(());
+                return Ok(false);
             }
             let past: Vec<String> = down.iter().cloned().collect();
             let page = self.catalog.photos_to_fetch_past(after, &past, PAGE).await?;
             let Some(last) = page.last() else {
-                return Ok(());
+                return Ok(false);
             };
             after = Some(last.person);
             let page = &page;
@@ -305,7 +343,13 @@ impl Fetcher {
                 return Err(FetchError::Blobs(why));
             }
             if fetched.slowed {
-                return Ok(());
+                return Ok(false);
+            }
+            let past: Vec<String> = down.iter().cloned().collect();
+            if let Some(left) = works_first
+                && !self.catalog.artwork_to_fetch_past(left, &past, 1).await?.is_empty()
+            {
+                return Ok(true);
             }
         }
     }
@@ -341,6 +385,9 @@ impl Fetcher {
     /// Tells of the pictures fetched: each library holding a work that has
     /// one now, and each box set, so only those who see them refresh.
     async fn announce(&self, owners: HashSet<ArtworkOwner>) {
+        if owners.is_empty() {
+            return;
+        }
         let mut works = Vec::new();
         for owner in owners {
             match owner {
@@ -364,85 +411,147 @@ impl Fetcher {
         stop: &impl Fn() -> bool,
         fetched: &mut Fetched,
         owners: &mut HashSet<ArtworkOwner>,
-    ) -> Result<(), FetchError> {
-        // Each page is read from the top (catalog.md#artwork): what was
-        // fetched leaves the list, and what wasn't (it failed, or changed
-        // meanwhile) isn't read again this run; what waits a week leaves
-        // the list by its wait.
+        left: &mut Vec<Uuid>,
+    ) -> Result<bool, FetchError> {
+        // The list is read from the top whenever what was read runs out
+        // (catalog.md#artwork): what was fetched leaves the list, and what
+        // wasn't (it failed, or changed meanwhile) isn't read again this
+        // run; what waits a week leaves the list by its wait. So posters
+        // recorded while the run goes on come ahead of the stills it has
+        // left.
         let mut tried = Vec::new();
         // Each server's failures for now in a row, and those taken as down.
         let mut in_a_row: HashMap<String, usize> = HashMap::new();
         let mut down: HashSet<String> = self.still_down();
         // Read past: tried and left, or passed over.
         let mut passed = Vec::new();
+        // Read and waiting their turn, in order; and being fetched, each
+        // by a task of its own, so downloads go on while what came of
+        // others is written.
+        let mut ahead: VecDeque<ToFetch> = VecDeque::new();
+        let mut fetching = tokio::task::JoinSet::new();
+        let mut in_flight: HashSet<Uuid> = HashSet::new();
+        // No more are started: those being fetched are written, then the
+        // run ends.
+        let mut ending = false;
+        // Why the run ends in failure, once those being fetched are written.
+        let mut failure: Option<FetchError> = None;
+        // Pictures to fetch before the list is read again, after it was
+        // found short: not after each one.
+        let mut short_for: usize = 0;
+        let mut told_at: Option<Duration> = None;
+        let clock = self.http.context().clock();
         loop {
-            if stop() {
-                fetched.stopped = true;
-                return Ok(());
-            }
-            let except: Vec<_> = tried.iter().chain(&passed).copied().collect();
-            // Down servers' pictures aren't read at all: they'd stand in
-            // front of the others', page after page.
-            let past: Vec<String> = down.iter().cloned().collect();
-            let page = self.catalog.artwork_to_fetch_past(&except, &past, PAGE).await?;
-            if page.is_empty() {
-                return Ok(());
-            }
-            let hosts: Vec<String> = page.iter().map(|p| host_of(&p.url)).collect();
-            // By index, not reference: a closure over a reference isn't
-            // general enough for the job's `Send` future.
-            let page = &page;
-            let (hosts, down_now) = (&hosts, &down);
-            // Once the blob store can't take one, no more are fetched.
-            let full = &AtomicBool::new(false);
-            let outcomes: Vec<(usize, Outcome)> = stream::iter(0..page.len())
-                .map(|n| async move {
-                    let outcome = match page.get(n) {
-                        Some(_) if full.load(Ordering::Relaxed) => Outcome::Skipped,
-                        Some(_) if hosts.get(n).is_some_and(|h| down_now.contains(h)) => Outcome::Down,
-                        Some(picture) => self.fetch(&picture.url).await,
-                        None => Outcome::Skipped,
-                    };
-                    if let Outcome::Failed(Failure { store: true, .. }) = outcome {
-                        full.store(true, Ordering::Relaxed);
+            // As many are fetched at once as the budget lets, each started
+            // as another ends: one slow picture doesn't hold up the rest.
+            while !ending && fetching.len() < AT_ONCE {
+                if stop() {
+                    fetched.stopped = true;
+                    ending = true;
+                    break;
+                }
+                if ahead.is_empty() {
+                    if short_for > 0 {
+                        break;
                     }
-                    (n, outcome)
-                })
-                .buffer_unordered(AT_ONCE)
-                .collect()
-                .await;
-            // The page is written whole before the run ends, so what was
-            // fetched isn't fetched again.
-            let mut store = None;
-            for (n, outcome) in outcomes {
-                let Some(picture) = page.get(n) else { continue };
-                if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome {
-                    store = store.or_else(|| Some(why.clone()));
+                    let except: Vec<_> = left.iter().chain(&tried).chain(&passed).chain(&in_flight).copied().collect();
+                    // Down servers' pictures aren't read at all: they'd
+                    // stand in front of the others', page after page.
+                    let past: Vec<String> = down.iter().cloned().collect();
+                    match self.catalog.artwork_to_fetch_past(&except, &past, PAGE).await {
+                        Ok(page) => {
+                            short_for = if page.len() < PAGE as usize { READ_AGAIN_AFTER } else { 0 };
+                            ahead.extend(page);
+                        }
+                        Err(err) => {
+                            failure = Some(err.into());
+                            ending = true;
+                            break;
+                        }
+                    }
                 }
-                if let Some(host) = hosts.get(n) {
-                    self.count_outage(host, &outcome, &mut in_a_row, &mut down);
-                }
-                if matches!(outcome, Outcome::Down) {
+                let Some(picture) = ahead.pop_front() else { break };
+                let host = host_of(&picture.url);
+                if down.contains(&host) {
                     fetched.down += 1;
                     passed.push(picture.id);
                     continue;
                 }
-                let before = fetched.fetched;
-                if self.write(picture, outcome, fetched).await? {
-                    tried.push(picture.id);
+                in_flight.insert(picture.id);
+                let (http, blobs) = (self.http.clone(), self.blobs.clone());
+                fetching.spawn(async move {
+                    let outcome = fetch_into(&http, &blobs, &picture.url).await;
+                    (picture, host, outcome)
+                });
+            }
+            // Nothing being fetched, and nothing more to: the run is done.
+            // What's recorded meanwhile queues it again.
+            if fetching.is_empty() {
+                break;
+            }
+            // Those held back are told of when their time comes, though no
+            // other picture comes meanwhile.
+            let tell_in = match told_at {
+                Some(at) if !owners.is_empty() => TELL_EVERY.saturating_sub(clock.elapsed().saturating_sub(at)),
+                _ => Duration::MAX,
+            };
+            let done = tokio::select! {
+                done = fetching.join_next() => done,
+                () = tokio::time::sleep(tell_in), if tell_in != Duration::MAX => {
+                    told_at = Some(clock.elapsed());
+                    self.announce(std::mem::take(owners)).await;
+                    continue;
                 }
-                if fetched.fetched > before {
-                    owners.insert(picture.owner);
+            };
+            let (picture, host, outcome) = match done {
+                Some(Ok(done)) => done,
+                Some(Err(err)) => {
+                    // It panicked: the picture is left for the next run.
+                    tracing::warn!("a picture's fetch ended unexpectedly: {err}");
+                    continue;
+                }
+                None => continue,
+            };
+            in_flight.remove(&picture.id);
+            short_for = short_for.saturating_sub(1);
+            // Once the blob store can't take one, no more are fetched;
+            // those being fetched are written, so they aren't fetched again.
+            if let Outcome::Failed(Failure { why, store: true, .. }) = &outcome
+                && failure.is_none()
+            {
+                tracing::warn!("pictures can't be fetched until the blob store can be written: {why}");
+                failure = Some(FetchError::Blobs(why.clone()));
+                ending = true;
+            }
+            self.count_outage(&host, &outcome, &mut in_a_row, &mut down);
+            let before = fetched.fetched;
+            match self.write(&picture, outcome, fetched).await {
+                Ok(true) => tried.push(picture.id),
+                Ok(false) => {}
+                // Those being fetched are still written, if they can be.
+                Err(err) => {
+                    failure.get_or_insert(err.into());
+                    ending = true;
                 }
             }
-            if let Some(why) = store {
-                tracing::warn!("pictures can't be fetched until the blob store can be written: {why}");
-                return Err(FetchError::Blobs(why));
+            if fetched.fetched > before {
+                owners.insert(picture.owner);
             }
             if fetched.slowed || tried.len() >= TRIED_AT_MOST || passed.len() >= PASSED_AT_MOST {
-                return Ok(());
+                ending = true;
+            }
+            // Pages showing them refresh as they come, not only at the
+            // run's end, and at most every so often.
+            let now = clock.elapsed();
+            if !owners.is_empty() && told_at.is_none_or(|at| now.saturating_sub(at) >= TELL_EVERY) {
+                told_at = Some(now);
+                self.announce(std::mem::take(owners)).await;
             }
         }
+        let full = tried.len() >= TRIED_AT_MOST || passed.len() >= PASSED_AT_MOST;
+        // A picture whose fetch ended unexpectedly is still in flight.
+        left.extend(tried.iter().chain(&passed).chain(&in_flight));
+        failure.map_or(Ok(full), Err)
     }
 
     /// Fetches the picture at `url` into the blob store.

@@ -483,18 +483,35 @@ the administrator turns it off.
   them), then posters of what holds others (seasons,
   albums, groups), then their other pictures, then the rest (episodes'
   stills, extras), each in the order recorded; people's photos come
-  after ([People](#people)). Each page of the run is read from the top,
-  so a show's poster recorded during a long run comes ahead of the
-  stills it has left. One that fails in a run waits for a later run.
+  after ([People](#people)). The list is read from the top whenever what
+  was read runs out, so a show's poster recorded during a long run comes
+  ahead of the stills it has left. One that fails in a run waits for a
+  later run.
+- Fetching starts as works are matched, not after: each batch of works
+  matched queues it, so posters come while the rest of a new library is
+  still being matched, and a run fetching people's photos goes back to
+  works' pictures when more are waiting, fetching those first.
+  Pictures are fetched continuously, sixteen at once and up to 40 a second
+  (the picture server is a content delivery network), each started as
+  another ends. A server that asks to slow down (429 or 503) is waited
+  for, as any budget does ([integrations.md](integrations.md#budgets)):
+  the picture it refused is tried again later, and the rest wait for the
+  next run.
+  Fetching isn't queued while it waits out an outage or a failure; it
+  fetches what was matched meanwhile when the wait is over.
+- Pages showing works are told of their new pictures as they come: the
+  first at once, then at most every two seconds while a run goes on, and
+  the rest at its end, so a grid fills in during a long first run rather
+  than all at once when it ends.
 - A picture that can't be fetched is tried again later, waiting longer
   each time, up to a day; one that won't come by trying soon (not there,
   or not a picture) waits a week. A refresh tries the first kind again at
   once and leaves the second to its week, as the provider's answer for it
   hasn't changed.
-- A picture server that fails 16 times in a row in a run is taken as down
-  for half an hour: its pictures are passed over, by that run and those
-  after it, not each tried and put off, while other servers' are still
-  fetched; people's photos as well as works' pictures. Those passed over
+- A picture server that fails 48 times in a row in a run (three times as
+  many as are fetched at once) is taken as down for half an hour: its
+  pictures are passed over, by that run and those after it, not each
+  tried and put off, while other servers' are still fetched; people's photos as well as works' pictures. Those passed over
   are counted as skipped. A run that found every server it needed down
   waits as long before the next, rather than end at a cap and start
   again every few minutes.

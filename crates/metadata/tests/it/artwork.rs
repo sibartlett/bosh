@@ -29,11 +29,20 @@ type Row = (String, Option<String>, Option<i64>, i64, Option<String>);
 struct Pictures {
     answers: Arc<Mutex<Answers>>,
     asked: Arc<Mutex<Vec<String>>>,
+    /// Paths answered only once let go.
+    held: Arc<Mutex<HashMap<String, Arc<tokio::sync::Notify>>>>,
 }
 
 impl Pictures {
     fn set(&self, path: &str, status: StatusCode, body: Vec<u8>) {
         self.answers.lock().unwrap().insert(path.to_owned(), (status, body));
+    }
+
+    /// Holds the answer for `path` until what's returned is told to go.
+    fn hold(&self, path: &str) -> Arc<tokio::sync::Notify> {
+        let go = Arc::new(tokio::sync::Notify::new());
+        self.held.lock().unwrap().insert(path.to_owned(), go.clone());
+        go
     }
 
     fn asked(&self) -> Vec<String> {
@@ -51,6 +60,10 @@ impl Pictures {
 
 async fn answer(axum::extract::State(pictures): axum::extract::State<Pictures>, uri: Uri) -> Response {
     pictures.asked.lock().unwrap().push(uri.path().to_owned());
+    let held = pictures.held.lock().unwrap().get(uri.path()).cloned();
+    if let Some(go) = held {
+        go.notified().await;
+    }
     match pictures.answers.lock().unwrap().get(uri.path()) {
         Some((status, body)) => (*status, body.clone()).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
@@ -204,9 +217,11 @@ async fn the_chosen_pictures_are_fetched_once_into_the_blob_store() {
         .fetch_one(s.db.read())
         .await
         .unwrap();
-    // Told once, of its library alone: only those who see it refresh.
+    // Told of its library alone: only those who see it refresh.
     assert_eq!(changes.try_recv().unwrap(), metadata::WorksChange::Pictures(library), "pages showing it refresh");
-    assert!(changes.try_recv().is_err(), "once for the run");
+    while let Ok(change) = changes.try_recv() {
+        assert_eq!(change, metadata::WorksChange::Pictures(library));
+    }
     let mut asked = s.pictures.asked();
     asked.sort();
     assert_eq!(asked, ["/backdrop.png", "/poster.png"], "only the chosen ones");
@@ -438,9 +453,10 @@ async fn a_server_that_asks_to_slow_down_leaves_the_rest_for_later() {
     )
     .unwrap();
     let fetcher = Fetcher::new(s.catalog.clone(), Blobs::new(s.dir.path().join("blobs")), http);
-    s.matched("Heat", &[("poster", "http://slow.test/poster.png")]).await;
+    let heat = s.matched("Heat", &[("poster", "http://slow.test/poster.png")]).await;
     let fetched = fetcher.fetch_all(|| false).await.unwrap();
     assert_eq!(fetched.failed, 1, "{fetched:?}");
+    assert_eq!(s.artwork(heat).await[0].3, 1, "tried once, and put off");
     s.pictures.set("/poster.png", StatusCode::OK, png(10, 10));
     let dune = s.matched("Dune", &[("poster", "http://pictures.test/poster.png")]).await;
     let fetched = fetcher.fetch_all(|| false).await.unwrap();
@@ -598,14 +614,15 @@ async fn posters_come_before_episodes_stills() {
     expected.extend((0..150).map(|n| format!("/a/still{n:03}.png")));
     assert_eq!(order, expected, "posters, then the rest of the shows', then seasons', then stills");
 
-    // The first page alone: both posters are in it, with only some stills.
-    let pages = std::sync::atomic::AtomicUsize::new(0);
-    let fetched = s.fetcher.fetch_all(|| pages.fetch_add(1, std::sync::atomic::Ordering::Relaxed) > 0).await.unwrap();
+    // Stopped after two are started: both posters, none of the stills.
+    let started = std::sync::atomic::AtomicUsize::new(0);
+    let fetched =
+        s.fetcher.fetch_all(|| started.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= 2).await.unwrap();
     assert!(fetched.stopped, "{fetched:?}");
     assert!(s.catalog.chosen_picture(b, "poster").await.unwrap().is_some(), "the second show's poster is fetched");
-    let asked = s.pictures.asked();
-    assert!(asked.iter().any(|p| p == "/a/poster.png"), "{asked:?}");
-    assert!(!asked.iter().any(|p| p == "/a/still149.png"), "the last stills wait: {asked:?}");
+    let mut asked = s.pictures.asked();
+    asked.sort();
+    assert_eq!(asked, ["/a/poster.png", "/b/poster.png"], "the stills wait");
 }
 
 #[tokio::test]
@@ -829,4 +846,34 @@ async fn a_server_down_for_long_is_passed_over_and_the_others_fetched() {
     let again = fetcher.fetch_all(|| false).await.unwrap();
     assert_eq!(*asked.lock().unwrap(), tried, "{again:?}");
     assert_eq!((again.fetched, again.failed, again.down), (0, 0, 104 - tried), "they still wait for it: {again:?}");
+}
+
+#[tokio::test]
+async fn pictures_are_told_of_as_they_come_not_when_the_run_ends() {
+    let s = setup().await;
+    s.pictures.set("/poster.png", StatusCode::OK, png(780, 1170));
+    s.pictures.set("/backdrop.png", StatusCode::OK, png(1280, 720));
+    let go = s.pictures.hold("/backdrop.png");
+    s.matched(
+        "Heat",
+        &[("poster", "http://pictures.test/poster.png"), ("backdrop", "http://pictures.test/backdrop.png")],
+    )
+    .await;
+    let library = sqlx::query_scalar::<_, Uuid>("SELECT library_id FROM locations WHERE id = ?")
+        .bind(s.location)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let mut changes = s.fetcher.changes();
+    let run = tokio::spawn({
+        let fetcher = s.fetcher.clone();
+        async move { fetcher.fetch_all(|| false).await.unwrap() }
+    });
+    // The poster is told of while the backdrop is still on its way.
+    let change = tokio::time::timeout(Duration::from_secs(60), changes.recv()).await.unwrap().unwrap();
+    assert_eq!(change, metadata::WorksChange::Pictures(library));
+    assert!(!run.is_finished(), "the backdrop is held");
+    go.notify_one();
+    let fetched = run.await.unwrap();
+    assert_eq!((fetched.fetched, fetched.failed), (2, 0), "{fetched:?}");
 }

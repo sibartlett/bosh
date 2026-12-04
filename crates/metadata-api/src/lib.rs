@@ -280,6 +280,27 @@ pub trait MetadataProvider: Send + Sync {
     /// episodes; `None` if it has none.
     fn season<'a>(&'a self, show: &'a str, number: u32, language: &'a str) -> BoxFuture<'a, Result<Option<Season>>>;
 
+    /// The seasons `numbers` of the show with the provider's own `id`, as
+    /// [`Self::season`] gives each, in the order asked; those it hasn't are
+    /// left out. A provider that can answer for several in one request
+    /// does; otherwise each is asked for in turn.
+    fn seasons<'a>(
+        &'a self,
+        show: &'a str,
+        numbers: &'a [u32],
+        language: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<Season>>> {
+        Box::pin(async move {
+            let mut seasons = Vec::new();
+            for number in numbers {
+                if let Some(season) = self.season(show, *number, language).await? {
+                    seasons.push(season);
+                }
+            }
+            Ok(seasons)
+        })
+    }
+
     /// The provider's own id for the show another provider calls `id`
     /// (`tvdb`, `81189`; `imdb`, `tt0903747`); `None` if it doesn't know
     /// it, or can't look that provider's ids up.
