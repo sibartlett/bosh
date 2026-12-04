@@ -41,7 +41,7 @@ export function TopBar({ me }: { me: Me }) {
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    go(typed, !!onSearch, true);
+    leaveThen(() => go(typed, !!onSearch, true));
   };
   return (
     <header

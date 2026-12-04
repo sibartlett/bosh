@@ -976,11 +976,15 @@ impl Playback {
             }
             _ => None,
         };
-        let here = |at: usize, work: Uuid| {
-            items.works.get(at) == Some(&work) || show_of_last.is_some_and(|show| items.listed.get(at) == Some(&show))
-        };
+        // Its own place first, where it was played or wherever it is; a
+        // whole show's place only when it isn't listed itself.
+        let own = |at: &usize, work: Uuid| items.works.get(*at) == Some(&work);
+        let show = |at: &usize| show_of_last.is_some_and(|show| items.listed.get(*at) == Some(&show));
         let at = last.and_then(|(work, at)| {
-            at.filter(|at| here(*at, work)).or_else(|| (0..items.works.len()).find(|at| here(*at, work)))
+            at.filter(|at| own(at, work))
+                .or_else(|| at.filter(show))
+                .or_else(|| (0..items.works.len()).find(|at| own(at, work)))
+                .or_else(|| (0..items.works.len()).find(show))
         });
         let after = at.map_or(0, |at| at + 1);
         let candidates: Vec<(usize, Uuid)> =

@@ -52,12 +52,15 @@ export function useLeaving(unsaved: boolean, said: string) {
     const click = (event: MouseEvent) => {
       const to = leavingTo(event, here);
       if (to === null) return;
-      // The router's link goes nowhere once this is set; the click still
-      // reaches the rest (a menu closing on a click outside it).
+      // Nothing else acts on the click (the link's own handler, the
+      // router's) until it's answered.
       event.preventDefault();
+      event.stopPropagation();
       setAsked({ leave: () => void navigate(to) });
     };
-    const ask = (leave: () => void, stay?: () => void) => setAsked((was) => was ?? { leave, stay });
+    // The latest way out asked for is the one Leave takes (the search
+    // field asks again with each key).
+    const ask = (leave: () => void, stay?: () => void) => setAsked({ leave, stay });
     asking = ask;
     const unload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
