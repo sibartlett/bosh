@@ -25475,6 +25475,7 @@
           "made",
           "making",
           "waiting",
+          "later",
           "no_transcoder",
           "failed"
         ]
@@ -25560,7 +25561,7 @@
           },
           "state": {
             "$ref": "#/components/schemas/CopyPreviewsState",
-            "description": "`none` (it gets none: `strm`, or not in a folder on this server),\n`off` (for `library`), `offline`, `made`, `making`, `waiting` (in\nline), `no_transcoder`, or `failed`."
+            "description": "`none` (it gets none: `strm`, or not in a folder on this server),\n`off` (for `library`), `offline`, `made`, `making`, `waiting` (in\nline, a job of its own queued), `later` (for the backlog, in quiet\nhours), `no_transcoder`, or `failed`."
           },
           "strm": {
             "type": "boolean",

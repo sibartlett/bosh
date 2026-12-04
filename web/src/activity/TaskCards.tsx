@@ -59,7 +59,7 @@ export interface CardModel {
   /** What failed: files of a run, runs waiting to try again, or the last run itself. */
   fails?: { of: "files" | "runs" | "run"; count: number; words: string; retry: boolean };
   /** Failures being tried again, in place of the failures' box until they end: how many, and which it's on. */
-  trying?: { count: number; on: string; progress: number | null };
+  trying?: { count: number; on: string; making: boolean; progress: number | null };
   actions: Action[];
 }
 
@@ -334,6 +334,7 @@ function previewsCard(data: CardData, fresh: boolean): CardModel | null {
     ? {
         count: retrying.length,
         on: on.title ?? tr("tasks.previews.aVideo"),
+        making: on.making,
         progress: on.making ? (on.progress ?? null) : null,
       }
     : undefined;
@@ -512,31 +513,35 @@ export function useRetriesSaid(background: Background | null | undefined) {
     if (retrying.length || !watched.current.size) return;
     const ended = [...watched.current];
     watched.current.clear();
-    void client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 }).then((list) => {
-      const outcome = (file: string) => list.items.find((f) => f.file === file)?.retry;
-      const made = ended.filter(([file]) => outcome(file)?.state === "made").map(([, what]) => what);
-      const again = ended.filter(([file]) => outcome(file)?.state === "failed");
-      const same = again.every(([file]) => outcome(file)?.same_way);
-      if (!made.length && !again.length) return;
-      if (made.length + again.length === 1) {
-        const [, what] = ended.find(([file]) => outcome(file)) ?? ["", ""];
-        say(
-          made.length
-            ? t("tasks.fails.madeSaid", { what })
-            : t(same ? "tasks.fails.againSaid" : "tasks.fails.againOtherSaid", { what }),
-        );
-      } else if (made.length) {
-        const n = again.length;
-        say(
-          [
-            t("tasks.fails.workedSaid", { what: andList(made) }),
-            n ? t(same ? "tasks.fails.othersAgain" : "tasks.fails.othersFailed", { count: n, shown: count(n) }) : "",
-          ]
-            .filter(Boolean)
-            .join(" "),
-        );
-      } else say(t(same ? "tasks.fails.allAgain" : "tasks.fails.allFailed"));
-    });
+    void client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 }).then(
+      (list) => {
+        const outcome = (file: string) => list.items.find((f) => f.file === file)?.retry;
+        const made = ended.filter(([file]) => outcome(file)?.state === "made").map(([, what]) => what);
+        const again = ended.filter(([file]) => outcome(file)?.state === "failed");
+        const same = again.every(([file]) => outcome(file)?.same_way);
+        if (!made.length && !again.length) return;
+        if (made.length + again.length === 1) {
+          say(
+            made.length
+              ? t("tasks.fails.madeSaid", { what: made[0]! })
+              : t(same ? "tasks.fails.againSaid" : "tasks.fails.againOtherSaid", { what: again[0]![1] }),
+          );
+        } else if (made.length) {
+          const n = again.length;
+          say(
+            [
+              t("tasks.fails.workedSaid", { what: andList(made) }),
+              n ? t(same ? "tasks.fails.othersAgain" : "tasks.fails.othersFailed", { count: n, shown: count(n) }) : "",
+            ]
+              .filter(Boolean)
+              .join(" "),
+          );
+        } else say(t(same ? "tasks.fails.allAgain" : "tasks.fails.allFailed"));
+      },
+      () => {
+        // Not asked: what came of them shows in Past runs all the same.
+      },
+    );
     // The list's files say when it changed; the rest is read through it.
   }, [ids, retrying === undefined]);
 }
@@ -690,9 +695,11 @@ function Trying({
           ? t("tasks.fails.tryingIt")
           : t("tasks.fails.tryingSome", { count: trying.count, shown: count(trying.count) })}
         <span>
-          {trying.progress === null
-            ? t("tasks.fails.tryingNext", { what: trying.on })
-            : t("tasks.fails.tryingAt", { what: trying.on, pct: percent(trying.progress) })}
+          {trying.progress !== null
+            ? t("tasks.fails.tryingAt", { what: trying.on, pct: percent(trying.progress) })
+            : trying.making
+              ? t("tasks.fails.tryingMaking", { what: trying.on })
+              : t("tasks.fails.tryingNext", { what: trying.on })}
         </span>
       </p>
       <Button
@@ -725,9 +732,11 @@ function Fails({
   const retry = useMutation({
     mutationFn: async () => {
       if (card.id === "previews") {
-        const list = await client.fetchQuery(previewFailuresQuery);
+        const list = await client.fetchQuery({ ...previewFailuresQuery, staleTime: 0 });
+        // Those failed, not those being tried or made when tried again.
+        const failed = list.items.filter((f) => !f.retry || f.retry.state === "failed");
         return settle(
-          list.items.map((f) =>
+          failed.map((f) =>
             call(
               api.POST("/api/v1/libraries/background/{kind}/failed/{file}/retry", {
                 params: { path: { kind: "previews", file: f.file } },

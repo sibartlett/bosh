@@ -345,7 +345,7 @@ impl Catalog {
                            AND lib.kind IN ('movies', 'shows', 'videos')
                            AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0
                            AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL
-                           AND f.duration > 0
+                           AND f.duration > 0 AND f.strm_address IS NULL
                            AND NOT EXISTS (SELECT 1 FROM previews p
                                WHERE p.fingerprint = f.fingerprint AND p.size = f.size
                                    AND (p.error_code IS NOT NULL OR p.version >= ?3))

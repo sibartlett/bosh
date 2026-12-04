@@ -133,7 +133,8 @@
       "answerUnreadable": "The transcoder's answer couldn't be read.",
       "transcoderRefused": "The transcoder wouldn't read it.",
       "other": "It couldn't be made."
-    }
+    },
+    "previewsLater": "Not made yet: they're made in quiet hours"
   },
   "providers": {
     "tmdb": "TMDB",

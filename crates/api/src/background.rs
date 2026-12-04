@@ -380,11 +380,19 @@ async fn previews_view(
         };
         making.push(BackgroundMaking { file: m.file, title, why, since: rfc3339(m.since), progress: m.progress });
     }
-    let mut retrying = Vec::new();
-    for (file, m) in made.retrying().await? {
-        let title = state.catalog.title_of_file(file).await?;
-        retrying.push(BackgroundRetrying { file, title, making: m.is_some(), progress: m.and_then(|m| m.progress) });
-    }
+    // Their titles in one read: Try them again may have asked for many.
+    let tried = made.retrying().await?;
+    let ids: Vec<Uuid> = tried.iter().map(|(file, _)| *file).collect();
+    let mut named = state.catalog.files_named(&ids).await?;
+    let retrying = tried
+        .into_iter()
+        .map(|(file, m)| BackgroundRetrying {
+            file,
+            title: named.remove(&file).and_then(|n| n.title),
+            making: m.is_some(),
+            progress: m.and_then(|m| m.progress),
+        })
+        .collect();
     let paused_kinds = state.jobs.paused_kinds().await.map_err(CatalogError::Write)?;
     let paused = paused_kinds
         .into_iter()
@@ -754,7 +762,8 @@ pub(crate) struct CopyPreviewsView {
     file: Uuid,
     /// `none` (it gets none: `strm`, or not in a folder on this server),
     /// `off` (for `library`), `offline`, `made`, `making`, `waiting` (in
-    /// line), `no_transcoder`, or `failed`.
+    /// line, a job of its own queued), `later` (for the backlog, in quiet
+    /// hours), `no_transcoder`, or `failed`.
     state: CopyPreviewsState,
     /// For `none`: it's a `.strm` copy (else its location isn't a folder
     /// on this server).
@@ -799,6 +808,7 @@ pub(crate) enum CopyPreviewsState {
     Made,
     Making,
     Waiting,
+    Later,
     NoTranscoder,
     Failed,
 }
@@ -846,6 +856,7 @@ impl CopyPreviewsView {
                 ..Self::new(copy, file, CopyPreviewsState::Making)
             },
             P::Waiting(tried_again) => Self { tried_again, ..Self::new(copy, file, CopyPreviewsState::Waiting) },
+            P::Later => Self::new(copy, file, CopyPreviewsState::Later),
             P::NoTranscoder => Self::new(copy, file, CopyPreviewsState::NoTranscoder),
             P::Failed { code, said, again } => Self {
                 reason: Some(code),

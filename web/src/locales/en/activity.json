@@ -393,7 +393,8 @@
       "othersFailed_one": "{{shown}} other failed again.",
       "othersFailed_other": "{{shown}} others failed again.",
       "allAgain": "They failed again, the same way.",
-      "allFailed": "They failed again."
+      "allFailed": "They failed again.",
+      "tryingMaking": "{{what}}: being made"
     },
     "previews": {
       "lastNight_one": "Last night, {{quiet}}: made {{shown}}",

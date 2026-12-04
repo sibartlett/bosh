@@ -190,6 +190,9 @@ pub enum CopyPreviews {
     /// In line to be made, at once (its title was opened), or by Try again
     /// (`true`).
     Waiting(bool),
+    /// Not made yet, and not in line: the backlog makes them, in quiet
+    /// hours (or now, if asked), in the order.
+    Later,
     /// Not made yet, and nothing makes them: no transcoder makes previews.
     NoTranscoder,
     /// They couldn't be made: why, the transcoder's words, and, when Try
@@ -426,12 +429,29 @@ impl Previews {
             return Ok(false);
         }
         let version = self.version().unwrap_or(1);
-        if let Some(found) = self.catalog.file_to_preview(file, version).await? {
-            jobs.queue(PREVIEWS, &file_subject(found.location, found.id), Class::Waiting, true)
-                .await
-                .map_err(db_error)?;
+        match self.catalog.file_to_preview(file, version).await? {
+            // None to make them with: it stays failed, with Try again.
+            Some(found) if self.version().is_some() => {
+                jobs.queue(PREVIEWS, &file_subject(found.location, found.id), Class::Waiting, true)
+                    .await
+                    .map_err(db_error)?;
+            }
+            _ => {
+                self.catalog.abandon_preview_retry(file, version).await?;
+            }
         }
         Ok(true)
+    }
+
+    /// A file tried again whose job ended without making its previews or
+    /// failing (skipped: offline, the transcoder away or busy with an
+    /// error of its own; or none to make them with): its failure is put
+    /// back, with Try again, rather than left in line for good.
+    async fn tried_for_nothing(&self, subject: Subject) {
+        let Subject::File { file, .. } = subject else { return };
+        if let Err(err) = self.catalog.abandon_preview_retry(file, self.version().unwrap_or(1)).await {
+            tracing::warn!(file = %file, "a seek previews' Try again that came to nothing can't be put back: {err}");
+        }
     }
 
     /// Queues the backlog of `locations`, as their files are probed.
@@ -533,7 +553,8 @@ impl Previews {
 
     /// Each of `files`' seek previews, as its copy's row says them; a file
     /// that isn't a video, or isn't in a library that has them, isn't
-    /// there. Those to make wait for `queued` (whether each is in line).
+    /// there. One to make is in line if a job of its own is queued (its
+    /// title was opened, or Try again), else it waits for the backlog.
     pub async fn copies(&self, files: &[Uuid]) -> Result<HashMap<Uuid, CopyPreviews>, CatalogError> {
         let version = self.version();
         let making = self.making.lock().unwrap_or_else(PoisonError::into_inner).clone();
@@ -567,12 +588,21 @@ impl Previews {
                     Some(sheets) => CopyPreviews::Made { sheets, bytes: f.bytes, tried_again: None },
                     None => CopyPreviews::NoTranscoder,
                 }
-            } else {
+            } else if retrying || self.in_line(f.location, file).await {
                 CopyPreviews::Waiting(retrying)
+            } else {
+                CopyPreviews::Later
             };
             states.insert(file, state);
         }
         Ok(states)
+    }
+
+    /// Whether a job of `file`'s own is queued to make its previews.
+    async fn in_line(&self, location: Uuid, file: Uuid) -> bool {
+        let Some(jobs) = self.jobs.get() else { return false };
+        let subject = file_subject(location, file);
+        jobs.queued(PREVIEWS, std::slice::from_ref(&subject)).await.is_ok_and(|queued| !queued.is_empty())
     }
 
     /// Whether the transcoder reads the files of a location at `root` of
@@ -616,10 +646,13 @@ impl Previews {
     /// so they're made again. How many sets went.
     pub async fn tidy(&self) -> Result<usize, PreviewsError> {
         let keys = self.catalog.forget_unused_previews().await?;
-        let kept = i64::try_from(RETRIES_KEPT.as_millis()).unwrap_or(i64::MAX);
-        self.catalog.forget_old_preview_retries(now_ms(&self.context).saturating_sub(kept)).await?;
+        // Their rows are gone: their sheets go before anything else can fail.
         for key in &keys {
             self.remove_sheets(key).await;
+        }
+        let kept = i64::try_from(RETRIES_KEPT.as_millis()).unwrap_or(i64::MAX);
+        if let Err(err) = self.catalog.forget_old_preview_retries(now_ms(&self.context).saturating_sub(kept)).await {
+            tracing::warn!("seek previews' old tries again can't be forgotten: {err}");
         }
         let mut missing = Vec::new();
         for key in self.catalog.made_preview_keys().await? {
@@ -1172,11 +1205,12 @@ fn made_none_for_an_hour(since: i64, held: i64, now: i64) -> bool {
     now.saturating_sub(since.max(held)) >= hour
 }
 
-/// A share, 0 to 1, in whole percent: 99 until it's whole, so a set read
-/// to its end but not yet kept doesn't say it's done.
+/// How far the transcoder has read, 0 to 1, in whole percent, at most 99:
+/// read to its end, its last sheet is still being written and the set
+/// fetched and kept. It's done when it leaves what's being made.
 fn percent(progress: f64) -> u8 {
     let progress = if progress.is_nan() { 0.0 } else { progress.clamp(0.0, 1.0) };
-    if progress < 1.0 { (progress * 100.0).floor().min(99.0) as u8 } else { 100 }
+    (progress * 100.0).floor().min(99.0) as u8
 }
 
 fn now_ms(context: &context::Context) -> i64 {
@@ -1283,6 +1317,7 @@ impl Handler for Previews {
                 // The schedule looks again when one is up: no failure.
                 Err(err @ (PreviewsError::NoTranscoder | PreviewsError::NoTrickplay)) => {
                     tracing::debug!("no seek previews are made: {err}");
+                    self.tried_for_nothing(subject).await;
                     return Ok(Done::Finished);
                 }
                 Err(err) => return Err(JobError::retry(err.to_string())),
@@ -1310,6 +1345,7 @@ impl Handler for Previews {
                 job.checkpoint(&from.map(|c| c.to_checkpoint()).unwrap_or_default()).await?;
                 return Ok(Done::Stopped);
             }
+            self.tried_for_nothing(subject).await;
             Ok(Done::Finished)
         })
     }
@@ -1385,10 +1421,10 @@ mod tests {
     }
 
     #[test]
-    fn a_figure_is_whole_only_once_its_set_is() {
+    fn a_figure_never_says_done_before_the_set_is_kept() {
         assert_eq!(percent(0.384), 38);
         assert_eq!(percent(0.999), 99);
-        assert_eq!(percent(1.0), 100);
+        assert_eq!(percent(1.0), 99);
         assert_eq!(percent(-1.0), 0);
         assert_eq!(percent(f64::NAN), 0);
     }

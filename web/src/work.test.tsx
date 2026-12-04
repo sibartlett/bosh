@@ -225,6 +225,7 @@ test.each([
     /^Made just now, when tried again · 9 sheets, 3\.2\sMB$/,
   ],
   [{ state: "offline" }, /^Waiting for its folder to come back$/],
+  [{ state: "later" }, /^Not made yet: they're made in quiet hours$/],
   [{ state: "none", strm: true }, /^None: \.strm copies don't get them\. The seek bar shows the time and chapter/],
   [{ state: "none" }, /^None: only copies in folders on this server get them\./],
 ])("a copy's seek previews say where they are: %o", async (state, words) => {

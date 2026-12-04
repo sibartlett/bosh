@@ -1156,6 +1156,13 @@ function CopyPreviews({ work, state: p }: { work: string; state: CopyPreviewsVie
           <span>{t("files.previewsWaiting")}</span>
         </>
       );
+    case "later":
+      return (
+        <>
+          <Icon name="clock" />
+          <span>{t("files.previewsLater")}</span>
+        </>
+      );
     case "no_transcoder":
       return <span>{t("files.previewsNoTranscoder")}</span>;
     case "failed":

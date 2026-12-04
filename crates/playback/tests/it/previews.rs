@@ -330,8 +330,9 @@ async fn made_when_tried_again_its_failure_says_so_in_place() {
     assert!(s.previews.try_again(&s.jobs, file).await.unwrap());
     s.until(|| s.made(file)).await;
     // The failure's row stays, at its time, saying they were made.
+    // (Counted as a failure no more.)
     let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
-    assert_eq!(total, 1);
+    assert_eq!((rows.len(), total), (1, 0));
     let retry = rows[0].retry.unwrap();
     assert!(retry.made && retry.ended.is_some(), "{retry:?}");
     assert_eq!(rows[0].failed, first);
@@ -343,6 +344,40 @@ async fn made_when_tried_again_its_failure_says_so_in_place() {
     // Its copy says they were made when tried again.
     let copies = s.previews.copies(&[file]).await.unwrap();
     assert!(matches!(copies[&file], CopyPreviews::Made { sheets: 4, tried_again: Some(_), .. }), "{copies:?}");
+
+    // Made again later (a newer version, its sheets gone), and failing:
+    // a new failure, listed once, not "failed again".
+    let (fingerprint, size): (Vec<u8>, i64) = sqlx::query_as("SELECT fingerprint, size FROM files WHERE id = ?1")
+        .bind(file)
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    let key = catalog::PreviewKey { fingerprint, size };
+    s.catalog.previews_failed(&key, file, version, catalog::PreviewFailure::Unreadable, "no").await.unwrap();
+    let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
+    assert_eq!((rows.len(), total), (1, 1), "{rows:?}");
+    assert!(rows[0].retry.is_none(), "{rows:?}");
+}
+
+#[tokio::test]
+async fn a_try_again_that_comes_to_nothing_puts_the_failure_back() {
+    let s = setup(&["flaky"]).await;
+    let file = s.file("flaky");
+    s.previews.opened(s.work_of(file).await).await.unwrap();
+    s.until(|| async { s.failed().await == 1 }).await;
+    let first = s.catalog.failed_previews(10).await.unwrap().0[0].clone();
+    // Tried again, it's still a failure, not the backlog's.
+    assert!(s.catalog.forget_preview_failure(file).await.unwrap());
+    let version = s.previews.version().unwrap();
+    let counts = s.catalog.preview_counts(version, &[]).await.unwrap();
+    assert_eq!((counts.failed, counts.to_go), (0, 0));
+    // Skipped (offline, the transcoder away): back as it was, Try again too.
+    assert!(s.catalog.abandon_preview_retry(file, version).await.unwrap());
+    let (rows, total) = s.catalog.failed_previews(10).await.unwrap();
+    assert_eq!(total, 1);
+    assert_eq!((rows[0].failed, rows[0].retry), (first.failed, None));
+    assert!(s.previews.retrying().await.unwrap().is_empty());
+    assert!(!s.catalog.abandon_preview_retry(file, version).await.unwrap(), "nothing's being tried");
 }
 
 #[tokio::test]
@@ -353,9 +388,9 @@ async fn how_far_the_video_being_made_has_got_is_said_and_only_its() {
     s.until(|| async { s.previews.making().iter().any(|m| m.file == file && m.progress == Some(38)) }).await;
     let copies = s.previews.copies(&[file, s.file("Heat")]).await.unwrap();
     assert!(matches!(copies[&file], CopyPreviews::Making(m, false) if m.progress == Some(38)), "{copies:?}");
-    // The other isn't asked for: it isn't in line to be made now, but it
-    // would be once its title is opened.
-    assert!(matches!(copies[&s.file("Heat")], CopyPreviews::Waiting(false)), "{copies:?}");
+    // The other isn't asked for: it isn't in line, but waits for the
+    // backlog, until its title is opened.
+    assert!(matches!(copies[&s.file("Heat")], CopyPreviews::Later), "{copies:?}");
     s.fake.released.send_replace(true);
     s.until(|| s.made(file)).await;
     s.until(|| async { s.previews.making().is_empty() }).await;
@@ -393,7 +428,7 @@ async fn a_strm_copy_gets_none_whatever_its_librarys_switch() {
         .unwrap();
     // A `.strm` copy: its file names an address (scanning.md#strm-files).
     let mut tx = s.db.write().await.unwrap();
-    sqlx::query("UPDATE files SET strm_address = 'http://media.example/heat.mkv', fingerprint = NULL WHERE id = ?1")
+    sqlx::query("UPDATE files SET strm_address = 'http://media.example/heat.mkv' WHERE id = ?1")
         .bind(file)
         .execute(&mut *tx)
         .await

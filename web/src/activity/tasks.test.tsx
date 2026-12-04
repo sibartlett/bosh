@@ -386,6 +386,39 @@ test("failures being tried again say which it's on and how far, in place of Try 
   expect(within(box).getByRole("button", { name: "Seek previews: see which failed" })).toBeTruthy();
 });
 
+test("a failure being made again with no figure yet says it's being made, not next in line", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background": () => ({
+      status: 200,
+      body: {
+        quiet_hours: hours,
+        kinds: [previews({ state: "making", retrying: [{ file: "a", making: true, title: "Heat (1995)" }] })],
+      },
+    }),
+  });
+  start("/activity/tasks");
+  const seek = await card("Seek previews");
+  expect(within(seek).getByText("Heat (1995): being made")).toBeTruthy();
+});
+
+test("Past runs' Failed leaves out those made when tried again", async () => {
+  signedIn({
+    "GET /api/v1/libraries/background/previews/failed": () => ({
+      status: 200,
+      body: {
+        total: 1,
+        items: [failure("made", { retry: { state: "made", ended: ago(60_000), same_way: false } }), failure("bad")],
+      },
+    }),
+  });
+  start("/activity/tasks?kind=previews&show=failed");
+  const history = (await screen.findByRole("heading", { name: "Past runs", level: 2 })).closest(
+    "section",
+  ) as HTMLElement;
+  expect(await within(history).findByText("/media/Movies/bad.mkv")).toBeTruthy();
+  expect(within(history).queryByText(/^Made when tried again/)).toBeNull();
+});
+
 test("Past runs: a failure tried again says how it's going, then what came of it, in its own row", async () => {
   let asked = false;
   const sent = signedIn({

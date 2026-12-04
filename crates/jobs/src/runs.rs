@@ -653,7 +653,9 @@ pub(crate) fn stats(
         }
         let took = run.ended.saturating_sub(run.started).max(0);
         stats.runs += 1;
-        stats.failed_runs += u64::from(run.has_failures());
+        // A run that only tried an item again isn't listed: the item's row
+        // says what came of it, so the list's Failed count leaves it out.
+        stats.failed_runs += u64::from(run.has_failures() && !run.tried_again);
         stats.done += run.done;
         stats.failed += run.failed;
         stats.skipped += run.skipped;
@@ -749,12 +751,14 @@ mod tests {
             run("p", Class::Waiting, now - HOUR, 60_000, 1, Outcome::Finished),
             run("p", Class::Idle, now - 30 * 24 * HOUR, HOUR, 9, Outcome::Finished),
             run("m", Class::Upkeep, now - 2 * HOUR, 1_000, 0, Outcome::Failed),
+            // Tried again, and failed: its item's row says so, not the list.
+            Run { tried_again: true, ..run("m", Class::Waiting, now - HOUR, 1_000, 0, Outcome::Failed) },
         ];
         let checks = [("m".to_owned(), days[1], 3), ("m".to_owned(), days[0] - 24 * HOUR, 9)];
         let stats = stats(&runs, &checks, &days, &nights, now);
         assert_eq!(stats.len(), 2);
         let m = &stats[0];
-        assert_eq!((m.kind.as_str(), m.runs, m.failed_runs, m.per_item_ms), ("m", 1, 1, None));
+        assert_eq!((m.kind.as_str(), m.runs, m.failed_runs, m.per_item_ms), ("m", 2, 1, None));
         assert!(m.nights.is_none(), "no Idle runs");
         assert_eq!((m.checks, m.days[1].checks), (3, 3), "a day's checks, not those before the window");
         let p = &stats[1];

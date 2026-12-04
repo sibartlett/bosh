@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO previews (fingerprint, size, version, made, bytes, error_code, error, failed_file)\n             SELECT r.fingerprint, r.size, ?2, r.failed, 0, r.error_code, r.error, r.file\n             FROM preview_retries r JOIN files f ON f.fingerprint = r.fingerprint AND f.size = r.size\n             WHERE f.id = ?1 AND r.outcome IS NULL\n             ON CONFLICT (fingerprint, size) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "08be6cb70444580b2f6ff0e56ac4163b076dd2d461333ec1dd7204d9664f311b"
+}

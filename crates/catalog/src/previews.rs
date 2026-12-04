@@ -262,6 +262,7 @@ impl Catalog {
                    AND EXISTS (
                        SELECT 1 FROM files f WHERE f.location_id = l.id AND f.fingerprint IS NOT NULL
                            AND f.missing_since IS NULL AND f.video_codec IS NOT NULL AND f.duration > 0
+                           AND f.strm_address IS NULL
                            AND NOT EXISTS (SELECT 1 FROM previews p
                                WHERE p.fingerprint = f.fingerprint AND p.size = f.size
                                    AND (p.error_code IS NOT NULL OR p.version >= ?1)))
@@ -299,7 +300,7 @@ impl Catalog {
                    AND lib.kind IN ('movies', 'shows', 'videos')
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0
                    AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL
-                   AND f.duration > 0
+                   AND f.duration > 0 AND f.strm_address IS NULL
                    AND NOT EXISTS (SELECT 1 FROM previews p
                        WHERE p.fingerprint = f.fingerprint AND p.size = f.size
                            AND (p.error_code IS NOT NULL OR p.version >= ?2))"#,
@@ -332,7 +333,7 @@ impl Catalog {
                    AND l.reachable = 1 AND lib.kind IN ('movies', 'shows', 'videos')
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0
                    AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL
-                   AND f.duration > 0
+                   AND f.duration > 0 AND f.strm_address IS NULL
                    AND NOT EXISTS (SELECT 1 FROM previews p
                        WHERE p.fingerprint = f.fingerprint AND p.size = f.size
                            AND (p.error_code IS NOT NULL OR p.version >= ?2))
@@ -438,6 +439,15 @@ impl Catalog {
             key.fingerprint,
             key.size,
             now
+        )
+        .execute(&mut *tx)
+        .await?;
+        // Made when tried again, and failed since (made again for a newer
+        // version, or its sheets gone): a new failure, not that one's.
+        sqlx::query!(
+            "DELETE FROM preview_retries WHERE fingerprint = ?1 AND size = ?2 AND outcome = 'made'",
+            key.fingerprint,
+            key.size
         )
         .execute(&mut *tx)
         .await?;
@@ -556,15 +566,20 @@ impl Catalog {
         let row = sqlx::query!(
             r#"SELECT COUNT(*) AS "files!: i64",
                       COALESCE(SUM(p.error_code IS NULL AND p.sheets > 0), 0) AS "made!: i64",
-                      COALESCE(SUM(p.fingerprint IS NULL OR (p.error_code IS NULL AND p.version < ?1)), 0)
-                          AS "to_go!: i64",
+                      COALESCE(SUM((p.fingerprint IS NULL AND r.fingerprint IS NULL)
+                          OR (p.error_code IS NULL AND p.version < ?1)), 0) AS "to_go!: i64",
                       COALESCE(SUM(p.error_code IS NOT NULL), 0) AS "failed!: i64"
                FROM files f JOIN locations l ON l.id = f.location_id JOIN libraries lib ON lib.id = l.library_id
                    LEFT JOIN previews p ON p.fingerprint = f.fingerprint AND p.size = f.size
+                   -- Being tried again: still failures till made (they're
+                   -- Activity's own figure), not the backlog's to go.
+                   LEFT JOIN preview_retries r ON r.fingerprint = f.fingerprint AND r.size = f.size
+                       AND r.outcome IS NULL
                WHERE lib.kind IN ('movies', 'shows', 'videos')
                    AND coalesce(json_extract(lib.settings, '$.background.previews'), 1) != 0
                    AND f.fingerprint IS NOT NULL AND f.missing_since IS NULL AND f.video_codec IS NOT NULL
-                   AND f.duration > 0 AND l.id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
+                   AND f.duration > 0 AND f.strm_address IS NULL
+                   AND l.id NOT IN (SELECT unhex(value) FROM json_each(?2))"#,
             version,
             without
         )
@@ -608,6 +623,7 @@ impl Catalog {
                       coalesce(r.failed, p.made) AS "failed!: i64", r.asked AS "asked?: i64",
                       r.ended AS "ended?: i64", r.error_code AS "first_code?: String"
                FROM previews p LEFT JOIN preview_retries r ON r.fingerprint = p.fingerprint AND r.size = p.size
+                       AND r.outcome = 'failed'
                    JOIN files f ON f.id = COALESCE(
                        (SELECT o.id FROM files o JOIN locations ol ON ol.id = o.location_id
                             JOIN libraries ob ON ob.id = ol.library_id
@@ -689,8 +705,18 @@ impl Catalog {
             }))
             .collect();
         rows.sort_by(|a, b| b.failed.cmp(&a.failed).then(a.file.cmp(&b.file)));
-        let total = u64::try_from(rows.len()).unwrap_or(u64::MAX);
-        rows.truncate(usize::try_from(limit).unwrap_or(usize::MAX));
+        // The limit, and the count, are of failures (those being tried
+        // again too): sets made when tried again are kept beside them, as
+        // many again at most, and push none out.
+        let at_most = usize::try_from(limit).unwrap_or(usize::MAX);
+        let made = |row: &FailedPreview| row.retry.as_ref().is_some_and(|r| r.made);
+        let total = u64::try_from(rows.iter().filter(|r| !made(r)).count()).unwrap_or(u64::MAX);
+        let (mut failures, mut made_rows) = (0, 0);
+        rows.retain(|row| {
+            let count = if made(row) { &mut made_rows } else { &mut failures };
+            *count += 1;
+            *count <= at_most
+        });
         Ok((rows, total))
     }
 
@@ -726,6 +752,34 @@ impl Catalog {
         .await?;
         tx.commit().await?;
         Ok(done.rows_affected() > 0)
+    }
+
+    /// Try again for `file` came to nothing (skipped, or none to make them
+    /// with): its failure is put back as it was first listed, and the try
+    /// forgotten. Nothing if it isn't being tried, or its set is made.
+    pub async fn abandon_preview_retry(&self, file: Uuid, version: u32) -> Result<bool, CatalogError> {
+        let version = i64::from(version);
+        let mut tx = self.db.write().await?;
+        sqlx::query!(
+            "INSERT INTO previews (fingerprint, size, version, made, bytes, error_code, error, failed_file)
+             SELECT r.fingerprint, r.size, ?2, r.failed, 0, r.error_code, r.error, r.file
+             FROM preview_retries r JOIN files f ON f.fingerprint = r.fingerprint AND f.size = r.size
+             WHERE f.id = ?1 AND r.outcome IS NULL
+             ON CONFLICT (fingerprint, size) DO NOTHING",
+            file,
+            version
+        )
+        .execute(&mut *tx)
+        .await?;
+        let gone = sqlx::query!(
+            "DELETE FROM preview_retries WHERE outcome IS NULL AND (fingerprint, size) IN
+                 (SELECT fingerprint, size FROM files WHERE id = ?1 AND fingerprint IS NOT NULL)",
+            file
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(gone.rows_affected() > 0)
     }
 
     /// Whether `key` is being tried again, asked for by Try again and not yet

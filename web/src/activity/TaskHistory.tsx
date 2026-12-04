@@ -195,6 +195,8 @@ export function TaskHistory({ headRef }: { headRef: Ref<HTMLHeadingElement> }) {
   const shownRuns = loaded.filter((r) => new Date(r.ended).getTime() >= frontier);
   const fileRows: Row[] = withFiles
     ? (files.data?.items ?? [])
+        // Failed only: not those made when tried again.
+        .filter((f) => !failed || f.retry?.state !== "made")
         .filter((f) => new Date(f.failed).getTime() >= frontier)
         .map((file) => ({
           type: "file" as const,
