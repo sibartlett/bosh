@@ -9870,6 +9870,15 @@
             }
           },
           {
+            "name": "no_region",
+            "in": "query",
+            "description": "Only channels whose group has no region, or that have no group.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "group",
             "in": "query",
             "required": false,

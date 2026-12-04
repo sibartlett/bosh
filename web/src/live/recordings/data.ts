@@ -104,9 +104,10 @@ export function isMovie(program: Pick<ProgramView, "movie">): boolean {
 /**
  * Don't record one airing. A one-off's rule goes with it; a series' rule
  * skips the airing. One under way is stopped by its recording either way:
- * dropping its rule leaves what's recording now alone.
+ * dropping its rule leaves what's recording now alone. Answers its rule,
+ * as it was, where it has one.
  */
-export async function unrecord(recording: Recording, known: Rule | undefined): Promise<void> {
+export async function unrecord(recording: Recording, known: Rule | undefined): Promise<Rule | undefined> {
   // Its rule, asked for when the rules aren't read yet: a one-off's mustn't be left behind.
   let rule = known;
   if (!rule && recording.rule) {
@@ -129,6 +130,33 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
   }
   if (recording.state === "recording" || !oneOff)
     await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+  return rule;
+}
+
+/** How long putting back a stopped recording waits for its stop to finish, at most, and between tries. */
+const STOPPING_TRIES = 6;
+const STOPPING_WAIT_MS = 500;
+
+/**
+ * Undoes a skip or a stop: the recording is put back, so its rule records
+ * the program again (a stopped one, the rest of it). Answers the
+ * recording the schedule has for it now; null when it didn't put one
+ * back, or the schedule's still being worked out. A stop takes a moment
+ * to finish, and until then it can't be put back (`422`): a stopped one
+ * is tried again a few times before that's said.
+ */
+export async function putBack(recording: Pick<Recording, "id">, stopped: boolean): Promise<Recording | null> {
+  for (let tried = 1; ; tried++) {
+    try {
+      const answer = await call(
+        api.POST("/api/v1/live/recordings/{id}/restore", { params: { path: { id: recording.id } } }),
+      );
+      return answer.recording ?? null;
+    } catch (error) {
+      if (!stopped || tried >= STOPPING_TRIES || !(error instanceof Failure && error.status === 422)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, STOPPING_WAIT_MS));
+    }
+  }
 }
 
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */

@@ -1,0 +1,49 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"all!: i64\",\n                      COALESCE(SUM(c.shown = 1), 0) AS \"shown!: i64\",\n                      COALESCE(SUM(c.shown = 0 AND c.offline = 0), 0) AS \"hidden!: i64\",\n                      COALESCE(SUM(c.guide IS NULL), 0) AS \"no_guide!: i64\",\n                      COALESCE(SUM(c.offline = 1), 0) AS \"offline!: i64\"\n               FROM live_channels c LEFT JOIN live_groups g ON g.id = c.group_id\n               WHERE (?1 IS NULL OR c.id IN (SELECT channel_id FROM live_feeds WHERE provider = ?1))\n                 AND (?2 IS NULL OR g.region = ?2)\n                 AND (?3 IS NULL OR c.group_id = ?3)\n                 AND (?4 IS NULL OR c.name LIKE ?4 ESCAPE '\\' OR c.number = ?5)\n                 AND (?6 = 0 OR g.region IS NULL)",
+  "describe": {
+    "columns": [
+      {
+        "name": "all!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "shown!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "hidden!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "no_guide!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "offline!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "993e93a8fe00c7ff1d99950f6da233a8534dde1edc28e890b4cd6e98557bc6e5"
+}

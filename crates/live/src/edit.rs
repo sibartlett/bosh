@@ -33,6 +33,9 @@ pub enum State {
 pub struct EditorFilter {
     pub provider: Option<Uuid>,
     pub region: Option<String>,
+    /// Only channels whose group has no region, or that have no group.
+    #[serde(default)]
+    pub no_region: bool,
     pub group: Option<Uuid>,
     pub state: Option<State>,
     /// Channels whose name holds this, or whose number it is.
@@ -235,6 +238,7 @@ impl Live {
                       OR (?4 = 'no_guide' AND c.guide IS NULL)
                       OR (?4 = 'offline' AND c.offline = 1))
                  AND (?5 IS NULL OR c.name LIKE ?5 ESCAPE '\' OR c.number = ?6)
+                 AND (?9 = 0 OR g.region IS NULL)
                ORDER BY c.rank LIMIT ?7 OFFSET ?8"#,
             filter.provider,
             filter.region,
@@ -243,7 +247,8 @@ impl Live {
             like,
             number,
             limit,
-            offset
+            offset,
+            filter.no_region
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -257,12 +262,14 @@ impl Live {
                WHERE (?1 IS NULL OR c.id IN (SELECT channel_id FROM live_feeds WHERE provider = ?1))
                  AND (?2 IS NULL OR g.region = ?2)
                  AND (?3 IS NULL OR c.group_id = ?3)
-                 AND (?4 IS NULL OR c.name LIKE ?4 ESCAPE '\' OR c.number = ?5)"#,
+                 AND (?4 IS NULL OR c.name LIKE ?4 ESCAPE '\' OR c.number = ?5)
+                 AND (?6 = 0 OR g.region IS NULL)"#,
             filter.provider,
             filter.region,
             filter.group,
             like,
-            number
+            number,
+            filter.no_region
         )
         .fetch_one(self.0.db.read())
         .await?;

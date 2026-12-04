@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id: Uuid\" FROM live_channels c LEFT JOIN live_groups g ON g.id = c.group_id\n               WHERE (?1 IS NULL OR c.id IN (SELECT channel_id FROM live_feeds WHERE provider = ?1))\n                 AND (?2 IS NULL OR g.region = ?2)\n                 AND (?3 IS NULL OR c.group_id = ?3)\n                 AND (?4 IS NULL\n                      OR (?4 = 'shown' AND c.shown = 1)\n                      OR (?4 = 'hidden' AND c.shown = 0 AND c.offline = 0)\n                      OR (?4 = 'no_guide' AND c.guide IS NULL)\n                      OR (?4 = 'offline' AND c.offline = 1))\n                 AND (?5 IS NULL OR c.name LIKE ?5 ESCAPE '\\' OR c.number = ?6)\n                 AND (?9 = 0 OR g.region IS NULL)\n               ORDER BY c.rank LIMIT ?7 OFFSET ?8",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dff5162242390fa1d3ca4449303d0eba4c71709593c10b5dbca3f77adad51e7f"
+}

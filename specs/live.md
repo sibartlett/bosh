@@ -215,7 +215,9 @@ is paged.
   channels or more than 100 groups.
 - **Regions** come from the group names' prefixes, cleaned as above:
   two or three capital letters before `|` or `:` (`UK| Sport`,
-  `|US| News`, `DE: Sport`). Groups without one go under No region.
+  `|US| News`, `DE: Sport`). Groups without one go under No region; the
+  lineup editor's filter takes it as `no_region` (`GET /live/lineup`, and
+  a bulk change's `all_matching`), with channels in no group.
 - **Choosing what to bring in.** Nothing from a large provider is shown
   until an administrator chooses its regions and groups (Settings → Live
   TV, as the provider is added). The choice starts with the server's

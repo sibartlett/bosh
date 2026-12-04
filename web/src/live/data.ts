@@ -99,6 +99,7 @@ export function choiceQuery(provider: string) {
 /** The lineup editor's filter. */
 export type Filter = {
   provider: string;
+  /** A region's tag, or {@link NO_REGION} for the channels whose group has none. */
   region: string;
   group: string;
   state: "" | "shown" | "hidden" | "no_guide" | "offline";
@@ -107,11 +108,16 @@ export type Filter = {
 
 export const noFilter: Filter = { provider: "", region: "", group: "", state: "", q: "" };
 
+/** The region filter's value for the channels whose group has no region (or that have no group). */
+export const NO_REGION = "-";
+
 /** A filter as the server takes it: what's empty isn't sent. */
 export function filterBody(filter: Filter) {
+  const none = filter.region === NO_REGION;
   return {
     provider: filter.provider || undefined,
-    region: filter.region || undefined,
+    region: (!none && filter.region) || undefined,
+    no_region: none || undefined,
     group: filter.group || undefined,
     state: filter.state || undefined,
     q: filter.q.trim() || undefined,

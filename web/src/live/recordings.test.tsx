@@ -622,3 +622,107 @@ test("Don't record on a one-off says so at the top of Coming up, and Undo makes 
   );
   expect(await screen.findByText("Silo records again.", { selector: ".lv-notice span" })).toBeTruthy();
 });
+
+test("Skip this one on a series says so, and Undo puts the airing back on its rule", async () => {
+  let skipped = false;
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: skipped ? [] : [recording()] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => {
+      skipped = true;
+      return { status: 204 };
+    },
+    "POST /api/v1/live/recordings/rec1/restore": () => {
+      skipped = false;
+      return { status: 200, body: { recording: recording({ id: "rec2" }) } };
+    },
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Skip this one: Silo" }));
+  expect(await screen.findByText("Won’t record Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Silo records again.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(sent.filter((s) => s.route === "POST /api/v1/live/recordings/rec1/restore")).toHaveLength(1);
+  expect(await screen.findByRole("button", { name: "Skip this one: Silo" })).toBeTruthy();
+});
+
+test("Undo after a series' Stop waits for the stop to finish, then records the rest", async () => {
+  let tries = 0;
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: {
+        items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
+      },
+    }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "POST /api/v1/live/recordings/rec1/restore": () => {
+      tries += 1;
+      if (tries === 1)
+        return {
+          status: 422,
+          body: {
+            code: "invalid",
+            message: "It's still stopping. Try again in a moment.",
+            details: { fields: { id: "It's still stopping. Try again in a moment." } },
+          },
+        };
+      return { status: 200, body: { recording: recording({ id: "rec2", state: "recording" }) } };
+    },
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  expect(
+    await screen.findByText("Stopped recording Silo. What it wrote is gone.", { selector: ".lv-notice span" }),
+  ).toBeTruthy();
+  expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(false);
+  await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+  expect(
+    await screen.findByText("Silo records again, from now.", { selector: ".lv-notice span" }, { timeout: 3000 }),
+  ).toBeTruthy();
+  expect(tries).toBe(2);
+});
+
+test("Undo after a one-off's Stop makes its rule again", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule()] } }),
+    "GET /api/v1/live/schedule": () => ({
+      status: 200,
+      body: {
+        items: [recording({ state: "recording", start: Date.now() - 10 * 60_000, stop: Date.now() + 50 * 60_000 })],
+      },
+    }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "DELETE /api/v1/live/rules/r1": () => ({ status: 204 }),
+    "POST /api/v1/live/rules": () => ({ status: 201, body: rule({ id: "r2" }) }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Stop: Silo" }));
+  const ask = await screen.findByRole("dialog", { name: "Stop recording Silo?" });
+  await userEvent.click(within(ask).getByRole("button", { name: "Stop recording" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Silo records again, from now.", { selector: ".lv-notice span" })).toBeTruthy();
+  expect(sent.find((s) => s.route === "POST /api/v1/live/rules")?.body).toMatchObject({
+    kind: "program",
+    channel: "ch101",
+    start: tonight,
+  });
+  expect(sent.some((s) => s.route.endsWith("/restore"))).toBe(false);
+});
+
+test("a skip put back with nothing to record says only that it's put back", async () => {
+  signedIn({
+    "GET /api/v1/live/rules": () => ({ status: 200, body: { items: [rule({ kind: "series" })] } }),
+    "GET /api/v1/live/schedule": () => ({ status: 200, body: { items: [recording()] } }),
+    "DELETE /api/v1/live/recordings/rec1": () => ({ status: 204 }),
+    "POST /api/v1/live/recordings/rec1/restore": () => ({ status: 200, body: { recording: null } }),
+  });
+  start("/live/recordings");
+  await userEvent.click(await screen.findByRole("button", { name: "Skip this one: Silo" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+  expect(await screen.findByText("Put back Silo.", { selector: ".lv-notice span" })).toBeTruthy();
+});

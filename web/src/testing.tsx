@@ -17,14 +17,14 @@ export type Handler = (
 
 /** A server answering `routes` ("METHOD /path"), and what it was sent. */
 export function serve(routes: Record<string, Handler>) {
-  const sent: { route: string; body: unknown; headers: Headers }[] = [];
+  const sent: { route: string; body: unknown; headers: Headers; url: URL }[] = [];
   vi.stubGlobal("fetch", async (request: Request) => {
     const route = `${request.method} ${new URL(request.url).pathname}`;
     const text = await request.text();
     // A file sent as it is (a backup) comes as its text.
     const json = (request.headers.get("Content-Type") ?? "").includes("json") || !request.headers.get("Content-Type");
     const body = text ? (json ? JSON.parse(text) : text) : undefined;
-    sent.push({ route, body, headers: request.headers });
+    sent.push({ route, body, headers: request.headers, url: new URL(request.url) });
     const answer = routes[route]?.(body, new URL(request.url)) ?? {
       status: 404,
       body: { code: "not_found", message: "There's nothing here." },

@@ -435,6 +435,37 @@ test("a 25,000-channel lineup opens on what's shown, pages, and hides everything
   expect((await screen.findAllByText(/Hid 16,665 channels\./)).length).toBeGreaterThan(0);
 });
 
+test("No region lists the channels whose group has no region, with those groups to choose from", async () => {
+  const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
+  const groups = [
+    group("g-uk", "General", { region: "UK", providers: ["c-globe"] }),
+    group("g-local", "Local", { region: null, providers: ["c-globe"] }),
+  ];
+  const sent = signedIn({
+    "GET /api/v1/live/providers": () => ({ status: 200, body: { items: [globe] } }),
+    "GET /api/v1/live/admin/groups": () => ({ status: 200, body: { items: groups } }),
+    "GET /api/v1/live/lineup": lineupRoute(),
+  });
+  start("/settings/live-tv/channels");
+  const region = await screen.findByLabelText("Region");
+  expect(
+    within(region)
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Every region", "United Kingdom (UK)", "No region"]);
+  await userEvent.selectOptions(region, "No region");
+  expect(
+    within(screen.getByLabelText("Group"))
+      .getAllByRole("option")
+      .map((o) => o.textContent),
+  ).toEqual(["Every group", "Local"]);
+  await waitFor(() => {
+    const asked = sent.filter((s) => s.route === "GET /api/v1/live/lineup").at(-1)?.url;
+    expect(asked?.searchParams.get("no_region")).toBe("true");
+    expect(asked?.searchParams.has("region")).toBe(false);
+  });
+});
+
 test("a region narrows the groups, and a channel is edited", async () => {
   const globe = provider({ id: "c-globe", name: "Globe IPTV", large: true, channels: 25_000, groups: 200 });
   const groups = Array.from({ length: 10 }, (_, i) =>
@@ -824,15 +855,23 @@ test("the recordings folder is saved beside the pause buffer, and an empty one i
         buffer_minutes: 5,
         buffer_megabytes: 4096,
         jellyfin_channels: "all",
-        recordings_folder: "/volume1/Recordings",
-        ...(body as object),
+        recordings_folder: (body as { recordings_folder?: string }).recordings_folder || "/data/recordings",
+        recordings_folder_set: !!(body as { recordings_folder?: string }).recordings_folder,
       },
     }),
   });
   start("/settings/live-tv");
   const folder = await screen.findByRole("textbox", { name: "Recordings folder" });
-  expect(folder).toHaveProperty("value", "/data/recordings");
+  // The default isn't set, so the field is empty, and saving it as it is keeps the default.
+  expect(folder).toHaveProperty("value", "");
   expect(screen.queryByText(/Recording: the recordings folder/)).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/settings").map((s) => s.body)).toEqual([
+      { recordings_folder: "" },
+    ]),
+  );
+  sent.length = 0;
   await userEvent.clear(folder);
   await userEvent.type(folder, "  /volume1/Recordings ");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -854,7 +893,8 @@ test("a recordings folder the server refuses says why, under the field", async (
         buffer_minutes: 5,
         buffer_megabytes: 4096,
         jellyfin_channels: "all",
-        recordings_folder: "/data/recordings",
+        recordings_folder: "/volume1/Recordings",
+        recordings_folder_set: true,
       },
     }),
     "PUT /api/v1/live/settings": () => ({
@@ -868,6 +908,8 @@ test("a recordings folder the server refuses says why, under the field", async (
   });
   start("/settings/live-tv");
   const folder = await screen.findByRole("textbox", { name: "Recordings folder" });
+  // Set, the folder is in the field.
+  expect(folder).toHaveProperty("value", "/volume1/Recordings");
   await userEvent.clear(folder);
   await userEvent.type(folder, "relative");
   await userEvent.click(screen.getByRole("button", { name: "Save" }));

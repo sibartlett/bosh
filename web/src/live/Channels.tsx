@@ -21,6 +21,7 @@ import {
   lineupQuery,
   liveKey,
   MERGE_AT_MOST,
+  NO_REGION,
   noFilter,
   PER_PAGE,
   providersQuery,
@@ -151,9 +152,9 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
   const counts = data?.counts;
   const stateCount = (s: State) =>
     counts ? (s === "" ? counts.all : s === "no_guide" ? counts.no_guide : counts[s]) : undefined;
-  const regionGroups = filter.region
-    ? (groups.data?.items ?? []).filter((g) => (g.region ?? "") === filter.region)
-    : [];
+  // A region's groups; No region's are the groups without one.
+  const regionKey = filter.region === NO_REGION ? "" : filter.region;
+  const regionGroups = filter.region ? (groups.data?.items ?? []).filter((g) => (g.region ?? "") === regionKey) : [];
   const groupChoices = large ? regionGroups : (groups.data?.items ?? []);
   const regions = byRegion(groups.data?.items ?? []).filter((r) => r.region);
   const tooMany = pickedCount > MERGE_AT_MOST;
@@ -196,6 +197,7 @@ function Lineup({ providers, large }: { providers: Provider[]; large: boolean })
                     {t("channels.filter.regionOption", { name: regionName(r.region), code: r.region })}
                   </option>
                 ))}
+                <option value={NO_REGION}>{regionName(null)}</option>
               </select>
             )}
           </Field>

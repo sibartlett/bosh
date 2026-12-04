@@ -35,6 +35,7 @@ import {
   kindWords,
   paddingWords,
   priorityWords,
+  putBack,
   raised,
   reasonWords,
   recordedQuery,
@@ -137,7 +138,55 @@ interface Context {
 /** What was just done, and how to take it back, where that's simple. */
 interface DoneNote {
   words: string;
+  /** `run` may answer what to say once it's undone, in place of `said`. */
   undo?: { run: () => Promise<unknown>; said: string };
+}
+
+/**
+ * How a dropped airing comes back. A one-off's rule went with it, so it's
+ * made again (only the profile's own: a rule is made for the profile
+ * that makes it). A series' skip or stop is put back, so its rule records
+ * it again; a stopped one records the rest. None for one with no rule.
+ */
+function undoOf(
+  r: Recording,
+  rule: Rule | undefined,
+  stopped: boolean,
+  context: Context,
+  t: TFunction<"live">,
+): DoneNote["undo"] {
+  const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
+  const again = stopped ? t("rec.undoneStop", { title: r.title }) : t("rec.undoneRecord", { title: r.title });
+  if (oneOff) {
+    if (rule.profile !== context.profile) return undefined;
+    const was = rule;
+    return {
+      said: again,
+      run: () =>
+        call(
+          api.POST("/api/v1/live/rules", {
+            body: {
+              kind: was.kind,
+              channel: r.channel,
+              start: r.program_start,
+              library: was.library,
+              only_this_channel: was.channel != null,
+              padding_before: was.padding_before,
+              padding_after: was.padding_after,
+              keep: was.keep,
+              keep_latest: was.keep_latest,
+              priority: was.priority,
+            },
+          }),
+        ),
+    };
+  }
+  if (!r.rule) return undefined;
+  return {
+    said: again,
+    // Put back with nothing on the schedule for it (the library has it, or the schedule's still being worked out).
+    run: async () => ((await putBack(r, stopped)) ? again : t("rec.undonePutBack", { title: r.title })),
+  };
 }
 
 type ListQuery = { data?: { items: Recording[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
@@ -259,7 +308,9 @@ function Done({ done }: { done: DoneNote }) {
   return (
     <div className="lv-notice good lv-done-note" role="status">
       <Icon name="check" className="lv-icon" />
-      <span className="lv-grow">{undo.isSuccess ? done.undo!.said : done.words}</span>
+      <span className="lv-grow">
+        {undo.isSuccess ? (typeof undo.data === "string" ? undo.data : done.undo!.said) : done.words}
+      </span>
       {done.undo && !undo.isSuccess && (
         <button type="button" className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
           {undo.isPending && <Spinner />}
@@ -300,38 +351,12 @@ function ScheduledRow({
   const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const drop = useMutation({
     mutationFn: () => unrecord(r, rule),
-    onSuccess: async () => {
+    onSuccess: async (was) => {
       setAsking(false);
-      const words =
-        r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
+      const stopped = r.state === "recording";
+      const words = stopped ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
       context.onSaid(words);
-      // A one-off of the profile's own, not yet under way, comes back by making its rule again.
-      if (oneOff && r.state !== "recording" && rule.profile === context.profile) {
-        const was = rule;
-        context.onDone({
-          words,
-          undo: {
-            said: t("rec.undoneRecord", { title: r.title }),
-            run: () =>
-              call(
-                api.POST("/api/v1/live/rules", {
-                  body: {
-                    kind: was.kind,
-                    channel: r.channel,
-                    start: r.program_start,
-                    library: was.library,
-                    only_this_channel: was.channel != null,
-                    padding_before: was.padding_before,
-                    padding_after: was.padding_after,
-                    keep: was.keep,
-                    keep_latest: was.keep_latest,
-                    priority: was.priority,
-                  },
-                }),
-              ),
-          },
-        });
-      } else context.onDone({ words });
+      context.onDone({ words, undo: undoOf(r, was, stopped, context, t) });
       await client.invalidateQueries({ queryKey: recordingsKey });
     },
   });

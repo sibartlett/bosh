@@ -229,6 +229,29 @@ async fn shared_ids_kept_apart_by_hand_stay_apart() {
 }
 
 #[tokio::test]
+async fn the_editor_finds_channels_with_no_region() {
+    let setup = setup().await;
+    setup.serve(
+        "a",
+        &[
+            ("BBC One", Some("bbc1"), "UK| General"),
+            ("Das Erste", Some("ard"), "DE| General"),
+            ("Local News", Some("local"), "News"),
+        ],
+    );
+    let a = setup.add("a").await;
+    setup.live.refresh(a).await.unwrap();
+    let names = |page: live::EditorPage| page.items.into_iter().map(|c| c.name).collect::<Vec<_>>();
+    let none = EditorFilter { no_region: true, ..EditorFilter::default() };
+    let page = setup.live.lineup(&none, None, 10).await.unwrap();
+    assert_eq!(page.counts.all, 1, "the counts follow the filter");
+    assert_eq!(names(page), ["Local News"], "only the group without a region");
+    let uk = EditorFilter { region: Some("UK".into()), ..EditorFilter::default() };
+    assert_eq!(names(setup.live.lineup(&uk, None, 10).await.unwrap()), ["BBC One"]);
+    assert_eq!(setup.live.matching(&none).await.unwrap().len(), 1, "all matching, for a bulk change");
+}
+
+#[tokio::test]
 async fn a_large_lineup_is_chosen_from_and_paged() {
     let setup = setup().await;
     // 25,000 channels in 1,000 groups of 25 regions.
