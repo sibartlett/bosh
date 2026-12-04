@@ -859,6 +859,12 @@ pub struct Disk {
     pub holds: Vec<(Kept, Option<String>, PathBuf)>,
 }
 
+/// The space free on the disk `path` is on, in bytes; `None` where it
+/// can't be read. It looks at the disk, so it blocks.
+pub fn free_space(path: &Path) -> Option<u64> {
+    space(path).map(|(_, free, _)| free)
+}
+
 /// Free space, a row per disk, for `folders`: each what Bosh keeps there,
 /// a library's with its name. A folder that can't be read is left out.
 pub fn disks(folders: &[(Kept, Option<String>, PathBuf)]) -> Vec<Disk> {

@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT MIN(p.start) AS \"start: i64\"\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id = ?1 AND p.start > ?2",
+  "describe": {
+    "columns": [
+      {
+        "name": "start: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "a433ad841f86ba45d587abd436de539bc29a8f8018941141009ae934cd2e4cbf"
+}

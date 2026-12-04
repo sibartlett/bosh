@@ -1,5 +1,6 @@
 //! Apps' searches of Live TV by name: capitals beyond ASCII match, as the
-//! search is written in lower case.
+//! search is written in lower case. And what the guide says of a program
+//! (shown live) is kept.
 
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -28,7 +29,7 @@ fn guide_text() -> String {
 <channel id="ecole.fr"><display-name>ÉCOLE TV</display-name></channel>
 <channel id="other.fr"><display-name>Other</display-name></channel>
 <programme start="{one}" stop="{two}" channel="ecole.fr"><title>ÉTÉ À PARIS</title></programme>
-<programme start="{two}" stop="{three}" channel="other.fr"><title>Winter</title></programme>
+<programme start="{two}" stop="{three}" channel="other.fr"><title>Winter</title><live/></programme>
 </tv>"#
     )
 }
@@ -106,4 +107,11 @@ async fn names_with_capitals_beyond_ascii_are_found_in_lower_case() {
     assert_eq!(titles, ["ÉTÉ À PARIS"]);
     assert_eq!(found.total, 1);
     assert!(live.app_programs(&seeing, &programs("hiver")).await.unwrap().items.is_empty());
+
+    let now = jiff::Timestamp::try_from(Context::system().clock().now()).unwrap().as_millisecond();
+    let page = live.guide_for(&seeing, &live::Filter::default(), None, 50, now, now + 4 * 3_600_000).await.unwrap();
+    let said: Vec<(&str, bool)> =
+        page.rows.iter().flat_map(|r| r.programs.iter().map(|p| (p.title.as_str(), p.live))).collect();
+    assert_eq!(said.len(), 2);
+    assert!(said.contains(&("Winter", true)) && said.contains(&("ÉTÉ À PARIS", false)), "{said:?}");
 }

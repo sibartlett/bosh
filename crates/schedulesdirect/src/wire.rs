@@ -259,6 +259,9 @@ pub(crate) struct Airing {
     pub duration: i64,
     pub md5: Option<String>,
     pub new: bool,
+    /// "Live", "Tape" or "Delay".
+    #[serde(rename = "liveTapeDelay")]
+    pub live_tape_delay: Option<String>,
     pub ratings: Vec<Rating>,
 }
 

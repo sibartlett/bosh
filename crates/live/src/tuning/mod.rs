@@ -35,6 +35,7 @@ pub use buffer::{Bounds, From};
 use buffer::{Buffer, Reader};
 use connections::{Decision, Holder, InUse, Watcher, decide, may_take_over};
 use feeds::FeedRow;
+pub(crate) use feeds::OnAir;
 pub use feeds::{ChannelRow, Now};
 use tuner::{Hls, Tuner, TunerState};
 
@@ -63,6 +64,9 @@ pub struct Timings {
     pub retry_every: Duration,
     /// How long a provider's connection limit is kept.
     pub limit_for: Duration,
+    /// How soon a provider whose limit couldn't be asked is asked again:
+    /// meanwhile, the last limit it gave is kept.
+    pub limit_retry: Duration,
     /// How often sessions are checked against their profiles' Live TV
     /// access and groups ([`Tuning::set_allowed`]).
     pub allowed_every: Duration,
@@ -80,6 +84,7 @@ impl Default for Timings {
             sweep_every: Duration::from_secs(1),
             retry_every: Duration::from_secs(600),
             limit_for: Duration::from_secs(60),
+            limit_retry: Duration::from_secs(5),
             allowed_every: Duration::from_secs(10),
         }
     }
@@ -382,8 +387,8 @@ struct State {
     sessions: HashMap<Uuid, Session>,
     /// Sessions ended, by id and key, so their player learns why.
     ended: VecDeque<(Uuid, String, Uuid, EndReason, Duration)>,
-    /// Each provider's own limit, where it says, and when it was asked.
-    limits: HashMap<Uuid, (Option<u32>, Duration)>,
+    /// Each provider's own limit, where it says.
+    limits: HashMap<Uuid, KnownLimit>,
     /// Providers whose limit is being asked in the background.
     asking: std::collections::HashSet<Uuid>,
     /// Each provider's ask for its limit, one at a time.
@@ -1407,6 +1412,18 @@ impl Drop for Joining {
 /// A provider's limit asked in the background, while this is held.
 struct Asking<'a>(&'a Inner, Uuid);
 
+/// A provider's own limit as last asked.
+#[derive(Debug, Clone, Copy)]
+struct KnownLimit {
+    /// What it said, or the last it said while it can't be asked.
+    limit: Option<u32>,
+    /// When it was asked.
+    at: Duration,
+    /// When it's asked again: a [`Timings::limit_for`] after an answer, a
+    /// [`Timings::limit_retry`] after an ask that failed.
+    due: Duration,
+}
+
 impl Drop for Asking<'_> {
     fn drop(&mut self) {
         self.0.state().asking.remove(&self.1);
@@ -1426,6 +1443,17 @@ impl Drop for AskGone<'_> {
             state.asked.remove(&self.1);
         }
     }
+}
+
+/// The most a tuner's pause buffer holds, in bytes: `megabytes` (the
+/// setting), held to a quarter of the space `free` where the cache is, so
+/// that a small disk isn't filled, though never below the setting's least.
+/// A quarter: tuners started one after another each take a quarter of what
+/// the others left, so together they never take it all.
+fn buffer_bytes(megabytes: u32, free: Option<u64>) -> u64 {
+    let set = u64::from(megabytes.max(1)) << 20;
+    let least = u64::from(crate::BUFFER_MEGABYTES_AT_LEAST) << 20;
+    free.map_or(set, |free| set.min((free / 4).max(least)))
 }
 
 /// Takes away what a stop that didn't finish left in `cache`: the folders
@@ -1636,7 +1664,7 @@ impl Inner {
         let cached = {
             let mut state = self.state();
             let cached = state.limits.get(&provider_id).copied();
-            let due = cached.is_none_or(|(_, at)| now.saturating_sub(at) >= self.timings.limit_for);
+            let due = cached.is_none_or(|known| now >= known.due);
             // One ask at a time: a slow provider isn't asked again meanwhile.
             if due && state.asking.insert(provider_id) {
                 let inner = self.clone();
@@ -1648,20 +1676,17 @@ impl Inner {
             }
             cached
         };
-        cached.and_then(|(limit, _)| limit)
+        cached.and_then(|known| known.limit)
     }
 
     /// A provider's own limit, where it says: asked at most once a
-    /// [`Timings::limit_for`], and `None` while it can't be asked.
+    /// [`Timings::limit_for`]. While it can't be asked, the last it said is
+    /// kept (`None` if it never said), and it's asked again a
+    /// [`Timings::limit_retry`] on.
     async fn own_limit(&self, provider_id: Uuid) -> Option<u32> {
         let fresh = || {
             let now = self.now();
-            self.state()
-                .limits
-                .get(&provider_id)
-                .copied()
-                .filter(|(_, at)| now.saturating_sub(*at) < self.timings.limit_for)
-                .map(|(limit, _)| limit)
+            self.state().limits.get(&provider_id).copied().filter(|known| now < known.due).map(|known| known.limit)
         };
         if let Some(limit) = fresh() {
             return limit;
@@ -1679,20 +1704,28 @@ impl Inner {
             return limit;
         }
         let now = self.now();
-        let mut limit = None;
-        if let Some(provider) = self.provider(provider_id)
-            && provider.capabilities().limit_known
-            && let Ok(Ok(status)) = tokio::time::timeout(self.timings.tune_wait, provider.connections()).await
-        {
-            limit = status.limit;
-        }
+        // `None` where the ask failed: no provider, an error, no answer.
+        let answer = match self.provider(provider_id) {
+            Some(provider) if !provider.capabilities().limit_known => Some(None),
+            Some(provider) => match tokio::time::timeout(self.timings.tune_wait, provider.connections()).await {
+                Ok(Ok(status)) => Some(status.limit),
+                _ => None,
+            },
+            None => None,
+        };
         // An answer asked for later, already kept, isn't overwritten.
         let mut state = self.state();
-        if state.limits.get(&provider_id).is_none_or(|(_, at)| *at <= now) {
-            state.limits.insert(provider_id, (limit, now));
+        let before = state.limits.get(&provider_id).copied();
+        let known = match answer {
+            Some(limit) => KnownLimit { limit, at: now, due: now + self.timings.limit_for },
+            None => {
+                KnownLimit { limit: before.and_then(|known| known.limit), at: now, due: now + self.timings.limit_retry }
+            }
+        };
+        if before.is_none_or(|known| known.at <= now) {
+            state.limits.insert(provider_id, known);
         }
-        drop(state);
-        limit
+        known.limit
     }
 
     /// The tuners holding a provider's connections, and who holds each,
@@ -1987,12 +2020,13 @@ impl Inner {
         let settings = self.live.settings().await?;
         let id = self.context.new_id();
         let minutes = u64::from(settings.buffer_minutes.max(1));
-        let megabytes = u64::from(settings.buffer_megabytes.max(1));
+        let cache = self.cache.clone();
+        let free = tokio::task::spawn_blocking(move || playback::machine::free_space(&cache)).await.ok().flatten();
         let (buffer, writer) = Buffer::new(
             self.cache.join(id.simple().to_string()),
             self.context.clone(),
             Duration::from_secs(minutes * 60),
-            megabytes << 20,
+            buffer_bytes(settings.buffer_megabytes, free),
         )
         .await?;
         let now = self.now();
@@ -2286,6 +2320,16 @@ impl Inner {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pause_buffer_is_held_to_a_quarter_of_the_space_free() {
+        const MB: u64 = 1 << 20;
+        assert_eq!(buffer_bytes(4096, None), 4096 * MB, "the setting, where free space can't be read");
+        assert_eq!(buffer_bytes(4096, Some(1 << 40)), 4096 * MB, "a large disk: the setting");
+        assert_eq!(buffer_bytes(4096, Some(2000 * MB)), 500 * MB, "a small one: a quarter of what's free");
+        assert_eq!(buffer_bytes(4096, Some(100 * MB)), 64 * MB, "never below the setting's least");
+        assert_eq!(buffer_bytes(64, Some(0)), 64 * MB);
+    }
 
     #[test]
     fn the_lines_a_live_channel_makes_are_its_own_or_fewer() {

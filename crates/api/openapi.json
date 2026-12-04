@@ -33157,7 +33157,7 @@
           "new_groups": {
             "type": "integer",
             "format": "int64",
-            "description": "Groups it added since the choice, hidden until looked over."
+            "description": "Groups it added since the choice, hidden (or, where another\nprovider lists them too, left out) until looked over. A small\nprovider has none."
           },
           "own_limit": {
             "type": [

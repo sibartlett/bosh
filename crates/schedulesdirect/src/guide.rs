@@ -438,6 +438,7 @@ fn program_of(station: &str, airing: &wire::Airing, details: &wire::ProgramAnswe
         original_air_date: details.original_air_date.as_deref().and_then(|d| d.trim().parse().ok()),
         year: details.movie.as_ref().and_then(|m| m.year).and_then(|y| i16::try_from(y).ok()),
         new: airing.new,
+        live: airing.live_tape_delay.as_deref().is_some_and(|l| l.eq_ignore_ascii_case("live")),
         genres: details.genres.iter().filter_map(|g| bounded(g, TEXT_AT_MOST)).take(LIST_AT_MOST).collect(),
         ratings,
     })
@@ -464,6 +465,7 @@ mod tests {
             duration: 1800,
             md5: Some("abc".into()),
             new: true,
+            live_tape_delay: None,
             ratings: vec![wire::Rating { body: Some("USA Parental Rating".into()), code: Some("TVPG".into()) }],
         };
         let details: wire::ProgramAnswer = serde_json::from_value(serde_json::json!({
@@ -486,7 +488,22 @@ mod tests {
         assert_eq!(program.series_id.as_deref(), Some("SH012599310000"));
         assert_eq!(program.kind, Some(ProgramKind::Episode));
         assert!(program.new);
+        assert!(!program.live);
         assert_eq!(program.ratings.len(), 1, "the same rating twice is one");
         assert_eq!(program.start.duration_until(program.end).as_secs(), 1800);
+    }
+
+    #[test]
+    fn an_airing_said_to_be_live_is() {
+        let airing: wire::Airing = serde_json::from_value(serde_json::json!({
+            "programID": "SP003154760000", "airDateTime": "2026-11-27T19:00:00Z", "duration": 7200,
+            "liveTapeDelay": "Live",
+        }))
+        .unwrap();
+        let details: wire::ProgramAnswer =
+            serde_json::from_value(serde_json::json!({ "titles": [{ "title120": "Football" }] })).unwrap();
+        assert!(program_of("11299", &airing, &details).unwrap().live);
+        let taped = wire::Airing { live_tape_delay: Some("Tape".into()), ..airing };
+        assert!(!program_of("11299", &taped, &details).unwrap().live);
     }
 }

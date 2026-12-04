@@ -182,7 +182,8 @@ impl Live {
             // A large provider chosen from that starts listing a group
             // another provider's is shown in has it left out, as a new group
             // of its own comes in hidden: the administrators chose what it
-            // brings in. One of its own in that group already decides.
+            // brings in. One of its own in that group already decides. Left
+            // out, it's new, to look over as the provider's others are.
             let mut left_out = 0_i64;
             let group = match found {
                 Some(group) => {
@@ -198,6 +199,11 @@ impl Live {
                         .await?
                         .unwrap_or(true);
                         left_out = i64::from(!decided);
+                        if !decided {
+                            sqlx::query!("UPDATE live_groups SET is_new = 1 WHERE id = ?1", group)
+                                .execute(&mut *tx)
+                                .await?;
+                        }
                     }
                     group
                 }

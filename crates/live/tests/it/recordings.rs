@@ -76,6 +76,7 @@ struct Setup {
     clock: Arc<ManualClock>,
     db: db::Db,
     live: Live,
+    tuning: Tuning,
     catalog: Catalog,
     recordings: Recordings,
     served: Shared,
@@ -128,7 +129,7 @@ async fn setup() -> Setup {
     let tuning = Tuning::new(live.clone(), dir.path().join("cache/live"), None, timings);
     let catalog = Catalog::new(context.clone(), db.clone());
     let recordings = Recordings::new(
-        tuning,
+        tuning.clone(),
         catalog.clone(),
         None,
         None,
@@ -175,6 +176,7 @@ async fn setup() -> Setup {
         clock,
         db,
         live,
+        tuning,
         catalog,
         recordings,
         served,
@@ -1042,4 +1044,35 @@ async fn the_rule_a_new_one_would_be_refused_for_is_found_from_any_airing() {
     assert_eq!(like(RuleKind::Series, (one, T0 + 60 * MINUTE), true).await.unwrap(), Some(series.id));
     assert_eq!(like(RuleKind::Series, (one, T0 + 60 * MINUTE), false).await.unwrap(), None);
     assert_eq!(like(RuleKind::Series, (one, T0 + 61 * MINUTE), true).await.unwrap(), None, "no such airing");
+}
+
+#[tokio::test]
+async fn the_program_on_air_is_held_until_it_ends_and_read_again_when_a_guide_is() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk")], 1).await;
+    s.guide(&[P("news.uk", 0, 30, "Morning", ""), P("news.uk", 30, 30, "Midday", "")]).await;
+    let news = s.channel("News").await;
+    let on = || async { s.tuning.now_on(news).await.map(|n| n.title) };
+    assert_eq!(on().await.as_deref(), Some("Morning"));
+
+    // Held: what changes beneath it isn't read again while it's on...
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE live_programs SET title = 'Changed' WHERE title IN ('Morning', 'Midday')")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    s.clock.advance(Duration::from_secs(29 * 60));
+    assert_eq!(on().await.as_deref(), Some("Morning"), "held while it's on");
+    // ...but the next program is, once it starts.
+    s.clock.advance(Duration::from_secs(60));
+    assert_eq!(on().await.as_deref(), Some("Changed"));
+
+    // A guide read is seen at once.
+    s.guide(&[P("news.uk", 0, 30, "Morning", ""), P("news.uk", 30, 30, "Lunch", "")]).await;
+    assert_eq!(on().await.as_deref(), Some("Lunch"));
+
+    // Past the guide, nothing is on.
+    s.clock.advance(Duration::from_secs(30 * 60));
+    assert_eq!(on().await, None);
 }

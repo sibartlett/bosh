@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT p.connection_id AS \"id: Uuid\", p.position, p.connection_limit, p.reserve, p.sort_groups,\n                      p.refresh_hours, p.large, p.choosing, p.subscription, p.expires, p.refreshed, p.refresh_error,\n                      p.tuner,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = p.connection_id\n                           AND f.missing_since IS NULL AND f.divider = 0) AS \"feeds!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id\n                           AND s.missing_since IS NULL) AS \"groups!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id\n                           WHERE s.provider = p.connection_id AND g.is_new = 1) AS \"new_groups!: i64\"\n               FROM live_providers p ORDER BY p.position",
+  "query": "SELECT p.connection_id AS \"id: Uuid\", p.position, p.connection_limit, p.reserve, p.sort_groups,\n                      p.refresh_hours, p.large, p.choosing, p.subscription, p.expires, p.refreshed, p.refresh_error,\n                      p.tuner,\n                      (SELECT COUNT(*) FROM live_feeds f WHERE f.provider = p.connection_id\n                           AND f.missing_since IS NULL AND f.divider = 0) AS \"feeds!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s WHERE s.provider = p.connection_id\n                           AND s.missing_since IS NULL) AS \"groups!: i64\",\n                      (SELECT COUNT(*) FROM live_group_sources s JOIN live_groups g ON g.id = s.group_id\n                           WHERE s.provider = p.connection_id AND p.large = 1 AND g.is_new = 1) AS \"new_groups!: i64\"\n               FROM live_providers p ORDER BY p.position",
   "describe": {
     "columns": [
       {
@@ -187,5 +187,5 @@
       false
     ]
   },
-  "hash": "0ac5126540674246ea72832f79cbc47e20ced67c69bff1186bae43ac509ab320"
+  "hash": "e2911f4d99be1f6d4ce98cce49ac8a816b29a25ff63f34335f13a23b3c47da34"
 }

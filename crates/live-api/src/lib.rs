@@ -391,6 +391,8 @@ pub struct Program {
     pub year: Option<i16>,
     /// A first airing, rather than a repeat.
     pub new: bool,
+    /// Shown as it happens.
+    pub live: bool,
     pub genres: Vec<String>,
     pub ratings: Vec<ProgramRating>,
 }
