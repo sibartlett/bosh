@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id!: Uuid\", r.job_id AS \"job_id!: Uuid\", r.kind AS \"kind!\", r.subject AS \"subject!\",\n                  r.class AS \"class!\", r.started AS \"started!\", r.ended AS \"ended!\", r.outcome AS \"outcome!\",\n                  r.stopped_for, r.done AS \"done!\", r.failed AS \"failed!\", r.skipped AS \"skipped!\", r.summary, r.error,\n                  r.tried_again AS \"tried_again!: bool\"\n           FROM (SELECT kind, max(ended) AS ended FROM job_runs GROUP BY kind) AS l\n           JOIN job_runs r ON r.id = (SELECT id FROM job_runs WHERE kind = l.kind AND ended = l.ended\n                                      ORDER BY id DESC LIMIT 1)\n           ORDER BY r.kind",
+  "query": "SELECT r.id AS \"id!: Uuid\", r.job_id AS \"job_id!: Uuid\", r.kind AS \"kind!\", r.subject AS \"subject!\",\n                  r.class AS \"class!\", r.started AS \"started!\", r.ended AS \"ended!\", r.outcome AS \"outcome!\",\n                  r.stopped_for, r.done AS \"done!\", r.failed AS \"failed!\", r.skipped AS \"skipped!\", r.summary, r.error,\n                  r.tried_again AS \"tried_again!: bool\", r.waiting_for\n           FROM (SELECT kind, max(ended) AS ended FROM job_runs GROUP BY kind) AS l\n           JOIN job_runs r ON r.id = (SELECT id FROM job_runs WHERE kind = l.kind AND ended = l.ended\n                                      ORDER BY id DESC LIMIT 1)\n           ORDER BY r.kind",
   "describe": {
     "columns": [
       {
@@ -167,6 +167,17 @@
             "name": "tried_again"
           }
         }
+      },
+      {
+        "name": "waiting_for",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "waiting_for"
+          }
+        }
       }
     ],
     "parameters": {
@@ -187,8 +198,9 @@
       false,
       true,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "0a19a4a13160aed30c0c681f044f1d991aaf4273a3da8f5ffaab0fc3a74ef1cb"
+  "hash": "58323d5296b14f87d46febf6f90d27cc427f9fccbb77f25461a7aeff576548ff"
 }

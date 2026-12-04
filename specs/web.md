@@ -1242,9 +1242,11 @@ as an unknown one does.
     ("Trying again: next in line", "Trying again · 38 %", focus staying
     on the row) and then what came of it in place: "Made when tried
     again, 9:02 PM", or "Failed again at 9:02 PM, the same way." with Try
-    again back. Checks that found nothing fold into a line at
-    the foot of each day shown ("And 118 checks that found nothing new."), not with
-    Failed. Times and days are on the server's clock, as quiet hours and
+    again back. Checks that found nothing, and runs that only waited,
+    fold into a line at the foot of each day shown ("And 118 checks that
+    found nothing new."), not with Failed. A run listed as waiting says
+    what for, with a clock: "waiting for Plex to answer", "waiting for
+    files to be scanned", or just "waiting". Times and days are on the server's clock, as quiet hours and
     nights are, here and on the cards and in Coming up. With one kind chosen, its last week's
     numbers (a night or a day, the time each takes, failures over 30
     days) and, for seek previews, the last 7 nights: quiet hours, when

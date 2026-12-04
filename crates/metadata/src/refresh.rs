@@ -358,6 +358,7 @@ impl Handler for Refresher {
                 // provider, the works follow it, going on from where a run
                 // that stopped got to. Adding one wakes this, as does one
                 // saved opening.
+                job.waiting_for("provider");
                 return Ok(Done::Held(NO_PROVIDER_WAIT));
             }
             Ok(Done::Finished)

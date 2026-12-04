@@ -72,7 +72,20 @@ impl Handler for Backlog {
                 }
                 "flaky" => Err(JobError::retry("the provider is down")),
                 "fatal" => Err(JobError::give_up("it isn't media")),
-                "held" => Ok(Done::Held(Duration::from_secs(60))),
+                "held" => {
+                    job.waiting_for("plex");
+                    Ok(Done::Held(Duration::from_secs(60)))
+                }
+                "held_after_work" => {
+                    job.done(2);
+                    job.waiting_for("plex");
+                    Ok(Done::Held(Duration::from_secs(60)))
+                }
+                "held_unnamed" => {
+                    job.skipped(1);
+                    job.waiting_for("Plex!");
+                    Ok(Done::Held(Duration::from_secs(60)))
+                }
                 subject => {
                     while self.holding.lock().unwrap().iter().any(|h| h == subject) {
                         if job.should_stop() {
@@ -184,7 +197,7 @@ async fn each_run_is_kept_with_how_it_ended_and_what_it_counted() {
     let handler = Backlog::new(0);
     let jobs = s.jobs(handler.clone());
     let running = Running::start(&jobs);
-    for subject in ["counts", "flaky", "fatal", "held", "silent"] {
+    for subject in ["counts", "flaky", "fatal", "held_after_work", "silent"] {
         jobs.queue("test.work", subject, Class::New, false).await.unwrap();
     }
     until("five runs", async || all_runs(&jobs).await.len() == 5).await;
@@ -200,7 +213,10 @@ async fn each_run_is_kept_with_how_it_ended_and_what_it_counted() {
     assert_eq!((flaky.outcome, flaky.error.as_deref()), (Outcome::Failed, Some("the provider is down")));
     let fatal = run_of(&jobs, "fatal").await.unwrap();
     assert_eq!((fatal.outcome, fatal.error.as_deref()), (Outcome::GaveUp, Some("it isn't media")));
-    assert_eq!(run_of(&jobs, "held").await.unwrap().outcome, Outcome::Waiting);
+    // Held having done something: listed, with what it waits for.
+    let held = run_of(&jobs, "held_after_work").await.unwrap();
+    assert_eq!((held.outcome, held.done, held.waiting_for.as_deref()), (Outcome::Waiting, 2, Some("plex")));
+    assert_eq!(counts.waiting_for, None, "only a waiting run waits for something");
     // A job that says nothing still has its run: timing and outcome.
     let silent = run_of(&jobs, "silent").await.unwrap();
     assert_eq!((silent.outcome, silent.done, silent.summary), (Outcome::Finished, 0, None));
@@ -317,6 +333,32 @@ async fn checks_that_find_nothing_keep_only_a_time() {
     until("found is kept", async || run_of(&jobs, "found").await.is_some()).await;
     let runs = all_runs(&jobs).await;
     assert_eq!(runs.len(), 1, "only the run that found something: {runs:?}");
+    running.stop().await;
+}
+
+#[tokio::test]
+async fn a_run_that_only_waited_is_counted_as_a_check() {
+    let s = setup().await;
+    // No schedule's checks to count alongside.
+    let jobs = Jobs::builder(s.context.clone(), s.db.clone()).handler(Backlog::new(0)).cpu(CpuPool::new(1)).build();
+    let running = Running::start(&jobs);
+    // Held having done nothing, as a move waiting for Plex every minute:
+    // not listed, but counted with the day's checks.
+    jobs.queue("test.work", "held", Class::New, false).await.unwrap();
+    until("the wait is counted", async || {
+        jobs.stats(1).await.unwrap().iter().any(|k| k.kind == "test.work" && k.checks >= 1)
+    })
+    .await;
+    // Held having counted something: listed, with a name that isn't one
+    // kept as none.
+    jobs.queue("test.work", "held_unnamed", Class::New, false).await.unwrap();
+    until("the run is kept", async || run_of(&jobs, "held_unnamed").await.is_some()).await;
+    let runs = all_runs(&jobs).await;
+    assert_eq!(runs.len(), 1, "only the wait that did something: {runs:?}");
+    assert_eq!((runs[0].outcome, runs[0].waiting_for.as_deref()), (Outcome::Waiting, None));
+    let stats = jobs.stats(1).await.unwrap();
+    let work = stats.iter().find(|k| k.kind == "test.work").unwrap();
+    assert_eq!((work.runs, work.checks), (1, 1));
     running.stop().await;
 }
 

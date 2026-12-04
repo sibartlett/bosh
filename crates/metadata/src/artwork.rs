@@ -606,6 +606,7 @@ impl Handler for Fetcher {
                 // their servers. With nothing else to do, so does the job.
                 job.skipped(fetched.down as u64);
                 if fetched.fetched + fetched.failed == 0 {
+                    job.waiting_for("sources");
                     return Ok(Done::Held(OUTAGE_WAIT));
                 }
             }

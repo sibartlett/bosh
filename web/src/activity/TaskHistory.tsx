@@ -413,7 +413,7 @@ function HistoryRow({ row, retryable, tried, zone }: { row: Row; retryable: bool
       </span>
       <span className="tk-out">
         <Icon
-          name={failed || run.failed ? "alert" : "check"}
+          name={failed || run.failed ? "alert" : run.outcome === "waiting" ? "clock" : "check"}
           className={failed || run.failed ? "tk-caution" : undefined}
         />
         <span>

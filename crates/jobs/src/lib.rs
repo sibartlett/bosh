@@ -305,6 +305,14 @@ impl JobCx {
         self.report().nothing = true;
     }
 
+    /// Says what the run waits for, when it ends [`Done::Held`]: a short
+    /// name (`plex`, `sign_in`, `files`) for History to say "waiting for
+    /// …". Lowercase letters, digits and underscores, 40 at most; any other
+    /// is kept as none.
+    pub fn waiting_for(&self, name: &str) {
+        self.report().waiting_for = runs::bounded_reason(name);
+    }
+
     /// The queue it runs in.
     pub fn jobs(&self) -> &Jobs {
         &self.jobs
@@ -661,7 +669,8 @@ impl Jobs {
 
     /// Keeps a record of a run ([`runs`]). A run that finished having
     /// found nothing to do (it said so, or it's a schedule's check and
-    /// said nothing) is kept only as its kind's last check.
+    /// said nothing), or that only waited (held, having said nothing), is
+    /// kept only as its kind's last check.
     async fn record(&self, ended: &Ended, running: &Running, cancelled: bool, now: i64) {
         let report = running.report.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let (outcome, error) = if cancelled {
@@ -679,7 +688,9 @@ impl Jobs {
         };
         let db = &self.inner.db;
         let check = self.inner.schedules.iter().any(|s| s.check && s.kind == ended.kind && s.subject == ended.subject);
-        let written = if outcome == Outcome::Finished && report.is_empty() && (report.nothing || check) {
+        let found_nothing = outcome == Outcome::Finished && (report.nothing || check);
+        let only_waited = outcome == Outcome::Waiting;
+        let written = if report.is_empty() && (found_nothing || only_waited) {
             let zone = self.inner.context.zone();
             let day = runs::day_starts(&zone, now, 1).first().copied().unwrap_or(now);
             runs::checked(db, &ended.kind, now, day).await
@@ -706,6 +717,7 @@ impl Jobs {
                 summary: report.summary,
                 error,
                 tried_again: report.tried_again,
+                waiting_for: (outcome == Outcome::Waiting).then_some(report.waiting_for).flatten(),
             };
             runs::insert(db, &run, &report.items).await
         };
@@ -963,6 +975,7 @@ impl Jobs {
                     summary: None,
                     error: None,
                     tried_again: report.tried_again,
+                    waiting_for: None,
                 }
             })
             .collect()

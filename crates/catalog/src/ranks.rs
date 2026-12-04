@@ -749,6 +749,12 @@ impl Handler for Ranks {
             if done.files > 0 {
                 job.summary(format!("{} files of {} titles ranked", done.files, done.titles));
                 tracing::debug!(titles = done.titles, files = done.files, "files were ranked for background work");
+            } else if job.checkpoint.as_deref().is_none_or(<[u8]>::is_empty) {
+                // A pass that ranked nothing is a check, whichever its
+                // schedule: History counts it, rather than listing it. One
+                // that went on from where one stopped is listed, so the
+                // pass is seen to end.
+                job.nothing_to_do();
             }
             if done.stopped {
                 // Every file's ranking goes on from the title it stopped at.

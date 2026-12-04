@@ -317,6 +317,16 @@
       "canceled": "canceled",
       "stopped": "stopped partway",
       "finished": "nothing new",
+      "waiting": "waiting",
+      "andWaiting": "{{did}} · {{waiting}}",
+      "waitingFor": {
+        "files": "waiting for files to be scanned",
+        "plex": "waiting for Plex to answer",
+        "sign_in": "waiting for the Plex sign-in",
+        "backup": "waiting for the backup to finish",
+        "provider": "waiting for a metadata provider",
+        "sources": "waiting for artwork sites to answer"
+      },
       "previews_one": "made {{shown}}",
       "previews_other": "made {{shown}}",
       "reading_one": "read {{shown}} file",

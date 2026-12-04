@@ -628,7 +628,13 @@ Live TV's guides and recordings, moving in, backups and clean-up.
   never crowd out what did something. A scan
   that changed nothing (a walk that found the folder as it was, a
   location offline, files still being written, looked at again every
-  few minutes) is such a run too. Tasks'
+  few minutes) is such a run too, and so is a run that only waited
+  (held for what it needs, a provider or a sign-in or files still being
+  identified, having counted nothing): a move in from Plex waiting a
+  minute at a time for its new libraries counts as checks, and its own
+  page says what it waits for. A run that did something before it
+  waited is kept, with what it waits for (`files`, `plex`, `sign_in`,
+  `backup`, `provider`, `sources`). Tasks'
   Coming up leaves checks out, and shows instead when the kind next does
   something worth saying: the daily backup's time, quiet hours' start for
   seek previews, Live TV's next lineup or guide refresh, a schedule that

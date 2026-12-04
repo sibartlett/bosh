@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", job_id AS \"job_id: Uuid\", kind, subject, class, started, ended, outcome,\n                  stopped_for, done, failed, skipped, summary, error, tried_again AS \"tried_again: bool\"\n           FROM job_runs WHERE ended >= ?1 AND started <= ?2\n           ORDER BY started, id",
+  "query": "SELECT id AS \"id: Uuid\", job_id AS \"job_id: Uuid\", kind, subject, class, started, ended, outcome,\n                  stopped_for, done, failed, skipped, summary, error, tried_again AS \"tried_again: bool\",\n                  waiting_for\n           FROM job_runs WHERE id = ?1",
   "describe": {
     "columns": [
       {
@@ -167,10 +167,21 @@
             "name": "tried_again"
           }
         }
+      },
+      {
+        "name": "waiting_for",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "job_runs",
+            "name": "waiting_for"
+          }
+        }
       }
     ],
     "parameters": {
-      "Right": 2
+      "Right": 1
     },
     "nullable": [
       false,
@@ -187,8 +198,9 @@
       false,
       true,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "a1b790af4225c784eee39ac3b83ed61360d4ddd2352325f42d1c1655686a2b7c"
+  "hash": "d8e3e6345cf38b0c91698223c5ee1744fd1bbb0d10ef95e0d0a85e34459391a3"
 }

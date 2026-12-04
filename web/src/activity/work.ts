@@ -236,6 +236,18 @@ export function ranAt(at: Date, now = new Date(), zone?: string): string {
 export function runWords(run: Run): string {
   if (run.outcome === "failed" || run.outcome === "gave_up") return t("activity:tasks.did.failed");
   if (run.outcome === "canceled") return t("activity:tasks.did.canceled");
+  const did = didWords(run);
+  // A run that ended waiting says what for, after what it did.
+  if (run.outcome === "waiting") {
+    const waiting = waitingWords(run.waiting_for);
+    return did ? t("activity:tasks.did.andWaiting", { did, waiting }) : waiting;
+  }
+  if (did) return did;
+  return run.outcome === "stopped" ? t("activity:tasks.did.stopped") : t("activity:tasks.did.finished");
+}
+
+/** What a run counted, by its kind's way of counting, or its own line; null for neither. */
+function didWords(run: Run): string | null {
   const work = workOf(run.kind);
   const done = run.done;
   const shown = count(done);
@@ -244,8 +256,27 @@ export function runWords(run: Run): string {
   if (work === "identifying" && done > 0) return t("activity:tasks.did.identifying", { count: done, shown });
   if (work === "artwork" && done > 0) return t("activity:tasks.did.artwork", { count: done, shown });
   if (run.summary) return run.summary;
-  if (done > 0) return t("activity:tasks.did.done", { count: done, shown });
-  return run.outcome === "stopped" ? t("activity:tasks.did.stopped") : t("activity:tasks.did.finished");
+  return done > 0 ? t("activity:tasks.did.done", { count: done, shown }) : null;
+}
+
+/** What a run that ended waiting waits for, as the server names it: "waiting for Plex to answer", or "waiting". */
+export function waitingWords(reason: string | null | undefined): string {
+  switch (reason) {
+    case "files":
+      return t("activity:tasks.did.waitingFor.files");
+    case "plex":
+      return t("activity:tasks.did.waitingFor.plex");
+    case "sign_in":
+      return t("activity:tasks.did.waitingFor.sign_in");
+    case "backup":
+      return t("activity:tasks.did.waitingFor.backup");
+    case "provider":
+      return t("activity:tasks.did.waitingFor.provider");
+    case "sources":
+      return t("activity:tasks.did.waitingFor.sources");
+    default:
+      return t("activity:tasks.did.waiting");
+  }
 }
 
 /** An hour on the server's clock, short: "3 AM". */

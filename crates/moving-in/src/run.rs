@@ -24,7 +24,9 @@ use uuid::Uuid;
 use crate::folders;
 use crate::plex::{self, Item, PlexError, PlexServer, legacy_episode};
 use crate::store::{self, Run, State, Title};
-use crate::types::{Becomes, LibraryProgress, MoveStateName, PersonProgress, PersonState, PinOutcome, StepProgress};
+use crate::types::{
+    Becomes, LibraryProgress, MoveStateName, PersonProgress, PersonState, PinOutcome, Progress, StepProgress,
+};
 use crate::{MOVE, MovingIn, STEPS, find};
 
 /// How long a step waits for Plex, or a sign-in, before it asks again.
@@ -101,12 +103,61 @@ impl Handler for Mover {
     }
 }
 
+/// How far a run has got: its step, and what it has read, found and
+/// brought.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Mark {
+    step: usize,
+    read: u64,
+    found: u64,
+    brought: usize,
+    /// Each person's plays, places and ratings brought.
+    states: u64,
+}
+
+impl Mark {
+    fn of(step: usize, progress: &Progress) -> Self {
+        let brought = progress.libraries.len()
+            + progress.people.len()
+            + progress.people.iter().map(|p| p.sections_read.len()).sum::<usize>()
+            + progress.sections_read.len()
+            + progress.plays_read.len()
+            + progress.care.done.len();
+        let states = progress.people.iter().map(|p| p.watched + p.resume_points + p.ratings).sum();
+        Self { step, read: progress.titles.read, found: progress.titles.found, brought, states }
+    }
+
+    /// What was done since `self`, in a short line: "1 step done, 240
+    /// titles read"; `None` if nothing was.
+    fn did(&self, now: &Self) -> Option<String> {
+        let mut parts = Vec::new();
+        let steps = now.step.saturating_sub(self.step);
+        if steps > 0 {
+            parts.push(if steps == 1 { "1 step done".to_owned() } else { format!("{steps} steps done") });
+        }
+        let read = now.read.saturating_sub(self.read);
+        if read > 0 {
+            parts.push(if read == 1 { "1 title read".to_owned() } else { format!("{read} titles read") });
+        }
+        let found = now.found.saturating_sub(self.found);
+        if found > 0 {
+            parts.push(if found == 1 { "1 title found".to_owned() } else { format!("{found} titles found") });
+        }
+        if parts.is_empty() && (now.brought > self.brought || now.states > self.states) {
+            parts.push("part of a step done".to_owned());
+        }
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+}
+
 pub(crate) fn failed(err: impl std::fmt::Display) -> JobError {
     JobError::retry(format!("moving in from Plex: {err}"))
 }
 
 impl MovingIn {
     async fn run(&self, id: Uuid, job: &JobCx) -> Result<Done, JobError> {
+        // Where this run began, to say what it did should it end waiting.
+        let mut began: Option<Mark> = None;
         loop {
             let Some(mut run) = self.inner.store.run(id).await.map_err(failed)? else { return Ok(Done::Finished) };
             if run.state != store::RUNNING {
@@ -115,6 +166,7 @@ impl MovingIn {
             let Some(index) = STEPS.iter().position(|s| *s == run.step) else {
                 return Err(JobError::give_up(format!("moving in from Plex: no step {}", run.step)));
             };
+            let began = *began.get_or_insert_with(|| Mark::of(index, &run.progress));
             started(&mut run, self.now());
             if run.progress.pictures_again {
                 self.pictures_again(&mut run).await?;
@@ -141,6 +193,15 @@ impl MovingIn {
             match step {
                 Step::Stopped => return Ok(Done::Finished),
                 Step::Wait(after, waiting) => {
+                    // For History, should this run be listed: what it
+                    // waits for, a busy backup among them.
+                    if let Some(reason) = waiting.or((run.step == "backup" && !after.is_zero()).then_some("backup")) {
+                        job.waiting_for(reason);
+                    }
+                    // A wait that got nothing done is counted, not listed.
+                    if let Some(did) = began.did(&Mark::of(index, &run.progress)) {
+                        job.summary(did);
+                    }
                     let changed = run.progress.waiting.as_deref() != waiting;
                     run.progress.waiting = waiting.map(str::to_owned);
                     self.save(&run).await?;
@@ -150,6 +211,10 @@ impl MovingIn {
                     }
                     if changed {
                         self.changed(crate::state_name(&run), Some(&run.step));
+                    }
+                    // Asked to stop partway: it stopped, rather than waits.
+                    if after.is_zero() && job.should_stop() {
+                        return Ok(Done::Stopped);
                     }
                     return Ok(Done::Held(after));
                 }
@@ -1615,4 +1680,22 @@ struct Thumbs {
     thumbs: HashMap<String, String>,
     /// Whether the Home's users were listed, not just the owner.
     listed: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_says_what_the_run_did_or_nothing() {
+        let mut progress = Progress::default();
+        let began = Mark::of(3, &progress);
+        assert_eq!(began.did(&Mark::of(3, &progress)), None, "a wait that did nothing is only counted");
+        progress.titles.read = 240;
+        progress.titles.found = 1;
+        assert_eq!(began.did(&Mark::of(4, &progress)).as_deref(), Some("1 step done, 240 titles read, 1 title found"));
+        let mut cared = Progress::default();
+        cared.care.done.push("collections:1".to_owned());
+        assert_eq!(began.did(&Mark::of(3, &cared)).as_deref(), Some("part of a step done"));
+    }
 }
