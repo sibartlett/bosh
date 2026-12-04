@@ -743,18 +743,20 @@
   const failsOf = (kind) =>
     TK.scene === "failed" && !fresh() ? FAILS.filter((f) => f.kind === kind && TK.retried[f.id] !== "made") : [];
 
-  // The kinds, in the order work flows: found, read, identified, given
-  // artwork; then what waits for quiet hours; then the server's own upkeep.
+  // The kinds, most urgent first, as rows sort within each group: the way
+  // work flows (found, read, identified, given artwork), the guide that
+  // recordings need, the server's own upkeep, and seek previews last, as
+  // they wait for quiet hours.
   const KINDS = [
-    { id: "previews", name: "Seek previews" },
     { id: "scan", name: "Scans" },
     { id: "read", name: "Reading files" },
     { id: "identify", name: "Identifying" },
     { id: "artwork", name: "Artwork" },
+    { id: "guide", name: "Live TV guide" },
+    { id: "backup", name: "Backups" },
     // Ordering has no card (its runs show in Past runs): it decides nothing the owner does.
     { id: "order", name: "Ordering background work", noCard: true },
-    { id: "backup", name: "Backups" },
-    { id: "guide", name: "Live TV guide" },
+    { id: "previews", name: "Seek previews" },
   ];
   const kindName = (id) => KINDS.find((k) => k.id === id).name;
   const isPaused = (id) => !!TK.paused[id] || (id === "previews" && TK.scene === "paused");

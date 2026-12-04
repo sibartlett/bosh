@@ -24,20 +24,22 @@ export type WorkId =
   "previews" | "scans" | "reading" | "identifying" | "artwork" | "backups" | "guide" | "moving" | "ordering";
 
 /**
- * The kinds, in the order the way a new file goes, then the server's own
- * upkeep; each with the queue's kinds it's made of. Ordering background
- * work has no card: it decides nothing the owner does, so it's only a
- * choice in History.
+ * The kinds, most urgent first, as rows sort within each group: the move
+ * in, then the way a new file goes, then the guide that recordings need,
+ * then upkeep, and seek previews last, as they wait for quiet hours. Each
+ * with the queue's kinds it's made of. Ordering background work has no
+ * card: it decides nothing the owner does, so it's only a choice in
+ * History.
  */
 export const WORK: readonly { id: WorkId; jobs: readonly string[]; card: boolean }[] = [
   { id: "moving", jobs: ["moving_in.plex"], card: true },
-  { id: "previews", jobs: ["playback.previews"], card: true },
   { id: "scans", jobs: ["scan.location", "scan.walks"], card: true },
   { id: "reading", jobs: ["playback.probe"], card: true },
   { id: "identifying", jobs: ["metadata.match", "metadata.refresh"], card: true },
   { id: "artwork", jobs: ["metadata.artwork"], card: true },
-  { id: "backups", jobs: ["backups.daily", "backups.now"], card: true },
   { id: "guide", jobs: ["live.guide", "live.refresh", "live.due"], card: true },
+  { id: "backups", jobs: ["backups.daily", "backups.now"], card: true },
+  { id: "previews", jobs: ["playback.previews"], card: true },
   { id: "ordering", jobs: ["background.rank"], card: false },
 ];
 

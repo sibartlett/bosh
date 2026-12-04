@@ -183,6 +183,8 @@ test("a row per kind, grouped: seek previews waiting is scheduled, the rest up t
   expect(within(backups).getByText(/^Next/)).toBeTruthy();
   expect(within(backups).getByRole("button", { name: "Backups: back up now" })).toBeTruthy();
   expect(screen.queryByRole("listitem", { name: /Ordering/ })).toBeNull();
+  // Within a group, most urgent first: seek previews, waiting for quiet hours, come last.
+  expect(backups.compareDocumentPosition(seek) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // The order line, and Coming up without frequent checks.
   expect(screen.getByText(/^Work goes in one order/)).toBeTruthy();
   const coming = screen.getByRole("region", { name: "Coming up" });
