@@ -932,9 +932,25 @@ pub(crate) async fn work(
     Json(CopyPreviewsList { items }).into_response()
 }
 
-/// Someone opened `work`: its seek previews are made at once, if they
-/// aren't yet. Never fails what was asked for.
+/// Someone opened `work`: its files with no probe yet are probed at once,
+/// its title matched next if it's yet to be, and its seek previews made at
+/// once, if they aren't yet (scanning.md#the-order). Never fails what was
+/// asked for.
 pub(crate) async fn opened(state: &AppState, work: Uuid) {
+    if let Err(err) = playback::probe::opened(&state.jobs, &state.catalog, work).await {
+        tracing::warn!(work = %work, "probes can't be queued for a work opened: {err}");
+    }
+    let tried_before = now_ms(state).saturating_sub(i64::try_from(metadata::TRY_AGAIN_AFTER.as_millis()).unwrap_or(0));
+    match state.catalog.libraries_to_match(work, tried_before).await {
+        Ok(libraries) => {
+            for library in libraries {
+                if let Err(err) = metadata::queue(&state.jobs, library, Class::Waiting).await {
+                    tracing::warn!(work = %work, "matching can't be queued for a work opened: {err}");
+                }
+            }
+        }
+        Err(err) => tracing::warn!(work = %work, "whether a work opened is matched can't be read: {err}"),
+    }
     let Some(made) = state.previews.get() else { return };
     if let Err(err) = made.opened(work).await {
         tracing::warn!(work = %work, "seek previews can't be queued for a work opened: {err}");

@@ -94,6 +94,17 @@ impl RankCursor {
         (!key.is_empty()).then(|| Self(key.to_owned()))
     }
 
+    /// Past the file whose key in `file_ranks` is `key`.
+    pub(crate) fn past(key: String) -> Self {
+        Self(key)
+    }
+
+    /// The key it's past, as `file_ranks` keeps it: empty before every
+    /// file.
+    pub(crate) fn key(&self) -> &str {
+        &self.0
+    }
+
     /// The tier of the file it's past.
     pub fn tier(&self) -> u8 {
         self.0.bytes().next().map_or(TIER_REST, |b| b.saturating_sub(b'0'))

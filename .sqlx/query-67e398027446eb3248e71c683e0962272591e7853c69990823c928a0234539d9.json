@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT (EXISTS (SELECT 1 FROM locations WHERE library_id = ?1 AND scanned_at IS NULL)\n                   OR (SELECT COUNT(*) FROM (SELECT 1 FROM files f JOIN locations l ON l.id = f.location_id\n                       WHERE l.library_id = ?1 AND l.reachable = 1 AND f.probe_version IS NULL\n                           AND f.missing_since IS NULL LIMIT ?2)) >= ?2) AS \"behind!: bool\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "behind!: bool",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "67e398027446eb3248e71c683e0962272591e7853c69990823c928a0234539d9"
+}

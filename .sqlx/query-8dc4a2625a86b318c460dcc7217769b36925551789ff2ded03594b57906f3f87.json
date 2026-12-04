@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT f.id AS \"id!: Uuid\", l.id AS \"location!: Uuid\", l.connection_id AS \"connection!: Uuid\", l.root,\n                      f.path, f.size, f.version\n               FROM files f JOIN locations l ON l.id = f.location_id\n               WHERE f.id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL\n                 AND (f.probe_version IS NULL OR f.probe_version < ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "location!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "connection!: Uuid",
+        "ordinal": 2,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "connection_id"
+          }
+        }
+      },
+      {
+        "name": "root",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "root"
+          }
+        }
+      },
+      {
+        "name": "path",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "path"
+          }
+        }
+      },
+      {
+        "name": "size",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "size"
+          }
+        }
+      },
+      {
+        "name": "version",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "version"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "8dc4a2625a86b318c460dcc7217769b36925551789ff2ded03594b57906f3f87"
+}

@@ -4,32 +4,44 @@
 //! file's tracks and its copies' durations.
 //!
 //! The job finds its files by asking the catalog for those with no probe,
-//! or an older prober's, rather than being handed them by the scan: it's
-//! queued when a library is added or scanned, and every minute, so files a
-//! scan adds are probed within a minute or so of it adding them. Probe jobs
-//! run one at a time, and probe one file at a time, so a hard disk is read
-//! for one at once (scanning.md#reading-a-file). A file that can't be
-//! probed now (gone, a share asleep) is tried again later, waiting longer
-//! each time, so it never holds up the rest.
+//! or an older prober's, rather than being handed them by the scan: a
+//! location's is queued as a scan puts files in copies, and every minute
+//! the locations with files to probe are, so files a scan adds are probed
+//! soon after. A location's job goes through them in the order
+//! (scanning.md#the-order), what Home shows first first, a few at once,
+//! and holds the storage they're on as scans and seek previews do, so a
+//! hard disk isn't read for a scan and a probe at once. Location jobs run
+//! one at a time. A file whose title someone opened is probed at once, on
+//! its own (scanning.md#reading-a-file). A file that can't be probed now
+//! (gone, a share asleep) is tried again later, waiting longer each time,
+//! so it never holds up the rest.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use catalog::{Catalog, CatalogError, MediaSummary, PROBE_AT_MOST, ProbeFailure, Probed, ToProbe, Track, TrackKind};
+use bytes::Bytes;
+use catalog::{
+    Catalog, CatalogError, MediaSummary, PROBE_AT_MOST, ProbeFailure, Probed, RankCursor, ToProbe, Track, TrackKind,
+};
+use futures_util::StreamExt;
 use integrations::Connections;
-use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule};
+use jobs::{BoxFuture, Claim, Class, Done, Handler, JobCx, JobError, Jobs, Schedule, StorageClaims};
 use sources_api::{Locator, Reader, SourceError, SourcePath};
 use transcoder_api::{MediaInfo, MediaStream, StreamKind};
 use uuid::Uuid;
 
 use crate::transcoder::{Transcoder, TranscoderError, Transcoders};
 
-/// The job that probes files; its subject is a location's id, or
-/// [`EVERY_LOCATION`].
+/// The job that probes files; its subject is a location's id,
+/// `{location}/{file}` for one file whose title someone opened
+/// ([`file_subject`]), or [`EVERY_LOCATION`].
 pub const PROBE: &str = "playback.probe";
-/// The subject of a probe job that goes through every location with files
-/// to probe.
+/// The subject of a probe job that queues every location with files to
+/// probe.
 pub const EVERY_LOCATION: &str = "all";
+/// What a job probing one opened file holds instead of [`PROBE`] and the
+/// storage: it reads one file's header beside whatever runs.
+const PROBE_OPENED: &str = "playback.probe.opened";
 /// How often every location is looked through for files to probe: files a
 /// scan adds after its location's probe job finished wait no longer than
 /// this. Looking costs one indexed query a location.
@@ -39,6 +51,11 @@ const PAGE: u32 = 64;
 /// Transcoder errors in a row (not about a file) that end a pass: the
 /// transcoder is in trouble, not the files.
 const TROUBLE_IN_A_ROW: u32 = 3;
+/// Files a pass probes at once, at least and at most: FFprobe reads a
+/// file's header and a little more, a few seeks, which a disk array
+/// serves side by side; past these, it's the processor's work that grows.
+const AT_ONCE_LEAST: usize = 2;
+const AT_ONCE_MOST: usize = 4;
 
 /// Probes files, and runs [`PROBE`] jobs.
 pub struct Prober {
@@ -48,6 +65,46 @@ pub struct Prober {
     /// The catalog's change counter when copies' durations were last
     /// brought up to date.
     recounted: Mutex<Option<i64>>,
+    /// What a location's job holds of its storage, once it's known.
+    storage: OnceLock<StorageClaims>,
+    /// Files probed at once.
+    at_once: usize,
+}
+
+/// What a probe job is for, by its subject.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Subject {
+    Every,
+    Location(Uuid),
+    /// One file, as its title was opened.
+    File {
+        location: Uuid,
+        file: Uuid,
+    },
+}
+
+impl Subject {
+    fn parse(subject: &str) -> Option<Self> {
+        if subject == EVERY_LOCATION {
+            return Some(Self::Every);
+        }
+        match subject.split_once('/') {
+            Some((location, file)) => Some(Self::File { location: location.parse().ok()?, file: file.parse().ok()? }),
+            None => subject.parse().ok().map(Self::Location),
+        }
+    }
+}
+
+/// The subject of a job probing `file`, in `location`, at once.
+pub fn file_subject(location: Uuid, file: Uuid) -> String {
+    format!("{location}/{file}")
+}
+
+/// What reading a file came to, before it's written.
+enum Read {
+    Probed(Box<Result<(MediaInfo, Bytes), TranscoderError>>),
+    NotNow,
+    ProxyOnly,
 }
 
 /// A pass's state besides what it reports.
@@ -91,7 +148,41 @@ pub enum ProbeError {
 
 impl Prober {
     pub fn new(catalog: Catalog, connections: Connections, transcoders: Transcoders) -> Arc<Self> {
-        Arc::new(Self { catalog, connections, transcoders, recounted: Mutex::default() })
+        // Half the processors, as the transcoder's FFprobe works beside
+        // what plays.
+        let threads = std::thread::available_parallelism().map_or(AT_ONCE_LEAST, std::num::NonZeroUsize::get);
+        let at_once = (threads / 2).clamp(AT_ONCE_LEAST, AT_ONCE_MOST);
+        Arc::new(Self {
+            catalog,
+            connections,
+            transcoders,
+            recounted: Mutex::default(),
+            storage: OnceLock::new(),
+            at_once,
+        })
+    }
+
+    /// What a location's job holds of the storage its files are on, as
+    /// its scans and seek previews do (scanning.md#reading-a-file).
+    /// Without it, a job holds only its turn.
+    pub fn set_storage(&self, storage: StorageClaims) {
+        let _ = self.storage.set(storage);
+    }
+
+    /// Probes the one file `file`, whether or not it waits to be tried
+    /// again: nothing when it has a probe by now.
+    pub async fn probe_file_now(&self, file: Uuid) -> Result<ProbeRun, ProbeError> {
+        let transcoder = self.transcoders.current().ok_or(ProbeError::NoTranscoder)?;
+        if !transcoder.can_probe() {
+            return Err(ProbeError::NoFfprobe);
+        }
+        let version = transcoder.probe_version();
+        let mut pass = Pass::default();
+        if let Some(found) = self.catalog.file_to_probe(file, version).await? {
+            let read = self.read(&transcoder, &found).await;
+            self.record(&found, read, version, &mut pass).await?;
+        }
+        Ok(pass.run)
     }
 
     /// The schedule that looks through every location for files to probe.
@@ -145,9 +236,10 @@ impl Prober {
         Ok(changed)
     }
 
-    /// One pass over a location's files. Files a scan adds meanwhile are
-    /// in it too: their ids, made from the time, come after the ones
-    /// before.
+    /// One pass over a location's files, in the order
+    /// (scanning.md#the-order), a few at once, each written in turn. Files
+    /// a scan adds meanwhile are in it too, where the order puts them past
+    /// where it's got; ones before, the next pass.
     async fn probe_location(
         &self,
         transcoder: &Transcoder,
@@ -156,40 +248,62 @@ impl Prober {
         stop: &impl Fn() -> bool,
         pass: &mut Pass,
     ) -> Result<(), ProbeError> {
-        // Files left for later are passed over, by id, so each is tried
-        // once a pass.
-        let mut after = None;
+        // Files left for later are passed over, by their place in the
+        // order, so each is tried once a pass.
+        let mut after: Option<RankCursor> = None;
         loop {
-            let files = self.catalog.files_to_probe(location, version, after, PAGE).await?;
-            let Some(last) = files.last() else { return Ok(()) };
-            after = Some(last.id);
-            for file in &files {
+            if stop() {
+                pass.run.stopped = true;
+                return Ok(());
+            }
+            let files = self.catalog.files_to_probe_by_rank(location, version, after.as_ref(), PAGE).await?;
+            let Some((_, last)) = files.last() else { return Ok(()) };
+            after = Some(last.clone());
+            // By index, not reference: a closure over a reference isn't
+            // general enough for the job's `Send` future.
+            let (page, prober) = (&files, self);
+            let mut reads = futures_util::stream::iter(0..files.len())
+                .map(|n| async move {
+                    match page.get(n) {
+                        Some((file, _)) => Some((n, prober.read(transcoder, file).await)),
+                        None => None,
+                    }
+                })
+                .buffered(self.at_once);
+            while let Some(read) = reads.next().await {
+                let Some((n, read)) = read else { continue };
+                let Some((file, _)) = files.get(n) else { continue };
+                self.record(file, read, version, pass).await?;
+                // What's read meanwhile is let go: the next pass reads it.
                 if stop() {
                     pass.run.stopped = true;
                     return Ok(());
                 }
-                self.probe_file(transcoder, file, version, pass).await?;
             }
         }
     }
 
-    async fn probe_file(
-        &self,
-        transcoder: &Transcoder,
-        file: &ToProbe,
-        version: u32,
-        pass: &mut Pass,
-    ) -> Result<(), ProbeError> {
-        let input = match self.input(file).await {
-            Input::At(input) => input,
-            Input::NotNow => return self.later(file, "it can't be located for the transcoder now", pass).await,
+    /// Asks the transcoder to read `file`: nothing is written yet.
+    async fn read(&self, transcoder: &Transcoder, file: &ToProbe) -> Read {
+        match self.input(file).await {
+            Input::At(input) => Read::Probed(Box::new(transcoder.probe(&input).await)),
+            Input::NotNow => Read::NotNow,
+            Input::ProxyOnly => Read::ProxyOnly,
+        }
+    }
+
+    /// Writes what reading `file` came to.
+    async fn record(&self, file: &ToProbe, read: Read, version: u32, pass: &mut Pass) -> Result<(), ProbeError> {
+        let probed = match read {
+            Read::Probed(probed) => *probed,
+            Read::NotNow => return self.later(file, "it can't be located for the transcoder now", pass).await,
             // Nothing to wait for: it's probed once the proxy comes.
-            Input::ProxyOnly => {
+            Read::ProxyOnly => {
                 pass.run.skipped += 1;
                 return Ok(());
             }
         };
-        match transcoder.probe(&input).await {
+        match probed {
             Ok((info, body)) => {
                 pass.trouble = 0;
                 if body.len() > PROBE_AT_MOST {
@@ -399,29 +513,39 @@ impl Handler for Prober {
         })
     }
 
-    /// Probe jobs run one at a time: a location's and the schedule's would
-    /// otherwise read the same files at once.
-    fn claims(&self, _subject: &str) -> Vec<Claim> {
-        vec![Claim::new(PROBE, 1)]
+    /// Location jobs run one at a time, holding the storage their files
+    /// are on, as scans and seek previews of them do: a hard disk is read
+    /// for one of them at once. Queueing every location holds its turn
+    /// too. A file whose title was opened holds neither, and goes beside
+    /// them, so it never waits for a scan nor stops one.
+    fn claims(&self, subject: &str) -> Vec<Claim> {
+        match Subject::parse(subject) {
+            Some(Subject::Location(location)) => {
+                let mut claims = self.storage.get().map(|storage| storage(location)).unwrap_or_default();
+                claims.push(Claim::new(PROBE, 1));
+                claims
+            }
+            Some(Subject::File { .. }) => vec![Claim::new(PROBE_OPENED, 1)],
+            Some(Subject::Every) | None => vec![Claim::new(PROBE, 1)],
+        }
     }
 
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
-            let location = match job.subject.as_str() {
-                EVERY_LOCATION => None,
-                subject => match subject.parse::<Uuid>() {
-                    Ok(location) => Some(location),
-                    Err(_) => return Err(JobError::give_up("the subject isn't a location's id")),
-                },
-            };
-            let probed = self.probe(location, || job.should_stop()).await;
-            if location.is_none() {
-                match self.recount_durations().await {
-                    Ok(0) => {}
-                    Ok(changed) => tracing::info!(changed, "copies' durations were brought up to date"),
-                    Err(err) => tracing::warn!("copies' durations can't be brought up to date: {err}"),
+            let probed = match Subject::parse(&job.subject) {
+                Some(Subject::Every) => {
+                    self.queue_locations(&job).await;
+                    match self.recount_durations().await {
+                        Ok(0) => {}
+                        Ok(changed) => tracing::info!(changed, "copies' durations were brought up to date"),
+                        Err(err) => tracing::warn!("copies' durations can't be brought up to date: {err}"),
+                    }
+                    return Ok(Done::Finished);
                 }
-            }
+                Some(Subject::Location(location)) => self.probe(Some(location), || job.should_stop()).await,
+                Some(Subject::File { file, .. }) => self.probe_file_now(file).await,
+                None => return Err(JobError::give_up("the subject isn't a location's or a file's")),
+            };
             let run = match probed {
                 Ok(run) => run,
                 // The schedule looks again when it's up: no failure to retry.
@@ -470,6 +594,39 @@ impl Handler for Prober {
             Ok(Done::Finished)
         })
     }
+}
+
+impl Prober {
+    /// Queues the job of each location with files to probe, as upkeep:
+    /// one already queued keeps its class. None while there's no
+    /// transcoder to probe with.
+    async fn queue_locations(&self, job: &JobCx) {
+        let Some(transcoder) = self.transcoders.current().filter(Transcoder::can_probe) else { return };
+        let locations = match self.catalog.locations_to_probe(transcoder.probe_version()).await {
+            Ok(locations) => locations,
+            Err(err) => {
+                tracing::warn!("the locations with files to probe can't be read: {err}");
+                return;
+            }
+        };
+        for location in locations {
+            if let Err(err) = job.queue(PROBE, &location.to_string(), Class::Upkeep).await {
+                tracing::warn!(%location, "a location's probe can't be queued: {err}");
+            }
+        }
+    }
+}
+
+/// Someone opened `work` (its page, or playing it): its files with no probe
+/// yet are probed at once, each on its own job, ahead of the rest
+/// (scanning.md#the-order).
+pub async fn opened(jobs: &Jobs, catalog: &Catalog, work: Uuid) -> Result<(), ProbeError> {
+    for (location, file) in catalog.work_files_to_probe(work).await? {
+        jobs.queue(PROBE, &file_subject(location, file), Class::Waiting, true)
+            .await
+            .map_err(|err| ProbeError::Catalog(CatalogError::Write(err)))?;
+    }
+    Ok(())
 }
 
 /// Queues probes of `locations`' files: with a library added or scanned,

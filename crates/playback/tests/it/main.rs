@@ -3,6 +3,7 @@
 
 mod common;
 mod managed;
+mod onboarding;
 mod play;
 mod previews;
 mod probe;

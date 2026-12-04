@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT f.location_id AS \"location!: Uuid\", f.id AS \"file!: Uuid\"\n               FROM copies c JOIN copy_parts cp ON cp.copy_id = c.id JOIN files f ON f.id = cp.file_id\n                   JOIN locations l ON l.id = f.location_id\n               WHERE c.work_id = ?1 AND l.reachable = 1 AND f.missing_since IS NULL AND f.probe_version IS NULL\n               ORDER BY f.id",
+  "describe": {
+    "columns": [
+      {
+        "name": "location!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "location_id"
+          }
+        }
+      },
+      {
+        "name": "file!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "files",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "3fdd1fb40456b052d0eefc3bb630e36dc518c1913e9bedde3d7fc5b049e2fb7c"
+}

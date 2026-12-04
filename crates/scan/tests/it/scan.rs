@@ -2136,6 +2136,49 @@ async fn a_first_scan_fills_the_library_in_as_it_reads() {
 }
 
 #[tokio::test]
+async fn a_scan_as_a_job_follows_up_each_batch_and_holds_its_storage() {
+    use jobs::Handler;
+    let s = setup().await;
+    six_films(&s);
+    let scanner = Scanner::with_follow_ups(
+        s.context.clone(),
+        s.catalog.clone(),
+        s.connections.clone(),
+        vec![scan::FollowUp::Location("probe")],
+        None,
+    );
+    scanner.set_batch_files(1);
+    let location = s.location.to_string();
+    assert!(scanner.claims(&location).is_empty(), "no storage known: nothing held");
+    scanner.set_storage(Arc::new(|l| vec![jobs::Claim::new(format!("disk.{l}"), 1)]));
+    assert_eq!(scanner.claims(&location), [jobs::Claim::new(format!("disk.{location}"), 1)]);
+
+    let jobs = jobs::Jobs::builder(s.context.clone(), s.db.clone()).handler(scanner).build();
+    let mut probes = jobs.changes("probe");
+    scan::queue(&jobs, &[s.location], jobs::Class::New).await.unwrap();
+    tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.run().await.unwrap() }
+    });
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while jobs.list(100).await.unwrap().iter().any(|j| j.kind == scan::SCAN_LOCATION) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let mut queued = 0;
+    while probes.try_recv().is_ok() {
+        queued += 1;
+    }
+    // A batch of one each: each placed as it reads queues them, and the
+    // end once more.
+    assert!(queued > 2, "queued as batches went in, not only at the end: {queued}");
+    let probe = jobs.list(100).await.unwrap().into_iter().find(|j| j.kind == "probe").unwrap();
+    assert_eq!((probe.subject, probe.class), (location, jobs::Class::New));
+}
+
+#[tokio::test]
 async fn a_scan_stopped_partway_keeps_the_copies_it_made() {
     let s = setup().await;
     six_films(&s);

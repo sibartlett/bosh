@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT DISTINCT lw.library_id AS \"id!: Uuid\"\n               FROM works w JOIN works r ON r.id = w.root_id JOIN library_works lw ON lw.work_id = r.id\n               WHERE w.id = ?1 AND r.origin = 'unidentified'\n                 AND NOT EXISTS (SELECT 1 FROM match_attempts a WHERE a.work_id = r.id AND a.tried >= ?2)",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "library_works",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "1bfd41539c8315c95e59c1732492d480f7c0da1b3fabbd44a9697625043f4ab6"
+}

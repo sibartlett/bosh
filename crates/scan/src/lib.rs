@@ -74,6 +74,12 @@ const BATCH_FILES: usize = 200;
 /// in milliseconds.
 const BATCH_MS: i64 = 15_000;
 
+/// New files whose fingerprints a scan reads at once, in the reading's
+/// order, at most (and no more than the source wants at once): a disk
+/// array's disks each seek for one, and one disk orders the seeks it's
+/// given (scanning.md#a-files-way-in).
+const READ_AT_ONCE: usize = 8;
+
 /// How soon a location found offline is looked at again.
 pub const OFFLINE_AGAIN: Duration = Duration::from_secs(10 * 60);
 
@@ -291,6 +297,8 @@ pub struct Scanner {
     /// New files read before a batch is put in copies: [`BATCH_FILES`],
     /// but for tests.
     batch_files: std::sync::atomic::AtomicUsize,
+    /// What a location's scan holds of its storage, once it's known.
+    storage: std::sync::OnceLock<jobs::StorageClaims>,
 }
 
 impl Scanner {
@@ -319,7 +327,15 @@ impl Scanner {
             nfos_told: NfosTold::default(),
             progresses: Progresses::default(),
             batch_files: std::sync::atomic::AtomicUsize::new(BATCH_FILES),
+            storage: std::sync::OnceLock::new(),
         })
+    }
+
+    /// What a location's scan holds of the storage its files are on, as
+    /// seek previews and probes of it do: a scan has the disk to itself
+    /// (scanning.md#a-files-way-in). Without it, a scan holds nothing.
+    pub fn set_storage(&self, storage: jobs::StorageClaims) {
+        let _ = self.storage.set(storage);
     }
 
     /// Puts what's read in copies every `files` new files: for tests of
@@ -411,12 +427,20 @@ impl Scanner {
     /// nothing.
     pub async fn scan(&self, location: Uuid, stop: impl Fn() -> bool) -> Result<Scanned, ScanError> {
         let mut scanned = Scanned::default();
-        self.scan_into(location, stop, &mut scanned).await.map(|()| scanned)
+        self.scan_into(location, None, stop, &mut scanned).await.map(|()| scanned)
     }
 
     /// [`Scanner::scan`], into `scanned`: what it did before an error is
-    /// there too, as batches may have put files in copies by then.
-    async fn scan_into(&self, location: Uuid, stop: impl Fn() -> bool, scanned: &mut Scanned) -> Result<(), ScanError> {
+    /// there too, as batches may have put files in copies by then. As a
+    /// `job`, each batch put in copies queues the follow-ups, so their
+    /// works are probed and matched as the scan goes on.
+    async fn scan_into(
+        &self,
+        location: Uuid,
+        job: Option<&JobCx>,
+        stop: impl Fn() -> bool,
+        scanned: &mut Scanned,
+    ) -> Result<(), ScanError> {
         let Some(target) = self.catalog.scan_target(location).await? else {
             return Ok(());
         };
@@ -604,6 +628,19 @@ impl Scanner {
             p.to_read += new_count;
             p.grouped = p.found.saturating_sub(p.to_read).saturating_add(p.grouped);
         });
+        // Fingerprints are read ahead, several at once, and taken in order.
+        let at_once = READ_AT_ONCE.min(source.capabilities().max_concurrency).max(1);
+        // By index, not reference: a closure over a reference isn't
+        // general enough for the job's `Send` future.
+        let (to_read, from) = (&new, source.as_ref());
+        let mut reads = futures_util::stream::iter(0..new.len())
+            .map(|n| async move {
+                match to_read.get(n) {
+                    Some(entry) => read_fingerprint(from, entry).await,
+                    None => None,
+                }
+            })
+            .buffered(at_once);
         for (n, &entry) in new.iter().enumerate() {
             let stopping = stop();
             // Enough read, or stopping: the keys read whole go in their
@@ -623,6 +660,9 @@ impl Scanner {
                     }
                     let files: Vec<ReadFile<'_>> = done.iter().filter_map(|key| batch.remove(key)).flatten().collect();
                     self.place_new(&batching, &mut nfos, files, scanned, &mut replaced).await?;
+                    if let Some(job) = job {
+                        self.follow_up(job, location, true).await;
+                    }
                     since_batch = 0;
                     batch_at = self.now_ms();
                 }
@@ -633,7 +673,7 @@ impl Scanner {
                 scanned.stopped = true;
                 return Ok(());
             }
-            let fingerprint = read_fingerprint(source.as_ref(), entry).await;
+            let fingerprint = reads.next().await.flatten();
             // One that can't be read is left for the next scan: done, for
             // this one.
             self.read_one(location, fingerprint.is_none());
@@ -1128,13 +1168,22 @@ impl Handler for Scanner {
         SCAN_LOCATION
     }
 
+    /// The storage of the location's files, as its seek previews and probes
+    /// hold it: background readers wait while it's scanned.
+    fn claims(&self, subject: &str) -> Vec<jobs::Claim> {
+        match (self.storage.get(), subject.parse::<Uuid>()) {
+            (Some(storage), Ok(location)) => storage(location),
+            _ => Vec::new(),
+        }
+    }
+
     fn run<'a>(&'a self, job: JobCx) -> BoxFuture<'a, Result<Done, JobError>> {
         Box::pin(async move {
             let Ok(location) = job.subject.parse::<Uuid>() else {
                 return Err(JobError::give_up("the subject isn't a location's id"));
             };
             let mut scanned = Scanned::default();
-            let result = self.scan_into(location, || job.should_stop(), &mut scanned).await;
+            let result = self.scan_into(location, Some(&job), || job.should_stop(), &mut scanned).await;
             // What it wrote stands, even when it then failed.
             report_scan(&job, &scanned);
             if result.is_err() && scanned.added > 0 {
@@ -1195,8 +1244,8 @@ impl Handler for Scanner {
     }
 }
 
-/// Queues scans of `locations`: `Waiting` when someone asked, `Upkeep` for
-/// a library's first.
+/// Queues scans of `locations`: `Waiting` when someone asked, `New` for a
+/// library's first, as files just arrived.
 pub async fn queue(jobs: &jobs::Jobs, locations: &[Uuid], class: Class) -> Result<(), db::DbError> {
     for location in locations {
         jobs.queue(SCAN_LOCATION, &location.to_string(), class, class == Class::Waiting).await?;

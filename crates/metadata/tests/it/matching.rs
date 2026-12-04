@@ -313,6 +313,26 @@ async fn a_tie_waits_for_the_probe_for_a_while() {
 }
 
 #[tokio::test]
+async fn a_tie_waits_less_while_probing_is_behind() {
+    let s = setup().await;
+    // The location's first scan is done, and nothing else waits for the
+    // probe: the whole wait.
+    s.catalog.set_scanned(s.location, 1).await.unwrap();
+    let wish = s.add("Wish", Some(2023), &[]).await;
+    assert_eq!(s.run().await.held, 1);
+    s.clock.advance(metadata::WAIT_FOR_PROBE_BEHIND);
+    assert_eq!(s.run().await.held, 1, "still held: probing isn't behind");
+
+    // Its first scan isn't done (a location added): the shorter wait.
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("UPDATE locations SET scanned_at = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    let matched = s.run().await;
+    assert_eq!((matched.held, matched.matched), (0, 1), "{matched:?}");
+    assert_eq!(tmdb_of(&s, wish).await.as_deref(), Some("1022796"), "by votes, for now");
+}
+
+#[tokio::test]
 async fn a_close_call_settled_by_votes_is_decided_again_once_the_runtime_comes() {
     let s = setup().await;
     let disneys = s.add("Wish", Some(2023), &[]).await;

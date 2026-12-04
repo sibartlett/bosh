@@ -3738,6 +3738,7 @@ dependencies = [
  "rustix",
  "rustls",
  "scan",
+ "schemars",
  "serde",
  "serde_json",
  "sha2",

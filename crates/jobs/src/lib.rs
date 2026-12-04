@@ -128,6 +128,13 @@ impl Claim {
 /// The processor pool's resource; its capacity is the pool's threads.
 pub const CPU: &str = "cpu";
 
+/// What a job reading a location's files holds of the storage they're on,
+/// by the location: the claims seek previews take for it, so a scan, a
+/// probe and a location's previews on one hard disk take turns rather than
+/// move each other's heads (overview.md#work-and-the-scheduler). Given by
+/// the part that finds storage; nothing where it isn't there.
+pub type StorageClaims = Arc<dyn Fn(Uuid) -> Vec<Claim> + Send + Sync>;
+
 /// How a job's run ended, when it didn't fail.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Done {

@@ -26,7 +26,7 @@
 //! schedule instead (scanning.md#finding-changes).
 
 use std::collections::VecDeque;
-use std::io::{self, SeekFrom};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -430,18 +430,7 @@ impl Source for LocalSource {
             let (root, rel) = self.file(path).await?;
             let file = blocking({
                 let path = path.clone();
-                move || {
-                    let file = root.dir.open(&rel).map_err(|err| match gone(&err) || escaped(&err) {
-                        true => SourceError::NotFound,
-                        false => unreadable(&path, err),
-                    })?;
-                    let file = file.into_std();
-                    match file.metadata() {
-                        Ok(meta) if meta.is_file() => Ok(file),
-                        Ok(_) => Err(SourceError::NotFound),
-                        Err(err) => Err(unreadable(&path, err)),
-                    }
-                }
+                move || open_file(&root, &rel, &path).map(|(file, _)| file)
             })
             .await?;
             let mut file = File::from_std(file);
@@ -458,6 +447,41 @@ impl Source for LocalSource {
         })
     }
 
+    /// One open, and each range read at its offset, off the async threads.
+    fn read_ranges<'a>(
+        &'a self,
+        path: &'a SourcePath,
+        ranges: &'a [Range<u64>],
+        most: usize,
+    ) -> BoxFuture<'a, Result<Vec<Vec<u8>>, SourceError>> {
+        Box::pin(async move {
+            if ranges.iter().any(|range| range.start > range.end) {
+                return Err(SourceError::BadRange);
+            }
+            let (root, rel) = self.file(path).await?;
+            let (path, ranges) = (path.clone(), ranges.to_vec());
+            blocking(move || {
+                let (mut file, size) = open_file(&root, &rel, &path)?;
+                ranges
+                    .into_iter()
+                    .map(|range| {
+                        let (start, end) = (range.start.min(size), range.end.min(size));
+                        let len = usize::try_from(end - start).unwrap_or(usize::MAX).min(most);
+                        let mut bytes = Vec::with_capacity(len);
+                        file.seek(SeekFrom::Start(start)).map_err(|err| unreadable(&path, err))?;
+                        // Short only where the file shrank since it was opened.
+                        (&mut file)
+                            .take(u64::try_from(len).unwrap_or(u64::MAX))
+                            .read_to_end(&mut bytes)
+                            .map_err(|err| unreadable(&path, err))?;
+                        Ok(bytes)
+                    })
+                    .collect()
+            })
+            .await
+        })
+    }
+
     fn locate<'a>(&'a self, path: &'a SourcePath, reader: Reader) -> BoxFuture<'a, Result<Locator, SourceError>> {
         Box::pin(async move {
             let (root, rel) = self.file(path).await?;
@@ -467,6 +491,21 @@ impl Source for LocalSource {
                 Reader::Client => Locator::Proxy,
             })
         })
+    }
+}
+
+/// The file at `rel` under the root, opened beneath it, and its size: not
+/// found where it's gone, leads outside, or isn't a file now.
+fn open_file(root: &Root, rel: &Path, path: &SourcePath) -> Result<(std::fs::File, u64), SourceError> {
+    let file = root.dir.open(rel).map_err(|err| match gone(&err) || escaped(&err) {
+        true => SourceError::NotFound,
+        false => unreadable(path, err),
+    })?;
+    let file = file.into_std();
+    match file.metadata() {
+        Ok(meta) if meta.is_file() => Ok((file, meta.len())),
+        Ok(_) => Err(SourceError::NotFound),
+        Err(err) => Err(unreadable(path, err)),
     }
 }
 

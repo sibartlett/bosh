@@ -302,3 +302,35 @@ async fn a_copys_seek_previews_say_where_they_are() {
     let member = server(Some(MEMBER), true).await;
     assert_eq!(member.send(Method::GET, &uri, None).await.status(), StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn opening_a_title_probes_its_file_and_matches_it_next() {
+    let s = server(Some(OWNER), true).await;
+    std::fs::write(s.media.path().join("Movies").join("Heat (1995).mkv"), b"heat").unwrap();
+    let movies = s.library("Movies", "movies").await;
+    let location: Uuid = sqlx::query_scalar("SELECT id FROM locations").fetch_one(s.db.read()).await.unwrap();
+    scan::Scanner::new(s.context.clone(), s.catalog.clone(), s.connections.clone())
+        .scan(location, || false)
+        .await
+        .unwrap();
+    let (work, file): (Uuid, Uuid) =
+        sqlx::query_as("SELECT c.work_id, p.file_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(s.send(Method::GET, &format!("/api/v1/works/{work}"), None).await.status(), StatusCode::OK);
+    // Queued as it's opened, beside the answer.
+    let probe = playback::probe::file_subject(location, file);
+    let mut queued = Vec::new();
+    for _ in 0..500 {
+        queued = s.jobs.list(100).await.unwrap();
+        if queued.iter().any(|j| j.kind == metadata::MATCH) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    let class =
+        |kind: &str, subject: &str| queued.iter().find(|j| j.kind == kind && j.subject == subject).map(|j| j.class);
+    assert_eq!(class(playback::PROBE, &probe), Some(jobs::Class::Waiting), "{queued:?}");
+    assert_eq!(class(metadata::MATCH, &movies), Some(jobs::Class::Waiting), "{queued:?}");
+}

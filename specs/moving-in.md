@@ -461,7 +461,9 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
   is noted as being made before it is, so one halted as it was made is
   found by its title and finished, not taken for one found again.
 - The move runs as Upkeep jobs in the server's queue
-  ([overview.md](overview.md#work-and-the-scheduler)), listed in Activity →
+  ([overview.md](overview.md#work-and-the-scheduler)); the first scans of
+  the libraries it makes are New, as files just arrived
+  ([scanning.md](scanning.md#a-files-way-in)). Listed in Activity →
   Tasks as one job that opens Moving in: after a restart it is kept, and
   since the Plex sign-in is forgotten with the restart
   ([Security](#security)), it waits for the administrator to sign in with

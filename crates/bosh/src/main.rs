@@ -354,6 +354,14 @@ fn run_once(
             folder.path().join("generated"),
         );
         playback.set_previews(previews.clone());
+        // Scans and probes of a location hold its storage as its seek
+        // previews do: a hard disk is read for one of them at once.
+        let storage: jobs::StorageClaims = {
+            let previews = previews.clone();
+            Arc::new(move |location| previews.read_claims(location))
+        };
+        scanner.set_storage(storage.clone());
+        prober.set_storage(storage);
         // The server's numbers for Activity, read every 10 seconds
         // (ops.md#metrics).
         let machine = playback::Machine::new(playback.clone(), folder.path().to_path_buf());

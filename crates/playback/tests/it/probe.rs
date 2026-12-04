@@ -265,3 +265,74 @@ async fn the_transcoder_takes_its_own_token_alone() {
     let err = Transcoder::connect(url, "another-token-entirely").await.unwrap_err();
     assert!(matches!(err, TranscoderError::Refused { status: 401, .. }), "{err}");
 }
+
+/// Runs `jobs` until no probe is queued (what they queue for others stays).
+async fn run_queue(jobs: &jobs::Jobs) {
+    let handle = tokio::spawn({
+        let jobs = jobs.clone();
+        async move { jobs.run().await.unwrap() }
+    });
+    let emptied = tokio::time::timeout(Duration::from_secs(15), async {
+        while jobs.list(100).await.unwrap().iter().any(|j| j.kind == playback::PROBE) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert!(emptied.is_ok(), "still queued: {:?}", jobs.list(100).await.unwrap());
+    // Not stopped, which would be for good: run again later.
+    handle.abort();
+    let _ = handle.await;
+}
+
+#[tokio::test]
+async fn jobs_hold_their_storage_and_an_opened_title_is_probed_on_its_own() {
+    use jobs::{Claim, Handler};
+    let s = setup().await;
+    s.movie("Heat (1995)/Heat (1995).mkv").await;
+    s.movie("Alien (1979).mkv").await;
+    let (transcoders, fake) = transcoder(Fake::new(TOKEN)).await;
+    let prober = s.prober(transcoders);
+    let (location, alien): (Uuid, Uuid) =
+        sqlx::query_as("SELECT location_id, id FROM files WHERE path = 'Alien (1979).mkv'")
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+    let work: Uuid =
+        sqlx::query_scalar("SELECT c.work_id FROM copies c JOIN copy_parts p ON p.copy_id = c.id WHERE p.file_id = ?1")
+            .bind(alien)
+            .fetch_one(s.db.read())
+            .await
+            .unwrap();
+
+    // A location's job takes its turn and the storage, as its scan and
+    // previews do; an opened file's goes beside them.
+    let subject = playback::probe::file_subject(location, alien);
+    assert_eq!(prober.claims(&location.to_string()), [Claim::new(playback::PROBE, 1)], "no storage known");
+    prober.set_storage(Arc::new(|l| vec![Claim::new(format!("disk.{l}"), 1)]));
+    assert_eq!(
+        prober.claims(&location.to_string()),
+        [Claim::new(format!("disk.{location}"), 1), Claim::new(playback::PROBE, 1)]
+    );
+    assert_eq!(prober.claims(playback::EVERY_LOCATION), [Claim::new(playback::PROBE, 1)]);
+    assert!(prober.claims(&subject).iter().all(|c| c.resource != playback::PROBE && !c.resource.starts_with("disk.")));
+
+    // Opened: its file alone is probed, as someone waits.
+    let context = Context::new(s.clock.clone(), Arc::new(SeededRandom::new(8)));
+    let jobs = jobs::Jobs::builder(context, s.db.clone()).handler(prober.clone()).build();
+    playback::probe::opened(&jobs, &s.catalog, work).await.unwrap();
+    let queued = jobs.list(10).await.unwrap();
+    assert_eq!(
+        queued.iter().map(|j| (j.subject.as_str(), j.class)).collect::<Vec<_>>(),
+        [(subject.as_str(), jobs::Class::Waiting)]
+    );
+    run_queue(&jobs).await;
+    let root = std::fs::canonicalize(s.media.path()).unwrap();
+    assert_eq!(fake.asked(), [root.join("Alien (1979).mkv").to_str().unwrap().to_owned()]);
+    playback::probe::opened(&jobs, &s.catalog, work).await.unwrap();
+    assert!(!jobs.list(10).await.unwrap().iter().any(|j| j.kind == playback::PROBE), "probed: nothing to queue");
+
+    // Every location's job queues each with files to probe, which probes them.
+    jobs.queue(playback::PROBE, playback::EVERY_LOCATION, jobs::Class::Upkeep, false).await.unwrap();
+    run_queue(&jobs).await;
+    assert_eq!(fake.asked().len(), 2, "Heat too, by its location's job");
+}
