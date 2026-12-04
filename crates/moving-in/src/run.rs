@@ -197,11 +197,13 @@ impl MovingIn {
         self.inner.picked_up.load(Ordering::SeqCst) != run.picked_up
     }
 
-    /// Keeps the backup the run made, as [`Self::save`] keeps its progress.
+    /// Keeps the backup the run made, as [`Self::save`] keeps its progress;
+    /// picked up since, the backup alone, if the run has none: the file
+    /// stands for it all the same.
     async fn set_backup(&self, run: &Run, backup: &str) -> Result<(), JobError> {
         let _ending = self.inner.ending.read().await;
         if self.picked_up_since(run) {
-            return Ok(());
+            return self.inner.store.keep_backup_if_none(run.id, backup).await.map_err(failed);
         }
         self.inner.store.set_backup(run.id, backup, &run.progress).await.map_err(failed)
     }
@@ -1112,9 +1114,11 @@ impl MovingIn {
             looked().await;
         }
         // Stopped as it looked: what's left (titles not found for good)
-        // is the run's next job's to say.
+        // is the run's next job's to say. Waiting as it was: the label
+        // doesn't come and go.
         if job.should_stop() || self.stopped(run).await? {
-            return Ok(Step::Wait(Duration::ZERO, None));
+            let waiting = (run.progress.waiting.as_deref() == Some("files")).then_some("files");
+            return Ok(Step::Wait(Duration::ZERO, waiting));
         }
         let (read, found, pending) = self.inner.store.title_counts(run.id).await.map_err(failed)?;
         run.progress.titles.read = read;

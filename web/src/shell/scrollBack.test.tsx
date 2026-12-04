@@ -1,6 +1,6 @@
 // Back to a long list lands on the item that was at the top of the window,
 // though its rows measure otherwise than they were guessed.
-import { act, cleanup, screen } from "@testing-library/react";
+import { act, cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, test, vi } from "vitest";
 import { at, me, serve, start } from "../testing";
@@ -25,12 +25,12 @@ const height = (row: number) => (row % 2 ? 460 : 420);
 
 test("Back to a long list lands on the item that was at the top, its rows measured or not", () => backToAList());
 
-// On a busy computer frames come slowly: a click a frame after the list
-// last moved (its rows measured once it stopped) leaves from where it
-// moved to, not from where it was a frame before.
-test("Back lands there with frames slow to come", () => backToAList(100));
+// On a busy computer frames come slowly: a click within a frame of the
+// page last moving (the list nudging it as its rows are measured) leaves
+// from where it moved to, not from where it was a frame before.
+test("Back lands there when the title is clicked a frame after the page moved", () => backToAList(100));
 
-/** Down a long list, to a title, and Back; with `frame`, frames drawn that many milliseconds apart. */
+/** Down a long list, to a title, and Back; with `frame`, frames drawn that many milliseconds apart, the title clicked within one of the page moving. */
 async function backToAList(frame?: number) {
   const works = Array.from({ length: 600 }, (_, i) => ({
     id: `w${i}`,
@@ -98,20 +98,32 @@ async function backToAList(frame?: number) {
     for (let r = Math.floor(first / COLUMNS); r < row; r++) top += height(r) + GAP;
     return rect(top - y, height(row), (index % COLUMNS) * 200, 180);
   });
-  const settle = (ms = 250) =>
-    act(async () => {
-      await new Promise((done) => setTimeout(done, ms));
-    });
-  const scroll = async (to: number) => {
-    y = to;
-    act(() => void window.dispatchEvent(new Event("scroll")));
-    // Rows drawn while it scrolls are measured once it stops.
-    await settle();
-  };
   // The first cell in the window, and where.
   const atTop = () => {
     const cell = [...(grid()?.children ?? [])].find((el) => el.getBoundingClientRect().bottom > 0);
     return { title: cell?.textContent, top: Math.round(cell?.getBoundingClientRect().top ?? NaN) };
+  };
+  // Until the list stays put: rows drawn while it scrolls are measured once
+  // it stops (the list waits out its scrolling for 150 ms, then nudges the
+  // page for them). Still for six looks 50 ms apart is longer than that
+  // wait, which is due first, however busy the computer.
+  const settle = async () => {
+    let last = "";
+    let still = 0;
+    await waitFor(
+      () => {
+        const now = JSON.stringify([y, atTop()]);
+        still = now === last ? still + 1 : 0;
+        last = now;
+        if (still < 6) throw new Error(`still moving: ${now}`);
+      },
+      { interval: 50, timeout: 10_000 },
+    );
+  };
+  const scroll = async (to: number) => {
+    y = to;
+    act(() => void window.dispatchEvent(new Event("scroll")));
+    await settle();
   };
 
   const user = userEvent.setup();
@@ -120,6 +132,12 @@ async function backToAList(frame?: number) {
   await settle();
   // Down the list by leaps: the rows leapt over are only guessed at.
   for (const to of [6_000, 12_000, 18_000, 24_000]) await scroll(to);
+  if (frame) {
+    // The page moves (as the list nudges it), and the title is clicked
+    // before the next frame.
+    y += 30;
+    act(() => void window.dispatchEvent(new Event("scroll")));
+  }
   const was = atTop();
   expect(was.title).toMatch(/Film \d+/);
   const open = screen.getAllByRole("link", { name: /Film \d+,/ }).find((link) => {

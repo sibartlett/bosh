@@ -145,11 +145,11 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(note);
     };
-    // A click or Back may leave the page before the next frame (the list
-    // nudged as its rows were measured, just before): what's waiting to be
-    // noted is noted now, else the place kept is from before.
+    // A click or Back may leave the page before the next frame, or before
+    // the browser says the page scrolled (the list nudged as its rows were
+    // measured, just before): the place is noted now, else the one kept is
+    // from before.
     const now = () => {
-      if (!frame) return;
       cancelAnimationFrame(frame);
       note();
     };
