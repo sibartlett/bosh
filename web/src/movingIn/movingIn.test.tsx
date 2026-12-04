@@ -471,7 +471,7 @@ function limitsNotKept(notKept: string[]) {
     "GET /api/v1/moving-in/plex/plan": () => {
       const body = plan();
       body.plan.people[1] = person({
-        limits: { age: 13, hidden: [], shown: [], not_kept: notKept, libraries: null },
+        limits: { age: 13, hidden: [], shown: [], not_kept: notKept, sections: null },
       });
       return { status: 200, body };
     },
@@ -489,11 +489,11 @@ test("people: several Plex limits not kept exactly say so in one line", async ()
 });
 
 test("people: a reason with a line of its own stays beside the limits line", async () => {
-  limitsNotKept(["rating_gap", "libraries_closed", "other_filter"]);
+  limitsNotKept(["rating_gap", "plex_limits_unread", "other_filter"]);
   start("/settings/moving-in/plan/people");
   const limits = await screen.findByRole("list", { name: "Robin's limits from Plex" });
   expect(within(limits).getAllByText(LIMITS_LINE)).toHaveLength(1);
-  expect(within(limits).getByText("Some libraries stay closed to them, as on Plex.")).toBeTruthy();
+  expect(within(limits).getByText("Plex wouldn't say what their limits are; set them after moving in.")).toBeTruthy();
   expect(within(limits).getAllByRole("listitem")).toHaveLength(4);
 });
 

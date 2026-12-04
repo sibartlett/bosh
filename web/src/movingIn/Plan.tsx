@@ -811,11 +811,10 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
     items.push({ icon: "folder", text: t("limits.opensAll") });
   if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: andList(l.hidden) }) });
   if (l.shown?.length) items.push({ icon: "tag", text: t("limits.shown", { labels: andList(l.shown) }) });
-  for (const code of notKeptLines(l.not_kept))
-    items.push({
-      icon: "alert",
-      text: t(`limits.notKept.${code}` as "limits.notKept.other", { defaultValue: t("limits.notKept.other") }),
-    });
+  for (const code of notKeptLines(l.not_kept)) {
+    const text = t(`limits.notKept.${code}` as "limits.notKept.other", { defaultValue: t("limits.notKept.other") });
+    if (!items.some((item) => item.text === text)) items.push({ icon: "alert", text });
+  }
   if (items.length === 0) items.push({ icon: "check", text: t("limits.none") });
   return (
     <ul
