@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM sessions WHERE id = ?1 AND (last_used < ?2 OR created < ?3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "e26aeb97ccdb1899cf12cbab826784d9e8bc3c38fae71649898d99ba91b17817"
+}

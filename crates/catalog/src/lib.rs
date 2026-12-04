@@ -404,12 +404,9 @@ impl Catalog {
                 reachable: true,
             });
         }
+        // Its built-in collections, made with it.
+        self.make_built_ins(&mut tx, id, &new.kind).await?;
         tx.commit().await?;
-        // The library is made: Home and the server's start make these
-        // again if they can't be made now.
-        if let Err(err) = self.make_built_in_collections().await {
-            tracing::warn!(library = %id, "the library's built-in collections wait: {err}");
-        }
         Ok(LibraryDetail {
             library: Library { id, name, kind: new.kind },
             language: new.language,

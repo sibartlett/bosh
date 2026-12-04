@@ -115,9 +115,10 @@ impl Catalog {
                               PARTITION BY c.root
                               ORDER BY lw.added DESC, season."index" DESC, w."index" DESC, lw.library_id
                           ) AS rank
-                   FROM candidates c JOIN libraries l
-                   JOIN library_works lw ON lw.library_id = l.id AND lw.root_id = c.root
-                   JOIN works w ON w.id = lw.work_id
+                   -- In this order: from the few candidates, not every episode.
+                   FROM candidates c CROSS JOIN libraries l
+                   CROSS JOIN library_works lw ON lw.library_id = l.id AND lw.root_id = c.root
+                   CROSS JOIN works w ON w.id = lw.work_id
                    LEFT JOIN works season ON w.kind = 'episode' AND season.id = w.parent_id
                    WHERE w.kind IN ('movie', 'episode') AND lw.reachable > 0 AND lw.added IS NOT NULL
                      AND (w.kind <> 'episode' OR w.date IS NULL OR w.date <= date(?3, 'unixepoch'))

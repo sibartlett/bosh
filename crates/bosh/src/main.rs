@@ -121,6 +121,11 @@ const JOBS_STOP_WAIT: Duration = jobs::STOP_WAIT.saturating_add(Duration::from_s
 const TRANSCODER_STOP_WAIT: Duration = Duration::from_secs(10);
 /// How long the database may take to close at a stop.
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
+/// How long before making the built-in collections is tried again, when
+/// the server's start couldn't; twice as long after each failure, up to an
+/// hour.
+const BUILT_INS_AGAIN: Duration = Duration::from_secs(60);
+const BUILT_INS_AGAIN_AT_MOST: Duration = Duration::from_secs(3600);
 /// How long a restart waits for the database to close, before it stops
 /// the process instead.
 const RESTART_CLOSE_WAIT: Duration = Duration::from_secs(60);
@@ -264,9 +269,23 @@ fn run_once(
         tracing::info!(zone = context.zone().name(), "the server's time zone");
         let auth = Arc::new(api::SessionAuth::new(accounts.clone()));
         let catalog = catalog::Catalog::new(context.clone(), db.clone());
-        // Libraries from before collections get their built-in ones once.
+        // Libraries from before collections get their built-in ones once:
+        // tried again, less often each time, until they're made, as nothing
+        // else makes them (a library made since has them from its making).
         if let Err(err) = catalog.make_built_in_collections().await {
-            tracing::error!("the built-in collections couldn't be made: {err}");
+            tracing::error!("the built-in collections couldn't be made, so they're tried again in a minute: {err}");
+            let catalog = catalog.clone();
+            tokio::spawn(async move {
+                let mut wait = BUILT_INS_AGAIN;
+                loop {
+                    tokio::time::sleep(wait).await;
+                    match catalog.make_built_in_collections().await {
+                        Ok(_) => break,
+                        Err(err) => tracing::warn!("the built-in collections still can't be made: {err}"),
+                    }
+                    wait = (wait * 2).min(BUILT_INS_AGAIN_AT_MOST);
+                }
+            });
         }
         let people_changes = catalog.people_changes();
         // Integrations register here as they're built.

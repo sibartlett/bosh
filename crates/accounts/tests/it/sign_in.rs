@@ -174,6 +174,37 @@ async fn a_session_ends_when_idle_a_month_or_a_year_old() {
 }
 
 #[tokio::test]
+async fn a_sessions_use_is_recorded_without_holding_up_the_request() {
+    let s = setup().await;
+    let owner = with_owner(&s).await;
+    let token = owner.token.expose().to_owned();
+    let last_used = || async {
+        sqlx::query_scalar::<_, i64>("SELECT last_used FROM sessions").fetch_one(s.db.read()).await.unwrap()
+    };
+    let made = last_used().await;
+    // Used while the writer is busy: it answers at once, and its use counts.
+    let busy = s.db.write().await.unwrap();
+    s.clock.advance(Duration::from_secs(29 * 24 * 3600));
+    let found = tokio::time::timeout(Duration::from_secs(5), s.accounts.session(&token)).await;
+    assert!(found.unwrap().unwrap().is_some(), "answered without the writer");
+    s.clock.advance(Duration::from_secs(29 * 24 * 3600));
+    assert!(s.accounts.session(&token).await.unwrap().is_some(), "used 29 days ago, not 58");
+    assert_eq!(last_used().await, made, "not written yet");
+    drop(busy);
+    // Written once the writer's free, the latest use kept whichever lands last.
+    let latest = made + 58 * 24 * 3600 * 1000;
+    let mut written = made;
+    for _ in 0..500 {
+        written = last_used().await;
+        if written == latest {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(written, latest);
+}
+
+#[tokio::test]
 async fn checking_a_session_untouched_doesnt_keep_it_alive() {
     let s = setup().await;
     let owner = with_owner(&s).await;
