@@ -581,7 +581,9 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     assert_eq!(s.recordings.works_changed_after(s.recordings.generation(&owner()).all), Some(Vec::new()));
 
     // Deleting it takes its file and copy, and it isn't recorded again.
+    let all = s.recordings.generation(&owner()).all;
     s.recordings.remove_recording(&sam(), id).await.unwrap();
+    assert_eq!(s.recordings.works_changed_after(all), Some(vec![work]), "its work told");
     assert!(std::fs::metadata(&path).is_err());
     assert!(!s.catalog.has_copy_in(work, s.shows).await.unwrap());
     assert!(s.recordings.recording(&sam(), id).await.is_err());

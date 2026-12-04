@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_recordings SET state = 'deleted', copy_id = NULL, path = NULL WHERE id = ?1\n               RETURNING work_id AS \"work: Uuid\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "work: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_recordings",
+            "name": "work_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "36294ce1245fb340fc60320bf3219859e3daf0e9805cbe8d26a6d2b1beb719d8"
+}

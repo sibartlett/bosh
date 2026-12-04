@@ -675,8 +675,7 @@ impl Inner {
     /// doesn't record the program again.
     pub(super) async fn delete_recorded(&self, id: Uuid) -> Result<(), LiveError> {
         let Some(r) = sqlx::query!(
-            r#"SELECT copy_id AS "copy: Uuid", path, profile_id AS "profile: Uuid", want_id AS "want: Uuid", state,
-                      work_id AS "work: Uuid"
+            r#"SELECT copy_id AS "copy: Uuid", path, profile_id AS "profile: Uuid", want_id AS "want: Uuid", state
                FROM live_recordings WHERE id = ?1"#,
             id
         )
@@ -724,12 +723,18 @@ impl Inner {
             let _ = self.catalog.drop_want(want).await;
         }
         let mut tx = self.live.0.db.write().await?;
-        sqlx::query!("UPDATE live_recordings SET state = 'deleted', copy_id = NULL, path = NULL WHERE id = ?1", id)
-            .execute(&mut *tx)
-            .await?;
+        // Its work as written, after any merge meanwhile.
+        let work = sqlx::query_scalar!(
+            r#"UPDATE live_recordings SET state = 'deleted', copy_id = NULL, path = NULL WHERE id = ?1
+               RETURNING work_id AS "work: Uuid""#,
+            id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .flatten();
         tx.commit().await?;
         // Told at once: nothing waited on between the write and this.
-        self.changed_of(id, r.profile, RecordingState::Deleted, r.copy.map(|_| r.work));
+        self.changed_of(id, r.profile, RecordingState::Deleted, r.copy.map(|_| work));
         Ok(())
     }
 }
