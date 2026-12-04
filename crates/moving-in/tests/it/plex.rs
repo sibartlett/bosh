@@ -1556,6 +1556,85 @@ async fn a_pin_typed_again_reads_their_history_from_a_later_step() {
     assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)), "their history came");
 }
 
+/// A move stopped while its job is in the middle of a step, and picked up
+/// with a PIN before that job has ended the step: the job writes nothing
+/// more of the run, so the move goes on from where picking up put it (back
+/// to reading), not from where the stopped job was.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_picked_up_before_its_stopped_job_ends_goes_on_from_the_pick_up() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    // Scans run as they come; the first look of `finding` holds its job.
+    let hold = Arc::new(Hold { gate: Semaphore::new(Semaphore::MAX_PERMITS), entered: AtomicBool::new(false) });
+    let looking = Arc::new(AtomicBool::new(false));
+    let release = Arc::new(Semaphore::new(0));
+    let looked: moving_in::OnLooked = Arc::new({
+        let (looking, release) = (looking.clone(), release.clone());
+        move || {
+            let (looking, release) = (looking.clone(), release.clone());
+            Box::pin(async move {
+                if !looking.swap(true, Ordering::SeqCst) {
+                    let _go = release.acquire().await.unwrap();
+                }
+            })
+        }
+    });
+    let s = server_with(&fake, Some((hold, looked))).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let sam = |pin: Option<&str>| StartRequest {
+        again: pin.is_some(),
+        people: vec![PersonRequest {
+            plex_user: "3".into(),
+            becomes: Becomes::Profile,
+            profile: None,
+            pin: pin.map(str::to_owned),
+        }],
+        ..StartRequest::default()
+    };
+    let id = s.moving_in.start(s.account, s.profile, sam(None)).await.unwrap();
+    for _ in 0..400 {
+        if looking.load(Ordering::SeqCst) {
+            break;
+        }
+        s.clock.advance(Duration::from_secs(1));
+        s.jobs.wake();
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(looking.load(Ordering::SeqCst), "never looked");
+
+    // Stopped and picked up while its job is held mid-step.
+    s.moving_in.stop_run(id).await.unwrap();
+    let stopped = s.moving_in.state().await.unwrap();
+    assert_eq!(stopped.state, MoveStateName::Stopped);
+    s.signed_in(&fake).await;
+    // The picked-up run's job waits until the stopped one has ended, so
+    // the stopped one writes last whatever it writes.
+    s.jobs.pause(moving_in::MOVE, None).await.unwrap();
+    assert_eq!(s.moving_in.start(s.account, s.profile, sam(Some(SAM_PIN))).await.unwrap(), id, "picked up");
+    let picked_up = s.moving_in.state().await.unwrap().run.unwrap();
+    assert_eq!(picked_up.step, "reading");
+    // The stopped job ends its step now: what it saved would undo the
+    // pick-up, back at finding with Sam still needing a PIN.
+    release.add_permits(1);
+    for _ in 0..400 {
+        if !s.jobs.is_running(moving_in::MOVE, Some(&id.to_string())) {
+            break;
+        }
+        s.clock.advance(Duration::from_secs(31));
+        s.jobs.wake();
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(!s.jobs.is_running(moving_in::MOVE, Some(&id.to_string())), "the stopped job never ended");
+    s.jobs.resume(moving_in::MOVE).await.unwrap();
+    let done = s.until(MoveStateName::Finished).await.run.unwrap();
+    let sam_now = done.progress.people.iter().find(|p| p.plex_user == "3").unwrap();
+    assert!(sam_now.why.is_none(), "{sam_now:?}");
+    assert_eq!(sam_now.pin, Some(moving_in::PinOutcome::Kept));
+    let (sam_profile, _) = s.profile_named("Sam").await.unwrap();
+    assert_eq!(s.watched(sam_profile, s.arrival).await, Some((true, 2)), "their history came");
+}
+
 /// The owner's own Plex profile with a PIN (moving-in.md#people-and-limits):
 /// the plan says so, so one is offered for their profile here, and their
 /// history is read with their own sign-in, never asking Plex for it.
