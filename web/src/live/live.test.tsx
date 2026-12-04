@@ -17,6 +17,8 @@ const provider = (more: Record<string, unknown> = {}) => ({
   tuner: false,
   position: 1,
   connection_limit: null,
+  own_limit: 2,
+  in_use: [],
   reserve: 0,
   sort_groups: false,
   refresh_hours: 24,
@@ -255,6 +257,31 @@ test("the pause buffer is set under the providers, with what it costs on disk", 
       { buffer_minutes: 6 },
     ]),
   );
+});
+
+test("a provider's card says its connections in use, against its limit, and who holds each", async () => {
+  signedIn({
+    "GET /api/v1/live/providers": () => ({
+      status: 200,
+      body: {
+        items: [
+          provider({
+            own_limit: 3,
+            in_use: [
+              { channel: "Seven", holder: "viewers", viewers: ["Simon", "Ana"] },
+              { channel: "Sky News", holder: "recording", viewers: [] },
+            ],
+          }),
+        ],
+      },
+    }),
+  });
+  start("/settings/live-tv");
+  const meter = await screen.findByRole("meter", { name: "Northwind IPTV's connections" });
+  expect(meter.getAttribute("aria-valuenow")).toBe("2");
+  expect(meter.getAttribute("aria-valuemax")).toBe("3");
+  expect(screen.getByText("2 of 3 in use")).toBeTruthy();
+  expect(screen.getByText("Seven: Simon and Ana · Sky News: recording")).toBeTruthy();
 });
 
 test("a large provider is chosen region by region before anything of it shows", async () => {

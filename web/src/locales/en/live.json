@@ -132,6 +132,7 @@
     "line_one": "{{kind}} · {{channels}} channels in {{groups}} group",
     "line_other": "{{kind}} · {{channels}} channels in {{groups}} groups",
     "facts": {
+      "connections": "Connections",
       "limit": "Limit",
       "reserve": "Kept for this home",
       "shown": "Shown",
@@ -232,7 +233,17 @@
     "folderDefault": "The data folder’s recordings folder",
     "folderSave": "Save",
     "folderSaving": "Saving…",
-    "folderSaid": "Saved. Recordings are written to {{folder}}."
+    "folderSaid": "Saved. Recordings are written to {{folder}}.",
+    "inUse": "{{used}} of {{limit}} in use",
+    "inUseNoLimit": "{{used}} in use",
+    "inUseLabel": "{{name}}'s connections",
+    "use": {
+      "of": "{{channel}}: {{who}}",
+      "recording": "recording",
+      "idle": "no one watching",
+      "someone": "someone",
+      "retry": "Trying a feed again"
+    }
   },
   "add": {
     "title": "Add a provider",
@@ -774,13 +785,25 @@
     "ends": "The guide ends here",
     "endsLine": "Nothing is listed yet"
   },
+  "grid": {
+    "onNowAt": "On now, {{time}}",
+    "watchProgram_one": "{{watch}}: {{title}}, {{count}} minute left",
+    "watchProgram_other": "{{watch}}: {{title}}, {{count}} minutes left",
+    "nothing": "Nothing listed",
+    "recording": "Recording",
+    "onDevice": "On {{device}}",
+    "seeAll": "See all {{shown}} in {{group}}",
+    "showing": "Showing {{shown}} of {{total}}",
+    "more": "Show {{shown}} more"
+  },
   "first": {
     "title_one": "{{shown}} channel. Here's a start.",
     "title_other": "{{shown}} channels. Here's a start.",
     "line": "Below are the groups your administrator picked. Star a channel and it's first here next time. Pin a group you come back to. Know its number? Type it.",
     "lineNoPicks": "Star a channel and it's first here next time. Pin a group you come back to. Know its number? Type it.",
     "browse_one": "Browse {{shown}} group",
-    "browse_other": "Browse {{shown}} groups"
+    "browse_other": "Browse {{shown}} groups",
+    "watchedMost": "Watched most in your home this week"
   },
   "jump": {
     "channel": "Channel {{number}}",
@@ -1185,6 +1208,7 @@
   },
   "liveTabs": {
     "guide": "Guide",
+    "channels": "Channels",
     "recordings": "Recordings"
   },
   "recPanel": {

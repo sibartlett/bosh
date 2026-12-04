@@ -274,7 +274,9 @@ test("the player's reports say whether it plays small, at once as it shrinks or 
   await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
   await screen.findByRole("button", { name: "Leave the player (it keeps playing)" });
   const reports = () =>
-    sent.filter((s) => s.route === "POST /api/v1/live/sessions/s1/report").map((s) => (s.body as { small?: boolean }).small);
+    sent
+      .filter((s) => s.route === "POST /api/v1/live/sessions/s1/report")
+      .map((s) => (s.body as { small?: boolean }).small);
   await userEvent.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
   await waitFor(() => expect(reports().at(-1)).toBe(true));
   await userEvent.click(await screen.findByRole("button", { name: "Open the player" }));
@@ -414,6 +416,113 @@ test("many groups: the picker chooses every channel, and 25,000 draw only what's
     true,
   );
   expect(asked.every((q) => Number(new URLSearchParams(q).get("limit")) <= 100)).toBe(true);
+});
+
+test("the channel grid: each channel once, a dozen a group with See all, then 60 at a time", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 500));
+  const now = Date.now() - 10 * 60_000;
+  // Group g0's channels are numbered from 1, g1's from 1001; channel 1 is a favorite.
+  const row = (n: number, group: string) => ({
+    channel: channel(n, { group, favorite: n === 1 }),
+    programs: [program(`Show ${n}`, now, 60), program(`Next ${n}`, now + 60 * 60_000, 30)],
+  });
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 1, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: true, recent: false, groups: ["g0", "g1"], pinned: true },
+    }),
+    "GET /api/v1/live/guide": (_, url) => {
+      if (url.searchParams.get("favorites")) return { status: 200, body: { rows: [row(1, "g0")], total: 1 } };
+      const group = url.searchParams.get("group") ?? "g0";
+      const base = group === "g0" ? 1 : 1001;
+      const from = Number(url.searchParams.get("cursor") ?? "0");
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const out = [];
+      for (let i = from; i < Math.min(500, from + limit); i++) out.push(row(base + i, group));
+      return { status: 200, body: { rows: out, total: 500 } };
+    },
+  });
+  start("/live/channels");
+  expect((await screen.findByRole("link", { name: "Channels" })).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByText(/^On now, /)).toBeTruthy();
+  const favorites = await screen.findByRole("region", { name: "Favorites" });
+  expect(within(favorites).getByRole("link", { name: "Watch 1 Channel 1: Show 1, 50 minutes left" })).toBeTruthy();
+  expect(within(favorites).getByText("Next 1")).toBeTruthy();
+  expect(within(favorites).getByRole("button", { name: "Remove Channel 1 from Favorites" })).toBeTruthy();
+  // Group 0 leaves out the favorite: a dozen of its other 499.
+  const first = await screen.findByRole("region", { name: /Group 0/ });
+  await waitFor(() => expect(within(first).getAllByRole("link", { name: /^Watch / })).toHaveLength(12));
+  expect(within(first).queryByRole("link", { name: /^Watch 1 Channel 1:/ })).toBeNull();
+  expect(within(first).getByRole("link", { name: /^Watch 2 Channel 2:/ })).toBeTruthy();
+  await userEvent.click(within(first).getByRole("button", { name: "See all 499 in Group 0" }));
+  // Group 0 alone: 60 at a time, and focus on the first of the next 60.
+  const alone = await screen.findByRole("region", { name: /Group 0/ });
+  await waitFor(() => expect(within(alone).getAllByRole("link", { name: /^Watch / })).toHaveLength(60));
+  expect(within(alone).getByText("Showing 60 of 500")).toBeTruthy();
+  await userEvent.click(within(alone).getByRole("button", { name: "Show 60 more" }));
+  await waitFor(() => expect(within(alone).getAllByRole("link", { name: /^Watch / })).toHaveLength(120));
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Watch 61 Channel 61: Show 61, 50 minutes left"),
+  );
+});
+
+test("a first look lists what the home watched most this week beside it", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 3));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: ["g0"], pinned: false },
+    }),
+    "GET /api/v1/live/guide": (_, url) => {
+      if (url.searchParams.get("watched_most")) asked.push(url.searchParams.get("limit") ?? "");
+      return { status: 200, body: rows(url, 101, url.searchParams.get("watched_most") ? 2 : 3) };
+    },
+  });
+  start("/live");
+  const panel = await screen.findByRole("region", { name: /Here's a start/ });
+  expect(await within(panel).findByRole("heading", { name: "Watched most in your home this week" })).toBeTruthy();
+  const seven = within(panel).getByRole("link", { name: /101 Seven/ });
+  expect(seven.getAttribute("href")).toBe("/live/watch/ch101");
+  expect(within(panel).getByText("Show 101")).toBeTruthy();
+  expect(within(panel).getByRole("link", { name: /102 Nine/ })).toBeTruthy();
+  expect(asked).toContain("4");
+});
+
+test("a program matched to a work shows its picture: in a wide guide cell, on a card, else the channel's plate", async () => {
+  const now = Date.now() - 10 * 60_000;
+  signedIn({
+    "GET /api/v1/live/guide": () => ({
+      status: 200,
+      body: {
+        rows: [
+          { channel: channel(101), programs: [{ ...program("A Film", now, 120), movie: true, work: "w-film" }] },
+          { channel: channel(102), programs: [program("The News", now, 60)] },
+        ],
+        total: 2,
+      },
+    }),
+  });
+  start("/live");
+  const cell = await screen.findByRole("gridcell", { name: /^A Film/ });
+  expect(cell.querySelector("img")?.getAttribute("src")).toMatch(
+    /^\/api\/v1\/works\/w-film\/artwork\/backdrop\?width=/,
+  );
+  expect(screen.getByRole("gridcell", { name: /^The News/ }).querySelector("img")).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "Channels" }));
+  const film = await screen.findByRole("link", { name: /^Watch 101 Seven: A Film/ });
+  expect(film.querySelector(".lv-card-pic")?.getAttribute("src")).toMatch(/w-film\/artwork\/backdrop/);
+  expect(film.querySelector(".lv-logo.is-badge")).toBeTruthy();
+  // A backdrop that won't load: the still, then the plate.
+  fireEvent.error(film.querySelector(".lv-card-pic")!);
+  expect(film.querySelector(".lv-card-pic")?.getAttribute("src")).toMatch(/w-film\/artwork\/thumb/);
+  fireEvent.error(film.querySelector(".lv-card-pic")!);
+  expect(film.querySelector(".lv-card-pic")).toBeNull();
+  expect(film.querySelector(".lv-logo.is-plate")).toBeTruthy();
+  const news = screen.getByRole("link", { name: /^Watch 102 Nine: The News/ });
+  expect(news.querySelector(".lv-logo.is-plate")).toBeTruthy();
 });
 
 test("a number typed goes to its channel when typing stops", async () => {

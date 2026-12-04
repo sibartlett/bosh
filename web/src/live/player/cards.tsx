@@ -214,8 +214,7 @@ export function EndedCard(props: {
         line = ended.channel
           ? t("ended.takenOverLimit", { channel: ended.channel, provider: ended.provider, count: ended.provider_limit })
           : t("ended.takenOverLimitNone", { provider: ended.provider, count: ended.provider_limit });
-      else
-        line = ended.channel ? t("ended.takenOverLine", { channel: ended.channel }) : t("ended.takenOverLineNone");
+      else line = ended.channel ? t("ended.takenOverLine", { channel: ended.channel }) : t("ended.takenOverLineNone");
       break;
     case "recording":
       title = t("ended.recording");

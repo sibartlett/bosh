@@ -8,7 +8,9 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
 import { api, call } from "../api";
-import { count, size, when } from "../format";
+import { andList, count, size, when } from "../format";
+import { t } from "../i18n";
+import type { components } from "../schema";
 import { AreaHead, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
 import {
@@ -46,8 +48,27 @@ import {
 } from "./data";
 import { Facts, Grip, kindIcon, LiveTabs, MoveButtons, Pill, useReorder } from "./parts";
 
+type ConnectionUse = components["schemas"]["ConnectionUse"];
+
 /** Hours between refreshes, as Edit offers them. */
 const REFRESHES = [6, 12, 24, 48, 168];
+
+/** A meter draws one mark a connection, up to this many; more is said in words alone. */
+const METER_AT_MOST = 12;
+
+/** A connection in use: its channel and who holds it ("Seven: Simon, Ana"). */
+function holdingWords(use: ConnectionUse): string {
+  if (use.holder === "retry" || !use.channel) return t("live:providers.use.retry");
+  const who =
+    use.holder === "recording"
+      ? t("live:providers.use.recording")
+      : use.holder === "idle"
+        ? t("live:providers.use.idle")
+        : use.viewers.length > 0
+          ? andList(use.viewers)
+          : t("live:providers.use.someone");
+  return t("live:providers.use.of", { channel: use.channel, who });
+}
 
 export function ProvidersPage() {
   const { t } = useTranslation("live");
@@ -226,7 +247,39 @@ function ProviderCard(props: {
           groups: count(p.groups),
           count: p.groups,
         });
+  const limit = p.connection_limit || p.own_limit || null;
+  const used = p.in_use.length;
   const facts = [
+    {
+      term: t("providers.facts.connections"),
+      value: (
+        <span className="lva-conn">
+          {limit !== null && limit <= METER_AT_MOST && (
+            <span
+              className="lva-meter"
+              role="meter"
+              aria-label={t("providers.inUseLabel", { name: p.name })}
+              aria-valuemin={0}
+              aria-valuemax={limit}
+              aria-valuenow={Math.min(used, limit)}
+              aria-valuetext={t("providers.inUse", { used: count(used), limit: count(limit) })}
+            >
+              {Array.from({ length: limit }, (_, i) => (
+                <i key={i} className={i < used ? "on" : undefined} />
+              ))}
+            </span>
+          )}
+          <span>
+            <strong>
+              {limit !== null
+                ? t("providers.inUse", { used: count(used), limit: count(limit) })
+                : t("providers.inUseNoLimit", { used: count(used) })}
+            </strong>
+            {used > 0 && <small>{p.in_use.map(holdingWords).join(" · ")}</small>}
+          </span>
+        </span>
+      ),
+    },
     {
       term: t("providers.facts.limit"),
       value: (

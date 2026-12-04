@@ -820,6 +820,7 @@ dialog.lv-dialog p {
 .lv-cell {
   padding-left: calc(10px + var(--clip, 0px));
 }
+.lv-cell.is-clipped .lv-cell-art,
 .lv-cell.is-clipped .lv-cell-tags {
   display: none;
 }
@@ -848,6 +849,9 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
 }
 
 @media (max-width: 680px) {
+  .lv-cell-art {
+    display: none;
+  }
   .lv-guide {
     --chw: 76px;
     --rowh: 58px;
@@ -1191,6 +1195,61 @@ dialog.lv-picker-dlg:not([open]) {
   gap: 8px;
   margin-top: 16px;
 }
+/* Watched most in the home, at the right */
+.lv-start.has-pop {
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
+}
+.lv-start-pop h3 {
+  margin: 0 0 8px;
+  font: 600 var(--text-xs)/1.2 var(--font-sans);
+  color: var(--color-muted);
+}
+.lv-start-pop ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+.lv-start-pop a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 8px;
+  border-radius: var(--radius-md);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+.lv-start-pop a:hover {
+  background: var(--color-paper);
+}
+.lv-start-pop a:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 0;
+}
+.lv-start-pop .lv-logo {
+  width: 44px;
+  height: 32px;
+  flex: none;
+}
+.lv-start-pop a > span:last-child {
+  min-width: 0;
+  display: grid;
+}
+.lv-start-pop b {
+  font-weight: 500;
+  font-size: var(--text-sm);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-start-pop small {
+  font-size: var(--text-xs);
+  color: var(--color-ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 /* A number typed on the guide */
 .lv-jump {
   position: absolute;
@@ -1216,11 +1275,31 @@ dialog.lv-picker-dlg:not([open]) {
     padding: 16px;
     margin-inline: calc(-1 * var(--space-gutter) + 8px);
   }
-  .lv-start {
+  .lv-start,
+  .lv-start.has-pop {
+    grid-template-columns: minmax(0, 1fr);
     gap: 12px;
   }
   .lv-start-ways {
     margin-top: 12px;
+  }
+  .lv-start-pop {
+    min-width: 0;
+  }
+  .lv-start-pop ul {
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(160px, 72%);
+    overflow-x: auto;
+    scrollbar-width: none;
+    scroll-snap-type: x mandatory;
+    margin-inline: -8px;
+    padding-inline: 0 8px;
+  }
+  .lv-start-pop li {
+    scroll-snap-align: start;
+  }
+  .lv-start-pop a {
+    background: var(--color-paper);
   }
   dialog.lv-picker-dlg {
     width: 100%;
@@ -1481,4 +1560,206 @@ dialog [tabindex="-1"]:focus {
     top: auto;
     bottom: 0;
   }
+}
+
+/* The channel grid (DESIGN.md#live-tv, "The channel grid"): what's on now, for zapping */
+.lv-bar-note {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+.lv-chgroup {
+  margin-bottom: var(--space-section);
+}
+.lv-chgroup h2 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: var(--space-stack);
+  font-size: var(--text-subheading);
+  line-height: var(--text-subheading--line-height);
+}
+.lv-chgroup h2 small {
+  margin-left: 2px;
+  font: 500 var(--text-sm) var(--font-sans);
+  color: var(--color-muted);
+}
+.lv-cards {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
+  gap: var(--space-grid);
+}
+.lv-card {
+  position: relative;
+  min-width: 0;
+}
+.lv-card-main {
+  display: grid;
+  gap: 0;
+  border-radius: var(--radius-md);
+  color: inherit;
+  text-decoration: none;
+}
+.lv-card-main:focus-visible {
+  outline: 0;
+}
+.lv-card-main:focus-visible .lv-card-art {
+  outline: 3px solid var(--color-focus);
+  outline-offset: 3px;
+}
+.lv-card-art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 16/9;
+  overflow: hidden;
+  border-radius: var(--radius-sm);
+  background: var(--color-sunken);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+}
+.lv-card-art img.lv-card-pic {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+/* The logo large on its plate, where there's no picture */
+.lv-card-art .lv-logo.is-plate {
+  width: auto;
+  min-width: 96px;
+  height: 64px;
+  padding: 0.35em 0.6em;
+  font-size: clamp(18px, 2.4vw, 28px);
+  border-radius: var(--radius-md);
+}
+.lv-card-art .lv-logo.is-badge {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  box-shadow: var(--shadow-on-art);
+}
+.lv-card-rec {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 3px 8px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--color-night) 82%, transparent);
+}
+.lv-card-rec .lv-rec {
+  color: var(--color-record-on-night);
+}
+.lv-card-rec .lv-rec i {
+  background: var(--color-record-on-night);
+}
+.lv-card-off,
+.lv-card-cast {
+  position: absolute;
+  inset: auto 8px 8px auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  background: var(--color-well);
+  font: 500 var(--text-xs) var(--font-sans);
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+}
+.lv-card-cast {
+  background: color-mix(in srgb, var(--color-night) 82%, transparent);
+  color: var(--color-on-night);
+}
+.lv-card-off .lv-icon,
+.lv-card-cast .lv-icon {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+.lv-card.is-offline .lv-card-art {
+  filter: grayscale(1);
+}
+.lv-card-text {
+  display: grid;
+  margin-top: 10px;
+  line-height: 1.3;
+}
+.lv-card-text strong {
+  font-size: var(--text-md);
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-card-text small {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-card-text small.lv-card-ch {
+  font-weight: 500;
+  color: var(--color-ink-soft);
+}
+.lv-card-progress {
+  display: block;
+  height: 3px;
+  margin-top: 8px;
+  border-radius: var(--radius-full);
+  background: var(--color-well);
+  overflow: hidden;
+}
+.lv-card-progress span {
+  display: block;
+  height: 100%;
+  background: var(--color-accent);
+}
+.lv-card-next {
+  margin-top: 6px;
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-card-next b {
+  font-weight: 500;
+  color: var(--color-ink-soft);
+  font-variant-numeric: tabular-nums;
+}
+.lv-card-main:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.lv-card .lv-star.on-art {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  margin: 0;
+  background: color-mix(in srgb, var(--color-night) 70%, transparent);
+  color: var(--color-on-night);
+}
+.lv-seeall {
+  margin-top: 16px;
+}
+.lv-more {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 20px;
+}
+.lv-more p {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+html.tv .lv-card-main:focus-visible .lv-card-art {
+  outline-width: 4px;
 }

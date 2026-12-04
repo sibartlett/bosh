@@ -184,6 +184,8 @@ function Pages() {
         <Route path="/account/*" element={<WithMe>{(me) => <Account me={me} />}</WithMe>} />
         <Route path="/activity/*" element={<WithMe>{(me) => <Activity me={me} />}</WithMe>} />
         <Route path="/live" element={<WithMe>{(me) => <Live me={me} />}</WithMe>} />
+        {/* The channel grid: the guide's sections as cards, for zapping. */}
+        <Route path="/live/channels" element={<WithMe>{(me) => <Live me={me} />}</WithMe>} />
         {/* Recordings: coming up, recorded and the rules, for a profile that records. */}
         <Route path="/live/recordings/*" element={<WithMe>{(me) => <Live me={me} />}</WithMe>} />
         <Route path="/settings/*" element={<WithMe>{(me) => <Settings me={me} />}</WithMe>} />

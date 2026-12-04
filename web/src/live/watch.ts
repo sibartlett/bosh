@@ -201,7 +201,6 @@ export async function settleWatching(): Promise<void> {
   await Promise.race([Promise.all([...asking]), new Promise((done) => setTimeout(done, STOP_WAITS_MS))]);
 }
 
-
 /** Asks to watch `channel`: in the small player, or taking over a connection. */
 export function watch(channel: string, options: { small?: boolean; takeOver?: string | null } = {}): Promise<Asked> {
   const pending = asked(channel, options);
