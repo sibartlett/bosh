@@ -801,9 +801,16 @@ for phase 1d.
     and IPv6 ones (a home's IPv6 network is public), read again each
     minute. A public IPv4 network is a hosting provider's, shared with
     strangers, so it isn't home.
-  - In a container's bridge network (Docker without the host's network),
+    An IPv6 address keeps its interface's own prefix: one given by DHCPv6
+    as a /128 holds only itself, as widening it would count a hosting
+    provider's neighbors as home.
+  - In a container's bridge network (Docker without the host's network,
+    its own addresses all in 172.16.0.0/12; or Podman's, 10.88.0.0/16),
     the server can't see the home's, so every private address counts as
     home, as before places; Tailscale's are still named.
+  - Activity's session card says home or away by the place when it's the
+    home's or a country, and as playback counts it otherwise (a private
+    network or no place).
 - **Country only.** DB-IP's free country list (IP to Country Lite, CC BY
   4.0) in MaxMind DB form is 8 MB; the city one is 120 MB, and city-level
   guesses on free lists are often wrong and say more about a person than
@@ -814,7 +821,9 @@ for phase 1d.
   `places/`, checks it opens and answers a known address, then swaps it in;
   the old one stays until then. DB-IP publishes monthly: from the 1st,
   Bosh looks for the new month's once a day until it's there. A failed
-  download tries again in an hour, then daily, keeping the list it has.
+  download tries again in an hour, then daily, keeping the list it has;
+  a try due within five minutes is made by the hourly check before it.
+  Turning places on queues the download at once.
   More than two months since the list's month, Settings says it's out of
   date; places still come from it. The download is a `places.update` job,
   looked at hourly, so its runs show in Activity → Tasks' History; it
@@ -828,7 +837,8 @@ for phase 1d.
   `.mmdb`. Bosh reads it again when it changes (it looks every 30
   seconds), keeping the list it read until the new one reads whole, and
   downloads nothing. Its maker and month come from the file's own
-  metadata.
+  metadata. A file Bosh couldn't open is tried at each look, and a path
+  given again is read again, as its permissions may have changed.
 - **Credit**: DB-IP's license asks for a link to db-ip.com on each page
   that shows its results, worded "IP Geolocation by DB-IP". Every place
   that is a country also carries `places_by`, the list's credit: its
@@ -838,8 +848,13 @@ for phase 1d.
   that shows a country, and in Settings with the license named. Whether a
   supplied file's terms are met beyond that is its administrator's
   business.
-- **Turning it off** deletes `places/`. Backups leave the list out: it's
-  downloaded again.
+- **Turning it off**, or choosing a file, deletes the downloaded list
+  (`places/list.mmdb`) and nothing else: a supplied file may be kept in
+  the same folder. Backups leave the list out: it's downloaded again.
+- **Log lines**: an opened line is placed by the client's address it
+  names, `from` or `client`, else `address`; the server's own addresses
+  (unspecified, loopback or its interfaces', as a listener's) have no
+  place.
 - **API**: `GET`/`PATCH /api/v1/network/places` (administrators): on or
   off, the source (`dbip` or `file`, with the file's path), and the state:
   `off`, `downloading` (with bytes), `ready` (list, month, updated),

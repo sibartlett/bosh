@@ -79,13 +79,14 @@ pub(crate) struct LogLineView {
 impl LogLineView {
     /// With the place of the client's address it names, when it names
     /// one: `from` or `client`, else `address`. The server's own addresses
-    /// (unspecified or loopback, as a listener's) have none.
+    /// (unspecified, loopback or its own, as a listener's) have none.
     fn placed(mut self, state: &AppState) -> Self {
+        let home = state.places.get().map(::places::Places::home);
         self.place = ["from", "client", "address"]
             .iter()
             .filter_map(|key| self.fields.get(*key).and_then(|v| v.as_str()))
             .filter_map(::places::parse_address)
-            .find(|ip| !ip.is_unspecified() && !ip.is_loopback())
+            .find(|ip| !ip.is_unspecified() && !ip.is_loopback() && !home.as_ref().is_some_and(|h| h.is_own(*ip)))
             .map(|ip| place_of_ip(state, ip));
         self
     }

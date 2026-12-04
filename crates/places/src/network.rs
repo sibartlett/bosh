@@ -58,6 +58,11 @@ pub struct Home {
 }
 
 impl Home {
+    /// Whether `ip` is one of this computer's own addresses.
+    pub fn is_own(&self, ip: IpAddr) -> bool {
+        self.subnets.iter().any(|s| s.address == ip)
+    }
+
     /// This computer's, as its network interfaces say now.
     pub fn of_this_computer() -> Self {
         let interfaces = if_addrs::get_if_addrs().unwrap_or_default();
@@ -74,27 +79,25 @@ impl Home {
                 if_addrs::IfAddr::V6(v6) => {
                     let first = v6.ip.segments()[0];
                     if (first & 0xffc0) != 0xfe80 && !tailscale_v6(v6.ip) {
-                        // An address given by DHCPv6 comes as a /128; its
-                        // network is the /64 it's in, as a home's is.
-                        let prefix = prefix_v6(v6.netmask).min(64);
-                        subnets.push(Subnet { address: IpAddr::V6(v6.ip), prefix });
+                        subnets.push(Subnet { address: IpAddr::V6(v6.ip), prefix: prefix_v6(v6.netmask) });
                     }
                 }
             }
         }
-        let contained =
-            std::path::Path::new("/.dockerenv").exists() || std::path::Path::new("/run/.containerenv").exists();
-        Self { subnets, bridged: contained && bridged(&own_v4) }
+        let docker = std::path::Path::new("/.dockerenv").exists();
+        let podman = std::path::Path::new("/run/.containerenv").exists();
+        Self { subnets, bridged: (docker || podman) && bridged(&own_v4, podman) }
     }
 }
 
 /// Whether `own` (not loopback) are all a bridge network's, as a
-/// container's are: Docker's (172.16.0.0/12) or Podman's (10.88.0.0/16).
-fn bridged(own: &[Ipv4Addr]) -> bool {
+/// container's are: Docker's (172.16.0.0/12), or, in Podman, its own
+/// (10.88.0.0/16).
+fn bridged(own: &[Ipv4Addr], podman: bool) -> bool {
     !own.is_empty()
         && own.iter().all(|ip| {
             let [a, b, ..] = ip.octets();
-            (a == 172 && (b & 0xf0) == 16) || (a == 10 && b == 88)
+            (a == 172 && (b & 0xf0) == 16) || (podman && a == 10 && b == 88)
         })
 }
 
@@ -196,9 +199,10 @@ mod tests {
     }
 
     fn bridged_check() -> bool {
-        bridged(&["172.17.0.2".parse().unwrap()])
-            && bridged(&["10.88.0.5".parse().unwrap()])
-            && !bridged(&["172.17.0.2".parse().unwrap(), "192.168.1.2".parse().unwrap()])
+        bridged(&["172.17.0.2".parse().unwrap()], false)
+            && bridged(&["10.88.0.5".parse().unwrap()], true)
+            && !bridged(&["10.88.0.5".parse().unwrap()], false)
+            && !bridged(&["172.17.0.2".parse().unwrap(), "192.168.1.2".parse().unwrap()], false)
     }
 
     #[test]

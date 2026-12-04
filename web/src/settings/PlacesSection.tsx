@@ -82,9 +82,11 @@ export function PlacesSection() {
     mutationFn: (body: components["schemas"]["PlacesChange"]) => call(api.PATCH("/api/v1/network/places", { body })),
     onMutate: () => setSaved(false),
     onSuccess: (answer, body) => {
+      // A download may start now: watched closely, as after Try now.
+      if (answer.state === "downloading") setTriedAt(Date.now());
       client.setQueryData(placesQuery.queryKey, answer);
       setSaved(answer.state !== "unreadable");
-      if (body.on === false) say(t("network.places.off"));
+      if (body.on === false) say(data?.source === "file" ? t("network.places.offFile") : t("network.places.off"));
       else if (body.file !== undefined && answer.state === "ready") say(t("network.places.fileSaved"));
       else if (body.on) say(t("network.places.on"));
     },

@@ -217,6 +217,7 @@
       "in": "The country list is in. Places show beside addresses.",
       "on": "Places on. Saved.",
       "off": "Places off. Addresses show without their country; the list is deleted.",
+      "offFile": "Places off. Addresses show without their country; the file is left as it is.",
       "fileSaved": "Saved. Places come from that file."
     }
   },

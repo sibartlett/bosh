@@ -284,17 +284,20 @@ function HowItPlays({ session, device }: { session: Session; device: string }) {
 }
 
 /**
+ * Whether a session is at home: the home's own networks, or a country, as
+ * its place says; a private network or no place, as playback counted it.
+ */
+function atHome(session: Session): boolean | null | undefined {
+  if (session.place?.kind === "home") return true;
+  if (session.place?.kind === "country") return false;
+  return session.home;
+}
+
+/**
  * Home, or away: the country's name in its place when the list places the
  * address, cut if it's long, whole in its title and the details' Network
  * row; screen readers hear "Away, United Kingdom".
  */
-/**
- * Whether a session is at home: as its place says, which knows the
- * server's own networks, else as playback counted it.
- */
-function atHome(session: Session): boolean | null | undefined {
-  return session.place ? session.place.kind === "home" : session.home;
-}
 
 function Where({ session }: { session: Session }) {
   const { t } = useTranslation("activity");
