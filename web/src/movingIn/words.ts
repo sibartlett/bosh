@@ -72,6 +72,15 @@ export function notKeptLines(codes: readonly string[] | null | undefined): strin
   return lines;
 }
 
+/** Reasons only the report says: a picture is brought as the move runs. */
+const REPORT_ONLY_NOT_KEPT = new Set(["picture_unread", "picture_unsupported"]);
+
+/** A line of what isn't kept in a person's plan, or null for a reason only the report says. */
+export function planNotKept(code: string): string | null {
+  if (REPORT_ONLY_NOT_KEPT.has(code)) return null;
+  return coded((c) => `movingIn:limits.notKept.${c}`, code);
+}
+
 /** What became of a person's Plex PIN. */
 export function pinOutcome(outcome: string, name: string): string {
   return coded((c) => `movingIn:pinOutcome.${c}`, outcome === "had_one" ? "had_pin" : outcome, { name });
