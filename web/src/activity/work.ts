@@ -1,4 +1,4 @@
-// Activity → Tasks' data (specs/web.md#activity, DESIGN.md#a-card-per-kind-of-work):
+// Activity → Tasks' data (specs/web.md#activity, DESIGN.md#a-row-per-kind-of-work):
 // the kinds of work as the owner knows them, each a card made of one or
 // more of the queue's job kinds; what each kind is doing, its runs and
 // numbers from the job record, and the last 24 hours. Times and days are

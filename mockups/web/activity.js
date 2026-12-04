@@ -656,7 +656,7 @@
 
   /* ---------- Tasks ---------- */
 
-  // One card per kind of work, not the queue: what it's doing in plain
+  // One row per kind of work, not the queue: what it's doing in plain
   // words, how far a backlog has got, what happened last, and its actions
   // in one place. Then what's coming, the last 24 hours, and Past runs, a
   // row per finished job from the server's job record.
@@ -670,7 +670,6 @@
     failedOnly: false,
     more: false,
     open: {}, // Past runs' folded runs, opened
-    unfold: {}, // small cards opened on a phone
   };
   const num = (n) => n.toLocaleString("en-US");
   const quiet = () => A.quietHours?.() || { from: "3:00 AM", to: "7:00 AM" };
@@ -759,10 +758,11 @@
   ];
   const kindName = (id) => KINDS.find((k) => k.id === id).name;
   const isPaused = (id) => !!TK.paused[id] || (id === "previews" && TK.scene === "paused");
+  // Every row's actions are the same quiet text buttons, each named with its kind ("Pause Scans").
   const pauseBtn = (id) =>
     isPaused(id)
-      ? `<button type="button" class="btn secondary small" data-tk-pause="${id}">${svg("resume")}Resume</button>`
-      : `<button type="button" class="btn quiet small" data-tk-pause="${id}">${svg("pause")}Pause</button>`;
+      ? `<button type="button" class="btn quiet small" data-tk-pause="${id}" aria-label="Resume ${esc(kindName(id))}">Resume</button>`
+      : `<button type="button" class="btn quiet small" data-tk-pause="${id}" aria-label="Pause ${esc(kindName(id))}">Pause</button>`;
   const historyBtn = (id) =>
     `<button type="button" class="btn quiet small" data-tk-history="${id}" aria-label="${esc(kindName(id))}: its past runs">Past runs</button>`;
 
@@ -795,7 +795,7 @@
           line: "Bosh can’t find FFmpeg on this server.",
           progress,
           last: lastNight,
-          actions: `<a class="btn secondary small" href="#settings/playback">Transcoder settings</a>`,
+          actions: `<a class="btn quiet small" href="#settings/playback" aria-label="Seek previews: transcoder settings">Transcoder settings</a>`,
         };
       if (TK.scene === "idle")
         return {
@@ -823,7 +823,7 @@
           line: `Working on The X-Files S06E14, ${pct(PREV_ON.asked)}. It still gives way when something plays.`,
           progress,
           last: madeLastNight,
-          actions: `<button type="button" class="btn quiet small" data-tk-quiet>Back to quiet hours</button>${pauseBtn(id)}`,
+          actions: `<button type="button" class="btn quiet small" data-tk-quiet aria-label="Seek previews: back to quiet hours">Back to quiet hours</button>${pauseBtn(id)}`,
         };
       if (TK.scene === "quiet")
         return {
@@ -850,11 +850,10 @@
         icon: "clock",
         tone: "waiting",
         state: `Waits for quiet hours, ${quietShort()}`,
-        link: `<a href="#settings/server">Change quiet hours</a>`,
         progress,
         last: lastNight,
         fails: failsOf(id),
-        actions: `<button type="button" class="btn secondary small" data-tk-now>Make them now</button>${pauseBtn(id)}`,
+        actions: `<button type="button" class="btn quiet small" data-tk-now aria-label="Seek previews: make them now">Make them now</button><a class="btn quiet small" href="#settings/server" aria-label="Seek previews: change quiet hours">Change quiet hours</a>${pauseBtn(id)}`,
       };
     }
     if (paused)
@@ -868,7 +867,17 @@
     const night = nightScene();
     switch (id) {
       case "scan":
-        return { ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows") };
+        // A scan names its library; the folder's path is in its tooltip and in Past runs.
+        return TK.scene === "evening"
+          ? {
+              icon: "busy",
+              tone: "busy",
+              state: "Working on TV Shows",
+              title: "/volume1/data/media/tv",
+              last: "Last ran 8:30 PM: 2 new files in TV Shows",
+              actions: pauseBtn(id),
+            }
+          : { ...done(night ? "2:30 AM: nothing new" : "8:30 PM: 2 new files in TV Shows") };
       case "read":
         return {
           ...done("8:31 PM: read 2 new files"),
@@ -908,12 +917,14 @@
       case "guide":
         return {
           ...next(night ? "6:00\u00a0AM" : "tomorrow, 6:00\u00a0AM", "Last ran 6:00 PM: 412 channels, to Dec 1"),
-          actions: `<button type="button" class="btn quiet small" data-tk-guide>Update now</button>`,
+          actions: `<button type="button" class="btn quiet small" data-tk-guide aria-label="Live TV guide: update now">Update now</button>`,
         };
     }
   }
-  const backupBtn = () => `<button type="button" class="btn quiet small" data-tk-backup>Back up now</button>`;
+  const backupBtn = () =>
+    `<button type="button" class="btn quiet small" data-tk-backup aria-label="Backups: back up now">Back up now</button>`;
 
+  // A thin bar under what it's doing, with the count in muted text: "979 of 7,162 videos · 6,183 to go, about 46 nights".
   function progressOf(p) {
     const left = p.total - p.done;
     const eta =
@@ -924,57 +935,83 @@
           : TK.scene === "notranscoder"
             ? ""
             : `, about ${plural(nights(), "night")}`;
-    return `<div class="wk-progress"><progress class="scan-bar" max="${p.total}" value="${p.done}" aria-label="${num(p.done)} of ${num(p.total)} ${p.unit}"></progress>
-      <p class="wk-count"><span><b>${num(p.done)}</b> of ${num(p.total)} ${p.unit}</span>${left ? `<span>${num(left)} to go${eta}</span>` : ""}</p></div>`;
+    return `<progress class="scan-bar" max="${p.total}" value="${p.done}" aria-label="${esc(p.label || `${num(p.done)} of ${num(p.total)} ${p.unit}`)}"></progress>${
+      p.count === false
+        ? ""
+        : `<p class="wl-count"><span><b>${num(p.done)}</b> of ${num(p.total)} ${p.unit}</span>${left ? `<span>${num(left)} to go${eta}</span>` : ""}</p>`
+    }`;
   }
 
-  function kindCard(k) {
-    const s = kindState(k.id);
+  // Which group a row sits in: working, needing a look, waiting for a time, up to date, or paused.
+  function groupOf(s, fails) {
+    if (s.tone === "busy") return "working";
+    if (s.tone === "paused") return "paused";
+    if (s.tone === "problem" || fails.length) return "attention";
+    if (s.tone === "waiting") return s.icon === "clock" ? "scheduled" : "working";
+    return /^Next/.test(s.state) ? "scheduled" : "done";
+  }
+  const GROUPS = [
+    ["working", "Working"],
+    ["attention", "Needs attention"],
+    ["scheduled", "Scheduled"],
+    ["done", "Up to date"],
+    ["paused", "Paused"],
+  ];
+
+  // A row: the kind with its state's icon | what it's doing now, with a thin bar
+  // when there's a count | its last run, muted | its actions at the right.
+  // Failures sit under it, across the last three columns.
+  function row(id, name, s) {
     const fails = s.fails || [];
-    // While failures are tried again, the box says which it's on and how far,
+    // While failures are tried again, the line says which it's on and how far,
     // until each is made or fails again (the server keeps them marked till then).
     const trying = fails.filter((f) => f.id in TK.retrying);
     const tryingOn = trying.find((f) => TK.retrying[f.id] !== "line") || trying[0];
     const failLine = trying.length
-      ? `<div class="wk-fail is-trying">${svg("busy", "spin")}<p>Trying ${trying.length === 1 ? "it" : plural(trying.length, k.id === "previews" ? "video" : "file")} again<span>${esc(tryingOn.subject)}: ${TK.retrying[tryingOn.id] === "line" ? "next in line" : pct(TK.retrying[tryingOn.id])}</span></p>
-        <button type="button" class="btn quiet small" data-tk-history="${k.id}" data-tk-failed>See which</button></div>`
+      ? `<div class="wl-fail is-trying">${svg("busy", "spin")}<p>Trying ${trying.length === 1 ? "it" : plural(trying.length, id === "previews" ? "video" : "file")} again<span>${esc(tryingOn.subject)}: ${TK.retrying[tryingOn.id] === "line" ? "next in line" : pct(TK.retrying[tryingOn.id])}</span></p>
+        <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button></div>`
       : fails.length
-        ? `<div class="wk-fail">${svg("alert")}<p>${k.id === "previews" ? `${plural(fails.length, "video")} couldn’t be made` : `${plural(fails.length, "file")} couldn’t be read`}</p>
-        <button type="button" class="btn quiet small" data-tk-retry-all="${k.id}">Try ${fails.length === 1 ? "it" : "them"} again</button>
-        <button type="button" class="btn quiet small" data-tk-history="${k.id}" data-tk-failed>See which</button></div>`
+        ? `<div class="wl-fail">${svg("alert")}<p>${id === "previews" ? `${plural(fails.length, "video")} couldn’t be made` : `${plural(fails.length, "file")} couldn’t be read`}</p>
+        <button type="button" class="btn quiet small" data-tk-retry-all="${id}" aria-label="${esc(name)}: try the failures again">Try ${fails.length === 1 ? "it" : "them"} again</button>
+        <button type="button" class="btn quiet small" data-tk-history="${id}" data-tk-failed aria-label="${esc(name)}: see which failed">See which</button></div>`
         : "";
-    // An up-to-date kind with failures says so in its state, as that's why it's in front.
     const stateWords =
       fails.length && s.state === "Up to date" ? `Up to date, but for ${plural(fails.length, "file")}` : s.state;
-    const body = `<div class="wk-state is-${s.tone}">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<p><strong>${esc(stateWords)}${s.pct != null ? ` <span class="wk-pct">· ${pct(s.pct)}</span>` : ""}</strong>${s.line ? `<span>${esc(s.line)}</span>` : ""}${s.link ? `<span>${s.link}</span>` : ""}</p></div>
-      ${s.progress ? progressOf(s.progress) : ""}
-      ${s.last ? `<p class="wk-last">${esc(s.last)}</p>` : ""}
-      ${failLine}
-      <div class="wk-act">${s.actions || ""}${
-        k.id === "previews" && !fresh()
-          ? `<button type="button" class="btn quiet small" data-tk-history="previews">See the last 7 nights</button>`
-          : historyBtn(k.id)
-      }</div>`;
-    // What has nothing going on and nothing wrong folds small, after the rest.
-    const compact = s.tone === "done" || s.tone === "idle" ? (fails.length ? "" : " is-compact") : "";
-    if (!compact)
-      return `<article class="wk is-${s.tone}" aria-labelledby="wk-${k.id}"><h3 id="wk-${k.id}">${esc(k.name)}</h3>${body}</article>`;
-    // On phones a small card folds to one line; its name is a button that opens
-    // it in place (the rest of the card), so its actions stay a tap away.
-    const open = !!TK.unfold[k.id];
-    return `<article class="wk is-${s.tone} is-compact${open ? " is-open" : ""}" aria-labelledby="wk-${k.id}">
-      <h3 id="wk-${k.id}"><span class="wk-name">${esc(k.name)}</span><button type="button" class="wk-unfold" data-tk-unfold="${k.id}" aria-expanded="${open}" aria-controls="wk-${k.id}-more">${esc(k.name)}${svg("chevdown", "chev")}</button></h3>
-      <div class="wk-more" id="wk-${k.id}-more">${body}</div></article>`;
+    const history =
+      id === "mv"
+        ? ""
+        : id === "previews" && !fresh()
+          ? `<button type="button" class="btn quiet small" data-tk-history="previews" aria-label="Seek previews: see the last 7 nights">See the last 7 nights</button>`
+          : historyBtn(id);
+    return {
+      group: groupOf(s, fails),
+      html: `<li class="wl-row is-${s.tone}" aria-labelledby="wl-${id}">
+        <p class="wl-who">${svg(s.icon, s.icon === "busy" ? "spin" : "")}<span id="wl-${id}" tabindex="-1">${esc(name)}</span></p>
+        <div class="wl-now"><p class="wl-state"${s.title ? ` title="${esc(s.title)}"` : ""}>${esc(stateWords)}${s.pct != null ? ` <span class="wl-pct">· ${pct(s.pct)}</span>` : ""}</p>${
+          s.line ? `<p class="wl-line">${esc(s.line)}</p>` : ""
+        }${s.progress ? progressOf(s.progress) : ""}</div>
+        <p class="wl-last">${s.last ? esc(s.last) : ""}</p>
+        <div class="wl-acts">${s.actions || ""}${history}</div>
+        ${failLine}</li>`,
+    };
   }
 
   // A move from Plex runs as its own kind while it's under way (moving-in.js); it's stopped where it's run.
-  function movingCard() {
+  function movingRow() {
     const m = window.boshMovingIn?.task();
-    if (!m) return "";
-    return `<article class="wk is-busy" aria-labelledby="wk-mv"><h3 id="wk-mv">Moving in from Plex</h3>
-      <div class="wk-state is-busy">${svg("busy", "spin")}<p><strong>${esc(m.subject)}</strong></p></div>
-      ${progressOf({ done: m.count[0], total: m.count[1], unit: "steps", eta: false })}
-      <div class="wk-act"><a class="btn secondary small" href="${m.link}">Open</a></div></article>`;
+    if (!m) return null;
+    return row("mv", "Moving in from Plex", {
+      icon: "busy",
+      tone: "busy",
+      state: m.subject.replace(/, step /, ": step "),
+      progress: {
+        done: m.count[0] + 0.5,
+        total: m.count[1],
+        count: false,
+        label: `Moving in: step ${m.count[0] + 1} of ${m.count[1]}`,
+      },
+      actions: `<a class="btn quiet small" href="${m.link}" aria-label="Open Moving in from Plex">Open</a>`,
+    });
   }
 
   /* Seek previews over the last 7 nights: a row a night, the quiet hours
@@ -1364,17 +1401,25 @@
   }
 
   function tasksPage() {
-    // A card's place follows its state, not its kind: what's working, waiting,
-    // paused or failing comes first, in full; what's up to date after, small.
-    const cards = KINDS.filter((k) => !k.noCard).map(kindCard);
-    const active = cards.filter((c) => !c.includes(" is-compact")),
-      quietOnes = cards.filter((c) => c.includes(" is-compact"));
+    // One list, a row per kind, grouped by state: what's working first, then what
+    // needs a look, what waits for a time, what's up to date, and what's paused.
+    // Within a group, the kinds keep the order work flows in.
+    const rows = [movingRow(), ...KINDS.filter((k) => !k.noCard).map((k) => row(k.id, k.name, kindState(k.id)))].filter(
+      Boolean,
+    );
+    const groups = GROUPS.map(([g, title]) => [g, title, rows.filter((r) => r.group === g)]).filter(
+      ([, , list]) => list.length,
+    );
     return frame(
       "tasks",
       `<h2 class="adm-sr">What the server is doing</h2>
-      <div class="wk-grid">${movingCard()}${active.join("")}</div>
-      ${quietOnes.length ? `<div class="wk-grid wk-quiet">${quietOnes.join("")}</div>` : ""}
-      <p class="wk-order">${svg("list")}<span>Work goes in one order: what someone opened first, then new files, then what’s likely to be watched next. Playback always comes first.</span></p>
+      <div class="wl-wrap"><div class="wl-list">${groups
+        .map(
+          ([g, title, list]) =>
+            `<section class="wl-group" aria-labelledby="wl-g-${g}"><h3 id="wl-g-${g}">${title}</h3><ul class="wl-rows">${list.map((r) => r.html).join("")}</ul></section>`,
+        )
+        .join("")}</div></div>
+      <p class="wl-order">Work goes in one order: what someone opened first, then new files, then what’s likely to be watched next. Playback always comes first.</p>
       <div class="tk-pair">${comingUp()}${dayStrip()}</div>
       ${historySection()}`,
     );
@@ -2112,14 +2157,6 @@
       tryAgain(failsOf(id), `[data-tk-history="${id}"][data-tk-failed]`);
       return true;
     }
-    const unfold = t.closest("[data-tk-unfold]");
-    if (unfold) {
-      const id = unfold.dataset.tkUnfold;
-      TK.unfold[id] = !TK.unfold[id];
-      unfold.setAttribute("aria-expanded", TK.unfold[id]);
-      unfold.closest(".wk").classList.toggle("is-open", TK.unfold[id]);
-      return true;
-    }
     const open = t.closest("[data-tk-open]");
     if (open) {
       const id = open.dataset.tkOpen;
@@ -2358,9 +2395,6 @@
   }
   // ?kind=previews opens Tasks with Past runs filtered to that kind.
   const askedKind = new URLSearchParams(location.search).get("kind");
-  // ?unfold=backup opens that small card, as a tap on its name does on a phone.
-  const askedUnfold = new URLSearchParams(location.search).get("unfold");
-  if (askedUnfold) TK.unfold[askedUnfold] = true;
   if (askedKind && KINDS.some((k) => k.id === askedKind)) TK.kind = askedKind;
   if (new URLSearchParams(location.search).get("activity") === "empty") {
     ACT.state = "empty";
