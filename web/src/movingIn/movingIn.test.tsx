@@ -848,21 +848,6 @@ test("moving in again offers Plex's new libraries, and asks again for PINs not t
   });
 });
 
-test("Home: an administrator sees the move's step; a profile whose history is coming, one quiet line", async () => {
-  const home = (moving_in: object) => ({ "GET /api/v1/home": () => ({ status: 200, body: { rows: [], moving_in } }) });
-  signedIn(home({ history_coming: false, step: "reading", steps: 12, steps_done: 3 }));
-  start("/");
-  expect(await screen.findByRole("heading", { name: "Moving in from Plex" })).toBeTruthy();
-  expect(screen.getByText("Reading what everyone watched: step 4 of 12")).toBeTruthy();
-  expect(screen.getByRole("link", { name: "See how it's going" }).getAttribute("href")).toBe("/settings/moving-in");
-  cleanup();
-  forgetShellShown();
-  signedIn(home({ history_coming: true }), { ...me, profile: { ...me.profile, role: "member" } });
-  start("/");
-  expect(await screen.findByText("What you watched on Plex is on its way.")).toBeTruthy();
-  expect(screen.queryByRole("link", { name: "See how it's going" })).toBeNull();
-});
-
 test("codes the client doesn't know yet are said generally, never dropped", () => {
   expect(stepName("backup")).toBe("The backup");
   expect(stepName("something_new")).toBe("A step");

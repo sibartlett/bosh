@@ -1,18 +1,14 @@
 // A library's scan as it runs (specs/scanning.md#progress,
 // DESIGN.md#progress-and-status-bars): asked for again every few seconds
-// while the event stream says it runs. Home says a first scan above its
-// rows (specs/web.md#home): the files ready and the time left once the
-// pace is known, with Details to its stages in Settings for
-// administrators; the works it finds arrive in their rows as it goes.
+// while the event stream says it runs. Home says its first scans in its
+// status strip (homeStatus.tsx); the works they find arrive in their rows
+// as they go.
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
-import { useTranslation } from "react-i18next";
-import { Link } from "react-router";
-import { api, call, type Library, type Me } from "./api";
-import { count, scanLeft } from "./format";
+import { useCallback, useState } from "react";
+import { api, call, type Library } from "./api";
+import { count } from "./format";
 import { t } from "./i18n";
-import { isAdmin, librariesQuery, useScanning, useScans } from "./shell";
-import { Button, buttonClass, Icon } from "./ui";
+import { librariesQuery, useScanning, useScans } from "./shell";
 
 /** How often a scan running is asked for again. */
 export const scanEvery = 2000;
@@ -47,16 +43,31 @@ export function useArrivals(ids: readonly string[] | undefined, filling: boolean
   return (id) => filling && first !== null && !first.has(id);
 }
 
+/** A library's first scan, as Home's strip says it. */
+export type FirstScan = { library: Library; status: Status; running: boolean };
+
+/** The files a scan has still to make ready: all of them while it's still finding them. */
+function filesLeft({ status }: FirstScan): number {
+  return status.listed ? status.found - status.grouped : Number.POSITIVE_INFINITY;
+}
+
 /**
- * Home's status for the libraries filling: each one's first scan while it
- * runs, then that it's finished, until it's dismissed.
+ * Home's first scans: each one's while it runs, then that it's finished,
+ * until it's dismissed. Those running come first, the one with the most
+ * left leading.
  */
-export function HomeScanStatus({ me }: { me: Me }) {
+export function useFirstScans(): {
+  scans: FirstScan[];
+  /** Whether every scan's status has come, so which has the most left is known. */
+  settled: boolean;
+  dismiss: (libraries: string[]) => void;
+} {
   const scanning = useScanning();
   const libraries = useQuery(librariesQuery);
   // The libraries whose first scan this page has shown, so its end is said.
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set());
   const [dismissed, setDismissed] = useState<ReadonlySet<string>>(() => new Set());
+  const dismiss = useCallback((ids: string[]) => setDismissed((was) => new Set([...was, ...ids])), []);
   const candidates = [...new Set([...scanning, ...shown])].filter((id) => !dismissed.has(id));
   const statuses = useQueries({
     queries: candidates.map((id) => ({
@@ -70,7 +81,7 @@ export function HomeScanStatus({ me }: { me: Me }) {
       },
     })),
   });
-  const filling = candidates.flatMap((id, n) => {
+  const scans = candidates.flatMap((id, n): FirstScan[] => {
     const status = statuses[n]?.data;
     const library = libraries.data?.items.find((l) => l.id === id);
     if (!status || !library) return [];
@@ -79,109 +90,22 @@ export function HomeScanStatus({ me }: { me: Me }) {
     if (!running && !shown.has(id)) return [];
     return [{ library, status, running }];
   });
-  const fresh = filling.filter((f) => f.running && !shown.has(f.library.id));
+  const fresh = scans.filter((f) => f.running && !shown.has(f.library.id));
   if (fresh.length > 0) setShown((was) => new Set([...was, ...fresh.map((f) => f.library.id)]));
-  if (filling.length === 0) return null;
-  return (
-    <>
-      {filling.map(({ library, status, running }) => (
-        <FirstScan
-          key={library.id}
-          library={library}
-          status={status}
-          running={running}
-          admin={isAdmin(me)}
-          onDismiss={() => setDismissed((was) => new Set(was).add(library.id))}
-        />
-      ))}
-    </>
-  );
+  scans.sort((a, b) => {
+    if (a.running !== b.running) return a.running ? -1 : 1;
+    const [left, right] = [filesLeft(a), filesLeft(b)];
+    return left === right ? 0 : left > right ? -1 : 1;
+  });
+  return {
+    scans,
+    // Settled once each status has come (or failed), and every scan running has
+    // listed its files: until then, which has the most left isn't known.
+    settled:
+      statuses.every((status) => status.data !== undefined || status.isError) &&
+      scans.every((scan) => !scan.running || scan.status.listed),
+    dismiss,
+  };
 }
 
 type Status = NonNullable<ReturnType<typeof useScanStatus>["data"]>;
-
-function FirstScan(props: {
-  library: Library;
-  status: Status;
-  running: boolean;
-  admin: boolean;
-  onDismiss: () => void;
-}) {
-  const { library, status, running } = props;
-  const id = `scan-${library.id}`;
-  const { t } = useTranslation("shell");
-  const ready = status.listed && status.found > 0 ? status.grouped / status.found : 0;
-  return (
-    <section
-      aria-labelledby={id}
-      className={`scan-status @container mb-section flex flex-col gap-5 rounded-lg px-4 pt-5 pb-6 ${running ? "bg-sunken" : "bg-tint-soft pb-5"}`}
-    >
-      <div className="flex items-start gap-4 @max-[34rem]:grid @max-[34rem]:grid-cols-[2.5rem_minmax(0,1fr)] @max-[34rem]:gap-3">
-        <span
-          className={`grid size-10 place-items-center rounded-md ${running ? "bg-tint-soft text-primary-soft" : "bg-primary text-on-night"}`}
-        >
-          <Icon name={running ? "refresh" : "check"} className={running ? "scan-turning size-5" : "size-5"} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h2 id={id} className="font-display text-subheading">
-            {running ? (
-              t("scan.firstScanOf", { library: library.name })
-            ) : (
-              // Several may finish: screen readers hear which.
-              <>
-                <span aria-hidden="true">{t("scan.finished")}</span>
-                <span className="sr-only">{t("scan.finishedOf", { library: library.name })}</span>
-              </>
-            )}
-          </h2>
-          <p className="mt-1 flex flex-wrap gap-x-2 text-sm text-ink-soft">
-            {running ? (
-              <>
-                <span>{status.seconds_left == null ? t("scan.workingOut") : scanLeft(status.seconds_left)}</span>
-                <span aria-hidden="true" className="text-faint @max-[34rem]:hidden">
-                  ·
-                </span>
-                <span>{t("scan.playable")}</span>
-              </>
-            ) : (
-              <span>{t("scan.ready", { count: status.files, files: count(status.files), library: library.name })}</span>
-            )}
-          </p>
-        </div>
-        {running ? (
-          props.admin && (
-            <Link
-              className={buttonClass(
-                "secondary",
-                "self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start",
-              )}
-              to="/settings/libraries"
-              aria-label={t("scan.detailsOf", { library: library.name })}
-            >
-              {t("scan.details")}
-            </Link>
-          )
-        ) : (
-          <Button
-            kind="secondary"
-            className="self-center @max-[34rem]:col-start-2 @max-[34rem]:justify-self-start"
-            onClick={props.onDismiss}
-          >
-            {t("scan.dismiss")}
-          </Button>
-        )}
-      </div>
-      {running && (
-        <p className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4">
-          <progress
-            className="scan-bar"
-            max={1}
-            value={ready}
-            aria-label={t("scan.progress", { library: library.name })}
-          />
-          <span className="text-sm font-medium text-ink-soft tabular-nums">{filesReady(status)}</span>
-        </p>
-      )}
-    </section>
-  );
-}

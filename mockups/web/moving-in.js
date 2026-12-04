@@ -1353,24 +1353,52 @@
           }
         : null,
   };
+  // Home: the move in the one status strip above the rows (states.js), with
+  // the first scan it waits on as its progress; waiting, the reason and the
+  // one thing to do.
   renderHooks.push((parts) => {
-    if (!running() || (parts[0] && parts[0] !== "home") || mock.state !== "normal") return;
-    const shelf = view.querySelector(".movie-shelf");
-    if (!shelf || view.querySelector(".mv-home")) return;
+    if (!running() || (parts[0] && parts[0] !== "home") || !["normal", "filling"].includes(mock.state)) return;
+    if (view.querySelector(".home-strip[data-move]") || !window.boshHomeStrip) return;
+    const scanStrip = view.querySelector(".home-strip");
     const me = PEOPLE.find((p) => p.name === mock.profile.name);
+    const icons = window.boshStripPaths;
     let html = "";
     if (mock.admin) {
       const waiting = M.scene === "waiting",
         signin = M.scene === "signin";
-      html = `<section class="mv-home" aria-labelledby="mv-home-h"><span class="mv-home-chip">${svg(waiting ? "offline" : signin ? "mvKey" : "mvMove")}</span><div class="mv-home-text">
-        <h2 id="mv-home-h">Moving in from Plex</h2><p>${waiting ? "Waiting for Plex: it isn't answering. Bosh asks again every minute." : signin ? "Bosh restarted and needs the Plex sign-in again to go on." : `${RUN[M.at].name}, step ${M.at + 1} of ${RUN.length}. About 14 minutes left. Continue Watching fills in as each person's history arrives.`}</p>
-        ${waiting || signin ? "" : `<progress max="${RUN.length}" value="${M.at + 0.5}" aria-label="Moving in: step ${M.at + 1} of ${RUN.length}"></progress>`}</div>
-        <a class="mv-home-go" href="${at}">${signin ? "Sign in with Plex" : "See how it's going"}</a></section>`;
+      const step = RUN[M.at].name;
+      html = window.boshHomeStrip({
+        icon: waiting ? icons.offline : signin ? A.P.mvKey : A.P.mvMove,
+        lead: "Moving in from Plex",
+        kind: waiting || signin ? "attention is-move" : "move",
+        data: ' data-move="1"',
+        parts: waiting
+          ? ['<span class="home-strip-meta">Waiting for Plex to answer. Bosh asks again every minute.</span>']
+          : signin
+            ? ['<span class="home-strip-meta">Bosh restarted: sign in with Plex again to carry on.</span>']
+            : [
+                `<span class="home-strip-step"><span class="home-strip-step-name">${step.charAt(0).toLowerCase() + step.slice(1)} </span><span class="home-strip-paren">(</span>step ${M.at + 1} of ${RUN.length}<span class="home-strip-paren">)</span></span>`,
+                scanStrip?.querySelector("[data-strip-scan]") && window.boshScanStrip ? window.boshScanStrip(true) : "",
+              ],
+        go: signin ? { href: at, text: "Sign in with Plex", primary: true } : { href: at, text: "See how it's going" },
+      });
     } else if (me && coming().includes(me) && M.at <= 4) {
       // Someone whose Plex history is on its way: what they'll see, in their words.
-      html = `<section class="mv-home is-quiet" aria-label="From Plex"><span class="mv-home-chip">${svg("mvMove")}</span><div class="mv-home-text"><p><strong>What you watched on Plex is on its way.</strong> Continue Watching and your lists fill in over the next few minutes.</p></div></section>`;
+      html = window.boshHomeStrip({
+        kind: "quiet",
+        icon: A.P.mvMove,
+        data: ' data-move="1"',
+        lead: "What you watched on Plex is on its way.",
+        parts: [
+          '<span class="home-strip-meta">It shows up here as it comes over.</span>',
+          scanStrip?.querySelector("[data-strip-scan]") && window.boshScanStrip ? window.boshScanStrip(true) : "",
+        ],
+      });
     }
-    if (html) shelf.insertAdjacentHTML("beforebegin", html);
+    if (!html) return;
+    // One strip, never two: the move's takes the scan's place.
+    if (scanStrip) scanStrip.outerHTML = html;
+    else (view.querySelector("h1.sr-only") || view.firstElementChild)?.insertAdjacentHTML("afterend", html);
   });
 
   /* ---------- The mock's controls ---------- */

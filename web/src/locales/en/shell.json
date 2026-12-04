@@ -128,13 +128,23 @@
     "firstScanOf": "First scan of {{library}}",
     "finished": "First scan finished",
     "finishedOf": "First scan of {{library}} finished",
-    "workingOut": "Working out how long it will take",
     "playable": "What's found so far can be played.",
     "ready_one": "{{files}} file in {{library}} is ready.",
     "ready_other": "{{files}} files in {{library}} are ready.",
     "detailsOf": "Details of {{library}}'s scan",
     "details": "Details",
     "dismiss": "Dismiss",
-    "progress": "{{library}}'s first scan, files ready"
+    "progress": "{{library}}'s first scan, files ready",
+    "countOf": "{{ready}} / {{total}}",
+    "countSoFar": "{{ready}} so far",
+    "more": "+{{n, number}} more",
+    "detailsMore": "+{{n, number}} more · Details",
+    "detailsMoreOf": "+{{n, number}} more · Details of {{all, number}} first scans",
+    "leftShort": {
+      "underAMinute": "<1 min",
+      "minutes": "~{{n, number}} min",
+      "hours": "~{{n, number}} hr"
+    },
+    "alsoFinished": "Also finished: {{libraries}}."
   }
 }

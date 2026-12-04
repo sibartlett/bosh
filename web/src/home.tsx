@@ -13,8 +13,8 @@ import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
-import { HomeMovingIn } from "./movingIn/HomeLine";
-import { HomeScanStatus, useArrivals } from "./scanStatus";
+import { HomeStatus } from "./homeStatus";
+import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
 import { hideFromContinue, refreshWatchState } from "./watchState";
 import { EpisodeCard, episodeOf, MovieResumeCard } from "./shows/cards";
@@ -73,7 +73,7 @@ export function HomePage({ me }: { me: Me }) {
       <div className="home">
         <h1 className="sr-only">{t("title")}</h1>
         {stale}
-        <HomeMovingIn line={home.data.moving_in} />
+        <HomeStatus me={me} line={home.data.moving_in} />
         <EmptyState
           icon="libraries"
           title={t("noLibraries.title")}
@@ -95,8 +95,7 @@ export function HomePage({ me }: { me: Me }) {
     <div className="home">
       <h1 className="sr-only">{t("title")}</h1>
       {stale}
-      <HomeMovingIn line={home.data.moving_in} />
-      <HomeScanStatus me={me} />
+      <HomeStatus me={me} line={home.data.moving_in} />
       {features.length > 0 && <HomeCarousel items={features} libraries={libraries.data.items} />}
       <ContinueRow
         title={continuing?.title ?? t("continue.title")}
