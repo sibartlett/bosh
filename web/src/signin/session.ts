@@ -2,7 +2,8 @@
 // behind them share.
 import { useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { api, call, Failure, type Me } from "../api";
-import { stopWatching } from "../live/watch";
+import { settleWatching } from "../live/watch";
+import { deviceId } from "../profile";
 import { closeLive, closePlayer, lastPosition } from "../player/store";
 import { forgetCastStops } from "../live/cast";
 import { showProfileLook } from "../shell/look";
@@ -104,17 +105,20 @@ export function useSwitchProfile(done?: (me: Me) => void) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: async ({ profile, pin }: { profile: string; pin?: string }) => {
-      // A channel stops as the profile watching it: after, it isn't theirs to stop.
-      await stopWatching();
-      return call(api.POST("/api/v1/auth/switch", { body: { profile, pin: pin || null, playback: lastPosition() } }));
+      // The server stops this device's channel once switched, as the
+      // profile that watched it; refused (a wrong PIN), it plays on.
+      await settleWatching();
+      return call(
+        api.POST("/api/v1/auth/switch", {
+          body: { profile, pin: pin || null, playback: lastPosition(), device: deviceId() },
+        }),
+      );
     },
     onSuccess: (me) => {
       usedHere(me.profile.id);
       nowWatching(client, me);
       done?.(me);
     },
-    // Refused (a wrong PIN, say): the channel stopped all the same, so its player goes too.
-    onError: () => closeLive(),
   });
 }
 

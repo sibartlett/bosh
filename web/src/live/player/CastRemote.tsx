@@ -781,9 +781,16 @@ function StoppedCard(props: {
               channel: stopped.taken_channel,
             })
         : t("cast.stopped.takenOverLine", { name, device });
+      const limit =
+        stopped.provider && stopped.provider_limit
+          ? ` ${t("cast.stopped.limitLine", { provider: stopped.provider, count: stopped.provider_limit })}`
+          : "";
       return (
         <Card icon="swap" title={title} pill={props.pill}>
-          <p>{line}</p>
+          <p>
+            {line}
+            {limit}
+          </p>
           <div className="p-card-actions">
             <button type="button" className="p-action p-first" onClick={props.onAgain}>
               <PIcon name="cast" />

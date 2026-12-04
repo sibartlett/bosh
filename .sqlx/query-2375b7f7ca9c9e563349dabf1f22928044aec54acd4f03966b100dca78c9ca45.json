@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO live_plays (channel_id, day, plays)\n                 SELECT ?2, day, plays FROM live_plays WHERE channel_id = ?1\n                 ON CONFLICT (channel_id, day) DO UPDATE SET plays = plays + excluded.plays",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "2375b7f7ca9c9e563349dabf1f22928044aec54acd4f03966b100dca78c9ca45"
+}

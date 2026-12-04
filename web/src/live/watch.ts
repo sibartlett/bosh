@@ -2,7 +2,6 @@
 // server for a session, its reports, and stopping it. Small and free of
 // the player's code, so the guide and the shell can use it.
 import { api } from "../api";
-import { closeLive } from "../player/store";
 import { deviceId, deviceProfile, type DeviceProfile } from "../profile";
 import type { components } from "../schema";
 
@@ -31,6 +30,9 @@ export interface Ended {
   channel?: string | null;
   stopped_by?: string | null;
   message?: string | null;
+  /** Taken over: the provider whose every connection was in use, and how many it plays at once. */
+  provider?: string | null;
+  provider_limit?: number | null;
 }
 
 /** What asking to watch came to. */
@@ -106,12 +108,25 @@ async function asked(channel: string, options: { small?: boolean; takeOver?: str
 /** A report's answer: the session's state, or why it ended. */
 export type Reported = { kind: "state"; state: SessionState } | { kind: "ended"; ended: Ended } | { kind: "unknown" };
 
-/** Reports where the player is: the session lives while it does (every 10 s). */
-export async function report(session: string, state: PlayState, behind_ms: number | null): Promise<Reported> {
+/**
+ * Reports where the player is: the session lives while it does (every
+ * 10 s). `small`, whether it plays in the small player now, so "No
+ * connection free" says so to whoever it's in the way of.
+ */
+export async function report(
+  session: string,
+  state: PlayState,
+  behind_ms: number | null,
+  small?: boolean,
+): Promise<Reported> {
   try {
     const { data, error, response } = await api.POST("/api/v1/live/sessions/{id}/report", {
       params: { path: { id: session } },
-      body: { state, behind_ms: behind_ms === null ? null : Math.max(0, Math.round(behind_ms)) },
+      body: {
+        state,
+        behind_ms: behind_ms === null ? null : Math.max(0, Math.round(behind_ms)),
+        ...(small === undefined ? {} : { small }),
+      },
     });
     if (data) return { kind: "state", state: data };
     if (response.status === 410 || response.status === 404)
@@ -170,33 +185,20 @@ export async function stop(session: string, onPurpose: boolean): Promise<void> {
   }
 }
 
-/** The channel this browser watches now, as its player says: stopped before another profile signs in. */
-let watchingNow: string | null = null;
 /** Channels being asked for, not answered yet. */
 const asking = new Set<Promise<Asked>>();
 /** How long a switch of profile waits for a channel still tuning to answer. */
 const STOP_WAITS_MS = 3000;
 
-export function watchingSession(session: string | null) {
-  watchingNow = session;
-}
-
 /**
- * Stops the channel being watched, on purpose, as the profile that's
- * watching it: before a switch of profile, which the server would refuse
- * it from after.
+ * Before a switch of profile: waits a moment for a channel still tuning to
+ * answer, so the switch, which stops this device's channel once it's made
+ * (`device`), finds it. A switch refused (a wrong PIN) leaves the channel
+ * playing.
  */
-export async function stopWatching(): Promise<void> {
-  // The player first, so it asks for nothing more.
-  closeLive();
-  const session = watchingNow;
-  watchingNow = null;
-  const stops = [...asking].map((pending) =>
-    pending.then((answer) => (answer.kind === "watching" ? stop(answer.watching.session, true) : undefined)),
-  );
-  if (session) stops.push(stop(session, true));
-  // One still tuning is stopped once it answers, while it's still theirs; not waited for long.
-  await Promise.race([Promise.all(stops), new Promise((done) => setTimeout(done, STOP_WAITS_MS))]);
+export async function settleWatching(): Promise<void> {
+  if (asking.size === 0) return;
+  await Promise.race([Promise.all([...asking]), new Promise((done) => setTimeout(done, STOP_WAITS_MS))]);
 }
 
 /** Asks to watch `channel`: in the small player, or taking over a connection. */

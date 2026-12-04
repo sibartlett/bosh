@@ -728,7 +728,9 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   - **A first look**: a profile with no favorites, nothing watched and
     nothing pinned sees what to do first, above the Start here groups:
     - how many channels there are;
-    - Browse groups, and that a channel's number can be typed;
+    - Browse groups, and, on the guide, that a channel's number can be
+      typed. The channel grid leaves that out: a number isn't typed there
+      yet, and the line says it again once it is;
     - the channels watched most in the home this week.
   - **Long lists draw what's in view.** A guide view of more than 120
     channels draws the rows on screen and a few either side, in a scroll
@@ -743,9 +745,11 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   the guide; Watch (while on), Record and Record series (where the profile
   records), a link to its work when matched, and its other airings.
 - **Channels** as a grid with what's on now, for zapping, in the same
-  sections as the guide, each channel once. In Your channels, each group
-  shows a dozen and "See all 312 in Sport". A group, or what Find found,
-  shows 60 at a time, with "Showing 60 of 412" and Show 60 more.
+  sections as the guide, each channel once. Where it shows several
+  sections (Your channels, or every group of a small lineup), each shows
+  a dozen and "See all 312 in Sport". One section alone (a group,
+  Favorites, what Find found) shows 60 at a time, with "Showing 60 of
+  412" and Show 60 more, or says why it has none.
 - **Watching** a channel: the live player with the pause buffer (pause,
   rewind within it, back to live; [live.md](live.md#pausing-and-rewinding)),
   channel up and down, and the guide over the picture.
@@ -776,6 +780,15 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
       at a time. Opening a channel stops a film's small player.
     - A player showing a card (no connection free, offline, taken over)
       has nothing playing, so leaving it stops it.
+  - **Reports** to the server every 10 s keep the session, from a
+    worker's timer, so a tab in the background (whose own timers the
+    browser holds to once a minute) doesn't lose it; where a worker can't
+    run or its script doesn't load, the page's own timer. Each says
+    whether it plays in the small player, for "No connection free".
+  - **A channel's address** with neither `?on=` nor `?here`, on a page
+    just loaded, waits up to 5 s for the account's devices to be listed,
+    so it plays where Play goes ([casting.md](casting.md#live-tv)); after
+    that first wait, a channel opened plays where the list says then.
 - **A channel played as it comes**: where the decision is the feed as the
   provider sends it, one MPEG-TS stream, the browser plays it through
   mpegts.js, with these rules from Pley's live player:
@@ -813,7 +826,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     since the recovery leaves the video paused without a `pause` event.
   - **A picture it can't decode**: a buffer error that comes back after
     hls.js's recovery (`bufferAppendError` on 4K H.264 some browsers
-    can't decode), or a playlist whose codecs the browser can't take,
+    can't decode), a playlist whose codecs the browser can't take, or,
+    in the browser's own HLS, a decode error or a source it doesn't take
+    (one before anything played only once the playlist, asked again,
+    loads: Safari says a playlist that didn't load the same way),
     asks the server for a smaller picture, once a session
     ([live.md](live.md#tuning)), asked once more if unheard, showing only
     the spinner meanwhile; given one, the player reads the same playlist

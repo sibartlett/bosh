@@ -138,6 +138,18 @@ pub trait OtherStreams: Send + Sync + 'static {
     fn counting(&self) -> Option<StreamsCount> {
         None
     }
+
+    /// Ends what plays for `profile` on `device` (its film), for a channel
+    /// that plays there now and needs the film's transcoder. Nothing where
+    /// there's none to end.
+    fn end_device<'a>(
+        &'a self,
+        profile: Uuid,
+        device: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+        let _ = (profile, device);
+        Box::pin(async {})
+    }
 }
 
 /// Plays count with Live TV's sessions against a profile's streams.
@@ -148,6 +160,16 @@ impl OtherStreams for Playback {
 
     fn counting(&self) -> Option<StreamsCount> {
         Some(self.inner.counting.clone())
+    }
+
+    fn end_device<'a>(
+        &'a self,
+        profile: Uuid,
+        device: Uuid,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+        Box::pin(async move {
+            Playback::end_device(self, profile, device).await;
+        })
     }
 }
 

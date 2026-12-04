@@ -26,6 +26,7 @@ import { useRemote } from "../../remote/socket";
 import { Icon } from "../../ui";
 import { useChannelCasts, watchGoesTo } from "../cast";
 import { ChannelLogo, RegionTag } from "../parts";
+import { ProgramPicture } from "../picture";
 import { programLine, timeOfDay } from "../player/data";
 import { airingKey, markWords, type Recording } from "../recordings/data";
 import { RecordDot } from "../recordings/Mark";
@@ -56,6 +57,8 @@ const NONE_H = 44;
 /** Rows drawn beyond the screen, either side. */
 const OVER_ROWS = 6;
 const MINUTE = 60_000;
+/** A program shows its work's still where its cell is at least this wide (47 minutes on the desktop), so a half hour keeps its words. */
+const STILL_FROM = 240;
 
 /** The one cell that holds the guide's tab stop, and the time it's at (null: the channel). */
 interface Active {
@@ -641,6 +644,9 @@ const Row = memo(function Row(props: {
                 onFocus={() => props.onFocusKey(key(String(p.start)))}
                 onClick={() => props.onProgram(channel, p)}
               >
+                {p.work && w >= STILL_FROM && (
+                  <ProgramPicture work={p.work} movie={p.movie} width={72} className="lv-cell-art" />
+                )}
                 <span className="lv-cell-text">
                   <strong>
                     {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}

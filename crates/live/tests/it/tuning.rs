@@ -318,6 +318,17 @@ impl Setup {
         self.tuning.watch(watch(who, channel, device)).await
     }
 
+    /// Two minutes on, ten seconds at a time, the sessions reporting.
+    async fn two_minutes_on(&self, sessions: &[(&Viewer, Uuid)]) {
+        for _ in 0..12 {
+            for (who, id) in sessions {
+                let report = Report { state: PlayState::Playing, behind_ms: None, small: None };
+                self.tuning.report(who.profile, *id, report).unwrap();
+            }
+            self.later(Duration::from_secs(10)).await;
+        }
+    }
+
     /// Moves the clock on, lets bytes come, and sweeps.
     async fn later(&self, by: Duration) {
         self.clock.advance(by);
@@ -1333,4 +1344,107 @@ async fn without_a_transcoder_there_is_nothing_smaller() {
     assert_eq!(s.tuning.smaller(sam.profile, watching.session).await, Ok(false));
     s.tuning.leave(sam.profile, watching.session, true).unwrap();
     assert!(matches!(s.tuning.smaller(sam.profile, watching.session).await, Err(Gone::Ended(EndReason::Left))));
+}
+
+#[tokio::test]
+async fn a_player_alone_on_a_channel_moves_to_its_own_1080p_feed() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport"), ("Sport FHD", "sport")]).await;
+    let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+    let page = s.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap();
+    assert_eq!(page.items.len(), 1, "one channel of both feeds");
+    let channel = page.items[0].id;
+    let sam = viewer(1, false, "Sam");
+    let browser = s.tuning.watch(watch_hls(&sam, channel, 1, None)).await.unwrap();
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live1");
+    until("the 4K feed plays", || s.open("SportUHD") == 1).await;
+    s.two_minutes_on(&[(&sam, browser.session)]).await;
+    let held = s.tuning.state_of(sam.profile, browser.session).unwrap().bounds.held_ms;
+    assert!(held >= 120_000, "the buffer held {held} ms");
+
+    // Alone on the tuner: it moves to the 1080p feed, and nothing is made smaller.
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    until("the 1080p feed plays alone", || s.open("SportFHD") == 1 && s.open("SportUHD") == 0).await;
+    until("the channel's HLS of the 4K feed ended", || *maker.ended.lock().unwrap() == ["live1"]).await;
+    // Read again, its HLS is made again, the channel's own, from the 1080p feed.
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [None, None]);
+    // Its bar holds only what came since.
+    let held = s.tuning.state_of(sam.profile, browser.session).unwrap().bounds.held_ms;
+    assert!(held < 120_000, "it offers {held} ms its channel doesn't hold");
+    // Asked again (its answer lost): it has it, and nothing more is made.
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    assert_eq!(*maker.made.lock().unwrap(), [None, None]);
+    assert_eq!(s.open("SportFHD"), 1);
+}
+
+#[tokio::test]
+async fn a_shared_channel_keeps_its_feed_and_makes_the_picture_smaller() {
+    let (transcoders, maker) = live_maker().await;
+    let s = setup_with(Some(transcoders)).await;
+    s.provider("P", &[("Sport UHD", "sport"), ("Sport FHD", "sport")]).await;
+    let seeing = Seeing { profile: Uuid::from_u128(1), groups: None };
+    let channel = s.live.channels_for(&seeing, &Filter::default(), None, 200).await.unwrap().items[0].id;
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    let browser = s.tuning.watch(watch_hls(&sam, channel, 1, None)).await.unwrap();
+    let tv = s.tuning.watch(watch_hls(&kim, channel, 2, None)).await.unwrap();
+    until("the 4K feed plays", || s.open("SportUHD") == 1).await;
+    s.two_minutes_on(&[(&sam, browser.session), (&kim, tv.session)]).await;
+    assert_eq!(s.tuning.smaller(sam.profile, browser.session).await, Ok(true));
+    assert_eq!(s.tuning.hls(&browser.key).await.unwrap().1, "live2");
+    assert_eq!(*maker.made.lock().unwrap(), [None, Some(1080)]);
+    assert_eq!((s.open("SportUHD"), s.asked("SportFHD")), (1, 0), "Kim's picture isn't changed for Sam");
+    let held = s.tuning.state_of(sam.profile, browser.session).unwrap().bounds.held_ms;
+    assert!(held < 120_000, "the smaller channel holds only what came since: {held} ms");
+}
+
+#[tokio::test]
+async fn the_home_counts_what_it_watches_for_a_week() {
+    let s = setup().await;
+    s.provider("a", &[("News", "news.uk"), ("Films", "films.uk"), ("Kids", "kids.uk")]).await;
+    let (news, films) = (s.channel("News").await, s.channel("Films").await);
+    let (sam, kim) = (viewer(1, false, "Sam"), viewer(2, false, "Kim"));
+    let most = Filter { watched_most: true, ..Filter::default() };
+    let names = |page: live::ChannelPage| page.items.into_iter().map(|c| c.name).collect::<Vec<_>>();
+    let seeing = Seeing { profile: Uuid::from_u128(3), groups: None };
+    assert!(names(s.live.channels_for(&seeing, &most, None, 4).await.unwrap()).is_empty());
+
+    // Two in the home watch Films, one News: the home's count, whoever asks.
+    let w = s.watch(&sam, films, 1).await.unwrap();
+    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    let w = s.watch(&kim, films, 2).await.unwrap();
+    s.tuning.leave(kim.profile, w.session, true).unwrap();
+    let w = s.watch(&sam, news, 1).await.unwrap();
+    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    let page = s.live.channels_for(&seeing, &most, None, 4).await.unwrap();
+    assert_eq!(page.total, 2);
+    assert_eq!(names(page), ["Films", "News"], "watched most first, Kids never");
+
+    // A week on, News again: what's older than a week no longer counts.
+    s.clock.advance(Duration::from_secs(8 * 86_400));
+    let w = s.watch(&sam, news, 1).await.unwrap();
+    s.tuning.leave(sam.profile, w.session, true).unwrap();
+    assert_eq!(names(s.live.channels_for(&seeing, &most, None, 4).await.unwrap()), ["News"]);
+
+    // Merged into another channel, its plays count for that one.
+    s.live.merge(&[films, news]).await.unwrap();
+    let page = s.live.channels_for(&seeing, &most, None, 4).await.unwrap();
+    assert_eq!(page.items.iter().map(|c| c.id).collect::<Vec<_>>(), [films]);
+}
+
+#[tokio::test]
+async fn a_switch_of_profile_stops_its_channel_on_the_device() {
+    let s = setup().await;
+    let p = s.provider("a", &[("News", "news.uk")]).await;
+    s.limit(p, 1, 0).await;
+    let news = s.channel("News").await;
+    let sam = viewer(1, false, "Sam");
+    let watching = s.watch(&sam, news, 1).await.unwrap();
+    until("it plays", || s.open("News") == 1).await;
+    assert_eq!(s.tuning.leave_device(sam.profile, Uuid::from_u128(2)), 0, "another device's is left");
+    assert_eq!(s.tuning.leave_device(sam.profile, Uuid::from_u128(1)), 1);
+    assert!(matches!(s.tuning.state_of(sam.profile, watching.session), Err(Gone::Ended(EndReason::Left))));
+    // On purpose: the connection is free at once.
+    until("the connection let go", || s.open("News") == 0).await;
 }

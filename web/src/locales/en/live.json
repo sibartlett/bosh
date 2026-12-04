@@ -132,6 +132,7 @@
     "line_one": "{{kind}} · {{channels}} channels in {{groups}} group",
     "line_other": "{{kind}} · {{channels}} channels in {{groups}} groups",
     "facts": {
+      "connections": "Connections",
       "limit": "Limit",
       "reserve": "Kept for this home",
       "shown": "Shown",
@@ -232,7 +233,16 @@
     "folderDefault": "The data folder’s recordings folder",
     "folderSave": "Save",
     "folderSaving": "Saving…",
-    "folderSaid": "Saved. Recordings are written to {{folder}}."
+    "folderSaid": "Saved. Recordings are written to {{folder}}.",
+    "inUse": "{{used}} of {{limit}} in use",
+    "inUseLabel": "{{name}}'s connections",
+    "use": {
+      "of": "{{channel}}: {{who}}",
+      "recording": "recording",
+      "idle": "no one watching",
+      "someone": "someone",
+      "retry": "Trying a feed again"
+    }
   },
   "add": {
     "title": "Add a provider",
@@ -774,13 +784,26 @@
     "ends": "The guide ends here",
     "endsLine": "Nothing is listed yet"
   },
+  "grid": {
+    "onNowAt": "On now, {{time}}",
+    "watchProgram_one": "{{watch}}: {{title}}, {{count}} minute left",
+    "watchProgram_other": "{{watch}}: {{title}}, {{count}} minutes left",
+    "nothing": "Nothing listed",
+    "recording": "Recording",
+    "onDevice": "On {{device}}",
+    "seeAll": "See all {{shown}} in {{group}}",
+    "showing": "Showing {{shown}} of {{total}}",
+    "more": "Show {{shown}} more"
+  },
   "first": {
     "title_one": "{{shown}} channel. Here's a start.",
     "title_other": "{{shown}} channels. Here's a start.",
-    "line": "Below are the groups your administrator picked. Star a channel and it's first here next time. Pin a group you come back to. Know its number? Type it.",
-    "lineNoPicks": "Star a channel and it's first here next time. Pin a group you come back to. Know its number? Type it.",
+    "line": "Below are the groups your administrator picked. Star a channel and it's first here next time. Pin a group you come back to.",
+    "lineNoPicks": "Star a channel and it's first here next time. Pin a group you come back to.",
+    "typeNumber": "Know its number? Type it.",
     "browse_one": "Browse {{shown}} group",
-    "browse_other": "Browse {{shown}} groups"
+    "browse_other": "Browse {{shown}} groups",
+    "watchedMost": "Watched most in your home this week"
   },
   "jump": {
     "channel": "Channel {{number}}",
@@ -917,6 +940,10 @@
     "takenOverSomeone": "Someone needed this connection",
     "takenOverLine": "They're watching {{channel}}, and every connection was in use.",
     "takenOverLineNone": "Every connection was in use.",
+    "takenOverLimit_one": "They're watching {{channel}}, and {{provider}} plays only {{count, number}} channel at once.",
+    "takenOverLimit_other": "They're watching {{channel}}, and {{provider}} plays only {{count, number}} channels at once.",
+    "takenOverLimitNone_one": "{{provider}} plays only {{count, number}} channel at once.",
+    "takenOverLimitNone_other": "{{provider}} plays only {{count, number}} channels at once.",
     "recording": "A recording needed this connection",
     "recordingLine": "It's recording {{channel}}, and every connection was in use.",
     "recordingLineNone": "Every connection was in use.",
@@ -1181,6 +1208,7 @@
   },
   "liveTabs": {
     "guide": "Guide",
+    "channels": "Channels",
     "recordings": "Recordings"
   },
   "recPanel": {
@@ -1251,6 +1279,8 @@
       "takenOverLineYou": "{{name}} stopped on {{device}}, because you took its connection for {{channel}}.",
       "takenOverLineBy": "{{name}} stopped on {{device}}, because {{by}} took its connection for {{channel}}.",
       "takenOverLine": "{{name}} stopped on {{device}}, because someone took its connection.",
+      "limitLine_one": "{{provider}} plays only {{count, number}} channel at once.",
+      "limitLine_other": "{{provider}} plays only {{count, number}} channels at once.",
       "takenBack": "The channel's provider needed the connection",
       "takenBackLine": "{{device}} stopped. {{name}} came from a server that shares its channels with this one, and it needed the connection for its own home. No other feed of {{name}} is free.",
       "offAir": "{{name}} went off air",

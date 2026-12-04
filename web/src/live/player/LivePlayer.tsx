@@ -25,7 +25,6 @@ import {
   report,
   stop,
   watch,
-  watchingSession,
   type Busy,
   type Ended,
   type SessionState,
@@ -47,6 +46,7 @@ import {
   timeSpan,
 } from "./data";
 import { playHls, playTs, type Stream } from "./stream";
+import { every } from "./ticker";
 import "../../player/player.css";
 import "./livePlayer.css";
 
@@ -119,10 +119,6 @@ export default function LivePlayer(props: {
   sessionRef.current = session;
   // Lets the session go now, on purpose, as a failure leaves nothing playing.
   const release = useRef<() => void>(() => {});
-  useEffect(() => {
-    watchingSession(session);
-    return () => watchingSession(null);
-  }, [session]);
 
   // ---- The session: asked for, and stopped on purpose as it goes ----
   useEffect(() => {
@@ -360,20 +356,24 @@ export default function LivePlayer(props: {
     if (!watching) return;
     const at = behindNow();
     const asked = watching.session;
-    void report(asked, paused ? "paused" : waiting ? "buffering" : "playing", at).then((answer) => {
+    void report(asked, paused ? "paused" : waiting ? "buffering" : "playing", at, miniRef.current).then((answer) => {
       if (sessionRef.current !== asked) return;
       if (answer.kind === "state") setState(answer.state);
       else if (answer.kind === "ended") endWith(answer.ended);
     });
   };
+  // A worker's timer: a page's own is held back in a tab in the
+  // background, and a paused raw stream, read by nothing, lives only by
+  // its reports.
   useEffect(() => {
     if (!watching) return;
-    const every = setInterval(() => reportNow.current(), REPORT_EVERY_MS);
-    return () => clearInterval(every);
+    return every(REPORT_EVERY_MS, () => reportNow.current());
   }, [watching]);
+  // At once as it pauses or plays on, and as it goes small or whole: "No
+  // connection free" says "in a small player" to whoever it's in the way of.
   useEffect(() => {
     if (watching) reportNow.current();
-  }, [paused]);
+  }, [paused, mini]);
 
   // A feed failing over: said while it does, then a notice once it's done.
   const failing = !!state?.failing_over;

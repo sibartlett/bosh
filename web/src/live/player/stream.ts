@@ -241,6 +241,11 @@ export function playTs(
 
 /** hls.js's errors that say the browser can't take what it was given (4K H.264 it can't decode). */
 const UNDECODABLE = new Set(["bufferAppendError", "bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"]);
+/** `MediaError`'s codes for a picture the browser can't decode, and a source it doesn't take. */
+const MEDIA_DECODE = 3;
+const MEDIA_NOT_SUPPORTED = 4;
+/** A media element's `readyState` with nothing loaded. */
+const HAVE_NOTHING = 0;
 /** Of those, the ones read from the playlist, which recovering can't mend. */
 const NOT_RECOVERED = new Set(["bufferIncompatibleCodecsError", "manifestIncompatibleCodecsError"]);
 
@@ -269,7 +274,34 @@ export function playHls(
   const native = !mse && video.canPlayType("application/vnd.apple.mpegurl") !== "";
   const waiting = () => events.onWaiting(true);
   const playing = () => events.onWaiting(false);
-  const failed = () => !closed && events.onFailed(video.error?.message ?? "");
+  // The browser's own HLS (an older iPhone's Safari, without Media Source)
+  // says a picture it can't decode as a decode error, or as a source it
+  // doesn't take: the player may ask for a smaller one, as hls.js's buffer
+  // errors do. Safari says a playlist that didn't load as a source it
+  // doesn't take too: before anything played, the playlist is asked for
+  // again, and only one that loads is taken for a codec it can't play.
+  // Its words, where it gives any.
+  const failed = () => {
+    if (closed) return;
+    const error = video.error;
+    const message = error?.message ?? "";
+    if (!native || (error?.code !== MEDIA_DECODE && error?.code !== MEDIA_NOT_SUPPORTED)) {
+      events.onFailed(message);
+      return;
+    }
+    if (error.code === MEDIA_DECODE || video.readyState > HAVE_NOTHING) {
+      events.onUndecodable(message);
+      return;
+    }
+    void fetch(href, { cache: "no-store" })
+      .then((answer) => answer.ok)
+      .catch(() => false)
+      .then((loads) => {
+        if (closed) return;
+        if (loads) events.onUndecodable(message);
+        else events.onFailed(message);
+      });
+  };
   video.addEventListener("waiting", waiting);
   video.addEventListener("playing", playing);
   const seekBehind = (ms: number) => {

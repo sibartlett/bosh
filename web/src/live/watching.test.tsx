@@ -248,6 +248,41 @@ test("a session the server ends says why", async () => {
   expect(at.current).toBe("/live/watch/ch101");
 });
 
+test("taken over, the card names the provider that ran out and how many it plays at once", async () => {
+  const stream = events();
+  signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  start("/live/watch/ch101");
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  stream.send("live_session_ended", {
+    session: "s1",
+    reason: "taken_over",
+    by: "Kim",
+    channel: "Cinema Classics",
+    provider: "Northwind IPTV",
+    provider_limit: 2,
+  });
+  expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
+  expect(
+    screen.getByText("They're watching Cinema Classics, and Northwind IPTV plays only 2 channels at once."),
+  ).toBeTruthy();
+});
+
+test("the player's reports say whether it plays small, at once as it shrinks or grows", async () => {
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await screen.findByRole("button", { name: "Leave the player (it keeps playing)" });
+  const reports = () =>
+    sent
+      .filter((s) => s.route === "POST /api/v1/live/sessions/s1/report")
+      .map((s) => (s.body as { small?: boolean }).small);
+  await userEvent.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => expect(reports().at(-1)).toBe(true));
+  await userEvent.click(await screen.findByRole("button", { name: "Open the player" }));
+  await waitFor(() => expect(reports().at(-1)).toBe(false));
+});
+
 test("a channel that fails as it plays lets its session go, and Try again asks afresh", async () => {
   // The report loop's clock, so its 10 s pass at once.
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -383,6 +418,131 @@ test("many groups: the picker chooses every channel, and 25,000 draw only what's
   expect(asked.every((q) => Number(new URLSearchParams(q).get("limit")) <= 100)).toBe(true);
 });
 
+test("the channel grid: each channel once, a dozen a group with See all, then 60 at a time", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 500));
+  const now = Date.now() - 10 * 60_000;
+  // Group g0's channels are numbered from 1, g1's from 1001; channel 1 is a favorite.
+  const row = (n: number, group: string) => ({
+    channel: channel(n, { group, favorite: n === 1 }),
+    programs: [program(`Show ${n}`, now, 60), program(`Next ${n}`, now + 60 * 60_000, 30)],
+  });
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 1, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: true, recent: false, groups: ["g0", "g1"], pinned: true },
+    }),
+    "GET /api/v1/live/guide": (_, url) => {
+      if (url.searchParams.get("favorites")) return { status: 200, body: { rows: [row(1, "g0")], total: 1 } };
+      const group = url.searchParams.get("group") ?? "g0";
+      const base = group === "g0" ? 1 : 1001;
+      const from = Number(url.searchParams.get("cursor") ?? "0");
+      const limit = Number(url.searchParams.get("limit") ?? "50");
+      const out = [];
+      for (let i = from; i < Math.min(500, from + limit); i++) out.push(row(base + i, group));
+      return { status: 200, body: { rows: out, total: 500 } };
+    },
+  });
+  start("/live/channels");
+  expect((await screen.findByRole("link", { name: "Channels" })).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByText(/^On now, /)).toBeTruthy();
+  const favorites = await screen.findByRole("region", { name: "Favorites" });
+  expect(within(favorites).getByRole("link", { name: "Watch 1 Channel 1: Show 1, 50 minutes left" })).toBeTruthy();
+  expect(within(favorites).getByText("Next 1")).toBeTruthy();
+  expect(within(favorites).getByRole("button", { name: "Remove Channel 1 from Favorites" })).toBeTruthy();
+  // Group 0 leaves out the favorite: a dozen of its other 499.
+  const first = await screen.findByRole("region", { name: /Group 0/ });
+  await waitFor(() => expect(within(first).getAllByRole("link", { name: /^Watch / })).toHaveLength(12));
+  expect(within(first).queryByRole("link", { name: /^Watch 1 Channel 1:/ })).toBeNull();
+  expect(within(first).getByRole("link", { name: /^Watch 2 Channel 2:/ })).toBeTruthy();
+  await userEvent.click(within(first).getByRole("button", { name: "See all 499 in Group 0" }));
+  // Group 0 alone: 60 at a time, and focus on the first of the next 60.
+  const alone = await screen.findByRole("region", { name: /Group 0/ });
+  await waitFor(() => expect(within(alone).getAllByRole("link", { name: /^Watch / })).toHaveLength(60));
+  expect(within(alone).getByText("Showing 60 of 500")).toBeTruthy();
+  await userEvent.click(within(alone).getByRole("button", { name: "Show 60 more" }));
+  await waitFor(() => expect(within(alone).getAllByRole("link", { name: /^Watch / })).toHaveLength(120));
+  await waitFor(() =>
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Watch 61 Channel 61: Show 61, 50 minutes left"),
+  );
+});
+
+test("a first look lists what the home watched most this week beside it", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 3));
+  const asked: string[] = [];
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: ["g0"], pinned: false },
+    }),
+    "GET /api/v1/live/guide": (_, url) => {
+      if (url.searchParams.get("watched_most")) asked.push(url.searchParams.get("limit") ?? "");
+      return { status: 200, body: rows(url, 101, url.searchParams.get("watched_most") ? 2 : 3) };
+    },
+  });
+  start("/live");
+  const panel = await screen.findByRole("region", { name: /Here's a start/ });
+  expect(await within(panel).findByRole("heading", { name: "Watched most in your home this week" })).toBeTruthy();
+  const seven = within(panel).getByRole("link", { name: /101 Seven/ });
+  expect(seven.getAttribute("href")).toBe("/live/watch/ch101");
+  expect(within(panel).getByText("Show 101")).toBeTruthy();
+  expect(within(panel).getByRole("link", { name: /102 Nine/ })).toBeTruthy();
+  expect(asked).toContain("4");
+  // A number is typed on the guide.
+  expect(within(panel).getByText(/Know its number\? Type it\.$/)).toBeTruthy();
+});
+
+test("the channel grid's first look doesn't say a number can be typed: it can't be there yet", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 3));
+  signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: ["g0"], pinned: false },
+    }),
+    "GET /api/v1/live/guide": (_, url) => ({ status: 200, body: rows(url, 101, 3) }),
+  });
+  start("/live/channels");
+  const panel = await screen.findByRole("region", { name: /Here's a start/ });
+  expect(within(panel).getByText(/Pin a group you come back to\.$/)).toBeTruthy();
+  expect(within(panel).queryByText(/Type it/)).toBeNull();
+});
+
+test("a program matched to a work shows its picture: in a wide guide cell, on a card, else the channel's plate", async () => {
+  const now = Date.now() - 10 * 60_000;
+  signedIn({
+    "GET /api/v1/live/guide": () => ({
+      status: 200,
+      body: {
+        rows: [
+          { channel: channel(101), programs: [{ ...program("A Film", now, 120), movie: true, work: "w-film" }] },
+          { channel: channel(102), programs: [program("The News", now, 60)] },
+        ],
+        total: 2,
+      },
+    }),
+  });
+  start("/live");
+  const cell = await screen.findByRole("gridcell", { name: /^A Film/ });
+  expect(cell.querySelector("img")?.getAttribute("src")).toMatch(
+    /^\/api\/v1\/works\/w-film\/artwork\/backdrop\?width=/,
+  );
+  expect(screen.getByRole("gridcell", { name: /^The News/ }).querySelector("img")).toBeNull();
+  await userEvent.click(screen.getByRole("link", { name: "Channels" }));
+  const film = await screen.findByRole("link", { name: /^Watch 101 Seven: A Film/ });
+  expect(film.querySelector(".lv-card-pic")?.getAttribute("src")).toMatch(/w-film\/artwork\/backdrop/);
+  expect(film.querySelector(".lv-logo.is-badge")).toBeTruthy();
+  // A backdrop that won't load: the still, then the plate.
+  fireEvent.error(film.querySelector(".lv-card-pic")!);
+  expect(film.querySelector(".lv-card-pic")?.getAttribute("src")).toMatch(/w-film\/artwork\/thumb/);
+  fireEvent.error(film.querySelector(".lv-card-pic")!);
+  expect(film.querySelector(".lv-card-pic")).toBeNull();
+  expect(film.querySelector(".lv-logo.is-plate")).toBeTruthy();
+  const news = screen.getByRole("link", { name: /^Watch 102 Nine: The News/ });
+  expect(news.querySelector(".lv-logo.is-plate")).toBeTruthy();
+});
+
 test("a number typed goes to its channel when typing stops", async () => {
   const placed: string[] = [];
   signedIn({
@@ -507,4 +667,122 @@ test("two groups pinned quickly both stay pinned", async () => {
     ]),
   );
   expect(pinned).toEqual(["g3", "g5"]);
+});
+
+test("pins still to send are sent after the guide goes", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "PUT /api/v1/live/pins": () => ({ status: 204 }),
+  });
+  // Each pin answered only when the test says.
+  const waiting: (() => void)[] = [];
+  const answer = () => waiting.shift()?.();
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "PUT" && new URL(request.url).pathname === "/api/v1/live/pins")
+      await new Promise<void>((done) => waiting.push(done));
+    return fetched(request);
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  // The first still unanswered, the guide goes (Home), and then it's answered.
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  act(() => at.navigate("/"));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Groups" })).toBeNull());
+  act(() => answer());
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  act(() => answer());
+  await waitFor(() => expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins")).toHaveLength(2));
+  expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([
+    { groups: ["g3"] },
+    { groups: ["g3", "g5"] },
+  ]);
+});
+
+test("a guide opened again while a pin is still sent pins after it", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "PUT /api/v1/live/pins": () => ({ status: 204 }),
+  });
+  const waiting: (() => void)[] = [];
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "PUT" && new URL(request.url).pathname === "/api/v1/live/pins")
+      await new Promise<void>((done) => waiting.push(done));
+    return fetched(request);
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Groups" })).getByRole("button", { name: "Pin Group 3" }),
+  );
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  // Away and back, Group 3 still being sent: Group 5 is pinned after it, beside it.
+  act(() => at.navigate("/"));
+  act(() => at.navigate("/live"));
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Groups" })).getByRole("button", { name: "Pin Group 5" }),
+  );
+  act(() => waiting.shift()?.());
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  act(() => waiting.shift()?.());
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([
+      { groups: ["g3"] },
+      { groups: ["g3", "g5"] },
+    ]),
+  );
+});
+
+test("the grid says why a view of one section is empty", async () => {
+  signedIn({
+    "GET /api/v1/live/guide": (_, url) =>
+      url.searchParams.get("q")
+        ? { status: 200, body: { rows: [], total: 0 } }
+        : { status: 200, body: rows(url, 101, 3) },
+  });
+  start("/live/channels");
+  await screen.findByRole("link", { name: /^Watch 101 Seven/ });
+  await userEvent.type(screen.getByRole("searchbox", { name: "Find a channel by name or number" }), "zzz");
+  expect(await screen.findByText("No channel matches.")).toBeTruthy();
+});
+
+test("a pin the server refuses isn't sent again by the next, and is drawn unpinned", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  let pinned: string[] = [];
+  let refuse = true;
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: pinned.length ? pinned : ["g0"], pinned: pinned.length > 0 },
+    }),
+    "PUT /api/v1/live/pins": (body) => {
+      if (refuse) {
+        refuse = false;
+        return { status: 422, body: { code: "invalid", message: "That group is gone." } };
+      }
+      pinned = (body as { groups: string[] }).groups;
+      return { status: 204 };
+    },
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([
+      { groups: ["g3"] },
+      { groups: ["g5"] },
+    ]),
+  );
+  expect(pinned).toEqual(["g5"]);
+  await waitFor(() => expect(within(picker).getByRole("button", { name: "Pin Group 3" })).toBeTruthy());
 });

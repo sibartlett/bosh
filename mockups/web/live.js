@@ -1376,7 +1376,9 @@
   }
 
   // A first look at a large lineup, for a profile with no favorites, nothing watched and nothing pinned.
-  function startPanel() {
+  // `typing`: whether a number can be typed where it shows (the guide; the
+  // channel grid once it's built there, when the line says so again).
+  function startPanel(typing) {
     const vis = visibleChannels();
     const popular = [
       "field1",
@@ -1388,7 +1390,7 @@
       .filter((c) => c && vis.includes(c));
     return `<section class="lv-start" aria-labelledby="lv-start-h">
       <div class="lv-start-text"><h2 id="lv-start-h">${vis.length.toLocaleString("en-US")} channels. Here’s a start.</h2>
-        <p>Below are the groups your administrator picked. Star a channel and it’s first here next time. Pin a group you come back to. Know its number? Type it.</p>
+        <p>Below are the groups your administrator picked. Star a channel and it’s first here next time. Pin a group you come back to.${typing ? " Know its number? Type it." : ""}</p>
         <div class="lv-start-ways"><button type="button" class="lv-btn secondary" data-lv-picker>${icon("guide")}Browse ${visibleGroups().length.toLocaleString("en-US")} groups</button></div></div>
       ${
         popular.length
@@ -1465,7 +1467,7 @@
       </div>
       ${groupPills("guide")}
       </div>
-      ${first ? startPanel() : ""}
+      ${first ? startPanel(true) : ""}
       ${
         empty
           ? `<div class="empty-state lv-empty">${icon("search")}<h2>No channel called “${esc(S.find)}”</h2><p>Try its number, or part of its name.</p><button type="button" data-lv-clear>Show every channel</button></div>`
@@ -1797,7 +1799,7 @@
     };
     return `${head("channels")}<div class="lv-bar"><p class="lv-bar-note">On now, ${clock(NOW)}</p><label class="lv-find">${icon("search")}<input type="search" placeholder="Find a channel" aria-label="Find a channel by name or number" value="${esc(S.find)}" data-lv-find></label></div>
       ${groupPills("channels")}
-      ${isBig() && manyGroups() && S.group === "start" && !S.find && !S.favorites.size && !S.recent.length && !S.pinned.length ? startPanel() : ""}
+      ${isBig() && manyGroups() && S.group === "start" && !S.find && !S.favorites.size && !S.recent.length && !S.pinned.length ? startPanel(false) : ""}
       ${secs
         .map(([name, list]) => {
           if (!list.length) return "";

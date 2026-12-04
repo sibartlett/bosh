@@ -209,7 +209,12 @@ export function EndedCard(props: {
   switch (ended.reason) {
     case "taken_over":
       title = ended.by ? t("ended.takenOver", { by: ended.by }) : t("ended.takenOverSomeone");
-      line = ended.channel ? t("ended.takenOverLine", { channel: ended.channel }) : t("ended.takenOverLineNone");
+      // Which provider ran out, and how many it plays at once, where the server says.
+      if (ended.provider && ended.provider_limit)
+        line = ended.channel
+          ? t("ended.takenOverLimit", { channel: ended.channel, provider: ended.provider, count: ended.provider_limit })
+          : t("ended.takenOverLimitNone", { provider: ended.provider, count: ended.provider_limit });
+      else line = ended.channel ? t("ended.takenOverLine", { channel: ended.channel }) : t("ended.takenOverLineNone");
       break;
     case "recording":
       title = t("ended.recording");

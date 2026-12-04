@@ -368,6 +368,13 @@ struct Session {
     /// When its watch was asked, in order: of two on a device, the later
     /// stays.
     zap: u64,
+    /// Since when what it reads holds the channel, where that's later than
+    /// the pause buffer's start: a live channel the transcoder made for it
+    /// only after it asked for a smaller picture.
+    held_from: Option<Duration>,
+    /// Its tuner moved to the channel's own 1080p feed for it
+    /// ([`Tuning::smaller`]): asked again, it has it.
+    own_smaller: bool,
 }
 
 struct State {
@@ -547,6 +554,32 @@ impl Tuning {
             inner.linger_if_unwatched(&tuner);
             return Err(TuneError::NoTranscoder);
         };
+        // The channel plays: a film on the device ends now, before the
+        // channel's HLS needs the transcoder its conversion holds (a box
+        // with one hardware session). Not where it would be refused anyway
+        // (a later zap on the device, the streams limit), which leaves the
+        // film playing; a channel whose HLS can't be made then has ended it.
+        if delivery == Delivery::Hls
+            && let Some(plays) = inner.plays.get()
+        {
+            let refused = {
+                let state = inner.state();
+                let later = state
+                    .sessions
+                    .values()
+                    .any(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device && s.zap > zap);
+                if later {
+                    Some(TuneError::Replaced)
+                } else {
+                    watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
+                }
+            };
+            if let Some(err) = refused {
+                inner.linger_if_unwatched(&tuner);
+                return Err(err);
+            }
+            plays.end_device(watch.viewer.profile, watch.device).await;
+        }
         if delivery == Delivery::Hls
             && let Some(transcoder) = &transcoder
             && let Err(err) = inner.ensure_hls(&tuner, transcoder, watch.plays.max_height, None).await
@@ -579,6 +612,8 @@ impl Tuning {
             smaller: None,
             replaces: watch.replaces,
             zap,
+            held_from: None,
+            own_smaller: false,
         };
         let (profile, device) = (watch.viewer.profile, watch.device);
         let on_it = |s: &Session| s.viewer.profile == profile && s.device == device && s.id != id;
@@ -685,13 +720,20 @@ impl Tuning {
         let (tuner, asked, screen) = {
             let state = self.0.state();
             match state.sessions.get(&id).filter(|s| s.viewer.profile == profile) {
-                Some(session) => (session.tuner.clone(), session.smaller, session.max_height),
+                Some(session) => {
+                    // Moved to the 1080p feed for it, while it's still on one (a failover may have left it).
+                    let on_own = session.own_smaller && {
+                        let feed = session.tuner.state().feed;
+                        session.tuner.feeds.get(feed).is_some_and(|f| f.quality == Some(Quality::Fhd))
+                    };
+                    (session.tuner.clone(), session.smaller.is_some() || on_own, session.max_height)
+                }
                 None => return Err(gone_by_id(&state, profile, id)),
             }
         };
         let Some(transcoder) = self.0.transcoder() else { return Ok(false) };
         // Asked already (its answer lost, asked again): it has it.
-        if asked.is_some() {
+        if asked {
             return Ok(true);
         }
         let own = tuner.hls.lock().await.get(&None).cloned();
@@ -708,10 +750,27 @@ impl Tuning {
         if !made.is_some_and(|made| made > i64::from(lines)) {
             return Ok(false);
         }
+        // The channel's own 1080p feed, where it has one and its provider a
+        // connection free: the picture comes from the source, and the
+        // transcoder does far less. Only for a tuner no one else uses.
+        if lines == SMALLER && self.0.to_own_smaller(&tuner, id, &transcoder).await {
+            let mut state = self.0.state();
+            let now = self.0.now();
+            return match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
+                Some(session) => {
+                    session.held_from = Some(now);
+                    Ok(true)
+                }
+                None => Err(gone_by_id(&state, profile, id)),
+            };
+        }
+        let now = self.0.now();
         let mut state = self.0.state();
         match state.sessions.get_mut(&id).filter(|s| s.viewer.profile == profile) {
             Some(session) if session.smaller.is_none() => {
                 session.smaller = Some(lines);
+                // Its channel holds only what comes from now.
+                session.held_from = Some(now);
                 tuner.ask(lines, true);
                 tracing::info!(channel = %tuner.channel.id, session = %id, "a player asked for the channel at {lines}p");
             }
@@ -898,6 +957,21 @@ impl Tuning {
         Ok(())
     }
 
+    /// Stops `profile`'s sessions on `device` on purpose, as its player
+    /// would: a switch of profile on the device, once it's made. How many.
+    pub fn leave_device(&self, profile: Uuid, device: Uuid) -> usize {
+        let ids: Vec<Uuid> = {
+            let state = self.0.state();
+            state
+                .sessions
+                .values()
+                .filter(|s| s.viewer.profile == profile && s.device == device)
+                .map(|s| s.id)
+                .collect()
+        };
+        ids.into_iter().filter(|id| self.leave(profile, *id, true).is_ok()).count()
+    }
+
     /// Ends what `profile` watches on `device`: a film started there.
     pub fn end_device(&self, profile: Uuid, device: Uuid) -> bool {
         self.0.end_where(|s| s.viewer.profile == profile && s.device == device, &EndReason::Replaced) > 0
@@ -1008,7 +1082,7 @@ impl Tuning {
     /// tuners', by channel, and a background retry's last.
     pub fn in_use(&self, provider: Uuid) -> Vec<ConnectionUse> {
         let state = self.0.state();
-        let mut tuners: Vec<&Arc<Tuner>> = state.tuners.values().filter(|t| t.provider() == Some(provider)).collect();
+        let mut tuners: Vec<&Arc<Tuner>> = state.tuners.values().filter(|t| t.holds(provider)).collect();
         tuners.sort_by(|a, b| (&a.channel.name, a.id).cmp(&(&b.channel.name, b.id)));
         let mut out: Vec<ConnectionUse> = tuners
             .into_iter()
@@ -1454,13 +1528,18 @@ impl Inner {
 
     fn session_state(&self, session: &Session) -> SessionState {
         let tuner = session.tuner.state();
+        let mut bounds = session.tuner.buffer.bounds();
+        if let Some(from) = session.held_from {
+            let since = u64::try_from(self.now().saturating_sub(from).as_millis()).unwrap_or(u64::MAX);
+            bounds.held_ms = bounds.held_ms.min(since);
+        }
         SessionState {
             session: session.id,
             channel: session.tuner.channel.clone(),
             delivery: session.delivery,
             state: session.state,
             behind_ms: self.behind(session),
-            bounds: session.tuner.buffer.bounds(),
+            bounds,
             now: None,
             failing_over: tuner.failing_over,
             connected: tuner.connected,
@@ -1634,7 +1713,7 @@ impl Inner {
     /// meanwhile is seen, or sees the claim.
     fn claim_retry(&self, provider: Uuid) -> bool {
         let mut state = self.state();
-        if state.tuners.values().any(|t| t.provider() == Some(provider)) {
+        if state.tuners.values().any(|t| t.holds(provider)) {
             return false;
         }
         state.retrying = Some(provider);
@@ -1688,7 +1767,7 @@ fn holding(state: &State, provider: Uuid, except: Option<Uuid>, replaced: Option
     state
         .tuners
         .values()
-        .filter(|t| Some(t.id) != except && t.provider() == Some(provider))
+        .filter(|t| Some(t.id) != except && t.holds(provider))
         .map(|t| {
             let recording = state.recordings.contains_key(&t.id);
             let watched = state.sessions.values().any(|s| s.tuner.id == t.id && Some(s.id) != replaced)
@@ -1936,9 +2015,12 @@ impl Inner {
                 last_byte: now,
                 last_activity: now,
                 rate: (now, 0, 0),
+                switch_to: None,
+                leaving: None,
             }),
             stop: watch::channel(false).0,
             kick: Notify::new(),
+            switch: Notify::new(),
             done: watch::channel(false).0,
             hls: tokio::sync::Mutex::default(),
             making: Mutex::default(),
@@ -2069,6 +2151,103 @@ impl Inner {
         self.woken.notify_one();
     }
 
+    /// Moves `tuner`, which only the session `id` watches, to the
+    /// channel's own 1080p feed (as its feed's name says) where that feed's
+    /// provider has a connection free, and waits for it to play. Decided and
+    /// moved in one look, as [`Inner::next_feed`] does, so the connection is
+    /// counted taken at once. Its HLS is then made again from it, if still
+    /// no one else watches. Whether it plays from that feed now.
+    async fn to_own_smaller(&self, tuner: &Arc<Tuner>, id: Uuid, transcoder: &Transcoder) -> bool {
+        let current = tuner.state().feed;
+        if tuner.feeds.get(current).is_some_and(|f| f.quality == Some(Quality::Fhd)) {
+            return false;
+        }
+        let mut order: Vec<usize> = (0..tuner.feeds.len())
+            .filter(|i| *i != current && tuner.feeds[*i].quality == Some(Quality::Fhd) && !tuner.feeds[*i].offline)
+            .collect();
+        order.sort_by_key(|i| (tuner.feeds[*i].position, *i));
+        let mut chosen = None;
+        for index in order {
+            let feed = &tuner.feeds[index];
+            let Some(provider) = self.provider(feed.provider) else { continue };
+            let limit = self.limit_of(feed).await;
+            let name = self.live.provider_name(feed.provider).await;
+            let reserve = u32::try_from(feed.reserve.max(0)).unwrap_or(0);
+            let mut held = self.state();
+            if !self.alone(&held, tuner, id) {
+                return false;
+            }
+            // The tuner's own connection counts as free: it lets it go.
+            let in_use = uses(&held, &holding(&held, feed.provider, Some(tuner.id), None), feed.provider);
+            if decide(Holder::LocalViewers, limit, reserve, &in_use) == Decision::Free {
+                let mut state = tuner.state();
+                let left = tuner.feeds[state.feed].provider;
+                state.leaving = (left != feed.provider).then_some(left);
+                state.feed = index;
+                state.provider = provider;
+                state.provider_name = name;
+                state.tried = vec![index];
+                state.connected = false;
+                state.switch_to = Some(index);
+                drop(state);
+                if let Some(session) = held.sessions.get_mut(&id) {
+                    session.own_smaller = true;
+                }
+                chosen = Some(index);
+                break;
+            }
+        }
+        let Some(index) = chosen else { return false };
+        // A permit, kept if the pull isn't reading just now.
+        tuner.switch.notify_one();
+        let mut stop = tuner.stop.subscribe();
+        let wait = async {
+            loop {
+                {
+                    let state = tuner.state();
+                    if state.ended || state.feed != index || (state.switch_to.is_none() && state.connected) {
+                        break;
+                    }
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(Duration::from_millis(50)) => {}
+                    _ = stop.changed() => break,
+                }
+            }
+        };
+        let _ = tokio::time::timeout(self.timings.first_bytes, wait).await;
+        let moved = {
+            let state = tuner.state();
+            !state.ended && state.feed == index && state.switch_to.is_none() && state.connected
+        };
+        if !moved {
+            // Not playing it in time: the pull goes on with it, and the picture is made smaller too.
+            return false;
+        }
+        tracing::info!(channel = %tuner.channel.id, session = %id, "a player that can't decode the picture moved to the channel's 1080p feed");
+        // The channel's HLS was made from the bigger picture: made again
+        // from this one at the next read, unless someone joined meanwhile
+        // and reads it.
+        if !self.alone(&self.state(), tuner, id) {
+            return true;
+        }
+        let own = tuner.hls.lock().await.remove(&None);
+        if let Some(own) = own
+            && let Err(err) = transcoder.delete_live(&own.id).await
+        {
+            tracing::warn!("the transcoder's live channel can't be ended: {err}");
+        }
+        true
+    }
+
+    /// Whether only the session `id` uses `tuner`: no other session, no
+    /// recording, no one joining.
+    fn alone(&self, state: &State, tuner: &Tuner, id: Uuid) -> bool {
+        state.sessions.values().all(|s| s.tuner.id != tuner.id || s.id == id)
+            && !state.recordings.contains_key(&tuner.id)
+            && !state.joining.contains_key(&tuner.id)
+    }
+
     /// The next feed a failing tuner moves to: one not tried yet, whose
     /// provider has a connection free, the tuner's own counted free.
     /// The tuner is moved to it at once, nothing awaited between deciding
@@ -2093,6 +2272,10 @@ impl Inner {
                 state.provider = provider;
                 state.provider_name = name;
                 state.tried.push(index);
+                // Failed over: a move asked for meanwhile is over, and the
+                // connection it left closed.
+                state.switch_to = None;
+                state.leaving = None;
                 return Some(());
             }
         }

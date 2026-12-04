@@ -8850,6 +8850,15 @@
             }
           },
           {
+            "name": "watched_most",
+            "in": "query",
+            "description": "The channels watched most in the home this week, most first.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "q",
             "in": "query",
             "description": "A name, or a number.",
@@ -9228,7 +9237,7 @@
         "tags": [
           "live"
         ],
-        "summary": "Watches a channel: joins its tuner, or starts one on the best feed with\na connection free (live.md#tuning). What the device played ends. With\nnone free, `no_connection_free` says what holds each, and whether the\ncaller may take one over (`take_over`).",
+        "summary": "Watches a channel: joins its tuner, or starts one on the best feed with\na connection free (live.md#tuning). What the device played ends once\nit plays. With\nnone free, `no_connection_free` says what holds each, and whether the\ncaller may take one over (`take_over`).",
         "operationId": "watch_live_channel",
         "parameters": [
           {
@@ -9489,6 +9498,15 @@
           {
             "name": "recent",
             "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "watched_most",
+            "in": "query",
+            "description": "The channels watched most in the home this week, most first.",
             "required": false,
             "schema": {
               "type": "boolean"
@@ -37542,6 +37560,14 @@
           "profile"
         ],
         "properties": {
+          "device": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The player's own id for this device: the profile before's channel\non it stops, once switched. A switch refused (a wrong PIN) leaves it\nplaying."
+          },
           "pin": {
             "type": [
               "string",

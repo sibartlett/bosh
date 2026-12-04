@@ -32,6 +32,8 @@ pub(crate) struct Tuner {
     pub stop: watch::Sender<bool>,
     /// Breaks the connection: the sweep found it stalled.
     pub kick: Notify,
+    /// Moves to `switch_to`: a permit with nothing to move to is let be.
+    pub switch: Notify,
     /// The pull ended: its connection closed.
     pub done: watch::Sender<bool>,
     /// The transcoder's live channels, once an HLS viewer came, by the
@@ -74,6 +76,14 @@ pub(crate) struct TunerState {
     pub last_activity: Duration,
     /// Bytes counted at the start of the rate's window, and the last rate.
     pub rate: (Duration, u64, u64),
+    /// The feed the tuner was just moved to (`feed`), still to connect to:
+    /// its own smaller picture for a player that can't decode the one
+    /// pulled ([`super::Tuning::smaller`]). The pull leaves the connection
+    /// it reads and clears it as it starts on the new one.
+    pub switch_to: Option<usize>,
+    /// The provider of the feed it was moved off, whose connection the pull
+    /// still holds until it leaves it: counted as held there till then.
+    pub leaving: Option<Uuid>,
 }
 
 impl Tuner {
@@ -111,11 +121,12 @@ impl Tuner {
         !stopped && !self.state().ended
     }
 
-    /// The provider whose connection it holds, while it's live.
-    pub fn provider(&self) -> Option<Uuid> {
+    /// Whether it holds a connection of `provider`'s: its feed's, or the one
+    /// it was just moved off and hasn't let go yet.
+    pub fn holds(&self, provider: Uuid) -> bool {
         let stopped = *self.stop.borrow();
         let state = self.state();
-        (!state.ended && !stopped).then(|| self.feeds[state.feed].provider)
+        !state.ended && !stopped && (self.feeds[state.feed].provider == provider || state.leaving == Some(provider))
     }
 
     /// Stops the pull; the sweep, or whoever stopped it, takes it away.
@@ -155,6 +166,8 @@ enum Outcome {
     /// The pause buffer can't be written: no feed would play, and none is
     /// to blame.
     Failed,
+    /// Asked to move to another feed (`switch_to`).
+    Switch,
 }
 
 /// Pulls the tuner's feed while it lives, connecting again when it breaks
@@ -170,18 +183,43 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
             break;
         }
         let (index, provider) = {
-            let state = tuner.state();
+            let mut state = tuner.state();
+            // A connection starting: the one before it is closed, whatever
+            // ended it. On the feed it was moved to, it isn't connected till
+            // the new one sends.
+            state.leaving = None;
+            if state.switch_to == Some(state.feed) {
+                state.switch_to = None;
+                state.connected = false;
+            }
             (state.feed, state.provider.clone())
         };
         let feed = tuner.feeds[index].clone();
         let before = tuner.state().bytes_in;
-        let outcome = attempt(&inner, &tuner, provider.as_ref(), &feed, &mut writer, &mut stop, &mut played).await;
+        let outcome =
+            attempt(&inner, &tuner, index, provider.as_ref(), &feed, &mut writer, &mut stop, &mut played).await;
+        // Moved meanwhile (`to_own_smaller`), whatever ended the connection
+        // it read: to the new feed, as a new stream.
+        let outcome = match outcome {
+            Outcome::Refused(_) | Outcome::NotFound | Outcome::Broke(_) if moved_off(&tuner, index) => Outcome::Switch,
+            outcome => outcome,
+        };
         let got = tuner.state().bytes_in - before;
         if got >= WORKED_BYTES {
             failures = 0;
         }
         let why = match outcome {
             Outcome::Stopped => break,
+            Outcome::Switch => {
+                // Moved already (`to_own_smaller`), in the same buffer at the
+                // same place, as a failover is; the feed it left may be
+                // failed over to again.
+                inner.tuner_changed(&tuner);
+                writer.new_stream();
+                failures = 0;
+                played = false;
+                continue;
+            }
             Outcome::Failed => {
                 // Its viewers are told the channel can't be watched now.
                 tuner.state().offline = true;
@@ -254,9 +292,18 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
     inner.take_away(&tuner).await;
 }
 
+/// Whether the tuner was moved to another feed than the one read, by its
+/// place in `feeds`.
+fn moved_off(tuner: &Tuner, index: usize) -> bool {
+    let state = tuner.state();
+    state.switch_to.is_some() && state.feed != index
+}
+
+#[expect(clippy::too_many_arguments, reason = "what one connection reads and where it writes")]
 async fn attempt(
     inner: &Inner,
     tuner: &Tuner,
+    index: usize,
     provider: &dyn LiveProvider,
     feed: &FeedRow,
     writer: &mut Writer,
@@ -279,12 +326,21 @@ async fn attempt(
     // Held while the stream is read: dropped, the provider's connection
     // closes.
     let _lease = tuned.lease;
+    if moved_off(tuner, index) {
+        return Outcome::Switch;
+    }
     tuner.state().last_byte = inner.now();
     loop {
         let chunk = tokio::select! {
             chunk = stream.next() => chunk,
             () = tuner.kick.notified() => {
                 return Outcome::Broke(format!("the provider sent nothing for {} s", inner.timings.stall.as_secs()));
+            }
+            () = tuner.switch.notified() => {
+                if moved_off(tuner, index) {
+                    return Outcome::Switch;
+                }
+                continue;
             }
             _ = stop.changed() => return Outcome::Stopped,
         };

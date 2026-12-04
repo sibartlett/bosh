@@ -16,6 +16,7 @@ import { playingLine } from "../../shell/DeviceMenu";
 import { Icon, Menu, Problem, Spinner } from "../../ui";
 import { castOf, casts, channelDevices, kindName, watchGoesTo } from "../cast";
 import { ChannelLogo } from "../logo";
+import { ProgramPicture } from "../picture";
 import { programLine, timeSpan } from "../player/data";
 import { markWords, type Recording, type Rule } from "../recordings/data";
 import { RecordMark } from "../recordings/Mark";
@@ -128,15 +129,23 @@ export function ProgramDialog(props: {
       }}
     >
       <div className="lv-dlg-hero">
-        <span className="lv-dlg-plate">
-          <ChannelLogo
-            id={channel.id}
-            name={channel.name}
-            logo={channel.logo}
-            offline={channel.offline}
-            className="lv-dlg-logo"
-          />
-        </span>
+        <ProgramPicture
+          work={p.work}
+          movie={p.movie}
+          width={640}
+          className="lv-dlg-art"
+          fallback={
+            <span className="lv-dlg-plate">
+              <ChannelLogo
+                id={channel.id}
+                name={channel.name}
+                logo={channel.logo}
+                offline={channel.offline}
+                className="lv-dlg-logo"
+              />
+            </span>
+          }
+        />
         <button type="button" className="lv-dlg-x" aria-label={t("program.close")} onClick={props.onClose}>
           <Icon name="close" className="lv-icon" />
         </button>

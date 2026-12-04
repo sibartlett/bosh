@@ -6,16 +6,19 @@
 // yet; a profile Live TV is off for is told so. Recordings is a tab
 // beside the guide for a profile that records (`/live/recordings`, with
 // `/recorded` and `/rules`).
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Link, Navigate, useLocation, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
+import { meQuery } from "../signin/session";
 import { count } from "../format";
 import { locale } from "../i18n";
 import { isAdmin } from "../shell";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import { myGroupsQuery } from "./data";
+import { ChannelGrid } from "./guide/ChannelGrid";
+import { pinQueue, told, type Pin } from "./guide/pins";
 import { Guide } from "./guide/Guide";
 import { Picker } from "./guide/Picker";
 import { ProgramDialog } from "./guide/ProgramDialog";
@@ -39,7 +42,8 @@ import {
   type Start,
   type View,
 } from "./guide/views";
-import { RegionTag } from "./parts";
+import { ChannelLogo, RegionTag } from "./parts";
+import { timeOfDay } from "./player/data";
 import { NoProvider } from "./Providers";
 import { marksOf, rulesQuery, scheduleQuery, useNames, useRecords } from "./recordings/data";
 import { RecordingsPage, type RecordingsTab } from "./recordings/RecordingsPage";
@@ -49,12 +53,23 @@ import "../work.css";
 import "./guide/guide.css";
 import "./recordings/recordings.css";
 
-type Tab = "guide" | RecordingsTab;
+type Tab = "guide" | "channels" | RecordingsTab;
+
+/** Channels Watched most lists, at most. */
+const POPULAR = 4;
+
+/** `list` with `pin` made, at most 8. */
+function pinned(list: string[], pin: Pin): string[] {
+  return pin.on
+    ? [...list.filter((id) => id !== pin.group), pin.group].slice(0, PINS_AT_MOST)
+    : list.filter((id) => id !== pin.group);
+}
 
 function tabOf(pathname: string): Tab {
   if (pathname.startsWith("/live/recordings/rules")) return "rules";
   if (pathname.startsWith("/live/recordings/recorded")) return "recorded";
   if (pathname.startsWith("/live/recordings")) return "coming";
+  if (pathname.startsWith("/live/channels")) return "channels";
   return "guide";
 }
 
@@ -103,7 +118,8 @@ export default function LivePage({ me }: { me: Me }) {
       </EmptyState>
     );
   }
-  if (tab !== "guide" && records === false) return <Navigate to="/live" replace />;
+  const watching = tab === "guide" || tab === "channels";
+  if (!watching && records === false) return <Navigate to="/live" replace />;
   return (
     <div className="lv-page">
       <div className="library-head lv-head">
@@ -111,19 +127,30 @@ export default function LivePage({ me }: { me: Me }) {
           <Icon name="antenna" />
           <h1>{t("area")}</h1>
         </div>
-        {records && (
-          <nav className="section-links" aria-label={t("area")}>
-            <Link to="/live" aria-current={tab === "guide" ? "page" : undefined}>
-              {t("liveTabs.guide")}
-            </Link>
-            <Link to="/live/recordings" aria-current={tab !== "guide" ? "page" : undefined}>
+        <nav className="section-links" aria-label={t("area")}>
+          <Link to="/live" aria-current={tab === "guide" ? "page" : undefined}>
+            {t("liveTabs.guide")}
+          </Link>
+          <Link to="/live/channels" aria-current={tab === "channels" ? "page" : undefined}>
+            {t("liveTabs.channels")}
+          </Link>
+          {records && (
+            <Link to="/live/recordings" aria-current={!watching ? "page" : undefined}>
               {t("liveTabs.recordings")}
             </Link>
-          </nav>
-        )}
+          )}
+        </nav>
       </div>
-      {tab === "guide" ? (
-        <GuidePage groups={groups.data} admin={admin} profile={me.profile.id} records={records === true} />
+      {watching ? (
+        // Its own for each profile: what one profile asked (a pin still to send) is never sent as the next.
+        <GuidePage
+          key={me.profile.id}
+          grid={tab === "channels"}
+          groups={groups.data}
+          admin={admin}
+          profile={me.profile.id}
+          records={records === true}
+        />
       ) : records ? (
         <RecordingsPage tab={tab} profile={me.profile.id} admin={admin} />
       ) : rules.error ? (
@@ -136,11 +163,14 @@ export default function LivePage({ me }: { me: Me }) {
 }
 
 function GuidePage({
+  grid,
   groups,
   admin,
   profile,
   records,
 }: {
+  /** The channel grid, in place of the guide. */
+  grid: boolean;
   groups: Groups;
   admin: boolean;
   profile: string;
@@ -177,7 +207,6 @@ function GuidePage({
     found: t("guide.found"),
     noGroup: t("channels.noGroup"),
   };
-  const sections = useMemo(() => sectionsOf(view, groups, start.data, find, names), [view, groups, start.data, find]);
   const total = groups.items.reduce((sum, g) => sum + g.channels, 0);
   const byId = new Map(groups.items.map((g) => [g.id, g]));
 
@@ -205,42 +234,72 @@ function GuidePage({
   const [said, setSaid] = useState("");
 
   // ---- A pin ----
-  // Each pin is drawn at once and sent in turn, the whole list each time;
-  // the list meant is kept until the last is sent, so quick pins all stay.
-  const pinning = useRef<{ chain: Promise<void>; queued: number; wanted: string[] | null }>({
-    chain: Promise.resolve(),
-    queued: 0,
-    wanted: null,
-  });
+  // Each pin is drawn at once and sent in turn, the whole list each time,
+  // made from the last list the server took: one refused isn't sent again
+  // by the next. What's drawn is the server's answer with the pins still
+  // to send on it, so a refetch meanwhile (the window refocused) undoes
+  // none. They go on when the guide does (a channel opened), and a guide
+  // opened again joins them; after a switch of profile, none is sent as the
+  // next profile's.
+  const pinning = pinQueue(profile);
+  const switched = () => {
+    const now = client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
+    return now !== undefined && now !== profile;
+  };
+  // The pins still being sent, drawn by every guide of this profile's, one opened again too.
+  const [pending, setPending] = useState<readonly Pin[]>(() => [...pinning.asked]);
+  useEffect(() => {
+    const listener = () => setPending([...pinning.asked]);
+    pinning.listeners.add(listener);
+    listener();
+    return () => {
+      pinning.listeners.delete(listener);
+    };
+  }, [pinning]);
   const pin = (group: string, on: boolean) => {
-    const q = pinning.current;
-    const now = q.wanted ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey));
-    const next = on
-      ? [...now.filter((id) => id !== group), group].slice(0, PINS_AT_MOST)
-      : now.filter((id) => id !== group);
-    q.wanted = next;
-    q.queued += 1;
-    void client.cancelQueries({ queryKey: startQuery.queryKey });
-    // None left: the administrators' Start here comes back, as the server says.
-    if (next.length > 0)
-      client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
+    const q = pinning;
+    const asked: Pin = { group, on };
+    q.asked.push(asked);
+    told(q);
     const name = byId.get(group)?.name ?? "";
-    q.chain = q.chain.then(async () => {
-      try {
-        await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
-        setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
-      } catch (failed) {
-        setSaid(failed instanceof Error ? failed.message : String(failed));
-      }
-      q.queued -= 1;
-      if (q.queued > 0) return;
-      q.wanted = null;
+    // Answered or not sent: off the list, and once the last is, the server's list read again.
+    const done = async (sent: boolean) => {
+      q.asked = q.asked.filter((p) => p !== asked);
+      const last = q.asked.length === 0;
+      const taken = last ? q.taken : null;
+      if (last) q.taken = null;
+      if (!sent) return told(q);
+      // The last sent: what the server took is drawn until it's read again.
+      if (taken && taken.length > 0)
+        client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: taken, pinned: true } : was));
+      told(q);
+      if (!last) return;
       await Promise.all([
         client.invalidateQueries({ queryKey: ["live", "start"] }),
         client.invalidateQueries({ queryKey: ["live", "groups"] }),
       ]);
+    };
+    q.chain = q.chain.then(async () => {
+      if (switched()) return done(false);
+      const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
+      try {
+        await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
+        q.taken = next;
+        setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
+      } catch (failed) {
+        setSaid(failed instanceof Error ? failed.message : String(failed));
+      }
+      await done(!switched());
     });
   };
+  const startShown = useMemo((): Start | undefined => {
+    if (!start.data || pending.length === 0) return start.data;
+    const base = pinning.taken ?? pinsOf(start.data);
+    const groups = pending.reduce(pinned, base);
+    // None left: the administrators' Start here comes back, as the server says.
+    return groups.length > 0 ? { ...start.data, groups, pinned: true } : start.data;
+  }, [start.data, pending]);
+  const sections = useMemo(() => sectionsOf(view, groups, startShown, find, names), [view, groups, startShown, find]);
 
   // ---- A number typed: "Channel 104", then to it ----
   const [typed, setTyped] = useState<{ text: string; missing: boolean } | null>(null);
@@ -266,7 +325,7 @@ function GuidePage({
       }
       // Else in every channel.
       const all: View = { kind: "all" };
-      const everywhere = sectionsOf(all, groups, start.data, "", names);
+      const everywhere = sectionsOf(all, groups, startShown, "", names);
       const there = await tryIn(everywhere);
       if (there !== null) {
         setFindText("");
@@ -285,6 +344,8 @@ function GuidePage({
   const jumpRef = useRef(jump);
   jumpRef.current = jump;
   useEffect(() => {
+    // The grid has no rows to go to: a number is typed on the guide.
+    if (grid) return;
     const listener = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       const target = event.target instanceof Element ? event.target : null;
@@ -317,7 +378,7 @@ function GuidePage({
       document.removeEventListener("keydown", listener);
       clearTimeout(timer.current);
     };
-  }, []);
+  }, [grid]);
 
   // ---- The pills ----
   const choose = (next: View) => {
@@ -347,7 +408,7 @@ function GuidePage({
   };
   let pills: ReactNode = null;
   if (many) {
-    const quick = start.data?.groups ?? [];
+    const quick = startShown?.groups ?? [];
     const chosen = view.kind === "group" && !quick.includes(view.id) ? view.id : null;
     pills = (
       <div className="lv-groups lv-groups-many" role="group" aria-label={t("guide.show")}>
@@ -394,10 +455,31 @@ function GuidePage({
     many &&
     view.kind === "start" &&
     !find &&
-    !!start.data &&
+    !!startShown &&
     groups.favorites === 0 &&
     groups.recent === 0 &&
-    !start.data.pinned;
+    !startShown.pinned;
+  // Watched most in the home this week, beside the first look.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const every = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(every);
+  }, []);
+  const hour = Math.floor(now / 3_600_000) * 3_600_000;
+  const watchedMost = useQuery({
+    queryKey: ["live", "guide", "watched-most", hour],
+    enabled: first,
+    staleTime: 60_000,
+    placeholderData: keepPreviousData,
+    retry: false,
+    queryFn: () =>
+      call(
+        api.GET("/api/v1/live/guide", {
+          params: { query: { watched_most: true, limit: POPULAR, from: hour, to: hour + 2 * 3_600_000 } },
+        }),
+      ),
+  });
+  const popular = first ? (watchedMost.data?.rows ?? []) : [];
   const found = sections[0]?.kind === "found";
   const dayDate = new Date(window.day);
   const dayName =
@@ -420,41 +502,47 @@ function GuidePage({
     <>
       <div className="lv-controls">
         <div className="lv-bar">
-          <div className="lv-day" role="group" aria-label={t("guide.day")}>
-            <button
-              type="button"
-              className="lv-icon-btn"
-              aria-label={t("guide.earlier")}
-              aria-disabled={day === 0 || undefined}
-              onClick={() => day > 0 && setDay(day - 1)}
-            >
-              <Icon name="left" className="lv-icon" />
-            </button>
-            <span className="lv-day-name" aria-live="polite">
-              <strong>{dayName}</strong>
-              <small>{dayLine}</small>
-            </span>
-            <button
-              type="button"
-              className="lv-icon-btn"
-              aria-label={t("guide.later")}
-              aria-disabled={day === DAYS - 1 || undefined}
-              onClick={() => day < DAYS - 1 && setDay(day + 1)}
-            >
-              <Icon name="right" className="lv-icon" />
-            </button>
-          </div>
-          <button
-            type="button"
-            className="lv-btn secondary small lv-now"
-            onClick={() => {
-              setDay(0);
-              setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
-            }}
-          >
-            <Icon name="clock" className="lv-icon" />
-            {t("guide.now")}
-          </button>
+          {grid ? (
+            <p className="lv-bar-note">{t("grid.onNowAt", { time: timeOfDay(now) })}</p>
+          ) : (
+            <>
+              <div className="lv-day" role="group" aria-label={t("guide.day")}>
+                <button
+                  type="button"
+                  className="lv-icon-btn"
+                  aria-label={t("guide.earlier")}
+                  aria-disabled={day === 0 || undefined}
+                  onClick={() => day > 0 && setDay(day - 1)}
+                >
+                  <Icon name="left" className="lv-icon" />
+                </button>
+                <span className="lv-day-name" aria-live="polite">
+                  <strong>{dayName}</strong>
+                  <small>{dayLine}</small>
+                </span>
+                <button
+                  type="button"
+                  className="lv-icon-btn"
+                  aria-label={t("guide.later")}
+                  aria-disabled={day === DAYS - 1 || undefined}
+                  onClick={() => day < DAYS - 1 && setDay(day + 1)}
+                >
+                  <Icon name="right" className="lv-icon" />
+                </button>
+              </div>
+              <button
+                type="button"
+                className="lv-btn secondary small lv-now"
+                onClick={() => {
+                  setDay(0);
+                  setGoTo((g) => ({ row: 0, n: (g?.n ?? 0) + 1 }));
+                }}
+              >
+                <Icon name="clock" className="lv-icon" />
+                {t("guide.now")}
+              </button>
+            </>
+          )}
           <label className="lv-find">
             <Icon name="search" className="lv-icon" />
             <input
@@ -469,10 +557,14 @@ function GuidePage({
         {pills}
       </div>
       {first && (
-        <section className="lv-start" aria-labelledby="lv-start-h">
+        <section className={popular.length > 0 ? "lv-start has-pop" : "lv-start"} aria-labelledby="lv-start-h">
           <div className="lv-start-text">
             <h2 id="lv-start-h">{t("first.title", { count: total, shown: count(total) })}</h2>
-            <p>{start.data.groups.length > 0 ? t("first.line") : t("first.lineNoPicks")}</p>
+            <p>
+              {startShown.groups.length > 0 ? t("first.line") : t("first.lineNoPicks")}
+              {/* A number is typed on the guide; on the grid, once it's built there. */}
+              {!grid && ` ${t("first.typeNumber")}`}
+            </p>
             <div className="lv-start-ways">
               <button type="button" className="lv-btn secondary" onClick={() => setPicker(true)}>
                 <Icon name="guide" className="lv-icon" />
@@ -480,6 +572,34 @@ function GuidePage({
               </button>
             </div>
           </div>
+          {popular.length > 0 && (
+            <div className="lv-start-pop">
+              <h3>{t("first.watchedMost")}</h3>
+              <ul>
+                {popular.map((row) => {
+                  const c = row.channel;
+                  const label = c.number ? `${c.number} ${c.name}` : c.name;
+                  const on = row.programs.find((p) => p.start <= now && now < p.stop);
+                  return (
+                    <li key={c.id}>
+                      <Link
+                        to={`/live/watch/${c.id}`}
+                        state={{ name: c.name, number: c.number, logo: c.logo, group: c.group }}
+                      >
+                        <ChannelLogo id={c.id} name={c.name} logo={c.logo} offline={c.offline} className="lv-logo" />
+                        <span>
+                          <b>{label}</b>
+                          <small>
+                            {on ? on.title : row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}
+                          </small>
+                        </span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
         </section>
       )}
       {found && sections[0]?.total === 0 ? (
@@ -497,6 +617,26 @@ function GuidePage({
         </EmptyState>
       ) : sections.length === 0 ? (
         <p className="lv-sect-none">{t("guide.noneYet")}</p>
+      ) : grid ? (
+        <ChannelGrid
+          sections={sections}
+          capped={sections.length > 1}
+          noneLine={noneLine}
+          onSeeAll={(section) =>
+            choose(
+              section.kind === "favorites"
+                ? { kind: "favorites" }
+                : section.kind === "recent"
+                  ? { kind: "recent" }
+                  : section.filter.group
+                    ? { kind: "group", id: section.filter.group }
+                    : { kind: "all" },
+            )
+          }
+          onStar={(channel, on) => void star(channel, on)}
+          stars={stars}
+          marks={marks}
+        />
       ) : (
         <div className="lv-guide-wrap">
           <Guide
@@ -519,20 +659,22 @@ function GuidePage({
           )}
         </div>
       )}
-      <p className="lv-guide-foot">
-        {t("guide.foot", {
-          count: total,
-          shown: count(total),
-          reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }),
-        })}
-      </p>
+      {!grid && (
+        <p className="lv-guide-foot">
+          {t("guide.foot", {
+            count: total,
+            shown: count(total),
+            reach: new Date(dayWindow(DAYS - 1).day).toLocaleDateString(locale(), { weekday: "long" }),
+          })}
+        </p>
+      )}
       <p className="sr-only" role="status">
         {said}
       </p>
       {picker && (
         <Picker
           groups={groups}
-          start={start.data as Start | undefined}
+          start={startShown}
           view={view}
           onChoose={(next) => {
             setPicker(false);

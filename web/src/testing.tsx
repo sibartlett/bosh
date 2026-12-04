@@ -6,6 +6,8 @@ import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { App } from "./App";
+import { forgetPins } from "./live/guide/pins";
+import { forgetListWait } from "./player/layer";
 import { forgetRemote } from "./remote/socket";
 
 export type Handler = (
@@ -75,7 +77,9 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   // A page newly loaded: no socket from a test before, and a stand-in for
   // one unless the test set its own (`remoteSockets`).
   forgetRemote();
-  if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets();
+  forgetListWait();
+  forgetPins();
+  if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
   const Wrap = strict ? StrictMode : Fragment;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   at.visited = [];
@@ -189,12 +193,23 @@ export class FakeSocket {
   }
 }
 
-/** Stands in for WebSocket: the sockets the client opened, newest last. */
-export function remoteSockets(): FakeSocket[] {
+/**
+ * Stands in for WebSocket: the sockets the client opened, newest last.
+ * `answers`, each is taken at once and lists no other device, as a server
+ * of an account with none does: a test that drives the socket itself
+ * leaves it out.
+ */
+export function remoteSockets({ answers = false }: { answers?: boolean } = {}): FakeSocket[] {
   const opened: FakeSocket[] = [];
   class Socket extends FakeSocket {
     constructor(url: string) {
       super(url, opened);
+      if (answers)
+        setTimeout(() => {
+          if (this.readyState !== 0) return;
+          this.accept();
+          this.say({ type: "targets", targets: [] });
+        }, 0);
     }
   }
   vi.stubGlobal("WebSocket", Socket);

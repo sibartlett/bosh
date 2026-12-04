@@ -44,3 +44,35 @@
 html.tv .live-row:focus-within {
   background: var(--color-tint-soft);
 }
+
+/* A provider's connections in use: a mark a connection, filled while it's used,
+   then how many and who holds each. */
+.lva-conn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.lva-conn > span:last-child {
+  display: grid;
+  line-height: 1.35;
+}
+.lva-conn small {
+  font-size: var(--text-sm);
+  color: var(--color-muted);
+}
+.lva-meter {
+  display: inline-flex;
+  gap: 3px;
+  flex: none;
+}
+.lva-meter i {
+  width: 14px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  background: var(--color-well);
+  box-shadow: inset 0 0 0 1px var(--color-line-control);
+}
+.lva-meter i.on {
+  background: var(--color-primary-soft);
+  box-shadow: none;
+}

@@ -799,6 +799,11 @@ pub(crate) struct SwitchRequest {
     /// which after switching would be refused. Taken once switched.
     #[serde(default)]
     playback: Option<LastPosition>,
+    /// The player's own id for this device: the profile before's channel
+    /// on it stops, once switched. A switch refused (a wrong PIN) leaves it
+    /// playing.
+    #[serde(default)]
+    device: Option<Uuid>,
 }
 
 /// Switches this session to another profile of the account
@@ -833,6 +838,9 @@ pub(crate) async fn switch(
     match state.accounts.switch_profile(&viewer, request.profile, request.pin.as_deref()).await {
         Ok(me) => {
             crate::play::stop_at(&state, viewer.profile, request.playback).await;
+            if let (Some(device), Some(tuning)) = (request.device, state.tuning.get()) {
+                tuning.leave_device(viewer.profile, device);
+            }
             Json(me_info(&state, me).await).into_response()
         }
         Err(err) => error(err),
