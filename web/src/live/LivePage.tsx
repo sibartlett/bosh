@@ -18,6 +18,7 @@ import { isAdmin } from "../shell";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton } from "../ui";
 import { myGroupsQuery } from "./data";
 import { ChannelGrid } from "./guide/ChannelGrid";
+import { pinQueue } from "./guide/pins";
 import { Guide } from "./guide/Guide";
 import { Picker } from "./guide/Picker";
 import { ProgramDialog } from "./guide/ProgramDialog";
@@ -243,20 +244,17 @@ function GuidePage({
   // made from the last list the server took: one refused isn't sent again
   // by the next. What's drawn is the server's answer with the pins still
   // to send on it, so a refetch meanwhile (the window refocused) undoes
-  // none. They go on when the guide does (a channel opened); after a switch
-  // of profile, none is sent as the next profile's.
-  const pinning = useRef<{ chain: Promise<void>; queued: number; taken: string[] | null }>({
-    chain: Promise.resolve(),
-    queued: 0,
-    taken: null,
-  });
+  // none. They go on when the guide does (a channel opened), and a guide
+  // opened again joins them; after a switch of profile, none is sent as the
+  // next profile's.
+  const pinning = pinQueue(profile);
   const switched = () => {
     const now = client.getQueryData<Me>(meQuery.queryKey)?.profile.id;
     return now !== undefined && now !== profile;
   };
   const [pending, setPending] = useState<readonly Pin[]>([]);
   const pin = (group: string, on: boolean) => {
-    const q = pinning.current;
+    const q = pinning;
     const asked: Pin = { group, on };
     q.queued += 1;
     setPending((was) => [...was, asked]);
@@ -288,7 +286,7 @@ function GuidePage({
   };
   const startShown = useMemo((): Start | undefined => {
     if (!start.data || pending.length === 0) return start.data;
-    const base = pinning.current.taken ?? pinsOf(start.data);
+    const base = pinning.taken ?? pinsOf(start.data);
     const groups = pending.reduce(pinned, base);
     // None left: the administrators' Start here comes back, as the server says.
     return groups.length > 0 ? { ...start.data, groups, pinned: true } : start.data;

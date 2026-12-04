@@ -2576,7 +2576,8 @@ channels) or every group.
 - **A number typed** on the guide shows a `night` badge in the panel's
   corner, "Channel **104**". It goes there when typing stops (1.3 s), or
   at Enter, else says "No channel 9999".
-- **The channel grid pages**: in Your channels a dozen a group with "See
+- **The channel grid pages**: where it shows several sections (Your
+  channels, or every group of a small lineup) a dozen a group with "See
   all 312 in Sport"; a group or what Find found, 60 at a time ("Showing
   60 of 412", Show 60 more).
 

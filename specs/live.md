@@ -604,7 +604,8 @@ Wave 2 settled these:
   `410` with `reason: replaced`. A film on the device ends the same way,
   once the channel plays, so a channel that fails to start leaves the film
   playing; through the transcoder, as soon as the channel's tuner sends,
-  before its HLS needs the slot the film's conversion holds. Watching records the channel for Recently watched, and counts
+  before its HLS needs the slot the film's conversion holds (so a channel
+  whose HLS then can't be made has ended it). Watching records the channel for Recently watched, and counts
   it for the home's Watched most (`live_plays`: a count a channel a day,
   not whose, kept a week).
 - **How it's sent.** The raw MPEG-TS (`/live/streams/{key}/stream.ts`)

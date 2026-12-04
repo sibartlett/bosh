@@ -6,6 +6,7 @@ import { Fragment, StrictMode, useLayoutEffect } from "react";
 import { vi } from "vitest";
 import { MemoryRouter, useLocation, useNavigate } from "react-router";
 import { App } from "./App";
+import { forgetPins } from "./live/guide/pins";
 import { forgetListWait } from "./player/layer";
 import { forgetRemote } from "./remote/socket";
 
@@ -77,6 +78,7 @@ export function start(path = "/", { strict = false, state }: { strict?: boolean;
   // one unless the test set its own (`remoteSockets`).
   forgetRemote();
   forgetListWait();
+  forgetPins();
   if (!(globalThis.WebSocket as unknown as { fake?: boolean } | undefined)?.fake) remoteSockets({ answers: true });
   const Wrap = strict ? StrictMode : Fragment;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

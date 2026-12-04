@@ -556,11 +556,28 @@ impl Tuning {
         };
         // The channel plays: a film on the device ends now, before the
         // channel's HLS needs the transcoder its conversion holds (a box
-        // with one hardware session). A channel that didn't start left it
-        // playing.
+        // with one hardware session). Not where it would be refused anyway
+        // (a later zap on the device, the streams limit), which leaves the
+        // film playing; a channel whose HLS can't be made then has ended it.
         if delivery == Delivery::Hls
             && let Some(plays) = inner.plays.get()
         {
+            let refused = {
+                let state = inner.state();
+                let later = state
+                    .sessions
+                    .values()
+                    .any(|s| s.viewer.profile == watch.viewer.profile && s.device == watch.device && s.zap > zap);
+                if later {
+                    Some(TuneError::Replaced)
+                } else {
+                    watch.streams.and_then(|most| inner.check_streams(&state, &watch, most).err())
+                }
+            };
+            if let Some(err) = refused {
+                inner.linger_if_unwatched(&tuner);
+                return Err(err);
+            }
             plays.end_device(watch.viewer.profile, watch.device).await;
         }
         if delivery == Delivery::Hls
@@ -704,7 +721,12 @@ impl Tuning {
             let state = self.0.state();
             match state.sessions.get(&id).filter(|s| s.viewer.profile == profile) {
                 Some(session) => {
-                    (session.tuner.clone(), session.smaller.is_some() || session.own_smaller, session.max_height)
+                    // Moved to the 1080p feed for it, while it's still on one (a failover may have left it).
+                    let on_own = session.own_smaller && {
+                        let feed = session.tuner.state().feed;
+                        session.tuner.feeds.get(feed).is_some_and(|f| f.quality == Some(Quality::Fhd))
+                    };
+                    (session.tuner.clone(), session.smaller.is_some() || on_own, session.max_height)
                 }
                 None => return Err(gone_by_id(&state, profile, id)),
             }
@@ -1745,7 +1767,7 @@ fn holding(state: &State, provider: Uuid, except: Option<Uuid>, replaced: Option
     state
         .tuners
         .values()
-        .filter(|t| Some(t.id) != except && t.provider() == Some(provider))
+        .filter(|t| Some(t.id) != except && t.holds(provider))
         .map(|t| {
             let recording = state.recordings.contains_key(&t.id);
             let watched = state.sessions.values().any(|s| s.tuner.id == t.id && Some(s.id) != replaced)
@@ -1994,6 +2016,7 @@ impl Inner {
                 last_activity: now,
                 rate: (now, 0, 0),
                 switch_to: None,
+                leaving: None,
             }),
             stop: watch::channel(false).0,
             kick: Notify::new(),
@@ -2158,6 +2181,8 @@ impl Inner {
             let in_use = uses(&held, &holding(&held, feed.provider, Some(tuner.id), None), feed.provider);
             if decide(Holder::LocalViewers, limit, reserve, &in_use) == Decision::Free {
                 let mut state = tuner.state();
+                let left = tuner.feeds[state.feed].provider;
+                state.leaving = (left != feed.provider).then_some(left);
                 state.feed = index;
                 state.provider = provider;
                 state.provider_name = name;

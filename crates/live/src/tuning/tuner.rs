@@ -81,6 +81,9 @@ pub(crate) struct TunerState {
     /// pulled ([`super::Tuning::smaller`]). The pull leaves the connection
     /// it reads and clears it as it starts on the new one.
     pub switch_to: Option<usize>,
+    /// The provider of the feed it was moved off, whose connection the pull
+    /// still holds until it leaves it: counted as held there till then.
+    pub leaving: Option<Uuid>,
 }
 
 impl Tuner {
@@ -123,6 +126,14 @@ impl Tuner {
         let stopped = *self.stop.borrow();
         let state = self.state();
         (!state.ended && !stopped).then(|| self.feeds[state.feed].provider)
+    }
+
+    /// Whether it holds a connection of `provider`'s: its feed's, or the one
+    /// it was just moved off and hasn't let go yet.
+    pub fn holds(&self, provider: Uuid) -> bool {
+        let stopped = *self.stop.borrow();
+        let state = self.state();
+        !state.ended && !stopped && (self.feeds[state.feed].provider == provider || state.leaving == Some(provider))
     }
 
     /// Stops the pull; the sweep, or whoever stopped it, takes it away.
@@ -180,9 +191,12 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         }
         let (index, provider) = {
             let mut state = tuner.state();
-            // Starting on the feed it was moved to.
+            // Starting on the feed it was moved to: the connection it left
+            // is closed, and it isn't connected till the new one sends.
             if state.switch_to == Some(state.feed) {
                 state.switch_to = None;
+                state.leaving = None;
+                state.connected = false;
             }
             (state.feed, state.provider.clone())
         };
@@ -190,6 +204,12 @@ pub(crate) async fn pull(inner: Arc<Inner>, tuner: Arc<Tuner>, mut writer: Write
         let before = tuner.state().bytes_in;
         let outcome =
             attempt(&inner, &tuner, index, provider.as_ref(), &feed, &mut writer, &mut stop, &mut played).await;
+        // Moved meanwhile (`to_own_smaller`), whatever ended the connection
+        // it read: to the new feed, as a new stream.
+        let outcome = match outcome {
+            Outcome::Refused(_) | Outcome::NotFound | Outcome::Broke(_) if moved_off(&tuner, index) => Outcome::Switch,
+            outcome => outcome,
+        };
         let got = tuner.state().bytes_in - before;
         if got >= WORKED_BYTES {
             failures = 0;

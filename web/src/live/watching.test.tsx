@@ -685,6 +685,43 @@ test("pins still to send are sent after the guide goes", async () => {
   ]);
 });
 
+test("a guide opened again while a pin is still sent pins after it", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "PUT /api/v1/live/pins": () => ({ status: 204 }),
+  });
+  const waiting: (() => void)[] = [];
+  const fetched = globalThis.fetch;
+  vi.stubGlobal("fetch", async (request: Request) => {
+    if (request.method === "PUT" && new URL(request.url).pathname === "/api/v1/live/pins")
+      await new Promise<void>((done) => waiting.push(done));
+    return fetched(request);
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Groups" })).getByRole("button", { name: "Pin Group 3" }),
+  );
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  // Away and back, Group 3 still being sent: Group 5 is pinned after it, beside it.
+  act(() => at.navigate("/"));
+  act(() => at.navigate("/live"));
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Groups" })).getByRole("button", { name: "Pin Group 5" }),
+  );
+  act(() => waiting.shift()?.());
+  await waitFor(() => expect(waiting).toHaveLength(1));
+  act(() => waiting.shift()?.());
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([
+      { groups: ["g3"] },
+      { groups: ["g3", "g5"] },
+    ]),
+  );
+});
+
 test("the grid says why a view of one section is empty", async () => {
   signedIn({
     "GET /api/v1/live/guide": (_, url) =>

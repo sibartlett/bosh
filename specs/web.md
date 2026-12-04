@@ -743,9 +743,11 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
   the guide; Watch (while on), Record and Record series (where the profile
   records), a link to its work when matched, and its other airings.
 - **Channels** as a grid with what's on now, for zapping, in the same
-  sections as the guide, each channel once. In Your channels, each group
-  shows a dozen and "See all 312 in Sport". A group, or what Find found,
-  shows 60 at a time, with "Showing 60 of 412" and Show 60 more.
+  sections as the guide, each channel once. Where it shows several
+  sections (Your channels, or every group of a small lineup), each shows
+  a dozen and "See all 312 in Sport". One section alone (a group,
+  Favorites, what Find found) shows 60 at a time, with "Showing 60 of
+  412" and Show 60 more, or says why it has none.
 - **Watching** a channel: the live player with the pause buffer (pause,
   rewind within it, back to live; [live.md](live.md#pausing-and-rewinding)),
   channel up and down, and the guide over the picture.

@@ -523,6 +523,7 @@ impl Live {
             )
             .execute(&mut *tx)
             .await?;
+            sqlx::query!("DELETE FROM live_plays WHERE channel_id = ?1", id).execute(&mut *tx).await?;
             sqlx::query!("DELETE FROM live_apart WHERE (channel_a = ?1 AND channel_b = ?2) OR (channel_a = ?2 AND channel_b = ?1)", id, into)
                 .execute(&mut *tx)
                 .await?;
