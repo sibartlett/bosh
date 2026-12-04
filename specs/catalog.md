@@ -646,7 +646,9 @@ Kept per profile, on works, never on copies or files:
   default, `added` or `updated`; `q`: the words a name holds, accents and
   case aside),
   `/api/v1/collections/{id}` (and `/works`, `/works/{work}`,
-  `/works/{work}/position`), `/api/v1/works/{id}/collections`,
+  `/works/{work}/position`: a move in one listed in another order, by
+  title say, is from the order it's listed in, which becomes its own
+  order then, not before), `/api/v1/works/{id}/collections`,
   `/api/v1/playlists` (and `/{id}`, `/{id}/entries`,
   `/{id}/entries/{entry}`, `/{id}/entries/{entry}/position`),
   `/api/v1/works/{id}/playlists`, and
@@ -680,9 +682,8 @@ listed, so its works follow the library:
 - Rules are kept as data (JSON, versioned), checked when saved, and
   evaluated by the same query code as listings, with the profile's limits
   applied as always.
-- **Labels** in a rule are for those who see labels: administrators, an
-  account's main profile, and a profile without limits
-  ([accounts.md](accounts.md#limits)). Saving
+- **Labels** in a rule are for those who see labels: administrators and
+  an account's main profile ([accounts.md](accounts.md#limits)). Saving
   a playlist rule with a label condition from any other profile answers
   `422` naming the condition, and the builder doesn't offer it.
 - **Checking** names what's wrong, so the editor can draw it on the

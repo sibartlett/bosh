@@ -233,7 +233,6 @@ async fn invitations_make_accounts_once() {
     assert_eq!(me["profile"]["role"], "member");
     assert_eq!(me["profile"]["name"], "Priya");
     assert_eq!(me["profile"]["main"], true);
-    assert_eq!(me["profile"]["limited"], false, "no limits keep anything from it");
     let (_, account) = call(&s, Method::GET, "/api/v1/account", Some(&priya), None).await;
     assert_eq!(account["home"], true);
 

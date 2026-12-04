@@ -237,16 +237,16 @@ function Library({ id, me }: { id: string; me: Me }) {
   const filterable = library?.kind === "movies" || library?.kind === "shows";
   const noun = (n: number) =>
     library?.kind === "shows" ? t("shows", { count: n, shown: count(n) }) : t("titles", { count: n, shown: count(n) });
+  // Only films are read for now. At the bar's end, so the head and its
+  // sections stay put from tab to tab.
+  const scanNow = isAdmin(me) && library?.kind === "movies" && (
+    <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && t("askingForScan")}>
+      {t("scanNow")}
+    </Button>
+  );
   return (
     <div className="library">
-      <LibraryHead library={library}>
-        {/* Only films are read for now. */}
-        {isAdmin(me) && library?.kind === "movies" && (
-          <Button icon="refresh" onClick={() => scan.mutate()} busy={scan.isPending && t("askingForScan")}>
-            {t("scanNow")}
-          </Button>
-        )}
-      </LibraryHead>
+      <LibraryHead library={library} />
       <Stale
         className="mb-4"
         error={works.isRefetchError ? works.error : scanning && head.isError ? head.error : null}
@@ -257,13 +257,17 @@ function Library({ id, me }: { id: string; me: Me }) {
           library={id}
           filters={filters}
           onChange={setFilters}
+          end={scanNow}
           count={`${scanning ? `${t("scanning")} ` : scan.isSuccess ? `${t("scanQueued")} ` : ""}${total !== undefined ? noun(total) : ""}`}
         />
       ) : (
-        <p className="tools" role="status">
-          {scanning ? `${t("scanning")} ` : scan.isSuccess && `${t("scanQueued")} `}
-          {total !== undefined && t("titles", { count: total, shown: count(total) })}
-        </p>
+        <div className="tools filter-tools">
+          <span role="status">
+            {scanning ? `${t("scanning")} ` : scan.isSuccess && `${t("scanQueued")} `}
+            {total !== undefined && t("titles", { count: total, shown: count(total) })}
+          </span>
+          {scanNow && <span className="tools-end">{scanNow}</span>}
+        </div>
       )}
       {scan.error && <Problem error={scan.error} />}
       {nextFailed && <Problem error={nextFailed} />}

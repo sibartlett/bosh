@@ -9,8 +9,11 @@
 //! artist, a book…), never a season, an episode or an extra: what's saved
 //! to watch is the show. A rating is for any kind.
 
+use std::collections::HashSet;
+
 use uuid::Uuid;
 
+use crate::played::as_json;
 use crate::watched::{DataField, PeopleChange, next_seq};
 use crate::{Access, Catalog, CatalogError, WorkSummary, now_ms};
 
@@ -45,6 +48,21 @@ fn listable(kind: &str, has_parent: bool) -> bool {
 }
 
 impl Catalog {
+    /// Those of `works` My List can hold, as [`Catalog::set_listed`]
+    /// decides: at the top of their tree, not extras. Clients ask this
+    /// rather than guess from the kind.
+    pub async fn listable(&self, works: &[Uuid]) -> Result<HashSet<Uuid>, CatalogError> {
+        let wanted = as_json(works);
+        let rows = sqlx::query!(
+            r#"SELECT id AS "id!: Uuid", kind, parent_id IS NOT NULL AS "has_parent!: bool"
+               FROM works WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            wanted
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows.into_iter().filter(|r| listable(&r.kind, r.has_parent)).map(|r| r.id).collect())
+    }
+
     /// Puts `work` in `profile`'s My List, or takes it out: what it did,
     /// `None` if there's no such work. A work already so is left as it
     /// is, keeping when it was added. Refused for a work My List doesn't

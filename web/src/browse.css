@@ -1339,17 +1339,23 @@ progress.scan-bar.is-done::-moz-progress-bar {
 
 /* A library's Filters (libraryFilters.tsx): the button beside the count,
    its panel, and the chosen filters as chips that take themselves off. */
+/* The bar above a library's grid, as the Collections tab's is
+   (DESIGN.md, a library's Collections tab): its controls 40px tall, the
+   count after them, and what an administrator does at its end. */
 .filter-tools {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
 }
+.tools-end {
+  margin-inline-start: auto;
+}
 .filter-toggle {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 40px;
   padding: 6px 12px;
   border: 1px solid var(--color-line-control);
   border-radius: var(--radius-full);

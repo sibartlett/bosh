@@ -966,9 +966,18 @@ impl Playback {
             }
         };
         let Some(items) = items else { return Ok(Vec::new()) };
-        // After where the last played is, else its first place in it.
+        // After where the last played is, else its first place in it. An
+        // episode played for a whole show in it stands at the show's place.
+        let show_of_last = match last {
+            Some((work, at)) if at.is_none_or(|at| items.works.get(at) != Some(&work)) => {
+                let titles = self.inner_catalog().queue_titles(access, &[work]).await?;
+                titles.into_iter().find(|t| t.id == work).and_then(|t| t.show_id)
+            }
+            _ => None,
+        };
         let at = last.and_then(|(work, at)| {
-            at.filter(|at| items.works.get(*at) == Some(&work)).or_else(|| items.works.iter().position(|w| *w == work))
+            let here = |w: &Uuid| *w == work || show_of_last == Some(*w);
+            at.filter(|at| items.works.get(*at).is_some_and(here)).or_else(|| items.works.iter().position(here))
         });
         let after = at.map_or(0, |at| at + 1);
         let candidates: Vec<(usize, Uuid)> =
@@ -981,8 +990,20 @@ impl Playback {
             let works: Vec<Uuid> = page.iter().map(|(_, w)| *w).collect();
             let titles = self.inner_catalog().queue_titles(access, &works).await?;
             for (at, work) in page {
-                if let Some(title) = titles.iter().find(|t| t.id == *work).filter(|t| queueable(t, &today)) {
+                let Some(title) = titles.iter().find(|t| t.id == *work) else { continue };
+                // A whole show queues its next episode in turn
+                // (playback.md#the-queue).
+                if title.kind == "show" {
+                    if let Some(episode) = self.show_stand_in(profile, access, title.id, &today).await?
+                        && !queued.contains(&episode.id)
+                    {
+                        next.push((*at, episode));
+                    }
+                } else if queueable(title, &today) {
                     next.push((*at, title.clone()));
+                }
+                if next.len() >= SOURCE_SHOWN {
+                    break;
                 }
             }
             if next.len() >= SOURCE_SHOWN {
@@ -991,6 +1012,22 @@ impl Playback {
         }
         next.truncate(SOURCE_SHOWN);
         Ok(next)
+    }
+
+    /// The episode a whole show in a list plays for `profile`: what the
+    /// show's Play plays, if it may be queued.
+    async fn show_stand_in(
+        &self,
+        profile: Uuid,
+        access: &Access,
+        show: Uuid,
+        today: &str,
+    ) -> Result<Option<QueueTitle>, QueueError> {
+        let catalog = self.inner_catalog();
+        let episodes = catalog.show_episodes(access, profile, show).await?;
+        let Some(next) = catalog::show_next(&episodes) else { return Ok(None) };
+        let titles = catalog.queue_titles(access, &[next.episode.id]).await?;
+        Ok(titles.into_iter().find(|t| t.id == next.episode.id).filter(|t| queueable(t, today)))
     }
 
     /// A show source's next episodes (catalog.md#next-up) after `last`, the
@@ -1052,10 +1089,13 @@ impl Playback {
     }
 
     /// The titles `works` add, as `access` (and each of `group`'s) sees
-    /// them, in order: a film or an episode itself; a playlist or a
-    /// collection, its items (what isn't queued in it left out). A title it
-    /// doesn't see answers [`QueueError::NotFound`], one never queued
-    /// [`QueueError::NotQueueable`]. [`ADD_AT_MOST`] at most.
+    /// them, in order: a film or an episode itself; a show its next
+    /// episode, a season its episodes; a playlist or a collection, its
+    /// items (what isn't queued in it left out). A title it doesn't see
+    /// answers [`QueueError::NotFound`], one never queued
+    /// [`QueueError::NotQueueable`]; a show or a season with nothing to
+    /// play is that alone, and passed over among others. [`ADD_AT_MOST`]
+    /// at most.
     async fn titles_to_add(
         &self,
         profile: Uuid,
@@ -1079,8 +1119,10 @@ impl Playback {
                     let items = catalog.queue_titles(access, &episodes).await?;
                     let before = titles.len();
                     titles.extend(items.into_iter().filter(|t| queueable(t, &today)).take(room));
-                    // Nothing to play in it: as a title never queued.
-                    if titles.len() == before {
+                    // Nothing to play in it: as a title never queued, alone;
+                    // among others (a list's shows put in Up next), passed
+                    // over.
+                    if titles.len() == before && works.len() == 1 {
                         return Err(QueueError::NotQueueable);
                     }
                     continue;
@@ -1101,13 +1143,20 @@ impl Playback {
                         .ok_or(QueueError::NotFound)?,
                 },
             };
-            // In its order, a title in it twice added twice.
-            let room = ADD_AT_MOST - titles.len();
+            // In its order, a title in it twice added twice, and a whole
+            // show as its next episode.
             let items = catalog.queue_titles(access, &list.works).await?;
-            let items: Vec<&QueueTitle> = items.iter().filter(|t| queueable(t, &today)).collect();
-            titles.extend(
-                list.works.iter().filter_map(|w| items.iter().find(|t| t.id == *w)).map(|t| (*t).clone()).take(room),
-            );
+            for work in &list.works {
+                if titles.len() >= ADD_AT_MOST {
+                    break;
+                }
+                let Some(item) = items.iter().find(|t| t.id == *work) else { continue };
+                if item.kind == "show" {
+                    titles.extend(self.show_stand_in(profile, access, item.id, &today).await?);
+                } else if queueable(item, &today) {
+                    titles.push(item.clone());
+                }
+            }
         }
         // A group's queue takes only what every profile in it sees.
         for other in group {

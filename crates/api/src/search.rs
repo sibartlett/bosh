@@ -76,6 +76,9 @@ pub(crate) struct TitleFound {
     available: bool,
     /// Whether the profile has watched it.
     watched: bool,
+    /// Whether My List can hold it: a work at the top of its tree, not an
+    /// extra (catalog.md#peoples-data).
+    listable: bool,
     /// Its poster, once fetched.
     #[serde(skip_serializing_if = "Option::is_none")]
     poster: Option<PictureInfo>,
@@ -158,6 +161,11 @@ pub(crate) async fn search(
         Ok(stills) => stills,
         Err(err) => return internal(&err),
     };
+    let ids: Vec<Uuid> = found.iter().map(|w| w.id).collect();
+    let listable = match state.catalog.listable(&ids).await {
+        Ok(listable) => listable,
+        Err(err) => return internal(&err),
+    };
     let titles = found
         .into_iter()
         .map(|w| TitleFound {
@@ -171,6 +179,7 @@ pub(crate) async fn search(
             year: w.year,
             available: w.available,
             watched: w.watched,
+            listable: listable.contains(&w.id),
         })
         .collect();
     let people = match state.catalog.find_people(&effective.access, &query.q, limit).await {

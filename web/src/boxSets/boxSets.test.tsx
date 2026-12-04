@@ -38,6 +38,7 @@ const film = (id: string, title: string, year: number, watched = false) => ({
   ids: [],
   watched,
   in_my_list: false,
+  listable: true,
   poster: poster(id),
 });
 

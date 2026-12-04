@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH held AS (\n                 SELECT w.id, cw.position, lower(w.sort_title) AS title,\n                        COALESCE(w.date, CAST(w.year AS TEXT)) AS released,\n                        (SELECT MAX(v.added) FROM library_works v JOIN collections c ON c.id = cw.collection_id\n                         WHERE v.work_id = w.id AND v.library_id = c.library_id) AS added\n                 FROM collection_works cw JOIN works w ON w.id = cw.work_id\n                 WHERE cw.collection_id = ?1\n               )\n               SELECT id AS \"w!: Uuid\" FROM held\n               ORDER BY CASE ?2 WHEN 'title' THEN title WHEN 'release' THEN released IS NULL\n                                WHEN 'added' THEN added IS NULL ELSE 0 END,\n                        CASE ?2 WHEN 'release' THEN IFNULL(released, '') WHEN 'added' THEN -IFNULL(added, 0)\n                                ELSE 0 END,\n                        position, title, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "w!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e6acd79e580c64ed9ab1f05a2a307dfc4ae1545fcf94e870d519ab851e2e7935"
+}

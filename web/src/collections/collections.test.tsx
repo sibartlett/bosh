@@ -31,6 +31,7 @@ const card = (id: string, title: string, year = 2020) => ({
   ids: [],
   watched: false,
   in_my_list: false,
+  listable: true,
 });
 
 const lateNight = {
@@ -425,6 +426,49 @@ test("the editor has no Category, and makes a collection of chosen titles", asyn
   expect(made?.body).toEqual({ title: "Picks", works: [], on_home: false, on_library_home: false });
 });
 
+test("leaving the editor with changes asks first; Cancel and an untouched editor don't", async () => {
+  signedIn({
+    "GET /api/v1/playlists": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/home": () => ({ status: 200, body: { rows: [] } }),
+  });
+  const user = userEvent.setup();
+  start("/playlists/new");
+  const nav = within(await screen.findByRole("navigation", { name: "Main navigation" }));
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  await user.click(nav.getByRole("link", { name: "Home" }));
+  const dialog = await screen.findByRole("dialog", { name: "Leave without saving?" });
+  expect(within(dialog).getByText("The new playlist isn’t made yet.")).toBeTruthy();
+  expect(at.current).toBe("/playlists/new");
+  // Cancel, which has focus, stays with the changes.
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).toBeNull();
+  expect((screen.getByLabelText("Name") as HTMLInputElement).value).toBe("Picks");
+  await user.click(nav.getByRole("link", { name: "Home" }));
+  await user.click(
+    within(await screen.findByRole("dialog", { name: "Leave without saving?" })).getByRole("button", {
+      name: "Leave without saving",
+    }),
+  );
+  await waitFor(() => expect(at.current).toBe("/"));
+
+  // The editor's own Cancel says what it does: no question.
+  cleanup();
+  start("/playlists/new");
+  await user.type(await screen.findByLabelText("Name"), "Picks");
+  await user.click(screen.getAllByRole("link", { name: "Cancel" })[0]!);
+  await waitFor(() => expect(at.current).toBe("/playlists"));
+  expect(screen.queryByRole("dialog", { name: "Leave without saving?" })).toBeNull();
+
+  // Nothing changed: nothing to ask.
+  cleanup();
+  start("/playlists/new");
+  await screen.findByLabelText("Name");
+  await user.click(
+    within(await screen.findByRole("navigation", { name: "Main navigation" })).getByRole("link", { name: "Home" }),
+  );
+  await waitFor(() => expect(at.current).toBe("/"));
+});
+
 test("a member's smart playlist has no Label field", async () => {
   signedIn(
     {
@@ -720,6 +764,23 @@ test("a collection's works load a page at a time, and Shuffle plays from every p
   expect(asked).toEqual(["?limit=200", "?limit=200&after=2", "?limit=200&after=4"]);
 });
 
+test("a collection played in another order puts its shows in Up next, for their next episodes", async () => {
+  const show = (id: string, title: string) => ({ ...card(id, title), kind: "show" });
+  const order = [card("w1", "Alien"), show("s1", "Bluey"), card("w2", "Heat"), show("s2", "Severance")];
+  signedIn({
+    "GET /api/v1/collections/c1": () => ({ status: 200, body: { ...lateNight, count: 4 } }),
+    "GET /api/v1/collections/c1/works": (_, url) => ({ status: 200, body: { ...paged(order, url), total: 4 } }),
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  await screen.findByRole("link", { name: /Severance/ });
+  await user.selectOptions(screen.getByRole("combobox", { name: "Sort" }), "title");
+  await user.click(screen.getByRole("button", { name: "Play" }));
+  await waitFor(() => expect(at.current).toBe("/play/w1"));
+  // Each show is its next episode in turn, as the server puts it in.
+  expect((at.state as { then?: string[] }).then).toEqual(["s1", "w2", "s2"]);
+});
+
 test("a collection's order is changed after the work before it, and Undo puts a removed one back there", async () => {
   let order = [card("w1", "Tenet"), card("w2", "Dune"), card("w3", "Heat")];
   const sent = signedIn({
@@ -771,6 +832,39 @@ test("a collection's order is changed after the work before it, and Undo puts a 
   await user.click(await screen.findByRole("button", { name: "Undo" }));
   await waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/collections/c1/works/w2/position")).toBe(true));
   expect(sent.find((s) => s.route === "PUT /api/v1/collections/c1/works/w2/position")?.body).toEqual({ after: "w1" });
+});
+
+test("Change the order leaves a sorted collection's order alone until something moves", async () => {
+  let sort = "title";
+  const order = [card("w1", "Dune"), card("w2", "Heat"), card("w3", "Tenet")];
+  let asked = 0;
+  const sent = signedIn({
+    "GET /api/v1/collections/c1": () => {
+      asked += 1;
+      return { status: 200, body: { ...lateNight, sort, count: 3 } };
+    },
+    "GET /api/v1/collections/c1/works": (_, url) => ({ status: 200, body: { ...paged(order, url), total: 3 } }),
+    "GET /api/v1/rows/home": () => ({ status: 200, body: { items: [] } }),
+    "GET /api/v1/libraries/l1/rows": () => ({ status: 200, body: { items: [] } }),
+    "PUT /api/v1/collections/c1/works/w3/position": () => {
+      sort = "custom";
+      return { status: 204 };
+    },
+  });
+  const user = userEvent.setup();
+  start("/collections/c1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(await screen.findByRole("button", { name: /Change the order/ }));
+  const list = await screen.findByRole("list", { name: /Late Night/ });
+  await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(3));
+  // Nothing is saved by starting: the collection keeps its sort.
+  expect(sent.some((s) => s.route === "PATCH /api/v1/collections/c1")).toBe(false);
+  const before = asked;
+  await user.click(within(list).getByRole("button", { name: "Move Tenet up" }));
+  await waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/collections/c1/works/w3/position")).toBe(true));
+  expect(sent.find((s) => s.route === "PUT /api/v1/collections/c1/works/w3/position")?.body).toEqual({ after: "w1" });
+  // The move put it in its own order: the collection is read again.
+  await waitFor(() => expect(asked).toBeGreaterThan(before));
 });
 
 /** A playlist of five, its entries three to a page. */

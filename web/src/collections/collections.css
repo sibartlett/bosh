@@ -668,14 +668,6 @@
 .cl-editor select {
   appearance: none;
   padding-right: 36px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--color-ink-soft) 50%),
-    linear-gradient(135deg, var(--color-ink-soft) 50%, transparent 50%);
-  background-position:
-    calc(100% - 19px) 50%,
-    calc(100% - 13px) 50%;
-  background-size: 6px 6px;
-  background-repeat: no-repeat;
 }
 .cl-cond :is(input, select) {
   width: 100%;
@@ -1447,14 +1439,6 @@
   appearance: none;
   min-height: 44px;
   padding: 8px 36px 8px 12px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--color-ink-soft) 50%),
-    linear-gradient(135deg, var(--color-ink-soft) 50%, transparent 50%);
-  background-position:
-    calc(100% - 19px) 50%,
-    calc(100% - 13px) 50%;
-  background-size: 6px 6px;
-  background-repeat: no-repeat;
 }
 @media (max-width: 680px) {
   /* A condition in two lines: field and comparison side by side, then the value. */
@@ -1699,14 +1683,6 @@
   background-color: var(--color-raised);
   color: var(--color-ink);
   font: 400 var(--text-base) var(--font-sans);
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--color-ink-soft) 50%),
-    linear-gradient(135deg, var(--color-ink-soft) 50%, transparent 50%);
-  background-position:
-    calc(100% - 19px) 50%,
-    calc(100% - 13px) 50%;
-  background-size: 6px 6px;
-  background-repeat: no-repeat;
 }
 .cl-sort select:focus-visible,
 .cl-tabtools select:focus-visible,
@@ -1771,7 +1747,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 16px;
-  margin-top: 8px;
 }
 .cl-tabtools label {
   display: flex;
@@ -1780,7 +1755,7 @@
   color: var(--color-ink-soft);
 }
 .cl-tabnew {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .cl-find {
   position: relative;

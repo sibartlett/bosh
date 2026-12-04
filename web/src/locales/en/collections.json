@@ -251,6 +251,13 @@
     "saving": "Saving…",
     "cancel": "Cancel"
   },
+  "leave": {
+    "title": "Leave without saving?",
+    "changes": "Your changes to {{name}} aren’t saved.",
+    "newCollection": "The new collection isn’t made yet.",
+    "newPlaylist": "The new playlist isn’t made yet.",
+    "leave": "Leave without saving"
+  },
   "preview": {
     "title": "What it finds",
     "label": "What the rule finds",

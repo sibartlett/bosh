@@ -369,7 +369,8 @@ time left on the end's status.
 ## Libraries
 
 - Media libraries have three sections, and movie libraries a fourth,
-  **Box sets**. Playlists uses a single list view. **Recommended** shows its server-composed
+  **Box sets**. A library opens on Recommended, from the sidebar, search
+  and a work's way back. Playlists uses a single list view. **Recommended** shows its server-composed
   rows, beginning with Continue Watching for a video library and followed by
   one row per featured collection. **Library** browses all items in a grid or list, and **Collections**
   is one grid of the library's collection posters, A to Z, recently added

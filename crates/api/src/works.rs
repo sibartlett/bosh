@@ -497,6 +497,9 @@ pub(crate) struct WorkDetail {
     /// Whether it's in the profile's My List. Only a work at the top of
     /// its tree (a movie, a show) can be.
     in_my_list: bool,
+    /// Whether My List can hold it: a work at the top of its tree, not an
+    /// extra (catalog.md#peoples-data).
+    listable: bool,
     /// The profile's own rating, 1 to 10 (shown as five stars, halves
     /// allowed); null when it hasn't rated it.
     rating: Option<i64>,
@@ -731,6 +734,7 @@ async fn detail(
         held: data.held.map(ResumeInfo::from),
         duration_ms: work.copies.iter().find_map(|c| c.duration),
         in_my_list: data.listed.is_some(),
+        listable: catalog.listable(&[id]).await?.contains(&id),
         rating: data.rating,
         copies,
     }))

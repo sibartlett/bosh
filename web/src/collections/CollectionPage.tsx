@@ -153,20 +153,10 @@ function Collection_({ id, me }: { id: string; me: Me }) {
       setNote({ text: (error as Error).message });
     }
   };
-  // Change the order moves works in the collection's own order: one a tool
-  // keeps sorted (by title, say) is put in its own order first.
-  const startOrdering = async () => {
-    if (collection.sort !== "custom") {
-      try {
-        const answer = await change.collection(id, { sort: "custom" });
-        client.setQueryData(collectionQuery(id).queryKey, answer);
-        // The custom order cached before is the old one: read anew when shown.
-        client.removeQueries({ queryKey: ["collection-works", id, "custom"] });
-      } catch (error) {
-        setNote({ text: (error as Error).message });
-        return;
-      }
-    }
+  // Change the order moves works in the order the collection is listed in.
+  // One a tool keeps sorted (by title, say) takes that order as its own at
+  // the first move, on the server: starting changes nothing anyone sees.
+  const startOrdering = () => {
     setSort("custom");
     setOrdering(true);
   };
@@ -234,7 +224,7 @@ function Collection_({ id, me }: { id: string; me: Me }) {
                 collection={collection}
                 libraryName={library?.name ?? ""}
                 ordering={ordering}
-                onOrder={() => void startOrdering()}
+                onOrder={startOrdering}
                 onNote={setNote}
                 onDeleted={() =>
                   void navigate(library ? `/libraries/${library.id}/collections` : "/", {
@@ -326,6 +316,8 @@ function Collection_({ id, me }: { id: string; me: Me }) {
               } catch (error) {
                 setNote({ text: (error as Error).message });
               }
+              // The first move puts a sorted one in its own order.
+              if (collection.sort !== "custom") void info.refetch();
               await works.refetch();
             }}
             onRemove={async (row, at) => {

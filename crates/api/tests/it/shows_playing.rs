@@ -2,7 +2,8 @@
 //! played and resumed, Next up past specials, missing and to-air episodes
 //! and double episodes, Continue Watching's episode cards, a season and a
 //! show marked with Undo, limits by the labels on an episode, a season or
-//! the show, and the queue carrying on through a show. The files are
+//! the show, and the queue carrying on through a show, and a whole show
+//! in a playlist. The files are
 //! scanned from folders, matched on a local stand-in for TMDB and probed.
 
 #![allow(clippy::unwrap_used)]
@@ -738,4 +739,60 @@ async fn the_queue_carries_on_through_the_show() {
     // From a special, the next special.
     let session = s.play(s0e1, from).await["session"].as_str().unwrap().to_owned();
     assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e2]);
+}
+
+/// A whole show in a playlist queues its next episode for the profile, in
+/// turn, as the queue's source and when the playlist is added; once that
+/// episode plays, the playlist carries on after the show
+/// (playback.md#the-queue).
+#[tokio::test]
+async fn a_whole_show_in_a_playlist_queues_its_next_episode_in_turn() {
+    let s = server().await;
+    let [s1e1, s1e3, s0e1, s0e2] =
+        [s.episode(1, 1).await, s.episode(1, 3).await, s.episode(0, 1).await, s.episode(0, 2).await];
+    s.watched(SAM.profile, s1e1).await;
+    let playlist = Uuid::from_u128(600);
+    let mut tx = s.db.write().await.unwrap();
+    sqlx::query("INSERT INTO playlists (id, profile_id, title, created, seq) VALUES (?1, ?2, 'Mine', 0, 0)")
+        .bind(playlist)
+        .bind(SAM.profile)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    for (position, work) in [s0e2, s.show, s0e1].iter().enumerate() {
+        sqlx::query("INSERT INTO playlist_entries (id, playlist_id, work_id, position) VALUES (?1, ?2, ?3, ?4)")
+            .bind(Uuid::from_u128(700 + position as u128))
+            .bind(playlist)
+            .bind(work)
+            .bind(position as f64)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    tx.commit().await.unwrap();
+
+    let from = json!({ "from": { "kind": "playlist", "id": playlist, "at": 0 } });
+    let session = s.play(s0e2, from).await["session"].as_str().unwrap().to_owned();
+    let queue = s.queue(&session).await;
+    assert_eq!(works(&queue["source"]["next"]), [s1e3, s0e1], "the show by its next episode: {queue}");
+
+    // Added, the show is its next episode too.
+    let added = s
+        .send(
+            "sam",
+            Method::POST,
+            &format!("/api/v1/playback/{session}/queue"),
+            Some(json!({ "works": [playlist], "at": "last" })),
+        )
+        .await;
+    assert_eq!(added.status(), StatusCode::OK);
+    assert_eq!(works(&json(added).await["next"]), [s0e2, s1e3, s0e1]);
+    s.send("sam", Method::DELETE, &format!("/api/v1/playback/{session}/queue"), None).await;
+
+    // Its episode played, the playlist goes on after the show, not from
+    // its start.
+    let queue = s.queue(&session).await;
+    let body = json!({ "entry": queue["source"]["next"][0]["id"], "replaces": session });
+    let session = s.play(s1e3, body).await["session"].as_str().unwrap().to_owned();
+    assert_eq!(works(&s.queue(&session).await["source"]["next"]), [s0e1]);
 }

@@ -202,14 +202,14 @@ fn kept_kinds(q: &Q, kinds: Vec<&'static str>) -> Vec<&'static str> {
 }
 
 /// Whether the caller's profile sees labels, which are its account's to
-/// read: an administrator's, a main profile's, or one no limits keep
-/// anything from (as the server's own API has it).
+/// read: an administrator's, or a main profile's (as the server's own API
+/// has it).
 async fn sees_labels(jellyfin: &Jellyfin, caller: &Caller) -> JfResult<bool> {
     if caller.token.role.is_admin() {
         return Ok(true);
     }
     let me = jellyfin.inner.accounts.me(caller.token.account, caller.token.profile).await?;
-    Ok(me.is_some_and(|me| me.main || me.role != accounts::Role::Member || caller.limits.access.is_everything()))
+    Ok(me.is_some_and(|me| me.main || me.role != accounts::Role::Member))
 }
 
 /// The names among those of `kind` the caller sees whose ids are `ids`.

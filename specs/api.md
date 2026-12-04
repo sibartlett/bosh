@@ -167,8 +167,7 @@ questions](#open-questions)
   stop report would: after either, the player's own stop report is
   refused.
 - Who is signed in (`GET /api/v1/me`, and every sign-in's and switch's
-  answer) carries the profile's picture, whether its limits keep anything
-  from it (`limited`), and the server as they see it:
+  answer) carries the profile's picture, and the server as they see it:
   the owner's name, for the words that name who runs it, and its country,
   where age ratings' countries start.
 - Accounts, profiles, PINs, two-step sign-in, sessions, app tokens and

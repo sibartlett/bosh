@@ -5931,7 +5931,7 @@
         "tags": [
           "household"
         ],
-        "summary": "The server's labels, each once: for administrators and accounts' main\nprofiles, who set limits with them, and profiles no limits keep\nanything from, for their rules. Nobody else reads them.",
+        "summary": "The server's labels, each once: for administrators and accounts' main\nprofiles, who set limits with them. Nobody else reads them.",
         "operationId": "list_labels",
         "responses": {
           "200": {
@@ -5955,7 +5955,7 @@
             }
           },
           "403": {
-            "description": "Neither an administrator, an account's main profile, nor a profile without limits",
+            "description": "Neither an administrator nor an account's main profile",
             "content": {
               "application/json": {
                 "schema": {
@@ -32532,7 +32532,6 @@
           "name",
           "role",
           "main",
-          "limited",
           "appearance",
           "playing"
         ],
@@ -32544,10 +32543,6 @@
           "id": {
             "type": "string",
             "format": "uuid"
-          },
-          "limited": {
-            "type": "boolean",
-            "description": "Its limits keep some libraries or works from it (its own, or its\nmain profile's): a profile without them is treated as an adult's,\nand sees labels (accounts.md#limits)."
           },
           "main": {
             "type": "boolean",
@@ -37900,7 +37895,8 @@
           "kind",
           "title",
           "available",
-          "watched"
+          "watched",
+          "listable"
         ],
         "properties": {
           "available": {
@@ -37914,6 +37910,10 @@
           "kind": {
             "type": "string",
             "description": "`movie`, `show` or `episode` so far; the other kinds of work as\nthey come."
+          },
+          "listable": {
+            "type": "boolean",
+            "description": "Whether My List can hold it: a work at the top of its tree, not an\nextra (catalog.md#peoples-data)."
           },
           "original_title": {
             "type": [
@@ -38540,6 +38540,7 @@
           "available",
           "watched",
           "in_my_list",
+          "listable",
           "copies"
         ],
         "properties": {
@@ -38648,6 +38649,10 @@
               }
             ]
           },
+          "listable": {
+            "type": "boolean",
+            "description": "Whether My List can hold it: a work at the top of its tree, not an\nextra (catalog.md#peoples-data)."
+          },
           "origin": {
             "type": "string",
             "description": "`provider` once matched online, `unidentified` while it's titled\nas its files' names say, or `owners_own`."
@@ -38755,7 +38760,8 @@
           "available",
           "origin",
           "ids",
-          "watched"
+          "watched",
+          "listable"
         ],
         "properties": {
           "available": {
@@ -38815,6 +38821,10 @@
             ],
             "format": "int64",
             "description": "A show's own episodes aired and here that the profile hasn't\nwatched (specials apart): its badge."
+          },
+          "listable": {
+            "type": "boolean",
+            "description": "Whether My List can hold it: a work at the top of its tree, not an\nextra (catalog.md#peoples-data)."
           },
           "origin": {
             "type": "string",
