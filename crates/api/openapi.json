@@ -9870,6 +9870,15 @@
             }
           },
           {
+            "name": "no_region",
+            "in": "query",
+            "description": "Only channels whose group has no region, or that have no group.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "group",
             "in": "query",
             "required": false,
@@ -11540,7 +11549,7 @@
             }
           },
           "422": {
-            "description": "It wasn't skipped or stopped, its program has ended, or its stop is still finishing",
+            "description": "It wasn't skipped or stopped, or its program has ended; or its stop is still finishing (`details.reason`: `still_stopping`), which a moment later it may not be",
             "content": {
               "application/json": {
                 "schema": {

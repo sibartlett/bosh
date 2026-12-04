@@ -104,9 +104,10 @@ export function isMovie(program: Pick<ProgramView, "movie">): boolean {
 /**
  * Don't record one airing. A one-off's rule goes with it; a series' rule
  * skips the airing. One under way is stopped by its recording either way:
- * dropping its rule leaves what's recording now alone.
+ * dropping its rule leaves what's recording now alone. Answers its rule,
+ * as it was, where it has one.
  */
-export async function unrecord(recording: Recording, known: Rule | undefined): Promise<void> {
+export async function unrecord(recording: Recording, known: Rule | undefined): Promise<Rule | undefined> {
   // Its rule, asked for when the rules aren't read yet: a one-off's mustn't be left behind.
   let rule = known;
   if (!rule && recording.rule) {
@@ -129,6 +130,65 @@ export async function unrecord(recording: Recording, known: Rule | undefined): P
   }
   if (recording.state === "recording" || !oneOff)
     await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+  else {
+    // One that started since it was read outlives its rule: it's stopped
+    // too. One still to come went with its rule (`404`).
+    try {
+      await call(api.DELETE("/api/v1/live/recordings/{id}", { params: { path: { id: recording.id } } }));
+    } catch (error) {
+      if (!(error instanceof Failure && error.status === 404)) throw error;
+    }
+  }
+  return rule;
+}
+
+/** How many times, and how far apart, putting back a recording asks while its stop finishes. */
+const STOPPING_TRIES = 6;
+const STOPPING_WAIT_MS = 500;
+
+/** Whether the server refused because a stop is still finishing, which a moment later it may not be. */
+function stillStopping(error: unknown): boolean {
+  return error instanceof Failure && error.status === 422 && error.reason === "still_stopping";
+}
+
+/**
+ * Undoes a skip or a stop: the recording is put back, so its rule records
+ * the program again (a stopped one, the rest of it). Answers the
+ * recording the schedule has for it now; null when it didn't put one
+ * back, or the schedule's still being worked out. A stop takes a moment
+ * to finish, and until then the recording can't be put back: that's
+ * asked again a few times before it's said.
+ */
+export async function putBack(recording: Pick<Recording, "id">): Promise<Recording | null> {
+  for (let tried = 1; ; tried++) {
+    try {
+      const answer = await call(
+        api.POST("/api/v1/live/recordings/{id}/restore", { params: { path: { id: recording.id } } }),
+      );
+      return answer.recording ?? null;
+    } catch (error) {
+      if (tried >= STOPPING_TRIES || !stillStopping(error)) throw error;
+      await new Promise((resolve) => setTimeout(resolve, STOPPING_WAIT_MS));
+    }
+  }
+}
+
+/**
+ * Waits, a few seconds at most, for a stopped recording whose rule went
+ * with it (a one-off's) to finish stopping, so a rule made again for it
+ * doesn't find its connection still held. Putting it back is how the
+ * server says: with its rule gone, nothing's put back, and only a stop
+ * still finishing is refused as that.
+ */
+export async function stopFinished(recording: Pick<Recording, "id">): Promise<void> {
+  try {
+    await putBack(recording);
+  } catch (error) {
+    // Refused for anything but a stop finishing (not skipped, or gone) is
+    // finished; anything else (no answer, a failure) isn't known to be.
+    const finished = error instanceof Failure && (error.status === 404 || error.status === 422);
+    if (!finished || stillStopping(error)) throw error;
+  }
 }
 
 /** A day as the schedule names it: "Today", "Tomorrow", "Thursday" or "Thursday, December 4". */

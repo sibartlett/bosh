@@ -677,8 +677,9 @@ function PauseBuffer() {
   });
   const minutes = settings.data?.buffer_minutes;
   const apps = settings.data?.jellyfin_channels;
+  // Empty while it's the default, so saving it unchanged doesn't pin the default's path.
   const [folder, setFolder] = useEdited(
-    settings.data?.recordings_folder ?? "",
+    settings.data?.recordings_folder_set ? settings.data.recordings_folder : "",
     save.isPending ? (save.variables.body.recordings_folder ?? undefined) : undefined,
   );
   const folderError = fieldError(save.error, "recordings_folder");
@@ -759,7 +760,11 @@ function PauseBuffer() {
                 spellCheck={false}
                 autoCapitalize="off"
                 autoComplete="off"
-                placeholder={t("providers.folderDefault")}
+                // The default's own path while it's the default; it's only shown, never saved.
+                placeholder={
+                  (!settings.data.recordings_folder_set && settings.data.recordings_folder) ||
+                  t("providers.folderDefault")
+                }
                 onChange={(event) => setFolder(event.target.value)}
               />
             )}

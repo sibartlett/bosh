@@ -873,6 +873,13 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     connection (a provider's limit).
   - A series rule skips episodes already in the library; a new-only rule
     takes the guide's New mark.
+  - Coming up's Don't record, Skip this one and Stop say so at its top
+    with Undo: a one-off's rule is made again; a series' airing is put
+    back (`POST /live/recordings/{id}/restore`), and a stopped one records
+    the rest. Undo waits a few seconds for a stop to finish.
+  - The recordings folder's field is empty while the folder is the
+    default (`recordings_folder_set`), so saving it unchanged keeps the
+    default rather than pinning its path.
   - A show's page marks its episodes recording now or to record, with a
     link to Recordings; a recorded copy is a copy like any other, in the
     copies picker and Copies and files, named by its channel and day.
@@ -890,7 +897,8 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     after Test: choose the regions and groups to bring in, starting from
     the server's country, never everything. Later, its card has Choose
     groups, and new groups arrive hidden.
-  - Channels come a page at a time (50), with filters by region, group,
+  - Channels come a page at a time (50), with filters by region (or No
+    region: the groups without one, and channels with no group), group,
     state and provider, counts for the whole filter, Choose all matching
     for Hide and Show, and Merge of 2 to 10.
   - Groups come by region, with Show all and Hide all a region, and

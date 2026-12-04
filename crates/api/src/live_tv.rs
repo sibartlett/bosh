@@ -562,6 +562,8 @@ pub(crate) struct EditorQuery {
     provider: Option<Uuid>,
     /// A region, as groups' names give it: `UK`.
     region: Option<String>,
+    /// Only channels whose group has no region, or that have no group.
+    no_region: Option<bool>,
     group: Option<Uuid>,
     /// `shown`, `hidden`, `no_guide` or `offline`.
     #[param(value_type = Option<String>)]
@@ -579,6 +581,7 @@ impl EditorQuery {
         EditorFilter {
             provider: self.provider,
             region: self.region.clone(),
+            no_region: self.no_region.unwrap_or(false),
             group: self.group,
             state: self.state,
             q: self.q.clone(),
@@ -634,6 +637,8 @@ pub(crate) struct Bulk {
 pub(crate) struct EditorFilterBody {
     provider: Option<Uuid>,
     region: Option<String>,
+    #[serde(default)]
+    no_region: bool,
     group: Option<Uuid>,
     #[schema(value_type = Option<String>)]
     state: Option<live::State>,
@@ -669,8 +674,14 @@ pub(crate) async fn bulk(
     let Ok(Json(bulk)) = request else { return not_a_body() };
     let ids = match bulk.all_matching {
         Some(f) => {
-            let filter =
-                EditorFilter { provider: f.provider, region: f.region, group: f.group, state: f.state, q: f.q };
+            let filter = EditorFilter {
+                provider: f.provider,
+                region: f.region,
+                no_region: f.no_region,
+                group: f.group,
+                state: f.state,
+                q: f.q,
+            };
             match live.matching(&filter).await {
                 Ok(ids) => {
                     let except: std::collections::HashSet<Uuid> = bulk.except.iter().copied().collect();

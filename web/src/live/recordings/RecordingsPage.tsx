@@ -35,6 +35,8 @@ import {
   kindWords,
   paddingWords,
   priorityWords,
+  putBack,
+  stopFinished,
   raised,
   reasonWords,
   recordedQuery,
@@ -68,6 +70,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     setDoneOn(props.tab);
     setDone(null);
   }
+  const note = (next: Omit<DoneNote, "id">) => setDone((was) => ({ ...next, id: (was?.id ?? 0) + 1 }));
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
   const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
@@ -77,7 +80,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
     rulesById,
     whose,
     onSaid: setSaid,
-    onDone: setDone,
+    onDone: note,
     onRule: (r: Rule) => setRule({ kind: "edit", rule: r, channel: r.channel ? { name: r.channel_name ?? "" } : null }),
   };
 
@@ -114,7 +117,7 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
           onDone={(words) => {
             setRule(null);
             setSaid(words);
-            setDone({ words });
+            note({ words });
           }}
         />
       )}
@@ -130,14 +133,70 @@ interface Context {
   whose: (profile: string) => string | null;
   onSaid: (words: string) => void;
   /** What was just done, said at the top of Coming up, with Undo where it's simple. */
-  onDone: (done: DoneNote | null) => void;
+  onDone: (done: Omit<DoneNote, "id">) => void;
   onRule: (rule: Rule) => void;
 }
 
 /** What was just done, and how to take it back, where that's simple. */
 interface DoneNote {
+  /** Each note's own, so its Undo starts afresh. */
+  id: number;
   words: string;
+  /** `run` may answer what to say once it's undone, in place of `said`. */
   undo?: { run: () => Promise<unknown>; said: string };
+}
+
+/**
+ * How a dropped airing comes back. A one-off's rule went with it, so it's
+ * made again (only the profile's own: a rule is made for the profile
+ * that makes it). A series' skip or stop is put back, so its rule records
+ * it again; a stopped one records the rest. None for one with no rule.
+ */
+function undoOf(
+  r: Recording,
+  rule: Rule | undefined,
+  stopped: boolean,
+  context: Context,
+  t: TFunction<"live">,
+): DoneNote["undo"] {
+  const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
+  const again = stopped ? t("rec.undoneStop", { title: r.title }) : t("rec.undoneRecord", { title: r.title });
+  if (oneOff) {
+    if (rule.profile !== context.profile) return undefined;
+    const was = rule;
+    return {
+      said: again,
+      run: async () => {
+        if (stopped) await stopFinished(r);
+        return call(
+          api.POST("/api/v1/live/rules", {
+            body: {
+              kind: was.kind,
+              channel: r.channel,
+              start: r.program_start,
+              library: was.library,
+              only_this_channel: was.channel != null,
+              padding_before: was.padding_before,
+              padding_after: was.padding_after,
+              keep: was.keep,
+              keep_latest: was.keep_latest,
+              priority: was.priority,
+            },
+          }),
+        );
+      },
+    };
+  }
+  if (!r.rule) return undefined;
+  return {
+    said: again,
+    run: async () => {
+      const back = await putBack(r);
+      // Nothing on the schedule for it (the library has it, or the schedule's still being worked out).
+      if (!back) return t("rec.undonePutBack", { title: r.title });
+      return back.state === "conflict" ? t("rec.undoneWillMiss", { title: r.title }) : again;
+    },
+  };
 }
 
 type ListQuery = { data?: { items: Recording[] }; error: Error | null; isPending: boolean; refetch: () => unknown };
@@ -193,7 +252,7 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
   if (items.length === 0)
     return (
       <>
-        {props.done && <Done done={props.done} />}
+        {props.done && <Done key={props.done.id} done={props.done} />}
         <EmptyState
           level={2}
           icon="record"
@@ -210,7 +269,7 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
     );
   return (
     <>
-      {props.done && <Done done={props.done} />}
+      {props.done && <Done key={props.done.id} done={props.done} />}
       {clashes.map((c) => (
         <ClashCard
           key={c.id}
@@ -243,6 +302,7 @@ function ComingUp(props: { query: ListQuery; context: Context; done: DoneNote | 
   );
 }
 
+/** What was just done, with Undo; drawn anew (`key`) for each note, so each is a new chance to undo. */
 function Done({ done }: { done: DoneNote }) {
   const { t } = useTranslation("live");
   const client = useQueryClient();
@@ -250,16 +310,12 @@ function Done({ done }: { done: DoneNote }) {
     mutationFn: () => done.undo!.run(),
     onSettled: () => client.invalidateQueries({ queryKey: recordingsKey }),
   });
-  // A new note is a new chance to undo.
-  const [of, setOf] = useState(done);
-  if (of !== done) {
-    setOf(done);
-    undo.reset();
-  }
   return (
     <div className="lv-notice good lv-done-note" role="status">
       <Icon name="check" className="lv-icon" />
-      <span className="lv-grow">{undo.isSuccess ? done.undo!.said : done.words}</span>
+      <span className="lv-grow">
+        {undo.isSuccess && done.undo ? (typeof undo.data === "string" ? undo.data : done.undo.said) : done.words}
+      </span>
       {done.undo && !undo.isSuccess && (
         <button type="button" className="lv-btn quiet" disabled={undo.isPending} onClick={() => undo.mutate()}>
           {undo.isPending && <Spinner />}
@@ -300,38 +356,12 @@ function ScheduledRow({
   const oneOff = rule && (rule.kind === "program" || rule.kind === "movie");
   const drop = useMutation({
     mutationFn: () => unrecord(r, rule),
-    onSuccess: async () => {
+    onSuccess: async (was) => {
       setAsking(false);
-      const words =
-        r.state === "recording" ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
+      const stopped = r.state === "recording";
+      const words = stopped ? t("rec.stopped", { title: r.title }) : t("rec.unrecorded", { title: r.title });
       context.onSaid(words);
-      // A one-off of the profile's own, not yet under way, comes back by making its rule again.
-      if (oneOff && r.state !== "recording" && rule.profile === context.profile) {
-        const was = rule;
-        context.onDone({
-          words,
-          undo: {
-            said: t("rec.undoneRecord", { title: r.title }),
-            run: () =>
-              call(
-                api.POST("/api/v1/live/rules", {
-                  body: {
-                    kind: was.kind,
-                    channel: r.channel,
-                    start: r.program_start,
-                    library: was.library,
-                    only_this_channel: was.channel != null,
-                    padding_before: was.padding_before,
-                    padding_after: was.padding_after,
-                    keep: was.keep,
-                    keep_latest: was.keep_latest,
-                    priority: was.priority,
-                  },
-                }),
-              ),
-          },
-        });
-      } else context.onDone({ words });
+      context.onDone({ words, undo: undoOf(r, was, stopped, context, t) });
       await client.invalidateQueries({ queryKey: recordingsKey });
     },
   });

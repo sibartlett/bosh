@@ -723,6 +723,8 @@ async fn a_skipped_or_stopped_recording_is_put_back_until_its_program_ends() {
     s.recordings.remove_recording(&sam(), again.id).await.unwrap();
     s.until_state(again.id, RecordingState::Canceled).await;
     s.at(121).await;
+    // Its stop finished first: until then, that's what's said.
+    s.until_stopped().await;
     assert!(not_skipped(s.recordings.restore_recording(&sam(), again.id).await));
 }
 

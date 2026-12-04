@@ -694,7 +694,8 @@
       "recordingsFolder": "The recordings folder is a full path.",
       "recordingsFolderUnwritable": "The recordings folder can't be made or written to.",
       "notSkipped": "Only a recording skipped or stopped can be put back, while its program is still to end.",
-      "stillStopping": "It's still stopping. Try again in a moment."
+      "stillStopping": "It's still stopping. Try again in a moment.",
+      "regionAndNoRegion": "Choose a region or No region, not both."
     }
   },
   "dates": {
