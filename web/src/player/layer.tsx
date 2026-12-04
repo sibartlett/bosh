@@ -5,11 +5,11 @@
 // (and hls.js with it) loads only once something is played
 // (specs/web.md#performance).
 import { useTranslation } from "react-i18next";
-import { lazy, Suspense, useEffect, useRef, type RefObject } from "react";
-import { matchPath, useLocation, useNavigate, useParams } from "react-router";
+import { lazy, Suspense, useEffect, useRef, useState, type RefObject } from "react";
+import { matchPath, useLocation, useNavigate, useNavigationType, useParams } from "react-router";
 import { withWords } from "../i18n";
 import { castOf, casts, handOver, watchGoesTo } from "../live/cast";
-import { chooseTarget, currentRemote, playsOn, type Target } from "../remote/socket";
+import { chooseTarget, currentRemote, onRemote, playsOn, type Target } from "../remote/socket";
 import { LoadBoundary, Spinner } from "../ui";
 import {
   closeLive,
@@ -64,28 +64,102 @@ export function whereToWatch(channel: string, search: URLSearchParams, watching:
   return watchGoesTo(remote)?.id ?? null;
 }
 
+/** How long a channel's address waits for the account's devices before it plays here, on a page just loaded. */
+export const LIST_WITHIN_MS = 5000;
+
+/**
+ * Whether where a channel plays waits for the account's devices to be
+ * listed: with neither `?on=` nor `?here`, Play may go to a device, or one
+ * may play the channel already, which only the list says.
+ */
+function waitsForList(channel: string, search: URLSearchParams, watching: Watching | null): boolean {
+  if (!casts() || search.has("on") || search.has("here")) return false;
+  if (watching?.channel === channel && watching.on === null) return false;
+  return !currentRemote().listed;
+}
+
 /** A channel's address, `/live/watch/:channel`: watches it, here or on a device, once someone is signed in. */
 export function LiveRoute() {
+  const { t } = useTranslation(["player"]);
   const { channel } = useParams();
   const location = useLocation();
   const watching = useWatching();
+  const [waiting, setWaiting] = useState(false);
   useEffect(() => {
     if (!channel) return;
-    const on = whereToWatch(channel, new URLSearchParams(location.search), watching);
-    openLive(channel, (location.state as WatchOpened | null) ?? null, on);
+    const search = new URLSearchParams(location.search);
+    const opened = (location.state as WatchOpened | null) ?? null;
+    const open = () => openLive(channel, opened, whereToWatch(channel, search, watching));
+    if (!waitsForList(channel, search, watching)) {
+      setWaiting(false);
+      open();
+      return;
+    }
+    // The devices first, a moment at most: then it plays where Play goes.
+    setWaiting(true);
+    let done = false;
+    const go = () => {
+      if (done) return;
+      done = true;
+      stop();
+      clearTimeout(timer);
+      setWaiting(false);
+      open();
+    };
+    const stop = onRemote(() => {
+      if (currentRemote().listed) go();
+    });
+    const timer = setTimeout(go, LIST_WITHIN_MS);
+    return () => {
+      done = true;
+      stop();
+      clearTimeout(timer);
+    };
   }, [channel, location.key]);
-  return null;
+  if (!waiting) return null;
+  return (
+    <p
+      className="fixed inset-0 z-[35] flex items-center justify-center gap-3 bg-night text-on-night-soft"
+      aria-busy="true"
+    >
+      <Spinner />
+      {t("player:layer.starting")}
+    </p>
+  );
+}
+
+const FILM = "/play/:work";
+const CHANNEL = "/live/watch/:channel";
+const isPlayer = (pathname: string) => !!(matchPath(FILM, pathname) ?? matchPath(CHANNEL, pathname));
+
+/**
+ * Whether a player's address (`pattern`) was opened from a page here, so
+ * leaving it goes back there: each player its own, set as its address is
+ * reached. Reached from the other player's address, back would open that
+ * player again, so it's not; nor at a page load, or back or forward
+ * through history. Another address of the same player (a change of
+ * channel, a device chosen) keeps it.
+ */
+function useCameFrom(pattern: string): RefObject<boolean> {
+  const location = useLocation();
+  const how = useNavigationType();
+  const before = useRef<string | null>(null);
+  const cameFrom = useRef(false);
+  useEffect(() => {
+    const was = before.current;
+    before.current = location.pathname;
+    if (!matchPath(pattern, location.pathname)) return;
+    if (was !== null && matchPath(pattern, was)) return;
+    cameFrom.current = how === "PUSH" && was !== null && !isPlayer(was);
+  }, [location.key]);
+  return cameFrom;
 }
 
 /** Where the player is drawn: whole at its address, else small in a corner. */
 export function PlayerLayer() {
   const location = useLocation();
-  const at = matchPath("/play/:work", location.pathname) ?? matchPath("/live/watch/:channel", location.pathname);
-  // The page the player was opened from, if it was opened from one here.
-  const cameFrom = useRef(false);
-  useEffect(() => {
-    if (!at) cameFrom.current = true;
-  }, [!at]);
+  const liveFrom = useCameFrom(CHANNEL);
+  const filmFrom = useCameFrom(FILM);
   // Signing out, or a session that ends, leads to sign-in: what played
   // there stops, and isn't left for whoever signs in next.
   const signedOut =
@@ -107,8 +181,8 @@ export function PlayerLayer() {
   // One plays at a time (the store sees to it): a film, or a channel.
   return (
     <>
-      <LiveLayer cameFrom={cameFrom} />
-      <FilmLayer cameFrom={cameFrom} />
+      <LiveLayer cameFrom={liveFrom} />
+      <FilmLayer cameFrom={filmFrom} />
     </>
   );
 }
@@ -138,7 +212,7 @@ function LiveLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const watching = useWatching();
   const location = useLocation();
   const navigate = useNavigate();
-  const at = matchPath("/live/watch/:channel", location.pathname)?.params.channel;
+  const at = matchPath(CHANNEL, location.pathname)?.params.channel;
   const full = !!watching && at === watching.channel;
   // A film's player, while a remote is open over it: one thing plays here at a time.
   const film = usePlaying();
@@ -238,7 +312,7 @@ function FilmLayer({ cameFrom }: { cameFrom: RefObject<boolean> }) {
   const playing = usePlaying();
   const location = useLocation();
   const navigate = useNavigate();
-  const at = matchPath("/play/:work", location.pathname)?.params.work;
+  const at = matchPath(FILM, location.pathname)?.params.work;
   const full = !!playing && at === playing.work;
   useSmall(!!playing && !full);
   if (!playing) return null;

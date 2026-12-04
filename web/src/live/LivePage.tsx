@@ -51,6 +51,19 @@ import "./recordings/recordings.css";
 
 type Tab = "guide" | RecordingsTab;
 
+/** A pin asked for: a group pinned (last) or let go. */
+interface Pin {
+  group: string;
+  on: boolean;
+}
+
+/** `list` with `pin` made, at most 8. */
+function pinned(list: string[], pin: Pin): string[] {
+  return pin.on
+    ? [...list.filter((id) => id !== pin.group), pin.group].slice(0, PINS_AT_MOST)
+    : list.filter((id) => id !== pin.group);
+}
+
 function tabOf(pathname: string): Tab {
   if (pathname.startsWith("/live/recordings/rules")) return "rules";
   if (pathname.startsWith("/live/recordings/recorded")) return "recorded";
@@ -123,7 +136,14 @@ export default function LivePage({ me }: { me: Me }) {
         )}
       </div>
       {tab === "guide" ? (
-        <GuidePage groups={groups.data} admin={admin} profile={me.profile.id} records={records === true} />
+        // Its own for each profile: what one profile asked (a pin still to send) is never sent as the next.
+        <GuidePage
+          key={me.profile.id}
+          groups={groups.data}
+          admin={admin}
+          profile={me.profile.id}
+          records={records === true}
+        />
       ) : records ? (
         <RecordingsPage tab={tab} profile={me.profile.id} admin={admin} />
       ) : rules.error ? (
@@ -177,7 +197,6 @@ function GuidePage({
     found: t("guide.found"),
     noGroup: t("channels.noGroup"),
   };
-  const sections = useMemo(() => sectionsOf(view, groups, start.data, find, names), [view, groups, start.data, find]);
   const total = groups.items.reduce((sum, g) => sum + g.channels, 0);
   const byId = new Map(groups.items.map((g) => [g.id, g]));
 
@@ -205,42 +224,64 @@ function GuidePage({
   const [said, setSaid] = useState("");
 
   // ---- A pin ----
-  // Each pin is drawn at once and sent in turn, the whole list each time;
-  // the list meant is kept until the last is sent, so quick pins all stay.
-  const pinning = useRef<{ chain: Promise<void>; queued: number; wanted: string[] | null }>({
+  // Each pin is drawn at once and sent in turn, the whole list each time,
+  // made from the last list the server took: one refused isn't sent again
+  // by the next. What's drawn is the server's answer with the pins still
+  // to send on it, so a refetch meanwhile (the window refocused) undoes
+  // none. A guide that goes (a switch of profile) sends nothing more.
+  const pinning = useRef<{ chain: Promise<void>; queued: number; taken: string[] | null; gone: boolean }>({
     chain: Promise.resolve(),
     queued: 0,
-    wanted: null,
+    taken: null,
+    gone: false,
   });
+  useEffect(() => {
+    const q = pinning.current;
+    q.gone = false;
+    return () => {
+      q.gone = true;
+    };
+  }, []);
+  const [pending, setPending] = useState<readonly Pin[]>([]);
   const pin = (group: string, on: boolean) => {
     const q = pinning.current;
-    const now = q.wanted ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey));
-    const next = on
-      ? [...now.filter((id) => id !== group), group].slice(0, PINS_AT_MOST)
-      : now.filter((id) => id !== group);
-    q.wanted = next;
+    const asked: Pin = { group, on };
     q.queued += 1;
-    void client.cancelQueries({ queryKey: startQuery.queryKey });
-    // None left: the administrators' Start here comes back, as the server says.
-    if (next.length > 0)
-      client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: next, pinned: true } : was));
+    setPending((was) => [...was, asked]);
     const name = byId.get(group)?.name ?? "";
     q.chain = q.chain.then(async () => {
+      if (q.gone) return;
+      const next = pinned(q.taken ?? pinsOf(client.getQueryData<Start>(startQuery.queryKey)), asked);
       try {
         await call(api.PUT("/api/v1/live/pins", { body: { groups: next } }));
+        q.taken = next;
         setSaid(on ? t("picker.pinned", { name }) : t("picker.unpinned", { name }));
       } catch (failed) {
         setSaid(failed instanceof Error ? failed.message : String(failed));
       }
       q.queued -= 1;
+      if (q.gone) return;
+      const taken = q.queued === 0 ? q.taken : null;
+      // The last sent: what the server took is drawn until it's read again.
+      if (taken && taken.length > 0)
+        client.setQueryData<Start>(startQuery.queryKey, (was) => (was ? { ...was, groups: taken, pinned: true } : was));
+      setPending((was) => was.filter((p) => p !== asked));
       if (q.queued > 0) return;
-      q.wanted = null;
+      q.taken = null;
       await Promise.all([
         client.invalidateQueries({ queryKey: ["live", "start"] }),
         client.invalidateQueries({ queryKey: ["live", "groups"] }),
       ]);
     });
   };
+  const startShown = useMemo((): Start | undefined => {
+    if (!start.data || pending.length === 0) return start.data;
+    const base = pinning.current.taken ?? pinsOf(start.data);
+    const groups = pending.reduce(pinned, base);
+    // None left: the administrators' Start here comes back, as the server says.
+    return groups.length > 0 ? { ...start.data, groups, pinned: true } : start.data;
+  }, [start.data, pending]);
+  const sections = useMemo(() => sectionsOf(view, groups, startShown, find, names), [view, groups, startShown, find]);
 
   // ---- A number typed: "Channel 104", then to it ----
   const [typed, setTyped] = useState<{ text: string; missing: boolean } | null>(null);
@@ -266,7 +307,7 @@ function GuidePage({
       }
       // Else in every channel.
       const all: View = { kind: "all" };
-      const everywhere = sectionsOf(all, groups, start.data, "", names);
+      const everywhere = sectionsOf(all, groups, startShown, "", names);
       const there = await tryIn(everywhere);
       if (there !== null) {
         setFindText("");
@@ -347,7 +388,7 @@ function GuidePage({
   };
   let pills: ReactNode = null;
   if (many) {
-    const quick = start.data?.groups ?? [];
+    const quick = startShown?.groups ?? [];
     const chosen = view.kind === "group" && !quick.includes(view.id) ? view.id : null;
     pills = (
       <div className="lv-groups lv-groups-many" role="group" aria-label={t("guide.show")}>
@@ -394,10 +435,10 @@ function GuidePage({
     many &&
     view.kind === "start" &&
     !find &&
-    !!start.data &&
+    !!startShown &&
     groups.favorites === 0 &&
     groups.recent === 0 &&
-    !start.data.pinned;
+    !startShown.pinned;
   const found = sections[0]?.kind === "found";
   const dayDate = new Date(window.day);
   const dayName =
@@ -472,7 +513,7 @@ function GuidePage({
         <section className="lv-start" aria-labelledby="lv-start-h">
           <div className="lv-start-text">
             <h2 id="lv-start-h">{t("first.title", { count: total, shown: count(total) })}</h2>
-            <p>{start.data.groups.length > 0 ? t("first.line") : t("first.lineNoPicks")}</p>
+            <p>{startShown.groups.length > 0 ? t("first.line") : t("first.lineNoPicks")}</p>
             <div className="lv-start-ways">
               <button type="button" className="lv-btn secondary" onClick={() => setPicker(true)}>
                 <Icon name="guide" className="lv-icon" />
@@ -532,7 +573,7 @@ function GuidePage({
       {picker && (
         <Picker
           groups={groups}
-          start={start.data as Start | undefined}
+          start={startShown}
           view={view}
           onChoose={(next) => {
             setPicker(false);

@@ -187,6 +187,9 @@ export interface CastStopped {
   changed_to?: string | null;
   /** The device it was taken on, when it was by this profile. */
   taken_on?: string | null;
+  /** Taken over: the provider whose every connection was in use, and how many it plays at once. */
+  provider?: string | null;
+  provider_limit?: number | null;
   stopped_by?: string | null;
   message?: string | null;
 }

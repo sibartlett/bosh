@@ -566,3 +566,26 @@ test("a change of channel that didn't start, its connection gone, leaves a stopp
   socket.say({ type: "target", target: kitchen });
   expect(await within(menu).findByText("Stopped · Nine didn't start, and it couldn't go back")).toBeTruthy();
 });
+
+test("a channel opened by its address waits for the devices, so it casts where Play goes", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({ "POST /api/v1/cast/channel": () => started() });
+  start("/live/watch/ch101");
+  playGoesTo(kitchen);
+  // Nothing is asked before the list comes.
+  await waitFor(() => expect(sockets.length).toBeGreaterThan(0));
+  expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(false);
+  await connected(sockets, [kitchen, den]);
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(true));
+  expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(false);
+  expect(await screen.findByText("Playing on")).toBeTruthy();
+});
+
+test("a channel opened by its address plays here once the devices are listed and none takes it", async () => {
+  const sockets = remoteSockets();
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 409, body: { code: "x" } }) });
+  start("/live/watch/ch101");
+  await connected(sockets, [kitchen]);
+  await waitFor(() => expect(sent.some((s) => s.route === "POST /api/v1/live/channels/ch101/watch")).toBe(true));
+  expect(sent.some((s) => s.route === "POST /api/v1/cast/channel")).toBe(false);
+});

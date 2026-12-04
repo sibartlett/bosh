@@ -98,3 +98,36 @@ test("a media error that comes back but isn't the picture refused fails", async 
   expect(events.onUndecodable).not.toHaveBeenCalled();
   stream.close();
 });
+
+/** The browser's own HLS, without Media Source (an older iPhone's Safari), its error `code`. */
+function nativeFailing(code: number) {
+  vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
+  vi.spyOn(HTMLMediaElement.prototype, "canPlayType").mockReturnValue("maybe");
+  const video = document.createElement("video");
+  Object.defineProperty(video, "error", { value: { code, message: "" } });
+  const events: StreamEvents = {
+    onWaiting: vi.fn(),
+    onMuted: vi.fn(),
+    onFrozen: vi.fn(),
+    onFailed: vi.fn(),
+    onUndecodable: vi.fn(),
+  };
+  const stream = playHls(video, "/api/v1/live/streams/k/index.m3u8", events, 0);
+  video.dispatchEvent(new Event("error"));
+  return { events, stream };
+}
+
+test("the browser's own HLS asks for a smaller picture when it can't decode one", () => {
+  for (const code of [3, 4]) {
+    const { events, stream } = nativeFailing(code);
+    expect(made).toHaveLength(0);
+    expect(events.onUndecodable).toHaveBeenCalledOnce();
+    expect(events.onFailed).not.toHaveBeenCalled();
+    stream.close();
+  }
+  // A network error fails, as ever.
+  const { events, stream } = nativeFailing(2);
+  expect(events.onFailed).toHaveBeenCalledOnce();
+  expect(events.onUndecodable).not.toHaveBeenCalled();
+  stream.close();
+});

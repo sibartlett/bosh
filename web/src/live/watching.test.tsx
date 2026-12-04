@@ -248,6 +248,39 @@ test("a session the server ends says why", async () => {
   expect(at.current).toBe("/live/watch/ch101");
 });
 
+test("taken over, the card names the provider that ran out and how many it plays at once", async () => {
+  const stream = events();
+  signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  start("/live/watch/ch101");
+  expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
+  await waitFor(() => expect(stream.opened.some((s) => s.readyState === 1)).toBe(true));
+  stream.send("live_session_ended", {
+    session: "s1",
+    reason: "taken_over",
+    by: "Kim",
+    channel: "Cinema Classics",
+    provider: "Northwind IPTV",
+    provider_limit: 2,
+  });
+  expect(await screen.findByRole("heading", { name: "Kim took over this connection" })).toBeTruthy();
+  expect(
+    screen.getByText("They're watching Cinema Classics, and Northwind IPTV plays only 2 channels at once."),
+  ).toBeTruthy();
+});
+
+test("the player's reports say whether it plays small, at once as it shrinks or grows", async () => {
+  const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  await screen.findByRole("button", { name: "Leave the player (it keeps playing)" });
+  const reports = () =>
+    sent.filter((s) => s.route === "POST /api/v1/live/sessions/s1/report").map((s) => (s.body as { small?: boolean }).small);
+  await userEvent.click(screen.getByRole("button", { name: "Leave the player (it keeps playing)" }));
+  await waitFor(() => expect(reports().at(-1)).toBe(true));
+  await userEvent.click(await screen.findByRole("button", { name: "Open the player" }));
+  await waitFor(() => expect(reports().at(-1)).toBe(false));
+});
+
 test("a channel that fails as it plays lets its session go, and Try again asks afresh", async () => {
   // The report loop's clock, so its 10 s pass at once.
   vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
@@ -507,4 +540,38 @@ test("two groups pinned quickly both stay pinned", async () => {
     ]),
   );
   expect(pinned).toEqual(["g3", "g5"]);
+});
+
+test("a pin the server refuses isn't sent again by the next, and is drawn unpinned", async () => {
+  const groups = Array.from({ length: 14 }, (_, i) => groupView(`g${i}`, `Group ${i}`, 10));
+  let pinned: string[] = [];
+  let refuse = true;
+  const sent = signedIn({
+    "GET /api/v1/live/groups": () => ({ status: 200, body: { favorites: 0, recent: 0, items: groups } }),
+    "GET /api/v1/live/start": () => ({
+      status: 200,
+      body: { favorites: false, recent: false, groups: pinned.length ? pinned : ["g0"], pinned: pinned.length > 0 },
+    }),
+    "PUT /api/v1/live/pins": (body) => {
+      if (refuse) {
+        refuse = false;
+        return { status: 422, body: { code: "invalid", message: "That group is gone." } };
+      }
+      pinned = (body as { groups: string[] }).groups;
+      return { status: 204 };
+    },
+  });
+  start("/live");
+  await userEvent.click(await screen.findByRole("button", { name: /Groups/ }));
+  const picker = await screen.findByRole("dialog", { name: "Groups" });
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 3" }));
+  await userEvent.click(within(picker).getByRole("button", { name: "Pin Group 5" }));
+  await waitFor(() =>
+    expect(sent.filter((s) => s.route === "PUT /api/v1/live/pins").map((s) => s.body)).toEqual([
+      { groups: ["g3"] },
+      { groups: ["g5"] },
+    ]),
+  );
+  expect(pinned).toEqual(["g5"]);
+  await waitFor(() => expect(within(picker).getByRole("button", { name: "Pin Group 3" })).toBeTruthy());
 });

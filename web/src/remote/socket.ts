@@ -67,6 +67,8 @@ function tabId(fresh = false): string {
 export interface Remote {
   /** Whether the socket is open. */
   online: boolean;
+  /** Whether the server listed the account's players on it yet: until then, `targets` isn't known. */
+  listed: boolean;
   /** This browser's own id as a player, once the server took its hello. */
   self: string | null;
   /** The account's players and devices the profile sees, by name, but this browser. */
@@ -101,7 +103,7 @@ function loadChosen(): Chosen | null {
   }
 }
 
-let remote: Remote = { online: false, self: null, targets: [], chosen: loadChosen(), mine: null };
+let remote: Remote = { online: false, listed: false, self: null, targets: [], chosen: loadChosen(), mine: null };
 /** Every target as the server listed it, this browser's own included. */
 let listed: Target[] = [];
 const listeners = new Set<() => void>();
@@ -119,6 +121,7 @@ function byName(a: Target, b: Target): number {
 function relist(next: Target[]) {
   listed = next.map(worded).sort(byName);
   update({
+    listed: true,
     targets: listed.filter((t) => t.id !== remote.self),
     mine: listed.find((t) => t.id === remote.self)?.queue ?? null,
   });
@@ -338,7 +341,7 @@ function open() {
     if (socket !== ws) return;
     socket = null;
     listed = [];
-    update({ online: false, self: null, targets: [], mine: null });
+    update({ online: false, listed: false, self: null, targets: [], mine: null });
     dropPending(t("remote:lostConnection"));
     clearTimeout(held);
     held = undefined;
@@ -372,7 +375,7 @@ export function startRemote(given: Handlers): () => void {
     ws?.close(1000);
     listed = [];
     dropPending(t("remote:lostConnection"));
-    update({ online: false, self: null, targets: [], mine: null });
+    update({ online: false, listed: false, self: null, targets: [], mine: null });
   };
 }
 
@@ -486,6 +489,11 @@ export function awayName(of: Remote = remote): string | null {
   return of.chosen && !playsOn(of) ? of.chosen.name : null;
 }
 
+/** Calls `listener` at each change of the remote, until the returned stop. */
+export function onRemote(listener: () => void): () => void {
+  return subscribe(listener);
+}
+
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
@@ -526,5 +534,5 @@ export function forgetRemote() {
   } catch {
     // Nothing kept.
   }
-  remote = { online: false, self: null, targets: [], chosen: null, mine: null };
+  remote = { online: false, listed: false, self: null, targets: [], chosen: null, mine: null };
 }

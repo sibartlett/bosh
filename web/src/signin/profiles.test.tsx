@@ -61,8 +61,15 @@ function household(
 }
 
 const switched = (): ReturnType<Handler> => ({ status: 200 });
+// Each switch names this browser's device, whose channel the server stops once switched.
 const switches = (sent: { route: string; body: unknown }[]) =>
-  sent.filter((s) => s.route === "POST /api/v1/auth/switch").map((s) => s.body);
+  sent
+    .filter((s) => s.route === "POST /api/v1/auth/switch")
+    .map((s) => {
+      const { device, ...rest } = s.body as { device?: unknown };
+      expect(typeof device).toBe("string");
+      return rest;
+    });
 
 test("signing in to an account with several profiles asks who's watching, and a choice without a PIN goes Home as it", async () => {
   let signedIn = false;
