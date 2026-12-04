@@ -89,7 +89,7 @@
       "unread": "Bosh couldn't read who it's sending to. It tries again every 10 seconds.",
       "others": "Others",
       "othersLine": "More clients than Bosh counts apart, together",
-      "home": "At home",
+      "home": "Home network",
       "more_one": "And {{count, number}} more, slower.",
       "more_other": "And {{count, number}} more, slower.",
       "stale": "As of <b>{{time}}</b>: Bosh couldn't read who it's sending to since. It tries again every 10 seconds."

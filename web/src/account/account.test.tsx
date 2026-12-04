@@ -685,7 +685,7 @@ test("Quick Connect's address fills the code in, through signing in", async () =
   // Filled in only: looking it up stays the person's step.
   expect(screen.queryByRole("heading", { level: 2, name: /Swiftfin/ })).toBeNull();
   await userEvent.click(screen.getByRole("button", { name: "Continue" }));
-  expect(await screen.findByText("Your home network")).toBeTruthy();
+  expect(await screen.findByText("Home network")).toBeTruthy();
   expect(screen.queryByText("This app asked from outside your home.")).toBeNull();
 });
 

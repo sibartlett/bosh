@@ -420,7 +420,7 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   const lines = within(now).getAllByRole("listitem");
   expect(lines.map((line) => line.textContent?.replace(/\s/g, " "))).toEqual([
     "Priya11.8 MbpsLiving Room Apple TV · Swiftfin 1.3 · Portugal · 203.0.113.5",
-    "Sam2.4 MbpsFirefox on Windows · At home · 192.168.1.20",
+    "Sam2.4 MbpsFirefox on Windows · Home network · 192.168.1.20",
     "198.51.100.91 kbpsAway from home",
   ]);
   expect(now.textContent).toMatch(/And 6 more, slower\./);

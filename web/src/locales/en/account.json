@@ -281,7 +281,7 @@
     "aDevice": "a device",
     "saysOn": "Says it's on {{device}}",
     "from": "From",
-    "homeNetwork": "Your home network",
+    "homeNetwork": "Home network",
     "asked": "Asked",
     "code": "Code",
     "endsIn_one": "ends in {{count}} minute",

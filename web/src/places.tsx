@@ -23,7 +23,7 @@ export function countryName(code: string): string {
 /**
  * Where an address is, in words: "Portugal", "Private network",
  * "Tailscale", "Away from home". `home` words the home network as the page
- * does ("Your home network", "At home").
+ * does: "Home network" in lists, "Home" on a pill.
  */
 export function placeName(place: Place | null | undefined, home?: string): string {
   switch (place?.kind) {

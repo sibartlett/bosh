@@ -404,13 +404,7 @@ function Check(props: {
         </dd>
       </dl>
       {!home && (
-        <Notice
-          tone="trouble"
-          icon="alert"
-          live={false}
-          title={t("quickConnect.awayTitle")}
-          className="mt-4 bg-caution-soft [&>svg]:text-caution"
-        >
+        <Notice tone="caution" live={false} title={t("quickConnect.awayTitle")} className="mt-4">
           <p className="text-pretty">{t("quickConnect.awayLine")}</p>
         </Notice>
       )}

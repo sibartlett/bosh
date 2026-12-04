@@ -413,7 +413,7 @@ function sendingName(line: Sending): string {
 
 /**
  * What's under a line's name: its device and app, then where it is
- * (places.tsx), with its address beside a profile ("At home · 192.168.1.40",
+ * (places.tsx), with its address beside a profile ("Home network · 192.168.1.40",
  * "United Kingdom · 81.2.69.160"); a line with no sign-in is named by its
  * address, so only its place.
  */
