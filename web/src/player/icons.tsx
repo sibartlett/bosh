@@ -57,7 +57,7 @@ const filled = new Set<PlayerIconName>(["play", "pause"]);
 export function PIcon({ name, className }: { name: PlayerIconName; className?: string }) {
   return (
     <svg
-      className={`p-icon${filled.has(name) ? "p-filled" : ""}${className ? ` ${className}` : ""}`}
+      className={["p-icon", filled.has(name) && "p-filled", className].filter(Boolean).join(" ")}
       viewBox="0 0 24 24"
       aria-hidden="true"
       focusable="false"
