@@ -87,6 +87,24 @@ async fn a_library_is_added_with_its_locations_last_in_order() {
 }
 
 #[tokio::test]
+async fn a_library_has_its_built_in_collections_from_its_making() {
+    let (_dir, catalog) = catalog().await;
+    let movies = catalog.add_library(movies(&["/media/movies"])).await.unwrap().library.id;
+    let mut music = self::movies(&["/media/music"]);
+    (music.name, music.kind) = ("Music".into(), "music".into());
+    let music = catalog.add_library(music).await.unwrap().library.id;
+    let made = catalog.library_collections(movies).await.unwrap();
+    let mut built: Vec<_> = made.iter().filter_map(|c| c.builtin.as_deref()).collect();
+    built.sort_unstable();
+    assert_eq!(built, ["recently_added", "recently_released", "top_rated", "top_unwatched"]);
+    let home = catalog.row_collections(catalog::RowPlace::Home).await.unwrap();
+    assert_eq!(home.iter().map(|c| c.library).collect::<Vec<_>>(), [movies], "Recently Added is on Home");
+    assert!(catalog.library_collections(music).await.unwrap().is_empty(), "none for music yet");
+    // Nothing waits for the server's start.
+    assert!(!catalog.make_built_in_collections().await.unwrap());
+}
+
+#[tokio::test]
 async fn what_cant_make_a_library_is_refused() {
     let (_dir, catalog) = catalog().await;
     type Change = Box<dyn Fn(&mut NewLibrary)>;

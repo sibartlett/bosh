@@ -1,0 +1,89 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH e AS MATERIALIZED (\n                   SELECT w.root_id, w.parent_id, s.\"index\" AS season, COALESCE(st.watched, 0) AS watched,\n                          -- Whether it has a file of its own, not only part of another's: read\n                          -- for these episodes alone, not for every copy on the server.\n                          (SELECT MAX(c.part_of IS NULL) FROM copies c WHERE c.work_id = w.id) AS yes\n                   FROM works w JOIN works s ON s.id = w.parent_id\n                   LEFT JOIN work_states st ON st.work_id = w.id AND st.profile_id = ?2\n                   WHERE w.root_id IN (SELECT unhex(value) FROM json_each(?1)) AND w.kind = 'episode'\n                     AND (w.date IS NULL OR w.date <= date(?3, 'unixepoch'))\n                     AND EXISTS (SELECT 1 FROM library_works lw WHERE lw.work_id = w.id AND lw.copies > 0\n                       AND (?4 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?4))))\n                     AND (?5 IS NULL OR NOT EXISTS (SELECT 1 FROM json_each(?5) r WHERE NOT (\n    NOT EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id IN (w.id, w.parent_id, w.root_id) AND t.kind = 'label'\n                AND t.value IN (SELECT value FROM json_each(r.value, '$.hidden')))\n    AND ((json_extract(r.value, '$.only') = 0\n          AND (json_extract(r.value, '$.age') IS NULL OR w.kind IN ('artist', 'album', 'track')\n               OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))\n         OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'\n                    AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))\n               )\n               SELECT e.root_id AS \"show!: Uuid\", COUNT(*) AS \"all!: i64\",\n                      SUM(e.watched) AS \"all_watched!: i64\",\n                      SUM(e.season > 0) AS \"run!: i64\",\n                      SUM(e.season > 0 AND e.watched = 1) AS \"run_watched!: i64\",\n                      SUM(e.yes) AS \"all_files!: i64\",\n                      SUM(e.yes AND e.watched = 1) AS \"all_files_watched!: i64\",\n                      SUM(e.yes AND e.season > 0) AS \"run_files!: i64\",\n                      SUM(e.yes AND e.season > 0 AND e.watched = 1) AS \"run_files_watched!: i64\",\n                      COUNT(DISTINCT e.parent_id) AS \"seasons!: i64\"\n               FROM e WHERE e.yes IS NOT NULL\n               GROUP BY e.root_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "show!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "root_id"
+          }
+        }
+      },
+      {
+        "name": "all!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "all_watched!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "run!: i64",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "run_watched!: i64",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "all_files!: i64",
+        "ordinal": 5,
+        "type_info": "Float",
+        "origin": "Expression"
+      },
+      {
+        "name": "all_files_watched!: i64",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "run_files!: i64",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "run_files_watched!: i64",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "seasons!: i64",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "9c4c79858cb6ec7ef122528b0e9c4c90dd1b79581cbce0c1ddb743c31599a5eb"
+}

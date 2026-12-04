@@ -133,10 +133,6 @@ pub(crate) async fn home(State(state): State<AppState>, language: Lang, headers:
         Ok(libraries) => libraries,
         Err(err) => return internal(&err),
     };
-    // Libraries from before collections, or added by hand, get theirs.
-    if let Err(err) = state.catalog.make_built_in_collections().await {
-        return internal(&err);
-    }
     let access = without_hidden(&libraries, effective.access);
     // The rows' libraries, in the profile's order: those it sees and shows.
     let shown: Vec<_> =
@@ -381,9 +377,6 @@ pub(crate) async fn library_home(
         Ok(None) => return ApiError::not_found().into_response(),
         Err(err) => return internal(&err),
     };
-    if let Err(err) = state.catalog.make_built_in_collections().await {
-        return internal(&err);
-    }
     let access = Access::new(Some(vec![library]), effective.access.rules().to_vec());
     match library_rows(&state, language, viewer.profile, &access, &detail.library).await {
         Ok(rows) => Json(Home { rows, featured: Vec::new(), moving_in: None }).into_response(),
