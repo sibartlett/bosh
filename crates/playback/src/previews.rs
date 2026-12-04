@@ -98,8 +98,9 @@ const SHEETS_AT_MOST: u32 = 1000;
 const BUSY_LOOK: Duration = Duration::from_secs(30);
 /// How often a set being made looks whether it should stop.
 const STOP_LOOK: Duration = Duration::from_millis(500);
-/// How often a set being made asks the transcoder how far it has got.
-const PROGRESS_LOOK: Duration = Duration::from_secs(2);
+/// How many of those looks to each asking the transcoder how far it has
+/// got: every 2 seconds.
+const PROGRESS_LOOKS: u32 = 4;
 /// How long what came of Try again is kept: as long as runs are.
 const RETRIES_KEPT: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 /// Files that get previews made at once are told about in at most this
@@ -844,7 +845,8 @@ impl Previews {
         // from its start next time.
         let making = transcoder.trickplay(input, WIDTH);
         tokio::pin!(making);
-        let mut looked = tokio::time::Instant::now();
+        // Every few looks at whether to stop, a look at how far it's got.
+        let mut looks = 0_u32;
         let answer = loop {
             tokio::select! {
                 answer = &mut making => break answer,
@@ -856,8 +858,8 @@ impl Previews {
                         job.stopped_for(StopWhy::QuietHours);
                         return Ok(Outcome::Stopped);
                     }
-                    if transcoder.trickplay_progress_known() && looked.elapsed() >= PROGRESS_LOOK {
-                        looked = tokio::time::Instant::now();
+                    looks += 1;
+                    if transcoder.trickplay_progress_known() && looks.is_multiple_of(PROGRESS_LOOKS) {
                         self.look_how_far(transcoder, file.id, input).await;
                     }
                 }

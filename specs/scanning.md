@@ -489,8 +489,10 @@ stands for. Off by default; turned on per library
 - **Changes**: a `.strm` file whose address changes keeps its file id and
   its copy; its probe is dropped and made again at the next play.
 - **Background work** (seek previews, markers, chapter pictures) is off for
-  `.strm` copies, since it would read whole streams; a library can turn it
-  on. Markers from chapters, NFOs or the owner still apply.
+  `.strm` copies, since it would read whole streams. Seek previews stay
+  off for them: the transcoder reads local paths only, so the library's
+  switch for them isn't offered (decided in #467). Markers from chapters,
+  NFOs or the owner still apply.
 
 ## Identifying
 
@@ -822,10 +824,7 @@ existed before, so nothing moved). What isn't built yet of what's below:
   [the order](#the-order), but all of it in quiet hours;
 - it doesn't wait for other programs keeping the processors busy, nor
   for first scans or a move from Plex;
-- two at once in all stands in for the transcoder's cores and memory;
-- `.strm` copies, and copies whose locations aren't paths the transcoder
-  reads (network servers' and buckets' too), get none, whatever their
-  switch: the transcoder reads local paths only.
+- two at once in all stands in for the transcoder's cores and memory.
 
 Work that reads whole files, done when it bothers no one, as Pley's
 library work is. It is the queue's Idle class, or Waiting when someone
@@ -867,15 +866,24 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 - **Each library chooses** which kinds it gets: every kind is on for a
   new library, and turning one off stops its work there and keeps what
   was made, so turning it on again shows it at once. Removing what was
-  made is a separate choice, which says how much space it frees. A
-  library's `.strm` copies get none unless it turns them on.
+  made is a separate choice, which says how much space it frees.
+- **Copies that get no seek previews**: `.strm` copies, and copies whose
+  locations aren't folders the transcoder reads by path (network servers'
+  and buckets'), whatever their library's switches: the transcoder reads
+  local paths only (decided in #467). Their locations are never queued,
+  they're left out of the backlog's numbers, and the copy says so
+  ("None: …"). The library's `strm` switch is kept in the API but not
+  offered.
 - **Quiet hours** are learned (above), or the administrator's own: from
   and to, on the server's clock. One choice for the whole server.
 - **Make them now**: an administrator can start a kind's backlog at once,
   for every library that has it, rather than in quiet hours. It still
   waits while anything plays and for a minute after, and keeps to the
   files at once each disk allows (above), so it bothers no one watching; it ends when the backlog does,
-  when it's stopped (Back to quiet hours), or at a restart. Running one
+  when it's stopped (Back to quiet hours), or at a restart. It also ends
+  when it has made nothing for an hour it could have: the hour counts from
+  the last set made or the last time playback held it, whichever is
+  later, so something that played between the hourly looks still counts. Running one
   job now is Activity → Tasks' Run now
   ([overview.md](overview.md#work-and-the-scheduler)).
 - **Failures**: a file the transcoder can't read for this (it answers
@@ -883,6 +891,19 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   again until the file changes or an administrator says Try again. A
   timeout, a transcoder that's away or a file that's offline is the
   queue's retry instead, and isn't the file's failure.
+- **Try again is remembered** (`preview_retries`): from when it's asked
+  until it ends, the failure stays listed at the time it first failed,
+  marked as being tried (in line, or being made and how far), ahead of the
+  backlog. Then its row says what came of it in place: made, and when, or
+  failed again, and whether the same way (the new reason is the set's).
+  The run that only tried it again isn't listed in Past runs
+  (`job_runs.tried_again`): the row says it. What came of it is kept 30
+  days, as runs are, and goes with the last file that has its
+  fingerprint.
+- **How far**: the transcoder says how far each set it's making has read
+  (`GET /v1/trickplay/progress`, [TRANSCODER.md](../docs/TRANSCODER.md#media));
+  the server asks every 2 seconds while it makes one, and Activity says
+  the figure for the video it's on, and only that one's.
 - **What Activity keeps**: each night's run of a kind's backlog is a run
   of its own in Activity → Tasks' history
   ([overview.md](overview.md#work-and-the-scheduler)), with the files it
@@ -897,7 +918,8 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
 - **What Activity → Tasks shows** for each kind (Settings keeps the
   settings, and Settings → Libraries a line on how it's going): the files done of those it
   applies to (videos in the libraries that have it on, without `.strm`
-  copies unless turned on, and without metered locations unless allowed),
+  copies or copies in locations the transcoder doesn't read by path, and
+  without metered locations unless allowed),
   what it's doing now or why it waits (playing, the processors busy, a
   first scan or a move from Plex, quiet hours and when they start,
   paused in Activity), how long what's left should take at the pace of
@@ -906,7 +928,12 @@ opens a title ([overview.md](overview.md#work-and-the-scheduler)):
   `GET /api/v1/libraries/background` with each kind's numbers and state,
   `PUT /api/v1/libraries/background/hours`, `POST` and `DELETE
   /api/v1/libraries/background/{kind}/now`, `GET
-  /api/v1/libraries/background/{kind}/failed` with `/{file}/retry`, and
+  /api/v1/libraries/background/{kind}/failed` with `/{file}/retry` (each
+  failure with what came of its last Try again), what's being made and
+  tried again with how far, each copy's seek previews in `GET
+  /api/v1/works/{id}/previews` (made, being made and how far, in line,
+  failed, off for its library, offline, or none for a copy that can't
+  have them), and
   each library's kinds in `PATCH /api/v1/libraries/{id}`
   (`background: {previews: true, …, strm: false}`); `DELETE
   /api/v1/libraries/{id}/background/{kind}` removes what was made for a
@@ -982,18 +1009,25 @@ its first episode.
   what's likely to be watched first ([the order](#the-order)).
 - **One width** for every client: 320 is what Jellyfin's apps and the web
   player show, and a second width would double the space for little.
-- **Space**: about 0.4 to 0.5 MB a sheet, so about 3 to 4 MB for a
-  two-hour film (720 thumbnails, 8 sheets) and 1.5 to 2 MB for a
-  45-minute episode (386 thumbnails at 7 seconds, 4 sheets): about 30 GB
-  for 10,000 files. These are estimates, not yet checked against real
-  files on a bench machine; what Settings shows is measured: the bytes of
-  each sheet as it's written.
+- **Space**: about 5.5 to 6.5 KB a thumbnail, so a full sheet is about
+  0.5 MB for a wide (2.39:1) film and 0.65 MB for a 16:9 one: about 4 to
+  4.7 MB for a two-hour film (720 thumbnails, 8 sheets) and 2.1 to 2.5 MB
+  for a 45-minute episode (386 thumbnails at 7 seconds, 4 sheets), so
+  about 25 to 45 GB for 10,000 files, by how many are films. A last sheet
+  part full is smaller. Measured on 2026-12-04 by the transcoder's own
+  `POST /v1/trickplay` (FFmpeg 9, quality 7, 320 wide) on two 1080p
+  films, Tears of Steel (live action, 2.39:1, 12 minutes) and Big Buck
+  Bunny (animation, 16:9, 10 minutes), at 2, 5 and 10 seconds: the
+  bytes a thumbnail barely changed with the interval (5.5 to 5.7 KB and
+  6.2 to 7.0 KB). Busier pictures (grain, noise) take more; what Settings
+  shows is measured: the bytes of each sheet as it's written.
 - **Kept** as `generated/ab/{fingerprint}-{size}/previews/0.jpg`, `1.jpg`…
   (`ab` the fingerprint's first byte in hex). Backups leave `generated/`
   out ([ops.md](ops.md#backups)): after a restore, sets whose sheets are
   gone are forgotten at the next hourly look and made again.
 - **Which files**: videos, not music or books; not a recording until it's
-  imported; not `.strm` copies or metered locations unless allowed
+  imported; not `.strm` copies or copies the transcoder can't read by
+  path (above); not metered locations unless allowed
   (above). A file whose fingerprint another file shares uses the same
   set.
 - **When**: in the Idle class, as above; a title someone opens (its page,

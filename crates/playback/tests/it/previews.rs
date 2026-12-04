@@ -32,7 +32,6 @@ struct Setup {
     previews: Arc<Previews>,
     jobs: Jobs,
     fake: Fake,
-    connections: integrations::Connections,
     library: Uuid,
     location: Uuid,
     /// The files, as named.
@@ -134,7 +133,6 @@ async fn setup(names: &[&str]) -> Setup {
         previews,
         jobs,
         fake,
-        connections,
         library: added.library.id,
         location: added.locations[0].id,
         files,

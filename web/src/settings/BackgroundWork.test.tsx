@@ -179,6 +179,9 @@ test("a library's Edit page turns seek previews off, keeps what was made, and re
   const section = await screen.findByRole("region", { name: "Background work" });
   const toggle = within(section).getByRole("switch", { name: "Seek previews" });
   expect(toggle.getAttribute("aria-checked")).toBe("true");
+  // .strm copies get none whatever the switch, so it isn't offered (scanning.md#strm-files).
+  expect(within(section).queryByRole("switch", { name: /strm/i })).toBeNull();
+  expect(within(section).queryByText(/\.strm/)).toBeNull();
   expect(within(section).getByText("On. The seek bar shows a picture of where it would go.")).toBeTruthy();
   expect(within(section).getByRole("link", { name: "See how it's going" }).getAttribute("href")).toBe(
     "/activity/tasks",
