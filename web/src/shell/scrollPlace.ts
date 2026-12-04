@@ -133,6 +133,7 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
     load();
     let frame = 0;
     const note = () => {
+      frame = 0;
       if (current === key)
         remember(key, {
           y: Math.round(window.scrollY),
@@ -144,17 +145,29 @@ export function useScrollPlace(): (loaded?: boolean) => boolean {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(note);
     };
+    // A click or Back may leave the page before the next frame (the list
+    // nudged as its rows were measured, just before): what's waiting to be
+    // noted is noted now, else the place kept is from before.
+    const now = () => {
+      if (!frame) return;
+      cancelAnimationFrame(frame);
+      note();
+    };
     const leave = () => {
       note();
       save();
     };
     window.addEventListener("scroll", keep, { passive: true });
     document.addEventListener("focusin", keep);
+    document.addEventListener("click", now, true);
+    window.addEventListener("popstate", now, true);
     window.addEventListener("pagehide", leave);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("scroll", keep);
       document.removeEventListener("focusin", keep);
+      document.removeEventListener("click", now, true);
+      window.removeEventListener("popstate", now, true);
       window.removeEventListener("pagehide", leave);
       save();
     };

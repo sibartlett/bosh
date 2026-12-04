@@ -72,6 +72,10 @@ pub(crate) struct Run {
     pub has_report: bool,
     pub started: i64,
     pub ended: Option<i64>,
+    /// How many times a stopped run was picked up while the server ran, as
+    /// the job reading it began: not kept, set by the job
+    /// ([`crate::MovingIn`]'s `picked_up`).
+    pub picked_up: u64,
 }
 
 pub(crate) const RUNNING: &str = "running";
@@ -298,6 +302,7 @@ impl Store {
             has_report: r.has_report,
             started: r.started,
             ended: r.ended,
+            picked_up: 0,
         }))
     }
 

@@ -32,6 +32,7 @@ mod store;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::UNIX_EPOCH;
 
@@ -217,6 +218,10 @@ struct Inner {
     /// sign-in, as one: else a state read between the two could see an
     /// ended move still signed in, or a running one signed out.
     ending: tokio::sync::RwLock<()>,
+    /// Raised as a stopped run is picked up, holding [`Inner::ending`]: a
+    /// job begun before then, still finishing a step of the run as it was
+    /// stopped, writes nothing more of it, so what picking up set stands.
+    picked_up: AtomicU64,
     changes: broadcast::Sender<Change>,
     /// Where else to look for Plex's folders (tests): the usual places
     /// otherwise.
@@ -271,6 +276,7 @@ impl MovingIn {
                 budget,
                 session: Mutex::new(Session::default()),
                 ending: tokio::sync::RwLock::new(()),
+                picked_up: AtomicU64::new(0),
                 changes,
                 bases: None,
                 blobs: OnceLock::new(),
@@ -885,8 +891,14 @@ impl MovingIn {
                         }
                     }
                 }
-                if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
-                    return Err(MoveError::Running);
+                {
+                    // Its job may still be ending the step it was stopped
+                    // at: it saves nothing once this is raised.
+                    let _ending = self.inner.ending.write().await;
+                    if !self.inner.store.resume(latest.id, &step, &progress, &choices).await? {
+                        return Err(MoveError::Running);
+                    }
+                    self.inner.picked_up.fetch_add(1, Ordering::SeqCst);
                 }
                 self.queue(latest.id).await?;
                 self.changed(MoveStateName::Running, Some(&step));

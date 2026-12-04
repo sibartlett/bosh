@@ -23,7 +23,15 @@ const TOP = 500;
 const GAP = 24;
 const height = (row: number) => (row % 2 ? 460 : 420);
 
-test("Back to a long list lands on the item that was at the top, its rows measured or not", async () => {
+test("Back to a long list lands on the item that was at the top, its rows measured or not", () => backToAList());
+
+// On a busy computer frames come slowly: a click a frame after the list
+// last moved (its rows measured once it stopped) leaves from where it
+// moved to, not from where it was a frame before.
+test("Back lands there with frames slow to come", () => backToAList(100));
+
+/** Down a long list, to a title, and Back; with `frame`, frames drawn that many milliseconds apart. */
+async function backToAList(frame?: number) {
   const works = Array.from({ length: 600 }, (_, i) => ({
     id: `w${i}`,
     kind: "movie",
@@ -38,6 +46,12 @@ test("Back to a long list lands on the item that was at the top, its rows measur
     "GET /api/v1/libraries": () => ({ status: 200, body: { items: [{ id: "l1", name: "Movies", kind: "movies" }] } }),
     "GET /api/v1/libraries/l1/works": () => ({ status: 200, body: { total: 600, items: works } }),
   });
+  if (frame) {
+    vi.stubGlobal("requestAnimationFrame", (draw: FrameRequestCallback) =>
+      window.setTimeout(() => draw(performance.now()), frame),
+    );
+    vi.stubGlobal("cancelAnimationFrame", (id: number) => window.clearTimeout(id));
+  }
   let y = 0;
   vi.spyOn(window, "scrollY", "get").mockImplementation(() => y);
   vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(1_000_000);
@@ -102,7 +116,7 @@ test("Back to a long list lands on the item that was at the top, its rows measur
 
   const user = userEvent.setup();
   start("/libraries/l1");
-  await screen.findByRole("link", { name: /Film 0,/ });
+  await screen.findByRole("link", { name: /Film 0,/ }, { timeout: 5000 });
   await settle();
   // Down the list by leaps: the rows leapt over are only guessed at.
   for (const to of [6_000, 12_000, 18_000, 24_000]) await scroll(to);
@@ -117,5 +131,7 @@ test("Back to a long list lands on the item that was at the top, its rows measur
   expect(at.current).toMatch(/^\/works\//);
 
   act(() => at.go(-1));
-  await vi.waitFor(() => expect(atTop()).toEqual(was));
-});
+  // As long as the page gives itself to get back there (scrollPlace's
+  // WAIT_MS), with time over for a busy computer: not the default second.
+  await vi.waitFor(() => expect(atTop()).toEqual(was), { timeout: 5000 });
+}
