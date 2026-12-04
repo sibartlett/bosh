@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT library_id AS \"id!: Uuid\" FROM locations WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "locations",
+            "name": "library_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "389e26b213c16c86b93272bff00a524e2584bb9042100edda08650fc6f1ff9de"
+}

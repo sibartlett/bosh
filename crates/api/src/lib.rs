@@ -689,6 +689,14 @@ impl Api {
         }
     }
 
+    /// Tells those who see a library each time a scan of one of its
+    /// locations is queued or leaves the queue (`scan_queued`), so a page
+    /// showing a scan queued needn't ask again on a timer: run beside the
+    /// server.
+    pub fn send_scans_queued(&self) -> impl Future<Output = ()> + Send + 'static {
+        libraries::send_scans_queued(self.state.jobs.changes(scan::SCAN_LOCATION), self.state.clone())
+    }
+
     /// Publishes recordings' and schedules' changes as events, until
     /// `changes` ends: run beside the server.
     pub fn send_recording_changes(

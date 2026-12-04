@@ -269,9 +269,9 @@ const SENDING_AT_MOST: usize = 50;
 pub(crate) struct ActivitySending {
     /// The busiest 50 at most.
     items: Vec<SendingTo>,
-    /// How many lines, past the items too (the shared line, of clients
-    /// past the most counted apart, is one).
-    clients: usize,
+    /// How many clients, past the items too: the shared line, of clients
+    /// past the most counted apart, counts each of them.
+    clients: u64,
     /// How fast in all, in kbps: past the items too.
     kbps: u64,
 }
@@ -296,6 +296,10 @@ pub(crate) struct SendingTo {
     place: Option<PlaceView>,
     /// What it's sent now, in kbps: over the last 10 seconds.
     kbps: u64,
+    /// For the shared line, how many clients it is; none for any other,
+    /// which is one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    clients: Option<u64>,
 }
 
 /// Who Bosh is sending to now (web.md#activity), the busiest first, 50 at
@@ -332,6 +336,8 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
                 Some(id) => Some(profile_view(profiles.get(&id)?)),
                 None => None,
             };
+            // The clients past those counted apart share one line.
+            let shared = s.client == playback::traffic::Client::default();
             Some(SendingTo {
                 profile,
                 home: s.client.address.is_some().then(|| s.client.home()),
@@ -346,10 +352,12 @@ pub(crate) async fn sending(State(state): State<AppState>, headers: HeaderMap) -
                 address: s.client.address.map(|a| a.to_canonical().to_string()),
                 // Up: a client sent anything is never at 0.
                 kbps: s.rate.saturating_mul(8).div_ceil(1000),
+                clients: shared.then_some(s.clients),
             })
         })
         .collect();
-    let (clients, kbps) = (all.len(), all.iter().map(|s| s.kbps).sum());
+    let clients = all.iter().map(|s| s.clients.unwrap_or(1)).sum();
+    let kbps = all.iter().map(|s| s.kbps).sum();
     let items = all.into_iter().take(SENDING_AT_MOST).collect();
     Json(ActivitySending { items, clients, kbps }).into_response()
 }

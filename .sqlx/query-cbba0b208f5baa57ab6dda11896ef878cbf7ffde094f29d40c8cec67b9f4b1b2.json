@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO server_minutes\n                     (minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware,\n                      sent_home, sent_away)\n                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)\n                 ON CONFLICT (minute) DO UPDATE SET\n                     cpu_computer = (COALESCE(cpu_computer, excluded.cpu_computer)\n                                     + COALESCE(excluded.cpu_computer, cpu_computer)) / 2,\n                     cpu_bosh = (COALESCE(cpu_bosh, excluded.cpu_bosh) + COALESCE(excluded.cpu_bosh, cpu_bosh)) / 2,\n                     memory_used = (COALESCE(memory_used, excluded.memory_used)\n                                    + COALESCE(excluded.memory_used, memory_used)) / 2,\n                     memory_total = COALESCE(excluded.memory_total, memory_total),\n                     memory_bosh = (COALESCE(memory_bosh, excluded.memory_bosh)\n                                    + COALESCE(excluded.memory_bosh, memory_bosh)) / 2,\n                     streams = MAX(streams, excluded.streams),\n                     video = MAX(video, excluded.video),\n                     hardware = MAX(hardware, excluded.hardware),\n                     sent_home = COALESCE(sent_home, 0) + COALESCE(excluded.sent_home, 0),\n                     sent_away = COALESCE(sent_away, 0) + COALESCE(excluded.sent_away, 0)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 11
+    },
+    "nullable": []
+  },
+  "hash": "cbba0b208f5baa57ab6dda11896ef878cbf7ffde094f29d40c8cec67b9f4b1b2"
+}

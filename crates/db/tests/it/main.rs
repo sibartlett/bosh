@@ -3,3 +3,4 @@
 
 mod catalog_schema;
 mod live_schema;
+mod playback_schema;

@@ -600,7 +600,12 @@ impl Casting {
         match tuning {
             // A channel's viewer, ended now so the limit has room.
             Some(tuning) if channel => tuning.replaced(profile, session),
-            _ => self.end_session(profile, session, position_ms).await,
+            // The try that makes room carries its play on, when it's of
+            // the same title.
+            _ => {
+                self.inner.playback.gives_way(profile, session);
+                self.end_session(profile, session, position_ms).await;
+            }
         }
         true
     }
@@ -697,18 +702,22 @@ impl Attempt<'_> {
     /// on the device now.
     fn queue_from(&self) -> Option<Uuid> {
         let tried = self.started.lock().unwrap_or_else(PoisonError::into_inner).as_ref().map(|(session, ..)| *session);
-        tried.or(self.cast.queue_from).or_else(|| {
-            let state = self.casting.state();
-            state
-                .sessions
-                .iter()
-                .find(|(_, live)| {
-                    live.device.key() == self.device.key()
-                        && live.caster.profile == self.caster.profile
-                        && live.channel.is_none()
-                })
-                .map(|(session, _)| *session)
-        })
+        tried.or(self.cast.queue_from).or_else(|| self.on_device())
+    }
+
+    /// The session the caster's profile casts to the device now, a title
+    /// not a channel.
+    fn on_device(&self) -> Option<Uuid> {
+        let state = self.casting.state();
+        state
+            .sessions
+            .iter()
+            .find(|(_, live)| {
+                live.device.key() == self.device.key()
+                    && live.caster.profile == self.caster.profile
+                    && live.channel.is_none()
+            })
+            .map(|(session, _)| *session)
     }
 
     async fn ask_at(
@@ -728,6 +737,10 @@ impl Attempt<'_> {
             asked,
             replaces: None,
             keep_previous: false,
+            // The same title sent again to the device it plays on is the
+            // same play in History, as a session replacing it on one
+            // device would be; a try that never plays gives it back.
+            carries: self.on_device(),
             quality: None,
             choose_quality: false,
             address: Some(self.device.address.ip()),

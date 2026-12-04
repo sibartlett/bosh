@@ -346,6 +346,7 @@ fn original() -> PlayRequest {
         asked: None,
         replaces: None,
         keep_previous: false,
+        carries: None,
         quality: Some(playback::Quality::Original),
         choose_quality: false,
         address: None,

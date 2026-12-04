@@ -94,6 +94,8 @@ function signedIn(more: Record<string, Handler> = {}, who: object = me) {
           video_limit: 4,
           hardware_share: 0.91,
           minutes_at_limit: 12,
+          // Counting began 20 minutes into the fourth hour.
+          sent_since: new Date(Date.parse(day24()[3]?.start ?? "") + 20 * 60_000).toISOString(),
         },
       };
     },
@@ -387,9 +389,12 @@ test("the network says what was sent at home and away, and who Bosh is sending t
         kbps: 2_400,
       },
       { profile: null, device: null, address: "198.51.100.9", home: false, kbps: 1 },
+      // The clients past the most counted apart, together: three of them.
+      { profile: null, device: null, address: null, home: null, kbps: 1, clients: 3 },
     ],
-    // Past the lines listed: the line and "more" count them all.
-    clients: 9,
+    // Past the lines listed: the line and "more" count them all, each of
+    // those together too.
+    clients: 12,
     kbps: 14_500,
   };
   signedIn({ "GET /api/v1/activity/sending": () => ({ status: 200, body: sending }) });
@@ -397,8 +402,12 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   const network = await screen.findByRole("region", { name: "The network" });
   // 19 hours of 1 GB, one of 40 MB, and the busiest's 12 GB: 31 GB, 3 of it away.
   expect(network.textContent).toMatch(/Busiest at .+: 12\sGB sent\. 10% of everything sent went away from home\./);
-  // The first hours weren't counted: said, so their missing columns aren't read as nothing sent.
-  const began = new Date(day24()[3]?.start ?? "").toLocaleTimeString("en-US", { hour: "numeric" });
+  // The first hours weren't counted: said, to the minute, so their missing columns aren't read as nothing sent,
+  // nor the fourth's as all it sent.
+  const began = new Date(Date.parse(day24()[3]?.start ?? "") + 20 * 60_000).toLocaleTimeString("en-US", {
+    hour: "numeric",
+    minute: "2-digit",
+  });
   expect(network.textContent).toContain(`Counting began at ${began}.`);
   // An hour before counting: no total, which would read as nothing sent.
   const netPlot = within(network).getByRole("group", { name: /Use the left and right arrows/ });
@@ -416,13 +425,15 @@ test("the network says what was sent at home and away, and who Bosh is sending t
   for (const tick of ticks) expect(tick).toMatch(/\sGB$/);
 
   const now = screen.getByRole("region", { name: "Sending now" });
-  await waitFor(() => expect(now.textContent).toMatch(/To 9 clients, 14\.5\sMbps in all, over the last 10 seconds\./));
+  await waitFor(() => expect(now.textContent).toMatch(/To 12 clients, 14\.5\sMbps in all, over the last 10 seconds\./));
   const lines = within(now).getAllByRole("listitem");
   expect(lines.map((line) => line.textContent?.replace(/\s/g, " "))).toEqual([
     "Priya11.8 MbpsLiving Room Apple TV · Swiftfin 1.3 · Portugal · 203.0.113.5",
     "Sam2.4 MbpsFirefox on Windows · Home network · 192.168.1.20",
     "198.51.100.91 kbpsAway from home",
+    "Others1 kbpsMore clients than Bosh counts apart, together",
   ]);
+  // 12 less the six the lines shown are.
   expect(now.textContent).toMatch(/And 6 more, slower\./);
   expect(within(now).getByRole("link", { name: "IP Geolocation by DB-IP" })).toBeTruthy();
   // The network is no longer a later phase.
@@ -481,7 +492,12 @@ test("over days, counting began on a day", async () => {
         sent_home: i < 2 ? undefined : 2e9,
         sent_away: i < 2 ? undefined : 1e8,
       }));
-      return { status: 200, body: { range: url.searchParams.get("range") ?? "7d", buckets, minutes_at_limit: 0 } };
+      // Partway through the third day.
+      const sent_since = new Date(today.getTime() - 4 * day + 9 * hour).toISOString();
+      return {
+        status: 200,
+        body: { range: url.searchParams.get("range") ?? "7d", buckets, minutes_at_limit: 0, sent_since },
+      };
     },
   });
   start("/activity/dashboard?range=7d");

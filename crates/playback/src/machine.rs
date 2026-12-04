@@ -35,14 +35,10 @@ const HOUR_MS: i64 = 60 * MINUTE_MS;
 pub struct Sample {
     /// When, in ms since 1970.
     pub at: i64,
-    /// The computer's processor, 0 to 100 of every core.
-    pub cpu_computer: f32,
-    /// Bosh's: the server, the transcoder and its FFmpeg.
-    pub cpu_bosh: f32,
-    /// Bytes.
-    pub memory_used: u64,
-    pub memory_total: u64,
-    pub memory_bosh: u64,
+    /// The processor and memory; `None` where they couldn't be read (the
+    /// first read, or a computer that doesn't say). The rest is kept
+    /// either way.
+    pub measured: Option<Measured>,
     /// Sessions through the transcoder.
     pub streams: u32,
     /// Of them, converting video.
@@ -58,8 +54,11 @@ pub struct Sample {
 /// What [`Measure`] reads: the processor and memory.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Measured {
+    /// The computer's processor, 0 to 100 of every core.
     pub cpu_computer: f32,
+    /// Bosh's: the server, the transcoder and its FFmpeg.
     pub cpu_bosh: f32,
+    /// Bytes.
     pub memory_used: u64,
     pub memory_total: u64,
     pub memory_bosh: u64,
@@ -171,11 +170,13 @@ impl Measure for SystemMeasure {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct MinuteSum {
     minute: i64,
-    samples: u32,
+    /// Its samples with the processor and memory read, which its averages
+    /// are of.
+    measured: u32,
     cpu_computer: f64,
     cpu_bosh: f64,
     memory_used: u128,
-    memory_total: u64,
+    memory_total: Option<u64>,
     memory_bosh: u128,
     streams: u32,
     video: u32,
@@ -186,29 +187,33 @@ struct MinuteSum {
 
 impl MinuteSum {
     fn of(sample: &Sample) -> Self {
-        Self {
+        let mut sum = Self {
             minute: sample.at - sample.at.rem_euclid(MINUTE_MS),
-            samples: 1,
-            cpu_computer: f64::from(sample.cpu_computer),
-            cpu_bosh: f64::from(sample.cpu_bosh),
-            memory_used: u128::from(sample.memory_used),
-            memory_total: sample.memory_total,
-            memory_bosh: u128::from(sample.memory_bosh),
-            streams: sample.streams,
-            video: sample.video,
-            hardware: sample.hardware,
-            sent_home: sample.sent_home,
-            sent_away: sample.sent_away,
-        }
+            measured: 0,
+            cpu_computer: 0.0,
+            cpu_bosh: 0.0,
+            memory_used: 0,
+            memory_total: None,
+            memory_bosh: 0,
+            streams: 0,
+            video: 0,
+            hardware: 0,
+            sent_home: 0,
+            sent_away: 0,
+        };
+        sum.add(sample);
+        sum
     }
 
     fn add(&mut self, sample: &Sample) {
-        self.samples += 1;
-        self.cpu_computer += f64::from(sample.cpu_computer);
-        self.cpu_bosh += f64::from(sample.cpu_bosh);
-        self.memory_used += u128::from(sample.memory_used);
-        self.memory_total = sample.memory_total;
-        self.memory_bosh += u128::from(sample.memory_bosh);
+        if let Some(measured) = &sample.measured {
+            self.measured += 1;
+            self.cpu_computer += f64::from(measured.cpu_computer);
+            self.cpu_bosh += f64::from(measured.cpu_bosh);
+            self.memory_used += u128::from(measured.memory_used);
+            self.memory_total = Some(measured.memory_total);
+            self.memory_bosh += u128::from(measured.memory_bosh);
+        }
         self.streams = self.streams.max(sample.streams);
         self.video = self.video.max(sample.video);
         self.hardware = self.hardware.max(sample.hardware);
@@ -216,17 +221,19 @@ impl MinuteSum {
         self.sent_away = self.sent_away.saturating_add(sample.sent_away);
     }
 
-    /// Its averages, and the most at once.
+    /// Its averages, and the most at once: no processor or memory where
+    /// none of its samples read them.
     fn row(&self) -> Minute {
-        let n = f64::from(self.samples.max(1));
-        let average = |sum: u128| i64::try_from(sum / u128::from(self.samples.max(1))).unwrap_or(i64::MAX);
+        let measured = (self.measured > 0).then_some(self.measured);
+        let n = |n: u32| f64::from(n);
+        let average = |sum: u128, n: u32| i64::try_from(sum / u128::from(n)).unwrap_or(i64::MAX);
         Minute {
             minute: self.minute,
-            cpu_computer: self.cpu_computer / n,
-            cpu_bosh: self.cpu_bosh / n,
-            memory_used: average(self.memory_used),
-            memory_total: i64::try_from(self.memory_total).unwrap_or(i64::MAX),
-            memory_bosh: average(self.memory_bosh),
+            cpu_computer: measured.map(|m| self.cpu_computer / n(m)),
+            cpu_bosh: measured.map(|m| self.cpu_bosh / n(m)),
+            memory_used: measured.map(|m| average(self.memory_used, m)),
+            memory_total: self.memory_total.map(|total| i64::try_from(total).unwrap_or(i64::MAX)),
+            memory_bosh: measured.map(|m| average(self.memory_bosh, m)),
             streams: i64::from(self.streams),
             video: i64::from(self.video),
             hardware: i64::from(self.hardware),
@@ -240,11 +247,13 @@ impl MinuteSum {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Minute {
     pub minute: i64,
-    pub cpu_computer: f64,
-    pub cpu_bosh: f64,
-    pub memory_used: i64,
-    pub memory_total: i64,
-    pub memory_bosh: i64,
+    /// The processor and memory, on average; none where they couldn't be
+    /// read in it.
+    pub cpu_computer: Option<f64>,
+    pub cpu_bosh: Option<f64>,
+    pub memory_used: Option<i64>,
+    pub memory_total: Option<i64>,
+    pub memory_bosh: Option<i64>,
     pub streams: i64,
     pub video: i64,
     pub hardware: i64,
@@ -339,6 +348,9 @@ pub struct Dashboard {
     /// The server's time zone, which the buckets' hours and days are in
     /// (an IANA name), for the client to label them by.
     pub time_zone: String,
+    /// When Bosh began counting what it sent, in ms since 1970, where the
+    /// range holds minutes from before it, which counted nothing.
+    pub sent_since: Option<i64>,
 }
 
 /// The server's numbers. Cheap to clone.
@@ -401,10 +413,16 @@ impl Machine {
         let mut tally = self.inner.tally.lock().unwrap_or_else(PoisonError::into_inner);
         let before = tally.last.take();
         let totals = self.inner.traffic.clients(before.as_ref().map_or(&HashMap::new(), |(_, totals)| totals));
+        let others = u64::try_from(self.inner.traffic.others()).unwrap_or(u64::MAX);
         tally.sending = match &before {
             Some((then, totals_then)) => traffic::rates(totals_then, &totals, now.saturating_sub(*then).as_secs_f64()),
             None => Vec::new(),
         };
+        // The line of those past the most counted apart is as many clients
+        // as were sent anything.
+        if let Some(line) = tally.sending.iter_mut().find(|s| s.client == traffic::Client::default()) {
+            line.clients = others.max(1);
+        }
         tally.last = Some((now, totals));
     }
 
@@ -446,10 +464,15 @@ impl Machine {
             let measured =
                 tokio::task::spawn_blocking(move || measure.lock().unwrap_or_else(PoisonError::into_inner).measure())
                     .await;
+            // Taken without the processor and memory where they can't be
+            // read: what was sent and the transcoder's numbers are kept
+            // either way.
             match measured {
-                Ok(Some(measured)) => self.take(measured).await,
-                Ok(None) => {}
-                Err(err) => tracing::warn!("the server's numbers can't be read: {err}"),
+                Ok(measured) => self.take(measured).await,
+                Err(err) => {
+                    tracing::warn!("the server's numbers can't be read: {err}");
+                    self.take(None).await;
+                }
             }
         }
         tallying.abort();
@@ -472,9 +495,10 @@ impl Machine {
         since
     }
 
-    /// Takes a sample: `measured`, with the transcoder's numbers now. A
-    /// minute it finishes is written.
-    pub async fn take(&self, measured: Measured) {
+    /// Takes a sample: `measured`, where the processor and memory could be
+    /// read, with the transcoder's numbers and what was sent since the
+    /// sample before. A minute it finishes is written.
+    pub async fn take(&self, measured: Option<Measured>) {
         let (streams, video) = self.inner.playback.conversions_now();
         let hardware = match self.inner.playback.transcoder() {
             Some(transcoder) if video > 0 => match transcoder.status().await {
@@ -486,16 +510,10 @@ impl Machine {
             },
             _ => 0,
         };
-        // What was sent since the sample before: a sample not taken (the
-        // processor unread) leaves its bytes to the next.
         let (sent_home, sent_away) = self.sent_since();
         let sample = Sample {
             at: self.inner.playback.wall_ms(),
-            cpu_computer: measured.cpu_computer,
-            cpu_bosh: measured.cpu_bosh,
-            memory_used: measured.memory_used,
-            memory_total: measured.memory_total,
-            memory_bosh: measured.memory_bosh,
+            measured,
             streams: u32::try_from(streams).unwrap_or(u32::MAX),
             video: u32::try_from(video).unwrap_or(u32::MAX),
             hardware,
@@ -538,17 +556,21 @@ impl Machine {
             sqlx::query!(
                 // A minute already kept (its first part, by a run that
                 // stopped within it) is joined, not lost: averaged with
-                // this part, and the most at once of both.
+                // this part (or the part that read them, where one
+                // didn't), and the most at once of both.
                 "INSERT INTO server_minutes
                      (minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware,
                       sent_home, sent_away)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)
                  ON CONFLICT (minute) DO UPDATE SET
-                     cpu_computer = (cpu_computer + excluded.cpu_computer) / 2,
-                     cpu_bosh = (cpu_bosh + excluded.cpu_bosh) / 2,
-                     memory_used = (memory_used + excluded.memory_used) / 2,
-                     memory_total = excluded.memory_total,
-                     memory_bosh = (memory_bosh + excluded.memory_bosh) / 2,
+                     cpu_computer = (COALESCE(cpu_computer, excluded.cpu_computer)
+                                     + COALESCE(excluded.cpu_computer, cpu_computer)) / 2,
+                     cpu_bosh = (COALESCE(cpu_bosh, excluded.cpu_bosh) + COALESCE(excluded.cpu_bosh, cpu_bosh)) / 2,
+                     memory_used = (COALESCE(memory_used, excluded.memory_used)
+                                    + COALESCE(excluded.memory_used, memory_used)) / 2,
+                     memory_total = COALESCE(excluded.memory_total, memory_total),
+                     memory_bosh = (COALESCE(memory_bosh, excluded.memory_bosh)
+                                    + COALESCE(excluded.memory_bosh, memory_bosh)) / 2,
                      streams = MAX(streams, excluded.streams),
                      video = MAX(video, excluded.video),
                      hardware = MAX(hardware, excluded.hardware),
@@ -595,11 +617,19 @@ impl Machine {
         let zone = playback.context().zone();
         let starts = bucket_starts(&zone, now, range);
         let from = starts.first().copied().unwrap_or(now);
-        let minutes = self.minutes(from, now).await?;
-        let plays = self.plays_between(from, now).await?;
+        // One read: the minutes, the plays and when counting began agree.
+        let mut read = playback.db().read().begin().await?;
+        let minutes = minutes(&mut read, from, now).await?;
+        let plays = plays_between(&mut read, from, now).await?;
+        let since =
+            sqlx::query_scalar!("SELECT since FROM server_sent_since WHERE id = 1").fetch_optional(&mut *read).await?;
+        drop(read);
         let video_limit = playback.conversion_limits().map(|(_, video)| u32::try_from(video).unwrap_or(u32::MAX));
         let mut dashboard = fold(&starts, now, range, &minutes, &plays, video_limit);
         dashboard.time_zone = zone.name().to_owned();
+        // Said only where the range has minutes from before it: Bosh ran
+        // then, counting nothing.
+        dashboard.sent_since = since.filter(|&since| minutes.iter().any(|m| m.minute < since));
         Ok(dashboard)
     }
 
@@ -622,42 +652,46 @@ impl Machine {
         let extra = starts.len().saturating_sub(48);
         starts.drain(..extra);
         let from = starts.first().copied().unwrap_or(now);
-        let spans: Vec<(i64, i64)> =
-            self.plays_between(from, now).await?.into_iter().map(|p| (p.started, p.ended.unwrap_or(now))).collect();
+        let mut read = playback.db().read().acquire().await?;
+        let spans: Vec<(i64, i64)> = plays_between(&mut read, from, now)
+            .await?
+            .into_iter()
+            .map(|p| (p.started, p.ended.unwrap_or(now)))
+            .collect();
         let minutes = jobs::runs::busy_minutes(&starts, now, &spans);
         Ok((starts, minutes))
     }
+}
 
-    async fn minutes(&self, from: i64, to: i64) -> Result<Vec<Minute>, db::DbError> {
-        Ok(sqlx::query_as!(
-            Minute,
-            r#"SELECT minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware,
-                      sent_home, sent_away
-               FROM server_minutes WHERE minute >= ?1 AND minute <= ?2 ORDER BY minute"#,
-            from,
-            to
-        )
-        .fetch_all(self.inner.playback.db().read())
-        .await?)
-    }
+async fn minutes(read: &mut sqlx::SqliteConnection, from: i64, to: i64) -> Result<Vec<Minute>, db::DbError> {
+    Ok(sqlx::query_as!(
+        Minute,
+        r#"SELECT minute, cpu_computer, cpu_bosh, memory_used, memory_total, memory_bosh, streams, video, hardware,
+                  sent_home, sent_away
+           FROM server_minutes WHERE minute >= ?1 AND minute <= ?2 ORDER BY minute"#,
+        from,
+        to
+    )
+    .fetch_all(read)
+    .await?)
+}
 
-    /// Every play that was going between `from` and `to`, whoever's:
-    /// the dashboard is the whole server's. Plays brought from Plex
-    /// (moving-in.md#watch-state-and-history) aren't: this server never
-    /// streamed them.
-    async fn plays_between(&self, from: i64, to: i64) -> Result<Vec<Span>, db::DbError> {
-        Ok(sqlx::query!(
-            r#"SELECT started, ended, method FROM history
-               WHERE started <= ?2 AND (ended IS NULL OR ended >= ?1) AND plex_play IS NULL"#,
-            from,
-            to
-        )
-        .fetch_all(self.inner.playback.db().read())
-        .await?
-        .into_iter()
-        .map(|r| Span { started: r.started, ended: r.ended, method: r.method })
-        .collect())
-    }
+/// Every play that was going between `from` and `to`, whoever's: the
+/// dashboard is the whole server's. Plays brought from Plex
+/// (moving-in.md#watch-state-and-history) aren't: this server never
+/// streamed them.
+async fn plays_between(read: &mut sqlx::SqliteConnection, from: i64, to: i64) -> Result<Vec<Span>, db::DbError> {
+    Ok(sqlx::query!(
+        r#"SELECT started, ended, method FROM history
+           WHERE started <= ?2 AND (ended IS NULL OR ended >= ?1) AND plex_play IS NULL"#,
+        from,
+        to
+    )
+    .fetch_all(read)
+    .await?
+    .into_iter()
+    .map(|r| Span { started: r.started, ended: r.ended, method: r.method })
+    .collect())
 }
 
 /// A play's time, for the dashboard.
@@ -714,18 +748,23 @@ pub(crate) fn fold(
     let mut buckets: Vec<Bucket> = starts.iter().map(|&start| Bucket { start, ..Bucket::default() }).collect();
     let end_of = |i: usize| starts.get(i + 1).copied().unwrap_or(now.max(starts[i]) + 1);
     let index_of = |at: i64| starts.iter().rposition(|&s| s <= at);
-    // The minutes: averages and the most at once.
+    // The minutes: averages, of those that read the processor and
+    // memory, and the most at once.
     let mut sums: Vec<(f64, f64, i128, i128, i128, i64)> = vec![(0.0, 0.0, 0, 0, 0, 0); buckets.len()];
     let mut dashboard = Dashboard { video_limit, ..Dashboard::default() };
     for m in minutes {
         let Some(i) = index_of(m.minute) else { continue };
-        let sum = &mut sums[i];
-        sum.0 += m.cpu_computer;
-        sum.1 += m.cpu_bosh;
-        sum.2 += i128::from(m.memory_used);
-        sum.3 += i128::from(m.memory_total);
-        sum.4 += i128::from(m.memory_bosh);
-        sum.5 += 1;
+        if let (Some(cpu_computer), Some(cpu_bosh), Some(used), Some(total), Some(bosh)) =
+            (m.cpu_computer, m.cpu_bosh, m.memory_used, m.memory_total, m.memory_bosh)
+        {
+            let sum = &mut sums[i];
+            sum.0 += cpu_computer;
+            sum.1 += cpu_bosh;
+            sum.2 += i128::from(used);
+            sum.3 += i128::from(total);
+            sum.4 += i128::from(bosh);
+            sum.5 += 1;
+        }
         let bucket = &mut buckets[i];
         bucket.video = bucket.video.max(u32::try_from(m.video).unwrap_or(0));
         if m.video > 0 {
@@ -910,11 +949,13 @@ mod tests {
     fn sample(at: i64, cpu: f32, video: u32) -> Sample {
         Sample {
             at,
-            cpu_computer: cpu,
-            cpu_bosh: cpu / 2.0,
-            memory_used: 4_000,
-            memory_total: 8_000,
-            memory_bosh: 1_000,
+            measured: Some(Measured {
+                cpu_computer: cpu,
+                cpu_bosh: cpu / 2.0,
+                memory_used: 4_000,
+                memory_total: 8_000,
+                memory_bosh: 1_000,
+            }),
             streams: video,
             video,
             hardware: video.min(1),
@@ -930,10 +971,26 @@ mod tests {
         sum.add(&sample(80_000, 20.0, 1));
         let row = sum.row();
         assert_eq!(row.minute, 60_000);
-        assert!((row.cpu_computer - 20.0).abs() < 1e-9);
-        assert!((row.cpu_bosh - 10.0).abs() < 1e-9);
-        assert_eq!((row.memory_used, row.memory_total, row.video, row.hardware), (4_000, 8_000, 2, 1));
+        assert!((row.cpu_computer.unwrap() - 20.0).abs() < 1e-9);
+        assert!((row.cpu_bosh.unwrap() - 10.0).abs() < 1e-9);
+        assert_eq!((row.memory_used, row.memory_total, row.video, row.hardware), (Some(4_000), Some(8_000), 2, 1));
         assert_eq!((row.sent_home, row.sent_away), (Some(3_000), Some(30)), "what was sent is added up");
+    }
+
+    #[test]
+    fn a_minute_keeps_what_was_sent_though_the_processor_went_unread() {
+        let unread = |at| Sample { measured: None, ..sample(at, 0.0, 1) };
+        // None read: what was sent and the transcoder's numbers alone.
+        let mut sum = MinuteSum::of(&unread(60_000));
+        sum.add(&unread(70_000));
+        let row = sum.row();
+        assert_eq!((row.cpu_computer, row.memory_used, row.memory_total), (None, None, None));
+        assert_eq!((row.sent_home, row.sent_away, row.video), (Some(2_000), Some(20), 1));
+        // Some read: the averages are of those alone.
+        sum.add(&sample(80_000, 30.0, 0));
+        let row = sum.row();
+        assert!((row.cpu_computer.unwrap() - 30.0).abs() < 1e-9);
+        assert_eq!((row.memory_used, row.sent_home), (Some(4_000), Some(3_000)));
     }
 
     #[test]
@@ -960,13 +1017,13 @@ mod tests {
         let starts = [0, day];
         let span = |started, method: &str| Span { started, ended: Some(started + 1), method: method.into() };
         let plays = vec![span(-5, "direct"), span(5, "direct"), span(day + 5, "transcode"), span(day + 6, "remux")];
-        let minute = |minute, cpu, video, hardware| Minute {
+        let minute = |minute, cpu: f64, video, hardware| Minute {
             minute,
-            cpu_computer: cpu,
-            cpu_bosh: cpu / 2.0,
-            memory_used: 10,
-            memory_total: 20,
-            memory_bosh: 5,
+            cpu_computer: Some(cpu),
+            cpu_bosh: Some(cpu / 2.0),
+            memory_used: Some(10),
+            memory_total: Some(20),
+            memory_bosh: Some(5),
             streams: video,
             video,
             hardware,
@@ -985,6 +1042,18 @@ mod tests {
         assert_eq!((dashboard.buckets[1].sent_home, dashboard.buckets[1].sent_away), (Some(10_000), Some(1_000)));
         let none = fold(&starts, day + HOUR_MS, Range::Week, &[older], &[], None);
         assert_eq!(none.buckets[0].sent_home, None, "no minute counted it");
+        // A minute whose processor went unread: what was sent, and no
+        // average of nothing.
+        let unread = Minute {
+            cpu_computer: None,
+            cpu_bosh: None,
+            memory_used: None,
+            memory_total: None,
+            memory_bosh: None,
+            ..minute(0, 0.0, 0, 0)
+        };
+        let sent_only = fold(&starts, day + HOUR_MS, Range::Week, &[unread], &[], None);
+        assert_eq!((sent_only.buckets[0].sent_home, sent_only.buckets[0].cpu_computer), (Some(5_000), None));
         assert_eq!((dashboard.video_minutes, dashboard.hardware_minutes, dashboard.minutes_at_limit), (4, 3, 2));
     }
 

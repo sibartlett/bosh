@@ -28,6 +28,7 @@ const SAM: Uuid = Uuid::from_u128(1);
 const ALEX: Uuid = Uuid::from_u128(2);
 const TV: Uuid = Uuid::from_u128(10);
 const PHONE: Uuid = Uuid::from_u128(11);
+const LAPTOP: Uuid = Uuid::from_u128(12);
 /// The fake's probe: an hour.
 const HOUR: i64 = 3_600_000;
 
@@ -164,6 +165,7 @@ impl Setup {
             asked: None,
             replaces: None,
             keep_previous: false,
+            carries: None,
             quality: None,
             choose_quality: false,
             address: None,
@@ -764,6 +766,7 @@ async fn automatic_steps_down_and_the_player_moves_over_on_the_old_streams_last_
     let request = PlayRequest {
         replaces: Some(first.session),
         keep_previous: true,
+        carries: None,
         start_ms: Some(2_000),
         ..s.at(one_size(), Some(Quality::Auto))
     };
@@ -889,6 +892,7 @@ async fn a_session_is_kept_only_on_its_own_device_and_gives_its_automatic_on() {
     let step = |replaces: Uuid| PlayRequest {
         replaces: Some(replaces),
         keep_previous: true,
+        carries: None,
         ..s.at(one_size(), Some(Quality::Auto))
     };
     let second = s.playback.play(who, step(first.session)).await.unwrap();
@@ -1254,6 +1258,7 @@ async fn a_retry_keeps_a_track_picked_while_the_old_stream_played_on() {
         choose_subtitles: true,
         replaces: Some(a.session),
         keep_previous: true,
+        carries: None,
         ..s.request(shows_webvtt())
     };
     let b = s.playback.play(sam_on(TV), french).await.unwrap();
@@ -2618,6 +2623,137 @@ async fn a_session_replacing_another_on_the_same_work_carries_its_play_on() {
     assert_eq!(rows.len(), 1, "one play: {rows:?}");
     assert_eq!(rows[0].2, 30_000);
     assert!(rows[0].3.is_some());
+}
+
+/// A cast sent again to the device it plays on: each try is a device of
+/// its own, carrying the play on from the session that plays there.
+#[tokio::test]
+async fn a_session_that_carries_another_on_the_same_work_is_the_same_play() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(20);
+    s.report(sam_on(TV), &played, 20_000, PlayState::Playing).await.unwrap();
+    let request = PlayRequest { start_ms: Some(20_000), carries: Some(played.session), ..s.request(plays_it_all()) };
+    // A try that never plays: the play goes back to the one playing on.
+    let failed = s.playback.play(sam_on(PHONE), request.clone()).await.unwrap();
+    s.report(sam_on(PHONE), &failed, 20_000, PlayState::Stopped).await.unwrap();
+    s.later(10);
+    s.report(sam_on(TV), &played, 30_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "one play: {rows:?}");
+    assert_eq!((rows[0].2, rows[0].3), (30_000, None), "still playing, on the first");
+
+    // One that plays carries it on, with what the first played while it
+    // got ready, and the first, ended as it does, writes nothing more.
+    let again = s.playback.play(sam_on(PHONE), request).await.unwrap();
+    s.later(10);
+    s.report(sam_on(TV), &played, 40_000, PlayState::Playing).await.unwrap();
+    s.report(sam_on(PHONE), &again, 40_000, PlayState::Playing).await.unwrap();
+    s.report(sam_on(TV), &played, 40_000, PlayState::Stopped).await.unwrap();
+    s.later(10);
+    s.report(sam_on(PHONE), &again, 50_000, PlayState::Stopped).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "one play: {rows:?}");
+    assert_eq!(rows[0].2, 50_000, "all it played, on both");
+    assert!(rows[0].3.is_some(), "ended");
+}
+
+#[tokio::test]
+async fn a_play_whose_session_ends_while_a_try_gets_ready_is_written_as_it_ended() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(20);
+    s.report(sam_on(TV), &played, 20_000, PlayState::Playing).await.unwrap();
+    let request = PlayRequest { start_ms: Some(20_000), carries: Some(played.session), ..s.request(plays_it_all()) };
+    // Sent again twice while the first plays on, each try on a device of
+    // its own as a cast's are: one play, whichever try.
+    s.playback.play(sam_on(LAPTOP), request.clone()).await.unwrap();
+    let second = s.playback.play(sam_on(PHONE), request).await.unwrap();
+    // It plays on, and ends, before the try does anything.
+    s.later(30);
+    s.report(sam_on(TV), &played, 50_000, PlayState::Playing).await.unwrap();
+    s.report(sam_on(TV), &played, 50_000, PlayState::Stopped).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "one play: {rows:?}");
+    assert_eq!(rows[0].2, 50_000, "all it played, not what it had when the try took it");
+    assert!(rows[0].3.is_some(), "ended");
+
+    // The try that then plays carries the same play on.
+    s.report(sam_on(PHONE), &second, 20_000, PlayState::Playing).await.unwrap();
+    s.later(5);
+    s.report(sam_on(PHONE), &second, 25_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "one play: {rows:?}");
+    assert_eq!((rows[0].2, rows[0].3), (55_000, None), "playing on, on the try");
+}
+
+#[tokio::test]
+async fn a_try_carrying_another_try_gives_the_play_back_to_the_first_when_it_fails() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(20);
+    s.report(sam_on(TV), &played, 20_000, PlayState::Playing).await.unwrap();
+    let first = PlayRequest { start_ms: Some(20_000), carries: Some(played.session), ..s.request(plays_it_all()) };
+    let first = s.playback.play(sam_on(PHONE), first).await.unwrap();
+    // The next names the first try, which it ends; then it fails too.
+    let second = PlayRequest { start_ms: Some(20_000), carries: Some(first.session), ..s.request(plays_it_all()) };
+    let second = s.playback.play(sam_on(PHONE), second).await.unwrap();
+    s.report(sam_on(PHONE), &second, 20_000, PlayState::Stopped).await.unwrap();
+    s.later(20);
+    s.report(sam_on(TV), &played, 40_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "one play: {rows:?}");
+    assert_eq!((rows[0].2, rows[0].3), (40_000, None), "still playing, on the first, all it played");
+}
+
+#[tokio::test]
+async fn a_session_that_ended_is_not_carried_on() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(20);
+    s.report(sam_on(TV), &played, 20_000, PlayState::Stopped).await.unwrap();
+    let request = PlayRequest { carries: Some(played.session), ..s.request(plays_it_all()) };
+    let again = s.playback.play(sam_on(PHONE), request).await.unwrap();
+    s.report(sam_on(PHONE), &again, 0, PlayState::Playing).await.unwrap();
+    s.later(5);
+    s.report(sam_on(PHONE), &again, 5_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 2, "a play of its own: {rows:?}");
+    assert_eq!((rows[0].2, rows[0].3.is_some()), (20_000, true), "the first, ended as it was");
+}
+
+#[tokio::test]
+async fn a_session_ended_to_make_room_is_carried_on_once_the_one_after_plays() {
+    let s = setup(Some(Fake::new(TOKEN))).await;
+    let played = s.play(sam_on(TV), plays_it_all()).await.unwrap();
+    s.report(sam_on(TV), &played, 0, PlayState::Playing).await.unwrap();
+    s.later(20);
+    // Ended for the one after it, which names it.
+    s.playback.gives_way(SAM, played.session);
+    s.report(sam_on(TV), &played, 20_000, PlayState::Stopped).await.unwrap();
+    let request = PlayRequest { carries: Some(played.session), ..s.request(plays_it_all()) };
+    let again = s.playback.play(sam_on(PHONE), request).await.unwrap();
+    s.playback.tick().await;
+    let rows = history_rows(&s).await;
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].3.is_some(), "ended until the one after plays: {rows:?}");
+    s.report(sam_on(PHONE), &again, 20_000, PlayState::Playing).await.unwrap();
+    s.later(5);
+    s.report(sam_on(PHONE), &again, 25_000, PlayState::Playing).await.unwrap();
+    s.playback.tick().await;
+    let now = history_rows(&s).await;
+    assert_eq!(now.len(), 1, "the same play: {now:?}");
+    assert_eq!((now[0].0, now[0].2, now[0].3), (rows[0].0, 25_000, None), "carried on: {now:?}");
 }
 
 #[tokio::test]

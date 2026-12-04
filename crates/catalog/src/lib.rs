@@ -274,6 +274,32 @@ impl Catalog {
         Ok(rows.into_iter().map(|row| Library { id: row.id, name: row.name, kind: row.kind }).collect())
     }
 
+    /// The library a location is in; none for a location that's gone.
+    pub async fn library_of_location(&self, location: Uuid) -> Result<Option<Uuid>, CatalogError> {
+        Ok(sqlx::query_scalar!(r#"SELECT library_id AS "id!: Uuid" FROM locations WHERE id = ?1"#, location)
+            .fetch_optional(self.db.read())
+            .await?)
+    }
+
+    /// The libraries that hold any of `works`, each once.
+    pub async fn libraries_holding(&self, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+        if works.is_empty() {
+            return Ok(Vec::new());
+        }
+        // A JSON array of hex ids, so the list is one value however long.
+        let works = serde_json::Value::Array(
+            works.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
+        )
+        .to_string();
+        Ok(sqlx::query_scalar!(
+            r#"SELECT DISTINCT library_id AS "id!: Uuid" FROM library_works
+               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY library_id"#,
+            works
+        )
+        .fetch_all(self.db.read())
+        .await?)
+    }
+
     /// One library, with its locations in order.
     pub async fn library(&self, id: Uuid) -> Result<Option<LibraryDetail>, CatalogError> {
         // One snapshot for both, so a library removed meanwhile isn't read

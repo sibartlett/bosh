@@ -797,6 +797,14 @@ test("an offline folder is checking while the server says its scan is queued, en
   queued = false;
   stream.send("reset", {});
   expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
+  // Queued again by someone else, and out of the queue: the stream says
+  // so, and the folder is read again, with no timer.
+  queued = true;
+  stream.send("scan_queued", { library: "l1", location: "f1", queued: true });
+  expect(await screen.findByRole("button", { name: "Checking…" })).toBeTruthy();
+  queued = false;
+  stream.send("scan_queued", { library: "l1", location: "f1", queued: false });
+  expect(await screen.findByRole("button", { name: "Check again" })).toBeTruthy();
 });
 
 test("an offline folder says what that means, is checked again, and its files can be forgotten", async () => {

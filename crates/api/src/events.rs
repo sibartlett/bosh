@@ -110,6 +110,11 @@ pub enum EventType {
     /// administrators, `location`. What it found is in the library by
     /// then.
     ScanFinished,
+    /// A scan of one of a library's locations was queued, or left the
+    /// queue, or its wait changed: its `library`, whether a scan of the
+    /// location is `queued` now (asked for or due, or under way), and for
+    /// administrators its `location`.
+    ScanQueued,
     /// The profile's own data on a work changed (sent to that profile
     /// alone): its `work` id, which `fields` (`watched`, `progress`,
     /// `hidden`, `my_list`, `rating`), and `profile_seq`, the profile's number for the change
@@ -187,6 +192,7 @@ impl EventType {
             Self::BoxSetChanged => "box_set_changed",
             Self::ScanStarted => "scan_started",
             Self::ScanFinished => "scan_finished",
+            Self::ScanQueued => "scan_queued",
             Self::WorkChanged => "work_changed",
             Self::BackupsChanged => "backups_changed",
             Self::MovingInChanged => "moving_in_changed",
@@ -267,6 +273,17 @@ impl Event {
         data.insert("location".to_owned(), Value::from(change.location.to_string()));
         let kind = if change.running { EventType::ScanStarted } else { EventType::ScanFinished };
         Self { admins_only: &["location"], ..Self::new(kind, Audience::Library(change.library), data) }
+    }
+
+    /// A scan of `location` queued or out of the queue: `scan_queued`,
+    /// with its library and whether one is `queued` now, and its location
+    /// for administrators alone, for those that see the library.
+    pub fn scan_queued(library: Uuid, location: Uuid, queued: bool) -> Self {
+        let mut data = Map::new();
+        data.insert("library".to_owned(), Value::from(library.to_string()));
+        data.insert("location".to_owned(), Value::from(location.to_string()));
+        data.insert("queued".to_owned(), Value::from(queued));
+        Self { admins_only: &["location"], ..Self::new(EventType::ScanQueued, Audience::Library(library), data) }
     }
 
     /// A library added, changed or removed: `library_changed`, for those

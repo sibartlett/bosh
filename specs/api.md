@@ -398,16 +398,16 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   `library_changed` with its `library`. When its works change after their
   scan, as matching finds them or they're refreshed in the library's
   language ([scanning.md](scanning.md#refreshing)), they get
-  `works_changed` with its `library` instead; and when pictures are
-  fetched, for works in any library, everyone gets one `works_changed`
-  with no `library`, which says nothing of what changed. Pages showing the
+  `works_changed` with its `library` instead, as they do when pictures
+  are fetched for works in it: one for each library the works are in,
+  once the fetching is done. Pages showing the
   works refresh: their titles, pictures and credits, and what's waiting
   for a match ([scanning.md](scanning.md#progress)). `library_changed`,
-  `scan_started`, `scan_finished` and a `works_changed` with a `library`
+  `scan_started`, `scan_finished`, `scan_queued` and a `works_changed` with a `library`
   go to those who see the library ([accounts.md](accounts.md#limits)),
   read again as they come, so a change to limits applies at once.
-- When a box set changes (read from TMDB, its poster chosen, hidden or
-  shown), everyone gets `box_set_changed` with its `box_set`; pages
+- When a box set changes (read from TMDB, its poster chosen or fetched,
+  hidden or shown), everyone gets `box_set_changed` with its `box_set`; pages
   showing it ask for it again, and a profile that doesn't see it ignores
   it ([Box sets](#box-sets)).
 - When a scan of a library's location starts, everyone who sees it gets
@@ -420,7 +420,13 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   stream that starts afresh (no `after`), or after `reset`, begins with a
   `scan_started` for each scan running then, numbered as the stream's
   last event but with its own `scan`, so a client knows what's being
-  scanned without asking. A
+  scanned without asking. When a scan of a location joins the queue or
+  leaves it (queued, run now, hurried, canceled, or ended), those who see
+  the library get `scan_queued` with its `library` and `queued`, whether
+  a scan of it waits or runs once the queue is written, and
+  administrators its `location`; a client reads the library's scan
+  again then, so no client asks on a timer to see whether one is still
+  queued. A
   client asks again while a library is scanned, and stops at its end:
   never by guessing how long a scan takes. The counts aren't on the
   stream: while a scan runs, a client asks `GET /libraries/{id}/scan`

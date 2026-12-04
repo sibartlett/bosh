@@ -743,6 +743,7 @@ pub(crate) async fn play(
         }),
         replaces: body.replaces,
         keep_previous: body.keep_previous,
+        carries: None,
         quality: body.quality.map(QualityName::quality),
         choose_quality: true,
         address: address.0,

@@ -205,6 +205,7 @@ fn request(work: Uuid) -> PlayRequest {
         asked: None,
         replaces: None,
         keep_previous: false,
+        carries: None,
         quality: None,
         choose_quality: false,
         address: None,

@@ -570,10 +570,13 @@ each; Home shows administrators any that are unhealthy.
   profile and device its sign-in names (the web client's session, a
   Jellyfin app's token, a session's stream by its key) or else its
   address, and at home or away by that address. The server keeps each
-  minute's bytes, at home and away, with its other numbers, and tallies
+  minute's bytes, at home and away, with its other numbers, whether or
+  not the processor and memory could be read in it, and tallies
   who it's sending to every 10 seconds; up to 512 clients are counted
   apart (those with no sign-in, 256 at most, so they can't crowd out the
-  signed in), the rest together.
+  signed in), the rest together, on one line that still says how many
+  clients it holds. Where Bosh ran before it counted what it sent, the
+  server keeps when counting began, and the dashboard says so.
 - **The computer and Bosh**: the processor's use (all of it, as a share
   of every core) and memory (used, available and the total) of the
   computer, and of Bosh: the server's process, and the transcoder and the
