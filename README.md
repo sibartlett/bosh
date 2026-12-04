@@ -3,12 +3,36 @@
 A self-hosted media server in Rust, under the AGPL ([LICENSING.md](LICENSING.md)),
 that learns from Pley, Plex and Jellyfin.
 
-It isn't ready for others yet: phases 1a to 1b3 (movies, the household,
-shows, and Activity) are built and wait on their checks by hand, most of Live TV
-is built ahead of its phase, and phase 1c (leaving Plex) is next. The
-first public release is phase 1d. The order of work, and where it stands, is in
+It isn't ready for others yet. Phases 1a to 1b3 (movies, the household,
+shows, and Activity) are built and wait on their checks by hand. Most of
+phase 1c (leaving Plex) and of phase 3 (Live TV) is built ahead of its
+phase; what's left of 1c is the Plex-compatible API for tools. The first
+public release is phase 1d. The order of work, and where it stands, is in
 [PLAN.md](PLAN.md), and what it is and must do in [specs/](specs/), starting
 with [specs/overview.md](specs/overview.md).
+
+Built so far:
+
+- Movie and show libraries from local folders, matched on TMDB, with
+  artwork, people, search, Home's rows, and seek previews and intro and
+  credits markers made in the background.
+- Playing in the browser, as it is or converted, with Automatic quality,
+  subtitles, the queue, and hardware conversion where there's hardware.
+- The household: accounts and profiles, limits and age limits,
+  invitations, PINs, app passwords, backups and restoring.
+- Collections, playlists and smart rules, TMDB's box sets, My List and
+  each profile's own ratings.
+- Live TV from IPTV and HDHomeRun, with guides, the pause buffer and
+  recordings by rule.
+- Casting to Google Cast and AirPlay devices, and remote control between
+  the web client and other devices.
+- Jellyfin's apps, through the Jellyfin-compatible API: browsing and
+  playing movies and shows, Live TV and recordings, favorites,
+  collections and playlists, seek previews, markers and remote control.
+- Moving in from Plex: people, watch state and history, ratings,
+  collections, playlists, edits, artwork, markers and recording rules.
+- Activity, with what's playing, background work and the server's
+  numbers, and Settings → Logs.
 
 ## Building
 

@@ -678,8 +678,8 @@ owner's Plex account owns, with a Plex Pass for the DVR)
   marked as kept by a tool without naming it; each person's video
   playlists, the music one left behind; the edits as the owner's,
   surviving Refresh metadata; the pictures, but not the overlaid poster;
-  markers for the analyzed episodes in the report's count (playback
-  doesn't read them yet); the series rule with its padding and keep, the
+  markers for the analyzed episodes in the report's count, with Skip
+  intro offered on them in the player; the series rule with its padding and keep, the
   other listed with its channel. Move in again makes nothing twice, and a
   collection removed here stays removed. The report and log hold no Plex
   token.
