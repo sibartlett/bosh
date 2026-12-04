@@ -946,10 +946,9 @@
   function groupOf(s, fails, trying) {
     if (s.tone === "busy") return "working";
     if (s.tone === "paused") return "paused";
-    if (s.tone === "problem" || trying.length) return "attention";
-    // Waiting goes where its work is, failures or not: about to run, or at a time.
+    // Failures to look at, or being tried again, need attention whatever else it waits for.
+    if (s.tone === "problem" || trying.length || fails.length) return "attention";
     if (s.tone === "waiting") return s.icon === "clock" ? "scheduled" : "working";
-    if (fails.length) return "attention";
     return /^Next/.test(s.state) ? "scheduled" : "done";
   }
   const GROUPS = [

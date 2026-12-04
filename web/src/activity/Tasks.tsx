@@ -41,6 +41,8 @@ export function Tasks() {
   // The move from Plex's step, asked only while one is under way.
   const moving = (kinds.data?.items ?? []).some((k) => jobsOf("moving").includes(k.kind) && k.state !== "idle");
   const move = useQuery({ ...moveQuery, enabled: moving, refetchInterval: moving ? 5_000 : false });
+  // When the page was shown: an answer from before is an earlier visit's.
+  const [shownAt] = useState(() => Date.now());
   // History's heading takes focus once a row's Past runs has filtered it.
   const [toHistory, setToHistory] = useState(0);
   const historyHead = useRef<HTMLHeadingElement>(null);
@@ -84,7 +86,7 @@ export function Tasks() {
     now: new Date(),
     zone: knownZone(stats.data?.time_zone),
     // Not a move an earlier visit left in the cache.
-    move: moving && move.isFetchedAfterMount && !move.isError ? move.data : undefined,
+    move: moving && move.dataUpdatedAt >= shownAt ? move.data : undefined,
   });
   return (
     <>
@@ -145,7 +147,7 @@ function useKeptFocus() {
     const name = document.getElementById(was.name);
     const target =
       (was.action && name?.closest("li")?.querySelector<HTMLElement>(`[data-action="${was.action}"]`)) || name;
-    target?.focus();
+    target?.focus({ preventScroll: true });
     had.current = target ? { el: target, name: was.name, action: target.dataset.action } : null;
   });
   return {
@@ -154,9 +156,14 @@ function useKeptFocus() {
       had.current = name ? { el: event.target, name, action: event.target.dataset.action } : null;
     },
     // Left for nothing in particular (a click on the page) while it's still there: let it go.
+    // Not for another window, nor a row taken away (looked at once the removal is done).
     onBlur: (event: FocusEvent<HTMLElement>) => {
       const el = event.target as HTMLButtonElement;
-      if (!event.relatedTarget && el.isConnected && !el.disabled && had.current?.el === el) had.current = null;
+      if (event.relatedTarget) return;
+      setTimeout(() => {
+        const away = document.hasFocus() && el.isConnected && !el.disabled && document.activeElement !== el;
+        if (away && had.current?.el === el) had.current = null;
+      }, 0);
     },
   };
 }

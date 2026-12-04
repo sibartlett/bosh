@@ -2045,10 +2045,12 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
 - **The list**: one `raised` box, a `line` edge, `radius-lg`. Rows sit
   under small group headings (`muted`, semibold `text-sm`), in this
   order: **Working** (working, giving way, waiting its turn), **Needs
-  attention** (can't run, its last run failed, or failures to look at),
-  **Scheduled** (waiting for quiet hours or a time: next at, trying again
-  at), **Up to date** (and nothing to do yet), **Paused**. A group with no
-  rows doesn't show. Within a group, the kinds keep the order above (the
+  attention** (can't run, its last run failed, failures to look at or
+  being tried again, a move from Plex that needs signing in again),
+  **Scheduled** (waiting for quiet hours or a time: next at, a failed
+  run's try again at), **Up to date** (and nothing to do yet), **Paused**
+  (and seek previews turned off everywhere). A group with no rows doesn't
+  show. Within a group, the kinds keep the order above (the
   way a new file goes). Rows are split by hairlines.
 - **A row** has four columns that line up across every group (a subgrid):
   the kind's **name**, semibold `text-base`, after its state's icon |

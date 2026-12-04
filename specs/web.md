@@ -1219,8 +1219,11 @@ as an unknown one does.
     restarts), and Past runs (seek previews': See the last 7 nights), which
     filters Past runs to the kind and moves focus there.
   - **Rows are grouped by state**, in order: Working, Needs attention
-    (can't run, a failed run, or failures), Scheduled (waiting for quiet
-    hours or a time), Up to date, Paused; an empty group doesn't show. A
+    (can't run, a failed run, failures to look at or being tried again,
+    or a move from Plex that needs signing in again), Scheduled (waiting
+    for quiet hours or a time, a failed run's next try among them), Up to
+    date, Paused (and seek previews turned off everywhere); an empty group
+    doesn't show. A
     row's columns are its name, what it's doing now (a scan says its
     library; its folder is the tooltip), its last run and its actions, all
     quiet buttons named with the kind ("Pause Scans"). Moving in from Plex

@@ -108,16 +108,18 @@ export function cardModels(data: CardData): CardModel[] {
     .filter((card): card is CardModel => card !== null);
 }
 
-/** A row's group: what's working; what needs attention (it can't run, or failed); what waits for a time; what's up to date; what's paused. */
+/**
+ * A row's group: what's working; what needs attention (it can't run, or has failures to look
+ * at); what waits for a time (quiet hours, or a failed run's next try); what's up to date;
+ * what's paused or turned off.
+ */
 export function groupOf(card: CardModel): Group {
   if (card.tone === "busy") return "working";
   // Turned off is set aside by hand, as a pause is.
   if (card.tone === "paused" || card.off) return "paused";
-  // A failure being tried again, or a kind that can't run, needs a look whatever else it waits for.
-  if (card.tone === "problem" || card.trying) return "attention";
-  // Waiting goes where its work is, failures or not: about to run, or at a time.
+  // Failures to look at, or being tried again; a run that tries again by itself waits for its time.
+  if (card.tone === "problem" || card.trying || (card.fails && card.fails.of !== "runs")) return "attention";
   if (card.tone === "waiting") return card.timed ? "scheduled" : "working";
-  if (card.fails || card.trying) return "attention";
   // Up to date and next at a time: a kind that runs on a schedule waits for it.
   return card.icon === "clock" ? "scheduled" : "done";
 }
@@ -668,7 +670,7 @@ export function TaskRow(props: { card: CardModel; onHistory: (id: WorkId, failed
  * groups as its state changes, so it's found again in the page; when the button isn't there,
  * focus goes to the row's name rather than getting lost.
  */
-function focusAfter(id: WorkId, action: Action) {
+function focusAfter(id: WorkId, action: Action | "which") {
   setTimeout(() => {
     const name = document.getElementById(`wl-${id}`);
     // The button, if it shows and takes focus (a busy one doesn't); else the name.
@@ -765,6 +767,8 @@ function Fails({
     onError: () => changed(),
     onSuccess: (n) => {
       say(t("tasks.fails.tryingSaid", { count: n, shown: count(n) }));
+      // The box becomes the one trying them, See which kept in both.
+      focusAfter(card.id, "which");
       changed();
     },
   });
