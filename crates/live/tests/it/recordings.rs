@@ -572,7 +572,15 @@ async fn a_recording_fails_over_mid_way_and_is_imported_as_a_copy() {
     assert_eq!(want, "met");
     assert!(s.catalog.has_copy_in(work, s.shows).await.unwrap());
     // Recorded: the lists of finished recordings Sam and an administrator
-    // read are out of date, Kim's not.
+    // read are out of date, Kim's not. They're told just after the state is
+    // written, so wait for it.
+    for _ in 0..200 {
+        let [o, s_, _] = generations();
+        if o > owners && s_ > sams && s.recordings.works_changed_after(all).is_some_and(|w| !w.is_empty()) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
     let [owners_now, sams_now, kims_now] = generations();
     assert!(owners_now > owners && sams_now > sams, "moved on for those who see it");
     assert_eq!(kims_now, kims, "another member's stays");
