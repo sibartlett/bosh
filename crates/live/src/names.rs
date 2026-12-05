@@ -1,4 +1,5 @@
-//! What Live TV reads from names: a group's or a channel's region, a channel's time-shift
+//! What Live TV reads from names: a group's or a channel's region (by
+//! [`clean_name`] and [`clean_channel`]), a channel's time-shift
 //! marker and its name without its quality, and names compared loosely
 //! with a guide's. Taken from Pley's Live TV.
 
@@ -20,10 +21,9 @@ pub fn split_region(name: &str) -> Option<(&str, &str)> {
     (code && !rest.is_empty()).then_some((region, rest))
 }
 
-/// A group's or a channel's name as people see it, and its region, by one
-/// rule for both: "UK| Sport" is "Sport", region UK, and "CA| A&E HD" is
-/// "A&E HD", region CA. A group without a name is "Other". The provider's
-/// own name is kept beside it for matching and search.
+/// A group's name as people see it, and its region: "UK| Sport" is
+/// "Sport", region UK. A group without a name is "Other". Channels'
+/// names are cleaned by the stricter [`clean_channel`].
 pub fn clean_name(source: &str) -> (String, Option<String>) {
     match split_region(source) {
         Some((region, rest)) => (rest.to_owned(), Some(region.to_owned())),
@@ -45,36 +45,47 @@ pub fn clean_channel(source: &str) -> (String, Option<String>) {
 }
 
 /// Whether `code` is a country as providers prefix names with it: ISO
-/// 3166-1 alpha-2 or alpha-3, in capitals, or UK.
+/// 3166-1 alpha-2 or alpha-3, in capitals, or UK. SD and TV are Sudan's
+/// and Tuvalu's, but in a name they're a quality and a word ("[SD] BBC
+/// One"), so they're never taken for a country.
 pub fn is_country_code(code: &str) -> bool {
-    let listed = |list: &str| list.split_ascii_whitespace().any(|c| c == code);
-    code == "UK" || (code.len() == 2 && listed(ALPHA_2)) || (code.len() == 3 && listed(ALPHA_3))
+    !matches!(code, "SD" | "TV") && country_of(code).is_some()
 }
 
-/// ISO 3166-1 alpha-2, every country (from tzdata's iso3166.tab).
-const ALPHA_2: &str = concat!(
-    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT ",
-    "BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ",
-    "ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT ",
-    "HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS ",
-    "LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI ",
-    "NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG ",
-    "SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG ",
-    "UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW ",
-);
+/// The ISO 3166-1 alpha-2 code of the country `code` names: itself, its
+/// alpha-3 code's ("CAN" is CA), or GB for UK. What two regions are
+/// compared by.
+pub fn country_of(code: &str) -> Option<&'static str> {
+    if code == "UK" {
+        return Some("GB");
+    }
+    COUNTRIES.split_ascii_whitespace().find_map(|pair| {
+        let (two, three) = pair.split_once('=')?;
+        (two == code || three == code).then_some(two)
+    })
+}
 
-/// ISO 3166-1 alpha-3, every country.
-const ALPHA_3: &str = concat!(
-    "ABW AFG AGO AIA ALA ALB AND ARE ARG ARM ASM ATA ATF ATG AUS AUT AZE BDI BEL BEN BES BFA BGD BGR BHR ",
-    "BHS BIH BLM BLR BLZ BMU BOL BRA BRB BRN BTN BVT BWA CAF CAN CCK CHE CHL CHN CIV CMR COD COG COK COL ",
-    "COM CPV CRI CUB CUW CXR CYM CYP CZE DEU DJI DMA DNK DOM DZA ECU EGY ERI ESH ESP EST ETH FIN FJI FLK ",
-    "FRA FRO FSM GAB GBR GEO GGY GHA GIB GIN GLP GMB GNB GNQ GRC GRD GRL GTM GUF GUM GUY HKG HMD HND HRV ",
-    "HTI HUN IDN IMN IND IOT IRL IRN IRQ ISL ISR ITA JAM JEY JOR JPN KAZ KEN KGZ KHM KIR KNA KOR KWT LAO ",
-    "LBN LBR LBY LCA LIE LKA LSO LTU LUX LVA MAC MAF MAR MCO MDA MDG MDV MEX MHL MKD MLI MLT MMR MNE MNG ",
-    "MNP MOZ MRT MSR MTQ MUS MWI MYS MYT NAM NCL NER NFK NGA NIC NIU NLD NOR NPL NRU NZL OMN PAK PAN PCN ",
-    "PER PHL PLW PNG POL PRI PRK PRT PRY PSE PYF QAT REU ROU RUS RWA SAU SDN SEN SGP SGS SHN SJM SLB SLE ",
-    "SLV SMR SOM SPM SRB SSD STP SUR SVK SVN SWE SWZ SXM SYC SYR TCA TCD TGO THA TJK TKL TKM TLS TON TTO ",
-    "TUN TUR TUV TWN TZA UGA UKR UMI URY USA UZB VAT VCT VEN VGB VIR VNM VUT WLF WSM YEM ZAF ZMB ZWE ",
+/// ISO 3166-1, every country as alpha-2=alpha-3 (alpha-2 from tzdata's
+/// iso3166.tab).
+const COUNTRIES: &str = concat!(
+    "AD=AND AE=ARE AF=AFG AG=ATG AI=AIA AL=ALB AM=ARM AO=AGO AQ=ATA AR=ARG AS=ASM AT=AUT AU=AUS AW=ABW ",
+    "AX=ALA AZ=AZE BA=BIH BB=BRB BD=BGD BE=BEL BF=BFA BG=BGR BH=BHR BI=BDI BJ=BEN BL=BLM BM=BMU BN=BRN ",
+    "BO=BOL BQ=BES BR=BRA BS=BHS BT=BTN BV=BVT BW=BWA BY=BLR BZ=BLZ CA=CAN CC=CCK CD=COD CF=CAF CG=COG ",
+    "CH=CHE CI=CIV CK=COK CL=CHL CM=CMR CN=CHN CO=COL CR=CRI CU=CUB CV=CPV CW=CUW CX=CXR CY=CYP CZ=CZE ",
+    "DE=DEU DJ=DJI DK=DNK DM=DMA DO=DOM DZ=DZA EC=ECU EE=EST EG=EGY EH=ESH ER=ERI ES=ESP ET=ETH FI=FIN ",
+    "FJ=FJI FK=FLK FM=FSM FO=FRO FR=FRA GA=GAB GB=GBR GD=GRD GE=GEO GF=GUF GG=GGY GH=GHA GI=GIB GL=GRL ",
+    "GM=GMB GN=GIN GP=GLP GQ=GNQ GR=GRC GS=SGS GT=GTM GU=GUM GW=GNB GY=GUY HK=HKG HM=HMD HN=HND HR=HRV ",
+    "HT=HTI HU=HUN ID=IDN IE=IRL IL=ISR IM=IMN IN=IND IO=IOT IQ=IRQ IR=IRN IS=ISL IT=ITA JE=JEY JM=JAM ",
+    "JO=JOR JP=JPN KE=KEN KG=KGZ KH=KHM KI=KIR KM=COM KN=KNA KP=PRK KR=KOR KW=KWT KY=CYM KZ=KAZ LA=LAO ",
+    "LB=LBN LC=LCA LI=LIE LK=LKA LR=LBR LS=LSO LT=LTU LU=LUX LV=LVA LY=LBY MA=MAR MC=MCO MD=MDA ME=MNE ",
+    "MF=MAF MG=MDG MH=MHL MK=MKD ML=MLI MM=MMR MN=MNG MO=MAC MP=MNP MQ=MTQ MR=MRT MS=MSR MT=MLT MU=MUS ",
+    "MV=MDV MW=MWI MX=MEX MY=MYS MZ=MOZ NA=NAM NC=NCL NE=NER NF=NFK NG=NGA NI=NIC NL=NLD NO=NOR NP=NPL ",
+    "NR=NRU NU=NIU NZ=NZL OM=OMN PA=PAN PE=PER PF=PYF PG=PNG PH=PHL PK=PAK PL=POL PM=SPM PN=PCN PR=PRI ",
+    "PS=PSE PT=PRT PW=PLW PY=PRY QA=QAT RE=REU RO=ROU RS=SRB RU=RUS RW=RWA SA=SAU SB=SLB SC=SYC SD=SDN ",
+    "SE=SWE SG=SGP SH=SHN SI=SVN SJ=SJM SK=SVK SL=SLE SM=SMR SN=SEN SO=SOM SR=SUR SS=SSD ST=STP SV=SLV ",
+    "SX=SXM SY=SYR SZ=SWZ TC=TCA TD=TCD TF=ATF TG=TGO TH=THA TJ=TJK TK=TKL TL=TLS TM=TKM TN=TUN TO=TON ",
+    "TR=TUR TT=TTO TV=TUV TW=TWN TZ=TZA UA=UKR UG=UGA UM=UMI US=USA UY=URY UZ=UZB VA=VAT VC=VCT VE=VEN ",
+    "VG=VGB VI=VIR VN=VNM VU=VUT WF=WLF WS=WSM YE=YEM YT=MYT ZA=ZAF ZM=ZMB ZW=ZWE ",
 );
 
 /// Whether `region` is `country` (an ISO 3166 code): UK is GB, as
@@ -216,7 +227,11 @@ mod tests {
         // A group keeps the looser rule its large-lineup choice is made by.
         assert_eq!(clean_name("BBC: Earth"), with("Earth", "BBC"));
         assert_eq!(clean_name("ARA| MBC"), with("MBC", "ARA"));
+        assert_eq!(clean("[SD] BBC One"), ("[SD] BBC One".to_owned(), None), "a quality, not Sudan");
+        assert_eq!(clean("TV| Movies"), ("TV| Movies".to_owned(), None));
         assert!(is_country_code("UK") && is_country_code("GB") && is_country_code("GBR") && !is_country_code("EU"));
+        assert_eq!((country_of("CAN"), country_of("CA"), country_of("UK")), (Some("CA"), Some("CA"), Some("GB")));
+        assert_eq!(COUNTRIES.split_ascii_whitespace().count(), 249);
         assert_eq!(clean("CA|"), ("CA|".to_owned(), None), "a region alone is the name");
     }
 

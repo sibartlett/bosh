@@ -18,7 +18,7 @@ use icu_collator::options::CollatorOptions;
 use live_api::{GuideChannel, GuideChannelId, match_channel};
 use uuid::Uuid;
 
-use crate::names::{base_name, clean_channel, loose_id, match_key, number_key, region_is, time_shift};
+use crate::names::{base_name, clean_channel, country_of, loose_id, match_key, number_key, time_shift};
 use crate::{Live, LiveError};
 
 /// The rule channels' names are cleaned by, as `live_settings.names_cleaned`
@@ -634,10 +634,10 @@ impl Live {
 /// share ("BBC 1 HD" from UK and from CA, or from UK and with none): those
 /// channels are shown with their region beside them.
 fn twins<'a>(shown: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> HashSet<String> {
-    // UK is GB, as `region_is` has it: one region, not twins.
+    // One country is one region however it's written: UK and GB, CAN and CA.
     let mut regions: HashMap<String, HashSet<Option<String>>> = HashMap::new();
     for (name, region) in shown {
-        let region = region.map(|r| if region_is(r, "GB") { "GB".to_owned() } else { r.to_ascii_uppercase() });
+        let region = region.map(|r| country_of(r).map_or_else(|| r.to_ascii_uppercase(), str::to_owned));
         regions.entry(name.to_lowercase()).or_default().insert(region);
     }
     regions.into_iter().filter(|(_, regions)| regions.len() > 1).map(|(name, _)| name).collect()
@@ -957,11 +957,13 @@ mod tests {
             ("Dave", Some("UK")),
             ("ITV", Some("UK")),
             ("ITV", Some("GB")),
+            ("TSN", Some("CAN")),
+            ("TSN", Some("CA")),
         ];
         let twins = twins(shown.into_iter());
         let mut names: Vec<&str> = twins.iter().map(String::as_str).collect();
         names.sort_unstable();
-        assert_eq!(names, ["bbc 1 hd", "dave"], "one region twice, or as UK and GB, is no twin");
+        assert_eq!(names, ["bbc 1 hd", "dave"], "one country twice, or as UK and GB or CAN and CA, is no twin");
     }
 
     #[test]

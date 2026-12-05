@@ -314,6 +314,20 @@ async fn a_lineup_made_before_names_were_cleaned_is_cleaned_once_without_a_refre
         page.items.iter().map(|c| (c.name.as_str(), c.region.as_deref(), c.twin)).collect();
     assert_eq!(seen, [("BBC 1 HD", Some("CA"), true), ("BBC 1 HD", Some("UK"), true)]);
 
+    // From before any cleaning (0) as well.
+    let mut tx = setup.db.write().await.unwrap();
+    sqlx::query(
+        "UPDATE live_channels SET name = (SELECT f.name FROM live_feeds f WHERE f.channel_id = live_channels.id),
+             region = NULL, twin = 0",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE live_settings SET names_cleaned = 0").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    setup.live.clean_names_once().await.unwrap();
+    assert_eq!(setup.names(&everyone(), &Filter::default()).await, ["BBC 1 HD", "BBC 1 HD"]);
+
     // Only once: the next start makes nothing again.
     let mut tx = setup.db.write().await.unwrap();
     sqlx::query("UPDATE live_channels SET name = 'kept'").execute(&mut *tx).await.unwrap();

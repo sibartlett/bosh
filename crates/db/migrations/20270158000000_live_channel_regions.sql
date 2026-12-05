@@ -6,7 +6,6 @@ ALTER TABLE live_channels ADD COLUMN region TEXT;  -- 'CA', from the prefix clea
 -- Another shown channel has the same name from another region ("BBC 1 HD"
 -- from UK and from CA): people are shown the region beside it.
 ALTER TABLE live_channels ADD COLUMN twin INTEGER NOT NULL DEFAULT 0;
--- The rule channels' names were last cleaned by (0: none yet; the server
--- knows its own): lineups made by an earlier one are made again once, at
--- start, without waiting for a refresh.
+-- Lineups made before names were cleaned are made again once, at start,
+-- without waiting for a refresh.
 ALTER TABLE live_settings ADD COLUMN names_cleaned INTEGER NOT NULL DEFAULT 0;
