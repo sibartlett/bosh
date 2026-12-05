@@ -5,14 +5,33 @@
 //! sent. A logo that can't be fetched, or isn't a picture, isn't asked for
 //! again for a while ([`Failed`]): an hour, or, when it may come right
 //! later, a minute that doubles with each failure in a row, up to the hour.
+//!
+//! Each logo kept is read once for the plate it sits on
+//! ([`metadata::plate`]), off the async threads, [`PLATES_AT_ONCE`] at a
+//! time; logos kept before that are read at start ([`Live::plate_logos`]),
+//! from the copies in `blobs/`, never fetched again for it.
 
 use std::collections::HashMap;
 use std::sync::{Mutex, PoisonError};
 
 use live_api::provider_of;
+use metadata::plate::Plate;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{Live, LiveError};
+
+/// Logos read for their plate at once: each decoded within
+/// [`metadata::plate`]'s limits, 16 MB or so at most.
+pub const PLATES_AT_ONCE: usize = 2;
+static PLATES: Semaphore = Semaphore::const_new(PLATES_AT_ONCE);
+
+/// The plate for `bytes`, read off the async threads; the mid plate when
+/// it can't be.
+async fn plate_of(bytes: Vec<u8>) -> Plate {
+    let Ok(_permit) = PLATES.acquire().await else { return Plate::Mid };
+    tokio::task::spawn_blocking(move || metadata::plate::of(&bytes)).await.unwrap_or(Plate::Mid)
+}
 
 /// A logo's bytes and media type.
 #[derive(Debug, Clone)]
@@ -138,12 +157,68 @@ impl Live {
                 return Ok(Some(Logo { bytes, content_type: format.content_type() }));
             }
         };
+        let plate = plate_of(bytes.clone()).await.as_str();
         let mut tx = self.0.db.write().await?;
-        sqlx::query!("UPDATE live_channels SET logo_hash = ?2 WHERE id = ?1 AND logo_url = ?3", channel, hash, url)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE live_channels SET logo_hash = ?2, logo_plate = ?4 WHERE id = ?1 AND logo_url = ?3",
+            channel,
+            hash,
+            url,
+            plate
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
         Ok(Some(Logo { bytes, content_type: format.content_type() }))
+    }
+
+    /// Reads the plate of every logo kept without one (fetched before
+    /// plates were), from its copy in `blobs/`, a hundred at a time. One
+    /// whose copy is gone loses its hash, so it's fetched again when it's
+    /// next shown, and read then.
+    pub async fn plate_logos(&self) -> Result<u64, LiveError> {
+        let Some(blobs) = self.0.blobs.as_ref() else { return Ok(0) };
+        let mut read = 0;
+        loop {
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Uuid", logo_hash AS "hash!" FROM live_channels
+                   WHERE logo_hash IS NOT NULL AND logo_plate IS NULL LIMIT 100"#
+            )
+            .fetch_all(self.0.db.read())
+            .await?;
+            if rows.is_empty() {
+                return Ok(read);
+            }
+            let mut plates = Vec::with_capacity(rows.len());
+            for row in rows {
+                let plate = match blobs.read(&row.hash).await {
+                    Ok(Some(bytes)) => Some(plate_of(bytes).await.as_str()),
+                    Ok(None) => None,
+                    // The store can't be read now: tried again at the next start.
+                    Err(err) => {
+                        tracing::warn!("logos' plates can't be read yet: {err}");
+                        return Ok(read);
+                    }
+                };
+                plates.push((row.id, row.hash, plate));
+            }
+            let mut tx = self.0.db.write().await?;
+            for (id, hash, plate) in plates {
+                // Only while it's still that logo: a refresh may have changed it since.
+                sqlx::query!(
+                    "UPDATE live_channels SET logo_plate = ?3,
+                         logo_hash = CASE WHEN ?3 IS NULL THEN NULL ELSE logo_hash END
+                     WHERE id = ?1 AND logo_hash = ?2",
+                    id,
+                    hash,
+                    plate
+                )
+                .execute(&mut *tx)
+                .await?;
+                read += 1;
+            }
+            tx.commit().await?;
+        }
     }
 }
 

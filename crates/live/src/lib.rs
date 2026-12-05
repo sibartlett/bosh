@@ -48,7 +48,9 @@ pub use guide::GuideView;
 pub use jobs::{DUE, GUIDE, REFRESH};
 pub use lineup::Refreshed;
 pub use logos::Logo;
-pub use view::{ChannelPage, ChannelView, Filter, GroupView, Groups, GuidePage, GuideRow, ProgramView, Seeing, Start};
+pub use view::{
+    ChannelPage, ChannelView, Filter, GroupView, Groups, GuidePage, GuideRow, LogoPlate, ProgramView, Seeing, Start,
+};
 
 /// The longest name or number set by hand.
 pub const NAME_AT_MOST: usize = live_api::NAME_AT_MOST;

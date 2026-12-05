@@ -191,6 +191,32 @@ and feeds of the same channel become one channel.
     cleaning them, are made again once, as the server starts, without
     waiting for a refresh.
 
+### Logos
+
+- **Fetched when first shown.** A channel's logo is fetched through its
+  provider the first time it's asked for (`/live/channels/{id}/logo`),
+  never all at import; checked to be JPEG, PNG, WebP or GIF by its bytes,
+  kept in `blobs/` and served from there. Its address is never sent. One
+  that can't be fetched isn't asked for again for a while (a minute that
+  doubles, up to an hour), and a refresh tries them all again.
+- **The plate it sits on** (DESIGN.md#live-tv) is read from the logo once,
+  when it's fetched, by its outer edge: the opaque pixels next to
+  see-through ones. Two fifths of the edge or more light (relative
+  luminance 0.55 up), under a quarter dark: `dark` (the theme's night
+  surface). Two fifths or more dark ink (0.05 down): `light`. A quarter
+  or more each: `mid` (gray, #272). Otherwise, or with no see-through
+  edge (a JPEG, a box of its own): `panel` (the theme's panel). A channel
+  sends it as `logo_plate`, null until its logo's fetched; a logo whose
+  address changes is read again when it's next fetched.
+- **Bounded.** Logos are untrusted pictures: one is read only when its
+  header says 2048 by 2048 pixels or fewer (4096 a side at most), its
+  decoder may allocate 32 MB at most, only an animation's first frame is
+  read, and two at a time, off the async threads. One that can't be read
+  gets `mid`.
+- **Logos kept before plates** are read as the server starts, from their
+  copies in `blobs/`, never fetched again for it; one whose copy is gone
+  is fetched when it's next shown.
+
 ## The lineup
 
 What the administrator sees and edits:

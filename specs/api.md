@@ -77,7 +77,8 @@ and resuming a kind, run now, cancel; what background work did:
 and Settings → Other apps (`/api/v1/other-apps/settings`); and Live TV
 (`/api/v1/live/…`: providers, guides, the lineup, groups, channels, the
 guide, watching, rules, the schedule and recordings,
-[live.md](live.md#as-built)).
+[live.md](live.md#as-built); a channel's `logo_plate`, `dark`, `light`,
+`panel` or `mid`, says which plate its logo sits on, [live.md](live.md#logos)).
 Meets API-1 to API-3 in the [overview](overview.md#api-api).
 
 The server's own HTTP API: what the web client uses in version 1, what the

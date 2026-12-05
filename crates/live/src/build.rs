@@ -569,6 +569,7 @@ impl Live {
             sqlx::query!(
                 "UPDATE live_channels SET name = ?2, number = ?3, number_key = ?4, group_id = ?5,
                      logo_provider = ?6, logo_url = ?7, logo_hash = CASE WHEN ?8 THEN NULL ELSE logo_hash END,
+                     logo_plate = CASE WHEN ?8 THEN NULL ELSE logo_plate END,
                      quality = ?9, guide = ?10, guide_channel = ?11, shown = ?12, offline = ?13, rank = ?14,
                      search_name = ?15, region = ?16, twin = ?17
                  WHERE id = ?1",

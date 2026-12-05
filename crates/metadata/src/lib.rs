@@ -38,6 +38,7 @@ pub mod box_sets;
 pub mod fix;
 pub mod people;
 pub mod picture;
+pub mod plate;
 pub mod refresh;
 pub mod resize;
 pub mod score;

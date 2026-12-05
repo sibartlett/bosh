@@ -2632,6 +2632,7 @@ dependencies = [
  "futures-util",
  "icu_collator",
  "icu_locale_core",
+ "image",
  "integrations",
  "jiff",
  "jobs",

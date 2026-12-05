@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET name = ?2, number = ?3, number_key = ?4, group_id = ?5,\n                     logo_provider = ?6, logo_url = ?7, logo_hash = CASE WHEN ?8 THEN NULL ELSE logo_hash END,\n                     logo_plate = CASE WHEN ?8 THEN NULL ELSE logo_plate END,\n                     quality = ?9, guide = ?10, guide_channel = ?11, shown = ?12, offline = ?13, rank = ?14,\n                     search_name = ?15, region = ?16, twin = ?17\n                 WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 17
+    },
+    "nullable": []
+  },
+  "hash": "17c917a317fa0d32f5e5d27c7a54c8dc48511039753da2e9eadd59e59da30345"
+}

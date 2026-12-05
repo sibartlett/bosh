@@ -82,9 +82,37 @@ pub struct ChannelView {
     pub quality: Option<String>,
     /// Whether it has a logo, at `/live/channels/{id}/logo`.
     pub logo: bool,
+    /// The plate its logo sits on, read from the logo's edge once it's been
+    /// fetched; null until then.
+    pub logo_plate: Option<LogoPlate>,
     pub favorite: bool,
     /// Every feed of it missing or offline.
     pub offline: bool,
+}
+
+/// The plate a channel's logo sits on (live.md#logos), by the logo's
+/// outer edge: `dark` (the theme's night surface) for a white or light
+/// logo, `light` for dark ink, `panel` (the theme's panel) for colors or a
+/// logo boxed in its own, `mid` (gray) for one edged in white and black.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum LogoPlate {
+    Dark,
+    Light,
+    Panel,
+    Mid,
+}
+
+impl LogoPlate {
+    /// As the database keeps it; `None` for none, or a name it doesn't know.
+    pub fn named(name: Option<&str>) -> Option<Self> {
+        Some(match metadata::plate::Plate::named(name?)? {
+            metadata::plate::Plate::Dark => Self::Dark,
+            metadata::plate::Plate::Light => Self::Light,
+            metadata::plate::Plate::Panel => Self::Panel,
+            metadata::plate::Plate::Mid => Self::Mid,
+        })
+    }
 }
 
 /// A page of channels.
@@ -234,7 +262,7 @@ impl Live {
         let week = (self.now() - RECENT_FOR).div_euclid(DAY_MS);
         let rows = sqlx::query!(
             r#"SELECT c.id AS "id: Uuid", c.name, c.region, c.twin, c.number, c.group_id AS "group_id: Uuid",
-                      c.quality, c.logo_url IS NOT NULL AS "logo!: bool", c.offline,
+                      c.quality, c.logo_url IS NOT NULL AS "logo!: bool", c.logo_plate, c.offline,
                       EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)
                           AS "favorite!: bool"
                FROM live_channels c
@@ -303,6 +331,7 @@ impl Live {
                 group: c.group_id,
                 quality: c.quality,
                 logo: c.logo,
+                logo_plate: LogoPlate::named(c.logo_plate.as_deref()),
                 favorite: c.favorite,
                 offline: c.offline != 0,
             })

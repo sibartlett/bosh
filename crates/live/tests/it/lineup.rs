@@ -779,6 +779,85 @@ async fn a_logo_that_cant_be_fetched_isnt_asked_for_again_at_once() {
     assert_eq!(hits.get("text.png"), Some(&1), "so is what isn't a picture");
 }
 
+/// A logo `color` drawn on a see-through PNG.
+fn logo_png(color: [u8; 3]) -> Vec<u8> {
+    use image::ImageEncoder as _;
+    let (w, h) = (40_u32, 24_u32);
+    let mut pixels = vec![0_u8; (w * h * 4) as usize];
+    for y in 6..18 {
+        for x in 5..35 {
+            let at = ((y * w + x) * 4) as usize;
+            pixels[at..at + 4].copy_from_slice(&[color[0], color[1], color[2], 255]);
+        }
+    }
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out).write_image(&pixels, w, h, image::ExtendedColorType::Rgba8).unwrap();
+    out
+}
+
+async fn plated(State(base): State<String>, Path(name): Path<String>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    match name.as_str() {
+        "list.m3u" => format!(
+            "#EXTM3U\n#EXTINF:-1 tvg-logo=\"{base}/white.png\" group-title=\"News\",White\n{base}/s/1.ts\n\
+             #EXTINF:-1 tvg-logo=\"{base}/ink.png\" group-title=\"News\",Ink\n{base}/s/2.ts\n"
+        )
+        .into_response(),
+        "white.png" => logo_png([255, 255, 255]).into_response(),
+        "ink.png" => logo_png([10, 10, 10]).into_response(),
+        _ => StatusCode::NOT_FOUND.into_response(),
+    }
+}
+
+#[tokio::test]
+async fn a_logos_plate_is_read_when_its_fetched_and_at_start_for_those_kept() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let app = Router::new().route("/{name}", get(plated)).with_state(base.clone());
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let mut registry = Registry::new();
+    registry.register(Arc::new(live_m3u::M3u)).unwrap();
+    let connections = Connections::new(
+        Context::system(),
+        db.clone(),
+        registry,
+        SecretKey::derive(&[3; 32]),
+        dir.path().join("cache"),
+    );
+    let blobs = metadata::Blobs::new(dir.path().join("blobs"));
+    let live = Live::with(Context::system(), db.clone(), connections.clone(), Some(blobs), Vec::new());
+    let m3u = connections.registry().get("m3u").unwrap().clone();
+    let settings = serde_json::json!({ "address": format!("{base}/list.m3u") });
+    let info = connections.store().create(m3u.as_ref(), "a", &[Role::LiveProvider], settings).await.unwrap();
+    connections.open(info.id).await.unwrap();
+    live.adopt().await.unwrap();
+    live.refresh(info.id).await.unwrap();
+    let plates = async || {
+        let page = live.channels_for(&everyone(), &Filter::default(), None, 10).await.unwrap();
+        page.items.iter().map(|c| (c.name.clone(), c.logo_plate)).collect::<std::collections::BTreeMap<_, _>>()
+    };
+    assert!(plates().await.values().all(Option::is_none), "none until fetched");
+
+    let page = live.channels_for(&everyone(), &Filter::default(), None, 10).await.unwrap();
+    for channel in &page.items {
+        assert!(live.logo(channel.id).await.unwrap().is_some());
+    }
+    let read = plates().await;
+    assert_eq!(read["White"], Some(live::LogoPlate::Dark));
+    assert_eq!(read["Ink"], Some(live::LogoPlate::Light));
+
+    // Kept before plates were read: read at start from the copy kept.
+    let mut tx = db.write().await.unwrap();
+    sqlx::query("UPDATE live_channels SET logo_plate = NULL").execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(live.plate_logos().await.unwrap(), 2);
+    assert_eq!(plates().await, read);
+    assert_eq!(live.plate_logos().await.unwrap(), 0, "once");
+}
+
 #[tokio::test]
 async fn a_shared_group_left_out_of_a_large_choice_hides_only_that_providers_feeds() {
     let setup = setup().await;
