@@ -1,0 +1,971 @@
+{
+ "kind": "first-impression",
+ "schema": 1,
+ "label": "local",
+ "date": "2026-12-04",
+ "started": "2026-12-05T01:33:35+00:00",
+ "local": true,
+ "bosh": {
+  "version": "0.0.0",
+  "commit": "ffc28de6"
+ },
+ "script_commit": "f75f4b7a",
+ "runs": 3,
+ "idle_seconds": 10,
+ "server": {
+  "transcoder": "FFmpeg 9.0.2, hardware: h264_videotoolbox, hevc_videotoolbox, up to 4 conversions at once"
+ },
+ "measurements": {
+  "scan.titles": {
+   "samples": [
+    {
+     "ms": 277.6,
+     "run": 1,
+     "at": "2026-12-05T01:33:35+00:00"
+    },
+    {
+     "ms": 279.4,
+     "run": 2,
+     "at": "2026-12-05T01:33:55+00:00"
+    },
+    {
+     "ms": 277.8,
+     "run": 3,
+     "at": "2026-12-05T01:34:16+00:00"
+    }
+   ],
+   "about": "library added \u2192 its first title listed",
+   "summary": {
+    "runs": 3,
+    "first": 277.6,
+    "median": 277.8,
+    "worst": 279.4
+   }
+  },
+  "scan.read": {
+   "samples": [
+    {
+     "ms": 273.0,
+     "run": 1,
+     "at": "2026-12-05T01:33:35+00:00"
+    },
+    {
+     "ms": 274.3,
+     "run": 2,
+     "at": "2026-12-05T01:33:55+00:00"
+    },
+    {
+     "ms": 273.2,
+     "run": 3,
+     "at": "2026-12-05T01:34:16+00:00"
+    }
+   ],
+   "about": "\u2192 every file read (probed)",
+   "summary": {
+    "runs": 3,
+    "first": 273.0,
+    "median": 273.2,
+    "worst": 274.3
+   }
+  },
+  "scan.posters": {
+   "samples": [
+    {
+     "ms": 278.8,
+     "run": 1,
+     "at": "2026-12-05T01:33:35+00:00"
+    },
+    {
+     "ms": 280.8,
+     "run": 2,
+     "at": "2026-12-05T01:33:55+00:00"
+    },
+    {
+     "ms": 279.0,
+     "run": 3,
+     "at": "2026-12-05T01:34:16+00:00"
+    }
+   ],
+   "about": "\u2192 the first poster loaded",
+   "summary": {
+    "runs": 3,
+    "first": 278.8,
+    "median": 279.0,
+    "worst": 280.8
+   }
+  },
+  "scan.identified": {
+   "samples": [
+    {
+     "ms": null,
+     "run": 1,
+     "missed": true,
+     "at": "2026-12-05T01:33:35+00:00"
+    },
+    {
+     "ms": null,
+     "run": 2,
+     "missed": true,
+     "at": "2026-12-05T01:33:55+00:00"
+    },
+    {
+     "ms": null,
+     "run": 3,
+     "missed": true,
+     "at": "2026-12-05T01:34:16+00:00"
+    }
+   ],
+   "about": "\u2192 every file identified (matched or waiting for a match)",
+   "summary": null
+  },
+  "scan.artwork": {
+   "samples": [
+    {
+     "ms": null,
+     "run": 1,
+     "missed": true,
+     "at": "2026-12-05T01:33:35+00:00"
+    },
+    {
+     "ms": null,
+     "run": 2,
+     "missed": true,
+     "at": "2026-12-05T01:33:55+00:00"
+    },
+    {
+     "ms": null,
+     "run": 3,
+     "missed": true,
+     "at": "2026-12-05T01:34:16+00:00"
+    }
+   ],
+   "about": "\u2192 every file's artwork fetched",
+   "summary": null
+  },
+  "posters.home": {
+   "samples": [
+    {
+     "ms": 14.3,
+     "run": 1,
+     "pictures": 12,
+     "bytes": 41655,
+     "failed": 0,
+     "at": "2026-12-05T01:34:36+00:00"
+    },
+    {
+     "ms": 14.3,
+     "run": 2,
+     "pictures": 12,
+     "bytes": 41655,
+     "failed": 0,
+     "at": "2026-12-05T01:34:36+00:00"
+    },
+    {
+     "ms": 13.5,
+     "run": 3,
+     "pictures": 12,
+     "bytes": 41655,
+     "failed": 0,
+     "at": "2026-12-05T01:34:36+00:00"
+    }
+   ],
+   "about": "Home asked \u2192 its hero's backdrop and first 20 posters loaded (6 at a time)",
+   "summary": {
+    "runs": 3,
+    "first": 14.3,
+    "median": 14.3,
+    "worst": 14.3
+   }
+  },
+  "posters.library": {
+   "samples": [
+    {
+     "ms": 10.6,
+     "run": 1,
+     "pictures": 12,
+     "bytes": 41655,
+     "failed": 0,
+     "at": "2026-12-05T01:34:36+00:00"
+    },
+    {
+     "ms": 11.1,
+     "run": 2,
+     "pictures": 12,
+     "bytes": 41655,
+     "failed": 0,
+     "at": "2026-12-05T01:34:36+00:00"
+    },
+    {
+     "ms": 11.3,
+     "run": 3,
+     "pictures": 12,
+     "bytes": 41655,
+     "failed": 0,
+     "at": "2026-12-05T01:34:36+00:00"
+    }
+   ],
+   "about": "library page asked \u2192 its first 20 posters loaded (6 at a time)",
+   "summary": {
+    "runs": 3,
+    "first": 10.6,
+    "median": 11.1,
+    "worst": 11.3
+   }
+  },
+  "pages.home.cold": {
+   "samples": [
+    {
+     "ms": 9.2,
+     "run": 1,
+     "bytes": 8948,
+     "idle_s": 10,
+     "at": "2026-12-05T01:34:46+00:00"
+    },
+    {
+     "ms": 9.0,
+     "run": 2,
+     "bytes": 8948,
+     "idle_s": 10,
+     "at": "2026-12-05T01:35:06+00:00"
+    },
+    {
+     "ms": 64.9,
+     "run": 3,
+     "bytes": 8948,
+     "idle_s": 10,
+     "at": "2026-12-05T01:35:26+00:00"
+    }
+   ],
+   "about": "`/api/v1/home`, the first request after 10 s idle",
+   "summary": {
+    "runs": 3,
+    "first": 9.2,
+    "median": 9.2,
+    "worst": 64.9
+   }
+  },
+  "pages.home.warm": {
+   "samples": [
+    {
+     "ms": 8.2,
+     "run": 1,
+     "bytes": 8948,
+     "at": "2026-12-05T01:34:46+00:00"
+    },
+    {
+     "ms": 7.4,
+     "run": 2,
+     "bytes": 8948,
+     "at": "2026-12-05T01:35:06+00:00"
+    },
+    {
+     "ms": 19.3,
+     "run": 3,
+     "bytes": 8948,
+     "at": "2026-12-05T01:35:26+00:00"
+    }
+   ],
+   "about": "`/api/v1/home`, asked again at once",
+   "summary": {
+    "runs": 3,
+    "first": 8.2,
+    "median": 8.2,
+    "worst": 19.3
+   }
+  },
+  "pages.library_home.cold": {
+   "samples": [
+    {
+     "ms": 20.2,
+     "run": 1,
+     "bytes": 5807,
+     "idle_s": 10,
+     "at": "2026-12-05T01:34:56+00:00"
+    },
+    {
+     "ms": 125.2,
+     "run": 2,
+     "bytes": 5807,
+     "idle_s": 10,
+     "at": "2026-12-05T01:35:16+00:00"
+    },
+    {
+     "ms": 150.4,
+     "run": 3,
+     "bytes": 5807,
+     "idle_s": 10,
+     "at": "2026-12-05T01:35:37+00:00"
+    }
+   ],
+   "about": "`/api/v1/libraries/{id}/home`, after 10 s idle",
+   "summary": {
+    "runs": 3,
+    "first": 20.2,
+    "median": 125.2,
+    "worst": 150.4
+   }
+  },
+  "pages.library_home.warm": {
+   "samples": [
+    {
+     "ms": 18.6,
+     "run": 1,
+     "bytes": 5807,
+     "at": "2026-12-05T01:34:56+00:00"
+    },
+    {
+     "ms": 57.4,
+     "run": 2,
+     "bytes": 5807,
+     "at": "2026-12-05T01:35:16+00:00"
+    },
+    {
+     "ms": 26.4,
+     "run": 3,
+     "bytes": 5807,
+     "at": "2026-12-05T01:35:37+00:00"
+    }
+   ],
+   "about": "the library's home, asked again at once",
+   "summary": {
+    "runs": 3,
+    "first": 18.6,
+    "median": 26.4,
+    "worst": 57.4
+   }
+  },
+  "pages.browse": {
+   "samples": [
+    {
+     "ms": 4.8,
+     "run": 1,
+     "bytes": 5661,
+     "at": "2026-12-05T01:35:37+00:00"
+    },
+    {
+     "ms": 5.5,
+     "run": 2,
+     "bytes": 5661,
+     "at": "2026-12-05T01:35:37+00:00"
+    },
+    {
+     "ms": 5.4,
+     "run": 3,
+     "bytes": 5661,
+     "at": "2026-12-05T01:35:37+00:00"
+    }
+   ],
+   "about": "a library page of 100: its biggest genre, not started, by title",
+   "summary": {
+    "runs": 3,
+    "first": 4.8,
+    "median": 5.4,
+    "worst": 5.5
+   }
+  },
+  "pages.details": {
+   "samples": [
+    {
+     "ms": 3.7,
+     "run": 1,
+     "bytes": 933,
+     "at": "2026-12-05T01:35:37+00:00"
+    },
+    {
+     "ms": 3.4,
+     "run": 2,
+     "bytes": 950,
+     "at": "2026-12-05T01:35:37+00:00"
+    },
+    {
+     "ms": 3.9,
+     "run": 3,
+     "bytes": 934,
+     "at": "2026-12-05T01:35:37+00:00"
+    }
+   ],
+   "about": "`/api/v1/works/{id}`: a title's details, a different title each run",
+   "summary": {
+    "runs": 3,
+    "first": 3.7,
+    "median": 3.7,
+    "worst": 3.9
+   }
+  },
+  "pages.search": {
+   "samples": [
+    {
+     "ms": 4.1,
+     "run": 1,
+     "bytes": 432,
+     "at": "2026-12-05T01:35:37+00:00"
+    },
+    {
+     "ms": 4.5,
+     "run": 2,
+     "bytes": 449,
+     "at": "2026-12-05T01:35:37+00:00"
+    },
+    {
+     "ms": 3.9,
+     "run": 3,
+     "bytes": 433,
+     "at": "2026-12-05T01:35:37+00:00"
+    }
+   ],
+   "about": "`/api/v1/search`: a word from a title, as typed in full",
+   "summary": {
+    "runs": 3,
+    "first": 4.1,
+    "median": 4.1,
+    "worst": 4.5
+   }
+  },
+  "play.direct.cold.decision": {
+   "samples": [
+    {
+     "ms": 4.3,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 4.2,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 4.4,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    }
+   ],
+   "about": "Play asked \u2192 the decision; a title not played in this run",
+   "summary": {
+    "runs": 3,
+    "first": 4.3,
+    "median": 4.3,
+    "worst": 4.4
+   }
+  },
+  "play.direct.cold.first_bytes": {
+   "samples": [
+    {
+     "ms": 5.5,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 5.2,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 5.5,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    }
+   ],
+   "about": "\u2192 the file's first bytes",
+   "summary": {
+    "runs": 3,
+    "first": 5.5,
+    "median": 5.5,
+    "worst": 5.5
+   }
+  },
+  "play.direct.cold.first_mib": {
+   "samples": [
+    {
+     "ms": 6.9,
+     "bytes": 1048576,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 6.4,
+     "bytes": 1048576,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 6.8,
+     "bytes": 1048576,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    }
+   ],
+   "about": "\u2192 its first MiB (what a browser buffers before the first frame)",
+   "summary": {
+    "runs": 3,
+    "first": 6.9,
+    "median": 6.8,
+    "worst": 6.9
+   }
+  },
+  "play.direct.warm.decision": {
+   "samples": [
+    {
+     "ms": 4.1,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 3.9,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 4.5,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    }
+   ],
+   "about": "the same title again at once \u2192 the decision",
+   "summary": {
+    "runs": 3,
+    "first": 4.1,
+    "median": 4.1,
+    "worst": 4.5
+   }
+  },
+  "play.direct.warm.first_bytes": {
+   "samples": [
+    {
+     "ms": 4.9,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 4.7,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 5.2,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    }
+   ],
+   "about": "\u2192 the file's first bytes",
+   "summary": {
+    "runs": 3,
+    "first": 4.9,
+    "median": 4.9,
+    "worst": 5.2
+   }
+  },
+  "play.direct.warm.first_mib": {
+   "samples": [
+    {
+     "ms": 5.4,
+     "bytes": 1048576,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 5.2,
+     "bytes": 1048576,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    },
+    {
+     "ms": 5.8,
+     "bytes": 1048576,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "direct"
+    }
+   ],
+   "about": "\u2192 its first MiB",
+   "summary": {
+    "runs": 3,
+    "first": 5.4,
+    "median": 5.4,
+    "worst": 5.8
+   }
+  },
+  "play.convert.cold.decision": {
+   "samples": [
+    {
+     "ms": 6.3,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 6.0,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 7.4,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    }
+   ],
+   "about": "Play asked, converted \u2192 the decision; a title not played in this run",
+   "summary": {
+    "runs": 3,
+    "first": 6.3,
+    "median": 6.3,
+    "worst": 7.4
+   }
+  },
+  "play.convert.cold.first_segment": {
+   "samples": [
+    {
+     "ms": 1609.3,
+     "at": "2026-12-05T01:35:37+00:00",
+     "run": 1,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 1525.1,
+     "at": "2026-12-05T01:35:40+00:00",
+     "run": 2,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 1531.0,
+     "at": "2026-12-05T01:35:43+00:00",
+     "run": 3,
+     "title_read_before_in_run": false,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    }
+   ],
+   "about": "\u2192 the first media segment in (init too, for fMP4)",
+   "summary": {
+    "runs": 3,
+    "first": 1609.3,
+    "median": 1531.0,
+    "worst": 1609.3
+   }
+  },
+  "play.convert.warm.decision": {
+   "samples": [
+    {
+     "ms": 6.3,
+     "at": "2026-12-05T01:35:38+00:00",
+     "run": 1,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 6.8,
+     "at": "2026-12-05T01:35:41+00:00",
+     "run": 2,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 6.0,
+     "at": "2026-12-05T01:35:45+00:00",
+     "run": 3,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    }
+   ],
+   "about": "the same title again at once \u2192 the decision",
+   "summary": {
+    "runs": 3,
+    "first": 6.3,
+    "median": 6.3,
+    "worst": 6.8
+   }
+  },
+  "play.convert.warm.first_segment": {
+   "samples": [
+    {
+     "ms": 1531.0,
+     "at": "2026-12-05T01:35:38+00:00",
+     "run": 1,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 1521.0,
+     "at": "2026-12-05T01:35:41+00:00",
+     "run": 2,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    },
+    {
+     "ms": 1515.3,
+     "at": "2026-12-05T01:35:45+00:00",
+     "run": 3,
+     "title_read_before_in_run": true,
+     "video": "h264 1920x1080",
+     "method": "transcode",
+     "output": "hevc 1280x720 3808 kbps"
+    }
+   ],
+   "about": "\u2192 the first media segment in",
+   "summary": {
+    "runs": 3,
+    "first": 1531.0,
+    "median": 1521.0,
+    "worst": 1531.0
+   }
+  },
+  "live.guide": {
+   "samples": [
+    {
+     "ms": 1.7,
+     "run": 1,
+     "bytes": 667,
+     "at": "2026-12-05T01:35:46+00:00"
+    },
+    {
+     "ms": 1.8,
+     "run": 2,
+     "bytes": 667,
+     "at": "2026-12-05T01:35:46+00:00"
+    },
+    {
+     "ms": 2.2,
+     "run": 3,
+     "bytes": 667,
+     "at": "2026-12-05T01:35:46+00:00"
+    }
+   ],
+   "about": "the guide: 100 channels, the next 3 hours",
+   "summary": {
+    "runs": 3,
+    "first": 1.7,
+    "median": 1.8,
+    "worst": 2.2
+   }
+  },
+  "live.tune": {
+   "samples": [
+    {
+     "ms": 1209.8,
+     "at": "2026-12-05T01:35:46+00:00",
+     "run": 1,
+     "from_another_channel": false,
+     "delivery": "hls"
+    },
+    {
+     "ms": 1204.8,
+     "at": "2026-12-05T01:35:47+00:00",
+     "run": 2,
+     "from_another_channel": true,
+     "delivery": "hls"
+    },
+    {
+     "ms": 1202.3,
+     "at": "2026-12-05T01:35:48+00:00",
+     "run": 3,
+     "from_another_channel": true,
+     "delivery": "hls"
+    }
+   ],
+   "about": "a channel asked \u2192 its first stream bytes (MPEG-TS) or first segment (HLS)",
+   "summary": {
+    "runs": 3,
+    "first": 1209.8,
+    "median": 1204.8,
+    "worst": 1209.8
+   }
+  },
+  "web.cold": {
+   "samples": [
+    {
+     "ms": 27.4,
+     "run": 1,
+     "requests": 30,
+     "bytes": 1126106,
+     "app_bytes": 1074795,
+     "at": "2026-12-05T01:35:50+00:00"
+    },
+    {
+     "ms": 27.9,
+     "run": 2,
+     "requests": 30,
+     "bytes": 1126106,
+     "app_bytes": 1074795,
+     "at": "2026-12-05T01:35:50+00:00"
+    },
+    {
+     "ms": 24.5,
+     "run": 3,
+     "requests": 30,
+     "bytes": 1126106,
+     "app_bytes": 1074795,
+     "at": "2026-12-05T01:35:50+00:00"
+    }
+   ],
+   "about": "page, scripts and styles, Home's API requests, hero and first 20 posters; nothing cached",
+   "summary": {
+    "runs": 3,
+    "first": 27.4,
+    "median": 27.4,
+    "worst": 27.9
+   }
+  },
+  "web.cached": {
+   "samples": [
+    {
+     "ms": 11.8,
+     "run": 1,
+     "requests": 11,
+     "bytes": 9656,
+     "app_bytes": 0,
+     "at": "2026-12-05T01:35:50+00:00"
+    },
+    {
+     "ms": 13.1,
+     "run": 2,
+     "requests": 11,
+     "bytes": 9656,
+     "app_bytes": 0,
+     "at": "2026-12-05T01:35:50+00:00"
+    },
+    {
+     "ms": 13.7,
+     "run": 3,
+     "requests": 11,
+     "bytes": 9656,
+     "app_bytes": 0,
+     "at": "2026-12-05T01:35:50+00:00"
+    }
+   ],
+   "about": "the same with the browser's cache: hashed files from it, the rest checked again",
+   "summary": {
+    "runs": 3,
+    "first": 11.8,
+    "median": 13.1,
+    "worst": 13.7
+   }
+  }
+ },
+ "skipped": {},
+ "notes": [
+  "Local run on an Apple-silicon Mac: a debug build of Bosh serving 12 generated 20\u201331 s H.264 clips (and 6 in the test folder) from an SSD, with posters and NFOs beside them.",
+  "A build without a TMDB key: nothing is identified online, so scan.identified and scan.artwork never come; posters are the local ones.",
+  "Live TV: an M3U provider of three 2-minute test streams served on this computer, with no guide data.",
+  "Scan run 1: nothing changed for 20 s; stopped waiting.",
+  "Scan run 1: `scan.identified` didn't happen.",
+  "Scan run 1: `scan.artwork` didn't happen.",
+  "Scan run 2: nothing changed for 20 s; stopped waiting.",
+  "Scan run 2: `scan.identified` didn't happen.",
+  "Scan run 2: `scan.artwork` didn't happen.",
+  "Scan run 3: nothing changed for 20 s; stopped waiting.",
+  "Scan run 3: `scan.identified` didn't happen.",
+  "Scan run 3: `scan.artwork` didn't happen.",
+  "Test library: 6 files, 6 titles, kind `movies`. Run 1 is the true first scan; later runs find the provider's answers and pictures in the server's caches."
+ ],
+ "finished": "2026-12-05T01:35:50+00:00",
+ "details": {
+  "play": [
+   "Cold plays were of titles this run hadn't read; the disks weren't waited for, so a file may have been in the server's memory and the disks awake."
+  ],
+  "web": [
+   "| | Requests | Downloaded | Of it, the app's files |",
+   "|---|---|---|---|",
+   "| cold | 30 | 1.07 MiB | 1.03 MiB |",
+   "| cached | 11 | 9.4 KiB | 0.0 KiB |",
+   "",
+   "The app's files, cold:",
+   "",
+   "| File | Size | Cached as |",
+   "|---|---|---|",
+   "| `/assets/index-j8Mg6kaD.js` | 532.4 KiB | public, max-age=31536000, immutable |",
+   "| `/assets/format-DhiqHHhp.js` | 302.8 KiB | public, max-age=31536000, immutable |",
+   "| `/assets/index-BcjYyWZG.css` | 182.6 KiB | public, max-age=31536000, immutable |",
+   "| `/assets/theme-B4aIGeAf.js` | 15.1 KiB | public, max-age=31536000, immutable |",
+   "| `/assets/theme-DOxYD1YJ.css` | 6.4 KiB | public, max-age=31536000, immutable |",
+   "| `/brand/apple-touch-icon.png` | 4.4 KiB | no-cache |",
+   "| `/theme.js` | 1.6 KiB | no-cache |",
+   "| `/assets/format-DdOEdsgK.css` | 1.5 KiB | public, max-age=31536000, immutable |",
+   "| `/` | 1.1 KiB | no-cache |",
+   "| `/manifest.webmanifest` | 0.8 KiB | no-cache |",
+   "| `/assets/rolldown-runtime-WkwZ5CU-.js` | 0.6 KiB | public, max-age=31536000, immutable |",
+   "| `/brand/icon.svg` | 0.4 KiB | no-cache |",
+   "",
+   "Modeled from `index.html` and the requests the web client's Home makes (HOME_API_STEPS in the script), not a browser: scripts loaded later by the page, fonts and the event stream aren't counted. Sizes are as sent: the server doesn't compress."
+  ]
+ }
+}

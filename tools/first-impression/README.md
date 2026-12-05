@@ -122,3 +122,8 @@ Dropping the page cache or spinning a disk down needs root, so a cold play is ma
 
 Each results file says which was achieved: look at `disks_idle_s` in the JSON, and at the first-byte times, as a
 disk spinning up takes seconds.
+
+## The sample
+
+[sample/](sample/) holds a run on a development computer against a Bosh it ran itself, to show what a results file
+looks like. It's labeled local and measures no real hardware: real runs go in `bench-results/`.
