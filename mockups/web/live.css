@@ -534,8 +534,11 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  padding: 0 10px;
-  overflow: hidden;
+  --pl: 10px;
+  --pr: 10px;
+  padding: 0 var(--pr) 0 var(--pl);
+  /* Clips without being a scroller, so its words can stick to the guide's. */
+  overflow: clip;
   border: 0;
   border-radius: var(--radius-sm);
   background: var(--color-sunken);
@@ -1801,10 +1804,14 @@ dialog.lv-dialog p {
     font-size: 0;
   }
   .lv-cell {
-    padding: 0 8px;
+    --pl: 8px;
+    --pr: 8px;
   }
   .lv-cell-art {
     display: none;
+  }
+  :root .lv-cell.has-art {
+    --art: 0px;
   }
   .lv-bar {
     gap: 8px;
@@ -2512,7 +2519,8 @@ html.tv .lv-times {
 }
 html.tv .lv-cell {
   gap: 14px;
-  padding: 0 14px 0 calc(14px + var(--clip, 0px));
+  --pl: 14px;
+  --pr: 14px;
 }
 html.tv .lv-cell:focus-visible {
   outline: 0;
@@ -2543,13 +2551,36 @@ html.tv .lv-card-main:focus-visible .lv-card-art {
   transform: scale(1.04);
   outline-width: 4px;
 }
-/* A program begun before the guide's left edge: its words slide in to stay readable (mountGuide sets --clip) */
-.lv-cell {
-  padding-left: calc(10px + var(--clip, 0px));
+/* A program begun before the guide's left edge keeps its words in view: the
+   words (title, time line, tags) take the room after the picture (--art) and
+   keep that width always; they stick beside the channels, cut by the cell's
+   end, until 72px of the cell is left, when they leave with it. Nothing
+   changes width as the guide scrolls. (The web client makes only the cells
+   near the edge sticky, as each is a layer.) */
+.lv-cell.has-art {
+  --art: 82px;
 }
-.lv-cell.is-clipped .lv-cell-art,
-.lv-cell.is-clipped .lv-cell-tags {
-  display: none;
+html.tv .lv-cell.has-art {
+  --art: 86px;
+}
+.lv-cell-words {
+  position: sticky;
+  left: calc(var(--chw) + var(--pl));
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: calc(100% - var(--art, 0px));
+  margin-right: calc(72px - var(--pl) - var(--pr) - 100% + var(--art, 0px));
+}
+html.tv .lv-cell-words {
+  gap: 14px;
+}
+.lv-cell-run .lv-cell-words {
+  justify-content: center;
+  width: auto;
+  min-width: min(100%, 72px - var(--pl) - var(--pr));
+  margin-right: 0;
 }
 .lva-sec .pb-head {
   margin-bottom: 16px;
@@ -4068,7 +4099,7 @@ dialog.lv-menu-dlg {
   /* A program: its title on up to two lines, then the time; tags and pictures are the detail's. */
   .lv-cell {
     align-items: center;
-    padding-right: 6px;
+    --pr: 6px;
   }
   .lv-cell strong {
     display: -webkit-box;
@@ -4124,6 +4155,9 @@ dialog.lv-menu-dlg {
   }
   html:not(.tv) .lv-cell-art {
     display: none;
+  }
+  html:not(.tv) .lv-cell.has-art {
+    --art: 0px;
   }
 }
 .lv-tbar .lv-tabs-short {
@@ -4222,13 +4256,6 @@ dialog.lv-menu-dlg {
   .lv-chan-text {
     line-height: 1.15;
   }
-  /* A program begun before the left edge narrows as the guide scrolls: the same room for its title. */
-  .lv-cell.is-clipped small {
-    display: none;
-  }
-  .lv-cell.is-clipped strong {
-    -webkit-line-clamp: 3;
-  }
 }
 
 /* Too short for words, everywhere (the desk and the TV too): under 56px, one alone is an outlined cell
@@ -4246,7 +4273,8 @@ html.tv .lv-cell.is-short {
 }
 .lv-cell-run,
 html.tv .lv-cell-run {
-  padding: 0 4px 0 calc(4px + var(--clip, 0px));
+  --pl: 4px;
+  --pr: 4px;
   text-align: center;
 }
 .lv-cell.is-short:hover,
@@ -4266,7 +4294,7 @@ html.tv .lv-cell-run {
 .lv-cell-run.is-clash {
   box-shadow: inset 0 0 0 1px var(--color-caution);
 }
-.lv-cell.is-short .lv-cell-text {
+.lv-cell.is-short .lv-cell-words {
   position: absolute;
   width: 1px;
   height: 1px;
