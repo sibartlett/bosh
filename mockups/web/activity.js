@@ -756,6 +756,8 @@
     { id: "backup", name: "Backups" },
     // Ordering has no card (its runs show in Past runs): it decides nothing the owner does.
     { id: "order", name: "Ordering background work", noCard: true },
+    // Nor has counting what's been watched: it keeps browsing by it quick, and decides nothing either.
+    { id: "watch", name: "Counting what’s been watched", noCard: true },
     { id: "previews", name: "Seek previews" },
   ];
   const kindName = (id) => KINDS.find((k) => k.id === id).name;
@@ -1227,6 +1229,7 @@
     { id: "h2", kind: "identify", at: "2026-11-24T20:31", subject: "The X-Files S06E14 and S06E15", sum: "Matched" },
     { id: "h3", kind: "artwork", at: "2026-11-24T20:31", subject: "The X-Files, season 6", sum: "9 pictures" },
     { id: "h4", kind: "scan", at: "2026-11-24T20:30", subject: "TV Shows", sum: "Found 2 new files" },
+    { id: "h4b", kind: "watch", at: "2026-11-24T20:35", subject: "", sum: "Counted 3 shows for 2 profiles" },
     { id: "h5", kind: "order", at: "2026-11-24T20:00", subject: "Seek previews", sum: "Put 6,221 videos in order" },
     { id: "h6", kind: "guide", at: "2026-11-24T18:00", subject: "412 channels", sum: "Guide to Dec 1" },
     { id: "h7", kind: "guide", at: "2026-11-24T06:00", subject: "412 channels", sum: "Guide to Nov 30" },
@@ -1305,6 +1308,11 @@
     order: () => [
       ["Runs a day", "24"],
       ["Each run", "about 2 s"],
+      ["Failed, 7 days", "None"],
+    ],
+    watch: () => [
+      ["Runs a day", "about 30"],
+      ["Each run", "under a second"],
       ["Failed, 7 days", "None"],
     ],
     backup: () => [
@@ -1391,7 +1399,7 @@
               .filter((r) => r.at.startsWith(d))
               .map(row)
               .join("")}</ul>
-            ${TK.failedOnly || (TK.kind !== "all" && TK.kind !== "scan" && TK.kind !== "order") ? "" : `<p class="tk-folded">And ${d === "2026-11-24" ? 118 : 141} checks that found nothing new.</p>`}</section>`,
+            ${TK.failedOnly || (TK.kind !== "all" && TK.kind !== "scan" && TK.kind !== "order" && TK.kind !== "watch") ? "" : `<p class="tk-folded">And ${d === "2026-11-24" ? 118 : 141} checks that found nothing new.</p>`}</section>`,
             )
             .join("") +
           (list.length > shown.length

@@ -666,7 +666,7 @@ impl Handler for WatchStates {
             if kept.shows == 0 {
                 job.nothing_to_do();
             } else {
-                job.summary(format!("Watch states of {} shows kept for {} profiles", kept.shows, kept.profiles));
+                job.summary(counted(kept.shows, kept.profiles));
                 tracing::debug!(profiles = kept.profiles, shows = kept.shows, "shows' watch states were kept");
             }
             if let Some((profile, show)) = kept.stopped_at {
@@ -678,6 +678,12 @@ impl Handler for WatchStates {
             Ok(Done::Finished)
         })
     }
+}
+
+/// A run's summary: "Counted 2 shows for 1 profile".
+fn counted(shows: u64, profiles: u64) -> String {
+    let some = |n: u64, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    format!("Counted {} for {}", some(shows, "show", "shows"), some(profiles, "profile", "profiles"))
 }
 
 /// Where a stopped pass goes on: the profile's id, then the last show's
@@ -696,6 +702,12 @@ fn from_checkpoint(bytes: &[u8]) -> Option<(Uuid, Option<Uuid>)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_runs_summary_counts_in_words() {
+        assert_eq!(counted(1, 1), "Counted 1 show for 1 profile");
+        assert_eq!(counted(2000, 4), "Counted 2000 shows for 4 profiles");
+    }
 
     #[test]
     fn a_checkpoint_reads_back_as_written() {
