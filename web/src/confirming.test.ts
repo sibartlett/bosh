@@ -79,3 +79,14 @@ test("a change asks wherever it's made", async () => {
   settleConfirmation(false);
   expect((await asked).status).toBe(403);
 });
+
+test("a read sent from Settings, refused once the person has gone, doesn't ask", async () => {
+  prompt();
+  pageShown("/settings/server");
+  let answer!: (response: Response) => void;
+  const asked = confirming(() => new Promise<Response>((resolve) => (answer = resolve)), "read");
+  pageShown("/");
+  answer(refused());
+  expect((await asked).status).toBe(403);
+  expect(isAsking()).toBe(false);
+});

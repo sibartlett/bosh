@@ -220,11 +220,17 @@ function Editor(props: {
   const shownProblems = { ...(countProblem && countKeyAt ? { [countKeyAt]: countProblem.message } : {}), ...problems };
   context.problems = shownProblems;
   const profiles = useQuery({ ...accountsQuery, enabled: isAdmin(me) && profilesWanted });
-  // Opening "See as" is the person asking: its read may ask for the password,
-  // once each time it's opened without them. Focus alone reads without asking.
-  const wantProfiles = (opened: boolean) => {
+  // Opening "See as" is the person asking: its read may ask for the password.
+  // Asked first, so the query's own read (which never asks) joins it; one of
+  // those already on its way is dropped for it.
+  const wantProfiles = () => {
+    const key = askedAccountsQuery.queryKey;
+    if (!client.getQueryData(key)) {
+      if (client.isFetching({ queryKey: key }) > 0)
+        void client.cancelQueries({ queryKey: key }).then(() => client.prefetchQuery(askedAccountsQuery));
+      else void client.prefetchQuery(askedAccountsQuery);
+    }
     setProfilesWanted(true);
-    if (opened && !client.getQueryData(askedAccountsQuery.queryKey)) void client.prefetchQuery(askedAccountsQuery);
   };
   const profileName = seeAs
     ? (profiles.data?.flatMap((a) => a.profiles).find((p) => p.id === seeAs)?.name ?? "")
@@ -399,10 +405,11 @@ function Editor(props: {
           <select
             id={`${formId}-as`}
             value={seeAs}
-            onFocus={() => wantProfiles(false)}
-            onPointerDown={() => wantProfiles(true)}
+            onPointerDown={wantProfiles}
             onKeyDown={(event) => {
-              if ([" ", "Enter", "ArrowDown", "ArrowUp"].includes(event.key)) wantProfiles(true);
+              // The keys that open the list; arrows alone change a closed one's choice.
+              if (event.key === " " || event.key === "Enter" || (event.altKey && event.key === "ArrowDown"))
+                wantProfiles();
             }}
             onChange={(event) => setSeeAs(event.target.value)}
           >

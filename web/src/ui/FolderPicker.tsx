@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api, ASKS, call } from "../api";
+import { api, ASKS, call, Failure } from "../api";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
@@ -150,7 +150,9 @@ function useStart(near: string | undefined) {
           const listed: Listing = await listFolders(path);
           client.setQueryData(["folders", path], listed);
           return path;
-        } catch {
+        } catch (error) {
+          // Refused for confirming (and cancelled): the same answer one up, so it's the answer.
+          if (error instanceof Failure && error.code === "confirmation_required") throw error;
           // Not here: one up.
         }
       }
@@ -235,7 +237,13 @@ function Folders(props: {
     setBefore((was) => was.slice(0, -1));
     props.onMove();
   };
-  const folders = useQuery({ queryKey: ["folders", path ?? ""], queryFn: () => listFolders(path) });
+  // Read as the person opens the picker or a folder (asking, where it must),
+  // never again by itself: coming back to the window doesn't ask.
+  const folders = useQuery({
+    queryKey: ["folders", path ?? ""],
+    queryFn: () => listFolders(path),
+    refetchOnWindowFocus: false,
+  });
   const here = folders.data?.path ?? null;
   return (
     <>

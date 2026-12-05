@@ -4368,7 +4368,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/countries": {
@@ -4452,7 +4452,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/headends": {
@@ -4564,7 +4564,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/lineups/{lineup}": {
@@ -4657,7 +4657,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       },
       "delete": {
         "tags": [
@@ -4748,7 +4748,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/connections/{id}/schedules-direct/stations": {
@@ -4832,7 +4832,7 @@
             }
           }
         },
-        "x-access": "session"
+        "x-access": "admin_session"
       }
     },
     "/api/v1/events": {

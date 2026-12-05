@@ -72,8 +72,9 @@ export const api = createClient<paths>({
  * an asking is already open, which it waits on.
  */
 export async function confirming(send: () => Promise<Response>, from: "action" | "read" = "action"): Promise<Response> {
-  // Where it was sent from, not where the person is once it's answered.
-  const asks = from === "action" || administering();
+  // A read asks only while administration is shown: where it was sent from,
+  // and still where the person is once it's refused.
+  const sentFromAdministration = administering();
   const before = answers();
   const response = await send();
   if (!(await confirmationRequired(response))) return response;
@@ -82,6 +83,7 @@ export async function confirming(send: () => Promise<Response>, from: "action" |
   // cancelled, it isn't asked about again, unless another asking is open.
   if (now.confirmations === before.confirmations) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
+    const asks = from === "action" || (sentFromAdministration && administering());
     if (!asks && !isAsking()) return response;
     if (!(await confirmAdministration())) return response;
   }

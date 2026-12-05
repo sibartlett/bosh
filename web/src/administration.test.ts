@@ -9,7 +9,7 @@
 // a new one fails until it is. It looks one import deep: a component that
 // uses an imported read counts its own file, not the files that use it.
 import { readdirSync, readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 
@@ -29,6 +29,7 @@ const CHECKED: Record<string, string> = {
   "live/Choose.tsx": "Settings → Live TV",
   "live/Groups.tsx": "Settings → Live TV",
   "live/Guides.tsx": "Settings → Live TV",
+  "live/LiveSettings.tsx": "Settings → Live TV",
   "live/Providers.tsx": "Settings → Live TV (NoProvider, which the guide shows, reads nothing)",
   "live/SchedulesDirect.tsx": "Settings → Live TV",
   "live/parts.tsx": "LiveTabs, Settings → Live TV's tabs",
@@ -45,6 +46,15 @@ const CHECKED: Record<string, string> = {
 
 /** `path` relative to `src`, with `/` between its parts. */
 const within = (path: string) => path.replace(/\\/g, "/");
+
+/** An import's file, from the folder (relative to `src`) of the file importing it. */
+function joined(folder: string, from: string): string {
+  const parts = folder.split("/").filter(Boolean);
+  for (const part of from.split("/"))
+    if (part === "..") parts.pop();
+    else if (part !== ".") parts.push(part);
+  return parts.join("/");
+}
 
 test("administration reads are used only by administration pages, and the files checked", () => {
   const administration = new Set(
@@ -77,7 +87,7 @@ test("administration reads are used only by administration pages, and the files 
     if (readsAdministration(source)) using.add(file);
     const folder = file.slice(0, file.lastIndexOf("/") + 1);
     for (const [, names, from] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"(\.[^"]+)"/g)) {
-      const base = within(resolve("/", folder, from!)).slice(1);
+      const base = joined(folder, from!);
       const target = [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find((path) => reads.has(path));
       if (!target) continue;
       const imported = names!.split(",").map(
