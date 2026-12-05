@@ -179,9 +179,25 @@ fn has_overlay(item: &Item) -> bool {
     item.labels.iter().any(|l| l.tag.trim().eq_ignore_ascii_case(OVERLAY_LABEL))
 }
 
-/// The fields Plex has locked on an item.
+/// The fields Plex has locked on an item, read whole: listings leave them
+/// out.
 fn locked(item: &Item) -> HashSet<&str> {
     item.fields.iter().filter(|f| f.locked).map(|f| f.name.as_str()).collect()
+}
+
+/// A content rating without the country Plex writes before it (`gb/15`).
+fn without_country(rating: &str) -> &str {
+    match rating.split_once('/') {
+        Some((country, rest)) if country.len() == 2 && country.chars().all(|c| c.is_ascii_alphabetic()) => rest,
+        _ => rating,
+    }
+}
+
+/// The rating keys of the items listed that were found here, each once, to
+/// read whole.
+fn found_keys<'a>(found: &Found, items: &'a [Item]) -> Vec<&'a str> {
+    let mut seen = HashSet::new();
+    items.iter().map(|i| i.rating_key.as_str()).filter(|k| found.work(k).is_some() && seen.insert(*k)).collect()
 }
 
 /// The country of a rating Plex gives with one (`gb/15`): two letters
@@ -428,8 +444,10 @@ impl MovingIn {
             // Collections here hold movies and shows.
             if here.kind == "movies" || here.kind == "shows" {
                 let listed = halted!(run, before, plex_ok(server.collections(&token, &here.section).await, true));
-                let listed = unread(run, "collections_unread", listed);
-                let mut listed: Vec<&Item> = listed.iter().take(catalog::COLLECTIONS_AT_MOST).collect();
+                let mut listed = unread(run, "collections_unread", listed);
+                listed.truncate(catalog::COLLECTIONS_AT_MOST);
+                halted!(run, before, with_locks(run, &server, &token, &mut listed).await);
+                let mut listed: Vec<&Item> = listed.iter().collect();
                 // Ordinary ones first: a smart one may name them.
                 listed.sort_by_key(|c| c.smart);
                 let mut tags = HashMap::new();
@@ -1155,15 +1173,24 @@ impl MovingIn {
                             plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true)
                         );
                         let items = unread(run, "edits_unread", items);
-                        for item in items.iter().filter(|i| i.fields.iter().any(|f| f.locked)) {
-                            let Some(work) = found.work(&item.rating_key) else { continue };
-                            if halted!(run, before, self.bring_edits(run, &server, &token, work, item).await) {
-                                edited.insert(work);
+                        // Listings leave out the fields Plex locks: those
+                        // found here are read whole, a batch at a time.
+                        for keys in found_keys(&found, &items).chunks(plex::WHOLE_AT_ONCE) {
+                            let whole = halted!(
+                                run,
+                                before,
+                                read_whole(run, &server, &token, keys, Some("edits_unread")).await
+                            );
+                            for item in whole.iter().filter(|i| i.fields.iter().any(|f| f.locked)) {
+                                let Some(work) = found.work(&item.rating_key) else { continue };
+                                if halted!(run, before, self.bring_edits(run, work, item).await) {
+                                    edited.insert(work);
+                                }
                             }
-                        }
-                        if job.should_stop() || self.stopped(run).await? {
-                            run.progress = before;
-                            return Ok(Step::Wait(Duration::ZERO, None));
+                            if job.should_stop() || self.stopped(run).await? {
+                                run.progress = before;
+                                return Ok(Step::Wait(Duration::ZERO, None));
+                            }
                         }
                     }
                 }
@@ -1193,24 +1220,11 @@ impl MovingIn {
     }
 
     /// One item's locked fields on its work, as the owner's: whether any
-    /// were brought. A field the owner changed here since an earlier move
-    /// brought it stays.
-    async fn bring_edits(
-        &self,
-        run: &mut Run,
-        server: &PlexServer,
-        token: &Secret,
-        work: Uuid,
-        item: &Item,
-    ) -> Result<bool, Halt> {
+    /// were brought. `item` is read whole (its locks, every genre). A field
+    /// the owner changed here since an earlier move brought it stays.
+    async fn bring_edits(&self, run: &mut Run, work: Uuid, item: &Item) -> Result<bool, Halt> {
         let catalog = &self.inner.catalog;
         let locked = locked(item);
-        // Listings give a few genres; the item gives every one.
-        let whole = if locked.contains("genre") {
-            plex_ok(server.metadata(token, &item.rating_key).await, true)?.flatten()
-        } else {
-            None
-        };
         let text = |v: &Option<String>, at_most: usize| -> Value {
             v.as_deref()
                 .map(|s| plex::trimmed_to(s, at_most))
@@ -1230,18 +1244,14 @@ impl MovingIn {
                     ("date", day.map_or(Value::Null, Value::from))
                 }
                 "contentRating" => {
-                    // Plex's `gb/15` is the rating `15`.
-                    let rating = item.content_rating.as_deref().map(|r| r.rsplit('/').next().unwrap_or(r).to_owned());
+                    // Plex's `gb/15` is the rating `15`; a board's own
+                    // slash (`in/U/A 13+`, `pt/M/12`) stays.
+                    let rating = item.content_rating.as_deref().map(|r| without_country(r).to_owned());
                     ("content_rating", text(&rating, 16))
                 }
                 "genre" => {
-                    // Not the listing's few in place of all of them.
-                    let Some(whole) = &whole else {
-                        *run.progress.care.edits.not_kept.entry("genres".to_owned()).or_default() += 1;
-                        continue;
-                    };
-                    let genres = &whole.genres;
-                    let list: Vec<Value> = genres
+                    let list: Vec<Value> = item
+                        .genres
                         .iter()
                         .map(|g| plex::trimmed(&g.tag))
                         .filter(|g| !g.is_empty())
@@ -1439,37 +1449,47 @@ impl MovingIn {
                 let items =
                     halted!(run, before, plex_ok(all_items(&server, &token, &here.section, *kind, None).await, true));
                 let items = unread(run, "artwork_unread", items);
-                for item in &items {
-                    let locked = locked(item);
-                    let Some(work) = found.work(&item.rating_key) else { continue };
-                    let logo = item.images.iter().find(|i| i.kind == "clearLogo").map(|i| i.url.clone());
-                    for (field, kind, path) in [
-                        ("thumb", "poster", item.thumb.clone()),
-                        ("art", "backdrop", item.art.clone()),
-                        ("clearLogo", "logo", logo),
-                    ] {
-                        if !locked.contains(field) {
-                            continue;
-                        }
-                        if kind == "poster" && has_overlay(item) {
-                            run.progress.care.artwork.overlays_left += 1;
-                            continue;
-                        }
-                        let Some(path) = path else { continue };
-                        match halted!(run, before, self.bring_picture(run, &server, &token, work, kind, &path).await) {
-                            PictureBrought::Brought => {
-                                run.progress.care.artwork.pictures += 1;
-                                pictures += 1;
+                // Listings leave out the pictures Plex locks: those found
+                // here are read whole, a batch at a time.
+                for keys in found_keys(&found, &items).chunks(plex::WHOLE_AT_ONCE) {
+                    let whole =
+                        halted!(run, before, read_whole(run, &server, &token, keys, Some("artwork_unread")).await);
+                    for item in &whole {
+                        let locked = locked(item);
+                        let Some(work) = found.work(&item.rating_key) else { continue };
+                        let logo = item.images.iter().find(|i| i.kind == "clearLogo").map(|i| i.url.clone());
+                        for (field, kind, path) in [
+                            ("thumb", "poster", item.thumb.clone()),
+                            ("art", "backdrop", item.art.clone()),
+                            ("clearLogo", "logo", logo),
+                        ] {
+                            if !locked.contains(field) {
+                                continue;
                             }
-                            PictureBrought::Same => {}
-                            PictureBrought::KeptHere => run.progress.care.artwork.kept_here += 1,
-                            PictureBrought::Unreadable => run.progress.care.artwork.unreadable += 1,
+                            if kind == "poster" && has_overlay(item) {
+                                run.progress.care.artwork.overlays_left += 1;
+                                continue;
+                            }
+                            let Some(path) = path else { continue };
+                            match halted!(
+                                run,
+                                before,
+                                self.bring_picture(run, &server, &token, work, kind, &path).await
+                            ) {
+                                PictureBrought::Brought => {
+                                    run.progress.care.artwork.pictures += 1;
+                                    pictures += 1;
+                                }
+                                PictureBrought::Same => {}
+                                PictureBrought::KeptHere => run.progress.care.artwork.kept_here += 1,
+                                PictureBrought::Unreadable => run.progress.care.artwork.unreadable += 1,
+                            }
                         }
                     }
-                }
-                if job.should_stop() || self.stopped(run).await? {
-                    run.progress = before;
-                    return Ok(Step::Wait(Duration::ZERO, None));
+                    if job.should_stop() || self.stopped(run).await? {
+                        run.progress = before;
+                        return Ok(Step::Wait(Duration::ZERO, None));
+                    }
                 }
             }
             if let Some(l) = run.progress.libraries.iter_mut().find(|l| l.section == here.section) {
@@ -1593,6 +1613,99 @@ impl MovingIn {
         brought(run, "copies", copies);
         Ok(Step::Next)
     }
+}
+
+/// The items Plex gave whole that were asked for by `keys`, each once.
+fn asked(keys: &[&str], whole: Vec<Item>) -> Vec<Item> {
+    let mut seen = HashSet::new();
+    whole.into_iter().filter(|i| keys.contains(&i.rating_key.as_str()) && seen.insert(i.rating_key.clone())).collect()
+}
+
+/// The items `keys` names, read whole in one call, each once. A batch Plex
+/// won't answer is read a key at a time, so one item can't hold back the
+/// rest: one gone since is left out, and one Plex won't give is noted as
+/// `code` (where it's said). Plex refusing the sign-in waits for one; Plex
+/// not answering (its identity unanswered too), or failing two items in a
+/// row, as it does while busy, waits for Plex.
+async fn read_whole(
+    run: &mut Run,
+    server: &PlexServer,
+    token: &Secret,
+    keys: &[&str],
+    code: Option<&str>,
+) -> Result<Vec<Item>, Halt> {
+    match server.metadata_of(token, keys).await {
+        Ok(whole) => return Ok(asked(keys, whole)),
+        Err(PlexError::Refused) => return Err(Halt::Wait(sign_in())),
+        Err(err) => {
+            if matches!(err, PlexError::Unreachable(_)) {
+                answers(server, &err).await?;
+            }
+            tracing::info!("Plex wouldn't give {} items whole at once, read one at a time: {err}", keys.len());
+        }
+    }
+    let mut whole = Vec::new();
+    let mut unreadable = false;
+    let mut failed_in_a_row = 0;
+    for key in keys {
+        let answer = server.metadata_of(token, &[key]).await;
+        if !matches!(answer, Err(PlexError::Unreachable(_))) {
+            failed_in_a_row = 0;
+        }
+        match answer {
+            Ok(read) => whole.extend(asked(&[key], read)),
+            Err(PlexError::Refused) => return Err(Halt::Wait(sign_in())),
+            // Gone since it was listed.
+            Err(PlexError::NotFound) => {}
+            Err(err) => {
+                if matches!(err, PlexError::Unreachable(_)) {
+                    failed_in_a_row += 1;
+                    if failed_in_a_row >= 2 {
+                        tracing::info!("Plex is too busy to read while moving in, asked again in a minute: {err}");
+                        return Err(Halt::Wait(plex_down()));
+                    }
+                    answers(server, &err).await?;
+                }
+                tracing::warn!("an item of Plex's can't be read whole while moving in, and stays behind: {err}");
+                unreadable = true;
+            }
+        }
+    }
+    if unreadable && let Some(code) = code {
+        unread::<()>(run, code, None);
+    }
+    Ok(whole)
+}
+
+/// Whether Plex answers at all, after `err` about one call: an item Plex
+/// fails on is that item's, but Plex not answering its identity either
+/// waits, to go on from the library's start.
+async fn answers(server: &PlexServer, err: &PlexError) -> Result<(), Halt> {
+    if server.identity().await.is_err() {
+        tracing::info!("Plex can't be read while moving in, asked again in a minute: {err}");
+        return Err(Halt::Wait(plex_down()));
+    }
+    Ok(())
+}
+
+/// Gives listed `items` what Plex leaves out of listings that bringing them
+/// reads: the fields it locks, and every label. Read whole a batch at a
+/// time; those Plex won't give keep what they were listed with, and are
+/// brought all the same, so nothing is said.
+async fn with_locks(run: &mut Run, server: &PlexServer, token: &Secret, items: &mut [Item]) -> Result<(), Halt> {
+    let keys: Vec<String> = items.iter().map(|i| i.rating_key.clone()).collect();
+    let keys: Vec<&str> = keys.iter().map(String::as_str).collect();
+    for chunk in keys.chunks(plex::WHOLE_AT_ONCE) {
+        for read in read_whole(run, server, token, chunk, None).await? {
+            if let Some(item) = items.iter_mut().find(|i| i.rating_key == read.rating_key) {
+                item.fields = read.fields;
+                if !read.labels.is_empty() {
+                    item.labels = read.labels;
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

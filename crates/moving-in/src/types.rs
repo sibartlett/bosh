@@ -544,7 +544,9 @@ pub struct Care {
     /// Whole parts Plex wouldn't give, as codes: `recording_rules_unread`
     /// (Plex refused its DVR rules, or they couldn't be read), and for a
     /// library's lists `collections_unread`, `edits_unread`,
-    /// `labels_unread`, `artwork_unread` and `markers_unread`.
+    /// `labels_unread`, `artwork_unread` and `markers_unread`
+    /// (`edits_unread` and `artwork_unread` also when Plex wouldn't give
+    /// some of the library's items whole).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<String>,
 }
