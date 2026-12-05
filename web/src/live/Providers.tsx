@@ -555,7 +555,21 @@ function EditProvider({
     );
   }
   return (
-    <Dialog open onClose={onClose} title={p.name} editor={{ saving: save.isPending }}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={p.name}
+      editor={{
+        saving: save.isPending,
+        dirty:
+          name !== p.name ||
+          own !== (p.connection_limit === null || p.connection_limit === undefined) ||
+          limit !== (p.connection_limit ?? 2) ||
+          reserve !== p.reserve ||
+          hours !== p.refresh_hours ||
+          Object.values(secrets).some((v) => v.trim() !== ""),
+      }}
+    >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Field
           label={t("providers.form.name")}

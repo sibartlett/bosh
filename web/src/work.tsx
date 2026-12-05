@@ -1758,10 +1758,11 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
     .filter((pair): pair is readonly [FieldInfo, NonNullable<FieldChange>] => pair[1] !== null);
   const provider = loaded?.provider;
   const save = useMutation({
-    mutationFn: () => {
+    // What's sent is fixed when Save is pressed; the fields are read-only while it saves.
+    mutationFn: (sent: typeof changes) => {
       const set: Record<string, unknown> = {};
       const revert: string[] = [];
-      for (const [info, change] of changes) {
+      for (const [info, change] of sent) {
         if ("revert" in change) revert.push(info.field);
         else set[info.field] = change.set;
       }
@@ -1773,11 +1774,11 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
         }),
       );
     },
-    onSuccess: (answer: WorkFields) => {
+    onSuccess: (answer: WorkFields, sent) => {
       client.setQueryData(key, answer);
       void client.invalidateQueries({ queryKey: ["work", work.id] });
       const title = valueText(answer.fields.find((f) => f.field === "title")?.value) || work.title;
-      const named = andList(changes.map(([info]) => fieldLabel(info.field).toLocaleLowerCase(locale())));
+      const named = andList(sent.map(([info]) => fieldLabel(info.field).toLocaleLowerCase(locale())));
       onClose();
       announce(t("edit.savedFields", { title, fields: named }));
     },
@@ -1799,7 +1800,7 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
       return;
     }
     save.reset();
-    save.mutate();
+    save.mutate(changes);
   };
   const type = (field: string, text: string) => {
     setDraft((now) => ({ ...now, [field]: text }));
@@ -1829,7 +1830,19 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
       ) : !loaded ? (
         <Spinner />
       ) : (
-        <form ref={form} className="meta-form" noValidate onSubmit={(event) => event.preventDefault()}>
+        <form
+          ref={form}
+          className="meta-form"
+          noValidate
+          onSubmit={(event) => event.preventDefault()}
+          onKeyDown={(event) => {
+            // Enter in a one-line field is Save.
+            if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing)
+              return;
+            event.preventDefault();
+            press();
+          }}
+        >
           {loaded.fields.map((info) => (
             <FieldRow
               // A value the server answered with starts the field afresh.
@@ -1839,6 +1852,7 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
               text={textOf(info)}
               change={changeOf(info, textOf(info))}
               error={errors[info.field]}
+              saving={save.isPending}
               onType={(text) => type(info.field, text)}
               onUseReplaced={() => info.replaced && type(info.field, valueText(info.replaced.value))}
               onKeepMine={() => keepMine(info)}
@@ -1885,6 +1899,7 @@ function FieldRow(props: {
   text: string;
   change: FieldChange;
   error?: string;
+  saving: boolean;
   onType: (text: string) => void;
   onUseReplaced: () => void;
   onKeepMine: () => void;
@@ -1907,6 +1922,7 @@ function FieldRow(props: {
     "aria-describedby": `${props.error ? `${id}-error ` : ""}${id}-source`,
     "aria-invalid": props.error ? (true as const) : undefined,
     className: controlClass,
+    readOnly: props.saving,
     onChange: (event: { target: { value: string } }) => props.onType(event.target.value),
   };
   const useWord =
@@ -1940,6 +1956,7 @@ function FieldRow(props: {
             </span>
             <Button
               kind="quiet"
+              disabled={props.saving}
               onClick={() => {
                 props.onKeepMine();
                 focusAfter("[data-use-replaced]");
@@ -1961,6 +1978,7 @@ function FieldRow(props: {
             {replaced && (
               <Button
                 kind="quiet"
+                disabled={props.saving}
                 data-use-replaced
                 onClick={() => {
                   props.onUseReplaced();

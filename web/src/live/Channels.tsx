@@ -744,7 +744,22 @@ function EditChannel(props: {
     );
   }
   return (
-    <Dialog open onClose={props.onClose} title={c.name} editor={{ saving: save.isPending }}>
+    <Dialog
+      open
+      onClose={props.onClose}
+      title={c.name}
+      // A change to the channel; finding a group isn't one.
+      editor={{
+        saving: save.isPending,
+        dirty:
+          name !== c.name ||
+          number !== (c.number ?? "") ||
+          group !== (c.group ?? "") ||
+          guide !== (c.guide ?? "") ||
+          guideChannel !== (c.guide_channel ?? "") ||
+          hidden !== c.hidden,
+      }}
+    >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
           <Field

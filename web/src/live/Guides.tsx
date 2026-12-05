@@ -374,7 +374,14 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
       open
       onClose={onClose}
       title={guide ? guide.name : t("guides.xmltvTitle")}
-      editor={{ saving: save.isPending }}
+      editor={{
+        saving: save.isPending,
+        dirty:
+          name !== (guide?.name ?? "") ||
+          source !== (guide && file ? "file" : "address") ||
+          address.trim() !== "" ||
+          path !== file,
+      }}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Field

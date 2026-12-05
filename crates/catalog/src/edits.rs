@@ -324,8 +324,9 @@ impl Catalog {
             .fetch_optional(&mut *tx)
             .await?
             .is_some();
-        if !exists {
-            return Ok(false);
+        // Nothing to choose writes nothing.
+        if !exists || choices.is_empty() {
+            return Ok(exists);
         }
         for &(kind, option) in choices {
             if !self.choose_in(&mut tx, work, kind, option).await? {

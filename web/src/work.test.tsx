@@ -486,7 +486,8 @@ test("Edit details writes nothing until Save, then every change in one request",
   await user.clear(genres);
   await user.type(genres, "Action, Science Fiction,");
 
-  await user.click(save);
+  // Enter in a field is Save.
+  await user.keyboard("{Enter}");
   await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
   // One request, both fields: written all or none.
   const patches = sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields");

@@ -560,7 +560,18 @@ test("a region narrows the groups, and a channel is edited", async () => {
   await userEvent.type(within(dialog).getByLabelText("Name"), " HD");
   await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
   const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
-  await userEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+  await userEvent.click(within(ask).getByRole("button", { name: "Discard changes" }));
+  // A switch is a change too.
+  await userEvent.click(screen.getByRole("button", { name: "Edit Channel 1" }));
+  dialog = await screen.findByRole("dialog", { name: "Channel 1" });
+  await userEvent.click(within(dialog).getByRole("switch", { name: /Hidden/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Discard changes?" })).getByRole("button", {
+      name: "Keep editing",
+    }),
+  );
+  await userEvent.click(within(dialog).getByRole("switch", { name: /Hidden/ }));
   const name = within(dialog).getByLabelText("Name");
   await userEvent.clear(name);
   await userEvent.type(name, "Metro One");

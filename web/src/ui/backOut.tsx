@@ -173,6 +173,8 @@ export function useFormChanged(dialog: RefObject<HTMLDialogElement | null>, open
       setDirty(controls().some((c) => used.has(keyOf(c)) && first.get(keyOf(c)) !== valueOf(c)));
     };
     take();
+    // Once the page's own effects have set what they set on opening.
+    const settled = requestAnimationFrame(take);
     // Before a control is used, its value is taken once more.
     const onFocus = (event: FocusEvent) => {
       const c = event.target;
@@ -187,7 +189,8 @@ export function useFormChanged(dialog: RefObject<HTMLDialogElement | null>, open
       const c = event.target;
       if (c instanceof HTMLInputElement || c instanceof HTMLSelectElement || c instanceof HTMLTextAreaElement) {
         const key = keyOf(c);
-        // Used without a focus first (a script's change): its value before is the one taken.
+        // Not seen before (it showed and changed in one go): its value
+        // now is all there is to go by, so it counts once it changes again.
         if (!first.has(key)) first.set(key, valueOf(c));
         used.add(key);
       }
@@ -202,6 +205,7 @@ export function useFormChanged(dialog: RefObject<HTMLDialogElement | null>, open
     element.addEventListener("change", onInput, true);
     return () => {
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(settled);
       element.removeEventListener("focusin", onFocus);
       element.removeEventListener("input", onInput, true);
       element.removeEventListener("change", onInput, true);
@@ -277,6 +281,14 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
  * Says `words` politely, from a region outside every dialog: what a
  * dialog's Save did, heard once the dialog has closed.
  */
+let saying: ReturnType<typeof setTimeout> | undefined;
+
+/** The region gone, and nothing still to say: for tests. */
+export function forgetAnnounced() {
+  clearTimeout(saying);
+  document.getElementById("announce")?.remove();
+}
+
 export function announce(words: string) {
   let region = document.getElementById("announce");
   if (!region) {
@@ -291,7 +303,8 @@ export function announce(words: string) {
   // Emptied first, so the same words twice are said twice; set a moment
   // later, so a region just made is heard.
   to.textContent = "";
-  setTimeout(() => {
+  clearTimeout(saying);
+  saying = setTimeout(() => {
     to.textContent = words;
   }, 50);
 }

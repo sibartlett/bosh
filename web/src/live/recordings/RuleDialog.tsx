@@ -239,6 +239,17 @@ export function RuleDialog(props: {
       className="lv-dialog"
       aria-labelledby={`${id}-title`}
       onCancel={out.handlers.onCancel}
+      onClose={(event) => {
+        // Closed by the browser itself (a second Escape): shown again and
+        // asked, when it has changes or is saving; else it's gone.
+        const element = event.currentTarget;
+        if (element.open) return;
+        if (dirty || busy) {
+          if (typeof element.showModal === "function") element.showModal();
+          else element.setAttribute("open", "");
+          out.backOut();
+        } else props.onClose();
+      }}
       onPointerDown={out.handlers.onPointerDown}
       onClick={out.handlers.onClick}
     >
