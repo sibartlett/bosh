@@ -218,6 +218,7 @@
     "agePreset": "Up to age {{age}} ({{preset}})",
     "hidden": "Hides {{labels}}",
     "shown": "Only {{labels}}",
+    "shownAsWell": "Also {{labels}}, even above the age",
     "opens": "Opens {{libraries}}",
     "opensAll": "Opens every library",
     "opensNone": "Opens no libraries",

@@ -176,9 +176,15 @@ pub struct PlanLimits {
     /// Labels never shown.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hidden: Vec<String>,
-    /// Labels shown alone.
+    /// Labels shown.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shown: Vec<String>,
+    /// How the labels shown show: `as_well` as what the age allows (Plex
+    /// showed a label or a rating), or `instead` of the rest (only titles
+    /// with them). A plan saved before this was said meant `instead`.
+    #[serde(default = "shown_instead")]
+    #[schema(required = true, default = "instead")]
+    pub show: limits::ShowMode,
     /// What of Plex's restrictions can't be kept, as codes:
     /// `content_rating_filter` (a rating filter no age keeps exactly),
     /// `rating_gap` (ratings skipped, so the age stops below the gap),
@@ -187,6 +193,11 @@ pub struct PlanLimits {
     /// with no rating, that stay hidden), `other_filter`, `filters_by_type`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub not_kept: Vec<String>,
+}
+
+/// How a plan saved before [`PlanLimits::show`] showed its labels.
+fn shown_instead() -> limits::ShowMode {
+    limits::ShowMode::Instead
 }
 
 /// What a person has on Plex, in counts.

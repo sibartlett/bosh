@@ -512,6 +512,30 @@ test("people: several Plex limits not kept exactly say so in one line", async ()
   expect(within(limits).getAllByRole("listitem")).toHaveLength(3);
 });
 
+test("people: labels show alone, or as well as what the age allows", async () => {
+  choosing({
+    "GET /api/v1/moving-in/plex/plan": () => {
+      const body = plan();
+      body.plan.people[1] = person({
+        limits: { age: 8, hidden: [], shown: ["Override: Kids"], show: "as_well", not_kept: [], sections: null },
+      });
+      body.plan.people[2] = person({
+        plex_user: "u-kid",
+        name: "Kids",
+        kind: "managed",
+        limits: { age: null, hidden: [], shown: ["Cartoons"], show: "instead", not_kept: [], sections: null },
+      });
+      return { status: 200, body };
+    },
+  });
+  start("/settings/moving-in/plan/people");
+  const robin = await screen.findByRole("list", { name: "Robin's limits from Plex" });
+  expect(within(robin).getByText("Also Override: Kids, even above the age")).toBeTruthy();
+  expect(within(robin).queryByText(/^Only/)).toBeNull();
+  const kids = screen.getByRole("list", { name: "Kids's limits from Plex" });
+  expect(within(kids).getByText("Only Cartoons")).toBeTruthy();
+});
+
 test("people: limits Plex wouldn't say keep their own line", async () => {
   limitsNotKept(["plex_limits_unread"], []);
   start("/settings/moving-in/plan/people");

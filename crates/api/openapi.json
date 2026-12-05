@@ -31977,6 +31977,9 @@
       "PlanLimits": {
         "type": "object",
         "description": "The limits a profile gets from Plex's restrictions\n(moving-in.md#people-and-limits).",
+        "required": [
+          "show"
+        ],
         "properties": {
           "age": {
             "type": [
@@ -32015,12 +32018,17 @@
             "description": "The Plex libraries shared with them (Plex's keys); null for every\nlibrary.",
             "default": null
           },
+          "show": {
+            "$ref": "#/components/schemas/ShowMode",
+            "description": "How the labels shown show: `as_well` as what the age allows (Plex\nshowed a label or a rating), or `instead` of the rest (only titles\nwith them). A plan saved before this was said meant `instead`.",
+            "default": "instead"
+          },
           "shown": {
             "type": "array",
             "items": {
               "type": "string"
             },
-            "description": "Labels shown alone.",
+            "description": "Labels shown.",
             "default": []
           },
           "unrated": {

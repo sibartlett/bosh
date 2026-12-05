@@ -220,7 +220,7 @@ each Plex title among the server's works:
   joined by `&` that must all hold, each a choice of terms joined by `|`
   of which one must (a rating is out only where every denial in the part
   has it and no list in it allows it). Of music's filter only labels
-  never shown are kept: its ratings, labels shown alone and other fields
+  never shown are kept: its ratings, labels shown and other fields
   would hold for movies and TV here, so they're left, and it's said. The age is:
   - **From a list of ratings allowed** (`contentRating=G,PG,PG-13`): the
     oldest one's age, 13. Where the list skips a rating of the library's
@@ -260,11 +260,24 @@ each Plex title among the server's works:
   - **Plex's managed presets** (5 for Little kid, 11 for Older kid, 14
     for Teen) and the filters: the lower age.
 
-  `label!=` labels become "never shown" and `label=` labels "only show
-  works with these labels", which is exact for Plex's "only titles with
-  these labels". A rating beside a `label=` label isn't kept exactly
-  (only these labels shows a labeled work whatever its rating), and it's
-  said. More than 50 labels never shown keep the first 50, said. A part
+  `label!=` labels become "never shown". A `label=` label in a part of its
+  own becomes "only show works with these labels" (Instead of the rest),
+  exact for Plex's "only titles with these labels"; a rating that must hold
+  too (`label=Kids&contentRating=G`) isn't kept exactly, since only these
+  labels shows a labeled work whatever its rating, and it's said. One
+  beside a rating in the same part (`contentRating=G,PG|label=Kids`: what
+  the ratings allow, or what has the label) becomes "also show works with
+  these labels" (As well as the rest), with the age read from the ratings,
+  which is exact: unrated works show only where the ratings let them
+  through, and labeled ones whatever their rating. It isn't exact, and it's
+  said, where another part's ratings hold labeled works back too, or two
+  parts each show a label. Movies' and TV's filters make one rule: where
+  one shows its labels alone and the other beside a rating, the labels show
+  alone, the stricter, said; as well as the rest shows labeled works past
+  the age in every library, so a filter limiting ratings without the same
+  labels beside them is said. A plan saved before it read the difference
+  shows its labels alone, as it did then. More than 50 labels never shown
+  keep the first 50, said. A part
   naming a field there's no match for (`genre!=Horror`) is said; alone,
   every title had to pass it, so it's age 0.
 
