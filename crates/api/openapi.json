@@ -9521,6 +9521,16 @@
             }
           },
           {
+            "name": "channel",
+            "in": "query",
+            "description": "Only this channel's row.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -26206,6 +26216,7 @@
         "required": [
           "id",
           "name",
+          "twin",
           "shown",
           "hidden",
           "offline",
@@ -26262,7 +26273,8 @@
             "type": "boolean"
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "As people see it: cleaned of its region, or as renamed. Its feeds\nkeep their providers' names."
           },
           "number": {
             "type": [
@@ -26273,6 +26285,13 @@
           "offline": {
             "type": "boolean"
           },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The region cleaned off its name; null when there was none, or it\nwas renamed."
+          },
           "set": {
             "type": "array",
             "items": {
@@ -26282,6 +26301,10 @@
           },
           "shown": {
             "type": "boolean"
+          },
+          "twin": {
+            "type": "boolean",
+            "description": "Another shown channel has its name from another region."
           }
         }
       },

@@ -1230,6 +1230,7 @@ impl ViewQuery {
             recent: self.recent.unwrap_or(false),
             watched_most: self.watched_most.unwrap_or(false),
             q: self.q.clone(),
+            channel: None,
         }
     }
 }
@@ -1298,6 +1299,7 @@ pub(crate) async fn place(
         recent: query.recent.unwrap_or(false),
         watched_most: false,
         q: None,
+        channel: None,
     };
     answer(live.place_of(&seeing, &filter, &query.number).await.map(|place| Place { place }))
 }
@@ -1311,6 +1313,8 @@ pub(crate) struct GuideQuery {
     /// The channels watched most in the home this week, most first.
     watched_most: Option<bool>,
     q: Option<String>,
+    /// Only this channel's row.
+    channel: Option<Uuid>,
     cursor: Option<String>,
     /// Rows, 1 to 100.
     limit: Option<u32>,
@@ -1346,6 +1350,7 @@ pub(crate) async fn guide(
         recent: query.recent.unwrap_or(false),
         watched_most: query.watched_most.unwrap_or(false),
         q: query.q.clone(),
+        channel: query.channel,
     };
     let limit = query.limit.unwrap_or(live::GUIDE_ROWS_AT_MOST);
     answer(live.guide_for(&seeing, &filter, query.cursor.as_deref(), limit, query.from, query.to).await)

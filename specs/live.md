@@ -176,7 +176,10 @@ and feeds of the same channel become one channel.
     rows aren't under a heading of that region (Favorites, Recently
     watched, a search, the player). Under its region's group, it goes
     without saying. The Jellyfin-compatible API's apps show no tags, so a
-    twin's name there has its region after it: "BBC 1 HD (UK)".
+    twin's name there, and a recording's channel, has its region after
+    it: "BBC 1 HD (UK)". Twins are counted across the shown lineup, not
+    per profile, so a profile limited to one region's groups still sees
+    the tag.
   - Channels made before names were cleaned are made again once, as the
     server starts, without waiting for a refresh.
 

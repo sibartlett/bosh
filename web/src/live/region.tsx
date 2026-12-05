@@ -1,6 +1,7 @@
 // A region's tag, and telling twins apart by it (live.md#channels-and-feeds,
 // DESIGN.md "A region is a tag"): kept apart from parts.tsx, so the player
 // draws it without Settings' words.
+import { t } from "../i18n";
 import { cx } from "../ui";
 import { regionName } from "./data";
 
@@ -32,11 +33,17 @@ export interface Twinned {
  * of that region, which says it already.
  */
 export function twinRegion(channel: Twinned, under?: string | null): string | null {
-  return channel.twin && channel.region && channel.region !== under ? channel.region : null;
+  return channel.twin && channel.region && !sameRegion(channel.region, under) ? channel.region : null;
+}
+
+/** Whether two region tags are one region: UK is GB, as providers write it (`names::region_is`). */
+function sameRegion(a: string, b: string | null | undefined): boolean {
+  const iso = (code: string) => (code.toUpperCase() === "UK" ? "GB" : code.toUpperCase());
+  return !!b && iso(a) === iso(b);
 }
 
 /** A channel's name as read out, with a twin's region: "BBC 1 HD, United Kingdom". */
 export function spokenName(channel: Twinned & { name: string }, under?: string | null): string {
   const region = twinRegion(channel, under);
-  return region ? `${channel.name}, ${regionName(region)}` : channel.name;
+  return region ? t("live:region.twin", { name: channel.name, region: regionName(region) }) : channel.name;
 }

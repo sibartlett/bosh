@@ -57,6 +57,8 @@ pub struct Filter {
     pub watched_most: bool,
     /// Channels whose name holds this, or whose number it is.
     pub q: Option<String>,
+    /// Only this channel: the player reads its own row by id.
+    pub channel: Option<Uuid>,
 }
 
 /// A channel, as a profile sees it.
@@ -243,6 +245,7 @@ impl Live {
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
                  AND (?7 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?7 ESCAPE '\' OR c.number = ?8)
                  AND (?11 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?12))
+                 AND (?13 IS NULL OR c.id = ?13)
                ORDER BY CASE WHEN ?5 = 1 THEN
                             -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)
                         WHEN ?11 = 1 THEN
@@ -260,7 +263,8 @@ impl Live {
             limit,
             offset,
             most,
-            week
+            week,
+            filter.channel
         )
         .fetch_all(self.0.db.read())
         .await?;
@@ -272,7 +276,8 @@ impl Live {
                  AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))
                  AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))
                  AND (?7 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?7 ESCAPE '\' OR c.number = ?8)
-                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))"#,
+                 AND (?9 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?10))
+                 AND (?11 IS NULL OR c.id = ?11)"#,
             seeing.profile,
             groups,
             filter.group,
@@ -282,7 +287,8 @@ impl Live {
             like,
             number,
             most,
-            week
+            week,
+            filter.channel
         )
         .fetch_one(self.0.db.read())
         .await?;

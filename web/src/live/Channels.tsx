@@ -47,6 +47,7 @@ import {
   type Provider,
 } from "./data";
 import { ChannelLogo, Chevron, kindIcon, LiveTabs, Pill, Sent, useTyped } from "./parts";
+import { RegionTag, twinRegion } from "./region";
 import { NoProvider } from "./Providers";
 
 type State = Filter["state"];
@@ -529,6 +530,7 @@ function ChannelRow(props: {
         <span className={cx("grid min-w-0 flex-[1_1_12rem] leading-snug", hidden && "text-muted")}>
           <strong className="font-medium">
             {c.number && <b className="mr-1.5 font-semibold tabular-nums">{c.number}</b>}
+            <RegionTag region={twinRegion(c, props.group?.region)} className="mr-1.5" />
             {c.name}
           </strong>
           <small className="truncate text-sm text-muted">{props.group?.name ?? t("channels.noGroup")}</small>

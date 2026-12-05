@@ -253,6 +253,17 @@ async fn channel_names_are_cleaned_of_their_regions_as_groups_are() {
     assert_eq!(setup.names(&everyone(), &found("uk| bbc")).await, ["BBC 1 HD"]);
     assert_eq!(setup.names(&everyone(), &found("BBC 1")).await, ["BBC 1 HD", "BBC 1 HD"]);
 
+    // The editor's rows say the region too; the player reads one row by id.
+    let page =
+        setup.live.lineup(&EditorFilter { q: Some("bbc".into()), ..EditorFilter::default() }, None, 10).await.unwrap();
+    let editor: Vec<(&str, Option<&str>, bool)> =
+        page.items.iter().map(|c| (c.name.as_str(), c.region.as_deref(), c.twin)).collect();
+    assert_eq!(editor, [("BBC 1 HD", Some("CA"), true), ("BBC 1 HD", Some("UK"), true)]);
+    let uk = page.items[1].id;
+    let one = Filter { channel: Some(uk), q: Some("BBC 1 HD".into()), ..Filter::default() };
+    let page = setup.live.channels_for(&everyone(), &one, None, 20).await.unwrap();
+    assert_eq!((page.total, page.items[0].id), (1, uk));
+
     // Apps show no region of their own: a twin's is said after its name.
     let query = live::AppChannelQuery { limit: 100, search: Some("bbc".into()), ..Default::default() };
     let apps: Vec<String> =

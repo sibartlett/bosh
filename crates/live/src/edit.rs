@@ -64,7 +64,14 @@ pub struct EditorFeed {
 #[derive(Debug, Clone, Serialize, ToSchema)]
 pub struct EditorChannel {
     pub id: Uuid,
+    /// As people see it: cleaned of its region, or as renamed. Its feeds
+    /// keep their providers' names.
     pub name: String,
+    /// The region cleaned off its name; null when there was none, or it
+    /// was renamed.
+    pub region: Option<String>,
+    /// Another shown channel has its name from another region.
+    pub twin: bool,
     pub number: Option<String>,
     pub group: Option<Uuid>,
     pub shown: bool,
@@ -464,7 +471,7 @@ impl Live {
         let db = self.0.db.read();
         let list = id_list(ids);
         let rows = sqlx::query!(
-            r#"SELECT id AS "id: Uuid", name, number, group_id AS "group_id: Uuid", shown, hidden, offline,
+            r#"SELECT id AS "id: Uuid", name, region, twin, number, group_id AS "group_id: Uuid", shown, hidden, offline,
                       guide AS "guide: Uuid", guide_channel, set_name, set_number, set_group AS "set_group: Uuid",
                       set_guide AS "set_guide: Uuid", logo_url IS NOT NULL AS "logo!: bool"
                FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
@@ -525,6 +532,8 @@ impl Live {
                 EditorChannel {
                     id: c.id,
                     name: c.name,
+                    region: c.region,
+                    twin: c.twin != 0,
                     number: c.number,
                     group: c.group_id,
                     shown: c.shown != 0,

@@ -11,8 +11,9 @@ import type { ChannelView, ProgramView } from "../watch";
 const HOUR = 3_600_000;
 
 /**
- * The channel's guide row, found by its number (else its name), with its
- * programs from a few hours back to half a day on.
+ * The channel's guide row, asked for by its id (its number, else its name,
+ * narrowing the search as before), with its programs from a few hours back
+ * to half a day on.
  */
 export function channelQuery(channel: string, term: string | null) {
   return {
@@ -23,7 +24,7 @@ export function channelQuery(channel: string, term: string | null) {
       const at = Date.now();
       const page = await call(
         api.GET("/api/v1/live/guide", {
-          params: { query: { q: term ?? "", limit: 20, from: at - 6 * HOUR, to: at + 12 * HOUR } },
+          params: { query: { q: term ?? "", channel, limit: 20, from: at - 6 * HOUR, to: at + 12 * HOUR } },
         }),
       );
       const row = page.rows.find((r) => r.channel.id === channel);

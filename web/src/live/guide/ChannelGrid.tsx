@@ -331,8 +331,9 @@ function Card(props: {
         </span>
         <span className="lv-card-text">
           <small className="lv-card-ch">
+            {channel.number && `${channel.number} `}
             <RegionTag region={region} className="lv-region" />
-            {channel.number ? `${channel.number} ${channel.name}` : channel.name}
+            {channel.name}
           </small>
           <strong>{on ? on.title : props.row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}</strong>
           <small>{on ? `${line ? `${line} · ` : ""}${t("guide.left", { count: left })}` : " "}</small>

@@ -62,7 +62,8 @@ impl Inner {
     /// The program at `start` on `channel`, if the guide has it there.
     pub(super) async fn airing(&self, channel: Uuid, start: i64) -> Result<Option<AiringRow>, crate::LiveError> {
         let row = sqlx::query!(
-            r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.group_id AS "group_id: Uuid",
+            r#"SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
+                          AS "channel_name!: String", c.group_id AS "group_id: Uuid",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
                       p.year, p.series_id, p.episode_id, p.original_air_date, p.new, p.work_id AS "work: Uuid"
                FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel
@@ -102,7 +103,8 @@ impl Inner {
         now: i64,
     ) -> Result<Vec<AiringRow>, crate::LiveError> {
         let rows = sqlx::query!(
-            r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.group_id AS "group_id: Uuid",
+            r#"SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
+                          AS "channel_name!: String", c.group_id AS "group_id: Uuid",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
                       p.year, p.series_id, p.episode_id, p.original_air_date, p.new, p.work_id AS "work: Uuid"
                FROM live_programs p JOIN live_channels c ON c.guide = p.guide AND c.guide_channel = p.channel
