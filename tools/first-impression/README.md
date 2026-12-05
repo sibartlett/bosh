@@ -72,7 +72,8 @@ tools/first-impression/run.py run --commit <sha> \
 tools/first-impression/run.py compare bench-results/<before>.json bench-results/<after>.json
 ```
 
-`--only scan,posters,pages,play,live,web` runs some of it, `--runs` and `--idle` override the config, and `--commit`
+`--only scan,posters,pages,play,live,web` runs some of it, `--note` adds a line to the results' notes (`--note
+"before ST1"`), `--runs` and `--idle` override the config, and `--commit`
 records the commit measured, which the server doesn't say. Results go to `bench-results/` at the repository root
 (`--out` for another folder); a second run on a day adds `-2` to the name. Stopped early (^C, an error), a run still
 writes what it measured.

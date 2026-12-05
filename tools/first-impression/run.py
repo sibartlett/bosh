@@ -86,6 +86,7 @@ HOME_API_STEPS = [
     ["/api/v1/server", "/api/v1/libraries", "/api/v1/home", "/api/v1/live/groups"],
 ]
 BROWSER_CONNECTIONS = 6  # what a browser opens to one server over HTTP/1.1
+KEEP_ALIVE_S = 4  # longest a connection is kept idle before it is opened afresh (adds a TCP handshake)
 
 
 # ---------------------------------------------------------------- config
@@ -162,12 +163,20 @@ class Http:
 
     def _conn(self):
         c = getattr(self.local, "conn", None)
+        # A connection idle a while may have been closed by the server or a
+        # proxy in front of it; a change can't be sent again on a new one
+        # (it may have been made), so start afresh, as a browser does after
+        # a while away.
+        if c is not None and time.monotonic() - getattr(self.local, "used", 0) > KEEP_ALIVE_S:
+            self._drop()
+            c = None
         if c is None:
             if self.scheme == "https":
                 c = http.client.HTTPSConnection(self.host, self.port, timeout=self.timeout, context=self.context)
             else:
                 c = http.client.HTTPConnection(self.host, self.port, timeout=self.timeout)
             self.local.conn = c
+        self.local.used = time.monotonic()
         return c
 
     def _drop(self):
@@ -548,6 +557,7 @@ class Run:
         self.rng = random.Random(args.seed)
         self.details = {}
         self.device = str(uuid.uuid4())
+        self.decided = False  # whether the last play asked got a decision
         self.devices = {k: str(uuid.uuid4()) for k in ("direct", "convert", "probe")}
 
     def log(self, text):
@@ -615,6 +625,8 @@ class Run:
         found.update({x: "<folder>" for x in [folder] if x})
         found.update({x: "<name>" for x in names if x})
         self.results.scrub = sorted(found.items(), key=lambda kv: len(kv[0]), reverse=True)
+        for text in self.args.note or []:
+            self.results.note(text)
         self.libraries = self.bench.api("GET", "/api/v1/libraries").json()
         if isinstance(self.libraries, dict):
             self.libraries = self.libraries.get("items", [])
@@ -813,7 +825,9 @@ class Run:
             home = self.bench.api("GET", "/api/v1/home").json()
             addrs = home_pictures(home)
             statuses, size = self.fetch_pictures(addrs)
-            r.add("posters.home", (time.perf_counter() - t0) * 1000, run=i + 1, pictures=len(addrs), bytes=size, **cond)
+            failed = sum(1 for st in statuses if st != 200)
+            ms = (time.perf_counter() - t0) * 1000
+            r.add("posters.home", ms, run=i + 1, pictures=len(addrs), bytes=size, failed=failed, **cond)
             if lib:
                 t0 = time.perf_counter()
                 works = self.bench.api("GET", f"/api/v1/libraries/{lib['id']}/works?limit=100").json()
@@ -823,7 +837,7 @@ class Run:
                     "posters.library",
                     (time.perf_counter() - t0) * 1000,
                     run=i + 1,
-                    posters=len(addrs),
+                    pictures=len(addrs),
                     bytes=size,
                     failed=sum(1 for s in statuses if s != 200),
                     **cond,
@@ -928,24 +942,29 @@ class Run:
             for mode, pool in (("direct", direct), ("convert", to_convert)):
                 if mode == "convert" and convert_off:
                     continue
-                # The disks are waited for before each cold play; a title the
-                # server refuses is left, read now, and the next one tried.
+                # The disks are waited for before a cold play, and again after
+                # a try that may have read a file; a title the server refuses
+                # is left, read now, and the next one tried.
+                idle = None
+                need_wait = True
                 for _ in range(5):
                     work = next((w for w in pool if w["id"] not in self.read_this_run), None)
                     if work is None:
                         r.note(f"Play run {i + 1}, {mode}: no title left that this run hadn't read; skipped.")
                         break
                     self.log(f"play: {mode}, run {i + 1} of {self.runs}")
-                    idle = None
-                    if self.args.wait_for_disk_sleep and self.ssh.disks:
+                    if need_wait and self.args.wait_for_disk_sleep and self.ssh.disks:
                         idle = self.ssh.wait_for_disks_idle(
                             disk.get("idle_seconds", 1260), disk.get("max_wait_seconds", 2400), self.log
                         )
+                    self.decided = False
                     try:
                         outcome = self.one_play(work, mode, "cold", i + 1, idle)
                     except (Failed, OSError, ValueError, KeyError) as e:
                         r.note(f"Play run {i + 1}, {mode}: a title failed ({e}); another tried.")
                         outcome = "failed"
+                    # Refused before a decision, nothing was read.
+                    need_wait = self.decided
                     if outcome == "original_only":
                         r.note("The server converts no video (Settings → Playback): conversions weren't timed.")
                         convert_off = True
@@ -1015,9 +1034,7 @@ class Run:
             body.update({"profile": BROWSER_PROFILE, "start_ms": 0, "quality": "original"})
             try:
                 a = self.bench.request("POST", "/api/v1/play", body=body)
-                d = a.json() if a.ok() else {}
-                if d.get("session"):
-                    self.stop_play(d["session"])
+                d = (a.json() if a.ok() else None) or {}
             except (Failed, ValueError) as e:
                 self.results.note(f"Asking how a title would play failed ({e}); it was left out.")
                 continue
@@ -1026,9 +1043,13 @@ class Run:
             elif d.get("method"):
                 self.read_this_run.add(w["id"])  # remuxed or converted: its file is being read
             else:
-                self.results.note(
-                    f"Asking how a title would play answered {a.status}; it was left out of direct plays."
-                )
+                why = "had no method" if a.ok() else f"answered {a.status}"
+                self.results.note(f"Asking how a title would play {why}; it was left out of direct plays.")
+            if d.get("session"):
+                try:
+                    self.stop_play(d["session"])
+                except Failed as e:
+                    self.results.note(f"Stopping a play asked only to see how it would play failed ({e}).")
         return found
 
     def one_play(self, work, mode, temp, run, disk_idle):
@@ -1051,8 +1072,9 @@ class Run:
         cond["video"] = f"{copy.get('video_codec')} {copy.get('width')}x{copy.get('height')}"
         self.read_this_run.add(work["id"])
         t0 = time.perf_counter()
-        decision = self.bench.api("POST", "/api/v1/play", body=body).json()
+        decision = self.bench.api("POST", "/api/v1/play", body=body).json() or {}
         decided = (time.perf_counter() - t0) * 1000
+        self.decided = True
         session = decision.get("session")
         if not session:
             raise Failed("the play answer had no session")
@@ -1074,7 +1096,6 @@ class Run:
             cond["output"] = f"{v.get('codec')} {v.get('width')}x{v.get('height')} {v.get('kbps')} kbps"
         key = f"play.{mode}.{temp}"
         got = [(f"{key}.decision", decided, {})]
-        done = False
         try:
             if method == "direct":
                 url = (decision.get("parts") or [{}])[0].get("url") or decision["url"]
@@ -1089,16 +1110,15 @@ class Run:
             else:
                 self.first_segment(decision["url"], t0)
                 got.append((f"{key}.first_segment", (time.perf_counter() - t0) * 1000, {}))
-            done = True
         finally:
             self.stop_play(session)
-        # Kept only whole: a play that failed partway is tried on another title.
-        if done:
-            load = self.ssh.load() if self.ssh.enabled() else None
-            if load:
-                cond["load_after"] = " ".join(load)
-            for k, ms, extra in got:
-                r.add(k, ms, **extra, **cond)
+        # Reached only by a whole play: one that failed partway raised, and
+        # is tried on another title.
+        load = self.ssh.load() if self.ssh.enabled() else None
+        if load:
+            cond["load_after"] = " ".join(load)
+        for k, ms, extra in got:
+            r.add(k, ms, **extra, **cond)
         return "ok"
 
     def stop_play(self, session):
@@ -1171,10 +1191,10 @@ class Run:
                     continue
                 # The server ends the device's channel before as it starts
                 # this one (live.md), as a player's channel change does.
-                w = watch.json()
-                session = w.get("session") or session
-                if not w.get("stream") and not w.get("hls"):
-                    raise Failed("the watch answer had no stream")
+                w = watch.json() or {}
+                if not w.get("session") or (not w.get("stream") and not w.get("hls")):
+                    raise Failed("the watch answer had no session or stream")
+                session = w["session"]
                 cond["delivery"] = w.get("delivery")
                 if w.get("delivery") == "hls" and w.get("hls"):
                     self.first_segment(w["hls"], t0)
@@ -1334,7 +1354,13 @@ def slug(text):
 def git_commit():
     try:
         r = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"], capture_output=True, text=True)
-        return r.stdout.strip() or None
+        changed = subprocess.run(
+            ["git", "-C", str(ROOT), "status", "--porcelain", "--", str(HERE / "run.py")],
+            capture_output=True,
+            text=True,
+        )
+        sha = r.stdout.strip()
+        return (sha + ("+changes" if changed.stdout.strip() else "")) or None
     except OSError:
         return None
 
@@ -1446,6 +1472,7 @@ def main():
     r.add_argument("--seed", type=int, default=1, help="chooses the titles played and looked at")
     r.add_argument("--scan-timeout", type=int, default=1800, help="seconds a test scan may take")
     r.add_argument("--scan-stall", type=int, default=300, help="seconds a test scan may sit unchanged once over")
+    r.add_argument("--note", action="append", help="a line for the results' notes: what's special about this run")
     r.add_argument("--local", action="store_true", help="label the results as a local run, not real hardware")
     r.add_argument("--scan-test-library", action="store_true", help="WRITES: adds, scans and removes a test library")
     r.add_argument("--play-as-bench-user", action="store_true", help="WRITES: plays titles as the bench user")
