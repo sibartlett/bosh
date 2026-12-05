@@ -174,6 +174,8 @@ export function Guide(props: {
   const rowsBox = useRef<HTMLDivElement>(null);
   const [ppm, setPpm] = useState(pixelsAMinute);
   const [phone, setPhone] = useState(onPhone);
+  const phoneNow = useRef(phone);
+  phoneNow.current = phone;
   const [rowH, setRowH] = useState(64);
   const [headH, setHeadH] = useState(() => (filling() ? HEAD_H_FILLING : HEAD_H));
   const [view, setView] = useState({ top: 0, height: 600 });
@@ -248,6 +250,8 @@ export function Guide(props: {
     // What's above the panel growing or shrinking (a notice, the first look) moves it: the page's height changes.
     const page = scroll.closest("main");
     if (page) observer?.observe(page);
+    // The page holding the guide (guide.css): a class, as a :has() would be worked out again on each scroll.
+    page?.classList.add("has-lv-guide");
     // A small player said to come is loaded on demand: looked for every 200ms, for 10 seconds at most,
     // until it's drawn.
     let looking = 0;
@@ -272,6 +276,7 @@ export function Guide(props: {
           });
     mini?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     return () => {
+      page?.classList.remove("has-lv-guide");
       if (frame) cancelAnimationFrame(frame);
       clearTimeout(looking);
       observer?.disconnect();
@@ -341,13 +346,17 @@ export function Guide(props: {
     const box = rowsBox.current;
     if (!scroll || !box) return;
     const x0 = scroll.scrollLeft;
+    // Asked once, not for each cell: a media query asked after a style's set works the styles out again.
+    const keep = phoneNow.current ? 120 : 160;
     for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell")) {
       const x = Number(cell.dataset.x);
       const w = Number(cell.dataset.w);
       const clip = Math.max(0, Math.min(x0 - x, w - 72));
-      cell.style.setProperty("--clip", `${clip}px`);
+      const value = `${clip}px`;
+      if (cell.style.getPropertyValue("--clip") !== value) cell.style.setProperty("--clip", value);
       // What's left of it in view; a phone keeps the time line down to 120px.
-      cell.classList.toggle("is-clipped", clip > 0 && w - clip < (onPhone() ? 120 : 160));
+      const clipped = clip > 0 && w - clip < keep;
+      if (cell.classList.contains("is-clipped") !== clipped) cell.classList.toggle("is-clipped", clipped);
     }
   };
   useLayoutEffect(clipCells);
@@ -735,7 +744,7 @@ const Row = memo(function Row(props: {
             </span>
             <span className="lv-chan-text">
               {channel.number && <b>{channel.number}</b>}
-              <span className="lv-chan-name">
+              <span className={twinRegion(channel, props.under) ? "lv-chan-name has-region" : "lv-chan-name"}>
                 <RegionTag region={twinRegion(channel, props.under)} className="lv-region" />
                 <span>{channel.name}</span>
               </span>

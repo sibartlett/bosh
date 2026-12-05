@@ -2052,21 +2052,21 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  html:not(.tv) .lv-controls:has(.lv-tbar) {
+  html:not(.tv) .lv-controls.has-tbar {
     display: block;
     margin-bottom: 8px;
   }
-  html:not(.tv) .lv-controls:has(.lv-tbar) > :not(.lv-tbar) {
+  html:not(.tv) .lv-controls.has-tbar > :not(.lv-tbar) {
     display: none;
   }
   html:not(.tv) .lv-tbar {
     display: flex;
   }
-  html:not(.tv) .lv-page:has(.lv-tbar) .lv-guide-foot:not(.is-inside) {
+  html:not(.tv) .lv-page.has-tbar .lv-guide-foot:not(.is-inside) {
     display: none;
   }
   /* The panel fills the window: the page under it doesn't scroll. */
-  html:not(.tv) main:has(.lv-guide) {
+  html:not(.tv) main.has-lv-guide {
     padding-bottom: 0;
   }
   html:not(.tv) .lv-guide-scroll {
@@ -2152,7 +2152,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     font-size: var(--text-2xs);
     vertical-align: 1px;
   }
-  .lv-chan-name:has(.lv-region) > span:last-child {
+  .lv-chan-name.has-region > span:last-child {
     display: none;
   }
   .lv-chan {
@@ -2219,11 +2219,11 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
    the sidebar keeps to its icons (shell/sidebar.ts), and the head is one
    row, the tabs then the toolbar, so the rows get the height. */
 @media (min-width: 681px) and (max-height: 500px) {
-  html:not(.tv) main:has(.lv-guide) {
+  html:not(.tv) main.has-lv-guide {
     padding-top: 8px;
   }
   /* The heading stays for screen readers; its tabs are the toolbar's. */
-  html:not(.tv) .lv-page .lv-head:has(+ .lv-controls .lv-tbar) {
+  html:not(.tv) .lv-page.has-tbar > .lv-head {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -2232,7 +2232,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  html:not(.tv) .lv-page .lv-head:has(+ .lv-controls .lv-tbar) .section-links {
+  html:not(.tv) .lv-page.has-tbar > .lv-head .section-links {
     display: none;
   }
   html:not(.tv) .lv-tbar .lv-tabs-short {

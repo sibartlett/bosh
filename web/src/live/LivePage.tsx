@@ -123,7 +123,9 @@ export default function LivePage({ me }: { me: Me }) {
   const watching = tab === "guide" || tab === "channels";
   if (!watching && records === false) return <Navigate to="/live" replace />;
   return (
-    <div className="lv-page">
+    // Classes, not :has(), say what's on the page: a :has() over the guide's rows would work out every
+    // style again each time rows come and go as it scrolls.
+    <div className={tab === "guide" ? "lv-page has-tbar" : "lv-page"}>
       <div className="library-head lv-head">
         <div className="library-name">
           <Icon name="antenna" />
@@ -715,7 +717,7 @@ function GuidePage({
 
   return (
     <>
-      <div className="lv-controls">
+      <div className={grid ? "lv-controls" : "lv-controls has-tbar"}>
         <div className="lv-bar">
           {grid ? (
             <p className="lv-bar-note">{t("grid.onNowAt", { time: timeOfDay(now) })}</p>
