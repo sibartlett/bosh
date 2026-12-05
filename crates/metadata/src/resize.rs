@@ -441,8 +441,13 @@ impl Resizer {
         match made {
             Ok(Ok((made, format))) => Ok(Some(Made { bytes: made, format: Some(format), variant: Some(name) })),
             Ok(Err(err)) => {
-                // Served as it's stored, as before resizing was built.
-                tracing::warn!(hash, "a picture can't be resized, so it's served as it is: {err}");
+                // Served as it's stored, as before resizing was built: a
+                // picture too large to resize is expected, the rest aren't.
+                if err == RenderError::TooLarge.to_string() {
+                    tracing::debug!(hash, "a picture is served as it is: {err}");
+                } else {
+                    tracing::warn!(hash, "a picture can't be resized, so it's served as it is: {err}");
+                }
                 Ok(source.take().await?.map(Made::stored_arc))
             }
             Err(err) => {
@@ -466,7 +471,10 @@ impl Resizer {
     {
         let (width, height) = size;
         let too_big = u64::from(width) * u64::from(height) > MAX_PIXELS || width.max(height) > MAX_SIDE;
-        if self.inner.cache.is_none() || !is_hash(hash) || too_big {
+        // Copies made ahead never push out those requests asked for: past
+        // three quarters of the cache, they're made when asked for.
+        let full = self.inner.used.load(Ordering::Relaxed) > self.inner.limit / 4 * 3;
+        if self.inner.cache.is_none() || !is_hash(hash) || too_big || full {
             return;
         }
         let Ok(waiting) = self.inner.waiting.clone().try_acquire_owned() else {
@@ -502,8 +510,12 @@ impl Resizer {
                     return;
                 }
             };
-            for ask in asks {
-                let bytes = bytes.clone();
+            let mut bytes = Some(bytes);
+            let last = asks.len() - 1;
+            for (i, ask) in asks.into_iter().enumerate() {
+                // The last takes the bytes themselves, the others a copy.
+                let bytes = if i == last { bytes.take() } else { bytes.clone() };
+                let Some(bytes) = bytes else { return };
                 let load = async move { Ok(Some(Arc::try_unwrap(bytes).unwrap_or_else(|b| b.as_ref().clone()))) };
                 if let Err(err) = resizer.made(&hash, &ask, load).await {
                     tracing::debug!(hash, "a picture's card copy can't be made: {err}");
@@ -514,8 +526,11 @@ impl Resizer {
 
     fn remember(&self, hash: &str, size: (u32, u32)) {
         let mut sizes = self.inner.sizes.lock().unwrap_or_else(PoisonError::into_inner);
-        if sizes.len() >= SIZES_KEPT {
-            sizes.clear();
+        // One forgotten for each remembered past the bound, not all.
+        if sizes.len() >= SIZES_KEPT
+            && let Some(any) = sizes.keys().next().cloned()
+        {
+            sizes.remove(&any);
         }
         sizes.insert(hash.to_owned(), size);
     }

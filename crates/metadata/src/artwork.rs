@@ -237,7 +237,8 @@ impl Fetcher {
         let now = self.http.context().clock().elapsed();
         let until = self.down_until.lock().unwrap_or_else(PoisonError::into_inner);
         let first = until.values().filter(|at| **at > now).map(|at| at.saturating_sub(now)).min();
-        first.unwrap_or(OUTAGE_WAIT).max(HELD_AT_LEAST)
+        // None still down: what was passed over is due now.
+        first.unwrap_or(HELD_AT_LEAST).max(HELD_AT_LEAST)
     }
 
     /// Each run that fetched works' pictures, from now on.
@@ -480,20 +481,26 @@ impl Fetcher {
                     // Down servers' pictures aren't read at all: they'd
                     // stand in front of the others', page after page.
                     let past: Vec<String> = down.iter().cloned().collect();
-                    let first = if shown_first {
-                        self.catalog.artwork_shown_first_past(&except, &past, PAGE).await
-                    } else {
-                        Ok(Vec::new())
-                    };
-                    let read = match first {
-                        // Read again as soon as these are under way.
-                        Ok(page) if !page.is_empty() => Ok((page, false)),
-                        Ok(_) => {
-                            shown_first = false;
-                            self.catalog.artwork_to_fetch_past(&except, &past, PAGE).await.map(|page| {
-                                let short = page.len() < PAGE as usize;
-                                (page, short)
-                            })
+                    // The cheap read goes first: the shown-first one only
+                    // runs while a first-tier poster waits.
+                    let read = match self.catalog.artwork_to_fetch_past(&except, &past, PAGE).await {
+                        Ok(page) => {
+                            let short = page.len() < PAGE as usize;
+                            let top = page.first().is_some_and(|p| p.kind == "poster" || p.kind == "square");
+                            shown_first &= top;
+                            if shown_first {
+                                match self.catalog.artwork_shown_first_past(&except, &past, PAGE).await {
+                                    // Read again as soon as these are under way.
+                                    Ok(first) if !first.is_empty() => Ok((first, false)),
+                                    Ok(_) => {
+                                        shown_first = false;
+                                        Ok((page, short))
+                                    }
+                                    Err(err) => Err(err),
+                                }
+                            } else {
+                                Ok((page, short))
+                            }
                         }
                         Err(err) => Err(err),
                     };

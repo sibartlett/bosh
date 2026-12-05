@@ -59,7 +59,10 @@ fn kept(name: &str, make: fn() -> Vec<u8>) -> Vec<u8> {
         return bytes;
     }
     let bytes = make();
-    std::fs::write(&path, &bytes).unwrap();
+    // Written whole or not at all: one cut short isn't measured later.
+    let mut file = tempfile::NamedTempFile::new_in(std::env::temp_dir()).unwrap();
+    std::io::Write::write_all(&mut file, &bytes).unwrap();
+    file.persist(&path).unwrap();
     bytes
 }
 
@@ -99,11 +102,14 @@ fn crc32(bytes: &[u8]) -> u32 {
     !crc
 }
 
+/// A case's name, how its picture is made, and the widths asked for.
+type Case = (&'static str, fn() -> Vec<u8>, &'static [u32]);
+
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     let only = std::env::args().nth(1);
     let resizer = Resizer::uncached();
-    let cases: [(&str, fn() -> Vec<u8>, &[u32]); 5] = [
+    let cases: [Case; 5] = [
         ("poster", || photo(2000, 3000), &[300, 600]),
         ("backdrop", || photo(3840, 2160), &[780, 1920]),
         ("card", || photo(780, 1170), metadata::CARD_WIDTHS),

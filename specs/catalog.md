@@ -486,7 +486,7 @@ the administrator turns it off.
   after ([People](#people)). Ahead of the rest of the first, a run fetches
   the posters Home and library pages show first: in each library, the 48
   latest to arrive (Home's Recently Added) and the first 48 by title (a
-  library's grid). The list is read from the top whenever what
+  library's grid), read only while a first-tier poster waits. The list is read from the top whenever what
   was read runs out, so a show's poster recorded during a long run comes
   ahead of the stills it has left. One that fails in a run waits for a
   later run.
@@ -495,8 +495,9 @@ the administrator turns it off.
   beside a file by a scan, beside the run, one at a time and in a resize's turn as a request's
   ([api.md](api.md#media-addresses)): a grid's first screen is served
   those from the cache, not the whole picture, and not after waiting for
-  them to be made. When more than 256 wait, those fetched after are made
-  when first asked for.
+  them to be made. When more than 256 wait, or the cache of made pictures
+  is three quarters full, those fetched after are made when first asked
+  for, so copies made ahead never push out those asked for.
 - Fetching starts as works are matched, not after: each batch of works
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to
@@ -524,7 +525,7 @@ the administrator turns it off.
   tried and put off, while other servers' are still fetched; people's photos as well as works' pictures. Those passed over
   are counted as skipped. A run that found every server it needed down
   waits until the first of them is due to be tried again (at least a
-  minute), rather than end at a cap and start again every few minutes. A
+  minute, and a minute when none is still down), rather than end at a cap and start again every few minutes. A
   run queued again while one is under way (by matching) starts as that one
   ends, but passes over the servers still down: no outage's wait is cut
   short.
