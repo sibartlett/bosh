@@ -1096,12 +1096,13 @@ pub(crate) async fn apply(
         Some(Value::Object(map)) => map,
         _ => Map::new(),
     };
-    // The country of the provider's rating kept for an owner's rating,
-    // when one is kept: `Some(None)` for one kept before its country was.
-    let kept_rating_country = match replaced.get("content_rating") {
-        Some(Value::Object(entry)) if entry.get("value").is_some_and(|v| !v.is_null()) => {
-            Some(entry.get("country").and_then(Value::as_str).map(str::to_owned))
-        }
+    // The provider's rating kept for an owner's rating, when one is kept,
+    // with its country (none for one kept before its country was).
+    let kept_rating = match replaced.get("content_rating") {
+        Some(Value::Object(entry)) => entry
+            .get("value")
+            .and_then(Value::as_str)
+            .map(|rating| (entry.get("country").and_then(Value::as_str).map(str::to_owned), rating.to_owned())),
         _ => None,
     };
     // Only where the provider may write it: a value kept from an NFO or the
@@ -1180,23 +1181,24 @@ pub(crate) async fn apply(
     // stays so when the provider stops rating it there
     // (catalog.md#content-ratings). Where the country wanted isn't known,
     // it's taken.
-    let takes = |current: Option<Option<&str>>| match (&found.content_rating, current) {
+    let takes = |current: Option<(Option<&str>, &str)>| match (&found.content_rating, current) {
         (None, _) => false,
         (Some(_), None) => true,
-        (Some((country, _)), Some(current)) => {
-            found.rating_wanted.as_deref().is_none_or(|wanted| crate::ratings::prefers(country, current, wanted))
-        }
+        (Some((country, rating)), Some(current)) => found
+            .rating_wanted
+            .as_deref()
+            .is_none_or(|wanted| crate::ratings::prefers((country, rating), current, wanted)),
     };
     let found_country = found.content_rating.as_ref().map(|(country, _)| country.clone());
     let (content_rating, rating_country) = if may("content_rating", &mut sources) {
-        let current_rated = current.content_rating.as_ref().map(|_| current.rating_country.as_deref());
+        let current_rated = current.content_rating.as_deref().map(|rating| (current.rating_country.as_deref(), rating));
         if replace || takes(current_rated) {
             (new_rating, found_country)
         } else {
             (current.content_rating, current.rating_country)
         }
     } else {
-        let kept = kept_rating_country.as_ref().map(Option::as_deref);
+        let kept = kept_rating.as_ref().map(|(country, rating)| (country.as_deref(), rating.as_str()));
         if replace || new_rating.is_none() || takes(kept) {
             let country = found_country.map_or(Value::Null, Value::String);
             keep_for_owner("content_rating", new_rating.map_or(Value::Null, Value::String), Some(country), &sources);

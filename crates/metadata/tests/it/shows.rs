@@ -432,6 +432,13 @@ async fn shows_matched_before_get_their_rating_from_what_the_match_kept() {
     assert_eq!(s.rated(bluey).await, (None, None, vec![None]), "its refresh is locked");
     assert!(s.catalog.change_number().await.unwrap() > before, "told as a change");
     assert_eq!(s.catalog.fill_ratings().await.unwrap(), 0, "once");
+
+    // Rated "NR" in the library's country, with the US's rating kept: the
+    // US's is taken.
+    s.sql("UPDATE works SET content_rating = 'NR', rating_country = 'CA', min_age = NULL WHERE id = ?1", severance)
+        .await;
+    assert_eq!(s.catalog.fill_ratings().await.unwrap(), 1);
+    assert_eq!(s.rated(severance).await, (Some("TV-MA".into()), Some("US".into()), vec![Some(17)]));
 }
 
 #[tokio::test]

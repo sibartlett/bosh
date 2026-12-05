@@ -118,8 +118,9 @@ fn in_table(country: &str, kind: &str, rating: &str) -> Option<u8> {
 /// The rating a work takes from those a source gives (`ratings`, each with
 /// its country, which `country_of` reads, and its rating, `rating_of`):
 /// `country`'s (the library's), else the US's, else the one of the
-/// first country by its code, so the same ratings always give the same
-/// one, in whatever order they come
+/// first country by its code (one without a country after those with),
+/// so the same ratings always give the same one, in whatever order they
+/// come
 /// ([catalog.md](../../../specs/catalog.md#content-ratings)). A rating
 /// is taken over one that says the work has none ("NR"), which is taken
 /// only when there's nothing else; a blank one counts as none. Whichever
@@ -134,21 +135,40 @@ pub fn choose<'a, T>(
     let pick = |keep: fn(&str) -> bool| {
         let given = || ratings.iter().filter(|r| keep(rating_of(r)));
         let of = |wanted: &str| given().find(|r| country_of(r).is_some_and(|c| c.eq_ignore_ascii_case(wanted)));
-        of(country).or_else(|| of("US")).or_else(|| given().min_by_key(|r| country_of(r).map(str::to_ascii_uppercase)))
+        of(country).or_else(|| of("US")).or_else(|| {
+            given().min_by_key(|r| {
+                let country = country_of(r);
+                (country.is_none(), country.map(str::to_ascii_uppercase))
+            })
+        })
     };
     pick(|r| !is_unrated(r)).or_else(|| pick(|r| !r.trim().is_empty()))
 }
 
-/// Which of two countries' ratings `choose` prefers for a work wanted in
-/// `wanted`: whether `found`'s is preferred over `current`'s (a country
-/// that isn't one, `None`, as the least). The same country's is.
-pub fn prefers(found: &str, current: Option<&str>, wanted: &str) -> bool {
-    let rank = |country: Option<&str>| match country {
-        Some(c) if c.eq_ignore_ascii_case(wanted) => 0,
-        Some(c) if c.eq_ignore_ascii_case("US") => 1,
-        _ => 2,
+/// Whether a refresh puts `found` (a rating and its country) in place of
+/// `current`'s, for a work wanted in `wanted`: a rating over one saying
+/// there's none ("NR"), never the other way; else one from the same
+/// country, or from one `choose` prefers. A current rating without a
+/// country is taken as the wanted country's, as ratings were before they
+/// stood in from others.
+pub fn prefers(found: (&str, &str), current: (Option<&str>, &str), wanted: &str) -> bool {
+    let ((found_country, found_rating), (current_country, current_rating)) = (found, current);
+    match (is_unrated(found_rating), is_unrated(current_rating)) {
+        (false, true) => return true,
+        (true, false) => return false,
+        _ => {}
+    }
+    let current_country = current_country.filter(|c| !c.trim().is_empty()).unwrap_or(wanted);
+    let rank = |country: &str| {
+        if country.eq_ignore_ascii_case(wanted) {
+            0
+        } else if country.eq_ignore_ascii_case("US") {
+            1
+        } else {
+            2
+        }
     };
-    current.is_some_and(|c| c.eq_ignore_ascii_case(found)) || rank(Some(found)) < rank(current)
+    current_country.eq_ignore_ascii_case(found_country) || rank(found_country) < rank(current_country)
 }
 
 /// Whether the table has `country`'s ratings.
@@ -283,17 +303,26 @@ mod tests {
         assert_eq!(pick(&[("GB", "NR"), ("US", "NR")], "CA"), Some(("US".into(), "NR".into())), "NR when that's all");
         assert_eq!(pick(&[("CA", " "), ("US", "TV-14")], "CA"), Some(("US".into(), "TV-14".into())), "blank is none");
         assert_eq!(pick(&[], "CA"), None);
+        let local = [(None, "R"), (Some("DE"), "16")];
+        assert_eq!(
+            choose(&local, "CA", |(c, _)| *c, |(_, r)| r),
+            Some(&(Some("DE"), "16")),
+            "one without a country last"
+        );
     }
 
     #[test]
     fn a_rating_gives_way_only_to_one_preferred() {
-        assert!(prefers("CA", Some("US"), "CA"));
-        assert!(prefers("US", Some("DE"), "CA"));
-        assert!(prefers("US", Some("US"), "CA"), "the same country's, as it changes");
-        assert!(prefers("US", None, "CA"));
-        assert!(!prefers("US", Some("CA"), "CA"), "a library's country's rating stays");
-        assert!(!prefers("DE", Some("GB"), "CA"));
-        assert!(!prefers("DE", Some("US"), "CA"));
+        assert!(prefers(("CA", "14+"), (Some("US"), "TV-14"), "CA"));
+        assert!(prefers(("US", "TV-14"), (Some("DE"), "16"), "CA"));
+        assert!(prefers(("US", "TV-MA"), (Some("US"), "TV-14"), "CA"), "the same country's, as it changes");
+        assert!(!prefers(("US", "TV-14"), (Some("CA"), "14+"), "CA"), "a library's country's rating stays");
+        assert!(!prefers(("DE", "16"), (Some("GB"), "15"), "CA"));
+        assert!(!prefers(("DE", "16"), (Some("US"), "TV-14"), "CA"));
+        assert!(prefers(("US", "TV-14"), (Some("CA"), "NR"), "CA"), "a rating over none");
+        assert!(!prefers(("CA", "NR"), (Some("US"), "TV-14"), "CA"), "never none over a rating");
+        assert!(!prefers(("US", "TV-14"), (None, "14+"), "CA"), "without a country: the wanted one's");
+        assert!(prefers(("CA", "18+"), (None, "14+"), "CA"));
     }
 
     #[test]

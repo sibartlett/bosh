@@ -122,9 +122,12 @@ impl Catalog {
             let Some(current) = fields.iter().find(|f| f.field == field) else { continue };
             // The country a rating written is read by: none for one the
             // owner types, which is read as the server's country's
-            // (accounts.md#age-limits); `None` keeps the work's.
-            let mut rating_country: Option<Option<String>> =
-                matches!(edit, Edit::Set(_)).then_some(None).filter(|_| field == "content_rating");
+            // (accounts.md#age-limits), unless it's the rating the work
+            // has; `None` keeps the work's.
+            let mut rating_country: Option<Option<String>> = match &edit {
+                Edit::Set(value) if field == "content_rating" && *value != current.value => Some(None),
+                _ => None,
+            };
             if field == "sort_title" && matches!(edit, Edit::Revert | Edit::Set(Value::Null)) {
                 sources.remove(field);
                 replaced.remove(field);
@@ -149,6 +152,14 @@ impl Catalog {
                         replaced.insert(field.to_owned(), Value::Object(entry));
                     } else if let Some(Value::Object(entry)) = replaced.get_mut(field) {
                         entry.insert("on".into(), now.into());
+                        // One kept before its country was: the work's is
+                        // still the one it was given in.
+                        if field == "content_rating" && !entry.contains_key("country") {
+                            entry.insert(
+                                "country".into(),
+                                row.rating_country.clone().map_or(Value::Null, Value::String),
+                            );
+                        }
                     }
                     sources.insert(field.to_owned(), "owner".into());
                     // A sort title is kept as typed, to show, and sorts as
