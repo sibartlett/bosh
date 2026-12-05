@@ -339,7 +339,11 @@ impl Catalog {
                                 WHERE lw.work_id = w.id ORDER BY b.position, b.name LIMIT 1),
                                (SELECT country FROM catalog_defaults WHERE id = 1)) AS "country!: String"
                FROM works w
-               WHERE w.parent_id IS NULL AND (w.content_rating IS NULL OR w.min_age IS NULL) AND w.refresh_locked = 0
+               WHERE w.parent_id IS NULL AND w.refresh_locked = 0
+                 AND (w.content_rating IS NULL
+                      OR (w.min_age IS NULL AND upper(replace(replace(replace(replace(replace(trim(w.content_rating),
+                             ' ', ''), '-', ''), '_', ''), '/', ''), '.', ''))
+                          IN ('NR', 'UNRATED', 'NOTRATED', 'UR', 'NONE', 'NA', 'RATEDNR', 'RATEDNA')))
                  AND json_valid(w.details) AND json_type(w.details, '$.content_ratings') = 'object'
                  AND json_extract(w.details, '$.content_ratings') != '{}'
                  AND COALESCE(json_extract(w.field_sources, '$.content_rating'), 'provider') = 'provider'
@@ -350,7 +354,7 @@ impl Catalog {
         let mut filled = 0;
         let mut seq = None;
         for row in rows {
-            // A rating the table can't read is left; "NR" gives way.
+            // Only "NR" gives way (the query takes its common spellings).
             if row.content_rating.as_deref().is_some_and(|r| !crate::ratings::is_unrated(r)) {
                 continue;
             }

@@ -1288,6 +1288,12 @@ impl MovingIn {
             let text = json!({ "run": this_run, "value": value }).to_string();
             if current.source == "owner" {
                 if current.value == value {
+                    // Its country too, should it have been missed.
+                    if field == "content_rating"
+                        && let Some(country) = item.content_rating.as_deref().and_then(plex_rating_country)
+                    {
+                        catalog.set_rating_country(work, country).await?;
+                    }
                     if by_this_move {
                         run.progress.care.edits.fields += 1;
                         any = true;

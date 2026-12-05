@@ -125,7 +125,15 @@ impl Catalog {
             // (accounts.md#age-limits), unless it's the rating the work
             // has; `None` keeps the work's.
             let mut rating_country: Option<Option<String>> = match &edit {
-                Edit::Set(value) if field == "content_rating" && *value != current.value => Some(None),
+                Edit::Set(value)
+                    if field == "content_rating"
+                        && !match (value.as_str(), current.value.as_str()) {
+                            (Some(typed), Some(had)) => crate::ratings::same_rating(typed, had),
+                            _ => *value == current.value,
+                        } =>
+                {
+                    Some(None)
+                }
                 _ => None,
             };
             if field == "sort_title" && matches!(edit, Edit::Revert | Edit::Set(Value::Null)) {

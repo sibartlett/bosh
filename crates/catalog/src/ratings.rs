@@ -118,9 +118,9 @@ fn in_table(country: &str, kind: &str, rating: &str) -> Option<u8> {
 /// The rating a work takes from those a source gives (`ratings`, each with
 /// its country, which `country_of` reads, and its rating, `rating_of`):
 /// `country`'s (the library's), else the US's, else the one of the
-/// first country by its code (one without a country after those with),
-/// so the same ratings always give the same one, in whatever order they
-/// come
+/// first country by its code, so the same ratings always give the same
+/// one, in whatever order they come; a rating without a country (an
+/// NFO's bare one, in the owner's own system) comes before those
 /// ([catalog.md](../../../specs/catalog.md#content-ratings)). A rating
 /// is taken over one that says the work has none ("NR"), which is taken
 /// only when there's nothing else; a blank one counts as none. Whichever
@@ -138,7 +138,7 @@ pub fn choose<'a, T>(
         of(country).or_else(|| of("US")).or_else(|| {
             given().min_by_key(|r| {
                 let country = country_of(r);
-                (country.is_none(), country.map(str::to_ascii_uppercase))
+                (country.is_some(), country.map(str::to_ascii_uppercase))
             })
         })
     };
@@ -306,8 +306,8 @@ mod tests {
         let local = [(None, "R"), (Some("DE"), "16")];
         assert_eq!(
             choose(&local, "CA", |(c, _)| *c, |(_, r)| r),
-            Some(&(Some("DE"), "16")),
-            "one without a country last"
+            Some(&(None, "R")),
+            "one without a country, the owner's own, before another country's"
         );
     }
 

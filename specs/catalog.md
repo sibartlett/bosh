@@ -430,9 +430,10 @@ release date edited sets the year.
 ### Content ratings
 
 A work takes one age rating, the same way from a provider's match and a
-local file's: the library's country's, else the United States', else that
-of the first country by its code (one without a country after those
-with), so the same ratings always give the same one. A rating is taken over one saying there's none ("NR"), taken
+local file's: the library's country's, else the United States', else an
+NFO's bare one (in the owner's own system, read as the server's
+country's), else that of the first country by its code, so the same
+ratings always give the same one. A rating is taken over one saying there's none ("NR"), taken
 only when there's nothing else; a blank one counts as none. It's kept with
 the country it came from (`rating_country`), never the library's in its
 place, so it's read by its own country's table
