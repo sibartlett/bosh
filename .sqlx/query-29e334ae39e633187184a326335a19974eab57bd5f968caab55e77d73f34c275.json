@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT logo_provider AS \"provider: Uuid\", logo_url, logo_hash FROM live_channels WHERE id = ?1",
+  "query": "SELECT logo_provider AS \"provider: Uuid\", logo_url, logo_hash, logo_plate FROM live_channels WHERE id = ?1",
   "describe": {
     "columns": [
       {
@@ -35,6 +35,17 @@
             "name": "logo_hash"
           }
         }
+      },
+      {
+        "name": "logo_plate",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "logo_plate"
+          }
+        }
       }
     ],
     "parameters": {
@@ -43,8 +54,9 @@
     "nullable": [
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "fb2ee6c9b66594b4efbf234006c1752d6e8e09713031ee577e653f848667d565"
+  "hash": "29e334ae39e633187184a326335a19974eab57bd5f968caab55e77d73f34c275"
 }

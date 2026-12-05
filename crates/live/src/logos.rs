@@ -5,14 +5,93 @@
 //! sent. A logo that can't be fetched, or isn't a picture, isn't asked for
 //! again for a while ([`Failed`]): an hour, or, when it may come right
 //! later, a minute that doubles with each failure in a row, up to the hour.
+//!
+//! Each logo kept is read once for the plate it sits on
+//! ([`metadata::plate`]) on the processor pool pictures are made on,
+//! [`PLATES_AT_ONCE`] at a time, after it's sent: the first answer doesn't
+//! wait for it. Those waiting are held once each, by channel and logo,
+//! without their bytes, read from `blobs/` when their turn comes; one whose
+//! reading fails, or panics, is on the mid plate. Logos kept
+//! without one (before plates were, or when reading
+//! failed) are read when they're next asked for, and at start
+//! ([`Live::plate_logos`]), from the copies in `blobs/`, never fetched
+//! again for it.
 
-use std::collections::HashMap;
-use std::sync::{Mutex, PoisonError};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use live_api::provider_of;
+use metadata::plate::Plate;
+use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::{Live, LiveError};
+
+/// Logos read for their plate at once: each decoded within
+/// [`metadata::plate`]'s limits, 16 MB or so at most.
+pub const PLATES_AT_ONCE: usize = 2;
+static PLATES: Semaphore = Semaphore::const_new(PLATES_AT_ONCE);
+
+/// What reading a kept logo for its plate came to.
+enum Read {
+    Plate(Plate),
+    /// Its copy is gone from `blobs/`.
+    Gone,
+    /// It can't be read now (the store failed, or the pool is stopping):
+    /// it's read another time.
+    Later,
+}
+
+/// The plate of the logo kept as `hash`: its bytes read from `blobs/` only
+/// once its turn comes ([`PLATES_AT_ONCE`]), so those waiting hold none,
+/// then read on the processor pool. A picture that can't be read, or whose
+/// reading panics, is on the mid plate.
+async fn plate_of(blobs: &metadata::Blobs, hash: &str) -> Read {
+    let Ok(_permit) = PLATES.acquire().await else { return Read::Later };
+    let bytes = match blobs.read(hash).await {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => return Read::Gone,
+        Err(err) => {
+            tracing::warn!("a logo's plate can't be read yet: {err}");
+            return Read::Later;
+        }
+    };
+    let read =
+        blobs.resizer().run(move || std::panic::catch_unwind(|| metadata::plate::of(&bytes)).unwrap_or(Plate::Mid));
+    match read.await {
+        Ok(plate) => Read::Plate(plate),
+        Err(_) => Read::Later,
+    }
+}
+
+/// The logos waiting to be read for their plate, by channel and hash: one
+/// read each at a time, however often it's asked for meanwhile; a channel's
+/// new logo is read even while its old one waits.
+#[derive(Default)]
+pub(crate) struct Reading(Arc<Mutex<HashSet<(Uuid, String)>>>);
+
+impl Reading {
+    /// Marks `channel`'s logo `hash` waiting, until what's returned is
+    /// dropped; `None` when it's waiting already.
+    fn start(&self, channel: Uuid, hash: &str) -> Option<Waiting> {
+        let key = (channel, hash.to_owned());
+        let mut reading = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        reading.insert(key.clone()).then(|| Waiting { reading: self.0.clone(), key })
+    }
+}
+
+/// A logo waiting to be read: no longer once dropped, however the read
+/// ends, a panic included.
+struct Waiting {
+    reading: Arc<Mutex<HashSet<(Uuid, String)>>>,
+    key: (Uuid, String),
+}
+
+impl Drop for Waiting {
+    fn drop(&mut self) {
+        self.reading.lock().unwrap_or_else(PoisonError::into_inner).remove(&self.key);
+    }
+}
 
 /// A logo's bytes and media type.
 #[derive(Debug, Clone)]
@@ -98,7 +177,7 @@ impl Live {
     pub async fn logo(&self, channel: Uuid) -> Result<Option<Logo>, LiveError> {
         let Some(blobs) = self.0.blobs.as_ref() else { return Ok(None) };
         let Some(row) = sqlx::query!(
-            r#"SELECT logo_provider AS "provider: Uuid", logo_url, logo_hash FROM live_channels WHERE id = ?1"#,
+            r#"SELECT logo_provider AS "provider: Uuid", logo_url, logo_hash, logo_plate FROM live_channels WHERE id = ?1"#,
             channel
         )
         .fetch_optional(self.0.db.read())
@@ -110,6 +189,9 @@ impl Live {
             && let Ok(Some(bytes)) = blobs.read(&hash).await
             && let Some(format) = metadata::picture::Format::of(&bytes)
         {
+            if row.logo_plate.is_none() {
+                self.read_plate_later(channel, hash);
+            }
             return Ok(Some(Logo { bytes, content_type: format.content_type() }));
         }
         let (Some(provider), Some(url)) = (row.provider, row.logo_url) else { return Ok(None) };
@@ -139,17 +221,114 @@ impl Live {
             }
         };
         let mut tx = self.0.db.write().await?;
-        sqlx::query!("UPDATE live_channels SET logo_hash = ?2 WHERE id = ?1 AND logo_url = ?3", channel, hash, url)
-            .execute(&mut *tx)
-            .await?;
+        sqlx::query!(
+            "UPDATE live_channels SET logo_hash = ?2,
+                 logo_plate = CASE WHEN logo_hash = ?2 THEN logo_plate END
+             WHERE id = ?1 AND logo_url = ?3",
+            channel,
+            hash,
+            url
+        )
+        .execute(&mut *tx)
+        .await?;
         tx.commit().await?;
+        self.read_plate_later(channel, hash);
         Ok(Some(Logo { bytes, content_type: format.content_type() }))
+    }
+
+    /// Reads the plate of `channel`'s logo, kept as `hash`, after the
+    /// answer's sent, from its copy in `blobs/`, and saves it while it's
+    /// still that logo. Once at a time for each logo.
+    fn read_plate_later(&self, channel: Uuid, hash: String) {
+        let Some(blobs) = self.0.blobs.clone() else { return };
+        let Some(waiting) = self.0.plates_reading.start(channel, &hash) else { return };
+        let live = self.clone();
+        tokio::spawn(async move {
+            let _waiting = waiting;
+            let Read::Plate(plate) = plate_of(&blobs, &hash).await else { return };
+            let plate = plate.as_str();
+            let saved = async {
+                let mut tx = live.0.db.write().await?;
+                sqlx::query!(
+                    "UPDATE live_channels SET logo_plate = ?3 WHERE id = ?1 AND logo_hash = ?2",
+                    channel,
+                    hash,
+                    plate
+                )
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                Ok::<_, LiveError>(())
+            };
+            if let Err(err) = saved.await {
+                tracing::debug!(%channel, "a logo's plate can't be saved: {err}");
+            }
+        });
+    }
+
+    /// Reads the plate of every logo kept without one (fetched before
+    /// plates were), from its copy in `blobs/`, a hundred at a time. One
+    /// whose copy is gone loses its hash, so it's fetched again when it's
+    /// next shown, and read then.
+    pub async fn plate_logos(&self) -> Result<u64, LiveError> {
+        let Some(blobs) = self.0.blobs.as_ref() else { return Ok(0) };
+        let mut read = 0;
+        loop {
+            let rows = sqlx::query!(
+                r#"SELECT id AS "id: Uuid", logo_hash AS "hash!" FROM live_channels
+                   WHERE logo_hash IS NOT NULL AND logo_plate IS NULL LIMIT 100"#
+            )
+            .fetch_all(self.0.db.read())
+            .await?;
+            if rows.is_empty() {
+                return Ok(read);
+            }
+            let mut plates = Vec::with_capacity(rows.len());
+            for row in rows {
+                let plate = match plate_of(blobs, &row.hash).await {
+                    Read::Plate(plate) => Some(plate.as_str()),
+                    Read::Gone => None,
+                    // The store can't be read, or the pool is stopping: the
+                    // rest are read when they're asked for, or at the next start.
+                    Read::Later => return Ok(read),
+                };
+                plates.push((row.id, row.hash, plate));
+            }
+            let mut tx = self.0.db.write().await?;
+            for (id, hash, plate) in plates {
+                // Only while it's still that logo: a refresh may have changed it since.
+                sqlx::query!(
+                    "UPDATE live_channels SET logo_plate = ?3,
+                         logo_hash = CASE WHEN ?3 IS NULL THEN NULL ELSE logo_hash END
+                     WHERE id = ?1 AND logo_hash = ?2",
+                    id,
+                    hash,
+                    plate
+                )
+                .execute(&mut *tx)
+                .await?;
+                read += 1;
+            }
+            tx.commit().await?;
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_logo_waits_to_be_read_once_and_a_channels_new_logo_waits_beside_its_old() {
+        let reading = Reading::default();
+        let channel = Uuid::from_u128(1);
+        let old = reading.start(channel, "old").expect("waiting");
+        assert!(reading.start(channel, "old").is_none(), "once");
+        let new = reading.start(channel, "new");
+        assert!(new.is_some(), "its new logo");
+        drop(old);
+        assert!(reading.start(channel, "old").is_some(), "read again once done");
+    }
 
     #[test]
     fn a_failed_logo_is_remembered_for_a_while_at_its_address() {

@@ -1435,6 +1435,8 @@
     const mine = [
       ["start", "Your channels", "Favorites, recent and pinned"],
       ["favorites", "Favorites", `${S.favorites.size} ${S.favorites.size === 1 ? "channel" : "channels"}`],
+      // On phones the pills give way to the toolbar: Recently watched is reached here.
+      ["recent", "Recently watched", `${S.recent.length} ${S.recent.length === 1 ? "channel" : "channels"}`],
       ["all", "Every channel", `${vis.length.toLocaleString("en-US")}, by number`],
     ];
     const top = `<ul class="lv-pick-list">${mine.map(([v, t, sub]) => `<li class="lv-pick-row"><button type="button" class="lv-pick-go" data-lv-group="${v}" aria-current="${S.group === v}"><span class="lv-pick-name">${v === "favorites" ? filled("star") : ""}${t}</span><small>${sub}</small></button></li>`).join("")}</ul>`;

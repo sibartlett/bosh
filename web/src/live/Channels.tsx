@@ -529,7 +529,7 @@ function ChannelRow(props: {
           />
           <span className="sr-only">{t("channels.pick", { name: spoken })}</span>
         </label>
-        <ChannelLogo id={c.id} name={c.name} logo={c.logo} offline={c.offline} />
+        <ChannelLogo id={c.id} name={c.name} logo={c.logo} plate={c.logo_plate} offline={c.offline} />
         <span className={cx("grid min-w-0 flex-[1_1_12rem] leading-snug", hidden && "text-muted")}>
           <strong className="font-medium">
             {c.number && <b className="mr-1.5 font-semibold tabular-nums">{c.number}</b>}
@@ -783,7 +783,7 @@ function EditChannel(props: {
           />
         </div>
         <div className="flex items-center gap-3">
-          <ChannelLogo id={c.id} name={c.name} logo={c.logo} className="h-12 w-16" />
+          <ChannelLogo id={c.id} name={c.name} logo={c.logo} plate={c.logo_plate} className="[--logo-w:64px]" />
           <p className="text-sm text-ink-soft">{c.logo ? t("channels.form.logo") : t("channels.form.noLogo")}</p>
         </div>
         {many && (

@@ -532,6 +532,10 @@ fn run_once(
                 if let Err(err) = live.clean_names_once().await {
                     tracing::warn!("Live TV's channel names can't be cleaned of their regions yet: {err}");
                 }
+                // Logos kept before their plates were read (live.md#logos), off the start.
+                if let Err(err) = live.plate_logos().await {
+                    tracing::warn!("Live TV's logos can't be read for their plates yet: {err}");
+                }
             }
         });
         moving_in.set_jobs(jobs.clone());

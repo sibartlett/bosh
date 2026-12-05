@@ -284,6 +284,7 @@ function Card(props: {
       id={channel.id}
       name={channel.name}
       logo={channel.logo}
+      plate={channel.logo_plate}
       offline={channel.offline}
       className={`lv-logo ${kind}`}
     />

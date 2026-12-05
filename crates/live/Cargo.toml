@@ -42,6 +42,7 @@ uuid = { workspace = true, features = ["serde"] }
 
 [dev-dependencies]
 axum.workspace = true
+image.workspace = true
 db.workspace = true
 jiff.workspace = true
 live-m3u.workspace = true

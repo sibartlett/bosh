@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", name, region, twin, number, group_id AS \"group_id: Uuid\", shown, hidden, offline,\n                      guide AS \"guide: Uuid\", guide_channel, set_name, set_number, set_group AS \"set_group: Uuid\",\n                      set_guide AS \"set_guide: Uuid\", logo_url IS NOT NULL AS \"logo!: bool\"\n               FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+  "query": "SELECT id AS \"id: Uuid\", name, region, twin, number, group_id AS \"group_id: Uuid\", shown, hidden, offline,\n                      guide AS \"guide: Uuid\", guide_channel, set_name, set_number, set_group AS \"set_group: Uuid\",\n                      set_guide AS \"set_guide: Uuid\", logo_url IS NOT NULL AS \"logo!: bool\", logo_plate\n               FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
@@ -173,6 +173,17 @@
         "ordinal": 15,
         "type_info": "Integer",
         "origin": "Expression"
+      },
+      {
+        "name": "logo_plate",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "logo_plate"
+          }
+        }
       }
     ],
     "parameters": {
@@ -194,8 +205,9 @@
       true,
       true,
       true,
-      false
+      false,
+      true
     ]
   },
-  "hash": "dc8926d169664482c980c8a8b1bdef6d13e8ec25945765a8ec99eb6d868d1d24"
+  "hash": "ca188ab49af2e46ecf0b5f45f7b111a08c3c72fb27a601265e1a6050687288cd"
 }

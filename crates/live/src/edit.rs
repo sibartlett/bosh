@@ -84,6 +84,8 @@ pub struct EditorChannel {
     /// The fields set by hand: `name`, `number`, `group`, `guide`.
     pub set: Vec<&'static str>,
     pub logo: bool,
+    /// The plate its logo sits on, once fetched ([`crate::LogoPlate`]).
+    pub logo_plate: Option<crate::LogoPlate>,
     pub feeds: Vec<EditorFeed>,
     /// Channels it's kept apart from.
     pub apart: Vec<Uuid>,
@@ -473,7 +475,7 @@ impl Live {
         let rows = sqlx::query!(
             r#"SELECT id AS "id: Uuid", name, region, twin, number, group_id AS "group_id: Uuid", shown, hidden, offline,
                       guide AS "guide: Uuid", guide_channel, set_name, set_number, set_group AS "set_group: Uuid",
-                      set_guide AS "set_guide: Uuid", logo_url IS NOT NULL AS "logo!: bool"
+                      set_guide AS "set_guide: Uuid", logo_url IS NOT NULL AS "logo!: bool", logo_plate
                FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))"#,
             list
         )
@@ -543,6 +545,7 @@ impl Live {
                     guide_channel: c.guide_channel,
                     set,
                     logo: c.logo,
+                    logo_plate: crate::LogoPlate::named(c.logo_plate.as_deref()),
                     feeds: feeds_of.remove(&c.id).unwrap_or_default(),
                     apart: apart_of.remove(&c.id).unwrap_or_default(),
                 },

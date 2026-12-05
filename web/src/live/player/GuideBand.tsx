@@ -96,6 +96,7 @@ export function GuideBand(props: {
                     id={channel.id}
                     name={channel.name}
                     logo={channel.logo}
+                    plate={channel.logo_plate}
                     offline={channel.offline}
                     className="lv-pg-logo"
                   />

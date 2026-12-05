@@ -195,6 +195,7 @@
      and the light button on art its own pale color. */
   --color-night: #0c1f19; /* overlays and shadows, mixed with transparency */
   --color-night-raised: #1a3229; /* the player's menus and panels, over the picture */
+  --color-plate-light: #fbfcf5; /* the light plate under a channel's dark logo: the theme's lightest surface, light in both */
   --color-on-night-soft: #c3d0c8; /* secondary text on night: the player's times, lines and hints */
   --color-spring: #c3e2a4; /* progress, and accents and focus on dark */
   --color-spring-soft: #eef5df; /* the light button on art, count badges */
@@ -701,6 +702,7 @@
   --color-forest: #2b3d4a;
   --color-night: #111c23;
   --color-night-raised: #202e38;
+  --color-plate-light: #f6fdfe;
   --color-on-night-soft: #c5ced4;
   --color-spring: #abddff;
   --color-spring-soft: #e5f4fe;
@@ -732,6 +734,7 @@
   --color-forest: #443547;
   --color-night: #201722;
   --color-night-raised: #332736;
+  --color-plate-light: #fbfbfe;
   --color-on-night-soft: #d1c9d3;
   --color-spring: #f0c3fb;
   --color-spring-soft: #fbebfe;
@@ -763,6 +766,7 @@
   --color-forest: #463828;
   --color-night: #22190f;
   --color-night-raised: #352a1d;
+  --color-plate-light: #fffaf6;
   --color-on-night-soft: #d2cbc2;
   --color-spring: #facd99;
   --color-spring-soft: #feefdd;
@@ -794,6 +798,7 @@
   --color-forest: #383b3f;
   --color-night: #191b1d;
   --color-night-raised: #2a2d2f;
+  --color-plate-light: #fafbfc;
   --color-on-night-soft: #cbccce;
   --color-spring: #c3d8f0;
   --color-spring-soft: #ebf2fa;

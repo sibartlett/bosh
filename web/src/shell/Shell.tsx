@@ -26,7 +26,7 @@ import { BrandIcon, Icon, kindIcon, Logo, Menu, menuItemClass, ServerBar } from 
 import { lineupInterval, stopLookingForLineup } from "./liveEntry";
 import { useScrollPlace } from "./scrollPlace";
 import { useServerReach } from "./serverReach";
-import { isSidebarKey, onTv, toggleSidebar, useSidebarCollapsed } from "./sidebar";
+import { isSidebarKey, onTv, shortWindow, toggleSidebar, useSidebarCollapsed } from "./sidebar";
 import { libraryHome } from "../libraryHome";
 import "./sidebar.css";
 import { searchFieldId, TopBar } from "./TopBar";
@@ -168,6 +168,8 @@ export function Shell({ me, children }: { me: Me; children: ReactNode }) {
   // reduced motion. Done when its transition ends, or a little after it
   // should have, whichever comes first.
   const toggle = useCallback(() => {
+    // A short window keeps to the icons: nothing moves.
+    if (shortWindow()) return;
     clearTimeout(movingEnds.current);
     const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? true;
     setMoving(!still);
@@ -590,7 +592,7 @@ function BottomBar({ libraries, live }: { libraries: Library[]; live: boolean })
   return (
     <nav
       aria-label={t("mainNavigationPhones")}
-      className="fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col gap-1 border-t border-line bg-sunken px-gutter pt-1 pb-[calc(4px+env(safe-area-inset-bottom))] has-[[role=dialog]]:z-40 wide:hidden"
+      className="tabbar fixed inset-x-0 bottom-0 z-30 grid auto-cols-fr grid-flow-col gap-1 border-t border-line bg-sunken px-gutter pt-1 pb-[calc(4px+env(safe-area-inset-bottom))] has-[[role=dialog]]:z-40 wide:hidden"
     >
       <NavLink to="/" end className={tabItem}>
         <Icon name="home" className="size-5" />
