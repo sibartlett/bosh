@@ -208,3 +208,11 @@
     animation: none;
   }
 }
+
+/* A short window (a phone on its side) keeps to the icons, so there's
+   nothing to expand: the control goes until the window is tall again. */
+@media (min-width: 681px) and (max-height: 500px) {
+  html:not(.tv) .rail-toggle {
+    display: none;
+  }
+}

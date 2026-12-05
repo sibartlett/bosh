@@ -115,8 +115,6 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: 40px;
-  height: 30px;
   border-radius: var(--radius-xs);
   font: 700 var(--text-xs)/1 var(--font-sans);
   letter-spacing: -0.02em;
@@ -1403,10 +1401,6 @@ dialog.lv-dialog p {
 .lv-player .lv-ptitles > div {
   min-width: 0;
 }
-.lv-player .lv-ptitles .lv-logo {
-  width: 48px;
-  height: 36px;
-}
 .lv-player .p-titles h2 {
   display: flex;
   align-items: center;
@@ -1713,10 +1707,6 @@ dialog.lv-dialog p {
 .lv-pg-row.is-here {
   background: color-mix(in srgb, var(--color-on-night) 14%, transparent);
 }
-.lv-pg-row .lv-logo {
-  width: 48px;
-  height: 34px;
-}
 .lv-pg-ch {
   display: flex;
   gap: 8px;
@@ -1809,10 +1799,6 @@ dialog.lv-dialog p {
     display: flex;
     padding: 0;
     font-size: 0;
-  }
-  .lv-chan .lv-logo {
-    width: 44px;
-    height: 30px;
   }
   .lv-cell {
     padding: 0 8px;
@@ -1914,7 +1900,7 @@ dialog.lv-dialog p {
     display: none;
   }
   .lv-pg-row {
-    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-columns: 48px minmax(0, 1fr) auto;
     gap: 10px;
   }
   .lv-pg-ch {
@@ -1930,7 +1916,6 @@ dialog.lv-dialog p {
   }
   .lv-pg-row .lv-logo {
     grid-row: 1/3;
-    width: 44px;
   }
   .lv-pg-here {
     grid-column: 3;
@@ -2255,7 +2240,7 @@ dialog.lv-dialog p {
 }
 .lva-ch-main {
   display: grid;
-  grid-template-columns: 28px 40px minmax(150px, 1.2fr) minmax(0, 1.3fr) 128px 96px 36px;
+  grid-template-columns: 28px 48px minmax(150px, 1.2fr) minmax(0, 1.3fr) 128px 96px 36px;
   align-items: center;
   gap: 12px;
   padding: 8px 4px;
@@ -2440,7 +2425,7 @@ dialog.lv-dialog p {
     grid-template-columns: 1fr;
   }
   .lva-ch-main {
-    grid-template-columns: 28px 40px minmax(0, 1fr) 36px;
+    grid-template-columns: 28px 48px minmax(0, 1fr) 36px;
     row-gap: 6px;
   }
   .lva-ch-guide,
@@ -2541,10 +2526,6 @@ html.tv .lv-chan-link:focus-visible {
   outline: 4px solid var(--color-focus);
   outline-offset: -4px;
 }
-html.tv .lv-chan .lv-logo {
-  width: 56px;
-  height: 42px;
-}
 html.tv .lv-pguide {
   max-height: min(70%, 640px);
 }
@@ -2584,7 +2565,7 @@ html.tv .lv-card-main:focus-visible .lv-card-art {
 }
 @media (max-width: 680px) {
   .lva-ch-main {
-    grid-template-columns: 28px 40px minmax(0, 1fr) 36px;
+    grid-template-columns: 28px 48px minmax(0, 1fr) 36px;
   }
   .lva-feeds-btn {
     justify-self: start;
@@ -3022,8 +3003,6 @@ dialog.lv-picker-dlg:not([open]) {
   background: var(--color-paper);
 }
 .lv-start-pop .lv-logo {
-  width: 44px;
-  height: 32px;
   flex: none;
 }
 .lv-start-pop span {
@@ -3544,8 +3523,6 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
   gap: 6px 6px;
 }
 #remote .lv-cast-now > .lv-logo {
-  width: 40px;
-  height: 30px;
   margin-right: 4px;
 }
 .lv-cast-live {
@@ -3700,4 +3677,618 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
   border-radius: 0;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ---------- Logos fitted whole ----------
+   Every logo sits in the same 8:5 plate, at every size: the provider's
+   picture contained (never cropped) on the neutral plate, inset by its
+   padding, so a wide wordmark, a tall crest and a square badge all show
+   whole, and a white logo or a dark one reads in either theme. The
+   picture is placed in the plate's box with both sides set, not left to
+   max-width and max-height (which a grid or flex box can leave unresolved,
+   cropping it). Without a picture: the initials on a tone, same box. */
+.lv-logo {
+  --logo-w: 48px;
+  --logo-pad: max(2px, calc(var(--logo-w) * 0.07));
+  position: relative;
+  overflow: hidden;
+  width: var(--logo-w);
+  height: calc(var(--logo-w) * 5 / 8);
+}
+/* The plate follows the logo (PLATE in live.js): the theme's own for colors or a boxed logo, a deep
+   one for a logo drawn light, a light one for dark ink; the mid gray only for a logo edged in both. */
+.lv-logo.has-art {
+  background: var(--color-sunken);
+}
+.lv-logo.has-art.plate-dark {
+  background: var(--color-night-raised);
+}
+.lv-logo.has-art.plate-light {
+  background: #f7f7f0;
+}
+.lv-logo.has-art.plate-mid {
+  background: var(--lv-plate);
+}
+.lv-logo.has-art img {
+  position: absolute;
+  top: var(--logo-pad);
+  left: var(--logo-pad);
+  width: calc(100% - 2 * var(--logo-pad));
+  height: calc(100% - 2 * var(--logo-pad));
+  object-fit: contain;
+}
+:root {
+  /* About midway between white and black, the same in both themes (#272): for a logo edged in both. */
+  --lv-plate: #85857f;
+}
+.lv-chan .lv-logo {
+  --logo-w: 64px;
+}
+.lv-player .lv-ptitles .lv-logo {
+  --logo-w: 56px;
+}
+.lv-pg-row .lv-logo,
+.lv-start-pop .lv-logo,
+#remote .lv-cast-now > .lv-logo {
+  --logo-w: 48px;
+}
+html.tv .lv-chan .lv-logo {
+  --logo-w: 80px;
+}
+/* Large, where there's no picture: the card's art and the program's detail. The initials keep their own size. */
+.lv-logo.is-plate {
+  --logo-w: 112px;
+  padding: 0;
+}
+.lv-dlg-plate .lv-logo.is-plate {
+  --logo-w: 176px;
+}
+.lv-logo.is-plate:not(.has-art) {
+  width: auto;
+  min-width: var(--logo-w);
+  height: calc(var(--logo-w) * 5 / 8);
+}
+.lv-logo.is-badge {
+  --logo-w: 48px;
+}
+/* The guide's channel: the plate with its offline mark, then the number and name. */
+.lv-chan-plate {
+  position: relative;
+  flex: none;
+  display: inline-grid;
+}
+.lv-off-badge {
+  display: none;
+}
+.lv-chan-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.lv-chan-name > span:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-chan-name .lv-region,
+.lv-card-ch .lv-region {
+  flex: none;
+  margin: 0;
+}
+.lv-card-ch .lv-region {
+  margin-left: 6px;
+  vertical-align: 1px;
+}
+/* The phones' toolbar and the menus: not on the desk or the TV. */
+.lv-tbar,
+.lv-guide-foot.is-inside {
+  display: none;
+}
+dialog.lv-menu-dlg {
+  width: min(400px, calc(100vw - 32px));
+  padding: 0;
+}
+.lv-menu-dlg .lv-rule-head {
+  padding: 12px 12px 12px 20px;
+  align-items: center;
+}
+.lv-menu-dlg h2 {
+  font: 600 var(--text-base)/1.3 var(--font-sans);
+}
+.lv-menu-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 8px 12px;
+  max-height: min(60dvh, 480px);
+  overflow: auto;
+}
+.lv-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--color-ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lv-menu-row > span {
+  flex: 1;
+  display: grid;
+  line-height: 1.3;
+}
+.lv-menu-row strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 500;
+}
+.lv-menu-row strong .lv-icon {
+  width: 14px;
+  height: 14px;
+  color: var(--color-accent);
+}
+.lv-menu-row small {
+  font-size: var(--text-xs);
+  color: var(--color-muted);
+  font-variant-numeric: tabular-nums;
+}
+.lv-menu-row:hover {
+  background: var(--color-well);
+}
+.lv-menu-row[aria-current="true"] {
+  background: var(--color-tint);
+  color: var(--color-primary-strong);
+}
+.lv-menu-check {
+  width: 20px;
+  height: 20px;
+  color: var(--color-primary-strong);
+}
+.lv-menu-row:focus-visible {
+  outline: 3px solid var(--color-focus);
+  outline-offset: -3px;
+}
+
+/* ---------- The guide on phones, and in short windows ----------
+   The guide takes the screen: the page's head is the tabs alone, the
+   controls are one toolbar row, and the panel fills the window down to the
+   bottom bar (mountGuide sets its height). */
+.lv-tbar {
+  align-items: center;
+  gap: 8px;
+}
+.lv-tbar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 40px;
+  padding: 0 10px 0 14px;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-full);
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font: 500 var(--text-sm)/1.2 var(--font-sans);
+  cursor: pointer;
+}
+.lv-tbar-btn:hover {
+  background: var(--color-well);
+}
+.lv-tbar-group {
+  flex: 1 1 auto;
+}
+.lv-tbar-k {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.lv-tbar-v {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.lv-tbar-v .lv-icon {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--color-accent);
+}
+.lv-tbar-chev {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin-left: auto;
+  color: var(--color-muted);
+}
+.lv-tbar .lv-now {
+  flex: none;
+  height: 40px;
+}
+.lv-tbar-findbtn {
+  flex: none;
+  border: 1px solid var(--color-line-control);
+  border-radius: var(--radius-full);
+}
+.lv-tbar-find {
+  flex: 1;
+  width: auto;
+  margin: 0;
+}
+.lv-tbar .lv-btn.quiet {
+  flex: none;
+}
+
+@media (max-width: 680px), (max-height: 500px) {
+  html:not(.tv) .lv-page .lv-head h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html:not(.tv) .lv-controls:has(.lv-tbar) {
+    display: block;
+    margin-bottom: 8px;
+  }
+  html:not(.tv) .lv-controls:has(.lv-tbar) > :not(.lv-tbar) {
+    display: none;
+  }
+  html:not(.tv) .lv-tbar {
+    display: flex;
+  }
+  html:not(.tv) main:has([data-lv-guide]) {
+    padding-bottom: 0;
+  }
+  html:not(.tv) main:has([data-lv-guide]) > .lv-guide-foot {
+    display: none;
+  }
+  html:not(.tv) .lv-guide-scroll {
+    max-height: none;
+    min-height: 200px;
+  }
+  html:not(.tv) .lv-guide-foot.is-inside {
+    display: block;
+    position: sticky;
+    left: 0;
+    width: var(--scw, 100%);
+    margin: 0;
+    padding: 12px 16px 16px;
+  }
+  html:not(.tv) .lv-times {
+    height: 30px;
+  }
+  html:not(.tv) .lv-now-flag {
+    top: 5px;
+  }
+  html:not(.tv) .lv-sect-head {
+    height: 30px;
+  }
+}
+
+@media (max-width: 680px) {
+  .lv-page .lv-head {
+    margin-bottom: 8px;
+  }
+  .lv-page .lv-head .library-name {
+    display: contents;
+  }
+  .lv-page .lv-head .library-name > svg {
+    display: none;
+  }
+  .lv-page .lv-head .section-links {
+    width: 100%;
+  }
+  .lv-page .lv-head .section-links a {
+    min-height: 36px;
+    padding-block: 6px;
+  }
+  .lv-guide {
+    --chw: 88px;
+    --rowh: 60px;
+  }
+  /* The channel: the plate whole, then the number and as much of the name as fits; a twin's region between. */
+  .lv-chan-link {
+    gap: 3px;
+    padding: 0 6px;
+  }
+  .lv-chan .lv-logo {
+    --logo-w: 48px;
+  }
+  .lv-chan-text {
+    display: flex;
+    align-items: baseline;
+    gap: 4px;
+    width: 100%;
+    justify-content: center;
+    font-size: var(--text-2xs);
+  }
+  .lv-chan-text b {
+    flex: none;
+    font-size: var(--text-2xs);
+  }
+  .lv-chan-text .lv-chan-name,
+  .lv-chan-text .lv-chan-name span {
+    display: flex;
+    min-width: 0;
+  }
+  .lv-chan-text .lv-chan-name > span:last-child {
+    display: block;
+    font: 500 var(--text-2xs) var(--font-sans);
+    color: var(--color-ink-soft);
+  }
+  .lv-chan-text .lv-chan-name .lv-region {
+    min-width: 0;
+    height: 16px;
+    padding: 0 4px;
+    font-size: var(--text-2xs);
+  }
+  /* A twin: the region in place of the name, which its twin shares. */
+  .lv-chan-name:has(.lv-region) > span:last-child {
+    display: none;
+  }
+  /* Offline: the plate gray, with the mark at its corner (the word is in its name). */
+  .lv-chan .lv-off {
+    display: none;
+  }
+  .lv-off-badge {
+    position: absolute;
+    right: -5px;
+    bottom: -4px;
+    display: grid;
+    place-items: center;
+    width: 18px;
+    height: 18px;
+    border-radius: var(--radius-full);
+    background: var(--color-raised);
+    box-shadow: 0 0 0 1px var(--color-line-control);
+    color: var(--color-ink-soft);
+  }
+  .lv-off-badge .lv-icon {
+    width: 12px;
+    height: 12px;
+  }
+  .lv-chan .lv-oncast span {
+    display: none;
+  }
+  /* A program: its title on up to two lines, then the time; tags and pictures are the detail's. */
+  .lv-cell {
+    align-items: center;
+    padding-right: 6px;
+  }
+  .lv-cell strong {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    white-space: normal;
+    line-height: 1.2;
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+  }
+  .lv-cell small {
+    font-size: var(--text-2xs);
+  }
+  .lv-cell-tags,
+  .lv-cell-art {
+    display: none;
+  }
+}
+
+/* Short windows on a desk-wide screen (a phone on its side): the sidebar
+   keeps to its icons (rail.js), and the head is one row, the tabs then the
+   toolbar, so the rows get the height. */
+@media (min-width: 681px) and (max-height: 500px) {
+  html:not(.tv) .lv-page .lv-head:has(+ .lv-controls .lv-tbar) {
+    margin: 0;
+  }
+  html:not(.tv) .lv-page .lv-head:has(+ .lv-controls .lv-tbar) :is(.section-links, .library-name > svg) {
+    display: none;
+  }
+  html:not(.tv) .lv-controls .lv-tbar {
+    margin-top: 4px;
+  }
+  html:not(.tv) .lv-tbar .lv-tabs-short {
+    display: inline-flex;
+  }
+  html:not(.tv) .lv-tbar-group {
+    flex: 0 1 220px;
+    margin-left: auto;
+  }
+  html:not(.tv) .lv-guide {
+    --chw: 172px;
+    --rowh: 52px;
+  }
+  html:not(.tv) .lv-chan-link {
+    gap: 10px;
+    padding-left: 10px;
+  }
+  html:not(.tv) .lv-chan .lv-logo {
+    --logo-w: 48px;
+  }
+  html:not(.tv) .lv-chan .lv-star {
+    display: none;
+  }
+  html:not(.tv) .lv-cell-art {
+    display: none;
+  }
+}
+.lv-tbar .lv-tabs-short {
+  display: none;
+}
+@media (min-width: 681px) and (max-height: 500px) {
+  html:not(.tv) main.lv-page:has([data-lv-guide]) {
+    padding-top: 8px;
+  }
+}
+/* The channel's words take the cell's room; a twin's region follows its name (on a phone it stands in for it). */
+.lv-chan-text {
+  flex: 1;
+}
+.lv-chan-name .lv-region {
+  order: 1;
+}
+@media (max-width: 680px) {
+  .lv-chan-name .lv-region {
+    order: 0;
+  }
+}
+/* An offline channel's programs keep the panel's fill, so the now line, which runs behind them, never crosses their words. */
+.lv-row.is-offline .lv-cell {
+  background: var(--color-raised);
+}
+/* A picture has no width of its own here (it's placed in the box), so the large plate keeps its size. */
+:is(.lv-card-art, .lv-dlg-plate, .lv-sart, main) .lv-logo.is-plate.has-art {
+  width: var(--logo-w);
+  min-width: 0;
+  height: calc(var(--logo-w) * 5 / 8);
+  padding: 0;
+}
+/* On a phone the menus are sheets from the bottom, as every menu is there. */
+@media (max-width: 680px) {
+  dialog.lv-menu-dlg {
+    width: 100%;
+    max-width: none;
+    margin: auto 0 0;
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* After the critique. */
+@media (max-width: 680px) {
+  /* The number and the name as one centered block on up to two lines, never a half-word on one. */
+  .lv-chan-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    text-align: center;
+    line-height: 1.2;
+  }
+  .lv-chan-text b {
+    margin-right: 3px;
+  }
+  .lv-chan-text .lv-chan-name,
+  .lv-chan-text .lv-chan-name > span:last-child {
+    display: inline;
+    white-space: normal;
+  }
+  .lv-chan-text .lv-chan-name .lv-region {
+    display: inline-grid;
+    vertical-align: 1px;
+  }
+  .lv-chan-name:has(.lv-region) > span:last-child {
+    display: none;
+  }
+  /* A narrow cell gives the title the room: up to three lines, no time line. */
+  .lv-cell.is-narrow small {
+    display: none;
+  }
+  .lv-cell.is-narrow strong {
+    -webkit-line-clamp: 3;
+  }
+  /* Find clears with Done; the field's own clear goes. */
+  .lv-tbar-find input::-webkit-search-cancel-button {
+    display: none;
+  }
+}
+/* A phone on its side: the day is in the toolbar, so the time row's corner is empty. */
+@media (min-width: 681px) and (max-height: 500px) {
+  html:not(.tv) .lv-times .lv-corner {
+    font-size: 0;
+  }
+}
+@media (max-width: 680px) {
+  .lv-guide {
+    --rowh: 62px;
+  }
+  .lv-chan-link {
+    gap: 2px;
+  }
+  .lv-chan-text {
+    line-height: 1.15;
+  }
+  /* A program begun before the left edge narrows as the guide scrolls: the same room for its title. */
+  .lv-cell.is-clipped small {
+    display: none;
+  }
+  .lv-cell.is-clipped strong {
+    -webkit-line-clamp: 3;
+  }
+}
+
+/* Too short for words, everywhere (the desk and the TV too): under 56px, one alone is an outlined cell
+   with a dot (the recording mark's red when it records); two or more back to back, one "+3" cell that
+   lists them. A clash keeps its caution edge on either. */
+.lv-cell.is-short,
+.lv-cell-run {
+  justify-content: center;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-line-control);
+}
+.lv-cell.is-short,
+html.tv .lv-cell.is-short {
+  padding: 0;
+}
+.lv-cell-run,
+html.tv .lv-cell-run {
+  padding: 0 4px 0 calc(4px + var(--clip, 0px));
+  text-align: center;
+}
+.lv-cell.is-short:hover,
+.lv-cell-run:hover {
+  background: var(--color-well);
+}
+.lv-cell.is-short.is-now,
+.lv-cell-run.is-now {
+  background: light-dark(var(--color-tint-soft), var(--color-tint));
+  box-shadow: none;
+}
+.lv-cell.is-short.is-now:hover,
+.lv-cell-run.is-now:hover {
+  background: light-dark(var(--color-tint), color-mix(in oklab, var(--color-tint), var(--color-primary) 18%));
+}
+.lv-cell.is-short.is-clash,
+.lv-cell-run.is-clash {
+  box-shadow: inset 0 0 0 1px var(--color-caution);
+}
+.lv-cell.is-short .lv-cell-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.lv-cell.is-short::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-muted);
+}
+.lv-cell.is-short.is-rec::before {
+  width: 8px;
+  height: 8px;
+  background: var(--color-record);
+}
+.lv-cell-run .lv-cell-text {
+  justify-items: center;
+}
+.lv-cell-run strong {
+  font-weight: 600;
+  color: var(--color-ink-soft);
 }

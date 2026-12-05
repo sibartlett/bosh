@@ -126,14 +126,15 @@
   ];
   // Groups in their order on this server: the administrators' where they set it, then the providers'.
   const GROUPS = ["Local", "News", "Sport", "Movies", "Entertainment", "Kids", "Documentaries", "Music"];
-  // [id, number, name, group, monogram, tone, feeds as provider:quality, guide]
+  // [id, number, name, group, monogram, tone, feeds as provider:quality, guide, state, region]
   const CH = [
     ["kbsh", "2.1", "KBSH", "Local", "K2", 1, ["hdhr:HD"], "sd"],
     ["metro", "4.1", "Metro 4", "Local", "M4", 2, ["hdhr:HD", "iptv:FHD"], "sd"],
     ["seven", "7.1", "Seven", "Local", "7", 3, ["hdhr:HD", "iptv:HD", "m3u:SD"], "sd"],
     ["public", "13.1", "Public 13", "Local", "P13", 4, ["hdhr:HD"], "sd"],
-    ["world", "101", "World 24", "News", "W24", 1, ["iptv:HD", "m3u:SD"], "xmltv"],
+    ["world", "101", "World 24", "News", "W24", 1, ["iptv:HD", "m3u:SD"], "xmltv", "", "US"],
     ["ledger", "102", "Ledger Business", "News", "LB", 2, ["iptv:HD"], "xmltv"],
+    ["worlduk", "104", "World 24", "News", "W24", 1, ["iptv:HD"], "xmltv", "", "UK"],
     ["field1", "201", "Field Sports 1", "Sport", "F1", 3, ["iptv:FHD", "iptv:4K"], "iptv"],
     ["field2", "202", "Field Sports 2", "Sport", "F2", 3, ["iptv:FHD"], "iptv"],
     ["racing", "203", "Racing Live", "Sport", "RL", 4, ["m3u:SD"], "xmltv", "offline"],
@@ -147,8 +148,9 @@
     ["junior", "502", "Junior", "Kids", "Jr", 4, ["iptv:HD", "m3u:SD"], "iptv"],
     ["planet", "601", "Planet Docs", "Documentaries", "PD", 1, ["iptv:HD"], "iptv"],
     ["loud", "701", "Loud", "Music", "Lo", 2, ["m3u:HD"], null],
-  ].map(([id, num, name, group, mono, tone, feeds, guide, state]) => ({
+  ].map(([id, num, name, group, mono, tone, feeds, guide, state, region]) => ({
     id,
+    region: region || "",
     num,
     name,
     group,
@@ -161,6 +163,85 @@
     guide,
     offline: state === "offline",
   }));
+  // Drawn logos for some channels, as a provider sends them: wide wordmarks,
+  // a tall crest, an emblem over its name, square badges; one drawn white (for
+  // dark screens) and one dark (for light ones). The rest have none, so they
+  // show their initials. Every one is fitted whole in the same plate.
+  const svg = (w, h, body) =>
+    "data:image/svg+xml," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${w} ${h}" font-family="Helvetica,Arial,sans-serif">${body}</svg>`,
+    );
+  const LOGOS = {
+    // A wide wordmark drawn white, with a globe.
+    world: svg(
+      262,
+      52,
+      `<circle cx="26" cy="26" r="20" fill="none" stroke="#fff" stroke-width="5"/><path d="M6 26h40M26 6c-10 12-10 28 0 40M26 6c10 12 10 28 0 40" fill="none" stroke="#fff" stroke-width="3"/><text x="58" y="40" font-size="38" font-weight="800" fill="#fff" letter-spacing="-1">WORLD 24</text>`,
+    ),
+    // Dark, two lines: drawn for light screens.
+    ledger: svg(
+      170,
+      70,
+      `<text x="2" y="40" font-size="44" font-weight="900" fill="#14202b" letter-spacing="-2">LEDGER</text><rect x="2" y="48" width="166" height="3" fill="#c8102e"/><text x="3" y="68" font-size="15" font-weight="700" fill="#14202b" letter-spacing="7">BUSINESS</text>`,
+    ),
+    // A tall crest.
+    seven: svg(
+      60,
+      84,
+      `<path d="M4 4h52v46c0 16-12 26-26 31C16 76 4 66 4 50z" fill="#1d4ed8"/><path d="M4 4h52v46c0 16-12 26-26 31C16 76 4 66 4 50z" fill="none" stroke="#fff" stroke-width="3"/><text x="30" y="58" font-size="50" font-weight="900" fill="#fff" text-anchor="middle">7</text>`,
+    ),
+    // A round badge.
+    metro: svg(
+      80,
+      80,
+      `<circle cx="40" cy="40" r="38" fill="#e11d48"/><text x="40" y="53" font-size="36" font-weight="900" fill="#fff" text-anchor="middle" letter-spacing="-2">M4</text>`,
+    ),
+    // An emblem over its name: cropping top and bottom loses the name.
+    pilot: svg(
+      110,
+      104,
+      `<g transform="translate(55 52)"><path d="M0 0L-38-18A42 42 0 0 1-22-38z" fill="#f59e0b"/><path d="M0 0L-22-38A42 42 0 0 1 0-44z" fill="#ef4444"/><path d="M0 0L0-44A42 42 0 0 1 22-38z" fill="#8b5cf6"/><path d="M0 0L22-38A42 42 0 0 1 38-18z" fill="#0ea5e9"/></g><text x="55" y="98" font-size="34" font-weight="900" fill="#fff" text-anchor="middle" letter-spacing="1">PILOT</text>`,
+    ),
+    // A very wide wordmark.
+    planet: svg(
+      260,
+      40,
+      `<circle cx="20" cy="20" r="16" fill="#16a34a"/><ellipse cx="20" cy="20" rx="24" ry="6" fill="none" stroke="#bbf7d0" stroke-width="3" transform="rotate(-18 20 20)"/><text x="52" y="32" font-size="32" font-weight="800" fill="#f0fdf4" letter-spacing="1">PLANET DOCS</text>`,
+    ),
+    // Two lines in a box.
+    cin1: svg(
+      130,
+      62,
+      `<rect width="130" height="62" rx="6" fill="#991b1b"/><text x="65" y="30" font-size="25" font-weight="900" fill="#fff" text-anchor="middle" letter-spacing="2">CINEMA</text><text x="65" y="54" font-size="20" font-weight="700" fill="#fecaca" text-anchor="middle" letter-spacing="8">ONE</text>`,
+    ),
+    // A slanted square badge.
+    field1: svg(
+      96,
+      72,
+      `<path d="M14 4h80L82 68H2z" fill="#ea580c"/><text x="46" y="50" font-size="36" font-weight="900" font-style="italic" fill="#fff" text-anchor="middle">FS1</text>`,
+    ),
+  };
+  // Edged in white and in black: neither a light nor a dark plate suits it.
+  LOGOS.laugh = svg(
+    176,
+    56,
+    `<text x="2" y="44" font-size="46" font-weight="900" fill="#fff" letter-spacing="-1">LA</text><text x="66" y="44" font-size="46" font-weight="900" fill="#111" letter-spacing="-1">UGH</text>`,
+  );
+  LOGOS.worlduk = LOGOS.world;
+  // The plate each logo gets, by what its outer edge (where it meets the plate) is drawn in: mostly white or
+  // light, a dark plate; mostly dark ink, a light one; colors, or a box of its own, the theme's plate. The
+  // server works this out once from the picture; here it's given.
+  const PLATE = {
+    world: "dark",
+    worlduk: "dark",
+    seven: "dark",
+    pilot: "dark",
+    planet: "dark",
+    ledger: "light",
+    laugh: "mid",
+  };
+
   /* ---------- A large lineup ---------- */
 
   // Globe IPTV: one Xtream account with 25,312 channels in 2,048 groups from 80
@@ -575,16 +656,28 @@
       [1140, 30, "World 24 News", { live: true }],
       [1170, 30, "Sportsdesk", { live: true }],
       [1200, 60, "World Tonight", { live: true }],
-      [1260, 30, "World 24 News", { live: true }],
+      [1260, 25, "World 24 News", { live: true }],
+      [1285, 5, "Weather", { live: true }],
       [1290, 30, "Clickbait", { line: "Tech, every week" }],
       [1320, 60, "World 24 News", { live: true }],
       [1380, 180, "World 24 Overnight", { live: true }],
+    ],
+    worlduk: [
+      [1080, 60, "World 24 News", { live: true }],
+      [1140, 30, "In Conversation", { line: "With the week’s guests" }],
+      [1170, 60, "World 24 News", { live: true }],
+      [1230, 30, "The Briefing", { live: true }],
+      [1260, 30, "Tech Week"],
+      [1290, 270, "World 24 Overnight", { live: true }],
     ],
     ledger: [
       [1080, 60, "Markets Close", { live: true }],
       [1140, 60, "Deal or Dud"],
       [1200, 60, "The Founders"],
-      [1260, 60, "Markets Asia", { live: true }],
+      [1260, 5, "Market Minute", { live: true }],
+      [1265, 5, "Headlines", { live: true }],
+      [1270, 5, "Weather", { live: true }],
+      [1275, 45, "Markets Asia", { live: true }],
       [1320, 240, "Ledger Overnight"],
     ],
     field1: [
@@ -1145,8 +1238,28 @@
 
   /* ---------- Pieces ---------- */
 
+  // The logo fitted whole on the neutral plate, whatever its shape; the initials on a tone where there's none.
   const logo = (c, cls = "") =>
-    `<span class="lv-logo tone-${c.tone}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
+    LOGOS[c.id]
+      ? `<span class="lv-logo has-art${PLATE[c.id] ? " plate-" + PLATE[c.id] : ""}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img src="${LOGOS[c.id]}" alt=""></span>`
+      : `<span class="lv-logo tone-${c.tone}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
+  // Twins: the names shown in more than one region (no region counts as one), over what this profile
+  // sees; worked out again only when that changes (the lineup, the profile, its groups).
+  let twinMemo = null,
+    twinFor = "";
+  const twinNames = () => {
+    const key = `${S.big}|${mock.profile.id}|${(limits().groups || []).join("\n")}`;
+    if (twinMemo && twinFor === key) return twinMemo;
+    const regions = new Map();
+    for (const c of visibleChannels()) regions.set(c.name, (regions.get(c.name) || new Set()).add(c.region || ""));
+    twinMemo = new Set([...regions].filter(([, r]) => r.size > 1).map(([n]) => n));
+    twinFor = key;
+    return twinMemo;
+  };
+  const isTwin = (c) => !!c.region && twinNames().has(c.name);
+  // A twin's region, as a tag beside its name.
+  const twinTag = (c) =>
+    isTwin(c) ? `<span class="lv-region" title="${esc(regionName(c.region))}">${esc(c.region)}</span>` : "";
   const recMark = (label = "Recording") => `<span class="lv-rec"><i aria-hidden="true"></i>${label}</span>`;
   // A program records when its rule still exists and the profile may see it (a member sees only their own), or when Record was chosen on it.
   // With another airing chosen, Thursday's Ted Lasso isn't recorded and the late one is.
@@ -1407,7 +1520,11 @@
 
   /* ---------- The guide ---------- */
 
-  const PPM = () => (matchMedia("(max-width: 680px)").matches ? 4 : window.boshTV?.on ? 6 : 5.2);
+  const isPhone = () => matchMedia("(max-width: 680px)").matches;
+  // Phones 5px a minute: a half hour holds a two-line title.
+  const PPM = () => (isPhone() ? 5 : window.boshTV?.on ? 6 : 5.2);
+  // Under this width a program has no room for words (12 minutes on a phone).
+  const SHORT_PX = 56;
   let clashP = null;
   function guidePage() {
     const d = S.day,
@@ -1466,6 +1583,7 @@
         <label class="lv-find">${icon("search")}<input type="search" placeholder="Find a channel" aria-label="Find a channel by name or number" value="${esc(S.find)}" data-lv-find></label>
       </div>
       ${groupPills("guide")}
+      ${toolbar(d)}
       </div>
       ${first ? startPanel(true) : ""}
       ${
@@ -1476,16 +1594,119 @@
           <div class="lv-times" aria-hidden="true"><span class="lv-corner">${dayLabel(d)}</span><div class="lv-ticks" style="width:${width}px">${ticks.join("")}${d === 0 ? `<span class="lv-now-flag" style="left:${nowX}px">${clock(NOW)}</span>` : ""}</div></div>
           <div class="lv-rows" role="grid" aria-label="Guide, ${dayLong(d)}" aria-rowcount="${total}">${rows}
             ${d === 0 ? `<span class="lv-now-line" style="left:calc(var(--chw) + ${nowX}px)" aria-hidden="true"></span>` : ""}</div>
+          <p class="lv-guide-foot is-inside">${visibleChannels().length.toLocaleString("en-US")} channels · the guide reaches ${dayName.format(dayDates[6])} · times are this device’s${limits().groups ? ` · ${esc(mock.profile.name)} sees ${limits().groups.join(" and ")}` : ""}</p>
         </div>
       </div>
       <p class="lv-guide-foot">${visibleChannels().length.toLocaleString("en-US")} channels · the guide reaches ${dayName.format(dayDates[6])} · times are this device’s${limits().groups ? ` · ${esc(mock.profile.name)} sees ${limits().groups.join(" and ")}` : ""}</p>`
       }`;
   }
+  // Phones and short windows: the guide's controls in one row. The group and the day are menus; Find
+  // opens over the row. The full controls above stay for the desk and the TV.
+  function groupName() {
+    if (S.group === "start") return "Your channels";
+    if (S.group === "all") return manyGroups() ? "Every channel" : "All channels";
+    if (S.group === "favorites") return "Favorites";
+    if (S.group === "recent") return "Recently watched";
+    return groupLabel(S.group);
+  }
+  function toolbar(d) {
+    const lim = limits();
+    const oneGroup = !manyGroups() && lim.groups && lim.groups.length === 1;
+    const finding = S.finding || !!S.find;
+    // A phone on its side has no room for the head: the tabs lead the row.
+    const tabs = head("guide")
+      .match(/<nav class="section-links"[^]*?<\/nav>/)[0]
+      .replace('class="section-links"', 'class="section-links lv-tabs-short"');
+    return `<div class="lv-tbar${finding ? " is-finding" : ""}" role="group" aria-label="Guide controls">${tabs}
+      ${
+        finding
+          ? `<label class="lv-find lv-tbar-find">${icon("search")}<input type="search" placeholder="Find a channel" aria-label="Find a channel by name or number" value="${esc(S.find)}" data-lv-find inputmode="search"></label>
+        <button type="button" class="lv-btn quiet small" data-lv-find-done>Done</button>`
+          : `${oneGroup ? "" : `<button type="button" class="lv-tbar-btn lv-tbar-group" ${manyGroups() ? "data-lv-picker" : "data-lv-groupmenu"} aria-haspopup="dialog"><span class="lv-tbar-k">Show</span><span class="lv-tbar-v">${S.group === "favorites" ? filled("star") : ""}${manyGroups() && regionCode(S.group) ? groupTag(S.group) : esc(groupName())}</span>${icon("down", "lv-tbar-chev")}</button>`}
+        <button type="button" class="lv-tbar-btn lv-tbar-day" data-lv-daymenu aria-haspopup="dialog" aria-label="Day: ${dayLong(d)}"><span class="lv-tbar-v">${dayLabel(d)}</span>${icon("down", "lv-tbar-chev")}</button>
+        <button type="button" class="lv-btn secondary small lv-now" data-lv-now>${icon("clock")}Now</button>
+        <button type="button" class="lv-icon-btn lv-tbar-findbtn" data-lv-find-open aria-label="Find a channel">${icon("search")}</button>`
+      }</div>`;
+  }
+  // A menu as a sheet (a dialog on the desk): the rows, the chosen one checked.
+  function menuDialog(title, rows) {
+    dlg.classList.add("lv-menu-dlg");
+    dlg.innerHTML = `<div class="lv-rule-head"><h2 id="lv-dlg-title">${title}</h2><button type="button" class="lv-dlg-x on-paper" data-lv-close aria-label="Close">${icon("close")}</button></div>
+      <ul class="lv-menu-list">${rows.join("")}</ul>`;
+    openDialog();
+    (dlg.querySelector('[aria-current="true"]') || dlg.querySelector(".lv-menu-row"))?.focus();
+  }
+  const menuRow = (attrs, main, sub, chosen) =>
+    `<li><button type="button" class="lv-menu-row" ${attrs}${chosen ? ' aria-current="true"' : ""}><span><strong>${main}</strong>${sub ? `<small>${sub}</small>` : ""}</span>${chosen ? icon("check", "lv-menu-check") : ""}</button></li>`;
+  function dayMenu() {
+    menuDialog(
+      "Day",
+      dayDates.map((dt, i) => menuRow(`data-lv-day="${i}"`, dayLabel(i), dayShort.format(dt), i === S.day)),
+    );
+  }
+  function groupMenu() {
+    const lim = limits();
+    const opts = [["all", "All channels"]]
+      .concat(
+        lim.groups
+          ? []
+          : [
+              ["favorites", "Favorites"],
+              ["recent", "Recently watched"],
+            ],
+      )
+      .concat(visibleGroups().map((g) => [g, g]));
+    menuDialog(
+      "Show",
+      opts.map(([v, t]) => {
+        const n =
+          v === "all"
+            ? visibleChannels().length
+            : v === "favorites"
+              ? S.favorites.size
+              : v === "recent"
+                ? S.recent.length
+                : visibleChannels().filter((c) => c.group === v).length;
+        return menuRow(
+          `data-lv-group="${esc(v)}"`,
+          `${v === "favorites" ? filled("star") : ""}${esc(t)}`,
+          `${n} ${n === 1 ? "channel" : "channels"}`,
+          S.group === v,
+        );
+      }),
+    );
+  }
+  // A run of short programs: each one, opening its detail.
+  function runMenu(ids, ch) {
+    const ps = ids.map(progById).filter(Boolean);
+    const c = chById(ch);
+    menuDialog(
+      `${span(Math.max(ps[0].at, FROM), Math.min(ps[ps.length - 1].at + ps[ps.length - 1].len, TO))} on ${esc(c.name)}`,
+      ps.map((p) =>
+        menuRow(
+          `data-lv-program="${p.id}"`,
+          esc(p.title),
+          `${span(p.at, p.at + p.len)} · ${mins(p.len)}${d0now(p) ? " · on now" : ""}`,
+          false,
+        ),
+      ),
+    );
+  }
+  const d0now = (p) => p.day === 0 && p.at <= NOW && NOW < p.at + p.len;
   const sectHead = (name, n) =>
     `<div class="lv-sect-head" role="row"><h2 role="rowheader">${name === "Favorites" ? filled("star") : ""}${groupTag(name)}<small>${n.toLocaleString("en-US")}</small></h2></div>`;
   const sectNone = (name) =>
     `<p class="lv-sect-none">${name === "Favorites" ? "Star a channel to keep it here." : "None yet."}</p>`;
   const VIRTUAL_OVER = 120;
+  // A guide cell's key, to find it again once redrawn: its program, a run's programs, or its channel.
+  const cellKey = (el) =>
+    el?.dataset?.lvProgram
+      ? `[data-lv-program="${CSS.escape(el.dataset.lvProgram)}"]`
+      : el?.dataset?.lvRun
+        ? `[data-lv-run="${CSS.escape(el.dataset.lvRun)}"]`
+        : el?.dataset?.lvWatch
+          ? `.lv-chan-link[data-lv-watch="${CSS.escape(el.dataset.lvWatch)}"]`
+          : null;
   let V = null;
   // The rows in view, and six rows' worth either side; spacers above and below keep the scroll its full height.
   function vOffsets() {
@@ -1515,12 +1736,7 @@
     while (i1 < n && off[i1] < y1) i1++;
     if (!force && V.i0 === lo && V.i1 === i1) return false;
     // Focus and the guide's one tab stop survive the redraw.
-    const keyOf = (el) =>
-      el?.dataset?.lvProgram
-        ? `[data-lv-program="${el.dataset.lvProgram}"]`
-        : el?.dataset?.lvWatch
-          ? `.lv-chan-link[data-lv-watch="${el.dataset.lvWatch}"]`
-          : null;
+    const keyOf = cellKey;
     const act = document.activeElement,
       focusKey = win.contains(act) ? keyOf(act) : null;
     V.stop = keyOf(win.querySelector('.lv-cell[tabindex="0"], .lv-chan-link[tabindex="0"]')) || V.stop;
@@ -1565,6 +1781,42 @@
         ${art}<span class="lv-cell-text"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? " · " + esc(progLine(p)) : ""}</small></span>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };
+    // Programs too short for words: a run of two or more is one cell, "+3", that lists them;
+    // one alone keeps its cell, marked, and opens as any program does.
+    const run = (ps) => {
+      const a = Math.max(ps[0].at, FROM),
+        b = Math.min(ps[ps.length - 1].at + ps[ps.length - 1].len, TO);
+      const x = (a - FROM) * ppm,
+        w = (b - a) * ppm - 2;
+      const now = d === 0 && a <= NOW && NOW < b,
+        past = d === 0 && b <= NOW;
+      const names = ps.map((p) => esc(p.title)).join(", ");
+      const rec = !past && ps.some(isRecorded),
+        clash = ps.includes(clashP);
+      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="${ps.length} short programs, ${span(a, b)}: ${names}${rec ? ", one records" : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong><small>${clock(a)}</small></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
+    };
+    const inView = list.filter((p) => p.at + p.len > FROM && p.at < TO);
+    const short = (p) => (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm < SHORT_PX;
+    const drawn = [];
+    // Everywhere: on the desk and the TV a few minutes' program is a sliver too.
+    for (let i = 0; i < inView.length;) {
+      let j = i;
+      // A run is back to back: a gap (nothing listed) ends it.
+      while (j < inView.length && short(inView[j]) && (j === i || inView[j].at <= inView[j - 1].at + inView[j - 1].len))
+        j++;
+      if (j - i >= 2) {
+        drawn.push(run(inView.slice(i, j)));
+        i = j;
+      } else {
+        // A narrow one (under 120px) gives its title the time line's room.
+        const w = (Math.min(inView[i].at + inView[i].len, TO) - Math.max(inView[i].at, FROM)) * ppm;
+        const p = inView[i],
+          records = isRecorded(p) && !(d === 0 && p.at + p.len <= NOW);
+        const extra = short(p) ? ` is-short${records ? " is-rec" : ""}` : isPhone() && w < 120 ? " is-narrow" : "";
+        drawn.push(cell(inView[i]).replace('class="lv-cell', 'class="lv-cell' + extra));
+        i++;
+      }
+    }
     const lastEnd = list.length ? Math.max(...list.map((p) => p.at + p.len)) : FROM;
     const runOut =
       c.guide === null
@@ -1574,25 +1826,38 @@
           : "";
     return `<div class="lv-row${c.offline ? " is-offline" : ""}" role="row" aria-rowindex="${i + 1}">
       <div class="lv-chan" role="rowheader">
-        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}">${logo(c)}<span class="lv-chan-text"><b>${esc(c.num)}</b><span>${esc(c.name)}</span>${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
+        <a class="lv-chan-link" href="#live/watch/${c.id}" data-lv-watch="${c.id}" tabindex="-1" aria-label="${watchLabel(c)}"><span class="lv-chan-plate">${logo(c)}${c.offline ? `<i class="lv-off-badge">${icon("offline")}</i>` : ""}</span><span class="lv-chan-text"><b>${esc(c.num)}</b><span class="lv-chan-name">${twinTag(c)}<span>${esc(c.name)}</span></span>${c.offline ? '<small class="lv-off">Offline</small>' : on !== null ? `<small class="lv-oncast">${icon("cast")}<span>${esc(devName(on))}</span></small>` : ""}</span></a>
         <button type="button" class="lv-star" data-lv-star="${c.id}" aria-pressed="${fav}" aria-label="${fav ? "Remove" : "Add"} ${esc(c.name)} ${fav ? "from" : "to"} Favorites" tabindex="-1">${fav ? filled("star") : icon("star")}</button>
       </div>
-      <div class="lv-track">${list
-        .filter((p) => p.at + p.len > FROM && p.at < TO)
-        .map(cell)
-        .join("")}${runOut}</div>
+      <div class="lv-track">${drawn.join("")}${runOut}</div>
     </div>`;
   }
   // One stop in the tab order for the whole guide; the arrows move within it.
-  // Where today's guide opens and where Now goes back to: the half hour at least 30 minutes before now.
-  const nowLeft = () => (Math.floor((NOW - 30) / 30) * 30 - FROM) * PPM();
+  // Where today's guide opens and where Now goes back to: the half hour at least 30 minutes before now;
+  // on a phone the half hour at or before it, so what's on starts at the left with its title.
+  const nowLeft = () => (Math.floor((NOW - (isPhone() ? 0 : 30)) / 30) * 30 - FROM) * PPM();
   let keepTitles = () => {};
+  // The guide's height on phones and short windows: one handler, for whichever guide is drawn.
+  let fillGuide = () => {};
+  addEventListener("resize", () => fillGuide());
   function mountGuide(focusId, keepX) {
     const g = view.querySelector("[data-lv-guide]");
     if (!g) return;
     const sc = g.querySelector(".lv-guide-scroll");
+    // Phones and short windows: the guide takes the rest of the window, down to the bottom bar, so the
+    // page itself doesn't scroll and the controls above stay put.
+    fillGuide = () => {
+      if (!sc.isConnected) return;
+      if (!matchMedia("(max-width: 680px), (max-height: 500px)").matches || window.boshTV?.on) {
+        sc.style.height = "";
+        return;
+      }
+      const bar = matchMedia("(max-width: 680px)").matches ? document.querySelector(".rail")?.offsetHeight || 0 : 0;
+      sc.style.height = Math.max(200, innerHeight - (sc.getBoundingClientRect().top + scrollY) - bar) + "px";
+    };
+    fillGuide();
     const nowX = (NOW - FROM) * PPM();
-    // Today opens at the half hour at least 30 minutes before now, so what's on keeps its title; another day at 6 PM.
+    // Today opens where Now goes back to (nowLeft), so what's on keeps its title; another day at 6 PM.
     const target = S.day === 0 ? nowLeft() : (18 * 60 - FROM) * PPM();
     sc.scrollLeft = keepX ?? target;
     // A section's heading spans what's in view, not the whole day.
@@ -1634,7 +1899,8 @@
       for (const [c, x, w] of tiles) {
         const clip = Math.max(0, Math.min(x0 - x, w - 72));
         c.style.setProperty("--clip", clip + "px");
-        c.classList.toggle("is-clipped", clip > 0 && w - clip < 160);
+        // What's left of it in view; a phone keeps the time line down to 120px.
+        c.classList.toggle("is-clipped", clip > 0 && w - clip < (isPhone() ? 120 : 160));
       }
     };
     keepTitles = keep;
@@ -1651,6 +1917,8 @@
     const cells = [...g.querySelectorAll(".lv-cell, .lv-chan-link")];
     const first =
       (focusId && g.querySelector(`[data-lv-program="${focusId}"]`)) ||
+      // A program folded into a run of short ones: the run.
+      (focusId && g.querySelector(`[data-lv-run~="${focusId}"]`)) ||
       g.querySelector(".lv-cell.is-now") ||
       g.querySelector(".lv-cell:not(.is-past)") ||
       cells[0];
@@ -1670,13 +1938,11 @@
     // A long list draws the next rows itself when focus reaches the window's edge, then carries on from the same cell.
     const step = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
     if (V && step && !rows[rows.indexOf(row) + step]) {
-      const sel = from.dataset.lvProgram
-        ? `[data-lv-program="${from.dataset.lvProgram}"]`
-        : `.lv-chan-link[data-lv-watch="${from.dataset.lvWatch}"]`;
+      const sel = cellKey(from);
       const sc = g.querySelector(".lv-guide-scroll");
       sc.scrollTop += step * 4 * V.rh;
       keepTitles(fillWindow(true));
-      from = g.querySelector(sel) || from;
+      from = (sel && g.querySelector(sel)) || from;
       row = from.closest(".lv-row");
       rows = [...g.querySelectorAll(".lv-row")];
     }
@@ -1790,7 +2056,7 @@
         <a class="lv-card-main" href="#live/watch/${c.id}" aria-label="${watchLabel(c)}${p ? `: ${esc(p.title)}, ${p.at + p.len - NOW} minutes left` : ""}">
           <span class="lv-card-art">${wk ? `<img src="${esc(wk.art)}" alt="" loading="lazy" onerror="this.parentNode.querySelector('.lv-logo')?.classList.replace('is-badge','is-plate');this.remove()">` : ""}${logo(c, wk ? "is-badge" : "is-plate")}
             ${p && isRecorded(p) ? `<span class="lv-card-rec">${recMark()}</span>` : ""}${c.offline ? `<span class="lv-card-off">${icon("offline")}Offline</span>` : castOf(c.id) !== null ? `<span class="lv-card-cast">${icon("cast")}On ${esc(devName(castOf(c.id)))}</span>` : ""}</span>
-          <span class="lv-card-text"><small class="lv-card-ch">${esc(chLabel(c))}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
+          <span class="lv-card-text"><small class="lv-card-ch">${esc(chLabel(c))}${twinTag(c)}</small><strong>${p ? esc(p.title) : c.guide === null ? "No guide" : "Nothing listed"}</strong>
             <small>${p ? `${progLine(p) ? esc(progLine(p)) + " · " : ""}${p.at + p.len - NOW} min left` : "&nbsp;"}</small></span>
           ${p ? `<span class="lv-card-progress" aria-hidden="true"><span style="width:${pct}%"></span></span>` : ""}
           <span class="lv-card-next">${n ? `<b>${clock(n.at)}</b> ${esc(n.title)}` : "&nbsp;"}</span>
@@ -1829,7 +2095,7 @@
   document.body.append(dlg);
   let dlgReturn = null;
   dlg.addEventListener("close", () => {
-    dlg.classList.remove("lv-picker-dlg");
+    dlg.classList.remove("lv-picker-dlg", "lv-menu-dlg");
     // A dialog opened from its address leaves it when it closes.
     if (/^#live\/(program|rule)\//.test(location.hash)) {
       const back = dlg.dataset.back || "#live";
@@ -2504,7 +2770,7 @@
     const on = castOf(c.id),
       to = playsTo();
     if (on !== null) return `${esc(chLabel(c))}, playing on ${esc(devName(on))}: open its remote`;
-    return `Watch ${esc(chLabel(c))}${to !== null ? ` on ${esc(devName(to))}` : ""}${c.offline ? ", offline" : ""}`;
+    return `Watch ${esc(chLabel(c))}${isTwin(c) ? `, ${esc(regionName(c.region))}` : ""}${to !== null ? ` on ${esc(devName(to))}` : ""}${c.offline ? ", offline" : ""}`;
   }
   // The program dialog's Watch: where Play goes, with a ▾ for just this time, as a work's Play has.
   function watchButton(c) {
@@ -3436,12 +3702,45 @@
       dlg.close();
       return;
     }
+    const runCell = t.closest("[data-lv-run]");
+    if (runCell) {
+      dlgReturn = runCell;
+      return runMenu(
+        runCell.dataset.lvRun.split(" "),
+        runCell.closest(".lv-row").querySelector("[data-lv-watch]").dataset.lvWatch,
+      );
+    }
+    if (t.closest("[data-lv-daymenu]")) {
+      dlgReturn = t.closest("[data-lv-daymenu]");
+      return dayMenu();
+    }
+    if (t.closest("[data-lv-groupmenu]")) {
+      dlgReturn = t.closest("[data-lv-groupmenu]");
+      return groupMenu();
+    }
+    if (t.closest("[data-lv-find-open]")) {
+      S.finding = true;
+      route();
+      view.querySelector(".lv-tbar [data-lv-find]")?.focus();
+      return;
+    }
+    if (t.closest("[data-lv-find-done]")) {
+      S.finding = false;
+      S.find = "";
+      route();
+      view.querySelector("[data-lv-find-open]")?.focus();
+      return;
+    }
     const prog = t.closest("[data-lv-program]");
     if (prog) {
+      // From a menu (a run of short programs), the dialog becomes the program's, as Also airs does.
+      const inDialog = dlg.contains(prog);
       e.preventDefault();
       const p = progById(prog.dataset.lvProgram);
       if (!p) return;
-      dlgReturn = prog;
+      dlg.classList.remove("lv-menu-dlg");
+      if (inDialog) dlg.scrollTop = 0;
+      else dlgReturn = prog;
       history.pushState(null, "", `#live/program/${p.id}`);
       shownHashFix();
       programDialog(p);
@@ -3477,7 +3776,7 @@
       dlg.close();
       route();
       const chip = view.querySelector(`.lv-groups [data-lv-group="${CSS.escape(S.group)}"]`);
-      chip?.focus({ preventScroll: true });
+      (chip?.offsetParent ? chip : view.querySelector(".lv-tbar-group"))?.focus({ preventScroll: true });
       chip?.scrollIntoView({ block: "nearest", inline: "nearest" });
       return;
     }
@@ -3495,6 +3794,10 @@
     }
     const day = t.closest("[data-lv-day]");
     if (day && day.getAttribute("aria-disabled") !== "true") {
+      if (dlg.contains(day)) {
+        dlgReturn = null;
+        dlg.close();
+      }
       location.hash = Number(day.dataset.lvDay) ? `#live/day-${day.dataset.lvDay}` : "#live";
       return;
     }
@@ -3636,11 +3939,11 @@
     const sc = view.querySelector(".lv-guide-scroll");
     if (!sc || !view.querySelector("[data-lv-guide]")) return;
     const x = sc.scrollLeft,
-      back = dlgReturn?.dataset?.lvProgram;
+      back = cellKey(dlgReturn);
     view.innerHTML = guidePage();
     mountGuide(undefined, x);
-    // The dialog gives focus back to the same program, now redrawn.
-    if (back) dlgReturn = view.querySelector(`[data-lv-program="${CSS.escape(back)}"]`) || dlgReturn;
+    // The dialog gives focus back to the same program (or run), now redrawn.
+    if (back) dlgReturn = view.querySelector(back) || dlgReturn;
   }
   document.addEventListener("input", (e) => {
     const pq = e.target.closest("[data-lv-pickq]");
@@ -3656,7 +3959,8 @@
     const sc = view.querySelector(".lv-guide-scroll")?.scrollLeft;
     view.innerHTML = location.hash.startsWith("#live/channels") ? channelsPage() : guidePage();
     if (view.querySelector("[data-lv-guide]")) mountGuide(undefined, sc);
-    const nf = view.querySelector("[data-lv-find]");
+    // The same field again: the toolbar's on a phone, else the one above the guide.
+    const nf = view.querySelector(f.closest(".lv-tbar") ? ".lv-tbar [data-lv-find]" : "[data-lv-find]");
     nf.focus();
     nf.setSelectionRange(pos, pos);
   });

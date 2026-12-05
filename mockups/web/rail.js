@@ -17,7 +17,10 @@
     choice = localStorage.getItem(key);
   } catch {}
   if (choice !== "expanded" && choice !== "collapsed") choice = null;
-  const collapsed = () => (choice ? choice === "collapsed" : narrow.matches);
+  // A short window (a phone on its side) keeps to the icons whatever was chosen, so the page gets the
+  // width its rows need; the choice stands for when the window is tall again.
+  const short = matchMedia("(min-width: 681px) and (max-height: 500px)");
+  const collapsed = () => short.matches || (choice ? choice === "collapsed" : narrow.matches);
 
   let toggle = null,
     rail = null;
@@ -35,6 +38,10 @@
       apply();
       settled();
     }
+  });
+  short.addEventListener("change", () => {
+    apply();
+    settled();
   });
 
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
@@ -130,6 +137,8 @@
     const altGr =
       e.getModifierState?.("AltGraph") || (!mac && e.ctrlKey && e.altKey) || (mac && e.altKey && !e.ctrlKey);
     if (e.key !== "[" || e.repeat || e.metaKey || e.defaultPrevented) return;
+    // A short window keeps to the icons: the key changes nothing, so it keeps the choice as it was.
+    if (short.matches) return;
     if (!altGr && (e.ctrlKey || e.altKey)) return;
     if (e.target.closest?.('input,textarea,select,[contenteditable],dialog[open],[aria-modal="true"]')) return;
     // An open menu is placed beside its button; moving the page would leave it behind.
@@ -151,7 +160,9 @@
     tip.hidden = true;
     document.body.append(tip);
     apply();
-    toggle.addEventListener("click", () => set(collapsed() ? "expanded" : "collapsed"));
+    toggle.addEventListener("click", () => {
+      if (!short.matches) set(collapsed() ? "expanded" : "collapsed");
+    });
     document.addEventListener("keydown", keyed);
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || !tipFor) return;
