@@ -94,8 +94,9 @@ pub enum EventType {
     /// Works changed after their scan (matched, refreshed in their
     /// library's language, or their pictures fetched): `libraries`, the
     /// ids of those they're in that the viewer sees (empty when only works
-    /// in no library changed); or, without `libraries`, works in any
-    /// library may have changed.
+    /// in no library changed), and `library` too when that's one and only
+    /// works in it changed; or, without `libraries`, works in any library
+    /// may have changed.
     WorksChanged,
     /// A box set changed (its name, summary, parts, poster, or whether it's
     /// hidden): its `box_set` id. Pages showing it ask for it again; a
@@ -932,12 +933,17 @@ mod tests {
             "no limits"
         );
 
+        assert!(!kept.data.contains("\"library\""), "two libraries: no `library`");
+        let one = Kept::new(7, 0, &Event::works_changed(&[kids], false).unwrap());
+        assert!(one.data.contains(&format!("\"library\":\"{kids}\"")), "one library, as before: {}", one.data);
+
         // Of works in no library too: everyone's, naming what each sees.
         let elsewhere = Event::works_changed(&[films], true).unwrap();
         assert!(elsewhere.audience.includes(&alex, Some(&none)));
         let kept = Kept::new(6, 0, &elsewhere);
         assert_eq!(libraries(kept.data_for(&alex, Some(&only_kids))), serde_json::json!([]));
         assert!(kept.data_for(&alex, Some(&only_kids)).contains("\"seq\":6"));
+        assert!(!kept.data.contains("\"library\""), "not only its library's works changed");
     }
 
     async fn next(stream: &mut (impl Stream<Item = Result<SseEvent, Infallible>> + Unpin)) -> Option<String> {

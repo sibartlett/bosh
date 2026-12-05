@@ -201,6 +201,9 @@ async fn scans_queued(state: &AppState, locations: &[Uuid]) -> Option<HashSet<Uu
     }
 }
 
+/// How soon the scans waiting are read again when they couldn't be read.
+const WAITS_READ_AGAIN: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// The scans waiting for a later time (a retry, or a wait their scan
 /// asked for), by location, with when each wait ends (by the clock's
 /// `elapsed`), soonest first; None when the queue can't be read.
@@ -227,7 +230,11 @@ pub(crate) async fn send_scans_queued(
     mut changes: tokio::sync::mpsc::UnboundedReceiver<jobs::QueueChange>,
     state: AppState,
 ) {
-    let mut waiting = scans_waiting(&state).await.unwrap_or_default();
+    let mut read = scans_waiting(&state).await;
+    // Unread, the waits are read again in a while, as well as at the next
+    // change.
+    let mut unread = read.is_none();
+    let mut waiting = read.take().unwrap_or_default();
     loop {
         let left = waiting.first().map(|(_, at)| at.saturating_sub(state.context.clock().elapsed()));
         tokio::select! {
@@ -241,6 +248,7 @@ pub(crate) async fn send_scans_queued(
             }
             // A wait ran out: told below.
             () = tokio::time::sleep(left.unwrap_or_default()), if left.is_some() => {}
+            () = tokio::time::sleep(WAITS_READ_AGAIN), if unread => {}
         }
         // Every wait run out by now, however many ended together: each
         // scan due is told. One the queue doesn't find due yet (its clock
@@ -252,20 +260,25 @@ pub(crate) async fn send_scans_queued(
         }
         // A change may have set a wait, or ended one; unread, those known
         // are kept.
-        if let Some(read) = scans_waiting(&state).await {
-            waiting = read;
+        match scans_waiting(&state).await {
+            Some(read) => {
+                waiting = read;
+                unread = false;
+            }
+            None => unread = true,
         }
     }
 }
 
 /// Sends `scan_queued` for `location`, as its scan is in the queue now;
-/// `if_queued`, only if one is.
+/// `if_queued`, not if the queue says none is (its wait not over by its
+/// own clock: it's read again and waited for).
 async fn tell_scan_queued(state: &AppState, location: Uuid, if_queued: bool) {
     let scanning =
         state.scans.get().is_some_and(|(scanner, _)| scanner.progress().iter().any(|p| p.location == location));
     let queued =
         if scanning { Some(true) } else { scans_queued(state, &[location]).await.map(|q| q.contains(&location)) };
-    if if_queued && queued != Some(true) {
+    if if_queued && queued == Some(false) {
         return;
     }
     let library = match state.catalog.library_of_location(location).await {

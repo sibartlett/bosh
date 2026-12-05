@@ -411,8 +411,9 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   none of them. Without `libraries` (a collection's rules changed), works
   in any library may have changed. Pages showing the works refresh:
   their titles, pictures and credits, and what's waiting for a match
-  ([scanning.md](scanning.md#progress)). An event naming one library
-  also has it as `library`, as before `libraries`. `library_changed`,
+  ([scanning.md](scanning.md#progress)). An event naming one library,
+  and about no works in none, also has it as `library`, as before
+  `libraries`. `library_changed`,
   `scan_started`, `scan_finished` and `scan_queued` go to those who see
   the library, and `works_changed` as said above
   ([accounts.md](accounts.md#limits)); limits are read again as events

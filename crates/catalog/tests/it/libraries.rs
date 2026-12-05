@@ -221,6 +221,15 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     }
     tx.commit().await.unwrap();
 
+    // Where works are held: each library once, in order; a work that's
+    // gone (or never was) is in no page, so counts for nothing.
+    let held = catalog.libraries_holding(&[heat, toy_story, extra]).await.unwrap();
+    let mut both = vec![movies, kids];
+    both.sort();
+    assert_eq!((held.libraries, held.elsewhere), (both, false));
+    let gone = catalog.libraries_holding(&[Uuid::from_u128(99)]).await.unwrap();
+    assert_eq!((gone.libraries, gone.elsewhere), (Vec::new(), false), "a work that isn't there");
+
     let all = [movies, kids, empty];
     let counts = catalog.library_work_counts(&Access::everything(), &all).await.unwrap();
     assert_eq!((counts[&movies], counts[&kids], counts[&empty]), (2, 1, 0));
