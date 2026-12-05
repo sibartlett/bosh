@@ -71,6 +71,9 @@ pub struct FakeShow {
     pub creators: &'static [(u64, &'static str)],
     /// Its age rating in the United States.
     pub rating: &'static str,
+    /// Its age ratings in other countries: (country, rating), before the
+    /// United States'.
+    pub ratings: &'static [(&'static str, &'static str)],
     pub seasons: Vec<FakeSeason>,
 }
 
@@ -109,6 +112,7 @@ impl FakeShow {
             cast: &[],
             creators: &[],
             rating: "",
+            ratings: &[],
             seasons: Vec::new(),
         }
     }
@@ -568,9 +572,9 @@ fn show_details(show: &FakeShow) -> Value {
             })).collect::<Vec<Value>>(),
             "crew": [],
         },
-        "content_ratings": {"results": if show.rating.is_empty() { Vec::new() } else {
-            vec![json!({"iso_3166_1": "US", "rating": show.rating})]
-        }},
+        "content_ratings": {"results": show.ratings.iter().map(|(country, rating)| json!({"iso_3166_1": country, "rating": rating}))
+            .chain((!show.rating.is_empty()).then(|| json!({"iso_3166_1": "US", "rating": show.rating})))
+            .collect::<Vec<Value>>()},
         "external_ids": {"imdb_id": show.imdb, "tvdb_id": show.tvdb},
         "images": {
             "posters": [{"file_path": format!("/tvposter{}.jpg", show.id), "iso_639_1": "en"}],

@@ -115,6 +115,62 @@ fn in_table(country: &str, kind: &str, rating: &str) -> Option<u8> {
         .map(|(_, _, _, age)| *age)
 }
 
+/// The rating a work takes from those a source gives (`ratings`, each with
+/// its country, which `country_of` reads, and its rating, `rating_of`):
+/// `country`'s (the library's), else the US's, else the one of the
+/// first country by its code, so the same ratings always give the same
+/// one, in whatever order they come; a rating without a country (an
+/// NFO's bare one, in the owner's own system) comes before those
+/// ([catalog.md](../../../specs/catalog.md#content-ratings)). A rating
+/// is taken over one that says the work has none ("NR"), which is taken
+/// only when there's nothing else; a blank one counts as none. Whichever
+/// is taken is stored with its own country, so it's read by that
+/// country's table.
+pub fn choose<'a, T>(
+    ratings: &'a [T],
+    country: &str,
+    country_of: impl Fn(&T) -> Option<&str>,
+    rating_of: impl Fn(&T) -> &str,
+) -> Option<&'a T> {
+    let pick = |keep: fn(&str) -> bool| {
+        let given = || ratings.iter().filter(|r| keep(rating_of(r)));
+        let of = |wanted: &str| given().find(|r| country_of(r).is_some_and(|c| c.eq_ignore_ascii_case(wanted)));
+        of(country).or_else(|| of("US")).or_else(|| {
+            given().min_by_key(|r| {
+                let country = country_of(r);
+                (country.is_some(), country.map(str::to_ascii_uppercase))
+            })
+        })
+    };
+    pick(|r| !is_unrated(r)).or_else(|| pick(|r| !r.trim().is_empty()))
+}
+
+/// Whether a refresh puts `found` (a rating and its country) in place of
+/// `current`'s, for a work wanted in `wanted`: a rating over one saying
+/// there's none ("NR"), never the other way; else one from the same
+/// country, or from one `choose` prefers. A current rating without a
+/// country is taken as the wanted country's, as ratings were before they
+/// stood in from others.
+pub fn prefers(found: (&str, &str), current: (Option<&str>, &str), wanted: &str) -> bool {
+    let ((found_country, found_rating), (current_country, current_rating)) = (found, current);
+    match (is_unrated(found_rating), is_unrated(current_rating)) {
+        (false, true) => return true,
+        (true, false) => return false,
+        _ => {}
+    }
+    let current_country = current_country.filter(|c| !c.trim().is_empty()).unwrap_or(wanted);
+    let rank = |country: &str| {
+        if country.eq_ignore_ascii_case(wanted) {
+            0
+        } else if country.eq_ignore_ascii_case("US") {
+            1
+        } else {
+            2
+        }
+    };
+    current_country.eq_ignore_ascii_case(found_country) || rank(found_country) < rank(current_country)
+}
+
 /// Whether the table has `country`'s ratings.
 pub fn has_country(country: &str) -> bool {
     TABLE.iter().any(|(c, ..)| c.eq_ignore_ascii_case(country))
@@ -232,6 +288,42 @@ pub fn countries_with(rating: &str) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rating_is_chosen_by_the_librarys_country_then_the_us_then_the_first() {
+        let pick = |ratings: &[(&str, &str)], country: &str| {
+            choose(ratings, country, |(c, _)| Some(*c), |(_, r)| r).map(|(c, r)| (c.to_string(), r.to_string()))
+        };
+        let both = [("US", "TV-14"), ("CA", "14+")];
+        assert_eq!(pick(&both, "CA"), Some(("CA".into(), "14+".into())));
+        assert_eq!(pick(&both, "ca"), Some(("CA".into(), "14+".into())));
+        assert_eq!(pick(&[("GB", "15"), ("US", "TV-14")], "CA"), Some(("US".into(), "TV-14".into())));
+        assert_eq!(pick(&[("GB", "15"), ("DE", "16")], "CA"), Some(("DE".into(), "16".into())), "by code");
+        assert_eq!(pick(&[("US", "NR"), ("GB", "15")], "CA"), Some(("GB".into(), "15".into())), "a rating over NR");
+        assert_eq!(pick(&[("GB", "NR"), ("US", "NR")], "CA"), Some(("US".into(), "NR".into())), "NR when that's all");
+        assert_eq!(pick(&[("CA", " "), ("US", "TV-14")], "CA"), Some(("US".into(), "TV-14".into())), "blank is none");
+        assert_eq!(pick(&[], "CA"), None);
+        let local = [(None, "R"), (Some("DE"), "16")];
+        assert_eq!(
+            choose(&local, "CA", |(c, _)| *c, |(_, r)| r),
+            Some(&(None, "R")),
+            "one without a country, the owner's own, before another country's"
+        );
+    }
+
+    #[test]
+    fn a_rating_gives_way_only_to_one_preferred() {
+        assert!(prefers(("CA", "14+"), (Some("US"), "TV-14"), "CA"));
+        assert!(prefers(("US", "TV-14"), (Some("DE"), "16"), "CA"));
+        assert!(prefers(("US", "TV-MA"), (Some("US"), "TV-14"), "CA"), "the same country's, as it changes");
+        assert!(!prefers(("US", "TV-14"), (Some("CA"), "14+"), "CA"), "a library's country's rating stays");
+        assert!(!prefers(("DE", "16"), (Some("GB"), "15"), "CA"));
+        assert!(!prefers(("DE", "16"), (Some("US"), "TV-14"), "CA"));
+        assert!(prefers(("US", "TV-14"), (Some("CA"), "NR"), "CA"), "a rating over none");
+        assert!(!prefers(("CA", "NR"), (Some("US"), "TV-14"), "CA"), "never none over a rating");
+        assert!(!prefers(("US", "TV-14"), (None, "14+"), "CA"), "without a country: the wanted one's");
+        assert!(prefers(("CA", "18+"), (None, "14+"), "CA"));
+    }
 
     #[test]
     fn a_rating_is_read_by_the_country_it_was_given_in() {

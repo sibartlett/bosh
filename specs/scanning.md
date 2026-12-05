@@ -806,8 +806,10 @@ For an identified work, in the library's language and country
 - **Fields** the provider has, written where their current value comes
   from a source the provider outranks or equals
   ([catalog.md](catalog.md#where-values-come-from)).
-- **Content ratings** in the library's country, with the provider's
-  others kept for profiles that use another system.
+- **Content ratings** in the library's country, else the United
+  States', else another's, by [catalog.md](catalog.md#content-ratings)'s
+  rule, with the provider's others kept for profiles that use another
+  system.
 - **People** with their roles and pictures, merged by provider id
   ([catalog.md](catalog.md#people)).
 - **Artwork**: each kind's candidates, in the library's language first,
