@@ -45,8 +45,8 @@ removed with `run.py cleanup`, which removes only libraries with that name whose
 |---|---|---|
 | `server` | `BOSH_FI_SERVER` | Bosh's address, `http://…:2674` or `https://…` |
 | `verify_tls` | | `false` to accept a certificate the computer doesn't trust (a self-signed one) |
-| `bench_user.name`, `.password` | `BOSH_FI_BENCH_NAME`, `BOSH_FI_BENCH_PASSWORD` | The bench user; or `.token` (`BOSH_FI_BENCH_TOKEN`), a tool token made for its profile |
-| `admin.name`, `.password` | `BOSH_FI_ADMIN_NAME`, `BOSH_FI_ADMIN_PASSWORD` | An administrator, only for `--scan-test-library` and `cleanup`; or `.token` (`BOSH_FI_ADMIN_TOKEN`) where two-step sign-in is on |
+| `bench_user.name`, `.password` | `BOSH_FI_BENCH_NAME`, `BOSH_FI_BENCH_PASSWORD` | The bench user |
+| `admin.name`, `.password` | `BOSH_FI_ADMIN_NAME`, `BOSH_FI_ADMIN_PASSWORD` | An administrator, only for `--scan-test-library` and `cleanup`. The script signs in as the web client does, with a name and password, so an administrator with two-step sign-in can't be used: make another for the run |
 | `ssh.target`, `.key`, `.port` | `BOSH_FI_SSH`, `BOSH_FI_SSH_KEY` | `user@host` for SSH, the key's path, and the port if not 22 |
 | `ssh.disks` | | The media disks, for the disks' activity and `--wait-for-disk-sleep` |
 | `test_library.folder`, `.kind` | `BOSH_FI_TEST_FOLDER` | The test folder, as the server sees it; its kind, `movies` (the default), `shows` or `videos` |
@@ -74,7 +74,8 @@ tools/first-impression/run.py compare bench-results/<before>.json bench-results/
 
 `--only scan,posters,pages,play,live,web` runs some of it, `--runs` and `--idle` override the config, and `--commit`
 records the commit measured, which the server doesn't say. Results go to `bench-results/` at the repository root
-(`--out` for another folder).
+(`--out` for another folder); a second run on a day adds `-2` to the name. Stopped early (^C, an error), a run still
+writes what it measured.
 
 ## What each measurement is
 
@@ -85,8 +86,8 @@ Times run from the request going out to the moment named.
   four times a second. Run 1 is the real first scan; later runs find the metadata provider's answers and the pictures
   in the server's caches. A server with no metadata provider never identifies: the run stops waiting once nothing has
   changed for `--scan-stall` seconds.
-- **First posters** (`posters.*`): Home's (or the library's first page's) answer and its first 20 posters, six at a
-  time as a browser fetches them.
+- **First posters** (`posters.*`): Home's answer, its hero's backdrop and its first 20 posters, or the library's
+  first page and its first 20 posters, six at a time as a browser fetches them.
 - **Home and the library's home** (`pages.*.cold`, `.warm`): the first request after `idle_seconds` with nothing
   asked, then the same again at once.
 - **A library page** (`pages.browse`): 100 titles, filtered by its biggest genre and not started. The server sorts
@@ -94,12 +95,14 @@ Times run from the request going out to the moment named.
 - **Play start** (`play.direct.*`, `play.convert.*`): from asking to play to the decision; for direct play, to the
   file's first byte and its first MiB (a browser reads the start of the file before its first frame); for a
   conversion, to the first media segment (and the init, for fMP4). A conversion is asked as a phone away from home
-  would: 4 Mbps for a copy over 720 lines, 2 Mbps over 480, a smaller picture below that. Each `cold` play is of a
-  title this run hasn't read; `warm` is the same title again at once.
+  would: 4 Mbps for a copy over 720 lines, 2 Mbps over 480, a smaller picture below that; a play the server doesn't
+  convert isn't counted. Each `cold` play is of a title this run hasn't read; `warm` is the same title again at once.
+  Which titles play as they are is asked before any is timed, on a device of its own (the container isn't shown to
+  a member), so a direct play's cold decision follows an earlier one for the same title; its file isn't read by it.
 - **Live TV** (`live.*`): the guide for 100 channels and the next 3 hours; a channel asked to its first stream bytes
   (MPEG-TS) or first segment (HLS), each after the one before.
 - **The web app's first load** (`web.cold`, `web.cached`): `index.html`, the scripts, styles and icons it names,
-  then Home's API requests in the order the web client can make them, then the first 20 posters; and the same again
+  then Home's API requests in the order the web client can make them, then the hero's backdrop and first 20 posters; and the same again
   with a browser's cache (hashed files from it, the rest checked with their ETag). It's a model, not a browser:
   scripts the page loads later, fonts and the event stream aren't counted, and `HOME_API_STEPS` in the script is kept
   by hand.

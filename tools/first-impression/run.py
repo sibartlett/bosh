@@ -16,7 +16,7 @@ Nothing is written to the server unless asked for, by these flags:
 
     --scan-test-library            adds a library of the folder named in the
                                    config, times its first scan, and removes
-                                   it (an administrator's sign-in or token)
+                                   it (an administrator's sign-in)
     --play-as-bench-user           plays titles as the bench user, who must be
                                    a member (never an administrator), so
                                    nobody else's watch history changes
@@ -105,10 +105,8 @@ def load_config(path):
         cfg["server"] = env("BOSH_FI_SERVER")
     put("bench_user", "name", env("BOSH_FI_BENCH_NAME"))
     put("bench_user", "password", env("BOSH_FI_BENCH_PASSWORD"))
-    put("bench_user", "token", env("BOSH_FI_BENCH_TOKEN"))
     put("admin", "name", env("BOSH_FI_ADMIN_NAME"))
     put("admin", "password", env("BOSH_FI_ADMIN_PASSWORD"))
-    put("admin", "token", env("BOSH_FI_ADMIN_TOKEN"))
     put("ssh", "target", env("BOSH_FI_SSH"))
     put("ssh", "key", env("BOSH_FI_SSH_KEY"))
     put("test_library", "folder", env("BOSH_FI_TEST_FOLDER"))
@@ -160,7 +158,6 @@ class Http:
                 self.context.check_hostname = False
                 self.context.verify_mode = ssl.CERT_NONE
         self.cookie = None
-        self.token = None
         self.local = threading.local()
 
     def _conn(self):
@@ -195,9 +192,7 @@ class Http:
         (then the connection is closed, as the stream may go on)."""
         path = self.path_of(url)
         h = {"Accept-Encoding": "identity"}
-        if auth and self.token:
-            h["Authorization"] = f"Bearer {self.token}"
-        elif auth and self.cookie:
+        if auth and self.cookie:
             h["Cookie"] = self.cookie
         if method not in ("GET", "HEAD"):
             h["X-Requested-With"] = "web"
@@ -217,18 +212,23 @@ class Http:
                 # a new one, timed afresh.
                 self._drop()
                 if attempt:
-                    raise
+                    raise Failed(f"{method} {url.split('?')[0]}: the server closed the connection") from None
                 continue
-            except OSError:
+            except (OSError, http.client.HTTPException) as e:
                 self._drop()
-                raise
-            # The headers can come before the file is read: time the body's
-            # first byte, which can't.
-            payload = r.read(1) if max_bytes != 0 else b""
-            first = (time.perf_counter() - started) * 1000
-            if payload:
-                payload += r.read() if max_bytes is None else r.read(max_bytes - 1)
-            total = (time.perf_counter() - started) * 1000
+                raise Failed(f"{method} {url.split('?')[0]}: {e.__class__.__name__}") from e
+            try:
+                # The headers can come before the file is read: time the
+                # body's first byte, which can't.
+                payload = r.read(1) if max_bytes != 0 else b""
+                first = (time.perf_counter() - started) * 1000
+                if payload:
+                    payload += r.read() if max_bytes is None else r.read(max_bytes - 1)
+                total = (time.perf_counter() - started) * 1000
+            except (OSError, http.client.HTTPException) as e:
+                # A connection left mid-answer can't take another request.
+                self._drop()
+                raise Failed(f"{method} {url.split('?')[0]}: {e.__class__.__name__} reading the answer") from e
             if max_bytes is not None or r.getheader("connection", "").lower() == "close":
                 self._drop()
             heads = {k.lower(): v for k, v in r.getheaders()}
@@ -245,11 +245,9 @@ class Http:
         return a
 
     def sign_in(self, creds, what):
-        if creds.get("token"):
-            self.token = creds["token"]
-            return self.api("GET", "/api/v1/me").json()
+        # A session, as the web client has: the routes timed take no token.
         if not creds.get("name") or not creds.get("password"):
-            raise SystemExit(f"{what}: give a name and password, or a token (see README.md)")
+            raise SystemExit(f"{what}: give a name and password (see README.md)")
         a = self.request(
             "POST", "/api/v1/auth/sign-in", body={"name": creds["name"], "password": creds["password"]}, auth=False
         )
@@ -328,6 +326,7 @@ class Ssh:
                 "echo '== os'; grep -E '^PRETTY_NAME=' /etc/os-release 2>/dev/null",
                 "echo '== package'; grep -E '^version=' /var/packages/bosh/INFO 2>/dev/null",
                 "echo '== gpu'; ls /dev/dri 2>/dev/null",
+                "true",  # a fact missing (no /dev/dri) mustn't fail the rest
             ]
         )
         out = self.run(script)
@@ -427,10 +426,14 @@ class Results:
         self.notes.append(text)
 
     def summary(self, key):
-        s = [x["ms"] for x in self.measurements[key]["samples"] if x.get("ms") is not None]
+        samples = self.measurements[key]["samples"]
+        s = [x["ms"] for x in samples if x.get("ms") is not None]
         if not s:
             return None
-        return {"runs": len(s), "first": s[0], "median": round(statistics.median(s), 1), "worst": max(s)}
+        # The first run's, even where it missed: run 1 is the only cold one
+        # of a scan.
+        first = samples[0]["ms"]
+        return {"runs": len(s), "first": first, "median": round(statistics.median(s), 1), "worst": max(s)}
 
     def to_json(self):
         out = dict(self.meta)
@@ -539,7 +542,7 @@ class Run:
         self.rng = random.Random(args.seed)
         self.details = {}
         self.device = str(uuid.uuid4())
-        self.devices = {"direct": str(uuid.uuid4()), "convert": str(uuid.uuid4())}
+        self.devices = {k: str(uuid.uuid4()) for k in ("direct", "convert", "probe")}
 
     def log(self, text):
         print(text, flush=True)
@@ -706,11 +709,14 @@ class Run:
             deadline = time.monotonic() + self.args.scan_timeout
             while time.monotonic() < deadline:
                 elapsed = lambda: (time.perf_counter() - started) * 1000  # noqa: E731
+                # Each stage is stamped when the answer that showed it came.
                 status = admin.api("GET", f"/api/v1/libraries/{lib}/scan").json()
+                at_status = elapsed()
                 works = admin.api("GET", f"/api/v1/libraries/{lib}/works?limit=20").json()
+                at_works = elapsed()
                 works_total = works.get("total", 0)
                 if works_total and "titles" not in hit:
-                    hit["titles"] = elapsed()
+                    hit["titles"] = at_works
                 if "posters" not in hit:
                     for w in works.get("items", []):
                         p = (w.get("poster") or {}).get("address")
@@ -721,15 +727,16 @@ class Run:
                                 break
                 files = status.get("files", 0)
                 listed_all = status.get("listed") and status.get("found", 0) > 0
-                if "read" not in hit and (
-                    (listed_all and status.get("read", 0) >= status.get("to_read", 0))
-                    or (not status.get("queued") and files > 0)
-                ):
-                    hit["read"] = elapsed()
-                if "identified" not in hit and files > 0 and status.get("identified", 0) >= files and "read" in hit:
-                    hit["identified"] = elapsed()
-                if "artwork" not in hit and files > 0 and status.get("fetched", 0) >= files and "read" in hit:
-                    hit["artwork"] = elapsed()
+                over = not status.get("queued") and files > 0
+                if "read" not in hit and (over or (listed_all and status.get("read", 0) >= status.get("to_read", 0))):
+                    hit["read"] = at_status
+                # `files` counts those in copies so far: every file found must
+                # be grouped before "all identified" means all of them.
+                grouped = over or (listed_all and status.get("grouped", 0) >= status.get("found", 0))
+                if "identified" not in hit and grouped and "read" in hit and status.get("identified", 0) >= files:
+                    hit["identified"] = at_status
+                if "artwork" not in hit and grouped and "read" in hit and status.get("fetched", 0) >= files:
+                    hit["artwork"] = at_status
                 if all(k in hit for k in ("titles", "read", "identified", "artwork")) and (
                     "posters" in hit or not self.any_poster_possible(status)
                 ):
@@ -750,7 +757,11 @@ class Run:
                     r.add(f"scan.{k}", None, run=i + 1, missed=True, **cond)
                     r.note(f"Scan run {i + 1}: `scan.{k}` didn't happen.")
         finally:
-            admin.api("DELETE", f"/api/v1/libraries/{lib}", want=(204, 404))
+            try:
+                admin.api("DELETE", f"/api/v1/libraries/{lib}", want=(204, 404))
+            except Failed as e:
+                r.note(f"Scan run {i + 1}: the test library couldn't be removed ({e}): run `run.py cleanup`.")
+                raise
         return {"files": status.get("files"), "works": works_total}
 
     @staticmethod
@@ -775,28 +786,26 @@ class Run:
     def fetch_pictures(self, addresses):
         """Fetches pictures over a browser's connections at once; returns
         when the last one is in, and how many bytes they came to."""
-        size = [0]
 
         def one(a):
             got = self.bench.get(a)
-            size[0] += len(got.body)
-            return got.status
+            return got.status, len(got.body)
 
         with ThreadPoolExecutor(BROWSER_CONNECTIONS) as pool:
-            statuses = list(pool.map(one, addresses))
-        return statuses, size[0]
+            got = list(pool.map(one, addresses))
+        return [st for st, _ in got], sum(n for _, n in got)
 
     def posters(self):
         r = self.results
         lib = self.library_for_pages()
-        r.describe("posters.home", "Home asked → its first 20 posters loaded (6 at a time)")
+        r.describe("posters.home", "Home asked → its hero's backdrop and first 20 posters loaded (6 at a time)")
         r.describe("posters.library", "library page asked → its first 20 posters loaded (6 at a time)")
         for i in range(self.runs):
             self.log(f"posters: run {i + 1} of {self.runs}")
             cond = self.conditions()
             t0 = time.perf_counter()
             home = self.bench.api("GET", "/api/v1/home").json()
-            addrs = home_posters(home)[:20]
+            addrs = home_pictures(home)
             statuses, size = self.fetch_pictures(addrs)
             r.add("posters.home", (time.perf_counter() - t0) * 1000, run=i + 1, posters=len(addrs), bytes=size, **cond)
             if lib:
@@ -902,27 +911,48 @@ class Run:
         r.describe("play.convert.cold.first_segment", "→ the first media segment in (init too, for fMP4)")
         r.describe("play.convert.warm.decision", "the same title again at once → the decision")
         r.describe("play.convert.warm.first_segment", "→ the first media segment in")
+        direct = self.direct_titles(direct)
+        if len(direct) < self.runs:
+            r.note(f"Only {len(direct)} titles play as they are in a browser: fewer direct plays than runs.")
+        convert_off = False
+        # Conversions take the titles direct plays don't need first.
+        reserved = {w["id"] for w in direct}
+        to_convert = [w for w in candidates if w["id"] not in reserved] + direct
         for i in range(self.runs):
-            for mode, pool in (("direct", direct), ("convert", candidates)):
-                # A title the server won't play as it is (a container the
-                # browser lacks) is left, read now, and the next one tried.
+            for mode, pool in (("direct", direct), ("convert", to_convert)):
+                if mode == "convert" and convert_off:
+                    continue
+                # The disks are waited for once a run; a title the server
+                # refuses is left, read now, and the next one tried.
+                idle = None
+                waited = False
                 for _ in range(5):
                     work = next((w for w in pool if w["id"] not in self.read_this_run), None)
                     if work is None:
                         r.note(f"Play run {i + 1}, {mode}: no title left that this run hadn't read; skipped.")
                         break
                     self.log(f"play: {mode}, run {i + 1} of {self.runs}")
-                    idle = None
-                    if self.args.wait_for_disk_sleep and self.ssh.disks:
+                    if not waited and self.args.wait_for_disk_sleep and self.ssh.disks:
                         idle = self.ssh.wait_for_disks_idle(
                             disk.get("idle_seconds", 1260), disk.get("max_wait_seconds", 2400), self.log
                         )
+                        waited = True
                     try:
-                        if not self.one_play(work, mode, "cold", i + 1, idle):
-                            continue
+                        outcome = self.one_play(work, mode, "cold", i + 1, idle)
+                    except (Failed, OSError, ValueError) as e:
+                        r.note(f"Play run {i + 1}, {mode}: a title failed ({e}); another tried.")
+                        outcome = "failed"
+                    idle = None  # a later try in this run follows a read: not waited for
+                    if outcome == "original_only":
+                        r.note("The server converts no video (Settings → Playback): conversions weren't timed.")
+                        convert_off = True
+                        break
+                    if outcome != "ok":
+                        continue
+                    try:
                         self.one_play(work, mode, "warm", i + 1, None)
                     except (Failed, OSError, ValueError) as e:
-                        r.note(f"Play run {i + 1}, {mode}: failed: {e}")
+                        r.note(f"Play run {i + 1}, {mode} warm: failed: {e}")
                     break
         self.details["play"] = [self.cold_line(disk)]
 
@@ -969,11 +999,37 @@ class Run:
                 detailed.append(d)
         return detailed
 
+    def direct_titles(self, likely):
+        """Finds titles that play as they are, before any is timed: asks how
+        each would play, on a device of its own, and stops it at once. A
+        direct decision reads nothing of the file; a title that would be
+        remuxed or converted starts being read, so it counts as read."""
+        found = []
+        for w in likely[:30]:
+            if len(found) >= self.runs:
+                break
+            body = {"work": w["id"], "copy": w["copies"][0]["id"], "device": self.devices["probe"]}
+            body.update({"profile": BROWSER_PROFILE, "start_ms": 0, "quality": "original"})
+            a = self.bench.request("POST", "/api/v1/play", body=body)
+            d = a.json() if a.ok() else {}
+            if d.get("session"):
+                self.stop_play(d["session"])
+            if d.get("method") == "direct":
+                found.append(w)
+            else:
+                self.read_this_run.add(w["id"])
+        return found
+
     def one_play(self, work, mode, temp, run, disk_idle):
+        """Times one play. Says `ok`, or why it wasn't timed: `not_direct`,
+        `not_converted`, or `original_only` for a server that converts no
+        video."""
         r = self.results
         copy = work["copies"][0]
-        # A device each, as the server keeps the quality chosen per device.
-        body = {"work": work["id"], "device": self.devices[mode], "profile": BROWSER_PROFILE, "start_ms": 0}
+        # A device each, as the server keeps the quality chosen per device;
+        # the copy named, so the one described is the one played.
+        body = {"work": work["id"], "copy": copy["id"], "device": self.devices[mode], "start_ms": 0}
+        body["profile"] = BROWSER_PROFILE
         body.update(convert_ask(copy) if mode == "convert" else {"quality": "original"})
         # The server's load is read after: an SSH command just before could
         # wake the disks a cold play waited for.
@@ -982,19 +1038,23 @@ class Run:
         if disk_idle is not None:
             cond["disks_idle_s"] = disk_idle
         cond["video"] = f"{copy.get('video_codec')} {copy.get('width')}x{copy.get('height')}"
+        self.read_this_run.add(work["id"])
         t0 = time.perf_counter()
         decision = self.bench.api("POST", "/api/v1/play", body=body).json()
         decided = (time.perf_counter() - t0) * 1000
-        self.read_this_run.add(work["id"])
         session = decision["session"]
         method = decision.get("method")
         cond["method"] = method
         if mode == "direct" and method != "direct":
             self.stop_play(session)
             self.log(f"  the server chose {method}, not direct play: trying another title")
-            return False
+            return "not_direct"
         if mode == "convert" and method != "transcode":
-            cond["note"] = "asked converted, but the server didn't convert the video"
+            self.stop_play(session)
+            if decision.get("original_only"):
+                return "original_only"
+            self.log(f"  the server chose {method}, not a conversion: trying another title")
+            return "not_converted"
         out = decision.get("output") or {}
         if out.get("video") and not out["video"].get("copied"):
             v = out["video"]
@@ -1002,9 +1062,8 @@ class Run:
         key = f"play.{mode}.{temp}"
         got = [(f"{key}.decision", decided, {})]
         try:
-            url = (decision.get("parts") or [{}])[0].get("url") if method == "direct" else None
-            url = url or decision["url"]
             if method == "direct":
+                url = (decision.get("parts") or [{}])[0].get("url") or decision["url"]
                 # One request for the first MiB, as a browser asks for the
                 # file's start before its first frame.
                 sent = (time.perf_counter() - t0) * 1000
@@ -1014,7 +1073,7 @@ class Run:
                 got.append((f"{key}.first_bytes", sent + a.first_byte_ms, {}))
                 got.append((f"{key}.first_mib", sent + a.total_ms, {"bytes": len(a.body)}))
             else:
-                self.first_segment(url, t0)
+                self.first_segment(decision["url"], t0)
                 got.append((f"{key}.first_segment", (time.perf_counter() - t0) * 1000, {}))
         finally:
             self.stop_play(session)
@@ -1023,7 +1082,7 @@ class Run:
                 cond["load_after"] = " ".join(load)
             for k, ms, extra in got:
                 r.add(k, ms, **extra, **cond)
-        return True
+        return "ok"
 
     def stop_play(self, session):
         self.bench.request("POST", f"/api/v1/playback/{session}/report", body={"position_ms": 0, "state": "stopped"})
@@ -1093,9 +1152,9 @@ class Run:
                 if watch.status != 201:
                     r.note(f"Live run {i + 1}: watching answered {watch.status}; skipped.")
                     continue
+                # The server ends the device's channel before as it starts
+                # this one (live.md), as a player's channel change does.
                 w = watch.json()
-                if session and session != w["session"]:
-                    self.bench.request("DELETE", f"/api/v1/live/sessions/{session}")
                 session = w["session"]
                 cond["delivery"] = w.get("delivery")
                 if w.get("delivery") == "hls" and w.get("hls"):
@@ -1109,13 +1168,15 @@ class Run:
             r.note(f"Live: failed: {e}")
         finally:
             if session:
-                self.bench.request("DELETE", f"/api/v1/live/sessions/{session}")
+                self.bench.request("DELETE", f"/api/v1/live/sessions/{session}?on_purpose=true")
 
     # -- 7. the web app
 
     def web(self):
         r = self.results
-        r.describe("web.cold", "page, scripts and styles, Home's API requests and first 20 posters; nothing cached")
+        r.describe(
+            "web.cold", "page, scripts and styles, Home's API requests, hero and first 20 posters; nothing cached"
+        )
         r.describe("web.cached", "the same with the browser's cache: hashed files from it, the rest checked again")
         totals = {}
         for i in range(self.runs):
@@ -1151,7 +1212,7 @@ class Run:
         """Loads Home as a browser would: the page, the files it names, then
         Home's API requests step by step, then its first 20 posters."""
         client = Http(self.cfg["server"], self.verify)
-        client.cookie, client.token = self.bench.cookie, self.bench.token
+        client.cookie = self.bench.cookie
         cache = getattr(self, "_web_cache", {})
         count = [0]
         size = [0]
@@ -1191,8 +1252,7 @@ class Run:
                 for url, body in zip(step, bodies):
                     if url == "/api/v1/home":
                         home = json.loads(body) if body else None
-            posters = home_posters(home or {})[:20]
-            list(pool.map(fetch, posters))
+            list(pool.map(fetch, home_pictures(home or {})))
         ms = (time.perf_counter() - t0) * 1000
         self._web_cache = cache
         return {"ms": ms, "requests": count[0], "bytes": size[0], "app_bytes": app[0], "files": files}
@@ -1216,17 +1276,30 @@ class Run:
                     continue
                 try:
                     step()
-                except (Failed, OSError, ValueError, KeyError) as e:
-                    self.results.note(f"{name}: stopped by an error: {e}")
+                except (Failed, OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+                    # One part failing leaves the others to run.
+                    self.results.note(f"{name}: stopped by an error: {e.__class__.__name__}: {e}")
                     self.log(f"{name}: stopped by an error: {e}")
         finally:
-            self.bench.sign_out()
+            # Whatever ended the run (^C too), what was measured is kept.
+            try:
+                self.bench.sign_out()
+                self.ssh.close()
+            finally:
+                self.write()
+
+    def write(self):
         data = self.results.to_json()
         data["finished"] = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
         data["details"] = self.details
         out = Path(self.args.out) if self.args.out else ROOT / "bench-results"
         out.mkdir(parents=True, exist_ok=True)
         stem = f"{data['date']}-first-impression-{slug(data['label'])}"
+        n = 2
+        base = stem
+        while (out / f"{stem}.json").exists() or (out / f"{stem}.md").exists():
+            stem = f"{base}-{n}"  # a second run that day, as hand checks name theirs
+            n += 1
         (out / f"{stem}.json").write_text(json.dumps(data, indent=1) + "\n")
         write_markdown(data, out / f"{stem}.md")
         self.log(f"wrote {out / stem}.md and .json")
@@ -1247,13 +1320,17 @@ def git_commit():
         return None
 
 
-def home_posters(home):
-    """Home's poster addresses in the order its rows show them."""
+def home_pictures(home):
+    """The pictures Home shows first, as the web client asks for them: the
+    first feature's backdrop (home.tsx draws the hero from it, not from a
+    poster), then the rows' first 20 posters."""
+    hero = []
+    featured = home.get("featured") or []
+    if featured:
+        b = (featured[0].get("work") or {}).get("backdrop")
+        if b:
+            hero.append(b["address"])
     out = []
-    for f in home.get("featured") or []:
-        p = (f.get("work") or {}).get("poster")
-        if p:
-            out.append(p["address"])
     for row in home.get("rows") or []:
         for item in row.get("items") or row.get("works") or []:
             w = item.get("work", item) if isinstance(item, dict) else {}
@@ -1261,7 +1338,7 @@ def home_posters(home):
             if p:
                 out.append(p["address"])
     seen = set()
-    return [a for a in out if not (a in seen or seen.add(a))]
+    return hero + [a for a in out if not (a in seen or seen.add(a))][:20]
 
 
 def search_word(title):
