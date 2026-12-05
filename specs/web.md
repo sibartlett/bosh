@@ -1544,7 +1544,9 @@ confirmed web-client session:
   finds, a library or its works changed, watched marks and places, My
   List, ratings, box sets, recordings, the move from Plex
   ([Shape](#shape)); each change also asks again for the lists that show
-  it (a library's home and grid, collections, search).
+  it (a library's home and grid, collections, search). A change to My
+  List is put right into a library's grid where the card shows, rather
+  than asking again for its pages, which may be many.
 - What must stay live is asked for on every visit, as before: who's
   signed in, the server, Activity (now playing, tasks), Live TV, a scan's
   status, the move from Plex, settings and administration, the account.

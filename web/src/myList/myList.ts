@@ -5,7 +5,7 @@
 // a Jellyfin app (the event stream's `work_changed`, with `my_list` or
 // `rating` among its fields).
 import type { QueryClient } from "@tanstack/react-query";
-import { api, call, type WorkDetail } from "../api";
+import { api, call, workQuery, type WorkDetail } from "../api";
 import { count } from "../format";
 import { t } from "../i18n";
 import type { components } from "../schema";
@@ -39,18 +39,51 @@ export function patchWork(
   client.setQueryData<WorkDetail>(["work", work], (was) => was && { ...was, ...patch });
 }
 
+/** A library grid's pages (`["works", …]`), with `work` put in or taken out of My List where it shows. */
+function withListed(data: unknown, work: string, listed: boolean): unknown {
+  const pages = (data as { pages?: { items?: { id: string; in_my_list?: boolean }[] }[] } | undefined)?.pages;
+  if (!Array.isArray(pages) || !pages.some((page) => page.items?.some((item) => item.id === work))) return data;
+  return {
+    ...(data as object),
+    pages: pages.map((page) =>
+      page.items?.some((item) => item.id === work)
+        ? {
+            ...page,
+            items: page.items.map((item) => (item.id === work ? { ...item, in_my_list: listed } : item)),
+          }
+        : page,
+    ),
+  };
+}
+
 /**
  * What shows a work's place in My List: the list, Home, its page, and the
  * lists whose cards' menus offer to add or remove it (pages kept a while,
- * specs/web.md#caching, would otherwise offer the old choice).
+ * specs/web.md#caching, would otherwise offer the old choice). A library's
+ * grid, perhaps many pages deep, isn't asked for again: the work is put
+ * right in it, by `listed` where it's known (a change made here), else by
+ * its page asked for afresh (one from another tab or app), and the grid is
+ * asked for when next shown.
  */
-export function refreshList(client: QueryClient, work: string): Promise<unknown> {
+export async function refreshList(client: QueryClient, work: string, listed?: boolean): Promise<unknown> {
+  const inGrid = client
+    .getQueriesData({ queryKey: ["works"] })
+    .some(([, data]) => withListed(data, work, true) !== data);
+  if (inGrid) {
+    const now =
+      listed ??
+      (await client
+        .fetchQuery({ ...workQuery(work), staleTime: 0 })
+        .then((detail) => detail.in_my_list)
+        .catch(() => undefined));
+    if (now !== undefined) client.setQueriesData({ queryKey: ["works"] }, (data) => withListed(data, work, now));
+  }
   return Promise.all([
     client.invalidateQueries({ queryKey: myListKey }),
     client.invalidateQueries({ queryKey: ["home"] }),
     client.invalidateQueries({ queryKey: ["work", work] }),
     client.invalidateQueries({ queryKey: ["library-home"] }),
-    client.invalidateQueries({ queryKey: ["works"] }),
+    client.invalidateQueries({ queryKey: ["works"], refetchType: "none" }),
     client.invalidateQueries({ queryKey: ["collection-works"] }),
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["search"] }),
