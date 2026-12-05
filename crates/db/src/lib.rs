@@ -214,6 +214,50 @@ impl Db {
         Ok(())
     }
 
+    /// Gathers the query planner's statistics (`sqlite_stat1`) for the
+    /// tables that need them: those never measured, and those whose rows
+    /// grew or shrank tenfold since (SQLite's `PRAGMA optimize`). Without
+    /// them SQLite guesses each index's worth, and on a large library
+    /// guesses some queries' order badly enough to cost hundreds of
+    /// milliseconds. Each index is read only so far ([`ANALYSIS_LIMIT`]
+    /// rows), so a large database takes milliseconds, not minutes.
+    ///
+    /// It holds the writer while it runs, so it's for a background job,
+    /// never a request. Says which tables' statistics changed, by name.
+    pub async fn gather_statistics(&self) -> Result<Vec<String>, DbError> {
+        let mut conn = self.write.acquire().await?;
+        sqlx::query(ANALYSIS_LIMIT).execute(&mut *conn).await?;
+        // One transaction: the figures and the change that has readers load
+        // them commit together, or neither does.
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let before = statistics(&mut tx).await?;
+        // 0x10000: every table, not only those this connection has queried;
+        // 0x2: analyze those that need it.
+        sqlx::query("PRAGMA optimize = 0x10002").execute(&mut *tx).await?;
+        let after = statistics(&mut tx).await?;
+        // Rows written, changed or removed (a table emptied has none).
+        let mut changed: Vec<String> = after
+            .iter()
+            .filter(|row| !before.contains(row))
+            .chain(before.iter().filter(|row| !after.contains(row)))
+            .map(|(table, _, _)| table.clone())
+            .collect();
+        changed.sort();
+        changed.dedup();
+        if !changed.is_empty() {
+            // Other connections read `sqlite_stat1` only as they load the
+            // schema, which a new ANALYZE doesn't change: a change to it
+            // (a view made and dropped) has the readers load it again, and
+            // with it the new figures, at their next query.
+            sqlx::query("CREATE VIEW statistics_gathered AS SELECT 1").execute(&mut *tx).await?;
+            sqlx::query("DROP VIEW statistics_gathered").execute(&mut *tx).await?;
+        }
+        tx.commit().await?;
+        // The writer's later ANALYZEs, if any, read every row again.
+        sqlx::query("PRAGMA analysis_limit = 0").execute(&mut *conn).await?;
+        Ok(changed)
+    }
+
     /// Whether the database answers a read: for the server's readiness.
     pub async fn ping(&self) -> Result<(), DbError> {
         sqlx::query("SELECT 1").execute(&self.read).await?;
@@ -226,6 +270,30 @@ impl Db {
         self.write.close().await;
         self.read.close().await;
     }
+}
+
+/// The rows of each index [`Db::gather_statistics`] reads, at most, as
+/// SQLite suggests: a run stays milliseconds on any library. Figures for an
+/// index whose first column has few values (a library, a kind) come out
+/// smaller than they are; on the benchmark's library
+/// (`crates/api/tests/it/bench.rs`) the pages are as quick or quicker with
+/// them than with a full `ANALYZE`.
+const ANALYSIS_LIMIT: &str = "PRAGMA analysis_limit = 1000";
+
+/// What `sqlite_stat1` holds, by table, index and figures, in order; none
+/// before the first `ANALYZE`.
+async fn statistics(conn: &mut sqlx::SqliteConnection) -> Result<Vec<(String, String, String)>, DbError> {
+    let made: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_stat1')",
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    if !made {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as("SELECT tbl, coalesce(idx, ''), coalesce(stat, '') FROM sqlite_stat1 ORDER BY tbl, idx")
+        .fetch_all(&mut *conn)
+        .await?)
 }
 
 #[cfg(test)]
@@ -353,6 +421,77 @@ mod tests {
         assert!(second.is_err(), "the second waits while the first is open");
         drop(first);
         db.write().await.unwrap();
+        db.close().await;
+    }
+
+    #[tokio::test]
+    async fn statistics_are_gathered_for_tables_that_grew_and_only_then() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir).await;
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("CREATE TABLE t (n INTEGER, kind TEXT)").execute(&mut *tx).await.unwrap();
+        sqlx::query("CREATE INDEX t_by_kind ON t (kind)").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+        assert!(db.gather_statistics().await.unwrap().is_empty(), "an empty table has nothing to measure");
+
+        let mut tx = db.write().await.unwrap();
+        sqlx::query(
+            "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 5000)
+             INSERT INTO t SELECT n, 'k' || (n % 10) FROM c",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(db.gather_statistics().await.unwrap(), ["t"]);
+        let stat: String = sqlx::query_scalar("SELECT stat FROM sqlite_stat1 WHERE idx = 't_by_kind'")
+            .fetch_one(db.read())
+            .await
+            .unwrap();
+        assert!(stat.starts_with("5000 "), "{stat}");
+        assert!(db.gather_statistics().await.unwrap().is_empty(), "unchanged since: nothing to do");
+        db.close().await;
+    }
+
+    /// A reader already open plans with figures gathered since, not the
+    /// ones it loaded with its schema.
+    #[tokio::test]
+    async fn readers_already_open_plan_with_new_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open_with(&dir.path().join("bosh.db"), 1, &MIGRATOR).await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        for sql in [
+            "CREATE TABLE t (a INTEGER, b INTEGER)",
+            "CREATE INDEX t_a ON t (a)",
+            "CREATE INDEX t_b ON t (b)",
+            "CREATE TABLE u (x INTEGER)",
+            "INSERT INTO u VALUES (1)",
+            "ANALYZE u",
+            // Within what a run reads of each index, so its figures are exact.
+            "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 900)
+             INSERT INTO t SELECT n % 2, n FROM c",
+        ] {
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let plan = async || {
+            sqlx::query("SELECT count(*) FROM u").execute(db.read()).await.unwrap();
+            let rows: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as("EXPLAIN QUERY PLAN SELECT * FROM t WHERE a = 1 AND b > 100")
+                    // Prepared each time: an EXPLAIN opens no transaction, so
+                    // one kept prepared is never checked against the schema.
+                    // A query is, and is prepared again once it changed.
+                    .persistent(false)
+                    .fetch_all(db.read())
+                    .await
+                    .unwrap();
+            rows.into_iter().map(|r| r.3).collect::<Vec<_>>().join("; ")
+        };
+        let before = plan().await;
+        assert!(before.contains("USING INDEX t_a"), "without figures, `a` looks selective: {before}");
+        assert_eq!(db.gather_statistics().await.unwrap(), ["t"]);
+        let after = plan().await;
+        assert!(!after.contains("USING INDEX t_a"), "half the rows have `a = 1`: {after}");
         db.close().await;
     }
 

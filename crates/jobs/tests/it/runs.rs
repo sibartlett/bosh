@@ -422,3 +422,41 @@ async fn kinds_are_summed_up_with_their_last_run_and_next_time() {
     assert_eq!(busy, [0, 1]);
     running.stop().await;
 }
+
+#[tokio::test]
+async fn the_databases_statistics_are_gathered_and_a_run_that_finds_none_to_gather_isnt_kept() {
+    let s = setup().await;
+    let jobs = Jobs::builder(s.context.clone(), s.db.clone())
+        .handler(jobs::statistics::handler())
+        .cpu(CpuPool::new(1))
+        .build();
+    let running = Running::start(&jobs);
+    // The queue's own tables have rows: they need statistics.
+    jobs.queue(jobs::statistics::STATISTICS, "", Class::Upkeep, false).await.unwrap();
+    until("the first run is kept", async || !all_runs(&jobs).await.is_empty()).await;
+    let run = all_runs(&jobs).await.remove(0);
+    assert_eq!(run.outcome, Outcome::Finished);
+    assert!(run.done > 0, "{run:?}");
+    assert!(run.summary.as_deref().is_some_and(|s| s.starts_with("Updated the statistics of ")), "{run:?}");
+    let measured: i64 = sqlx::query_scalar("SELECT count(*) FROM sqlite_stat1").fetch_one(s.db.read()).await.unwrap();
+    assert!(measured > 0);
+
+    // The first run's own record is a table's first row: measured, so that
+    // nothing has grown since. Then a run only checks, and isn't kept.
+    s.db.gather_statistics().await.unwrap();
+    let at = s.now();
+    jobs.queue(jobs::statistics::STATISTICS, "", Class::Upkeep, false).await.unwrap();
+    until("checked", async || {
+        jobs.kind_summaries().await.unwrap().iter().any(|k| k.last_checked.is_some_and(|c| c >= at))
+    })
+    .await;
+    assert_eq!(all_runs(&jobs).await.len(), 1);
+    running.stop().await;
+}
+
+#[test]
+fn the_databases_statistics_are_an_hourly_check() {
+    let schedule = jobs::statistics::schedule();
+    assert_eq!((schedule.kind, schedule.class, schedule.check), (jobs::statistics::STATISTICS, Class::Upkeep, true));
+    assert_eq!(schedule.every, Duration::from_secs(3600));
+}

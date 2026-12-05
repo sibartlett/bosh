@@ -324,6 +324,8 @@ fn run_once(
                 scan::FollowUp::Location(playback::probe::PROBE),
                 scan::FollowUp::Library(metadata::MATCH),
                 scan::FollowUp::Server(metadata::FETCH),
+                // A first scan fills the tables most: they're measured again.
+                scan::FollowUp::AfterFirst(jobs::statistics::STATISTICS),
             ],
             Some(blobs.clone()),
         );
@@ -492,6 +494,10 @@ fn run_once(
             .schedule(playback::Prober::schedule())
             .handler(playback.prune_handler())
             .schedule(playback::Playback::prune_schedule())
+            // The database's statistics, so SQLite plans queries well
+            // (ops.md#the-databases-statistics).
+            .handler(jobs::statistics::handler())
+            .schedule(jobs::statistics::schedule())
             .handler(live_due)
             .handler(live_refresh)
             .handler(live_guide)

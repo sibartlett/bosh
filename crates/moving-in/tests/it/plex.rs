@@ -493,6 +493,14 @@ async fn a_move_from_plex_brings_libraries_people_and_what_they_watched() {
     };
     s.moving_in.start(s.account, s.profile, request).await.unwrap();
     let done = s.until(MoveStateName::Finished).await;
+    // The tables it filled are measured again (ops.md#the-databases-statistics).
+    let statistics: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs WHERE kind = ?1 AND class = ?2")
+        .bind(jobs::statistics::STATISTICS)
+        .bind(jobs::Class::Upkeep.number())
+        .fetch_one(s.db.read())
+        .await
+        .unwrap();
+    assert_eq!(statistics, 1, "the database's statistics are queued as the move ends");
 
     // Undo restores the backup made first.
     let undo = done.undo.expect("Undo's backup");

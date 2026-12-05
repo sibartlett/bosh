@@ -8,6 +8,7 @@ mod attention;
 mod auth;
 mod background;
 mod backups;
+mod bench;
 mod cast;
 mod collections;
 mod connections;

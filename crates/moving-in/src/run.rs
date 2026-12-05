@@ -189,6 +189,13 @@ impl MovingIn {
                 "markers" => self.markers(&mut run, job).await?,
                 "recordings" => self.recordings(&mut run).await?,
                 "report" => {
+                    // The move filled the tables (plays, collections, edits):
+                    // they're measured again, so queries are planned for
+                    // what's there now (ops.md#the-databases-statistics).
+                    // Queued before the move reads as finished.
+                    if let Err(err) = job.queue(jobs::statistics::STATISTICS, "", jobs::Class::Upkeep).await {
+                        tracing::error!("the database's statistics can't be queued after a move in: {err}");
+                    }
                     self.write_report(&mut run).await?;
                     return Ok(Done::Finished);
                 }

@@ -280,6 +280,7 @@
       "integrations_health": "Checking connections",
       "moving_in_plex": "Moving in from Plex",
       "playback_prune_history": "Clearing old play history",
+      "db_statistics": "Tuning the database",
       "live_due": "Checking Live TV for updates",
       "live_refresh": "Updating a Live TV lineup",
       "live_guide": "Updating a TV guide",

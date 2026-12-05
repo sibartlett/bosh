@@ -96,7 +96,12 @@ impl Catalog {
         let today = crate::now_ms(&self.context) / 1000;
         let rows = sqlx::query_as::<_, (Uuid, Uuid, Option<i64>)>(
             r#"WITH candidates AS (
-                   SELECT w.id AS root FROM library_works lw JOIN works w ON w.id = lw.work_id
+                   -- The latest top-level rows, newest first, from
+                   -- `library_works_arrivals`: read until there are enough,
+                   -- not every movie and show grouped and sorted. A work has
+                   -- a row in each library it's in, so as many rows as there
+                   -- are libraries it sees are read for each candidate.
+                   SELECT root FROM (SELECT w.id AS root, lw.added FROM library_works lw JOIN works w ON w.id = lw.work_id
                    WHERE lw.parent_id IS NULL AND lw.kind IN ('movie', 'show') AND lw.added IS NOT NULL
                      AND lw.reachable > 0
                      AND (?1 IS NULL OR lw.library_id IN (SELECT unhex(value) FROM json_each(?1)))
@@ -108,7 +113,10 @@ impl Catalog {
                OR IFNULL(w.min_age <= json_extract(r.value, '$.age'), json_extract(r.value, '$.unrated'))))
          OR EXISTS (SELECT 1 FROM work_tags t WHERE t.work_id = w.root_id AND t.kind = 'label'
                     AND t.value IN (SELECT value FROM json_each(r.value, '$.shown')))))))
-                   GROUP BY w.id ORDER BY MAX(lw.added) DESC, w.id DESC LIMIT ?5
+                   ORDER BY lw.added DESC, lw.work_id DESC
+                   LIMIT ?5 * MAX(1, (SELECT COUNT(*) FROM libraries l
+                                        WHERE ?1 IS NULL OR l.id IN (SELECT unhex(value) FROM json_each(?1)))))
+                   GROUP BY root ORDER BY MAX(added) DESC, root DESC LIMIT ?5
                ), arrivals AS (
                    SELECT c.root AS work, lw.library_id AS library, season."index" AS season, lw.added,
                           ROW_NUMBER() OVER (
