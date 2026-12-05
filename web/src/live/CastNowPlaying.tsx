@@ -58,7 +58,7 @@ export function ChannelNowPlaying(props: { target: Target; onRemote: () => void;
   const { target } = props;
   const channel = target.state.channel!;
   const label = channelLabel(channel);
-  const guide = useQuery({ ...channelQuery(channel.id, channel.number || channel.name), retry: false });
+  const guide = useQuery({ ...channelQuery(channel.id), retry: false });
   const now = nowAndNext(guide.data?.programs ?? [], Date.now());
   const logo = guide.data?.channel.logo ?? false;
   // Where channel up and down go, said on their buttons.

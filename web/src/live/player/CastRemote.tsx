@@ -102,7 +102,7 @@ export default function CastRemote(props: {
   if (spoken) heard.current = { channel, name: spoken.name, number: spoken.number };
   const told = heard.current?.channel === channel ? heard.current : null;
   const info = useQuery({
-    ...channelQuery(channel, props.opened?.number || props.opened?.name || told?.number || told?.name || null),
+    ...channelQuery(channel),
     retry: false,
   });
   const view = info.data?.channel;

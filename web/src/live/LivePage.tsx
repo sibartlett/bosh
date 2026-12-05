@@ -589,8 +589,9 @@ function GuidePage({
                         <ChannelLogo id={c.id} name={c.name} logo={c.logo} offline={c.offline} className="lv-logo" />
                         <span>
                           <b>
+                            {c.number && `${c.number} `}
                             <RegionTag region={region} className="lv-region" />
-                            {c.number ? `${c.number} ${c.name}` : c.name}
+                            {c.name}
                           </b>
                           <small>
                             {on ? on.title : row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}

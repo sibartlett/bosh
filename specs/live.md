@@ -280,7 +280,9 @@ is paged.
   - Groups come as one list, with their country and channel counts. 5,000
     groups is a small answer.
   - Search finds channels by name or number on the server. A number gives
-    that channel's place in a view, for jumping to it.
+    that channel's place in a view, for jumping to it. The guide also
+    takes `channel=<id>` for that one channel's row, as the player reads
+    it.
   - The administrators' lineup editor (`GET /live/lineup`) reads only
     what a page needs: a group's or a region's channels from those
     groups; every channel, or every shown or hidden one, in the lineup's

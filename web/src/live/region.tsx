@@ -44,6 +44,10 @@ function sameRegion(a: string, b: string | null | undefined): boolean {
 
 /** A channel's name as read out, with a twin's region: "BBC 1 HD, United Kingdom". */
 export function spokenName(channel: Twinned & { name: string }, under?: string | null): string {
-  const region = twinRegion(channel, under);
-  return region ? t("live:region.twin", { name: channel.name, region: regionName(region) }) : channel.name;
+  return regionedName(channel.name, twinRegion(channel, under));
+}
+
+/** A name as read out with a region, when there is one. */
+export function regionedName(name: string, region: string | null | undefined): string {
+  return region ? t("live:region.twin", { name, region: regionName(region) }) : name;
 }

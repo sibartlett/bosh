@@ -215,9 +215,10 @@ test("with no connection free, who holds them is shown, and Take over asks again
       };
     },
   });
-  // Opened by its address alone: no name until it plays.
+  // Opened by its address alone: its row, asked for by id, names it.
   start("/live/watch/ch101");
-  expect(await screen.findByRole("heading", { name: "No connection free for this channel" })).toBeTruthy();
+  const busy = await screen.findByRole("heading", { name: /^No connection free for/ });
+  expect(busy.textContent).toBe("No connection free for Seven");
   expect(screen.getByText(/Kim · Living room TV/)).toBeTruthy();
   expect(screen.getByText("A recording is never taken over")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Take over the connection playing 501 Sky News" }));
@@ -227,9 +228,7 @@ test("with no connection free, who holds them is shown, and Take over asks again
     unknown
   >;
   expect(second.take_over).toBe("k1");
-  await waitFor(() =>
-    expect(screen.queryByRole("heading", { name: "No connection free for this channel" })).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByRole("heading", { name: /^No connection free for/ })).toBeNull());
 });
 
 test("a session the server ends says why", async () => {

@@ -104,8 +104,7 @@ export default function LivePlayer(props: {
   const [state, setState] = useState<SessionState | null>(null);
   // What's known of the channel: the guide's row (its logo, group, now and next).
   const brief = state?.channel.id === channel ? state.channel : null;
-  const term = props.opened?.number || props.opened?.name || brief?.number || brief?.name || null;
-  const info = useQuery({ ...channelQuery(channel, term), retry: false });
+  const info = useQuery({ ...channelQuery(channel), retry: false });
   const view = info.data?.channel;
   const neighbors = useQuery({
     ...neighborsQuery(channel, view?.number ?? props.opened?.number ?? brief?.number ?? null),
