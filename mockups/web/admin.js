@@ -1686,11 +1686,15 @@
   });
   // Escape asks the same way. Caught on keydown: a second Escape's cancel
   // event can't be prevented in Chrome, so it would close without asking.
-  dialog.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !isDirty()) return;
-    e.preventDefault();
-    tryClose();
-  });
+  document.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || e.repeat || e.isComposing || !dialog.open || ask.open || !isDirty()) return;
+      e.preventDefault();
+      tryClose();
+    },
+    true,
+  );
   // A TV remote's Back sends cancel (tv.js), as Escape would.
   dialog.addEventListener("cancel", (e) => {
     if (!isDirty()) return;
@@ -1708,13 +1712,16 @@
     downOutside = e.target === dialog && outside(e);
   });
   dialog.addEventListener("click", (e) => {
-    if (e.target !== dialog || !draft || !downOutside || !outside(e)) return;
+    const wasOutside = downOutside;
     downOutside = false;
+    if (e.target !== dialog || !draft || !wasOutside || !outside(e)) return;
     tryClose();
   });
   // Closing or reloading the tab asks as the browser does.
   addEventListener("beforeunload", (e) => {
-    if (isDirty()) e.preventDefault();
+    if (!isDirty()) return;
+    e.preventDefault();
+    e.returnValue = "";
   });
 
   function artDialog(film) {
