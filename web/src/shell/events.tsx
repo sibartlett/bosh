@@ -186,8 +186,12 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // every library when it names none; and each library's count of
           // works.
           void client.invalidateQueries({ queryKey: ["home"] });
-          // Shelves of collections, whose rules may now take them in or leave them out.
+          // Shelves of collections and playlists, whose rules may now take them in or leave them out,
+          // and shows' pages, with their seasons and what's next.
           void client.invalidateQueries({ queryKey: ["collection-works"] });
+          void client.invalidateQueries({ queryKey: ["playlists"] });
+          void client.invalidateQueries({ queryKey: ["show"] });
+          void client.invalidateQueries({ queryKey: ["season"] });
           if (typeof library === "string") {
             void client.invalidateQueries({ queryKey: ["library-home", library] });
             void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
@@ -266,6 +270,10 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: ["home"] });
           void client.invalidateQueries({ queryKey: ["library-home", library] });
           void client.invalidateQueries({ queryKey: ["collection-works"] });
+          void client.invalidateQueries({ queryKey: ["playlists"] });
+          // A show's new episodes: its page, its seasons and what's next.
+          void client.invalidateQueries({ queryKey: ["show"] });
+          void client.invalidateQueries({ queryKey: ["season"] });
           void client.invalidateQueries({ queryKey: ["works", library], exact: true });
           // A library's filtered pages ("works", id, "filtered", …) too.
           void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });

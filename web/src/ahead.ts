@@ -70,11 +70,18 @@ export function pageAt(path: string): PageName | null {
 /** The title an address opens, if it's a title's page (not a season's or an episode's). */
 export function titleAt(path: string): string | null {
   const match = /^\/works\/([^/?#]+)\/?$/.exec(path);
-  return match?.[1] ? decodeURIComponent(match[1]) : null;
+  if (!match?.[1]) return null;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    // Not an address Bosh made.
+    return null;
+  }
 }
 
-/** Loads a page's code ahead, quietly: a failure shows when it's opened. */
+/** Loads a page's code ahead, quietly (a failure shows when it's opened), unless the browser is sparing. */
 export function loadAhead(page: PageName) {
+  if (sparing()) return;
   pages[page]().catch(() => {});
 }
 

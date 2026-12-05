@@ -131,7 +131,7 @@ async fn every_answer(State(state): State<AppState>, mut request: Request, next:
         response = language::localized_for(in_the_error_shape(response), language, Some(id));
     }
     if compressed {
-        response = crate::compress::json(response, &accepts).await;
+        response = crate::compress::json(response, &accepts, state.jobs.cpu()).await;
     }
     // Until the answer's headers: a stream's body goes on after.
     let took = state.context.clock().elapsed().saturating_sub(started);

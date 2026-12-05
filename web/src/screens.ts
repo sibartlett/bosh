@@ -154,6 +154,9 @@ export function keepScreens(client: QueryClient): () => void {
   // Moves on with each change of owner: only answers asked for since are kept.
   let round = 0;
   const askedIn = new WeakMap<Query, number>();
+  // Shown by a page (a query with an observer), or brought back: one only
+  // fetched ahead (ahead.ts) isn't a screen seen, and isn't kept.
+  const shown = new WeakSet<Query>();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const save = () => {
@@ -167,6 +170,7 @@ export function keepScreens(client: QueryClient): () => void {
         query.state.status === "success" &&
         query.state.data !== undefined &&
         askedIn.get(query) === round &&
+        shown.has(query) &&
         isKept(query.queryKey) &&
         now - query.state.dataUpdatedAt < KEPT_FOR,
     });
@@ -202,7 +206,11 @@ export function keepScreens(client: QueryClient): () => void {
     const queries = kept.state.queries.filter((query) => isKept(query.queryKey));
     hydrate(client, { mutations: [], queries });
     const hashes = new Set(queries.map((query) => query.queryHash));
-    for (const query of cache.getAll()) if (hashes.has(query.queryHash)) askedIn.set(query, round);
+    for (const query of cache.getAll())
+      if (hashes.has(query.queryHash)) {
+        askedIn.set(query, round);
+        shown.add(query);
+      }
     // Shown at once, and asked for afresh as each is shown.
     void client.invalidateQueries({ predicate: (query) => hashes.has(query.queryHash), refetchType: "none" });
   };
@@ -223,6 +231,11 @@ export function keepScreens(client: QueryClient): () => void {
   const unsubscribe = cache.subscribe((event) => {
     const { query } = event;
     if (query.queryKey.length === 1 && query.queryKey[0] === "me") follow();
+    if (event.type === "observerAdded") {
+      shown.add(query);
+      // Fetched ahead, then opened: a screen seen now.
+      if (query.state.status === "success" && isKept(query.queryKey) && askedIn.get(query) === round) later();
+    }
     if (event.type !== "updated") return;
     if (event.action.type === "fetch") askedIn.set(query, round);
     else if (event.action.type === "success" && isKept(query.queryKey) && askedIn.get(query) === round) later();

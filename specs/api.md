@@ -670,8 +670,8 @@ Built so far (the `targets` crate and `crates/api/src/remote.rs`):
   answer `412` when it no longer matches.
 - JSON answers of 1 KiB or more from the routes browsing reads (Home,
   libraries, works, shows, people, search, My List, collections,
-  playlists, box sets, rows, Live TV's guide and channels, and the
-  OpenAPI document) are gzipped (a fast level) when the request accepts
+  playlists, box sets, rows, Live TV's guide, channels, start and
+  groups, and the OpenAPI document; each route matched whole) are gzipped (a fast level) when the request accepts
   it, with `Vary: Accept-Encoding`. Only answers whole when they're made:
   media, pictures, downloads, the event stream, logs followed and any
   other stream never are. Answers that carry secrets (keys, tokens,

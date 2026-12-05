@@ -20,7 +20,7 @@ use http_body::Body as _;
 /// Below this, compressing saves less than it costs.
 const AT_LEAST: u64 = 1024;
 /// Above this, an answer is sent as it is rather than held twice.
-const AT_MOST: u64 = 16 * 1024 * 1024;
+const AT_MOST: u64 = 8 * 1024 * 1024;
 /// Fast, for a modest server's processor: most of what gzip saves on JSON.
 const LEVEL: u32 = 4;
 
@@ -96,39 +96,75 @@ pub(crate) fn vary(headers: &mut HeaderMap) {
     }
 }
 
-/// The API's routes whose answers are compressed: what browsing reads,
-/// which is most of what's sent, and carries no secret (no keys, tokens,
-/// codes or sessions). A route added later stays as it is until it's
-/// listed. Pictures under these addresses aren't JSON, so stay as they are.
-const COMPRESSED: [&str; 17] = [
+/// The API's routes whose answers are compressed, each matched whole
+/// (`{}` is one segment): what browsing reads, which is most of what's
+/// sent, and carries no secret (no keys, tokens, codes, sessions or stream
+/// addresses). A route added later, even beside these, stays as it is
+/// until it's listed here.
+const COMPRESSED: [&str; 29] = [
     "/api/v1/home",
     "/api/v1/libraries",
-    "/api/v1/works/",
-    "/api/v1/shows/",
-    "/api/v1/people/",
+    "/api/v1/libraries/{}/works",
+    "/api/v1/libraries/{}/home",
+    "/api/v1/libraries/{}/rows",
+    "/api/v1/libraries/{}/collections",
+    "/api/v1/libraries/{}/box-sets",
+    "/api/v1/libraries/{}/genres",
+    "/api/v1/works/{}",
+    "/api/v1/works/{}/collections",
+    "/api/v1/works/{}/box-set",
+    "/api/v1/works/{}/playlists",
+    "/api/v1/shows/{}",
+    "/api/v1/shows/{}/seasons/{}",
+    "/api/v1/people/{}",
     "/api/v1/search",
     "/api/v1/my-list",
-    "/api/v1/collections",
+    "/api/v1/collections/{}",
+    "/api/v1/collections/{}/works",
     "/api/v1/playlists",
-    "/api/v1/box-sets",
-    "/api/v1/rows/",
+    "/api/v1/playlists/{}",
+    "/api/v1/playlists/{}/entries",
+    "/api/v1/box-sets/{}",
+    "/api/v1/rows/home",
     "/api/v1/live/guide",
     "/api/v1/live/channels",
-    "/api/v1/live/lineup",
     "/api/v1/live/start",
     "/api/v1/live/groups",
     "/api/v1/openapi.json",
 ];
 
+/// Whether `path` is the route `pattern`, segment by segment.
+fn is_route(pattern: &str, path: &str) -> bool {
+    let mut wanted = pattern.split('/');
+    let mut given = path.split('/');
+    loop {
+        match (wanted.next(), given.next()) {
+            (None, None) => return true,
+            (Some("{}"), Some(part)) if !part.is_empty() => {}
+            (Some(want), Some(part)) if want == part => {}
+            _ => return false,
+        }
+    }
+}
+
 /// Whether an API answer to `method` at `path` may be compressed.
 pub(crate) fn may_compress(method: &Method, path: &str) -> bool {
-    // A work's seek previews name their sheets by address: left as they are.
-    *method == Method::GET && COMPRESSED.iter().any(|start| path.starts_with(start)) && !path.ends_with("/previews")
+    *method == Method::GET && COMPRESSED.iter().any(|pattern| is_route(pattern, path))
+}
+
+/// Above this, gzipping takes long enough to go to the processor pool
+/// rather than hold an async thread.
+const ON_THE_POOL: usize = 64 * 1024;
+
+fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 4), Compression::new(LEVEL));
+    encoder.write_all(bytes).and_then(|()| encoder.finish()).ok().filter(|zipped| zipped.len() < bytes.len())
 }
 
 /// `response`, gzipped when the request accepts it and it's JSON, whole
-/// (its length known) and at least [`AT_LEAST`].
-pub(crate) async fn json(response: Response, request: &HeaderMap) -> Response {
+/// (its length known) and at least [`AT_LEAST`]. A large one is gzipped on
+/// `cpu`, the processor pool ([practices.md](../../../specs/practices.md#rust)).
+pub(crate) async fn json(response: Response, request: &HeaderMap, cpu: &jobs::CpuPool) -> Response {
     let json =
         response.headers().get(header::CONTENT_TYPE).is_some_and(|t| t.as_bytes().starts_with(b"application/json"));
     if !json || response.headers().contains_key(header::CONTENT_ENCODING) {
@@ -151,11 +187,13 @@ pub(crate) async fn json(response: Response, request: &HeaderMap) -> Response {
         // Its body failed as it was read: it couldn't have been sent either.
         return Response::from_parts(parts, Body::empty());
     };
-    let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 4), Compression::new(LEVEL));
-    let zipped = match encoder.write_all(&bytes).and_then(|()| encoder.finish()) {
-        Ok(zipped) if zipped.len() < bytes.len() => zipped,
-        _ => return Response::from_parts(parts, Body::from(bytes)),
+    let zipped = if bytes.len() > ON_THE_POOL {
+        let plain = bytes.clone();
+        cpu.run(move || gzip(&plain)).await.ok().flatten()
+    } else {
+        gzip(&bytes)
     };
+    let Some(zipped) = zipped else { return Response::from_parts(parts, Body::from(bytes)) };
     parts.headers.remove(header::CONTENT_LENGTH);
     parts.headers.insert(header::CONTENT_ENCODING, HeaderValue::from_static("gzip"));
     Response::from_parts(parts, Body::from(zipped))
@@ -208,12 +246,31 @@ mod tests {
         assert!(may_compress(&Method::GET, "/api/v1/home"));
         assert!(may_compress(&Method::GET, "/api/v1/libraries/abc/works"));
         assert!(may_compress(&Method::GET, "/api/v1/works/abc"));
+        assert!(may_compress(&Method::GET, "/api/v1/shows/abc/seasons/2"));
         assert!(!may_compress(&Method::GET, "/api/v1/works/abc/previews"), "addresses of its sheets");
+        assert!(!may_compress(&Method::GET, "/api/v1/works/abc/download-link"), "a route not listed");
+        assert!(!may_compress(&Method::GET, "/api/v1/live/guides"), "matched whole");
+        assert!(!may_compress(&Method::GET, "/api/v1/works/"), "a segment is never empty");
+        assert!(!may_compress(&Method::GET, "/api/v1/libraries/abc"));
         assert!(!may_compress(&Method::POST, "/api/v1/home"));
         for secret in ["/api/v1/auth/setup/keys", "/api/v1/me", "/api/v1/account/apps", "/api/v1/server/backups"] {
             assert!(!may_compress(&Method::GET, secret), "{secret}");
         }
         assert!(!may_compress(&Method::GET, "/api/v1/events"));
+    }
+
+    fn pool() -> jobs::CpuPool {
+        jobs::CpuPool::new(1)
+    }
+
+    #[tokio::test]
+    async fn a_very_large_answer_is_gzipped_on_the_pool() {
+        let plain = bytes(json_answer(200_000)).await;
+        let zipped = json(json_answer(200_000), &accepting("gzip"), &pool()).await;
+        assert_eq!(zipped.headers()[header::CONTENT_ENCODING], "gzip");
+        let mut back = Vec::new();
+        GzDecoder::new(&bytes(zipped).await[..]).read_to_end(&mut back).unwrap();
+        assert_eq!(back, plain);
     }
 
     fn json_answer(size: usize) -> Response {
@@ -228,7 +285,7 @@ mod tests {
     #[tokio::test]
     async fn a_large_json_answer_is_gzipped() {
         let plain = bytes(json_answer(8000)).await;
-        let zipped = json(json_answer(8000), &accepting("gzip, br")).await;
+        let zipped = json(json_answer(8000), &accepting("gzip, br"), &pool()).await;
         assert_eq!(zipped.headers()[header::CONTENT_ENCODING], "gzip");
         assert_eq!(zipped.headers()[header::VARY], "accept-encoding");
         let body = bytes(zipped).await;
@@ -240,22 +297,22 @@ mod tests {
 
     #[tokio::test]
     async fn others_are_sent_as_they_are() {
-        let small = json(json_answer(200), &accepting("gzip")).await;
+        let small = json(json_answer(200), &accepting("gzip"), &pool()).await;
         assert!(small.headers().get(header::CONTENT_ENCODING).is_none());
         assert_eq!(small.headers()[header::VARY], "accept-encoding");
 
-        let unasked = json(json_answer(8000), &HeaderMap::new()).await;
+        let unasked = json(json_answer(8000), &HeaderMap::new(), &pool()).await;
         assert!(unasked.headers().get(header::CONTENT_ENCODING).is_none());
 
         let text = ([(header::CONTENT_TYPE, "image/jpeg")], vec![0u8; 8000]).into_response();
-        let text = json(text, &accepting("gzip")).await;
+        let text = json(text, &accepting("gzip"), &pool()).await;
         assert!(text.headers().get(header::CONTENT_ENCODING).is_none());
         assert!(text.headers().get(header::VARY).is_none());
 
         // A stream's length isn't known: it goes as it comes.
         let stream = futures_util::stream::iter([Ok::<_, std::io::Error>(axum::body::Bytes::from(vec![b' '; 8000]))]);
         let streamed = ([(header::CONTENT_TYPE, "application/json")], Body::from_stream(stream)).into_response();
-        let streamed = json(streamed, &accepting("gzip")).await;
+        let streamed = json(streamed, &accepting("gzip"), &pool()).await;
         assert!(streamed.headers().get(header::CONTENT_ENCODING).is_none());
     }
 }

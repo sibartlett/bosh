@@ -1,4 +1,4 @@
-import { QueryClient, type InfiniteData } from "@tanstack/react-query";
+import { QueryClient, QueryObserver, type InfiniteData } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Failure, type Me } from "./api";
 import { forgetScreens, isKept, KEEP_AFTER, KEPT_FOR, keepScreens } from "./screens";
@@ -21,8 +21,14 @@ function load() {
 }
 
 const signIn = (client: QueryClient, who: Me) => client.fetchQuery({ queryKey: ["me"], queryFn: async () => who });
-const ask = (client: QueryClient, key: unknown[], data: unknown) =>
-  client.fetchQuery({ queryKey: key, queryFn: async () => data, staleTime: 0 });
+/** A page asks for `key` and shows it. */
+async function ask(client: QueryClient, key: unknown[], data: unknown) {
+  await client.fetchQuery({ queryKey: key, queryFn: async () => data, staleTime: 0 });
+  shows(client, key);
+}
+function shows(client: QueryClient, key: unknown[]) {
+  stops.push(new QueryObserver(client, { queryKey: key, enabled: false }).subscribe(() => {}));
+}
 const kept = () =>
   JSON.parse(localStorage.getItem(KEY) ?? "null") as {
     owner: string;
@@ -170,6 +176,18 @@ describe("the last screens", () => {
     expect(localStorage.getItem(KEY)).not.toContain("secret");
   });
 
+  it("keep a title fetched ahead only once it's opened", async () => {
+    const client = page();
+    await signIn(client, me("a1", "p1"));
+    await ask(client, ["home"], {});
+    await client.prefetchQuery({ queryKey: ["work", "w1"], queryFn: async () => ({ title: "Pointed at" }) });
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual([["home"]]);
+    shows(client, ["work", "w1"]);
+    vi.advanceTimersByTime(KEEP_AFTER);
+    expect(keys()).toEqual(expect.arrayContaining([["home"], ["work", "w1"]]));
+  });
+
   it("keep nothing while a password must change first", async () => {
     const client = page();
     await signIn(client, me("a1", "p1", { password_change_needed: true }));
@@ -182,6 +200,7 @@ describe("the last screens", () => {
     const client = page();
     await signIn(client, me("a1", "p1"));
     await client.fetchQuery({ queryKey: ["works", "l1"], queryFn: async () => "unused" });
+    shows(client, ["works", "l1"]);
     client.setQueryData<InfiniteData<string, string>>(["works", "l1"], {
       pages: ["one", "two", "three"],
       pageParams: ["", "b", "c"],
