@@ -1,6 +1,7 @@
 /target
 /bench-results/raw
 /tools/iroh-bench/hosts.json
+/tools/first-impression/config.json
 __pycache__/
 node_modules/
 /dist

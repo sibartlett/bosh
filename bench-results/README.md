@@ -28,3 +28,11 @@ Record no addresses, host names, user names or keys.
 
 What else was seen: times, warnings in the log, what a client showed.
 ```
+
+## First impression timings
+
+[tools/first-impression](../tools/first-impression/README.md) writes
+`<date>-first-impression-<label>.md` here, with a `.json` beside it holding
+every sample and the conditions it was taken in. Commit both: `run.py
+compare` reads two JSON files, so a later version is compared with an
+earlier one. The script records no addresses, user names or folder paths.

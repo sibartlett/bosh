@@ -1,0 +1,18 @@
+{
+  "server": "http://192.0.2.10:2674",
+  "verify_tls": true,
+  "label": "synology",
+  "runs": 5,
+  "idle_seconds": 120,
+  "bench_user": { "name": "bench", "password": "set in BOSH_FI_BENCH_PASSWORD instead" },
+  "admin": { "name": "owner", "password": "set in BOSH_FI_ADMIN_PASSWORD instead" },
+  "ssh": {
+    "target": "agent@192.0.2.10",
+    "key": "~/.ssh/bench_ed25519",
+    "disks": ["sata1", "sata2"]
+  },
+  "test_library": { "folder": "/volume1/bench/first-impression", "kind": "movies" },
+  "disk_sleep": { "idle_seconds": 1260, "max_wait_seconds": 2400 },
+  "library": null,
+  "search": null
+}

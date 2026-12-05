@@ -13,6 +13,10 @@ web/dist/
 target/
 bun.lock
 
+# Timings written by tools/first-impression.
+bench-results/*.json
+tools/first-impression/sample/*.json
+
 # The server's crates: captured provider responses (fixtures) and the
 # server's catalog.
 crates/
