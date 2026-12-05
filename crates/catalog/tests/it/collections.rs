@@ -764,4 +764,9 @@ async fn a_rule_sorts_by_content_rating_as_the_age_it_stands_for() {
         }
     }
     assert_eq!(named(paged), oldest);
+    // Two lists merged, as a Home row shares them: unrated last still.
+    let id = |title: &str| ids.iter().find(|(t, _)| *t == title).unwrap().1;
+    let lists = [(MOVIES, vec![id("Bravo"), id("Delta"), id("Echo")]), (MOVIES, vec![id("Charlie"), id("Alpha")])];
+    let merged = f.catalog.merge_in_order(&all, PROFILE, &lists, ("content_rating", true)).await.unwrap();
+    assert_eq!(named(merged), ["Bravo", "Charlie", "Delta", "Alpha", "Echo"]);
 }

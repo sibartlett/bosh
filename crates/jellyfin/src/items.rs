@@ -1128,7 +1128,7 @@ async fn gathered(
             // As listings sort them: a show by the episodes the profile
             // sees, when it last played by when its progress was saved
             // too. A season, or a missing episode, by its own row.
-            let keys = catalog.sort_keys(access, caller.token.profile, &all_ids, sort, None).await?;
+            let keys = catalog.sort_keys(access, caller.token.profile, &all_ids, (sort, false), None).await?;
             let own = |w: &Listed| {
                 let d = data.get(&w.id);
                 if sort == WorksSort::LastPlayed {

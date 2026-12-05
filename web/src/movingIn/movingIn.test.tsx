@@ -7,7 +7,7 @@ import { at, me, serve, start, type Handler } from "../testing";
 import { someNames } from "../format";
 import { forgetChoices } from "./data";
 import { forgetSignInPage } from "./SignIn";
-import { libraryProblem, notFoundWhy, notKeptLines, personNotKept, pinOutcome, stepName } from "./words";
+import { libraryProblem, notFoundWhy, notKeptLines, orderLine, personNotKept, pinOutcome, stepName } from "./words";
 
 const server = { id: "m1", name: "DS920", owned: true, reachable: true, version: "1.41.0" };
 const minutes = (n: number) => Date.UTC(2026, 10, 23, 15, n);
@@ -802,6 +802,8 @@ test("the report: its sections, and the titles not found with why and what to do
   // A sort Bosh lacks: what happened, and Plex's sort in words, or as Plex writes one not known yet.
   expect(screen.getByText("Favourites: sorted by title. Bosh can't sort by your rating, as Plex did.")).toBeTruthy();
   expect(screen.getByText("Odd: sorted by title. Bosh can't sort by somethingNew, as Plex did.")).toBeTruthy();
+  // A report from before the sort was named says only that.
+  expect(orderLine("Older", "sort")).toBe("Older: sorted by title. Bosh can't sort as Plex did.");
 });
 
 test("a report gone after its week says so", async () => {

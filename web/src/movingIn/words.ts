@@ -90,6 +90,7 @@ export function pinOutcome(outcome: string, name: string): string {
 
 /** What of a Plex filter couldn't be kept: its part, and why. */
 export function filterNotKept(why: string, part: string): string {
+  if (why === "order" && part === "sort") return t("movingIn:filterNotKept.orderUnnamed");
   return coded((c) => `movingIn:filterNotKept.${c}`, why, { part: why === "order" ? plexSort(part) : part });
 }
 
@@ -129,4 +130,11 @@ export function plexSort(key: string): string {
   const known = /^[A-Za-z.]+$/.test(key) ? `movingIn:plexSorts.${key.replace(/\./g, "_")}` : null;
   if (known && i18n.exists(known)) return t(known as "movingIn:steps.backup");
   return key;
+}
+
+/** A smart one sorted by title, as Bosh lacks Plex's sort: named, where the report says which (an older one's says only "sort"). */
+export function orderLine(title: string, part: string | undefined): string {
+  return part && part !== "sort"
+    ? t("movingIn:report.cols.order", { title, order: plexSort(part) })
+    : t("movingIn:report.cols.orderUnnamed", { title });
 }

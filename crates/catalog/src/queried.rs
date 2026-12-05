@@ -275,7 +275,7 @@ fn list_json<T: Clone + Into<serde_json::Value>>(values: &[T]) -> Option<String>
 
 impl Catalog {
     /// Where each of `works` (movies, shows and episodes `access` sees, in
-    /// `libraries` when it's some) is in `sort` for `profile`, as listings
+    /// `libraries` when it's some) is in `sort`, either way, for `profile`, as listings
     /// sort them: its key (a show's watch counts by its episodes the
     /// profile sees), then its sort title and id. Others are left out.
     pub async fn sort_keys(
@@ -283,7 +283,7 @@ impl Catalog {
         access: &Access,
         profile: Uuid,
         works: &[Uuid],
-        sort: WorksSort,
+        (sort, descending): (WorksSort, bool),
         libraries: Option<Vec<Uuid>>,
     ) -> Result<HashMap<Uuid, WorksAfter>, CatalogError> {
         let mut keys = HashMap::with_capacity(works.len());
@@ -294,6 +294,9 @@ impl Catalog {
                 only: Some(chunk.to_vec()),
                 profile: Some(profile),
                 sort,
+                // A key can be the direction's: unrated content ratings
+                // come last either way.
+                descending,
                 limit: u32::try_from(chunk.len()).unwrap_or(QUERIED_AT_MOST),
                 ..WorksQuery::default()
             };

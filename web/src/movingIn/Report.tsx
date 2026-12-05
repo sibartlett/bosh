@@ -33,7 +33,7 @@ import {
   personNotKept,
   personWhy,
   pinOutcome,
-  plexSort,
+  orderLine,
   ruleNotKept,
   ruleWhy,
   stepName,
@@ -404,10 +404,7 @@ function Collections({ report }: { report: Report }) {
         )}
         {reordered.map((c) => (
           <SumItem key={`${c.plex_key}-o`} icon="info">
-            {t("report.cols.order", {
-              title: c.title,
-              order: plexSort(c.not_kept?.find((k) => k.why === "order")?.part ?? ""),
-            })}
+            {orderLine(c.title, c.not_kept?.find((k) => k.why === "order")?.part)}
           </SumItem>
         ))}
         {byTool.length > 0 && (
