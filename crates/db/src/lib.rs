@@ -226,12 +226,15 @@ impl Db {
     /// never a request. Says which tables' statistics changed, by name.
     pub async fn gather_statistics(&self) -> Result<Vec<String>, DbError> {
         let mut conn = self.write.acquire().await?;
-        let before = statistics(&mut conn).await?;
         sqlx::query(ANALYSIS_LIMIT).execute(&mut *conn).await?;
+        // One transaction: the figures and the change that has readers load
+        // them commit together, or neither does.
+        let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+        let before = statistics(&mut tx).await?;
         // 0x10000: every table, not only those this connection has queried;
         // 0x2: analyze those that need it.
-        sqlx::query("PRAGMA optimize = 0x10002").execute(&mut *conn).await?;
-        let after = statistics(&mut conn).await?;
+        sqlx::query("PRAGMA optimize = 0x10002").execute(&mut *tx).await?;
+        let after = statistics(&mut tx).await?;
         // Rows written, changed or removed (a table emptied has none).
         let mut changed: Vec<String> = after
             .iter()
@@ -246,11 +249,10 @@ impl Db {
             // schema, which a new ANALYZE doesn't change: a change to it
             // (a view made and dropped) has the readers load it again, and
             // with it the new figures, at their next query.
-            let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
             sqlx::query("CREATE VIEW statistics_gathered AS SELECT 1").execute(&mut *tx).await?;
             sqlx::query("DROP VIEW statistics_gathered").execute(&mut *tx).await?;
-            tx.commit().await?;
         }
+        tx.commit().await?;
         Ok(changed)
     }
 

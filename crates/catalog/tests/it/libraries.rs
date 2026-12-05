@@ -247,6 +247,95 @@ async fn each_librarys_works_are_counted_as_the_profile_sees_them() {
     assert!(!seen.contains(&heat) && seen.contains(&toy_story));
 }
 
+/// A work is in each library that holds it, as a row of its own: the
+/// newest in two libraries each take one candidate between them, not two.
+#[tokio::test]
+async fn home_looks_past_new_arrivals_in_several_libraries_it_cant_feature() {
+    use catalog::Access;
+    let dir = tempfile::tempdir().unwrap();
+    let db = db::Db::open(&dir.path().join("bosh.db")).await.unwrap();
+    db.migrate().await.unwrap();
+    let catalog = Catalog::new(context(), db.clone());
+    let (tv, tv_4k) = (Uuid::from_u128(1), Uuid::from_u128(2));
+    let mut tx = db.write().await.unwrap();
+    for (n, (id, name, kind)) in
+        [(tv, "TV", "shows"), (tv_4k, "TV 4K", "shows"), (Uuid::from_u128(3), "Films", "movies")]
+            .into_iter()
+            .enumerate()
+    {
+        sqlx::query(
+            "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+             VALUES (?1, ?2, ?3, ?4, 'en', 'US', 0, 0)",
+        )
+        .bind(id)
+        .bind(name)
+        .bind(kind)
+        .bind(i64::try_from(n).unwrap())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    let work = "INSERT INTO works (id, kind, parent_id, root_id, language, title, sort_title, origin, date, seq)
+                VALUES (?1, ?2, ?3, ?4, 'en', 'A title', 'title', 'provider', ?5, 0)";
+    let row = "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies, reachable, added)
+               VALUES (?1, ?2, ?3, ?4, ?5, 1, 1, ?6)";
+    // Three shows came last, in both TV libraries, each with only an
+    // episode yet to air: none can be featured.
+    for n in 0..3_u128 {
+        let (show, episode) = (Uuid::from_u128(100 + n), Uuid::from_u128(200 + n));
+        let added = 100 + i64::try_from(n).unwrap();
+        for (id, kind, parent) in [(show, "show", None), (episode, "episode", Some(show))] {
+            sqlx::query(work)
+                .bind(id)
+                .bind(kind)
+                .bind(parent)
+                .bind(show)
+                .bind("2999-01-01")
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            for library in [tv, tv_4k] {
+                sqlx::query(row)
+                    .bind(library)
+                    .bind(id)
+                    .bind(parent)
+                    .bind(show)
+                    .bind(kind)
+                    .bind(added)
+                    .execute(&mut *tx)
+                    .await
+                    .unwrap();
+            }
+        }
+    }
+    // A film came before them.
+    let film = Uuid::from_u128(10);
+    sqlx::query(work)
+        .bind(film)
+        .bind("movie")
+        .bind(None::<Uuid>)
+        .bind(film)
+        .bind("2001-01-01")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(row)
+        .bind(Uuid::from_u128(3))
+        .bind(film)
+        .bind(None::<Uuid>)
+        .bind(film)
+        .bind("movie")
+        .bind(1_i64)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    // One asked for: four candidates, the three shows and the film.
+    let featured = catalog.home_arrivals(&Access::everything(), 1).await.unwrap();
+    assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [film]);
+}
+
 #[tokio::test]
 async fn home_features_what_the_profile_may_play_past_newer_arrivals_it_may_not() {
     use catalog::{Access, Rule};
