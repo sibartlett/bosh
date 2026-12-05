@@ -377,7 +377,8 @@ finds Plex's shows and seasons through their episodes found.
 - **Edits** (matches and edits on): fields Plex locks, because someone
   edited them, become the owner's, so refreshes don't undo them: titles,
   sort titles, original titles, summaries, taglines, release dates,
-  content ratings (Plex's `gb/15` is `15`; a bare age stays as the owner
+  content ratings (Plex's `gb/15` is `15`, a board's own slash kept, so
+  `in/U/A 13+` is `U/A 13+`; a bare age stays as the owner
   wrote it, `06` too, and is read as that age:
   [accounts.md](accounts.md#age-limits)), genres. Studios, and a year
   locked without its date, have no field here, and the report counts
