@@ -4,7 +4,9 @@
 //! beside it, and its season's and show's in their folders, which it
 //! carries for them as `season.poster`, `show.backdrop` and so on. A picture is read when it comes
 //! or changes, checked to be one by its own bytes, and stored in the blob
-//! store; what was read is kept in the file's `sidecars`.
+//! store; what was read is kept in the file's `sidecars`. A poster's or an
+//! episode's still's card copies are made as it's stored
+//! (catalog.md#artwork).
 
 use std::collections::{HashMap, HashSet};
 
@@ -252,7 +254,17 @@ impl Pictures {
         let key = entry.path.as_str().to_owned();
         if !self.read.contains_key(&key) {
             let read = match read_picture(source, blobs, entry).await {
-                Ok(read) => Some(read),
+                Ok(read) => {
+                    // A poster's or an episode's still's card copies are made
+                    // beside the scan, as a fetched one's are.
+                    if let (Some(hash), Some(width), Some(height)) = (&read.hash, read.width, read.height)
+                        && (kind == "thumb" || kind.ends_with("poster"))
+                        && let (Ok(width), Ok(height)) = (u32::try_from(width), u32::try_from(height))
+                    {
+                        blobs.prepare(hash, width, height, metadata::CARD_WIDTHS);
+                    }
+                    Some(read)
+                }
                 Err(err) => {
                     tracing::warn!(path = %entry.path, "a picture can't be read: {err}");
                     None

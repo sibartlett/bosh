@@ -491,8 +491,8 @@ the administrator turns it off.
   ahead of the stills it has left. One that fails in a run waits for a
   later run.
 - A poster or an episode's still is made at a card's widths (240 and 480
-  pixels, the web client's cards at 1x and 2x) as it's fetched, beside the
-  run, one at a time and in a resize's turn as a request's
+  pixels, the web client's cards at 1x and 2x) as it's fetched, or read
+  beside a file by a scan, beside the run, one at a time and in a resize's turn as a request's
   ([api.md](api.md#media-addresses)): a grid's first screen is served
   those from the cache, not the whole picture, and not after waiting for
   them to be made. When more than 256 wait, those fetched after are made
