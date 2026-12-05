@@ -1290,6 +1290,12 @@ html.tv .p-preview {
 .player.is-blocked .p-cornered {
   display: none;
 }
+/* A card stands in for the title drawn where there's no picture: the
+   card's heading would otherwise be drawn over it. Live TV's guide band
+   hides the card, so the title is back while it's open. */
+.player.is-blocked:not(.mini, :has(.lv-pguide)) .p-noframe {
+  visibility: hidden;
+}
 
 /* The small player, in a corner of the page while browsing */
 .p-mini-bar {

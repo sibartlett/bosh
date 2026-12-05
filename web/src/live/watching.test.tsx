@@ -630,6 +630,26 @@ test("leaving while a channel tunes keeps it, small", async () => {
   expect(await screen.findByRole("button", { name: "Stop watching Seven" })).toBeTruthy();
 });
 
+test("while a channel tunes, its card is the only title in the middle", async () => {
+  let answer: (value: unknown) => void = () => {};
+  serveLater(new Promise((resolve) => (answer = resolve)));
+  start("/live");
+  await userEvent.click(await screen.findByRole("link", { name: "Watch 101 Seven" }));
+  const tuning = await screen.findByRole("heading", { name: "Tuning 101 Seven…" });
+  const player = tuning.closest<HTMLElement>(".lv-player")!;
+  // The program's title is the top bar's, once: no plate drawn under the card.
+  expect(within(player).getAllByText("Show 101")).toHaveLength(1);
+  expect(player.querySelector(".p-frame .lv-plate")).toBeNull();
+  // Nor play under its spinner (jsdom draws nothing: the class is what hides it).
+  expect(player.classList).toContain("is-tuning");
+  // The guide band hides the card: the plate is back, so the picture isn't left blank.
+  await userEvent.click(within(player).getByRole("button", { name: "Guide", expanded: false }));
+  await waitFor(() => expect(player.querySelector(".p-frame .lv-plate")).not.toBeNull());
+  expect(player.classList).not.toContain("is-tuning");
+  answer(null);
+  await waitFor(() => expect(player.querySelector(".p-frame .lv-plate")).toBeNull());
+});
+
 /** Signed in, the watch answered only once `tuned` settles. */
 function serveLater(tuned: Promise<unknown>) {
   const sent = signedIn({ "POST /api/v1/live/channels/ch101/watch": () => ({ status: 201, body: watching }) });

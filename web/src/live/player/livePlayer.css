@@ -372,6 +372,11 @@
 .lv-player:has(.lv-pguide) .p-bottom {
   visibility: hidden;
 }
+/* Tuning's card has the middle to itself: play, under its spinner, would
+   be drawn over by it. */
+.player.lv-player.is-tuning .p-center {
+  visibility: hidden;
+}
 .player.lv-player.is-blocked .p-center,
 .player.lv-player.is-blocked .p-bottom,
 .player.lv-player.is-blocked .p-frame > video {

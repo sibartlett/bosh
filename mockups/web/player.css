@@ -1317,6 +1317,11 @@ body.player-full {
 .player.is-blocked .p-cue {
   display: none;
 }
+/* A card stands in for the title drawn where there's no picture: the
+   card's heading would otherwise be drawn over it. */
+.player.is-blocked:not(.mini) .p-noframe {
+  visibility: hidden;
+}
 
 /* The small player, in a corner of the page while browsing */
 .p-mini-bar {
