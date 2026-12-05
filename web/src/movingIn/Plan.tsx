@@ -807,10 +807,14 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
       icon: "folder",
       text: names.length ? t("limits.opens", { libraries: andList(names) }) : t("limits.opensNone"),
     });
-  } else if (l.age != null || l.hidden?.length || l.shown?.length)
+  } else if (l.age != null || l.hidden?.length || (l.shown?.length && l.show !== "as_well"))
     items.push({ icon: "folder", text: t("limits.opensAll") });
   if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: andList(l.hidden) }) });
-  if (l.shown?.length) items.push({ icon: "tag", text: t("limits.shown", { labels: andList(l.shown) }) });
+  // Beside a rating on Plex, labels show past the age as well; with no age, they change nothing.
+  if (l.shown?.length && l.show !== "as_well")
+    items.push({ icon: "tag", text: t("limits.shown", { labels: andList(l.shown) }) });
+  else if (l.shown?.length && l.age != null)
+    items.push({ icon: "tag", text: t("limits.shownAsWell", { labels: andList(l.shown) }) });
   for (const code of notKeptLines(l.not_kept)) {
     const text = planNotKept(code);
     if (text) items.push({ icon: "alert", text });

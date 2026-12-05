@@ -225,7 +225,7 @@ impl UserFilters {
             let decoded = |t: &str| -> String {
                 url::form_urlencoded::parse(t.as_bytes())
                     .map(|(k, v)| {
-                        let mut values: Vec<String> = v.split(',').map(|v| v.trim().to_lowercase()).collect();
+                        let mut values: Vec<String> = v.split(',').map(|v| v.trim().to_ascii_lowercase()).collect();
                         values.sort_unstable();
                         values.dedup();
                         format!("{k}={}", values.join(","))
@@ -1330,6 +1330,13 @@ mod tests {
             ..UserFilters::default()
         };
         assert!(!same.by_type_differ());
+        // Labels differing past ASCII case are two, as the catalog has them.
+        let apart = UserFilters {
+            movies: "label=%C3%84rger".into(),
+            television: "label=%C3%A4rger".into(),
+            ..UserFilters::default()
+        };
+        assert!(apart.by_type_differ());
         assert!(!users[1].home && users[1].all_libraries);
         let shares = br#"<MediaContainer><SharedServer userID="7"><Section key="1" shared="1"/><Section key="2" shared="0"/></SharedServer></MediaContainer>"#;
         assert_eq!(read_shares(shares).get(&7), Some(&vec!["1".to_owned()]));

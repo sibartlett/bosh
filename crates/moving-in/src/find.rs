@@ -78,6 +78,7 @@ pub(crate) fn limits_of(
         // lower than any preset's.
         limits.unrated = read.unrated && read.age.is_some_and(|age| preset.is_none_or(|p| age < p));
         limits.shown = read.shown;
+        limits.show = read.show;
         limits.hidden = read.hidden;
         limits.not_kept = read.not_kept.into_iter().map(str::to_owned).collect();
         if filters.by_type_differ() {

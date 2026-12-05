@@ -702,6 +702,40 @@ async fn a_rating_filter_becomes_the_age_it_allows() {
     assert!(sam.limits.not_kept.is_empty(), "kept exactly: {:?}", sam.limits.not_kept);
 }
 
+/// A label shown beside ratings (moving-in.md#people-and-limits): Plex
+/// showed what the ratings allow, or what has the label, so the profile
+/// shows the label as well as the rest, not only it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_label_beside_ratings_shows_as_well_as_the_rest() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    // A Home user's filters from a real Plex.
+    fake.set_filters(
+        "2",
+        "contentRating=03%2C04%2C05%2C06%2C07%2C08|label=Override%3A%20Kids&label!=Override%3A%20Adult",
+        "contentRating=02%2C03%2C04%2C05%2C06%2C07%2C08|label=Override%3A%20Kids&label!=Override%3A%20Adult",
+    );
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let plan = s.plan().await;
+    let robin = plan.people.iter().find(|p| p.name == "Robin").unwrap();
+    assert_eq!(robin.limits.show, limits::ShowMode::AsWell, "{:?}", robin.limits);
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "2".into(), becomes: Becomes::Profile, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    let (profile, _) = s.profile_named("Robin").await.expect("Robin's profile");
+    let limits = s.limits.get(profile).await.unwrap().expect("Robin's limits");
+    // The filters allow up to 8; Robin's Little kid preset, lower, wins.
+    assert_eq!(limits.age, Some(limits::AgeLimit::Age { age: 5 }), "{limits:?}");
+    assert_eq!(limits.shown, ["Override: Kids"]);
+    assert_eq!(limits.show, limits::ShowMode::AsWell);
+    assert_eq!(limits.hidden, ["Override: Adult"]);
+    assert!(!limits.unrated, "Plex showed no unrated title but a labeled one");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_move_waits_for_plex_and_for_a_sign_in() {
     let fake = FakePlex::start().await;

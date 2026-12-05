@@ -1694,7 +1694,7 @@ fn limits_for(
     // Every Plex library shared is every library brought, never every
     // library here: one that wasn't on Plex stays closed to them.
     let sections = plan.sections.as_deref().unwrap_or(brought);
-    let mut limits = limits::Limits {
+    let limits = limits::Limits {
         libraries: Some({
             let mut ids: Vec<Uuid> = sections
                 .iter()
@@ -1712,11 +1712,11 @@ fn limits_for(
         unrated: plan.age.is_some() && plan.unrated,
         hidden: plan.hidden.clone(),
         shown: plan.shown.clone(),
+        // As the plan read Plex's filters: labels beside a rating show as
+        // well as what the age allows, alone only labeled works show.
+        show: if plan.shown.is_empty() { limits::ShowMode::default() } else { plan.show },
         ..limits::Limits::default()
     };
-    if !plan.shown.is_empty() {
-        limits.show = limits::ShowMode::Instead;
-    }
     (limits, closed)
 }
 

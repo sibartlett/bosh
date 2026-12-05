@@ -10,7 +10,10 @@
 //! ```
 //!
 //! ratings allowed (`contentRating=`) or denied (`contentRating!=`), and
-//! labels shown alone (`label=`) or never (`label!=`). Here one age limit
+//! labels shown (`label=`) or never (`label!=`). A label shown in a part of
+//! its own shows only labeled titles; one beside a rating in the same part
+//! (`contentRating=G|label=Kids`) shows labeled titles as well as those the
+//! ratings allow. Here one age limit
 //! holds for every library, so the lowest of the filters' ages wins. An
 //! age limit can't have gaps: where Plex's ratings leave one, the age
 //! stops below it, which hides some titles Plex showed, and it's said.
@@ -18,6 +21,7 @@
 use std::collections::BTreeMap;
 
 use catalog::ratings::{self, AGE_AT_MOST};
+use limits::ShowMode;
 
 use crate::plex::{self, UserFilters};
 
@@ -30,8 +34,11 @@ pub(crate) struct Read {
     /// every filter with ratings let them through, denying ratings but
     /// not unrated ones.
     pub unrated: bool,
-    /// Labels shown alone (`label=`).
+    /// Labels shown (`label=`).
     pub shown: Vec<String>,
+    /// How they show: as well as what the age allows, where every filter
+    /// shows them beside its ratings, else instead of the rest.
+    pub show: ShowMode,
     /// Labels never shown (`label!=`).
     pub hidden: Vec<String>,
     /// What can't be kept exactly, as the plan's codes, each once.
@@ -48,7 +55,16 @@ struct Rule {
     /// Whether Plex's filter names ratings itself, not only a field with
     /// no match here, which limits it to the youngest age.
     rated: bool,
+    /// Labels shown in parts of their own: only labeled titles.
     shown: Vec<String>,
+    /// Labels shown beside a rating in the same part: labeled titles as
+    /// well as those its ratings allow.
+    beside: Vec<String>,
+    /// How many parts show labels beside a rating.
+    beside_parts: usize,
+    /// Whether a part names ratings and no label shown, which limits
+    /// labeled titles too.
+    rated_apart: bool,
     hidden: Vec<String>,
     /// Whether a part names a field other than ratings and labels.
     other: bool,
@@ -66,12 +82,33 @@ impl Rule {
     fn lets_unrated(&self) -> bool {
         self.ratings.is_none() && !self.denied.iter().any(|r| ratings::is_unrated(without_country(r)))
     }
+
+    fn shows_labels(&self) -> bool {
+        !self.shown.is_empty() || !self.beside.is_empty()
+    }
+
+    /// How this filter's labels show, and whether that's exact; `None`
+    /// with none shown.
+    fn show(&self) -> Option<(ShowMode, bool)> {
+        match (self.shown.is_empty(), self.beside.is_empty()) {
+            (true, true) => None,
+            // Only labeled titles, whatever their rating: a rating that
+            // must hold too (`label=Kids&contentRating=G`) isn't kept.
+            (false, true) => Some((ShowMode::Instead, !self.rated)),
+            // A rating or a label: exact, unless another part's ratings
+            // held labeled titles back too, or two parts each had a label.
+            (true, false) => Some((ShowMode::AsWell, !self.rated_apart && self.beside_parts == 1)),
+            // A label that must hold, and another beside a rating: only
+            // labeled titles, the stricter.
+            (false, false) => Some((ShowMode::Instead, false)),
+        }
+    }
 }
 
 /// The limits of a user with these filters; `region` is the server's
 /// country, for ratings that don't say theirs.
 pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
-    // Music's ratings hold for nothing here, and a label shown alone
+    // Music's ratings hold for nothing here, and a label shown
     // would hold for movies and TV: only its labels never shown are kept.
     let rules = [(rule(&filters.movies), "movie"), (rule(&filters.television), "show")];
     let music = rule(&filters.music);
@@ -81,7 +118,7 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
     // filters hide it too.
     let hidden_elsewhere =
         |label: &String| rules.iter().all(|(r, _)| r.hidden.iter().any(|h| h.eq_ignore_ascii_case(label)));
-    if music.limits_ratings() || !music.shown.is_empty() || music.other || !music.hidden.iter().all(hidden_elsewhere) {
+    if music.limits_ratings() || music.shows_labels() || music.other || !music.hidden.iter().all(hidden_elsewhere) {
         note(&mut out.not_kept, "other_filter");
     }
     let all: Vec<&str> =
@@ -121,29 +158,48 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         // `unrated` would show: Plex hid it, so unrated titles stay hidden.
         && !out.not_kept.contains(&"rating_unknown");
     for (rule, _) in &rules {
-        out.shown.extend(rule.shown.iter().cloned());
+        out.shown.extend(rule.shown.iter().chain(&rule.beside).cloned());
         out.hidden.extend(rule.hidden.iter().cloned());
         if rule.other {
             note(&mut out.not_kept, "other_filter");
         }
     }
+    // Labels match without ASCII case, as the catalog's do: the first
+    // spelling of each.
     for list in [&mut out.shown, &mut out.hidden] {
-        list.sort();
-        list.dedup();
+        list.sort_by_key(|l| l.to_ascii_lowercase());
+        list.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
     }
     // A label never shown, left out, would show its titles; one shown
     // alone, left out, only shows less.
     if out.hidden.len() > catalog::LABELS_AT_MOST {
         note(&mut out.not_kept, "other_filter");
     }
-    out.shown.truncate(catalog::LABELS_AT_MOST);
-    out.hidden.truncate(catalog::LABELS_AT_MOST);
-    // Labels shown alone are kept as "only these labels", which shows a
-    // labeled title whatever its rating and no other: a rating beside
-    // them can't be kept exactly.
-    if !out.shown.is_empty() && rules.iter().any(|(r, _)| r.rated) {
+    // Movies' and TV's filters make one rule here. Where they disagree,
+    // the reading that shows less: instead of the rest, said. As well as
+    // the rest shows labeled titles past the age in every library, so a
+    // filter limiting ratings without the same labels beside them is said.
+    let shows: Vec<(ShowMode, bool)> = rules.iter().filter_map(|(r, _)| r.show()).collect();
+    out.show =
+        if shows.iter().any(|(mode, _)| *mode == ShowMode::Instead) { ShowMode::Instead } else { ShowMode::AsWell };
+    let same_labels = |r: &Rule| {
+        let mut own: Vec<String> = r.beside.iter().map(|l| l.to_ascii_lowercase()).collect();
+        own.sort();
+        own.dedup();
+        own == out.shown.iter().map(|l| l.to_ascii_lowercase()).collect::<Vec<_>>()
+    };
+    // Instead of the rest shows a labeled title whatever its rating: a
+    // rating in either filter isn't kept exactly.
+    let exact = shows.iter().all(|(mode, exact)| *exact && *mode == out.show)
+        && match out.show {
+            ShowMode::Instead => !rules.iter().any(|(r, _)| r.rated),
+            ShowMode::AsWell => rules.iter().all(|(r, _)| !r.limits_ratings() || same_labels(r)),
+        };
+    if !shows.is_empty() && !exact {
         note(&mut out.not_kept, "content_rating_filter");
     }
+    out.shown.truncate(catalog::LABELS_AT_MOST);
+    out.hidden.truncate(catalog::LABELS_AT_MOST);
     out
 }
 
@@ -218,13 +274,20 @@ fn rule(filter: &str) -> Rule {
             out
         });
         let allowed = if denials.is_empty() { allowed } else { None };
+        let rating = allowed.is_some() || !denials.is_empty();
         // Only fields there's no match for here (`genre=Kids`): every
         // title had to pass one, so the strictest age, never none. One
         // beside a rating or a label only let more through on Plex.
         let alone = other && allowed.is_none() && denials.is_empty() && shown.is_empty() && hidden.is_empty();
         out.rated |= allowed.is_some() || denied.as_ref().is_some_and(|d| !d.is_empty());
         out.other |= other;
-        out.shown.extend(shown);
+        if rating && !shown.is_empty() {
+            out.beside.extend(shown);
+            out.beside_parts += 1;
+        } else {
+            out.rated_apart |= rating;
+            out.shown.extend(shown);
+        }
         out.hidden.extend(hidden);
         out.denied.extend(denied.unwrap_or_default());
         let allowed = if alone { Some(Vec::new()) } else { allowed };
@@ -549,15 +612,83 @@ mod tests {
     fn labels_shown_and_hidden() {
         // Only titles labeled Kids: kept as "only these labels".
         let r = read_as("label=Kids&label!=Scary%2CGory", "label!=Scary", "", "US");
-        assert_eq!((r.age, r.shown.as_slice()), (None, ["Kids".to_owned()].as_slice()));
+        assert_eq!((r.age, r.shown.as_slice(), r.show), (None, ["Kids".to_owned()].as_slice(), ShowMode::Instead));
         assert_eq!(r.hidden, ["Gory", "Scary"]);
         assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
-        // Beside a rating, which "only these labels" doesn't hold to.
-        let r = read_as("contentRating=G|label=Kids", "", "", "US");
-        assert_eq!((r.age, r.shown.as_slice()), (Some(0), ["Kids".to_owned()].as_slice()));
-        assert_eq!(r.not_kept, ["content_rating_filter"]);
         let r = read_as("label%21=Loud", "", "", "US");
         assert_eq!(r.hidden, ["Loud"]);
+    }
+
+    #[test]
+    fn a_label_or_a_rating_shows_labeled_titles_as_well() {
+        // G or PG, or labeled Kids: Kids titles past the age as well.
+        let r = read_as("contentRating=G%2CPG|label=Kids", "", "", "US");
+        assert_eq!((r.age, r.shown.as_slice(), r.show), (Some(10), ["Kids".to_owned()].as_slice(), ShowMode::AsWell));
+        assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
+        assert!(!r.unrated, "a list shows no unrated title but a labeled one");
+        // Unrated titles showed where the rating side let them through.
+        let r = read_as("contentRating!=R%2CNC-17|label=Kids", "", "", "US");
+        assert_eq!((r.age, r.show, r.unrated), (Some(13), ShowMode::AsWell, true));
+        assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
+    }
+
+    #[test]
+    fn violets_filters_show_the_label_as_well() {
+        // A Home user's filters from a real Plex: Plex's plain ages, a
+        // label shown beside them, and one never shown.
+        let r = read_as(
+            "contentRating=03%2C04%2C05%2C06%2C07%2C08|label=Override%3A%20Kids&label!=Override%3A%20Adult",
+            "contentRating=02%2C03%2C04%2C05%2C06%2C07%2C08|label=Override%3A%20Kids&label!=Override%3A%20Adult",
+            "",
+            "GB",
+        );
+        assert_eq!(r.age, Some(8));
+        assert_eq!((r.shown.as_slice(), r.show), (["Override: Kids".to_owned()].as_slice(), ShowMode::AsWell));
+        assert_eq!(r.hidden, ["Override: Adult"]);
+        assert!(!r.unrated);
+        assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
+    }
+
+    #[test]
+    fn a_label_and_a_rating_both_holding_show_only_labeled_titles() {
+        // Labeled Kids and rated G: only these labels, which doesn't hold
+        // to the rating, said.
+        let r = read_as("label=Kids&contentRating=G", "", "", "US");
+        assert_eq!((r.age, r.shown.as_slice(), r.show), (Some(0), ["Kids".to_owned()].as_slice(), ShowMode::Instead));
+        assert_eq!(r.not_kept, ["content_rating_filter"]);
+        // A rating or a label, and a rating that holds labeled titles back too.
+        let r = read_as("contentRating=G%2CPG|label=Kids&contentRating!=PG", "", "", "US");
+        assert_eq!((r.show, r.not_kept.as_slice()), (ShowMode::AsWell, ["content_rating_filter"].as_slice()));
+        // A label that must hold beside one that's a choice: the stricter.
+        let r = read_as("contentRating=G|label=Kids&label=Family", "", "", "US");
+        assert_eq!((r.show, r.not_kept.as_slice()), (ShowMode::Instead, ["content_rating_filter"].as_slice()));
+    }
+
+    #[test]
+    fn movies_and_tv_disagreeing_on_labels_show_less() {
+        // As well for movies, only labeled for TV: only labeled, said.
+        let r = read_as("contentRating=G|label=Kids", "label=Kids", "", "US");
+        assert_eq!((r.show, r.not_kept.as_slice()), (ShowMode::Instead, ["content_rating_filter"].as_slice()));
+        // As well for movies; TV limited by ratings alone, where labeled
+        // titles past them showed on Plex no more: said.
+        let r = read_as("contentRating=G|label=Kids", "contentRating=TV-Y", "", "US");
+        assert_eq!((r.show, r.not_kept.as_slice()), (ShowMode::AsWell, ["content_rating_filter"].as_slice()));
+        // Different labels beside each: each shows past the other's age.
+        let r = read_as("contentRating=G|label=Kids", "contentRating=TV-Y|label=Cartoons", "", "US");
+        assert_eq!((r.show, r.not_kept.as_slice()), (ShowMode::AsWell, ["content_rating_filter"].as_slice()));
+        // TV with no rating limit: the age holds for it anyway.
+        let r = read_as("contentRating=G|label=Kids", "", "", "US");
+        assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
+        let r = read_as("contentRating=G|label=Kids", "contentRating=TV-Y|label=kids", "", "US");
+        assert!(r.not_kept.is_empty(), "the same label, written apart: {:?}", r.not_kept);
+        assert_eq!(r.shown, ["Kids"], "its first spelling");
+        // Only ASCII case, as the catalog matches labels.
+        let r = read_as("label!=%C3%84rger,Loud", "label!=%C3%A4rger,loud", "", "US");
+        assert_eq!(r.hidden, ["Loud", "Ärger", "ärger"]);
+        // Only labeled for movies; TV limited by ratings, which only these
+        // labels doesn't hold to.
+        let r = read_as("label=Kids", "contentRating=TV-Y", "", "US");
+        assert_eq!((r.show, r.not_kept.as_slice()), (ShowMode::Instead, ["content_rating_filter"].as_slice()));
     }
 
     #[test]
