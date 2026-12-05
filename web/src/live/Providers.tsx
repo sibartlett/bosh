@@ -489,6 +489,8 @@ function EditProvider({
   const [hours, setHours] = useState(p.refresh_hours);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState(false);
+  // What it opened with, to tell a change; a refetch under it isn't one.
+  const [opened] = useState(() => ({ name, own, limit, reserve, hours }));
   // An M3U playlist doesn't say how many it allows: its limit is always set here.
   const byHand = p.integration === "m3u" || !own;
   // At least one connection left for anyone; the provider's own limit isn't
@@ -562,11 +564,11 @@ function EditProvider({
       editor={{
         saving: save.isPending,
         dirty:
-          name !== p.name ||
-          own !== (p.connection_limit === null || p.connection_limit === undefined) ||
-          limit !== (p.connection_limit ?? 2) ||
-          reserve !== p.reserve ||
-          hours !== p.refresh_hours ||
+          name !== opened.name ||
+          own !== opened.own ||
+          limit !== opened.limit ||
+          reserve !== opened.reserve ||
+          hours !== opened.hours ||
           Object.values(secrets).some((v) => v.trim() !== ""),
       }}
     >

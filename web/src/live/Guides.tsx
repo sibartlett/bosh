@@ -318,6 +318,8 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
   const [empty, setEmpty] = useState(false);
   const [removing, setRemoving] = useState(false);
   const hadAddress = Boolean(connection?.secrets_set.includes("address"));
+  // What it opened with, to tell a change; the connection may load after.
+  const [opened] = useState(() => ({ name: guide?.name ?? "", source, file }));
   const done = (words: string) => {
     void client.invalidateQueries({ queryKey: liveKey });
     void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
@@ -376,11 +378,11 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
       title={guide ? guide.name : t("guides.xmltvTitle")}
       editor={{
         saving: save.isPending,
+        // Only the source shown is saved, so only it counts.
         dirty:
-          name !== (guide?.name ?? "") ||
-          source !== (guide && file ? "file" : "address") ||
-          address.trim() !== "" ||
-          path !== file,
+          name !== opened.name ||
+          source !== opened.source ||
+          (source === "address" ? address.trim() !== "" : path !== opened.file),
       }}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">

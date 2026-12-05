@@ -405,6 +405,8 @@ async fn an_administrator_chooses_a_poster_and_backdrop_together_or_neither() {
     assert_eq!(choices["kinds"][1]["by_owner"], false);
     let other = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": { "logo": null } }))).await;
     assert_eq!(other.status(), StatusCode::NOT_FOUND, "only posters and backdrops");
+    let empty = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": {} }))).await;
+    assert_eq!(empty.status(), StatusCode::NO_CONTENT, "nothing to choose");
     let none = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "pick": 1 }))).await;
     assert_eq!(none.status(), StatusCode::BAD_REQUEST);
 

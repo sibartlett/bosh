@@ -987,6 +987,8 @@ pub(crate) async fn choose_artworks(
     }
     let choices: Vec<(&str, Option<Uuid>)> = request.choose.iter().map(|(k, o)| (k.as_str(), *o)).collect();
     match state.catalog.choose_artworks(work, &choices).await {
+        // Nothing chosen: nothing to fetch.
+        Ok(true) if choices.is_empty() => StatusCode::NO_CONTENT.into_response(),
         Ok(true) => {
             // A picture chosen may not be fetched yet.
             if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {

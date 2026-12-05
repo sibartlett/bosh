@@ -277,10 +277,6 @@ export function DiscardQuestion(props: { open: boolean; body?: string; onKeep: (
   );
 }
 
-/**
- * Says `words` politely, from a region outside every dialog: what a
- * dialog's Save did, heard once the dialog has closed.
- */
 let saying: ReturnType<typeof setTimeout> | undefined;
 
 /** The region gone, and nothing still to say: for tests. */
@@ -289,6 +285,10 @@ export function forgetAnnounced() {
   document.getElementById("announce")?.remove();
 }
 
+/**
+ * Says `words` politely, from a region outside every dialog: what a
+ * dialog's Save did, heard once the dialog has closed.
+ */
 export function announce(words: string) {
   let region = document.getElementById("announce");
   if (!region) {

@@ -157,15 +157,15 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
 
 ## Stack
 
-| Part | Choice |
-|---|---|
-| Language, framework | TypeScript, React, built with Vite |
+| Part                  | Choice                                                                                                                                     |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| Language, framework   | TypeScript, React, built with Vite                                                                                                         |
 | Talking to the server | The TypeScript client library generated from the OpenAPI document ([api.md](api.md#the-openapi-document)), with TanStack Query for caching |
-| Routes | React Router; every screen has an address that can be bookmarked and shared within the household |
-| Styles | Tailwind, with the design pass's tokens |
-| Words | i18next, in English until version 1, then more ([Languages](#languages)) |
-| Video | The browser's own HLS where it plays it well (Safari), else hls.js on Media Source Extensions; direct play in `<video>` |
-| Lists | Virtualized with TanStack Virtual: only the rows near the window are drawn, so a library of 50,000 works scrolls smoothly |
+| Routes                | React Router; every screen has an address that can be bookmarked and shared within the household                                           |
+| Styles                | Tailwind, with the design pass's tokens                                                                                                    |
+| Words                 | i18next, in English until version 1, then more ([Languages](#languages))                                                                   |
+| Video                 | The browser's own HLS where it plays it well (Safari), else hls.js on Media Source Extensions; direct play in `<video>`                    |
+| Lists                 | Virtualized with TanStack Virtual: only the rows near the window are drawn, so a library of 50,000 works scrolls smoothly                  |
 
 - The built app is embedded in the server binary (GEN-3) and served at
   `/`; debug builds read it from disk so a change shows without
@@ -255,9 +255,9 @@ Contents: [Stack](#stack) · [Shape](#shape) · [Signing in](#signing-in) ·
     an administrator to reset it."
   - Fields carry `username` and `current-password` for password managers,
     and the password can be shown. If passkeys are taken on, a passkey where the browser
-  and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
-  message when passkeys can't work at this address, saying to open the
-  server at its HTTPS address.
+    and address allow it ([accounts.md](accounts.md#passkeys)), with a plain
+    message when passkeys can't work at this address, saying to open the
+    server at its HTTPS address.
 - **Choosing a profile** after signing in, when the account has several:
   their pictures, a PIN where set, as [switching
   profile](accounts.md#switching-profile) says. The last profile used on
@@ -421,7 +421,7 @@ time left on the end's status.
   work without artwork yet shows a drawn placeholder with its title.
 - **Collections** and their pinned rows; a collection's
   page; smart collections show their rule to administrators, editable
-  with a rule builder (conditions, *all* and *any* groups, the viewer's
+  with a rule builder (conditions, _all_ and _any_ groups, the viewer's
   own data, sort and limit; [catalog.md](catalog.md#smart-rules)).
 - **Playlists**: the profile's, made and ordered here, smart ones with the
   same builder.
@@ -537,11 +537,13 @@ What it shows and in what order comes with the work from the server:
   there. Edit details and Choose artwork hold a draft and write nothing
   until Save (DESIGN.md#saving-in-a-dialog): Save is grayed out until
   something changes, sends every change in one request (`PATCH
-  /works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
+/works/{id}/fields`, or `PATCH /works/{id}/artwork` for both kinds of
   picture), written all or none, and then the dialog closes, focus goes
   back to More and the change is said quietly ("Saved: Tenet's title and
   genres."). An empty title, or a value the server refuses, is said by its
-  field and nothing is saved. A field's Use TMDB's only puts the value it
+  field and nothing is saved. Enter in a one-line field is Save (not
+  while composing text); while it saves, the fields are read-only. A
+  field's Use TMDB's only puts the value it
   replaced back in the form ("It goes back on Save."), with Keep mine to
   undo it. In Choose artwork the automatic choice gives the picture back
   to the server.
@@ -777,6 +779,7 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
 
     Choosing a group shows it, as a pill while it's chosen. A pin keeps a
     group in the row, up to 8.
+
   - **Your channels** is where the guide and Channels open. It's the
     profile's Favorites, Recently watched and pinned groups, or its
     administrators' Start here groups until it pins one.
@@ -1109,19 +1112,19 @@ four groups: Media (Libraries, Moving in, Playback, Live TV), People
 not shown early: Sharing joins People, Servers This server, and
 Automation and Notifications Upkeep, with their phases.
 
-| Area | Holds |
-|---|---|
-| Server | Name, language, country, time zone, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart |
-| Libraries | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list |
-| Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md)) |
-| Connections | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown) |
-| Live TV | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults |
-| Playback | The transcoder (its address, hardware, limits), video conversion on or off, subtitles |
-| Network | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
-| Users | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting |
-| Other apps | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md)) |
-| Backups | When they run, where, restoring, the passphrase for the keys |
-| Logs | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs)) |
+| Area                 | Holds                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Server               | Name, language, country, time zone, artwork on the sign-in page, the server id's fingerprint, a new identity key, updates (checked only when turned on), metrics, storage and clean-up, the support bundle, restart                                                                                                                                                                                                                                                                                                                      |
+| Libraries            | Libraries and their shared order, their locations on any backend, scans, files with problems, the Duplicates list                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| Moving in (phase 1c) | Moving in from Plex: signing in, what was found, the move's progress, its report for a week, moving in again and undoing it ([moving-in.md](moving-in.md))                                                                                                                                                                                                                                                                                                                                                                               |
+| Connections          | Every connection by integration, with health, the "Test" button, settings and secrets (set, never shown)                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Live TV              | Providers (with Sort groups A to Z), channels and feeds, groups (renaming, merging, hiding, their order), guides, connections and the reserve, recording rules' defaults                                                                                                                                                                                                                                                                                                                                                                 |
+| Playback             | The transcoder (its address, hardware, limits), video conversion on or off, subtitles                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Network              | Away from home: the way chosen, its guide and the last check ([remote.md](remote.md)); the server's addresses, the player address, relays (its own, others, n0's with what it means), private networks only for paired servers ([pairing.md](pairing.md#connections)), asking a paired server to check, announcing this server to paired servers on the local network, casting on or off and devices added by address; places for addresses: on or off, DB-IP's list or a file, its state ([ops.md](ops.md#places-for-addresses); built) |
+| Users                | Accounts and profiles, roles, limits, invitations, requiring two-step sign-in, single sign-on (the provider, linking by group, administrators by group, signing out at the provider), home accounts for casting                                                                                                                                                                                                                                                                                                                          |
+| Other apps           | Jellyfin apps: Quick Connect on or off, and answering apps looking for servers on or off, with why it can't when another program has UDP 7359 (built; the rest later), profiles on the sign-in screen ([jellyfin.md](jellyfin.md)); the Plex-compatible API for tools on or off, and Plex's own port (32400) ([plex.md](plex.md))                                                                                                                                                                                                        |
+| Backups              | When they run, where, restoring, the passphrase for the keys                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Logs                 | The server's and the transcoder's logs, oldest first like a terminal, opening on the newest line and following new ones; filtered by level, area, time and words; one request's lines from both logs by its request id; an area logging more for an hour; copying the lines shown, with titles and paths swapped for placeholders, for a support request ([ops.md](ops.md#logs), [DESIGN.md](../DESIGN.md#settings--logs))                                                                                                               |
 
 - Changes save on their own where they can be undone, and ask first where
   they can't (ending a pairing, deleting an account).
@@ -1225,6 +1228,7 @@ as an unknown one does.
   Storage, so what needs a look isn't at the foot of The server. With
   nothing playing, "Nothing's playing" and a link to History (none on a
   server that has no plays yet).
+
 - **Stopping**: Stop… on a card asks first, naming the person, title and
   device, with an optional message: none, a few ready ones ("The server
   is restarting in a few minutes.", "Someone else needs the stream.",

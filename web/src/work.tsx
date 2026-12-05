@@ -1837,8 +1837,8 @@ function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }
           onSubmit={(event) => event.preventDefault()}
           onKeyDown={(event) => {
             // Enter in a one-line field is Save.
-            if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || event.nativeEvent.isComposing)
-              return;
+            const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+            if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || composing) return;
             event.preventDefault();
             press();
           }}
