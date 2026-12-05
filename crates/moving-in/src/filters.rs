@@ -392,12 +392,19 @@ fn condition(
     // filter), or of a show's episodes, or of its seasons.
     // The viewer's own on a show, prefixed, are left as Plex lists them:
     // whether Plex means "some episode" or "every episode" isn't known.
-    const VIEWER: &[&str] = &["unwatched", "inProgress", "viewCount", "lastViewedAt", "userRating"];
+    const VIEWER: &[&str] = &["unwatched", "inProgress", "viewCount", "lastViewedAt"];
     let (field, of_episodes) = match field.split_once('.') {
         None => (field, false),
         Some((prefix, rest)) if prefix == kind && !(kind == "show" && VIEWER.contains(&rest)) => (rest, false),
         Some(("episode", rest)) if kind == "show" => (rest, true),
-        Some(("season" | "episode" | "show", _)) if kind == "show" => {
+        Some(("show", _)) if kind == "show" => {
+            return Err(not_kept(
+                part,
+                "no_such_field",
+                format!("Plex's {part} may mean some of a show's episodes or all of them; rules here can't tell"),
+            ));
+        }
+        Some(("season", _)) if kind == "show" => {
             return Err(not_kept(
                 part,
                 "no_such_field",

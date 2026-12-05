@@ -601,16 +601,12 @@ impl MovingIn {
                         .find(|c| c.title.to_lowercase() == lower)
                 }
             };
-            if let Some(collection) = collection {
+            // Halted before it was made smart in place: as if found again,
+            // below, which makes it smart if it still may be.
+            let unmade = made.made_smart && collection.as_ref().is_some_and(|c| c.rule.is_none());
+            if let Some(collection) = collection.filter(|_| !unmade) {
                 if made.how == BroughtAs::Smart && collection.rule.is_none() {
-                    // Halted before it was made smart in place: found
-                    // again as it is.
-                    if made.made_smart {
-                        made.made_smart = false;
-                        made.how = BroughtAs::FoundAgain;
-                    } else {
-                        made.how = BroughtAs::AsListed;
-                    }
+                    made.how = BroughtAs::AsListed;
                 }
                 made.collection = Some(collection.id);
                 self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
@@ -634,8 +630,18 @@ impl MovingIn {
                         smart.collection = Some(earlier.id);
                         smart.how = BroughtAs::Smart;
                         smart.made_smart = true;
-                        self.set_made(run, "collection", &item.rating_key, earlier.id, here.library, &smart, false)
-                            .await?;
+                        // Still unchanged as far as a later move can tell,
+                        // should this one stop before changing it.
+                        self.set_made_collection(
+                            run,
+                            &item.rating_key,
+                            earlier.id,
+                            here.library,
+                            &smart,
+                            false,
+                            Some(earlier.updated),
+                        )
+                        .await?;
                         let change = CollectionChange {
                             rule: Some(Some(rule)),
                             sort: Some("custom".to_owned()),
@@ -669,7 +675,8 @@ impl MovingIn {
                     true => catalog.collection(earlier.id).await?.map(|c| c.updated),
                     false => None,
                 };
-                self.set_made_collection(run, &item.rating_key, earlier.id, here.library, &outcome, still).await?;
+                self.set_made_collection(run, &item.rating_key, earlier.id, here.library, &outcome, true, still)
+                    .await?;
                 return Ok(outcome);
             }
             Here::Removed => {
@@ -813,7 +820,7 @@ impl MovingIn {
             BroughtAs::AsListed => catalog.collection(made.id).await?.map(|c| c.updated),
             _ => None,
         };
-        self.set_made_collection(run, &item.rating_key, made.id, here.library, &outcome, unedited).await?;
+        self.set_made_collection(run, &item.rating_key, made.id, here.library, &outcome, true, unedited).await?;
         Ok(outcome)
     }
 
@@ -891,8 +898,9 @@ impl MovingIn {
         }))
     }
 
-    /// [`Self::set_made`] for a collection, finished, with when it last
-    /// changed if it's still as Plex listed it (`unedited`).
+    /// [`Self::set_made`] for a collection, with when it last changed if
+    /// it's still as Plex listed it (`unedited`).
+    #[expect(clippy::too_many_arguments, reason = "what a record of it holds")]
     async fn set_made_collection(
         &self,
         run: &Run,
@@ -900,10 +908,11 @@ impl MovingIn {
         target: Uuid,
         library: Uuid,
         outcome: &CollectionBrought,
+        done: bool,
         unedited: Option<i64>,
     ) -> Result<(), Halt> {
         let value = json!({
-            "run": run.id.to_string(), "container": library.to_string(), "outcome": outcome, "done": true,
+            "run": run.id.to_string(), "container": library.to_string(), "outcome": outcome, "done": done,
             "unedited": unedited,
         })
         .to_string();
