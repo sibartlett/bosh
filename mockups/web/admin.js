@@ -1629,7 +1629,7 @@
         S.meta[draft.film[0]][f[0]] = { ...st, on: st.override ? st.on || "2026-12-05" : undefined };
       }
       if (changed.some((f) => f[0] === "title"))
-        view.querySelector(".sheet-info h1").textContent = draft.now.title.value;
+        view.querySelector(".sheet-info h1")?.replaceChildren(draft.now.title.value);
       const words = changed.map((f) => f[1].toLowerCase());
       const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
       const title = S.meta[draft.film[0]].title?.value || name;
@@ -1641,7 +1641,8 @@
     const kinds = ["poster", "backdrop"].filter((k) => draft.now[k] !== draft.saved[k]);
     S.art[draft.film[0]] ||= {};
     for (const k of kinds) S.art[draft.film[0]][k] = draft.now[k];
-    if (kinds.includes("poster")) view.querySelector(".sheet-poster").src = draft.now.poster;
+    const poster = view.querySelector(".sheet-poster");
+    if (kinds.includes("poster") && poster) poster.src = draft.now.poster;
     draft = null;
     dialog.close();
     say(
@@ -1683,17 +1684,37 @@
     if (askFocus?.isConnected) askFocus.focus();
     askFocus = null;
   });
-  // Escape (and a TV remote's Back) on the dialog itself asks the same way.
+  // Escape asks the same way. Caught on keydown: a second Escape's cancel
+  // event can't be prevented in Chrome, so it would close without asking.
+  dialog.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !isDirty()) return;
+    e.preventDefault();
+    tryClose();
+  });
+  // A TV remote's Back sends cancel (tv.js), as Escape would.
   dialog.addEventListener("cancel", (e) => {
     if (!isDirty()) return;
     e.preventDefault();
     tryClose();
   });
-  // A click outside the dialog backs out too.
-  dialog.addEventListener("click", (e) => {
-    if (e.target !== dialog || !draft) return;
+  // A click outside the dialog backs out too: pressed and let go outside,
+  // so a drag that starts in a field and ends outside doesn't count.
+  const outside = (e) => {
     const r = dialog.getBoundingClientRect();
-    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) tryClose();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  };
+  let downOutside = false;
+  dialog.addEventListener("pointerdown", (e) => {
+    downOutside = e.target === dialog && outside(e);
+  });
+  dialog.addEventListener("click", (e) => {
+    if (e.target !== dialog || !draft || !downOutside || !outside(e)) return;
+    downOutside = false;
+    tryClose();
+  });
+  // Closing or reloading the tab asks as the browser does.
+  addEventListener("beforeunload", (e) => {
+    if (isDirty()) e.preventDefault();
   });
 
   function artDialog(film) {
@@ -2016,7 +2037,7 @@
       const key = revert.dataset.revert;
       editMeta(key, draft.now[key].was);
       dialog.querySelector("#meta-" + key).value = draft.now[key].value;
-      dialog.querySelector(`#meta-${key}-src [data-keep-mine]`)?.focus();
+      (dialog.querySelector(`#meta-${key}-src [data-keep-mine]`) || dialog.querySelector("#meta-" + key)).focus();
       return;
     }
     const keep = t.closest("[data-keep-mine]");
@@ -2025,6 +2046,7 @@
       draft.now[key] = { ...draft.saved[key] };
       dialog.querySelector("#meta-" + key).value = draft.now[key].value;
       redrawSource(key);
+      clearFieldError(key);
       refreshSave();
       dialog.querySelector(`#meta-${key}-src [data-revert]`)?.focus();
       return;

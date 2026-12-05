@@ -3252,7 +3252,7 @@ a provider, a recording rule) changes nothing until its Save
   can't be closed; Cancel waits.
 - **After Save** the dialog closes, focus goes back to what opened it
   (More), and the page's polite live region says what changed, quietly:
-  "Saved: Tenet's title, genres." or "Saved. This poster shows for
+  "Saved: Tenet's title and genres." or "Saved. This poster shows for
   everyone." The page itself shows the change (the new title, the new
   poster), so there is no notice on it.
 - **Backing out**: Cancel, Escape, the close button, a TV remote's Back
