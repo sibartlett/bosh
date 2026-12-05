@@ -9,7 +9,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router";
 import { api, call, Failure, type Me } from "../api";
 import { aboutFields, AskFirst, asError, fieldError, Section, useEdited, useFlash, useSay } from "../settings/common";
-import { Button, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { Button, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { accountQuery, profileQuery, roleName, type Profile } from "./data";
 import { Face } from "../signin/Face";
 import { AccountHead, useHeldOpen } from "./parts";
@@ -116,6 +116,7 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
       key={held.key}
       open
       onClose={held.onClose}
+      editor={{ saving: add.isPending }}
       title={t("profiles.add")}
       description={`${t("profiles.addLine")} ${admin ? t("profiles.addLimitsAdmin") : t("profiles.addLimitsMember")}`}
     >
@@ -131,9 +132,7 @@ function AddProfile({ admin, onClose }: { admin: boolean; onClose: () => void })
         />
         {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button kind="quiet" onClick={onClose} disabled={add.isPending}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={add.isPending && t("profiles.adding")}>
             {t("profiles.addConfirm")}
           </Button>

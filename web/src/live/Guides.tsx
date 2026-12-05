@@ -12,7 +12,20 @@ import { Segmented } from "../account/parts";
 import { count, when } from "../format";
 import { AreaHead, AskFirst, asError, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { connectionsQuery } from "../settings/tmdb";
-import { Badge, Button, buttonClass, cx, Dialog, Field, Icon, Notice, NumberStepper, Problem, Skeleton } from "../ui";
+import {
+  Badge,
+  Button,
+  buttonClass,
+  cx,
+  Dialog,
+  DialogCancel,
+  Field,
+  Icon,
+  Notice,
+  NumberStepper,
+  Problem,
+  Skeleton,
+} from "../ui";
 import {
   DAYS,
   guideKind,
@@ -305,6 +318,8 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
   const [empty, setEmpty] = useState(false);
   const [removing, setRemoving] = useState(false);
   const hadAddress = Boolean(connection?.secrets_set.includes("address"));
+  // What it opened with, to tell a change; the connection may load after.
+  const [opened] = useState(() => ({ name: guide?.name ?? "", source, file }));
   const done = (words: string) => {
     void client.invalidateQueries({ queryKey: liveKey });
     void client.invalidateQueries({ queryKey: connectionsQuery.queryKey });
@@ -357,7 +372,19 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
     );
   }
   return (
-    <Dialog open onClose={onClose} title={guide ? guide.name : t("guides.xmltvTitle")}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={guide ? guide.name : t("guides.xmltvTitle")}
+      editor={{
+        saving: save.isPending,
+        // Only the source shown is saved, so only it counts.
+        dirty:
+          name !== opened.name ||
+          source !== opened.source ||
+          (source === "address" ? address.trim() !== "" : path !== opened.file),
+      }}
+    >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Field
           label={t("guides.form.name")}
@@ -416,9 +443,7 @@ function XmltvDialog({ guide, connection, onClose }: { guide?: Guide; connection
             </Button>
           )}
           <span className="flex-1" />
-          <Button kind="secondary" onClick={onClose}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={save.isPending && (guide ? t("saving") : t("guides.adding"))}>
             {guide ? t("save") : t("guides.addIt")}
           </Button>

@@ -14,7 +14,7 @@ import { Face } from "../signin/Face";
 import type { Account } from "../account/data";
 import { count, when } from "../format";
 import { aboutFields, AreaHead, asError, fieldError, useFlash } from "../settings/common";
-import { Button, buttonClass, cx, Dialog, Field, Icon, Notice, Problem, Skeleton } from "../ui";
+import { Button, buttonClass, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton } from "../ui";
 import { accountsQuery, mainOf, mayManage, nameOf, seesSessions, newPassword, passes, rank, type Filter } from "./data";
 import { AddProfileDialog, DisabledPill, HomeNetwork, RolePill, TwoStepPill, UsersTabs } from "./parts";
 
@@ -364,7 +364,14 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
     make.mutate();
   };
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={t("make.title")} description={t("make.lede")}>
+    <Dialog
+      key={held.key}
+      open
+      onClose={held.onClose}
+      title={t("make.title")}
+      description={t("make.lede")}
+      editor={{ saving: make.isPending }}
+    >
       <form noValidate onSubmit={submit} className="flex flex-col gap-4">
         <Field
           label={t("make.sign")}
@@ -397,9 +404,7 @@ function MakeAccount({ onClose }: { onClose: () => void }) {
         />
         {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button kind="quiet" onClick={onClose} disabled={make.isPending}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={make.isPending && t("make.making")}>
             {t("make.confirm")}
           </Button>

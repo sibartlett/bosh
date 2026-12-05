@@ -19876,6 +19876,81 @@
           }
         },
         "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Chooses a work's pictures of several kinds, all or none, as\n`PUT /works/{id}/artwork/{kind}` does for one: Choose artwork's Save.",
+        "operationId": "choose_work_artworks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Chosen"
+          },
+          "400": {
+            "description": "The body isn't a choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work, kind or picture; nothing is chosen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/works/{id}/artwork/options/{option}": {
@@ -22269,6 +22344,29 @@
               "$ref": "#/components/schemas/JellyfinAppView"
             },
             "description": "Jellyfin apps, most recently used first."
+          }
+        }
+      },
+      "ArtworkChange": {
+        "type": "object",
+        "description": "Choices of picture, of several kinds at once.",
+        "required": [
+          "choose"
+        ],
+        "properties": {
+          "choose": {
+            "type": "object",
+            "description": "Each kind (`poster`, `backdrop`) to its picture's id, as the work's\npictures list it, or null to let the server choose again.",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },
@@ -29510,8 +29608,7 @@
           "files",
           "watched",
           "walk_every_hours",
-          "scanning",
-          "scan_queued"
+          "scanning"
         ],
         "properties": {
           "connection": {
@@ -29551,8 +29648,11 @@
             "description": "A folder on this computer, or a root in the connection's store."
           },
           "scan_queued": {
-            "type": "boolean",
-            "description": "Whether a scan of it is queued or under way: asked for, or due, and\nnot ended. A scan waiting for its time, as a walk on a schedule\ndoes, isn't. It may be queued and not yet `scanning`."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a scan of it is queued or under way: asked for, or due, and\nnot ended. A scan waiting for its time, as a walk on a schedule\ndoes, isn't. It may be queued and not yet `scanning`. Null when the\nqueue can't be read now, and it isn't being scanned."
           },
           "scanning": {
             "type": "boolean",
@@ -35953,7 +36053,6 @@
         "description": "How far a library's scan has got (scanning.md#progress), and its files\npast it.",
         "required": [
           "scanning",
-          "queued",
           "first",
           "listed",
           "found",
@@ -35998,8 +36097,11 @@
             "description": "Whether every scan running has listed its files and counted those\nit has to read, so `found` and `to_read` are all there are."
           },
           "queued": {
-            "type": "boolean",
-            "description": "Whether a scan of one of its locations is queued or under way:\nasked for, or due, and not ended. A library scanned now is queued\nuntil every location's scan has ended, however many there are."
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether a scan of one of its locations is queued or under way:\nasked for, or due, and not ended. A library scanned now is queued\nuntil every location's scan has ended, however many there are.\nNull when the queue can't be read now, and nothing is scanned."
           },
           "read": {
             "type": "integer",

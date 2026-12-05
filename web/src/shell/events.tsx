@@ -3,8 +3,9 @@
 // moving between them keeps it. What it says refreshes what changed:
 // a library added, changed or removed; a scan joining or leaving the
 // queue, so a library's card and page say it waits without asking on a
-// timer; a scan's end, which brings what it found; a library's works changed after it (matched, their pictures
-// fetched, refreshed in its language); the profile's own marks and place
+// timer; a scan's end, which brings what it found; works changed after it
+// (matched, their pictures fetched, refreshed in their library's language),
+// told once for every library they're in; the profile's own marks and place
 // on a work, from another tab, a play or a Jellyfin app; and the profile's
 // theme, fonts, text size and picture, chosen on another screen; for administrators,
 // Activity's sessions as they change; and a stop of what this profile plays,
@@ -179,12 +180,14 @@ export function Events({ profile, children }: { profile: string | undefined; chi
             void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
           }
           return;
-        case "works_changed":
+        case "works_changed": {
           // Their titles, pictures and credits, wherever they show, and
-          // what's left waiting for a match: of the library named (its
-          // works matched, refreshed or their pictures fetched), or of
-          // every library when it names none; and each library's count of
-          // works.
+          // what's left waiting for a match: of each library named (its
+          // works matched, refreshed or their pictures fetched; none, when
+          // only works in no library changed), or of every library when
+          // the event names none; and each library's count of works. One
+          // event names every library a change touched, so each query is
+          // asked again once.
           void client.invalidateQueries({ queryKey: ["home"] });
           // Collections' and playlists' works, whose rules may now take them in or leave them out,
           // and shows' pages, with their seasons and what's next.
@@ -192,12 +195,17 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           void client.invalidateQueries({ queryKey: ["playlists"] });
           void client.invalidateQueries({ queryKey: ["show"] });
           void client.invalidateQueries({ queryKey: ["season"] });
-          if (typeof library === "string") {
-            void client.invalidateQueries({ queryKey: ["library-home", library] });
-            void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
-            void client.invalidateQueries({ queryKey: ["works", library], exact: true });
-            void client.invalidateQueries({ queryKey: ["works", library, "filtered"] });
-            void client.invalidateQueries({ queryKey: ["scan", library] });
+          const named = Array.isArray(data.libraries)
+            ? data.libraries.filter((l): l is string => typeof l === "string")
+            : undefined;
+          if (named) {
+            if (named.length > 0) void client.invalidateQueries({ queryKey: ["libraries"], exact: true });
+            for (const one of named) {
+              void client.invalidateQueries({ queryKey: ["library-home", one] });
+              void client.invalidateQueries({ queryKey: ["works", one], exact: true });
+              void client.invalidateQueries({ queryKey: ["works", one, "filtered"] });
+              void client.invalidateQueries({ queryKey: ["scan", one] });
+            }
           } else {
             void client.invalidateQueries({
               predicate: (query) =>
@@ -219,6 +227,7 @@ export function Events({ profile, children }: { profile: string | undefined; chi
               query.queryKey[0] === "limits" && (query.queryKey[2] === "sees" || query.queryKey[2] === "check"),
           });
           return;
+        }
         case "box_set_changed":
           // Its page, the lists and a film's page that show it, and search.
           void client.invalidateQueries({ queryKey: ["box-sets"] });

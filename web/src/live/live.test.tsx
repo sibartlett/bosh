@@ -551,7 +551,27 @@ test("a region narrows the groups, and a channel is edited", async () => {
   ).toEqual(["Every group", "Group 1", "Group 6"]);
   expect(await screen.findByText("Showing 1–50 of 3,333 matching")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Edit Channel 1" }));
-  const dialog = await screen.findByRole("dialog", { name: "Channel 1" });
+  let dialog = await screen.findByRole("dialog", { name: "Channel 1" });
+  // Unchanged, Cancel closes at once; changed, it asks first.
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog", { name: "Channel 1" })).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Edit Channel 1" }));
+  dialog = await screen.findByRole("dialog", { name: "Channel 1" });
+  await userEvent.type(within(dialog).getByLabelText("Name"), " HD");
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+  await userEvent.click(within(ask).getByRole("button", { name: "Discard changes" }));
+  // A switch is a change too.
+  await userEvent.click(screen.getByRole("button", { name: "Edit Channel 1" }));
+  dialog = await screen.findByRole("dialog", { name: "Channel 1" });
+  await userEvent.click(within(dialog).getByRole("switch", { name: /Hidden/ }));
+  await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Discard changes?" })).getByRole("button", {
+      name: "Keep editing",
+    }),
+  );
+  await userEvent.click(within(dialog).getByRole("switch", { name: /Hidden/ }));
   const name = within(dialog).getByLabelText("Name");
   await userEvent.clear(name);
   await userEvent.type(name, "Metro One");

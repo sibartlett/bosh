@@ -12,7 +12,7 @@ import { useTranslation } from "react-i18next";
 import { api, call } from "../../api";
 import { asError } from "../../settings/common";
 import { librariesQuery } from "../../shell";
-import { Icon, Problem, Spinner } from "../../ui";
+import { DiscardQuestion, Icon, Problem, Spinner, useBackOut } from "../../ui";
 import { ChannelLogo } from "../logo";
 import { programLine } from "../player/data";
 import { channelLabel, type ChannelView, type ProgramView } from "../watch";
@@ -76,6 +76,8 @@ export function RuleDialog(props: {
   const [latest, setLatest] = useState(rule?.keep_latest ?? 5);
   const [priority, setPriority] = useState<Priority>(rule?.priority ?? "normal");
   const [library, setLibrary] = useState<string>(rule?.library ?? "");
+  // Chosen by hand, rather than the first that fits.
+  const [libraryPicked, setLibraryPicked] = useState(false);
   const [stopping, setStopping] = useState(false);
   const series = kind === "series" || kind === "new";
   // The libraries it can go into: a movies library for a movie, a shows library for anything else.
@@ -100,6 +102,19 @@ export function RuleDialog(props: {
       if (typeof element.close === "function" && element.open) element.close();
     };
   }, []);
+
+  // What it opened with, to tell a change (DESIGN.md#saving-in-a-dialog).
+  const opened = useRef({ kind, onlyHere, before, after, keep, latest, priority, library: rule?.library });
+  const o = opened.current;
+  const dirty =
+    kind !== o.kind ||
+    onlyHere !== o.onlyHere ||
+    before !== o.before ||
+    after !== o.after ||
+    keep !== o.keep ||
+    (keep === "latest" && latest !== o.latest) ||
+    priority !== o.priority ||
+    (libraryPicked && library !== (o.library ?? choices[0]?.id));
 
   const owner = rule && rule.profile !== props.me.profile ? rule.profile_name || t("rec.someone") : null;
   const save = useMutation({
@@ -157,6 +172,9 @@ export function RuleDialog(props: {
       props.onDone(t("rule.stopped", { title: rule!.title }), null);
     },
   });
+  const busy = save.isPending || stop.isPending;
+  // Backing out with changes asks first; while it saves, it can't be closed.
+  const out = useBackOut(dialog, true, { dirty, saving: busy, onClose: props.onClose });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (!library || save.isPending) return;
@@ -220,18 +238,31 @@ export function RuleDialog(props: {
       ref={dialog}
       className="lv-dialog"
       aria-labelledby={`${id}-title`}
-      onCancel={(event) => {
-        event.preventDefault();
-        if (!save.isPending && !stop.isPending) props.onClose();
+      onCancel={out.handlers.onCancel}
+      onClose={(event) => {
+        // Closed by the browser itself (a second Escape): shown again and
+        // asked, when it has changes or is saving; else it's gone.
+        const element = event.currentTarget;
+        if (element.open) return;
+        if (dirty || busy) {
+          if (typeof element.showModal === "function") element.showModal();
+          else element.setAttribute("open", "");
+          out.backOut();
+        } else props.onClose();
       }}
-      onClick={(event) => {
-        if (event.target === dialog.current && !save.isPending && !stop.isPending) props.onClose();
-      }}
+      onPointerDown={out.handlers.onPointerDown}
+      onClick={out.handlers.onClick}
     >
       <form className="lv-rule" onSubmit={submit} noValidate>
         <div className="lv-rule-head">
           <h2 id={`${id}-title`}>{isNew ? t("rule.titleNew") : t("rule.title")}</h2>
-          <button type="button" className="lv-dlg-x on-paper" aria-label={t("program.close")} onClick={props.onClose}>
+          <button
+            type="button"
+            className="lv-dlg-x on-paper"
+            aria-label={t("program.close")}
+            disabled={busy}
+            onClick={out.backOut}
+          >
             <Icon name="close" className="lv-icon" />
           </button>
         </div>
@@ -368,7 +399,13 @@ export function RuleDialog(props: {
           ) : choices.length === 0 ? (
             <small className="lv-rule-none">{movie ? t("rule.noMovies") : t("rule.noShows")}</small>
           ) : (
-            <select value={library} onChange={(event) => setLibrary(event.target.value)}>
+            <select
+              value={library}
+              onChange={(event) => {
+                setLibrary(event.target.value);
+                setLibraryPicked(true);
+              }}
+            >
               {choices.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.name}
@@ -398,7 +435,7 @@ export function RuleDialog(props: {
               </button>
             ))}
           <span className="lv-grow" />
-          <button type="button" className="lv-btn quiet" onClick={props.onClose} disabled={save.isPending}>
+          <button type="button" className="lv-btn quiet" onClick={out.backOut} disabled={busy}>
             {t("cancel")}
           </button>
           <button type="submit" className="lv-btn primary" disabled={!library || save.isPending}>
@@ -407,6 +444,7 @@ export function RuleDialog(props: {
           </button>
         </div>
       </form>
+      <DiscardQuestion open={out.asking} onKeep={out.keep} onDiscard={out.discard} />
     </dialog>
   );
 }

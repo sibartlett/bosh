@@ -51,5 +51,14 @@
   "list": {
     "showMore": "Show more",
     "loadingMore": "Loading more…"
+  },
+  "dialog": {
+    "close": "Close"
+  },
+  "discard": {
+    "title": "Discard changes?",
+    "body": "Your changes aren't saved.",
+    "keep": "Keep editing",
+    "discard": "Discard changes"
   }
 }

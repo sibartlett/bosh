@@ -19,6 +19,7 @@ import {
   buttonClass,
   cx,
   Dialog,
+  DialogCancel,
   EmptyState,
   Field,
   Icon,
@@ -488,6 +489,8 @@ function EditProvider({
   const [hours, setHours] = useState(p.refresh_hours);
   const [secrets, setSecrets] = useState<Record<string, string>>({});
   const [removing, setRemoving] = useState(false);
+  // What it opened with, to tell a change; a refetch under it isn't one.
+  const [opened] = useState(() => ({ name, own, limit, reserve, hours }));
   // An M3U playlist doesn't say how many it allows: its limit is always set here.
   const byHand = p.integration === "m3u" || !own;
   // At least one connection left for anyone; the provider's own limit isn't
@@ -497,12 +500,12 @@ function EditProvider({
   const save = useMutation({
     mutationFn: async () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim()));
-      if (name.trim() !== p.name || Object.keys(typed).length > 0) {
+      if (name.trim() !== opened.name || Object.keys(typed).length > 0) {
         await call(
           api.PATCH("/api/v1/connections/{id}", {
             params: { path: { id: p.id } },
             body: {
-              name: name.trim() !== p.name ? name.trim() : undefined,
+              name: name.trim() !== opened.name ? name.trim() : undefined,
               settings: Object.keys(typed).length ? typed : undefined,
             },
           }),
@@ -554,7 +557,21 @@ function EditProvider({
     );
   }
   return (
-    <Dialog open onClose={onClose} title={p.name}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={p.name}
+      editor={{
+        saving: save.isPending,
+        dirty:
+          name !== opened.name ||
+          own !== opened.own ||
+          limit !== opened.limit ||
+          reserve !== opened.reserve ||
+          hours !== opened.hours ||
+          Object.values(secrets).some((v) => v.trim() !== ""),
+      }}
+    >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Field
           label={t("providers.form.name")}
@@ -640,9 +657,7 @@ function EditProvider({
             {t("providers.remove")}
           </Button>
           <span className="flex-1" />
-          <Button kind="secondary" onClick={onClose}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={save.isPending && t("saving")}>
             {t("save")}
           </Button>

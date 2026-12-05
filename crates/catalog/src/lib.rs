@@ -221,6 +221,15 @@ impl NewLibrary {
     }
 }
 
+/// Where works are held ([`Catalog::libraries_holding`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Holding {
+    /// The libraries holding any of them, each once, in order.
+    pub libraries: Vec<Uuid>,
+    /// Whether any of them is in no library.
+    pub elsewhere: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewLocation {
     pub connection: Uuid,
@@ -281,23 +290,34 @@ impl Catalog {
             .await?)
     }
 
-    /// The libraries that hold any of `works`, each once.
-    pub async fn libraries_holding(&self, works: &[Uuid]) -> Result<Vec<Uuid>, CatalogError> {
+    /// The libraries that hold any of `works`, each once, in order, and
+    /// whether any of `works` is in none (a film credited to someone, or
+    /// a box set's part, that's not in a library); works no longer there
+    /// count for neither.
+    pub async fn libraries_holding(&self, works: &[Uuid]) -> Result<Holding, CatalogError> {
         if works.is_empty() {
-            return Ok(Vec::new());
+            return Ok(Holding::default());
         }
         // A JSON array of hex ids, so the list is one value however long.
-        let works = serde_json::Value::Array(
+        let asked = serde_json::Value::Array(
             works.iter().map(|id| serde_json::Value::String(id.simple().to_string())).collect(),
         )
         .to_string();
-        Ok(sqlx::query_scalar!(
-            r#"SELECT DISTINCT library_id AS "id!: Uuid" FROM library_works
-               WHERE work_id IN (SELECT unhex(value) FROM json_each(?1)) ORDER BY library_id"#,
-            works
+        // Each work still there, with each library holding it, or none: a
+        // work gone meanwhile (merged, removed) is in no page to refresh.
+        let rows = sqlx::query!(
+            r#"SELECT library_works.library_id AS "library?: Uuid" FROM works
+               LEFT JOIN library_works ON library_works.work_id = works.id
+               WHERE works.id IN (SELECT unhex(value) FROM json_each(?1))"#,
+            asked
         )
         .fetch_all(self.db.read())
-        .await?)
+        .await?;
+        let elsewhere = rows.iter().any(|r| r.library.is_none());
+        let mut libraries: Vec<Uuid> = rows.iter().filter_map(|r| r.library).collect();
+        libraries.sort_unstable();
+        libraries.dedup();
+        Ok(Holding { libraries, elsewhere })
     }
 
     /// One library, with its locations in order.

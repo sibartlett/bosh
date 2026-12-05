@@ -1061,11 +1061,59 @@ async fn send_people_changes(mut changes: tokio::sync::broadcast::Receiver<catal
     }
 }
 
-/// Sends `works_changed` for each library whose works matching, a refresh
-/// in its language or pictures fetched changed after their scan, so pages
-/// showing works refresh;
-/// `box_set_changed` for each box set read from the provider; and tells
-/// Jellyfin apps of the library (`LibraryChanged`).
+/// How long works' changes are gathered, from the first, before they're
+/// told as one: matching, a refresh and pictures fetched often come
+/// together, and each `works_changed` has open pages ask again.
+const WORKS_CHANGES_GATHERED: Duration = Duration::from_secs(1);
+
+/// Works' changes gathered to be told as one.
+#[derive(Default)]
+struct WorksChanges {
+    /// Every library whose works changed.
+    libraries: std::collections::BTreeSet<uuid::Uuid>,
+    /// Those whose works matching or a refresh changed, which Jellyfin apps
+    /// are told of; pictures change nothing they're told of.
+    matched: std::collections::BTreeSet<uuid::Uuid>,
+    /// Whether pictures were fetched for works in no library.
+    elsewhere: bool,
+    box_sets: std::collections::BTreeSet<uuid::Uuid>,
+}
+
+impl WorksChanges {
+    fn add(&mut self, change: metadata::WorksChange) {
+        match change {
+            metadata::WorksChange::Library(library) => {
+                self.libraries.insert(library);
+                self.matched.insert(library);
+            }
+            metadata::WorksChange::Pictures { libraries, elsewhere } => {
+                self.libraries.extend(libraries);
+                self.elsewhere |= elsewhere;
+            }
+            metadata::WorksChange::BoxSet(box_set) => {
+                self.box_sets.insert(box_set);
+            }
+        }
+    }
+
+    /// What's told: one `works_changed` naming every library (and for
+    /// everyone, when works in none changed), and a `box_set_changed`
+    /// for each box set.
+    fn events(&self) -> Vec<api::Event> {
+        let libraries: Vec<uuid::Uuid> = self.libraries.iter().copied().collect();
+        api::Event::works_changed(&libraries, self.elsewhere)
+            .into_iter()
+            .chain(self.box_sets.iter().map(|box_set| api::Event::box_set_changed(*box_set)))
+            .collect()
+    }
+}
+
+/// Sends `works_changed` when works matching, a refresh in their
+/// language or pictures fetched changed after their scan, so pages showing
+/// works refresh: what comes within [`WORKS_CHANGES_GATHERED`] of the
+/// first as one, naming every library; `box_set_changed` for each box set
+/// read from the provider; and tells Jellyfin apps of each library matched
+/// or refreshed (`LibraryChanged`).
 async fn send_works_changes(
     (mut matched, mut fetched, mut refreshed): (
         tokio::sync::mpsc::UnboundedReceiver<metadata::WorksChange>,
@@ -1076,22 +1124,32 @@ async fn send_works_changes(
     jellyfin: jellyfin::Jellyfin,
 ) {
     loop {
-        let change = tokio::select! {
+        let mut gathered = WorksChanges::default();
+        let first = tokio::select! {
             Some(change) = matched.recv() => change,
             Some(change) = fetched.recv() => change,
             Some(change) = refreshed.recv() => change,
             else => return,
         };
-        hub.publish(match change {
-            metadata::WorksChange::Library(library) => {
-                jellyfin.library_changed(library);
-                api::Event::works_changed(Some(library))
-            }
-            // Only those who see the library: pictures change nothing
-            // Jellyfin apps are told of.
-            metadata::WorksChange::Pictures(library) => api::Event::works_changed(Some(library)),
-            metadata::WorksChange::BoxSet(box_set) => api::Event::box_set_changed(box_set),
-        });
+        gathered.add(first);
+        let gathering = tokio::time::sleep(WORKS_CHANGES_GATHERED);
+        tokio::pin!(gathering);
+        loop {
+            let change = tokio::select! {
+                Some(change) = matched.recv() => change,
+                Some(change) = fetched.recv() => change,
+                Some(change) = refreshed.recv() => change,
+                // Told then, though every part has gone meanwhile.
+                () = &mut gathering => break,
+            };
+            gathered.add(change);
+        }
+        for library in &gathered.matched {
+            jellyfin.library_changed(*library);
+        }
+        for event in gathered.events() {
+            hub.publish(event);
+        }
     }
 }
 
@@ -1115,7 +1173,7 @@ async fn end_what_ratings_keep_out(
     fn of_works(change: metadata::WorksChange) -> Option<uuid::Uuid> {
         match change {
             metadata::WorksChange::Library(library) => Some(library),
-            metadata::WorksChange::Pictures(_) | metadata::WorksChange::BoxSet(_) => None,
+            metadata::WorksChange::Pictures { .. } | metadata::WorksChange::BoxSet(_) => None,
         }
     }
     fn of_scan(change: scan::ScanChange) -> Option<uuid::Uuid> {
@@ -1278,5 +1336,27 @@ mod tests {
         assert_eq!(link("192.168.1.20:2674"), "http://192.168.1.20:2674/setup?code=ABCD-EFGH-JKLM");
         assert_eq!(link("[::1]:8080"), "http://[::1]:8080/setup?code=ABCD-EFGH-JKLM");
         assert_eq!(link("[fe80::1%2]:2674"), "http://[fe80::1%252]:2674/setup?code=ABCD-EFGH-JKLM");
+    }
+
+    #[test]
+    fn works_changes_that_come_together_are_told_once() {
+        let (a, b, set) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2), uuid::Uuid::from_u128(3));
+        let mut gathered = WorksChanges::default();
+        gathered.add(metadata::WorksChange::Library(a));
+        gathered.add(metadata::WorksChange::Pictures { libraries: vec![a, b], elsewhere: false });
+        gathered.add(metadata::WorksChange::Pictures { libraries: vec![b], elsewhere: false });
+        gathered.add(metadata::WorksChange::BoxSet(set));
+        gathered.add(metadata::WorksChange::BoxSet(set));
+        let events: Vec<String> = gathered.events().iter().map(|e| format!("{e:?}")).collect();
+        assert_eq!(events.len(), 2, "one works_changed, one box_set_changed: {events:?}");
+        assert!(events[0].contains("WorksChanged") && events[0].contains("everyone: false"), "{}", events[0]);
+        assert!(events[0].contains(&a.to_string()) && events[0].contains(&b.to_string()), "{}", events[0]);
+        assert!(events[1].contains("BoxSetChanged"), "{}", events[1]);
+        assert_eq!(gathered.matched.into_iter().collect::<Vec<_>>(), [a], "Jellyfin apps hear of what was matched");
+
+        let mut elsewhere = WorksChanges::default();
+        elsewhere.add(metadata::WorksChange::Pictures { libraries: Vec::new(), elsewhere: true });
+        let events: Vec<String> = elsewhere.events().iter().map(|e| format!("{e:?}")).collect();
+        assert!(events.len() == 1 && events[0].contains("everyone: true"), "{events:?}");
     }
 }

@@ -3,7 +3,8 @@
 export { Badge, type BadgeTone } from "./Badge";
 export { Button, buttonClass, IconButton, type ButtonKind } from "./Button";
 export { cx } from "./cx";
-export { Dialog } from "./Dialog";
+export { announce, useBackOut, useFormChanged, DiscardQuestion } from "./backOut";
+export { Dialog, DialogCancel, DialogFoot, type Editor } from "./Dialog";
 export { EmptyState } from "./EmptyState";
 export { controlClass, Field, fieldsOf, type ControlProps } from "./Field";
 export { FolderPicker } from "./FolderPicker";

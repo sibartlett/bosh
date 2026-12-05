@@ -1,4 +1,4 @@
-import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { forgetReads } from "./player/ahead";
@@ -435,7 +435,7 @@ const fields = (title: { value: string; source: string; replaced?: unknown }) =>
   ],
 });
 
-test("Edit details saves a field as it's left, and goes back to the provider's value", async () => {
+test("Edit details writes nothing until Save, then every change in one request", async () => {
   const edited = fields({
     value: "Tenet (IMAX)",
     source: "owner",
@@ -443,65 +443,115 @@ test("Edit details saves a field as it's left, and goes back to the provider's v
   });
   const sent = signedIn({
     "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
-    "PATCH /api/v1/works/w1/fields": (body) =>
-      (body as { revert?: string[] }).revert
-        ? { status: 200, body: fields({ value: "Tenet", source: "provider" }) }
-        : { status: 200, body: edited },
+    "PATCH /api/v1/works/w1/fields": () => ({ status: 200, body: edited }),
   });
   const user = userEvent.setup();
   start("/works/w1");
 
-  await user.click(await screen.findByRole("button", { name: "More" }));
+  const more = await screen.findByRole("button", { name: "More" });
+  await user.click(more);
   await user.click(screen.getByRole("button", { name: /Edit details/ }));
   const dialog = screen.getByRole("dialog", { name: "Edit details" });
   const title = await within(dialog).findByRole("textbox", { name: "Title" });
   expect(within(dialog).getAllByText("From TMDB").length).toBe(5);
   expect((within(dialog).getByRole("textbox", { name: "Genres" }) as HTMLInputElement).value).toBe("Action, Thriller");
+  expect(within(dialog).queryByText(/save as you/i)).toBeNull();
 
-  // Leaving a field unchanged sends nothing.
-  await user.click(title);
-  await user.tab();
+  // Save is grayed out until something changes, and still focusable.
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  expect(save.hasAttribute("disabled")).toBe(false);
+  await user.click(save);
   expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(false);
 
+  // Typing and leaving a field writes nothing.
   await user.clear(title);
   await user.type(title, "Tenet (IMAX)");
   await user.tab();
-  await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
-  expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/fields")?.body).toEqual({
-    set: { title: "Tenet (IMAX)" },
-  });
-  expect(await within(dialog).findByText("Saved title.")).toBeTruthy();
-  expect(within(dialog).getByText(/Your edit, Nov 24, 2026\. It replaced the value from TMDB: “Tenet”/)).toBeTruthy();
-
-  await user.click(within(dialog).getByRole("button", { name: "Use TMDB's" }));
-  await vi.waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields").length).toBe(2));
-  expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields")[1]?.body).toEqual({ revert: ["title"] });
-  expect(await within(dialog).findByText("Title went back to the value it replaced.")).toBeTruthy();
-  expect((within(dialog).getByRole("textbox", { name: "Title" }) as HTMLInputElement).value).toBe("Tenet");
-
-  // Genres go as a list.
   const genres = within(dialog).getByRole("textbox", { name: "Genres" });
   await user.clear(genres);
   await user.type(genres, "Action, Science Fiction,");
   await user.tab();
-  await vi.waitFor(() => expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields").length).toBe(3));
-  expect(sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields")[2]?.body).toEqual({
-    set: { genres: ["Action", "Science Fiction"] },
-  });
+  expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(false);
+  expect(save.getAttribute("aria-disabled")).toBe("false");
 
-  await user.click(within(dialog).getByRole("button", { name: "Done" }));
-  expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull();
+  // Put back by hand, it's grayed out again.
+  await user.clear(genres);
+  await user.type(genres, "Action, Thriller");
+  await user.clear(title);
+  await user.type(title, "Tenet");
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  await user.clear(title);
+  await user.type(title, "Tenet (IMAX)");
+  await user.clear(genres);
+  await user.type(genres, "Action, Science Fiction,");
+
+  // Enter in a field is Save.
+  await user.keyboard("{Enter}");
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
+  // One request, both fields: written all or none.
+  const patches = sent.filter((s) => s.route === "PATCH /api/v1/works/w1/fields");
+  expect(patches.length).toBe(1);
+  expect(patches[0]?.body).toEqual({
+    set: { title: "Tenet (IMAX)", genres: ["Action", "Science Fiction"] },
+    revert: [],
+  });
+  // Closed, focus back on More, and said quietly.
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(more));
+  await vi.waitFor(() =>
+    expect(document.getElementById("announce")?.textContent).toBe("Saved: Tenet (IMAX)'s title and genres."),
+  );
 });
 
-test("Edit details says why a value was refused, by its field", async () => {
-  signedIn({
+test("Use TMDB's only changes the form, Keep mine undoes it, and Save takes the field back", async () => {
+  const edited = fields({
+    value: "Tenet (IMAX)",
+    source: "owner",
+    replaced: { value: "Tenet", source: "provider", on: Date.UTC(2026, 10, 24, 12) },
+  });
+  const sent = signedIn({
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: edited }),
+    "PATCH /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Edit details/ }));
+  const dialog = screen.getByRole("dialog", { name: "Edit details" });
+  const title = (await within(dialog).findByRole("textbox", { name: "Title" })) as HTMLInputElement;
+  expect(within(dialog).getByText(/Your edit, Nov 24, 2026\. It replaced the value from TMDB: “Tenet”/)).toBeTruthy();
+
+  await user.click(within(dialog).getByRole("button", { name: "Use TMDB's" }));
+  expect(title.value).toBe("Tenet");
+  expect(within(dialog).getByText("TMDB's: “Tenet”. It goes back on Save.")).toBeTruthy();
+  expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(false);
+  // Focus goes to Keep mine, which takes the place of what was pressed.
+  const keep = within(dialog).getByRole("button", { name: "Keep mine" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(keep));
+
+  await user.click(keep);
+  expect(title.value).toBe("Tenet (IMAX)");
+  expect(within(dialog).getByRole("button", { name: "Save" }).getAttribute("aria-disabled")).toBe("true");
+  await vi.waitFor(() =>
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Use TMDB's" })),
+  );
+
+  await user.click(within(dialog).getByRole("button", { name: "Use TMDB's" }));
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(true));
+  expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/fields")?.body).toEqual({ set: {}, revert: ["title"] });
+});
+
+test("Edit details says why a value was refused, by its field, and saves nothing", async () => {
+  const sent = signedIn({
     "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
     "PATCH /api/v1/works/w1/fields": () => ({
       status: 422,
       body: {
         code: "invalid",
         message: "Check the fields.",
-        details: { fields: { value: "A title can't be that long." } },
+        details: { fields: { title: "A title can't be that long." } },
       },
     }),
   });
@@ -511,13 +561,162 @@ test("Edit details says why a value was refused, by its field", async () => {
   await user.click(screen.getByRole("button", { name: /Edit details/ }));
   const dialog = screen.getByRole("dialog", { name: "Edit details" });
   const title = await within(dialog).findByRole("textbox", { name: "Title" });
-  await user.type(title, "!");
-  await user.tab();
+
+  // An empty title is checked first, and nothing is sent.
+  await user.clear(title);
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
+  expect(await within(dialog).findByText("Give it a title.")).toBeTruthy();
+  expect(title.getAttribute("aria-invalid")).toBe("true");
+  await vi.waitFor(() => expect(document.activeElement).toBe(title));
+  expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(false);
+
+  await user.type(title, "Tenet!");
+  expect(within(dialog).queryByText("Give it a title.")).toBeNull();
+  await user.click(within(dialog).getByRole("button", { name: "Save" }));
   expect(await within(dialog).findByText("A title can't be that long.")).toBeTruthy();
   expect(title.getAttribute("aria-invalid")).toBe("true");
+  // It stays open with the change kept.
+  expect((title as HTMLInputElement).value).toBe("Tenet!");
 });
 
-test("Choose artwork offers each kind's pictures by language, and a choice saves at once", async () => {
+test("backing out of a changed Edit details asks first, on every way out; unchanged, it closes at once", async () => {
+  const sent = signedIn({
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  const more = await screen.findByRole("button", { name: "More" });
+  const open = async () => {
+    await user.click(more);
+    await user.click(screen.getByRole("button", { name: /Edit details/ }));
+    const dialog = screen.getByRole("dialog", { name: "Edit details" });
+    return { dialog, title: await within(dialog).findByRole("textbox", { name: "Title" }) };
+  };
+
+  // Unchanged: Cancel closes at once.
+  let { dialog, title } = await open();
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull();
+  expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+
+  // Unchanged: a TV's Back (cancel) closes at once.
+  ({ dialog } = await open());
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull());
+
+  // Changed: each way out asks, and Keep editing returns with the change.
+  // Each way, and where focus is when it's taken: Keep editing puts it back there.
+  const ways: [string, (d: HTMLElement) => Promise<HTMLElement>][] = [
+    [
+      "Cancel",
+      async (d) => {
+        const button = within(d).getByRole("button", { name: "Cancel" });
+        await user.click(button);
+        return button;
+      },
+    ],
+    [
+      "the close button",
+      async (d) => {
+        const button = within(d).getByRole("button", { name: "Close" });
+        await user.click(button);
+        return button;
+      },
+    ],
+    [
+      "Escape",
+      async () => {
+        await user.keyboard("{Escape}");
+        return title;
+      },
+    ],
+    [
+      "Back",
+      async (d) => {
+        d.dispatchEvent(new Event("cancel", { cancelable: true }));
+        return title;
+      },
+    ],
+    [
+      "a click outside",
+      async (d) => {
+        fireEvent.pointerDown(d, { clientX: 900, clientY: 900 });
+        fireEvent.click(d, { clientX: 900, clientY: 900 });
+        return title;
+      },
+    ],
+  ];
+  ({ dialog, title } = await open());
+  await user.type(title, "!");
+  for (const [way, go] of ways) {
+    title.focus();
+    const from = await go(dialog);
+    const ask = await screen.findByRole("dialog", { name: "Discard changes?" }, { timeout: 2000 }).catch(() => {
+      throw new Error(`${way} didn't ask`);
+    });
+    expect(within(ask).getByText("Your changes to Tenet's details aren't saved.")).toBeTruthy();
+    const keep = within(ask).getByRole("button", { name: "Keep editing" });
+    expect(document.activeElement).toBe(keep);
+    expect(within(ask).getByRole("button", { name: "Discard changes" }).className).toContain("text-danger");
+    await user.click(keep);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "Edit details" })).toBeTruthy();
+    expect((title as HTMLInputElement).value).toBe("Tenet!");
+    // Focus where it was.
+    await vi.waitFor(() => expect(document.activeElement).toBe(from));
+  }
+
+  // Back on the question is Keep editing.
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+  ask.dispatchEvent(new Event("cancel", { cancelable: true }));
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
+  expect(screen.getByRole("dialog", { name: "Edit details" })).toBeTruthy();
+
+  // A held Escape, or one ending composing text, doesn't ask.
+  fireEvent.keyDown(title, { key: "Escape", repeat: true });
+  fireEvent.keyDown(title, { key: "Escape", isComposing: true });
+  expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+
+  // A drag from a field that ends outside isn't a click outside.
+  fireEvent.pointerDown(title, { clientX: 10, clientY: 10 });
+  fireEvent.click(dialog, { clientX: 900, clientY: 900 });
+  expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+
+  // Discard closes both, writes nothing, and focus goes back to More.
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await user.click(
+    within(await screen.findByRole("dialog", { name: "Discard changes?" })).getByRole("button", {
+      name: "Discard changes",
+    }),
+  );
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Edit details" })).toBeNull());
+  expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+  await vi.waitFor(() => expect(document.activeElement).toBe(more));
+  expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/fields")).toBe(false);
+});
+
+test("a changed dialog asks before the tab closes; an unchanged one doesn't", async () => {
+  signedIn({
+    "GET /api/v1/works/w1/fields": () => ({ status: 200, body: fields({ value: "Tenet", source: "provider" }) }),
+  });
+  const user = userEvent.setup();
+  start("/works/w1");
+  await user.click(await screen.findByRole("button", { name: "More" }));
+  await user.click(screen.getByRole("button", { name: /Edit details/ }));
+  const dialog = screen.getByRole("dialog", { name: "Edit details" });
+  const title = await within(dialog).findByRole("textbox", { name: "Title" });
+  const leave = () => {
+    const event = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  expect(leave()).toBe(false);
+  await user.type(title, "!");
+  expect(leave()).toBe(true);
+});
+
+test("Choose artwork holds the choices until Save, then writes both kinds at once", async () => {
   let byOwner = false;
   const sent = signedIn({
     "GET /api/v1/works/w1/artwork": () => ({
@@ -566,39 +765,40 @@ test("Choose artwork offers each kind's pictures by language, and a choice saves
         ],
       },
     }),
-    "PUT /api/v1/works/w1/artwork/poster": (body) => {
-      byOwner = (body as { option: string | null }).option !== null;
+    "PATCH /api/v1/works/w1/artwork": () => {
+      byOwner = true;
       return { status: 204 };
     },
   });
   const user = userEvent.setup();
   start("/works/w1");
 
-  await user.click(await screen.findByRole("button", { name: "More" }));
+  const more = await screen.findByRole("button", { name: "More" });
+  await user.click(more);
   await user.click(screen.getByRole("button", { name: /Choose artwork/ }));
   const dialog = screen.getByRole("dialog", { name: "Choose artwork" });
   const posterTab = await within(dialog).findByRole("tab", { name: "Poster" });
   expect(posterTab.getAttribute("aria-selected")).toBe("true");
+  expect(within(dialog).queryByText(/saves at once/)).toBeNull();
   const poster = within(dialog).getByRole("tabpanel", { name: "Poster" });
   expect((within(poster).getByRole("radio", { name: /Automatic choice/ }) as HTMLInputElement).checked).toBe(true);
   expect(within(poster).getByText("Shown now", { exact: false })).toBeTruthy();
+  const save = within(dialog).getByRole("button", { name: "Save" });
+  expect(save.getAttribute("aria-disabled")).toBe("true");
 
+  // A choice changes the form only.
   await user.click(within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }));
-  await vi.waitFor(() => expect(sent.some((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")).toBe(true));
-  expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: "a2" });
-  expect(await within(dialog).findByText("Poster chosen.")).toBeTruthy();
-  await vi.waitFor(() =>
-    expect(
-      (within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }) as HTMLInputElement).checked,
-    ).toBe(true),
+  expect((within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }) as HTMLInputElement).checked).toBe(
+    true,
   );
+  expect(sent.some((s) => s.route.startsWith("PATCH /api/v1/works/w1/artwork"))).toBe(false);
+  expect(sent.some((s) => s.route.startsWith("PUT /api/v1/works/w1/artwork"))).toBe(false);
+  expect(save.getAttribute("aria-disabled")).toBe("false");
 
-  // Back to Bosh's own choice.
+  // Back to what's saved, nothing's changed.
   await user.click(within(poster).getByRole("radio", { name: /Automatic choice/ }));
-  await vi.waitFor(() =>
-    expect(sent.filter((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")[1]?.body).toEqual({ option: null }),
-  );
-  expect(await within(dialog).findByText("Poster left to Bosh.")).toBeTruthy();
+  expect(save.getAttribute("aria-disabled")).toBe("true");
+  await user.click(within(poster).getByRole("radio", { name: "TMDB · French, 1000 × 1500" }));
 
   // The arrow keys move between the kinds.
   posterTab.focus();
@@ -606,6 +806,24 @@ test("Choose artwork offers each kind's pictures by language, and a choice saves
   const backdrop = within(dialog).getByRole("tabpanel", { name: "Backdrop" });
   expect(within(backdrop).getByText("TMDB · No text")).toBeTruthy();
   expect(within(dialog).getByRole("tab", { name: "Backdrop" }).getAttribute("aria-selected")).toBe("true");
+  await user.click(within(backdrop).getByRole("radio", { name: "TMDB · No text, 3840 × 2160" }));
+
+  // A changed Choose artwork asks before backing out.
+  await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+  expect(within(ask).getByText("Your changes to Tenet's artwork aren't saved.")).toBeTruthy();
+  await user.click(within(ask).getByRole("button", { name: "Keep editing" }));
+
+  await user.click(save);
+  await vi.waitFor(() => expect(sent.some((s) => s.route === "PATCH /api/v1/works/w1/artwork")).toBe(true));
+  const patches = sent.filter((s) => s.route === "PATCH /api/v1/works/w1/artwork");
+  expect(patches.length).toBe(1);
+  expect(patches[0]?.body).toEqual({ choose: { poster: "a2", backdrop: "b1" } });
+  await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Choose artwork" })).toBeNull());
+  await vi.waitFor(() => expect(document.activeElement).toBe(more));
+  await vi.waitFor(() =>
+    expect(document.getElementById("announce")?.textContent).toBe("Saved. This poster and backdrop show for everyone."),
+  );
 });
 
 test("Scan its folder asks for a scan, and says so", async () => {
@@ -784,7 +1002,7 @@ test("a chosen picture the work no longer lists is shown as the choice, and can 
         ],
       },
     }),
-    "PUT /api/v1/works/w1/artwork/poster": () => ({ status: 204 }),
+    "PATCH /api/v1/works/w1/artwork": () => ({ status: 204 }),
   });
   const user = userEvent.setup();
   start("/works/w1");
@@ -795,8 +1013,12 @@ test("a chosen picture the work no longer lists is shown as the choice, and can 
     true,
   );
   await user.click(within(poster).getByRole("radio", { name: /Automatic choice/ }));
+  await user.click(screen.getByRole("button", { name: "Save" }));
   await vi.waitFor(() =>
-    expect(sent.find((s) => s.route === "PUT /api/v1/works/w1/artwork/poster")?.body).toEqual({ option: null }),
+    expect(sent.find((s) => s.route === "PATCH /api/v1/works/w1/artwork")?.body).toEqual({ choose: { poster: null } }),
+  );
+  await vi.waitFor(() =>
+    expect(document.getElementById("announce")?.textContent).toBe("Saved. Bosh chooses the poster again."),
   );
 });
 

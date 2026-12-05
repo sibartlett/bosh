@@ -895,7 +895,7 @@ fn libraries_and_works() -> OpenApiRouter<AppState> {
         .routes(routes!(libraries::works))
         .routes(routes!(libraries::genres))
         .routes(routes!(artwork::get, manage::choose_artwork))
-        .routes(routes!(manage::artwork))
+        .routes(routes!(manage::artwork, manage::choose_artworks))
         .routes(routes!(manage::artwork_option))
         .routes(routes!(works::home))
         .routes(routes!(works::get))

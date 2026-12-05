@@ -21,7 +21,19 @@ import { Link, Navigate, NavLink, Route, Routes, useNavigate, useParams } from "
 import { Failure } from "../../api";
 import { locale } from "../../i18n";
 import { isTv } from "../../shell/tv";
-import { Button, buttonClass, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Spinner } from "../../ui";
+import {
+  Button,
+  buttonClass,
+  cx,
+  Dialog,
+  DialogCancel,
+  Field,
+  Icon,
+  Notice,
+  Problem,
+  Skeleton,
+  Spinner,
+} from "../../ui";
 import { AreaHead, asError, useSay } from "../common";
 import {
   AREAS,
@@ -1115,13 +1127,12 @@ function RaiseDialog(props: {
     <Dialog
       open={props.open}
       onClose={props.onClose}
+      editor={{}}
       title={t("logs.raise.title")}
       description={t("logs.raise.lede", { level: baseLevel(props.configured, area === "all" ? null : area) })}
       actions={
         <>
-          <Button kind="quiet" onClick={props.onClose}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button kind="primary" type="submit" form="lg-raise-form">
             {t("logs.raise.submit", { time: until })}
           </Button>
