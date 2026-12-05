@@ -1225,20 +1225,21 @@
     LOGOS[c.id]
       ? `<span class="lv-logo has-art${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img src="${LOGOS[c.id]}" alt=""></span>`
       : `<span class="lv-logo tone-${c.tone}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
-  // A twin's region, as a tag beside its name.
-  // Twins: shown channels from more than one region with the same name, worked out over what this profile sees.
-  // The names shown in more than one region, worked out once a render (cleared after it).
-  let twinMemo = null;
+  // Twins: the names shown in more than one region (no region counts as one), over what this profile
+  // sees; worked out again only when that changes (the lineup, the profile, its groups).
+  let twinMemo = null,
+    twinFor = "";
   const twinNames = () => {
-    if (twinMemo) return twinMemo;
+    const key = `${S.big}|${mock.profile.id}|${(limits().groups || []).join("\n")}`;
+    if (twinMemo && twinFor === key) return twinMemo;
     const regions = new Map();
-    for (const c of visibleChannels())
-      if (c.region) regions.set(c.name, (regions.get(c.name) || new Set()).add(c.region));
+    for (const c of visibleChannels()) regions.set(c.name, (regions.get(c.name) || new Set()).add(c.region || ""));
     twinMemo = new Set([...regions].filter(([, r]) => r.size > 1).map(([n]) => n));
-    queueMicrotask(() => (twinMemo = null));
+    twinFor = key;
     return twinMemo;
   };
   const isTwin = (c) => !!c.region && twinNames().has(c.name);
+  // A twin's region, as a tag beside its name.
   const twinTag = (c) =>
     isTwin(c) ? `<span class="lv-region" title="${esc(regionName(c.region))}">${esc(c.region)}</span>` : "";
   const recMark = (label = "Recording") => `<span class="lv-rec"><i aria-hidden="true"></i>${label}</span>`;
@@ -1784,7 +1785,7 @@
         while (
           j < inView.length &&
           short(inView[j]) &&
-          (j === i || inView[j - 1].at + inView[j - 1].len === inView[j].at)
+          (j === i || inView[j].at <= inView[j - 1].at + inView[j - 1].len)
         )
           j++;
         if (j - i >= 2) {
@@ -3715,11 +3716,12 @@
     if (prog) {
       // From a menu (a run of short programs), the dialog becomes the program's, as Also airs does.
       const inDialog = dlg.contains(prog);
-      dlg.classList.remove("lv-menu-dlg");
       e.preventDefault();
       const p = progById(prog.dataset.lvProgram);
       if (!p) return;
-      if (!inDialog) dlgReturn = prog;
+      dlg.classList.remove("lv-menu-dlg");
+      if (inDialog) dlg.scrollTop = 0;
+      else dlgReturn = prog;
       history.pushState(null, "", `#live/program/${p.id}`);
       shownHashFix();
       programDialog(p);
