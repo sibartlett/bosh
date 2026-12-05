@@ -707,6 +707,7 @@
       "Dates",
       [
         ["released", "Released", "date"],
+        ["episodeReleased", "Episode release date", "date", null, "shows"],
         ["added", "Added", "date"],
       ],
     ],
@@ -810,6 +811,7 @@
       return `the person looking ${(c.value === "watched") === yes ? "has" : "hasn’t"} watched it`;
     }
     if (type === "mylist") return `it’s ${c.op === "out" ? "not " : ""}in their My List`;
+    if (c.field === "episodeReleased") return `an episode’s release date ${opWord(type, c.op)} ${valueWords(f, c)}`;
     if (c.field === "myRating") return `their rating ${opWord(type, c.op)} ${valueWords(f, c)}`;
     return `${label.toLowerCase().replace("critics’", "critics’")} ${opWord(type, c.op)} ${valueWords(f, c)}`;
   }
@@ -1553,7 +1555,7 @@
     const fieldSel = `<select id="${id}-f" data-c="field" data-at="${at}" aria-label="Field">${FIELDS.map(
       ([g, list]) =>
         `<optgroup label="${g}">${list
-          .filter((x) => x[4] !== "admin" || mock.admin)
+          .filter((x) => (x[4] !== "admin" || mock.admin) && (x[4] !== "shows" || draft.rule.list === "shows"))
           .map(([k, l]) => `<option value="${k}"${k === key ? " selected" : ""}>${l}</option>`)
           .join("")}</optgroup>`,
     ).join("")}</select>`;
