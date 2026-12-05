@@ -175,7 +175,10 @@ and feeds of the same channel become one channel.
     with a region is shown with it, as a tag beside the name, wherever
     rows aren't under a heading of that region (Favorites, Recently
     watched, a search, the player). Under its region's group, it goes
-    without saying. The Jellyfin-compatible API's apps show no tags, so a
+    without saying. UK and GB are one region here, as for a server's
+    country. The administrators' lineup editor, which lists hidden
+    channels too, tags every channel that has a region. The
+    Jellyfin-compatible API's apps show no tags, so a
     twin's name there, and a recording's channel, has its region after
     it: "BBC 1 HD (UK)". Twins are counted across the shown lineup, not
     per profile, so a profile limited to one region's groups still sees
