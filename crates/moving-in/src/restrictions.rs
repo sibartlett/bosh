@@ -682,6 +682,9 @@ mod tests {
         let r = read_as("contentRating=G|label=Kids", "contentRating=TV-Y|label=kids", "", "US");
         assert!(r.not_kept.is_empty(), "the same label, written apart: {:?}", r.not_kept);
         assert_eq!(r.shown, ["Kids"], "its first spelling");
+        // Only ASCII case, as the catalog matches labels.
+        let r = read_as("label!=%C3%84rger,Loud", "label!=%C3%A4rger,loud", "", "US");
+        assert_eq!(r.hidden, ["Loud", "Ärger", "ärger"]);
         // Only labeled for movies; TV limited by ratings, which only these
         // labels doesn't hold to.
         let r = read_as("label=Kids", "contentRating=TV-Y", "", "US");
