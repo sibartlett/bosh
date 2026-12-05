@@ -15,6 +15,10 @@ import type { components } from "../schema";
 import { Icon } from "../ui";
 import { episodeCode } from "./episodes";
 
+// A resume card (a movie's backdrop, an episode's still) is wider than a
+// poster's card.
+const resumeWidths = [240, 480, 720, 1080];
+
 type Episode = components["schemas"]["EpisodeCard"];
 
 /** An episode's show and place there, where a row's work is an episode that has them. */
@@ -119,7 +123,17 @@ function ResumeArt({
 }) {
   return (
     <span className="resume-still">
-      {picture ? <Picture src={picture.address} width={picture.width} height={picture.height} /> : <Icon name={kind} />}
+      {picture ? (
+        <Picture
+          src={picture.address}
+          width={picture.width}
+          height={picture.height}
+          widths={resumeWidths}
+          sizes="auto, (max-width: 680px) 78vw, 320px"
+        />
+      ) : (
+        <Icon name={kind} />
+      )}
       {place !== null && <progress max={1} value={place} aria-hidden="true" />}
     </span>
   );

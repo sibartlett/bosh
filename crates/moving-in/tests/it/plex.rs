@@ -1352,6 +1352,183 @@ async fn a_move_brings_the_librarys_care_once() {
     );
 }
 
+impl Server {
+    /// A work's rating and the age it's read as.
+    async fn rating(&self, work: Uuid) -> (Option<String>, Option<i64>) {
+        let row = sqlx::query("SELECT content_rating, min_age FROM works WHERE id = ?1")
+            .bind(work)
+            .fetch_one(self.db.read())
+            .await
+            .unwrap();
+        (row.get(0), row.get(1))
+    }
+}
+
+/// Plex's listings leave out the fields it locks, as a real server does:
+/// the move reads the titles found whole, 50 at a time
+/// (`/library/metadata/1,2,3`), so every edit comes, episodes' too; and a
+/// rating that is a bare age written in two digits ("06") is that age.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn locked_fields_are_read_whole_in_batches() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.set_extra(
+        "101",
+        serde_json::json!({ "Field": [{ "name": "contentRating", "locked": true }], "contentRating": "06" }),
+    );
+    fake.set_extra(
+        "201",
+        serde_json::json!({
+            "Field": [{ "name": "contentRating", "locked": true }, { "name": "label", "locked": true }],
+            "contentRating": "16",
+        }),
+    );
+    let s = server(&fake).await;
+    // 60 more episodes, each retitled on Plex.
+    let season = s.media.path().join("TV/Severance/Season 01");
+    for n in 2..=61 {
+        let file = format!("Severance - S01E{n:02}.mkv");
+        std::fs::write(season.join(&file), b"sev").unwrap();
+        fake.add_title(FakeTitle {
+            show: Some("201".to_owned()),
+            season: Some(1),
+            episode: Some(n),
+            extra: serde_json::json!({
+                "Field": [{ "name": "title", "locked": true }], "contentRating": "TV-MA",
+            }),
+            ..title(
+                "2",
+                &format!("{}", 300 + n),
+                4,
+                &format!("Edited {n}"),
+                &format!("tvdb://9{n:03}"),
+                Some((&format!("/plex/media/TV/Severance/Season 01/{file}"), 3)),
+            )
+        });
+    }
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+
+    // A bare age, kept as the owner wrote it, read as that age.
+    assert_eq!(s.rating(s.arrival).await, (Some("06".to_owned()), Some(6)));
+    assert_eq!(s.field(s.arrival, "content_rating").await.1, "owner");
+    let show: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    assert_eq!(s.rating(show).await, (Some("16".to_owned()), Some(16)));
+    // Every episode's title, the rating Plex didn't lock left as it was.
+    let titles: Vec<(String, Option<String>)> =
+        sqlx::query_as("SELECT title, content_rating FROM works WHERE kind = 'episode' AND title LIKE 'Edited %'")
+            .fetch_all(s.db.read())
+            .await
+            .unwrap();
+    assert_eq!(titles.len(), 60, "{titles:?}");
+    assert!(titles.iter().all(|(_, rating)| rating.as_deref() != Some("TV-MA")), "{titles:?}");
+
+    // Read in batches of at most 50, the token never in an address.
+    let requests = fake.requests();
+    // Items read whole, not their pictures (`/library/metadata/1/thumb/2`).
+    let whole: Vec<&String> = requests
+        .iter()
+        .filter(|r| {
+            r.split('?').next().unwrap().strip_prefix("GET /library/metadata/").is_some_and(|k| !k.contains('/'))
+        })
+        .collect();
+    assert!(whole.iter().any(|r| r.contains(',')), "batched: {whole:?}");
+    for r in &whole {
+        let keys = r.trim_start_matches("GET /library/metadata/").split('?').next().unwrap();
+        assert!(keys.split(',').count() <= 50, "{r}");
+    }
+    // Edits: a movie, a show, two batches of episodes; artwork: a movie, a
+    // show. Never one call a title.
+    assert!(whole.len() <= 6, "{whole:?}");
+    assert!(requests.iter().all(|r| !r.contains("srv-") && !r.contains("Token")), "{requests:?}");
+}
+
+/// An item Plex can't give whole holds back neither the rest nor the
+/// move: its edits stay behind, the report says Plex didn't give them.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_item_plex_cant_give_whole_stays_behind_alone() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    let locked = |rating: &str| serde_json::json!({ "Field": [{ "name": "contentRating", "locked": true }], "contentRating": rating });
+    fake.set_extra("101", locked("gb/15"));
+    fake.set_extra("201", locked("in/U/A 13+"));
+    fake.break_item("101");
+    fake.break_item("202");
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let request = StartRequest {
+        people: vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }],
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, request).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_ne!(s.rating(s.arrival).await.0.as_deref(), Some("15"));
+    let show: Uuid =
+        sqlx::query_scalar("SELECT id FROM works WHERE kind = 'show'").fetch_one(s.db.read()).await.unwrap();
+    // The country Plex writes before it goes, the board's own slash stays.
+    assert_eq!(s.rating(show).await.0.as_deref(), Some("U/A 13+"));
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    let problems = report["care"]["problems"].as_array().unwrap();
+    assert!(problems.iter().any(|p| p == "edits_unread"), "{problems:?}");
+}
+
+/// Moving in again with matches and edits brings the edits an earlier
+/// move didn't (moving-in.md#moving-in-again): one made without them, or
+/// before Plex's locks were read whole. A field changed here since stays.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn moving_in_again_brings_edits_left_behind() {
+    let fake = FakePlex::start().await;
+    plex(&fake);
+    fake.set_extra(
+        "101",
+        serde_json::json!({
+            "Field": [{ "name": "contentRating", "locked": true }, { "name": "summary", "locked": true }],
+            "contentRating": "13", "summary": "Edited on Plex",
+        }),
+    );
+    let s = server(&fake).await;
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    let leave_sam =
+        || vec![PersonRequest { plex_user: "3".into(), becomes: Becomes::LeaveOut, profile: None, pin: None }];
+    let without = StartRequest {
+        people: leave_sam(),
+        bring: Some(moving_in::Bring { matches_and_edits: false, ..moving_in::Bring::default() }),
+        ..StartRequest::default()
+    };
+    s.moving_in.start(s.account, s.profile, without).await.unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_ne!(s.rating(s.arrival).await.0.as_deref(), Some("13"), "not brought yet");
+
+    // The summary changed here since.
+    s.catalog
+        .edit_work(s.arrival, &[("summary".to_owned(), catalog::Edit::Set(serde_json::json!("Ours here")))])
+        .await
+        .unwrap();
+
+    // Moving in again, with matches and edits.
+    s.signed_in(&fake).await;
+    let _ = s.plan().await;
+    s.moving_in
+        .start(s.account, s.profile, StartRequest { people: leave_sam(), ..StartRequest::default() })
+        .await
+        .unwrap();
+    s.until(MoveStateName::Finished).await;
+    assert_eq!(s.rating(s.arrival).await, (Some("13".to_owned()), Some(13)));
+    assert_eq!(s.field(s.arrival, "summary").await, (serde_json::json!("Ours here"), "owner".to_owned()));
+    let report = s.moving_in.report().await.unwrap().unwrap();
+    assert_eq!(report["care"]["edits"]["fields"], 1, "{}", report["care"]["edits"]);
+    assert_eq!(report["care"]["edits"]["kept_here"], 1);
+}
+
 /// A move halted between making a collection or playlist and keeping what
 /// it became (moving-in.md#the-librarys-care) finds it by its title and
 /// finishes it, rather than taking it for one found again.

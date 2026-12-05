@@ -50,7 +50,7 @@ pub use access::{AGE_EXEMPT, Access, RULES_SQL, Rule, WorkAccess};
 pub use activity::ActivityWork;
 pub use artwork::{
     ArtworkOwner, BlobMissing, FETCH_AGAIN_AT_MOST, FETCH_AGAIN_FIRST, FETCH_AGAIN_FOR_GOOD, FETCH_ERROR_AT_MOST,
-    Picture, ToFetch, fetch_again_after,
+    Picture, SHOWN_FIRST, ToFetch, fetch_again_after,
 };
 pub use attention::{
     LibraryCounts, LocationFacts, PROBLEMS_AT_MOST, ProblemFile, ProblemList, ProblemPlace, RetryProbe,

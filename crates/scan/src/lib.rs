@@ -1007,8 +1007,8 @@ impl Scanner {
                     let had_one = had.iter().any(|a| a.hash.is_some() && tried.iter().any(|t| artwork::same(a, t)));
                     for entry in tried {
                         let as_it_is =
-                            had.iter().copied().find(|had| artwork::same(had, entry)).or_else(|| {
-                                taken.get(entry.path.as_str()).copied().filter(|t| artwork::same(t, entry))
+                            had.iter().copied().find(|had| artwork::current(had, entry)).or_else(|| {
+                                taken.get(entry.path.as_str()).copied().filter(|t| artwork::current(t, entry))
                             });
                         let read = match as_it_is {
                             Some(read) => Some(ArtworkSidecar { kind: kind.to_owned(), ..read.clone() }),

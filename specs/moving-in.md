@@ -358,7 +358,8 @@ finds Plex's shows and seasons through their episodes found.
   own order as Plex lists it), holding movies, shows and episodes (a
   season Plex holds stays behind, as collections here hold none). A
   poster chosen on Plex stays behind, as collections here show their
-  first title's poster; the report says so. Plex's
+  first title's poster; the report says so (collections are read whole
+  for their locks and labels, as edits are). Plex's
   visibility becomes rows: *Recommended in library* puts it on its
   library's home, *Home* (the owner's or shared) on Home, after the rows
   there, within the 50 rows a place holds. A collection a tool keeps on
@@ -376,14 +377,19 @@ finds Plex's shows and seasons through their episodes found.
 - **Edits** (matches and edits on): fields Plex locks, because someone
   edited them, become the owner's, so refreshes don't undo them: titles,
   sort titles, original titles, summaries, taglines, release dates,
-  content ratings (Plex's `gb/15` is `15`), genres. Studios, and a year
+  content ratings (Plex's `gb/15` is `15`, a board's own slash kept, so
+  `in/U/A 13+` is `U/A 13+`; a bare age stays as the owner
+  wrote it, `06` too, and is read as that age:
+  [accounts.md](accounts.md#age-limits)), genres. Studios, and a year
   locked without its date, have no field here, and the report counts
-  them.
+  them. Plex's listings never say which fields are locked, however asked,
+  so the movies, shows, seasons and episodes found here are read whole,
+  50 to a call (`/library/metadata/1,2,3`).
 - **Labels** (always): go on works (a show's on the show), only ever
   added, so label rules carry on. A tool's `Overlay` label stays behind.
 - **Artwork** (matches and edits on): posters, backgrounds and logos
-  someone chose or uploaded in Plex (Plex locks them), of movies, shows
-  and seasons, become the work's own artwork, stored once by hash, as
+  someone chose or uploaded in Plex (Plex locks them, read as edits'
+  locks are), of movies, shows and seasons, become the work's own artwork, stored once by hash, as
   JPEG, PNG, WebP or GIF up to 20 MiB; the rest is counted unreadable.
   Posters a tool drew overlays on (its `Overlay` label) are left behind,
   so the work shows its own poster until the tool draws its overlays
@@ -512,6 +518,9 @@ anything away:
   an earlier move made and that was removed here since stays removed.
 - An edit, a picture or a marker brought before and changed here since
   stays as it was changed; one taken back here since isn't brought again.
+  An edit or picture Plex locked that no move brought yet (an earlier move
+  without matches and edits, or before Plex's locks were read whole)
+  comes, unless the field was changed here since: that stays.
 - A recording rule made before is found again.
 - What a move keeps of what it brought is what moving in again needs: as
   a move ends, what only it needed (the works it labeled) is forgotten,
@@ -599,6 +608,9 @@ so) or, a smart one, its rule; a later move adds the titles it lacks.
   at most 1,000 items, pictures only as JPEG, PNG, WebP or GIF up to
   20 MiB (a profile's picture as any profile picture: JPEG, PNG or WebP
   up to 1 MiB), text fields trimmed to the catalog's lengths.
+- Items read whole (for the fields Plex locks) at most 50 to a call; a
+  call Plex fails is read an item at a time, so one damaged item stays
+  behind alone (counted in `edits_unread` or `artwork_unread`).
 - Requests to Plex at most 20 a second, two at once, so Plex keeps serving
   its people while the move runs.
 

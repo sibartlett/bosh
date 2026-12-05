@@ -30,6 +30,10 @@ pub const FETCH_AGAIN_FOR_GOOD: Duration = Duration::from_secs(7 * 24 * 60 * 60)
 pub(crate) const UNLISTED: i64 = i64::MAX;
 /// The most of a failed fetch's reason kept, in bytes.
 pub const FETCH_ERROR_AT_MOST: usize = 1024;
+/// The works in each library whose posters are fetched first, by when they
+/// arrived and by title ([`Catalog::artwork_shown_first_past`]): a wide
+/// window's first screen of a grid, and a Home row.
+pub const SHOWN_FIRST: u32 = 48;
 
 /// What a picture is of.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -197,6 +201,65 @@ impl Catalog {
                 };
                 Some(ToFetch { id: r.id, owner, kind: r.kind, url: r.url })
             })
+            .collect())
+    }
+
+    /// Of the pictures [`Catalog::artwork_to_fetch_past`] reads, the
+    /// chosen posters (and squares) of the works Home and library pages
+    /// show first: in each library, the [`SHOWN_FIRST`] latest to arrive
+    /// (Home's Recently Added) and the first [`SHOWN_FIRST`] by title (a
+    /// library's grid). A run fetches these ahead of the rest of the first
+    /// tier (catalog.md#artwork).
+    pub async fn artwork_shown_first_past(
+        &self,
+        except: &[Uuid],
+        hosts: &[String],
+        limit: u32,
+    ) -> Result<Vec<ToFetch>, CatalogError> {
+        let now = now_ms(&self.context);
+        let longest = i64::try_from((FETCH_AGAIN_FOR_GOOD + FETCH_AGAIN_AT_MOST).as_millis()).unwrap_or(i64::MAX);
+        let limit = i64::from(limit);
+        let except = Value::Array(except.iter().map(|id| Value::String(id.simple().to_string())).collect()).to_string();
+        let hosts = host_patterns(hosts);
+        let shown = i64::from(SHOWN_FIRST);
+        // Each library's top-level works only, by their own index
+        // (`library_works_by_parent`): never an episode.
+        let rows = sqlx::query!(
+            r#"WITH top AS MATERIALIZED (
+                   SELECT lw.library_id, lw.work_id, lw.added, lower(w.sort_title) AS title
+                   FROM library_works lw JOIN works w ON w.id = lw.work_id
+                   WHERE lw.parent_id IS NULL
+               ), shown AS (
+                   SELECT work_id FROM (
+                       SELECT work_id, ROW_NUMBER() OVER (PARTITION BY library_id
+                                                          ORDER BY added DESC, work_id DESC) AS n
+                       FROM top WHERE added IS NOT NULL)
+                   WHERE n <= ?5
+                   UNION
+                   SELECT work_id FROM (
+                       SELECT work_id, ROW_NUMBER() OVER (PARTITION BY library_id ORDER BY title, work_id) AS n
+                       FROM top)
+                   WHERE n <= ?5
+               )
+               SELECT a.id AS "id!: Uuid", a.work_id AS "work!: Uuid", a.kind AS "kind!", a.url AS "url!"
+               FROM shown s JOIN artwork a ON a.work_id = s.work_id
+               WHERE a.kind IN ('poster', 'square') AND a.chosen = 1 AND a.blob IS NULL AND a.url IS NOT NULL
+                 AND (a.fetch_retry_at IS NULL OR a.fetch_retry_at <= ?1 OR a.fetch_retry_at > ?1 + ?4)
+                 AND a.id NOT IN (SELECT unhex(value) FROM json_each(?2))
+                 AND NOT EXISTS (SELECT 1 FROM json_each(?6) h WHERE a.url LIKE h.value ESCAPE '\')
+               ORDER BY a.fetch_tier, a.id LIMIT ?3"#,
+            now,
+            except,
+            limit,
+            longest,
+            shown,
+            hosts
+        )
+        .fetch_all(self.db.read())
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| ToFetch { id: r.id, owner: ArtworkOwner::Work(r.work), kind: r.kind, url: r.url })
             .collect())
     }
 

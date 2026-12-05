@@ -10,6 +10,7 @@ import { Trans, useTranslation } from "react-i18next";
 import { Link, useParams } from "react-router";
 import { Failure, type Library, type Me, type WorkInfo } from "../api";
 import { GridSkeleton, Picture, PlayMark, POSTER_ROW } from "../browse";
+import { wideWidths } from "../pictures";
 import { count, duration } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, useSetCurrentLibrary } from "../shell";
@@ -304,6 +305,8 @@ function BoxSetPage_({ id, me }: { id: string; me: Me }) {
             src={backdrop.address}
             width={backdrop.width}
             height={backdrop.height}
+            widths={wideWidths}
+            sizes="100vw"
             eager
             onError={() => setFailed(backdrop.address)}
           />

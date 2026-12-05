@@ -26,14 +26,18 @@
 //! row, for now, is taken as down for [`OUTAGE_WAIT`]: its pictures are
 //! passed over, not tried and put off one by one, by this run and those
 //! after it, however they were queued, while other servers' are fetched. A
-//! run that fetched nothing, every server it needed down, waits as long
-//! before the next.
+//! run that fetched nothing, every server it needed down, waits until the
+//! first of them is due to be tried again: a run queued again while one is
+//! under way (as matching does) starts at once, but passes over the servers
+//! still down, so no outage's wait is cut short.
 //!
 //! The job is queued as each batch of works is matched, so posters come
 //! while the rest are matched; after a run of matching that matched
 //! something; and on a schedule. It finds its own work in the catalog.
-//! Pictures are kept as the provider gives them: resizing to the widths
-//! clients ask for comes later.
+//! Pictures are kept as the provider gives them; a poster's or an
+//! episode's still's card copies ([`crate::resize::CARD_WIDTHS`]) are made
+//! beside the run as each is fetched, so grids are served them from the
+//! cache.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::Arc;
@@ -87,6 +91,11 @@ pub const OUTAGE_IN_A_ROW: usize = 3 * AT_ONCE;
 /// How long a run that found every picture's server down waits before
 /// the next.
 pub const OUTAGE_WAIT: Duration = Duration::from_secs(30 * 60);
+/// The least a run that found every server down waits.
+const HELD_AT_LEAST: Duration = Duration::from_secs(60);
+/// The kinds of picture whose card copies are made as they're fetched:
+/// posters, and episodes' stills.
+const CARD_KINDS: &[&str] = &["poster", "thumb"];
 
 #[derive(Debug, thiserror::Error)]
 pub enum FetchError {
@@ -219,6 +228,17 @@ impl Fetcher {
         let mut until = self.down_until.lock().unwrap_or_else(PoisonError::into_inner);
         until.retain(|_, at| *at > now);
         until.keys().cloned().collect()
+    }
+
+    /// How long until the first server taken as down is tried again, at
+    /// least [`HELD_AT_LEAST`]: what a run that found every server it
+    /// needed down waits.
+    pub fn held_for(&self) -> Duration {
+        let now = self.http.context().clock().elapsed();
+        let until = self.down_until.lock().unwrap_or_else(PoisonError::into_inner);
+        let first = until.values().filter(|at| **at > now).map(|at| at.saturating_sub(now)).min();
+        // None still down: what was passed over is due now.
+        first.unwrap_or(HELD_AT_LEAST).max(HELD_AT_LEAST)
     }
 
     /// Each run that fetched works' pictures, from now on.
@@ -440,6 +460,9 @@ impl Fetcher {
         // found short: not after each one.
         let mut short_for: usize = 0;
         let mut told_at: Option<Duration> = None;
+        // The posters Home and library pages show first come ahead of the
+        // rest of the first tier, until none is left of them this run.
+        let mut shown_first = true;
         let clock = self.http.context().clock();
         loop {
             // As many are fetched at once as the budget lets, each started
@@ -458,9 +481,32 @@ impl Fetcher {
                     // Down servers' pictures aren't read at all: they'd
                     // stand in front of the others', page after page.
                     let past: Vec<String> = down.iter().cloned().collect();
-                    match self.catalog.artwork_to_fetch_past(&except, &past, PAGE).await {
+                    // The cheap read goes first: the shown-first one only
+                    // runs while a first-tier poster waits.
+                    let read = match self.catalog.artwork_to_fetch_past(&except, &past, PAGE).await {
                         Ok(page) => {
-                            short_for = if page.len() < PAGE as usize { READ_AGAIN_AFTER } else { 0 };
+                            let short = page.len() < PAGE as usize;
+                            let top = page.first().is_some_and(|p| p.kind == "poster" || p.kind == "square");
+                            shown_first &= top;
+                            if shown_first {
+                                match self.catalog.artwork_shown_first_past(&except, &past, PAGE).await {
+                                    // Read again as soon as these are under way.
+                                    Ok(first) if !first.is_empty() => Ok((first, false)),
+                                    Ok(_) => {
+                                        shown_first = false;
+                                        Ok((page, short))
+                                    }
+                                    Err(err) => Err(err),
+                                }
+                            } else {
+                                Ok((page, short))
+                            }
+                        }
+                        Err(err) => Err(err),
+                    };
+                    match read {
+                        Ok((page, short)) => {
+                            short_for = if short { READ_AGAIN_AFTER } else { 0 };
                             ahead.extend(page);
                         }
                         Err(err) => {
@@ -481,6 +527,11 @@ impl Fetcher {
                 let (http, blobs) = (self.http.clone(), self.blobs.clone());
                 fetching.spawn(async move {
                     let outcome = fetch_into(&http, &blobs, &picture.url).await;
+                    if let Outcome::Kept { hash, width, height } = &outcome
+                        && CARD_KINDS.contains(&picture.kind.as_str())
+                    {
+                        blobs.prepare(hash, *width, *height, crate::resize::CARD_WIDTHS);
+                    }
                     (picture, host, outcome)
                 });
             }
@@ -716,7 +767,7 @@ impl Handler for Fetcher {
                 job.skipped(fetched.down as u64);
                 if fetched.fetched + fetched.failed == 0 {
                     job.waiting_for("sources");
-                    return Ok(Done::Held(OUTAGE_WAIT));
+                    return Ok(Done::Held(self.held_for()));
                 }
             }
             Ok(Done::Finished)

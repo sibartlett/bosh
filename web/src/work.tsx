@@ -48,6 +48,7 @@ import { QueueMenuItems, useQueueTarget } from "./queue/QueueMenuItems";
 import { isAdmin, useSetCurrentLibrary } from "./shell";
 import { languageName, subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
+import { wideWidths } from "./pictures";
 import {
   Button,
   controlClass,
@@ -383,6 +384,8 @@ export function WorkBanner({ backdrop, library }: Pick<WorkDetail, "backdrop" | 
           src={art.address}
           width={art.width}
           height={art.height}
+          widths={wideWidths}
+          sizes="100vw"
           eager
           onError={() => setFailed(art.address)}
         />

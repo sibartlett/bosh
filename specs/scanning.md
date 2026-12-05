@@ -461,7 +461,10 @@ Read beside the file, and in its folder for the folder's work:
   `thumb`. Each is checked to be a picture by its own bytes, at most
   20 MiB, and stored in the blob store; what was read is kept in the
   file's `sidecars`, so it's read again only when its size or time
-  changes, and one still being written waits. The work's first copy's
+  changes, or when pictures are read differently now (its size is that
+  seen, turned as its EXIF says, since reader 1: one read before is read
+  again at its location's next scan, taking its new size), and one still
+  being written waits. The work's first copy's
   picture of each kind is its `local` one (a missing file's only where no
   file there has one), chosen unless the owner chose another; when it
   goes, the provider's is chosen again. A picture whose blob is lost is

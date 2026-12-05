@@ -349,7 +349,14 @@ playlists) fetch media without setting headers, so media is reached by
   (`Cache-Control: public, max-age=31536000, immutable` under the key);
   a changed picture has a new hash and so a new address.
 - Pictures are served only as JPEG, PNG, WebP or GIF, resized by the
-  server to the width asked for, from a fixed set of widths.
+  server to the width asked for (`?width=`), from a fixed set of widths
+  ([jellyfin.md](jellyfin.md#pictures)); each width at an address with the
+  picture's hash is cached as long. The web client offers the browser a
+  card's picture at 240 and 480 pixels and as it is (`srcset`, with its
+  laid-out size in `sizes`), and a backdrop across the page at 720, 1080,
+  1280 and 1920, so it fetches what the card's size and the screen's
+  density need. A poster's and a still's card widths are made as they're
+  fetched ([catalog.md](catalog.md#artwork)).
 
 ## Events
 
