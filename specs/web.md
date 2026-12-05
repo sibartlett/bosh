@@ -891,7 +891,10 @@ With the music phase ([PLAN.md](../PLAN.md#phases)):
     guide's marks and Record up to date.
   - A member sees their own profile's recordings and rules; another's
     shows only as "another recording" when it is a conflict's reason.
-    Administrators see everyone's, with whose they are.
+    Administrators see everyone's, with whose they are, named from the
+    recordings' own answers: the guide, Recordings and the player's Record
+    never read the accounts, so they never ask for administration's
+    password.
   - A conflict says which recordings need more connections than there
     are, which will be missed and why, and offers its fixes: another
     airing where the guide has one, raising a priority (for the rule's
@@ -1062,7 +1065,10 @@ confirmed in the last 4 hours
 for the account's password (and code), a passkey or a single sign-on
 sign-in in a dialog naming who's signed in, then sends the request again
 once. Requests refused together share one prompt, and the same prompt
-serves administration outside Settings (Scan, Add a library). The
+serves administration outside Settings (Scan, Add a library). A read the
+page makes by itself asks only on an administration page (Settings,
+Activity, setting up); elsewhere its refusal is the answer, unless the
+person asked for it (a collection's See as). The
 profile's own settings and the account's pages never ask this. Each
 area says what it does in a line, and
 its forms are drawn from the server's schemas where it has them (a

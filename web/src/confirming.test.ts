@@ -1,6 +1,8 @@
-import { expect, test } from "vitest";
+import { afterEach, expect, test } from "vitest";
 import { confirming } from "./api";
-import { settleConfirmation } from "./confirm/confirmation";
+import { isAsking, pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
+
+afterEach(() => pageShown("/"));
 
 const refused = () =>
   new Response(JSON.stringify({ code: "confirmation_required", message: "Confirm it's you." }), { status: 403 });
@@ -33,4 +35,41 @@ test("with nothing in the page to ask, the refusal is the answer", async () => {
   const response = await confirming(async () => (sends++, refused()));
   expect(sends).toBe(1);
   expect(response.status).toBe(403);
+});
+
+test("a read a page makes by itself, away from administration, is refused without asking", async () => {
+  const unmount = promptMounted();
+  pageShown("/live");
+  let sends = 0;
+  const response = await confirming(async () => (sends++, refused()), "read");
+  expect(response.status).toBe(403);
+  expect(sends).toBe(1);
+  expect(isAsking()).toBe(false);
+  unmount();
+});
+
+test("a read on an administration page asks, and a read elsewhere waits on that asking", async () => {
+  const unmount = promptMounted();
+  pageShown("/settings/users");
+  let sends = 0;
+  const send = async () => (++sends > 2 ? fine() : refused());
+  const asked = confirming(send, "read");
+  await expect.poll(isAsking).toBe(true);
+  pageShown("/live");
+  const waiting = confirming(send, "read");
+  await expect.poll(() => sends).toBe(2);
+  settleConfirmation(true);
+  expect((await asked).status).toBe(200);
+  expect((await waiting).status).toBe(200);
+  unmount();
+});
+
+test("a change asks wherever it's made", async () => {
+  const unmount = promptMounted();
+  pageShown("/libraries/l1");
+  const asked = confirming(async () => refused());
+  await expect.poll(isAsking).toBe(true);
+  settleConfirmation(false);
+  expect((await asked).status).toBe(403);
+  unmount();
 });

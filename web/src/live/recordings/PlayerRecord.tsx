@@ -12,7 +12,7 @@ import { meQuery } from "../../signin/session";
 import { Problem } from "../../ui";
 import { AskFirst, asError } from "../../settings/common";
 import type { ChannelView, ProgramView } from "../watch";
-import { markWords, useNames, useRecords, type Recording } from "./data";
+import { markWords, useRecords, type Recording } from "./data";
 import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
 import { useRecording } from "./useRecording";
@@ -72,7 +72,6 @@ function Record(props: {
   const { t } = useTranslation(["live", "player"]);
   const { channel, program } = props;
   const recording = useRecording(channel, program, true, props.who.profile);
-  const names = useNames(props.who.admin);
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const [said, setSaid] = useState("");
   // The recording a Stop question is about: the program on now moves on.
@@ -258,7 +257,6 @@ function Record(props: {
         <RuleDialog
           opening={rule}
           me={props.who}
-          names={names}
           onClose={() => setRule(null)}
           onDone={(words) => {
             setRule(null);

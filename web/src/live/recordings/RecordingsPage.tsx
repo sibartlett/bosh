@@ -45,10 +45,10 @@ import {
   rulesQuery,
   scheduleQuery,
   unrecord,
-  useNames,
   whenWords,
   type Recording,
   type Rule,
+  type Whose,
 } from "./data";
 import { RecordMark } from "./Mark";
 import { RuleDialog, type RuleOpening } from "./RuleDialog";
@@ -61,7 +61,6 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   const recorded = useInfiniteQuery(recordedQuery);
   const ended = pagesItems(recorded.data, (r) => r.id);
   const rules = useQuery(rulesQuery);
-  const names = useNames(props.admin);
   const [said, setSaid] = useState("");
   const [done, setDone] = useState<DoneNote | null>(null);
   // What was just done shows on the tab it was done on, until another tab's opened.
@@ -73,7 +72,8 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
   const note = (next: Omit<DoneNote, "id">) => setDone((was) => ({ ...next, id: (was?.id ?? 0) + 1 }));
   const [rule, setRule] = useState<RuleOpening | null>(null);
   const rulesById = new Map((rules.data?.items ?? []).map((r) => [r.id, r]));
-  const whose = (profile: string) => (profile === props.profile ? null : (names.get(profile) ?? t("rec.someone")));
+  // Whose a rule or recording is, where it isn't the profile's own: the answers name it.
+  const whose = (of: Whose) => (of.profile === props.profile ? null : of.profile_name || t("rec.someone"));
   const context = {
     profile: props.profile,
     admin: props.admin,
@@ -112,7 +112,6 @@ export function RecordingsPage(props: { tab: RecordingsTab; profile: string; adm
         <RuleDialog
           opening={rule}
           me={{ profile: props.profile, admin: props.admin }}
-          names={names}
           onClose={() => setRule(null)}
           onDone={(words) => {
             setRule(null);
@@ -130,7 +129,7 @@ interface Context {
   admin: boolean;
   rulesById: ReadonlyMap<string, Rule>;
   /** Whose a profile's is, in words; null for the profile's own. */
-  whose: (profile: string) => string | null;
+  whose: (of: Whose) => string | null;
   onSaid: (words: string) => void;
   /** What was just done, said at the top of Coming up, with Undo where it's simple. */
   onDone: (done: Omit<DoneNote, "id">) => void;
@@ -333,7 +332,7 @@ function Done({ done }: { done: DoneNote }) {
 
 /** A rule's words in a row: "Priya's rule", or "Series rule". */
 function ruleWords(r: Recording, context: Context, t: TFunction<"live">): string | null {
-  const owner = context.whose(r.profile);
+  const owner = context.whose(r);
   if (owner) return t("rec.theirRule", { name: owner });
   const rule = r.rule ? context.rulesById.get(r.rule) : undefined;
   if (rule && (rule.kind === "series" || rule.kind === "new")) return t("rec.seriesRule");
@@ -482,7 +481,7 @@ function ClashCard(props: {
       title: missed.title,
       channel: missed.channel_name,
       at: missed as Recording | undefined,
-      profile: missed.profile as string | null,
+      of: missed as Whose | null,
     },
     ...missed.conflicts.map((c, i) => {
       const own = c.recording ? byId.get(c.recording) : undefined;
@@ -492,7 +491,7 @@ function ClashCard(props: {
         title: c.title ?? null,
         channel: c.channel_name ?? null,
         at: own,
-        profile: own?.profile ?? (c.yours ? context.profile : null),
+        of: own ?? (c.yours ? { profile: context.profile, profile_name: "" } : null),
       };
     }),
   ];
@@ -500,9 +499,9 @@ function ClashCard(props: {
   const from = Math.min(...known.map((r) => r.start));
   const to = Math.max(...known.map((r) => r.stop));
   const span = Math.max(1, to - from);
-  const who = (profile: string | null) => {
-    if (profile === null) return t("rec.anotherProfiles");
-    const owner = context.whose(profile);
+  const who = (of: Whose | null) => {
+    if (of === null) return t("rec.anotherProfiles");
+    const owner = context.whose(of);
     return owner ? t("rec.theirs", { name: owner }) : t("rec.yours");
   };
   const reason = reasonWords(missed.reason);
@@ -561,10 +560,10 @@ function ClashCard(props: {
                     row.channel,
                     row.at?.rule && context.rulesById.get(row.at.rule)
                       ? t("rec.whoseRulePriority", {
-                          whose: who(row.profile),
+                          whose: who(row.of),
                           priority: priorityWords(context.rulesById.get(row.at.rule)!.priority).toLowerCase(),
                         })
-                      : t("rec.whoseRecording", { whose: who(row.profile) }),
+                      : t("rec.whoseRecording", { whose: who(row.of) }),
                   ]
                     .filter(Boolean)
                     .join(" · ")}
@@ -672,7 +671,7 @@ function RecordedRow({ recording: r, context }: { recording: Recording; context:
     },
   });
   const line = recordingLine(r);
-  const owner = context.whose(r.profile);
+  const owner = context.whose(r);
   // The recording's own copy, from its start, by the player every work plays in.
   const play = usePlay(r.work ?? "");
   let state: ReactNode;
@@ -778,7 +777,7 @@ function Rules(props: {
     <>
       <ul className="lv-rules">
         {items.map((rule) => {
-          const owner = context.whose(rule.profile);
+          const owner = context.whose(rule);
           const channel = rule.channel ? (rule.channel_name ?? t("rule.oneChannel")) : t("rule.anyChannel");
           return (
             <li key={rule.id}>

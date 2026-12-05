@@ -2,12 +2,11 @@
 // the rules, the schedule with its conflicts, the recordings that ended,
 // and the words they share with the guide, the program's detail and the
 // player. A member sees only its own profile's; administrators see
-// everyone's, with whose each is (Settings → Users' accounts).
+// everyone's, each named with whose it is.
 import { infiniteQueryOptions, useQuery } from "@tanstack/react-query";
 import { api, call, Failure } from "../../api";
 import { locale, t } from "../../i18n";
 import type { components } from "../../schema";
-import { accountsQuery } from "../../users/data";
 import { programLine, timeOfDay } from "../player/data";
 import type { ProgramView } from "../watch";
 
@@ -67,14 +66,12 @@ export function useRecords(enabled = true): boolean | undefined {
   return undefined;
 }
 
-/** Profiles' names by id, for an administrator: whose a rule or recording is. */
-export function useNames(admin: boolean): ReadonlyMap<string, string> {
-  const accounts = useQuery({ ...accountsQuery, enabled: admin, staleTime: 5 * 60_000 });
-  const names = new Map<string, string>();
-  for (const account of accounts.data ?? [])
-    for (const profile of account.profiles) names.set(profile.id, profile.name);
-  return names;
-}
+/**
+ * Whose a rule or recording is: its profile, and that profile's name, as
+ * the answers carry it. Recordings never ask for the accounts (an
+ * administration read) to name them.
+ */
+export type Whose = Pick<Rule, "profile" | "profile_name">;
 
 /** Where an airing is in the schedule: its channel and the program's start. */
 export function airingKey(channel: string, start: number): string {

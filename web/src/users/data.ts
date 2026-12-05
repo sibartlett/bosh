@@ -3,7 +3,7 @@
 // invitations. All of it is administrators': Settings opens for no one
 // else.
 import type { Me } from "../api";
-import { api, call } from "../api";
+import { api, ASKS, call } from "../api";
 import type { Account, Profile } from "../account/data";
 
 export type Invitation = import("../schema").components["schemas"]["InvitationView"];
@@ -12,6 +12,16 @@ export type InvitationLimits = import("../schema").components["schemas"]["Invita
 export const accountsQuery = {
   queryKey: ["accounts"],
   queryFn: () => call(api.GET("/api/v1/accounts")),
+};
+
+/**
+ * The accounts, asked for by the person away from Settings (a collection's
+ * "See as"): a lapsed confirmation asks for the password, as administration
+ * they're doing. Asked again by itself, the query's own read doesn't ask.
+ */
+export const askedAccountsQuery = {
+  ...accountsQuery,
+  queryFn: () => call(api.GET("/api/v1/accounts", { headers: { [ASKS]: "1" } })),
 };
 
 export function oneAccountQuery(id: string) {

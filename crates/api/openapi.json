@@ -34305,6 +34305,7 @@
         "required": [
           "id",
           "profile",
+          "profile_name",
           "library",
           "channel",
           "channel_name",
@@ -34376,6 +34377,10 @@
           "profile": {
             "type": "string",
             "format": "uuid"
+          },
+          "profile_name": {
+            "type": "string",
+            "description": "That profile's name: whose it is, to an administrator seeing\neveryone's."
           },
           "program_start": {
             "type": "integer",
@@ -35279,6 +35284,7 @@
         "required": [
           "id",
           "profile",
+          "profile_name",
           "library",
           "kind",
           "title",
@@ -35360,6 +35366,10 @@
             "type": "string",
             "format": "uuid",
             "description": "The profile it's of."
+          },
+          "profile_name": {
+            "type": "string",
+            "description": "That profile's name: whose it is, to an administrator seeing\neveryone's."
           },
           "reason": {
             "oneOf": [

@@ -175,6 +175,9 @@ pub struct Rule {
     pub id: Uuid,
     /// The profile it's of.
     pub profile: Uuid,
+    /// That profile's name: whose it is, to an administrator seeing
+    /// everyone's.
+    pub profile_name: String,
     /// The library its recordings go into.
     pub library: Uuid,
     pub kind: RuleKind,
@@ -321,6 +324,9 @@ pub struct RecordingView {
     /// Its rule; null once the rule is gone.
     pub rule: Option<Uuid>,
     pub profile: Uuid,
+    /// That profile's name: whose it is, to an administrator seeing
+    /// everyone's.
+    pub profile_name: String,
     pub library: Uuid,
     /// The program's work, once known.
     pub work: Option<Uuid>,
@@ -582,7 +588,8 @@ impl Recordings {
     /// The rules `asker` sees, or only `only` among them.
     async fn rules_of(&self, asker: &Asker, only: Option<Uuid>) -> Result<Vec<Rule>, LiveError> {
         let rows = sqlx::query!(
-            r#"SELECT r.id AS "id: Uuid", r.profile_id AS "profile: Uuid", r.library_id AS "library: Uuid", r.kind,
+            r#"SELECT r.id AS "id: Uuid", r.profile_id AS "profile: Uuid", p.name AS profile_name,
+                      r.library_id AS "library: Uuid", r.kind,
                       r.title, r.only_channel AS "only_channel: Uuid", r.padding_before, r.padding_after, r.keep,
                       r.keep_count, r.priority, r.created,
                       COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),
@@ -591,7 +598,8 @@ impl Recordings {
                                 ORDER BY x.start DESC LIMIT 1)) AS channel_name,
                       (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id
                            AND x.state IN ('scheduled', 'recording')) AS "next: i64"
-               FROM live_rules r WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)
+               FROM live_rules r JOIN profiles p ON p.id = r.profile_id
+               WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)
                ORDER BY r.created"#,
             asker.admin,
             asker.profile,
@@ -621,6 +629,7 @@ impl Recordings {
                     .then_some(RuleReason::LibraryGone),
                 id: r.id,
                 profile: r.profile,
+                profile_name: r.profile_name,
                 library: r.library,
                 kind: RuleKind::parse(&r.kind),
                 title: r.title,
@@ -1441,11 +1450,12 @@ impl Inner {
         }
         let rows = sqlx::query!(
             r#"SELECT r.id AS "id: Uuid", r.rule_id AS "rule: Uuid", r.profile_id AS "profile: Uuid",
-                      r.library_id AS "library: Uuid", r.work_id AS "work: Uuid", r.channel_id AS "channel: Uuid",
+                      p.name AS profile_name, r.library_id AS "library: Uuid", r.work_id AS "work: Uuid", r.channel_id AS "channel: Uuid",
                       r.channel_name, r.program_start, r.program_stop, r.start, r.stop, r.title, r.subtitle,
                       r.description, r.season, r.episode, r.year, r.state, r.reason, r.conflicts,
                       r.shares AS "shares: Uuid", r.moved_from, r.incomplete, r.size, r.copy_id AS "copy: Uuid"
                FROM json_each(?1) j JOIN live_recordings r ON r.id = unhex(j.value)
+               JOIN profiles p ON p.id = r.profile_id
                WHERE ?2 OR r.profile_id = ?3
                ORDER BY j.key"#,
             ids_json(ids),
@@ -1506,6 +1516,7 @@ impl Inner {
                 id: r.id,
                 rule: r.rule,
                 profile: r.profile,
+                profile_name: r.profile_name,
                 library: r.library,
                 work: r.work,
                 channel: r.channel,

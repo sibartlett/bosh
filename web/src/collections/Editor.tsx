@@ -20,7 +20,7 @@ import { Picture } from "../browse";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
-import { accountsQuery } from "../users/data";
+import { accountsQuery, askedAccountsQuery } from "../users/data";
 import { Button, buttonClass, EmptyState, Icon, Notice, Problem, Spinner, Switch } from "../ui";
 import {
   change,
@@ -220,6 +220,11 @@ function Editor(props: {
   const shownProblems = { ...(countProblem && countKeyAt ? { [countKeyAt]: countProblem.message } : {}), ...problems };
   context.problems = shownProblems;
   const profiles = useQuery({ ...accountsQuery, enabled: isAdmin(me) && profilesWanted });
+  // Opening "See as" is the person asking: its read may ask for the password.
+  const wantProfiles = () => {
+    setProfilesWanted(true);
+    void client.prefetchQuery(askedAccountsQuery);
+  };
   const profileName = seeAs
     ? (profiles.data?.flatMap((a) => a.profiles).find((p) => p.id === seeAs)?.name ?? "")
     : me.profile.name;
@@ -393,8 +398,8 @@ function Editor(props: {
           <select
             id={`${formId}-as`}
             value={seeAs}
-            onFocus={() => setProfilesWanted(true)}
-            onPointerDown={() => setProfilesWanted(true)}
+            onFocus={wantProfiles}
+            onPointerDown={wantProfiles}
             onChange={(event) => setSeeAs(event.target.value)}
           >
             <option value="">{t("preview.yourself", { name: me.profile.name })}</option>

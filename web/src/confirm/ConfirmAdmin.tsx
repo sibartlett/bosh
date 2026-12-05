@@ -6,17 +6,21 @@
 // (mockups/web/admin.js), in a dialog over the page, on every page:
 // Settings, setup, and a library's Scan or Home's Add library.
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
+import { useLocation } from "react-router";
 import { api, call, Failure, tryAgainIn, type Me } from "../api";
 import { meQuery } from "../signin/session";
 import { Button, Dialog, Field, Notice } from "../ui";
-import { isAsking, promptMounted, settleConfirmation, subscribe } from "./confirmation";
+import { isAsking, pageShown, promptMounted, settleConfirmation, subscribe } from "./confirmation";
 
 /** The prompt, open while a request waits on the password. */
 export function ConfirmAdmin() {
   const { t } = useTranslation("confirm");
   const open = useSyncExternalStore(subscribe, isAsking);
+  // Where the person is: a read the page makes asks only on an administration page.
+  const { pathname } = useLocation();
+  useLayoutEffect(() => pageShown(pathname), [pathname]);
   const client = useQueryClient();
   /** Who's signed in, as the page knows it when the prompt opens; not asked for here. */
   const account = () => client.getQueryData<Me>(meQuery.queryKey)?.account;
