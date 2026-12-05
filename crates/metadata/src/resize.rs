@@ -586,7 +586,10 @@ impl Resizer {
         lock
     }
 
-    async fn run<T, F>(&self, f: F) -> io::Result<T>
+    /// Runs `f` on the processor pool pictures are made on (on a blocking
+    /// thread when there's none, as in tests): for other work on pictures
+    /// kept here, such as reading a logo's plate.
+    pub async fn run<T, F>(&self, f: F) -> io::Result<T>
     where
         F: FnOnce() -> T + Send + 'static,
         T: Send + 'static,

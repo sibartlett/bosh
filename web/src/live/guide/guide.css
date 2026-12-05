@@ -780,8 +780,8 @@ dialog.lv-dialog p {
 }
 .lv-skel-logo {
   flex: none;
-  width: 64px;
-  height: 40px;
+  width: var(--logo-w, 64px);
+  aspect-ratio: 8 / 5;
 }
 .lv-skel-name {
   width: 96px;
@@ -873,7 +873,7 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
     padding: 0;
     font-size: 0;
   }
-  .lv-chan .lv-logo {
+  .lv-chan {
     --logo-w: 48px;
   }
   .lv-cell {
@@ -935,7 +935,7 @@ html.tv .lv-chan-link:focus-visible {
   outline: 4px solid var(--color-focus);
   outline-offset: -4px;
 }
-html.tv .lv-chan .lv-logo {
+html.tv .lv-chan {
   --logo-w: 80px;
 }
 
@@ -1757,7 +1757,7 @@ html.tv .lv-card-main:focus-visible .lv-card-art {
    The plate is 64px on the desk, 48 on phones and short windows, 80 on a
    TV (live.css draws it). The guide's channel: the plate with its offline
    mark, then the number and the name, a twin's region beside it. */
-.lv-chan .lv-logo {
+.lv-chan {
   --logo-w: 64px;
 }
 .lv-chan-plate {
@@ -2079,7 +2079,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     left: 0;
     width: var(--scw, 100%);
     margin: 0;
-    padding: 12px 16px 16px;
+    padding: 12px 16px calc(16px + var(--mini-room, 0px));
   }
   html:not(.tv) .lv-times {
     height: 30px;
@@ -2155,7 +2155,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   .lv-chan-name:has(.lv-region) > span:last-child {
     display: none;
   }
-  .lv-chan .lv-logo {
+  .lv-chan {
     --logo-w: 48px;
   }
   /* Offline: the plate gray, with the mark at its corner (the word is in its name). */
@@ -2222,7 +2222,17 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
   html:not(.tv) main:has(.lv-guide) {
     padding-top: 8px;
   }
+  /* The heading stays for screen readers; its tabs are the toolbar's. */
   html:not(.tv) .lv-page .lv-head:has(+ .lv-controls .lv-tbar) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  html:not(.tv) .lv-page .lv-head:has(+ .lv-controls .lv-tbar) .section-links {
     display: none;
   }
   html:not(.tv) .lv-tbar .lv-tabs-short {
@@ -2240,7 +2250,7 @@ dialog.lv-menu-dlg .lv-rule-head h2 {
     gap: 10px;
     padding-left: 10px;
   }
-  html:not(.tv) .lv-chan .lv-logo {
+  html:not(.tv) .lv-chan {
     --logo-w: 48px;
   }
   html:not(.tv) .lv-chan .lv-star,

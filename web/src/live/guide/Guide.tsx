@@ -99,6 +99,8 @@ export function unitsOf(programs: readonly ProgramView[], window: { from: number
 }
 
 const HEAD_H = 36;
+/** A section's heading on phones and short windows (guide.css). */
+const HEAD_H_FILLING = 30;
 const NONE_H = 44;
 /** Rows drawn beyond the screen, either side. */
 const OVER_ROWS = 6;
@@ -173,6 +175,7 @@ export function Guide(props: {
   const [ppm, setPpm] = useState(pixelsAMinute);
   const [phone, setPhone] = useState(onPhone);
   const [rowH, setRowH] = useState(64);
+  const [headH, setHeadH] = useState(() => (filling() ? HEAD_H_FILLING : HEAD_H));
   const [view, setView] = useState({ top: 0, height: 600 });
   const [timesH, setTimesH] = useState(40);
   const [now, setNow] = useState(() => Date.now());
@@ -192,10 +195,21 @@ export function Guide(props: {
       if (filling()) {
         const bar = onPhone() ? (document.querySelector<HTMLElement>(".tabbar")?.offsetHeight ?? 0) : 0;
         const top = scroll.getBoundingClientRect().top + globalThis.scrollY;
-        scroll.style.height = `${Math.max(200, globalThis.innerHeight - top - bar)}px`;
-      } else scroll.style.height = "";
+        const height = Math.max(200, globalThis.innerHeight - top - bar);
+        scroll.style.height = `${height}px`;
+        // The small player sits over the panel's foot: the rows scroll clear of it.
+        const mini = document.body.classList.contains("has-mini")
+          ? document.querySelector<HTMLElement>(".player.mini")?.getBoundingClientRect()
+          : undefined;
+        const bottom = top - globalThis.scrollY + height;
+        element.style.setProperty("--mini-room", `${mini ? Math.max(0, bottom - mini.top) : 0}px`);
+      } else {
+        scroll.style.height = "";
+        element.style.removeProperty("--mini-room");
+      }
       const h = parseFloat(getComputedStyle(element).getPropertyValue("--rowh"));
       if (h > 0) setRowH(h);
+      setHeadH(filling() ? HEAD_H_FILLING : HEAD_H);
       setPpm(pixelsAMinute());
       setPhone(onPhone());
       element.style.setProperty("--scw", `${scroll.clientWidth}px`);
@@ -205,11 +219,22 @@ export function Guide(props: {
     };
     measure();
     globalThis.addEventListener("resize", measure);
-    if (typeof ResizeObserver === "undefined") return () => globalThis.removeEventListener("resize", measure);
+    // The small player coming or going.
+    const mini = typeof MutationObserver === "undefined" ? null : new MutationObserver(measure);
+    mini?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    if (typeof ResizeObserver === "undefined")
+      return () => {
+        mini?.disconnect();
+        globalThis.removeEventListener("resize", measure);
+      };
     const observer = new ResizeObserver(measure);
     observer.observe(scroll);
+    // What's above the panel growing or shrinking (a notice, the first look) moves it: the page's height changes.
+    const page = scroll.closest("main");
+    if (page) observer.observe(page);
     return () => {
       observer.disconnect();
+      mini?.disconnect();
       globalThis.removeEventListener("resize", measure);
     };
   }, []);
@@ -220,7 +245,7 @@ export function Guide(props: {
     () => props.sections.map((s) => (totals.has(s.key) ? { ...s, total: totals.get(s.key)! } : s)),
     [props.sections, totals],
   );
-  const l = useMemo(() => layout(sections, rowH, HEAD_H, NONE_H), [sections, rowH]);
+  const l = useMemo(() => layout(sections, rowH, headH, NONE_H), [sections, rowH, headH]);
   const drawAll = l.rows <= DRAW_ALL_UP_TO;
   const y0 = drawAll ? 0 : Math.max(0, view.top - timesH - OVER_ROWS * rowH);
   const y1 = drawAll ? l.height : view.top - timesH + view.height + OVER_ROWS * rowH;
@@ -710,6 +735,7 @@ const Row = memo(function Row(props: {
                   window={window}
                   now={props.now}
                   marks={props.marks}
+                  castOn={props.castOn}
                   cellKey={key(String(unit.start))}
                   stop={props.stop}
                   onRun={props.onRun}
@@ -825,6 +851,8 @@ function RunCell(props: {
   window: { from: number; to: number };
   now: number;
   marks: ReadonlyMap<string, Recording>;
+  /** The device the channel's playing on, by its name. */
+  castOn: string | null;
   cellKey: string;
   stop: string | null;
   onRun: (channel: ChannelView, programs: ProgramView[]) => void;
@@ -851,12 +879,17 @@ function RunCell(props: {
       names: unit.programs.map((p) => p.title).join(", "),
     }),
   ];
+  if (on) words.push(t("guide.onNowShort"));
   if (records) words.push(t("guide.runRecords"));
+  const missed = marks.find((m) => m.state === "conflict");
+  if (missed) words.push(markWords(missed));
+  const cast = on && props.castOn;
+  if (cast) words.push(t("cast.playingOnNow", { device: props.castOn }));
   return (
     <button
       type="button"
       role="gridcell"
-      className={["lv-cell", "lv-cell-run", on && "is-now", past && "is-past", clash && "is-clash"]
+      className={["lv-cell", "lv-cell-run", on && "is-now", cast && "is-cast", past && "is-past", clash && "is-clash"]
         .filter(Boolean)
         .join(" ")}
       style={{ left: x, width: w }}
@@ -871,7 +904,8 @@ function RunCell(props: {
     >
       <span className="lv-cell-text">
         <strong>
-          {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}+{unit.programs.length}
+          {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}
+          {cast && <Icon name="cast" className="lv-cell-cast" />}+{unit.programs.length}
         </strong>
         <small>{timeOfDay(a)}</small>
       </span>

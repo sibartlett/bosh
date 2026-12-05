@@ -7,11 +7,15 @@
 //! later, a minute that doubles with each failure in a row, up to the hour.
 //!
 //! Each logo kept is read once for the plate it sits on
-//! ([`metadata::plate`]), off the async threads, [`PLATES_AT_ONCE`] at a
-//! time; logos kept before that are read at start ([`Live::plate_logos`]),
-//! from the copies in `blobs/`, never fetched again for it.
+//! ([`metadata::plate`]) on the processor pool pictures are made on,
+//! [`PLATES_AT_ONCE`] at a time, after it's sent: the first answer doesn't
+//! wait for it. Logos kept without one (before plates were, or when reading
+//! failed) are read when they're next asked for, and at start
+//! ([`Live::plate_logos`]), from the copies in `blobs/`, never fetched
+//! again for it.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use live_api::provider_of;
@@ -25,12 +29,16 @@ use crate::{Live, LiveError};
 /// [`metadata::plate`]'s limits, 16 MB or so at most.
 pub const PLATES_AT_ONCE: usize = 2;
 static PLATES: Semaphore = Semaphore::const_new(PLATES_AT_ONCE);
+/// Logos waiting to be read for their plate at most, each holding its
+/// bytes; past that, one is left without, and read when next asked for.
+const PLATES_WAITING: usize = 64;
+static WAITING: AtomicUsize = AtomicUsize::new(0);
 
-/// The plate for `bytes`, read off the async threads; the mid plate when
+/// The plate for `bytes`, read on the processor pool; the mid plate when
 /// it can't be.
-async fn plate_of(bytes: Vec<u8>) -> Plate {
+async fn plate_of(blobs: &metadata::Blobs, bytes: Vec<u8>) -> Plate {
     let Ok(_permit) = PLATES.acquire().await else { return Plate::Mid };
-    tokio::task::spawn_blocking(move || metadata::plate::of(&bytes)).await.unwrap_or(Plate::Mid)
+    blobs.resizer().run(move || metadata::plate::of(&bytes)).await.unwrap_or(Plate::Mid)
 }
 
 /// A logo's bytes and media type.
@@ -117,7 +125,7 @@ impl Live {
     pub async fn logo(&self, channel: Uuid) -> Result<Option<Logo>, LiveError> {
         let Some(blobs) = self.0.blobs.as_ref() else { return Ok(None) };
         let Some(row) = sqlx::query!(
-            r#"SELECT logo_provider AS "provider: Uuid", logo_url, logo_hash FROM live_channels WHERE id = ?1"#,
+            r#"SELECT logo_provider AS "provider: Uuid", logo_url, logo_hash, logo_plate FROM live_channels WHERE id = ?1"#,
             channel
         )
         .fetch_optional(self.0.db.read())
@@ -129,6 +137,9 @@ impl Live {
             && let Ok(Some(bytes)) = blobs.read(&hash).await
             && let Some(format) = metadata::picture::Format::of(&bytes)
         {
+            if row.logo_plate.is_none() {
+                self.read_plate_later(channel, hash, bytes.clone());
+            }
             return Ok(Some(Logo { bytes, content_type: format.content_type() }));
         }
         let (Some(provider), Some(url)) = (row.provider, row.logo_url) else { return Ok(None) };
@@ -157,19 +168,50 @@ impl Live {
                 return Ok(Some(Logo { bytes, content_type: format.content_type() }));
             }
         };
-        let plate = plate_of(bytes.clone()).await.as_str();
         let mut tx = self.0.db.write().await?;
         sqlx::query!(
-            "UPDATE live_channels SET logo_hash = ?2, logo_plate = ?4 WHERE id = ?1 AND logo_url = ?3",
+            "UPDATE live_channels SET logo_hash = ?2, logo_plate = NULL WHERE id = ?1 AND logo_url = ?3",
             channel,
             hash,
-            url,
-            plate
+            url
         )
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        self.read_plate_later(channel, hash, bytes.clone());
         Ok(Some(Logo { bytes, content_type: format.content_type() }))
+    }
+
+    /// Reads the plate of `channel`'s logo, kept as `hash`, after the
+    /// answer's sent, and saves it while it's still that logo. Left for the
+    /// next time it's asked for when too many are waiting already.
+    fn read_plate_later(&self, channel: Uuid, hash: String, bytes: Vec<u8>) {
+        let Some(blobs) = self.0.blobs.clone() else { return };
+        if WAITING.fetch_add(1, Ordering::AcqRel) >= PLATES_WAITING {
+            WAITING.fetch_sub(1, Ordering::AcqRel);
+            return;
+        }
+        let live = self.clone();
+        tokio::spawn(async move {
+            let plate = plate_of(&blobs, bytes).await.as_str();
+            WAITING.fetch_sub(1, Ordering::AcqRel);
+            let saved = async {
+                let mut tx = live.0.db.write().await?;
+                sqlx::query!(
+                    "UPDATE live_channels SET logo_plate = ?3 WHERE id = ?1 AND logo_hash = ?2",
+                    channel,
+                    hash,
+                    plate
+                )
+                .execute(&mut *tx)
+                .await?;
+                tx.commit().await?;
+                Ok::<_, LiveError>(())
+            };
+            if let Err(err) = saved.await {
+                tracing::debug!(%channel, "a logo's plate can't be saved: {err}");
+            }
+        });
     }
 
     /// Reads the plate of every logo kept without one (fetched before
@@ -192,7 +234,7 @@ impl Live {
             let mut plates = Vec::with_capacity(rows.len());
             for row in rows {
                 let plate = match blobs.read(&row.hash).await {
-                    Ok(Some(bytes)) => Some(plate_of(bytes).await.as_str()),
+                    Ok(Some(bytes)) => Some(plate_of(blobs, bytes).await.as_str()),
                     Ok(None) => None,
                     // The store can't be read now: tried again at the next start.
                     Err(err) => {

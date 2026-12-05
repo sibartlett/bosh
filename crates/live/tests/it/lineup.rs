@@ -810,7 +810,7 @@ async fn plated(State(base): State<String>, Path(name): Path<String>) -> axum::r
 }
 
 #[tokio::test]
-async fn a_logos_plate_is_read_when_its_fetched_and_at_start_for_those_kept() {
+async fn a_logos_plate_is_read_after_its_fetched_when_next_asked_for_and_at_start() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let base = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new().route("/{name}", get(plated)).with_state(base.clone());
@@ -841,18 +841,39 @@ async fn a_logos_plate_is_read_when_its_fetched_and_at_start_for_those_kept() {
     };
     assert!(plates().await.values().all(Option::is_none), "none until fetched");
 
+    // Read after the logo's sent, so a moment later.
+    let settled = async || {
+        for _ in 0..200 {
+            let read = plates().await;
+            if read.values().all(Option::is_some) {
+                return read;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        panic!("the plates weren't read: {:?}", plates().await);
+    };
     let page = live.channels_for(&everyone(), &Filter::default(), None, 10).await.unwrap();
     for channel in &page.items {
         assert!(live.logo(channel.id).await.unwrap().is_some());
     }
-    let read = plates().await;
+    let read = settled().await;
     assert_eq!(read["White"], Some(live::LogoPlate::Dark));
     assert_eq!(read["Ink"], Some(live::LogoPlate::Light));
 
-    // Kept before plates were read: read at start from the copy kept.
-    let mut tx = db.write().await.unwrap();
-    sqlx::query("UPDATE live_channels SET logo_plate = NULL").execute(&mut *tx).await.unwrap();
-    tx.commit().await.unwrap();
+    let forget = async || {
+        let mut tx = db.write().await.unwrap();
+        sqlx::query("UPDATE live_channels SET logo_plate = NULL").execute(&mut *tx).await.unwrap();
+        tx.commit().await.unwrap();
+    };
+    // Kept without one: read when next asked for, from the copy kept.
+    forget().await;
+    for channel in &page.items {
+        assert!(live.logo(channel.id).await.unwrap().is_some());
+    }
+    assert_eq!(settled().await, read);
+
+    // And at start.
+    forget().await;
     assert_eq!(live.plate_logos().await.unwrap(), 2);
     assert_eq!(plates().await, read);
     assert_eq!(live.plate_logos().await.unwrap(), 0, "once");

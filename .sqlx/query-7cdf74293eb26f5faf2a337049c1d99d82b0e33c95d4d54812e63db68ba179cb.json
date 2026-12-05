@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET logo_plate = ?3 WHERE id = ?1 AND logo_hash = ?2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "7cdf74293eb26f5faf2a337049c1d99d82b0e33c95d4d54812e63db68ba179cb"
+}

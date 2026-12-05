@@ -2718,7 +2718,9 @@ channels) or every group.
   so each channel with a region wears its tag there.
 - **The picker** (`dialog.lv-picker-dlg`, a sheet on phones):
   - **Groups**, and a search, "Find a group or a region".
-  - Your channels, Favorites and Every channel ("1,653, by number").
+  - Your channels, Favorites, Recently watched (the only way to it on a
+    phone, where the pills give way to the toolbar) and Every channel
+    ("1,653, by number").
   - **Pinned** ("0 of 8"), or a line on what pinning does.
   - **No region**.
   - **By region**: each region closed, its tag, name and "28 groups ·

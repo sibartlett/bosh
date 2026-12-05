@@ -139,6 +139,18 @@ export function Picker(props: {
               </small>
             </button>
           </li>
+          {/* On phones the guide's pills are gone, so Recently watched is here too. */}
+          <li className="lv-pick-row">
+            <button
+              type="button"
+              className="lv-pick-go"
+              aria-current={current({ kind: "recent" }) || undefined}
+              onClick={() => props.onChoose({ kind: "recent" })}
+            >
+              <span className="lv-pick-name">{t("guide.recent")}</span>
+              <small>{t("picker.channels", { count: props.groups.recent, shown: count(props.groups.recent) })}</small>
+            </button>
+          </li>
           <li className="lv-pick-row">
             <button
               type="button"

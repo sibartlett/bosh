@@ -38,8 +38,11 @@ export function ChannelLogo(props: {
   // The channel whose logo failed: one drawn in its place has its own.
   const [failed, setFailed] = useState<string | null>(null);
   const shown = props.logo && failed !== props.id;
+  // Said here: kept for the places that can't say it. Said to be unknown
+  // (null): forgotten, as the logo may have changed. Not said: as kept.
   if (props.plate) plates.set(props.id, props.plate);
-  const plate = props.plate ?? plates.get(props.id) ?? "mid";
+  else if (props.plate === null) plates.delete(props.id);
+  const plate = props.plate === undefined ? (plates.get(props.id) ?? "mid") : (props.plate ?? "mid");
   return (
     <span
       aria-hidden="true"

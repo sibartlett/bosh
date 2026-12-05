@@ -206,14 +206,17 @@ and feeds of the same channel become one channel.
   surface). Two fifths or more dark ink (0.05 down): `light`. A quarter
   or more each: `mid` (gray, #272). Otherwise, or with no see-through
   edge (a JPEG, a box of its own): `panel` (the theme's panel). A channel
-  sends it as `logo_plate`, null until its logo's fetched; a logo whose
-  address changes is read again when it's next fetched.
+  sends it as `logo_plate`, null until its logo's fetched and read: it's
+  read after the logo's sent, so the first answer doesn't wait. A logo
+  whose address changes is read again when it's next fetched.
 - **Bounded.** Logos are untrusted pictures: one is read only when its
   header says 2048 by 2048 pixels or fewer (4096 a side at most), its
   decoder may allocate 32 MB at most, only an animation's first frame is
-  read, and two at a time, off the async threads. One that can't be read
-  gets `mid`.
-- **Logos kept before plates** are read as the server starts, from their
+  read, two at a time on the processor pool pictures are made on, with 64
+  waiting at most (one past that is read when it's next asked for). One
+  that can't be read gets `mid`.
+- **Logos kept without a plate** (before plates were, or not read yet) are
+  read when they're next asked for and as the server starts, from their
   copies in `blobs/`, never fetched again for it; one whose copy is gone
   is fetched when it's next shown.
 
