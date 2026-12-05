@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id: Uuid\" FROM live_channels c\n                   WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM live_feeds f WHERE f.provider = ?1 AND f.channel_id = c.id))\n                     AND (?2 IS NULL\n                          OR (?2 = 'shown' AND c.shown = 1)\n                          OR (?2 = 'hidden' AND c.shown = 0 AND c.offline = 0)\n                          OR (?2 = 'no_guide' AND c.guide IS NULL)\n                          OR (?2 = 'offline' AND c.offline = 1))\n                     AND (?3 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?3 ESCAPE '\\' OR c.number = ?4)\n                   ORDER BY c.rank LIMIT ?5 OFFSET ?6",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "11b92cc69b84f7f711a9a2aece776ddaddfec0a1b66c6104cb47a02b76f8710f"
+}

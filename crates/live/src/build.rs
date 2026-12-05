@@ -18,7 +18,7 @@ use icu_collator::options::CollatorOptions;
 use live_api::{GuideChannel, GuideChannelId, match_channel};
 use uuid::Uuid;
 
-use crate::names::{base_name, loose_id, match_key, number_key, time_shift};
+use crate::names::{base_name, clean_name, loose_id, match_key, number_key, time_shift};
 use crate::{Live, LiveError};
 
 /// A feed's place in a channel, held by hand.
@@ -344,6 +344,23 @@ impl GuideIndex {
 }
 
 impl Live {
+    /// Makes the channels again once if they were made before channels'
+    /// names were cleaned of their regions, so a lineup shows them cleaned
+    /// without waiting for its next refresh.
+    pub async fn clean_names_once(&self) -> Result<(), LiveError> {
+        let cleaned = sqlx::query_scalar!("SELECT names_cleaned FROM live_settings WHERE id = 1")
+            .fetch_optional(self.0.db.read())
+            .await?;
+        if cleaned.is_none_or(|c| c != 0) {
+            return Ok(());
+        }
+        self.rebuild().await?;
+        let mut tx = self.0.db.write().await?;
+        sqlx::query!("UPDATE live_settings SET names_cleaned = 1 WHERE id = 1").execute(&mut *tx).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     /// Makes channels of the feeds again, and everything that follows.
     pub async fn rebuild(&self) -> Result<(), LiveError> {
         let _one = self.0.building.lock().await;
@@ -432,7 +449,12 @@ impl Live {
 
         struct Made {
             id: Uuid,
+            /// As people see it: cleaned of its region, or as renamed.
             name: String,
+            /// The region cleaned off its name; none when renamed.
+            region: Option<String>,
+            /// What it's found by: the provider's own name, or as renamed.
+            search_name: String,
             number: Option<String>,
             group: Option<Uuid>,
             logo: Option<(Uuid, String)>,
@@ -463,7 +485,16 @@ impl Live {
             let set_group = before.and_then(|b| b.set_group);
             let group = set_group.or_else(|| sources.get(&(first.provider, first.source_group.clone())).copied());
             let number = before.and_then(|b| b.set_number.clone()).or_else(|| first.number.clone());
-            let name = before.and_then(|b| b.set_name.clone()).unwrap_or_else(|| first.name.clone());
+            // An administrator's name is kept as it is; the provider's is
+            // cleaned of its region, as its group's is.
+            let (name, region, search_name) = match before.and_then(|b| b.set_name.clone()) {
+                Some(set) => (set.clone(), None, set.to_lowercase()),
+                None => {
+                    let (name, region) = clean_name(&first.name);
+                    let name = if name.is_empty() { first.name.clone() } else { name };
+                    (name, region, first.name.to_lowercase())
+                }
+            };
             let logo = counted.iter().find_map(|m| m.logo.clone().map(|l| (m.provider, l)));
             let quality = counted.iter().filter_map(|m| m.quality.as_deref()).max_by_key(|q| quality_rank(q));
             let keys: Vec<(Uuid, String)> = counted
@@ -494,6 +525,8 @@ impl Live {
             made.push(Made {
                 id,
                 name,
+                region,
+                search_name,
                 number,
                 group,
                 logo,
@@ -509,6 +542,8 @@ impl Live {
             (rank(a), number(a), a.name.to_lowercase(), a.id).cmp(&(rank(b), number(b), b.name.to_lowercase(), b.id))
         });
 
+        let twins = twins(made.iter().filter(|m| m.shown).map(|m| (m.name.as_str(), m.region.as_deref())));
+
         let now = self.now();
         let mut tx = self.0.db.write().await?;
         for (rank, m) in made.iter().enumerate() {
@@ -518,7 +553,7 @@ impl Live {
             let (guide, guide_channel) = m.guide.clone().unzip();
             let shown = i64::from(m.shown);
             let offline = i64::from(m.offline);
-            let search_name = m.name.to_lowercase();
+            let twin = m.shown && m.region.is_some() && twins.contains(&m.name.to_lowercase());
             if !existing.contains_key(&m.id) {
                 sqlx::query!("INSERT INTO live_channels (id, name, created) VALUES (?1, ?2, ?3)", m.id, m.name, now)
                     .execute(&mut *tx)
@@ -529,7 +564,7 @@ impl Live {
                 "UPDATE live_channels SET name = ?2, number = ?3, number_key = ?4, group_id = ?5,
                      logo_provider = ?6, logo_url = ?7, logo_hash = CASE WHEN ?8 THEN NULL ELSE logo_hash END,
                      quality = ?9, guide = ?10, guide_channel = ?11, shown = ?12, offline = ?13, rank = ?14,
-                     search_name = ?15
+                     search_name = ?15, region = ?16, twin = ?17
                  WHERE id = ?1",
                 m.id,
                 m.name,
@@ -545,7 +580,9 @@ impl Live {
                 shown,
                 offline,
                 rank,
-                search_name
+                m.search_name,
+                m.region,
+                twin
             )
             .execute(&mut *tx)
             .await?;
@@ -585,6 +622,17 @@ impl Live {
         self.0.on_air.forget();
         Ok(())
     }
+}
+
+/// The names, lower case, that shown channels from more than one region
+/// share ("BBC 1 HD" from UK and from CA, or from UK and with none): those
+/// channels are shown with their region beside them.
+fn twins<'a>(shown: impl Iterator<Item = (&'a str, Option<&'a str>)>) -> HashSet<String> {
+    let mut regions: HashMap<String, HashSet<Option<&'a str>>> = HashMap::new();
+    for (name, region) in shown {
+        regions.entry(name.to_lowercase()).or_default().insert(region);
+    }
+    regions.into_iter().filter(|(_, regions)| regions.len() > 1).map(|(name, _)| name).collect()
 }
 
 fn quality_rank(quality: &str) -> u8 {
@@ -888,6 +936,22 @@ mod tests {
             tuner_key(Some("7.1"), "WLS").contains(' ') && !loose_id("7.1 WLS").contains(' '),
             "never a guide's id"
         );
+    }
+
+    #[test]
+    fn twins_share_a_name_across_regions() {
+        let shown = [
+            ("BBC 1 HD", Some("UK")),
+            ("bbc 1 hd", Some("CA")),
+            ("A&E HD", Some("CA")),
+            ("A&E HD", Some("CA")),
+            ("Dave", None),
+            ("Dave", Some("UK")),
+        ];
+        let twins = twins(shown.into_iter());
+        let mut names: Vec<&str> = twins.iter().map(String::as_str).collect();
+        names.sort_unstable();
+        assert_eq!(names, ["bbc 1 hd", "dave"], "one region twice is no twin");
     }
 
     #[test]

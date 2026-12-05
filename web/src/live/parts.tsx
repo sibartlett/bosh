@@ -9,7 +9,8 @@ import { NavLink } from "react-router";
 import { count } from "../format";
 import { connectionsQuery } from "../settings/tmdb";
 import { Badge, cx, Icon, IconButton, type IconName } from "../ui";
-import { adminGroupsQuery, guidesQuery, healthOf, providersQuery, regionName, SD, sdAccountQuery } from "./data";
+import { adminGroupsQuery, guidesQuery, healthOf, providersQuery, SD, sdAccountQuery } from "./data";
+export { RegionTag } from "./region";
 
 /** The icon of a provider's or a guide's kind. */
 export function kindIcon(integration: string): IconName {
@@ -126,22 +127,6 @@ export function Steps({ steps, at }: { steps: string[]; at: number }) {
         </li>
       ))}
     </ol>
-  );
-}
-
-/** A region as a small tag ("UK"), its name its title; groups without one have none. */
-export function RegionTag({ region, className }: { region?: string | null; className?: string }) {
-  if (!region) return null;
-  return (
-    <abbr
-      title={regionName(region)}
-      className={cx(
-        "inline-block rounded-xs bg-well px-1.5 text-2xs leading-5 font-semibold tracking-wide text-ink-soft no-underline",
-        className,
-      )}
-    >
-      {region}
-    </abbr>
   );
 }
 

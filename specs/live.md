@@ -159,6 +159,26 @@ and feeds of the same channel become one channel.
   provider and ids, and survive every refresh.
 - **One of each.** A channel has one name, number, logo and group, taken
   from its first feed by provider order unless the administrator set them.
+- **Names without their region.** Many IPTV providers start every
+  channel's name with its region ("CA| A&E HD", "UK| BBC 1 HD"). A
+  channel's name is cleaned by the rule its group's is
+  ([A large lineup](#a-large-lineup)): "CA| A&E HD" is "A&E HD", region
+  CA. The provider's own name stays the feed's, and everything that
+  matches by name reads it as before: guide channels by name, feeds merged
+  across providers, time-shift markers and variants. Search finds a
+  channel by either ("CA| ABC" and "ABC"). A name an administrator gave is
+  shown as given, with no region. Names that only start with capitals
+  ("AMC HD") keep them; as with groups, two or three capitals before `:`
+  are a region ("BBC: Earth" is "Earth", region BBC).
+  - **Twins.** When shown channels from more than one region share a name
+    ("BBC 1 HD" from UK and from CA, or from UK and with no region), each
+    with a region is shown with it, as a tag beside the name, wherever
+    rows aren't under a heading of that region (Favorites, Recently
+    watched, a search, the player). Under its region's group, it goes
+    without saying. The Jellyfin-compatible API's apps show no tags, so a
+    twin's name there has its region after it: "BBC 1 HD (UK)".
+  - Channels made before names were cleaned are made again once, as the
+    server starts, without waiting for a refresh.
 
 ## The lineup
 
@@ -171,7 +191,9 @@ What the administrator sees and edits:
 
 Hidden channels are nobody's to watch. Groups come from the providers' group
 names, cleaned of region prefixes as Pley does ("UK| Sport" is "Sport",
-region UK), and the administrator can rename, merge or hide them.
+region UK), and the administrator can rename, merge or hide them. Channels'
+names are cleaned the same way ([Channels and feeds](#channels-and-feeds));
+the lineup shows each feed's name as its provider gives it.
 
 Access is per group as well as for Live TV as a whole: a profile can be
 limited to some groups (a kids' profile sees only "Kids").
@@ -835,7 +857,7 @@ A source server can share Live TV with a pairing, as a media type
 ([federation.md](federation.md#what-is-shared)).
 
 - **What it shares**: its channels (not its providers), each with its guide
-  channel, name, logo, group, the qualities it has, and its programs for
+  channel, name (cleaned of its region, with the region beside it), logo, group, the qualities it has, and its programs for
   the days ahead. The source server sends programs itself; it never sends a
   provider's address, a guide's address or any credential.
 - **Which channels**: all, or chosen groups, set by the source server's

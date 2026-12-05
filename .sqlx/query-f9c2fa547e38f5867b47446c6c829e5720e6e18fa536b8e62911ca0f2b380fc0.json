@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"channel: Uuid\", c.name AS channel_name, c.number AS channel_number,\n                      c.logo_url AS \"channel_logo?: String\", c.shown,\n                      c.group_id AS \"group_id: Uuid\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS \"work: Uuid\"\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id = ?1 AND p.start = ?2",
+  "query": "SELECT c.id AS \"channel: Uuid\", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END\n                          AS \"channel_name!: String\", c.number AS channel_number,\n                      c.logo_url AS \"channel_logo?: String\",\n                      p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,\n                      p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS \"work: Uuid\"\n               FROM live_channels c JOIN live_programs p ON p.guide = c.guide AND p.channel = c.guide_channel\n               WHERE c.id IN (SELECT unhex(value) FROM json_each(?1)) AND p.start <= ?2 AND p.stop > ?2\n               ORDER BY p.start",
   "describe": {
     "columns": [
       {
@@ -15,15 +15,10 @@
         }
       },
       {
-        "name": "channel_name",
+        "name": "channel_name!: String",
         "ordinal": 1,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "live_channels",
-            "name": "name"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "channel_number",
@@ -48,30 +43,8 @@
         }
       },
       {
-        "name": "shown",
-        "ordinal": 4,
-        "type_info": "Integer",
-        "origin": {
-          "Table": {
-            "table": "live_channels",
-            "name": "shown"
-          }
-        }
-      },
-      {
-        "name": "group_id: Uuid",
-        "ordinal": 5,
-        "type_info": "Blob",
-        "origin": {
-          "Table": {
-            "table": "live_channels",
-            "name": "group_id"
-          }
-        }
-      },
-      {
         "name": "start",
-        "ordinal": 6,
+        "ordinal": 4,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +55,7 @@
       },
       {
         "name": "stop",
-        "ordinal": 7,
+        "ordinal": 5,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -93,7 +66,7 @@
       },
       {
         "name": "title",
-        "ordinal": 8,
+        "ordinal": 6,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +77,7 @@
       },
       {
         "name": "subtitle",
-        "ordinal": 9,
+        "ordinal": 7,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +88,7 @@
       },
       {
         "name": "description",
-        "ordinal": 10,
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +99,7 @@
       },
       {
         "name": "categories",
-        "ordinal": 11,
+        "ordinal": 9,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -137,7 +110,7 @@
       },
       {
         "name": "season",
-        "ordinal": 12,
+        "ordinal": 10,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -148,7 +121,7 @@
       },
       {
         "name": "episode",
-        "ordinal": 13,
+        "ordinal": 11,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -159,7 +132,7 @@
       },
       {
         "name": "year",
-        "ordinal": 14,
+        "ordinal": 12,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -170,7 +143,7 @@
       },
       {
         "name": "new",
-        "ordinal": 15,
+        "ordinal": 13,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -181,7 +154,7 @@
       },
       {
         "name": "live",
-        "ordinal": 16,
+        "ordinal": 14,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -192,7 +165,7 @@
       },
       {
         "name": "rating",
-        "ordinal": 17,
+        "ordinal": 15,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -203,7 +176,7 @@
       },
       {
         "name": "series_id",
-        "ordinal": 18,
+        "ordinal": 16,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -214,7 +187,7 @@
       },
       {
         "name": "episode_id",
-        "ordinal": 19,
+        "ordinal": 17,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -225,7 +198,7 @@
       },
       {
         "name": "work: Uuid",
-        "ordinal": 20,
+        "ordinal": 18,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -240,10 +213,8 @@
     },
     "nullable": [
       false,
-      false,
       true,
       true,
-      false,
       true,
       false,
       false,
@@ -262,5 +233,5 @@
       true
     ]
   },
-  "hash": "c9b969b843570e6f64b091dd38a94db18bdaafd3a3d487cdaaeac9002ea7ab52"
+  "hash": "f9c2fa547e38f5867b47446c6c829e5720e6e18fa536b8e62911ca0f2b380fc0"
 }

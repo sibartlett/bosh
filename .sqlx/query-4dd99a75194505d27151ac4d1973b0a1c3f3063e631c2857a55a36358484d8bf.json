@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT c.id AS \"id: Uuid\", c.name, c.number, c.group_id AS \"group_id: Uuid\", c.offline, c.shown,\n                      c.logo_url AS \"logo?: String\",\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?2 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\"\n               FROM live_channels c WHERE c.id = ?1",
+  "query": "SELECT c.id AS \"id: Uuid\",\n                      CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END AS \"name!: String\",\n                      c.number, c.group_id AS \"group_id: Uuid\", c.offline, c.shown,\n                      c.logo_url AS \"logo?: String\",\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?2 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\"\n               FROM live_channels c WHERE c.id = ?1",
   "describe": {
     "columns": [
       {
@@ -15,15 +15,10 @@
         }
       },
       {
-        "name": "name",
+        "name": "name!: String",
         "ordinal": 1,
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "live_channels",
-            "name": "name"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "name": "number",
@@ -92,7 +87,7 @@
     },
     "nullable": [
       false,
-      false,
+      true,
       true,
       true,
       false,
@@ -101,5 +96,5 @@
       false
     ]
   },
-  "hash": "cedaa40c26daa6f06740b7f8c9fd7b533c06fb73985990f111884b17c5e77af6"
+  "hash": "4dd99a75194505d27151ac4d1973b0a1c3f3063e631c2857a55a36358484d8bf"
 }

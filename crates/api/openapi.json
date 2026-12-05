@@ -24362,6 +24362,7 @@
         "required": [
           "id",
           "name",
+          "twin",
           "logo",
           "favorite",
           "offline"
@@ -24387,7 +24388,8 @@
             "description": "Whether it has a logo, at `/live/channels/{id}/logo`."
           },
           "name": {
-            "type": "string"
+            "type": "string",
+            "description": "Its name as people see it: cleaned of the region its provider\nprefixed (\"CA| A&E HD\" is \"A&E HD\"), or as an administrator named it."
           },
           "number": {
             "type": [
@@ -24405,6 +24407,17 @@
               "null"
             ],
             "description": "Its best feed's: `sd`, `hd`, `fhd`, `uhd`."
+          },
+          "region": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The region cleaned off its name (\"CA\"); null when there was none, or\nan administrator renamed it."
+          },
+          "twin": {
+            "type": "boolean",
+            "description": "Another shown channel has its name from another region (\"BBC 1 HD\"\nfrom UK and from CA): show `region` beside the name, except under a\nheading of that region."
           }
         }
       },

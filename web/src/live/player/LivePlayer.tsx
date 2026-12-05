@@ -18,6 +18,7 @@ import { chooseTarget, playsOn, useRemote, type Target } from "../../remote/sock
 import { STOPPED_EVENT, type StoppedNote } from "../../shell/events";
 import { casts, castsChannels, channelDevices, takeHandedOver } from "../cast";
 import { ChannelLogo } from "../logo";
+import { RegionTag, twinRegion } from "../region";
 import {
   askSmaller,
   channelLabel,
@@ -793,6 +794,7 @@ export default function LivePlayer(props: {
                   <RecordingPill channel={view} program={now.now} />
                 </h2>
                 <p>
+                  <RegionTag region={view ? twinRegion(view) : null} className="lv-region lv-pregion" />
                   {[
                     label,
                     now.now ? programLine(now.now) : null,

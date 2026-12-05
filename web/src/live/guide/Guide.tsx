@@ -25,7 +25,8 @@ import { count } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon } from "../../ui";
 import { useChannelCasts, watchGoesTo } from "../cast";
-import { ChannelLogo, RegionTag } from "../parts";
+import { ChannelLogo } from "../parts";
+import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
 import { programLine, timeOfDay } from "../player/data";
 import { airingKey, markWords, type Recording } from "../recordings/data";
@@ -474,6 +475,7 @@ export function Guide(props: {
                   row={item.row}
                   top={item.top}
                   data={data}
+                  under={section.region ?? null}
                   window={props.window}
                   ppm={ppm}
                   now={now}
@@ -505,6 +507,8 @@ const Row = memo(function Row(props: {
   row: number;
   top: number;
   data: GuideRow | null;
+  /** The region of the heading the row is under, which its region chip doesn't repeat. */
+  under: string | null;
   window: { from: number; to: number };
   ppm: number;
   now: number;
@@ -544,7 +548,8 @@ const Row = memo(function Row(props: {
   const programs = data.programs.filter((p) => p.stop > window.from && p.start < window.to);
   const lastEnd = programs.length ? Math.max(...programs.map((p) => p.stop)) : window.from;
   const key = (which: string) => `${props.row}:${which}`;
-  const label = channel.number ? `${channel.number} ${channel.name}` : channel.name;
+  const spoken = spokenName(channel, props.under);
+  const label = channel.number ? `${channel.number} ${spoken}` : spoken;
   return (
     <div className="lv-item" role="none" style={{ top: props.top }}>
       <div className={channel.offline ? "lv-row is-offline" : "lv-row"} role="row" aria-rowindex={props.row + 1}>
@@ -578,7 +583,10 @@ const Row = memo(function Row(props: {
             />
             <span className="lv-chan-text">
               {channel.number && <b>{channel.number}</b>}
-              <span>{channel.name}</span>
+              <span>
+                <RegionTag region={twinRegion(channel, props.under)} className="lv-region" />
+                {channel.name}
+              </span>
               {channel.offline ? (
                 <small className="lv-off">{t("guide.offline")}</small>
               ) : (
@@ -596,9 +604,7 @@ const Row = memo(function Row(props: {
             className="lv-star"
             tabIndex={-1}
             aria-pressed={props.star}
-            aria-label={
-              props.star ? t("guide.unstar", { name: channel.name }) : t("guide.star", { name: channel.name })
-            }
+            aria-label={props.star ? t("guide.unstar", { name: spoken }) : t("guide.star", { name: spoken })}
             title={props.star ? t("guide.unstarShort") : t("guide.starShort")}
             onClick={() => props.onStar(channel, !props.star)}
           >

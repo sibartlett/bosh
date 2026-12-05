@@ -1,4 +1,4 @@
-//! What Live TV reads from names: a group's region, a channel's time-shift
+//! What Live TV reads from names: a group's or a channel's region, a channel's time-shift
 //! marker and its name without its quality, and names compared loosely
 //! with a guide's. Taken from Pley's Live TV.
 
@@ -20,9 +20,11 @@ pub fn split_region(name: &str) -> Option<(&str, &str)> {
     (code && !rest.is_empty()).then_some((region, rest))
 }
 
-/// A group's name as people see it, and its region: "UK| Sport" is
-/// "Sport", region UK. A group without a name is "Other".
-pub fn clean_group(source: &str) -> (String, Option<String>) {
+/// A group's or a channel's name as people see it, and its region, by one
+/// rule for both: "UK| Sport" is "Sport", region UK, and "CA| A&E HD" is
+/// "A&E HD", region CA. A group without a name is "Other". The provider's
+/// own name is kept beside it for matching and search.
+pub fn clean_name(source: &str) -> (String, Option<String>) {
     match split_region(source) {
         Some((region, rest)) => (rest.to_owned(), Some(region.to_owned())),
         None if source.trim().is_empty() => (String::new(), None),
@@ -141,9 +143,28 @@ mod tests {
         assert_eq!(split_region("Live: Sport"), None);
         assert_eq!(split_region("24/7| Shows"), None);
         assert_eq!(split_region("UK|"), None);
-        assert_eq!(clean_group("UK| Sport"), ("Sport".to_owned(), Some("UK".to_owned())));
-        assert_eq!(clean_group("News"), ("News".to_owned(), None));
+        assert_eq!(clean_name("UK| Sport"), ("Sport".to_owned(), Some("UK".to_owned())));
+        assert_eq!(clean_name("News"), ("News".to_owned(), None));
         assert!(region_is("UK", "GB") && region_is("gb", "GB") && !region_is("US", "GB"));
+    }
+
+    #[test]
+    fn channels_are_cleaned_as_groups_are() {
+        let clean = |s: &str| clean_name(s);
+        let with = |name: &str, region: &str| (name.to_owned(), Some(region.to_owned()));
+        assert_eq!(clean("CA| A&E HD"), with("A&E HD", "CA"));
+        assert_eq!(clean("CA| ABC EAST HD"), with("ABC EAST HD", "CA"));
+        assert_eq!(clean("UK| BBC 1 HD"), with("BBC 1 HD", "UK"));
+        assert_eq!(clean("|US| News"), with("News", "US"));
+        assert_eq!(clean("DE: Sport"), with("Sport", "DE"));
+        assert_eq!(clean("[FR] TF1"), with("TF1", "FR"));
+        // Names that only start with capitals keep them.
+        assert_eq!(clean("AMC HD"), ("AMC HD".to_owned(), None));
+        assert_eq!(clean("BBC One"), ("BBC One".to_owned(), None));
+        assert_eq!(clean("Sky Sports: F1"), ("Sky Sports: F1".to_owned(), None));
+        // As a group's: three capitals before a colon are a region.
+        assert_eq!(clean("BBC: Earth"), with("Earth", "BBC"));
+        assert_eq!(clean("CA|"), ("CA|".to_owned(), None), "a region alone is the name");
     }
 
     #[test]

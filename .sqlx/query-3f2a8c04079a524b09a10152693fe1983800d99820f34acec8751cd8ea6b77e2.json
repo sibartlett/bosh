@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT names_cleaned FROM live_settings WHERE id = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "names_cleaned",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_settings",
+            "name": "names_cleaned"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3f2a8c04079a524b09a10152693fe1983800d99820f34acec8751cd8ea6b77e2"
+}

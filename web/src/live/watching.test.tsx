@@ -806,3 +806,44 @@ test("a pin the server refuses isn't sent again by the next, and is drawn unpinn
   expect(pinned).toEqual(["g5"]);
   await waitFor(() => expect(within(picker).getByRole("button", { name: "Pin Group 3" })).toBeTruthy());
 });
+
+test("twins from two regions show their region beside the name, except under that region's heading", async () => {
+  const twin = (n: number, region: string, group: string) =>
+    channel(n, { id: `ch${n}`, name: "BBC 1 HD", region, twin: true, group });
+  const ae = channel(102, { name: "A&E HD", region: "CA", twin: false });
+  const now = Date.now() - 10 * 60_000;
+  const rowOf = (c: ReturnType<typeof channel>) => ({ channel: c, programs: [program("News", now, 60)] });
+  signedIn(
+    {
+      "GET /api/v1/live/groups": () => ({
+        status: 200,
+        body: {
+          favorites: 2,
+          recent: 0,
+          items: [groupView("g1", "ENGLISH", 2, { region: "CA" }), groupView("g2", "GENERAL", 1, { region: "UK" })],
+        },
+      }),
+      "GET /api/v1/live/guide": (_, url) => {
+        const out =
+          url.searchParams.get("favorites") === "true"
+            ? [twin(101, "CA", "g1"), twin(201, "UK", "g2")]
+            : url.searchParams.get("group") === "g1"
+              ? [twin(101, "CA", "g1"), ae]
+              : [twin(201, "UK", "g2")];
+        return { status: 200, body: { rows: out.map(rowOf), total: out.length, next: null } };
+      },
+    },
+    member,
+  );
+  start("/live");
+  // In Favorites, under no region, each says its own.
+  expect(await screen.findByRole("link", { name: "Watch 101 BBC 1 HD, Canada" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch 201 BBC 1 HD, United Kingdom" })).toBeTruthy();
+  // Under CA's and UK's headings, it isn't repeated; a name no other region has never says it.
+  expect(screen.getByRole("link", { name: "Watch 101 BBC 1 HD" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch 201 BBC 1 HD" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch 102 A&E HD" })).toBeTruthy();
+  const tags = (code: string) => screen.getAllByText(code, { selector: "abbr" }).length;
+  expect(tags("CA")).toBe(3); // ENGLISH's pill and heading, and the favorite
+  expect(tags("UK")).toBe(3); // GENERAL's pill and heading, and the favorite
+});

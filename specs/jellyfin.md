@@ -690,6 +690,9 @@ Jellyfin's Live TV API, over the server's one Live TV area
     channel's group: its kind from the provider's name ("UK| Sport" is
     sport), else the guide's categories. So an app's Sports or News view
     is a short list.
+  - Channel names are cleaned of their providers' region prefixes
+    ([live.md](live.md#channels-and-feeds)); a twin, another channel's
+    name from another region, has its region after it: "BBC 1 HD (UK)".
   - **Channels in Jellyfin apps** (Settings → Live TV) is per server:
     every channel the profile may watch, or only its Favorites and pinned
     groups. It starts on every channel. When a profile may watch more than
