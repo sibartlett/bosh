@@ -164,9 +164,10 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
             note(&mut out.not_kept, "other_filter");
         }
     }
+    // Plex matches labels whatever their case: the first spelling of each.
     for list in [&mut out.shown, &mut out.hidden] {
-        list.sort();
-        list.dedup();
+        list.sort_by_key(|l| l.to_lowercase());
+        list.dedup_by(|a, b| a.to_lowercase() == b.to_lowercase());
     }
     // A label never shown, left out, would show its titles; one shown
     // alone, left out, only shows less.
@@ -184,13 +185,15 @@ pub(crate) fn read(filters: &UserFilters, region: &str) -> Read {
         let mut own: Vec<String> = r.beside.iter().map(|l| l.to_lowercase()).collect();
         own.sort();
         own.dedup();
-        let mut all: Vec<String> = out.shown.iter().map(|l| l.to_lowercase()).collect();
-        all.sort();
-        all.dedup();
-        own == all
+        own == out.shown.iter().map(|l| l.to_lowercase()).collect::<Vec<_>>()
     };
+    // Instead of the rest shows a labeled title whatever its rating: a
+    // rating in either filter isn't kept exactly.
     let exact = shows.iter().all(|(mode, exact)| *exact && *mode == out.show)
-        && (out.show == ShowMode::Instead || rules.iter().all(|(r, _)| !r.limits_ratings() || same_labels(r)));
+        && match out.show {
+            ShowMode::Instead => !rules.iter().any(|(r, _)| r.rated),
+            ShowMode::AsWell => rules.iter().all(|(r, _)| !r.limits_ratings() || same_labels(r)),
+        };
     if !shows.is_empty() && !exact {
         note(&mut out.not_kept, "content_rating_filter");
     }
@@ -677,6 +680,11 @@ mod tests {
         assert!(r.not_kept.is_empty(), "{:?}", r.not_kept);
         let r = read_as("contentRating=G|label=Kids", "contentRating=TV-Y|label=kids", "", "US");
         assert!(r.not_kept.is_empty(), "the same label, written apart: {:?}", r.not_kept);
+        assert_eq!(r.shown, ["Kids"], "its first spelling");
+        // Only labeled for movies; TV limited by ratings, which only these
+        // labels doesn't hold to.
+        let r = read_as("label=Kids", "contentRating=TV-Y", "", "US");
+        assert_eq!((r.show, r.not_kept.as_slice()), (ShowMode::Instead, ["content_rating_filter"].as_slice()));
     }
 
     #[test]

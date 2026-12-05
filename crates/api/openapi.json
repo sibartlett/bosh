@@ -32020,7 +32020,7 @@
           },
           "show": {
             "$ref": "#/components/schemas/ShowMode",
-            "description": "How the labels shown show: `as_well` as what the age allows (Plex\nshowed a label or a rating), or `instead` of the rest (only titles\nwith them). A plan saved before this was said meant `instead`.",
+            "description": "How the labels shown show: `as_well` as what the age allows (Plex\nshowed a label or a rating), or `instead` of the rest (only titles\nwith them). A plan saved before this was said meant `instead`, the\ndefault.",
             "default": "instead"
           },
           "shown": {

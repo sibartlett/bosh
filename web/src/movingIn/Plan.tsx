@@ -807,7 +807,7 @@ function Limits({ person, plan }: { person: PlanPerson; plan: Plan }) {
       icon: "folder",
       text: names.length ? t("limits.opens", { libraries: andList(names) }) : t("limits.opensNone"),
     });
-  } else if (l.age != null || l.hidden?.length || l.shown?.length)
+  } else if (l.age != null || l.hidden?.length || (l.shown?.length && l.show !== "as_well"))
     items.push({ icon: "folder", text: t("limits.opensAll") });
   if (l.hidden?.length) items.push({ icon: "tag", text: t("limits.hidden", { labels: andList(l.hidden) }) });
   // Beside a rating on Plex, labels show past the age as well; with no age, they change nothing.

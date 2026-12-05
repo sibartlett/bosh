@@ -159,7 +159,7 @@ pub enum Becomes {
 
 /// The limits a profile gets from Plex's restrictions
 /// (moving-in.md#people-and-limits).
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(default)]
 pub struct PlanLimits {
     /// An age limit: the lower of Plex's preset's (5 for Little kid, 11
@@ -181,9 +181,9 @@ pub struct PlanLimits {
     pub shown: Vec<String>,
     /// How the labels shown show: `as_well` as what the age allows (Plex
     /// showed a label or a rating), or `instead` of the rest (only titles
-    /// with them). A plan saved before this was said meant `instead`.
-    #[serde(default = "shown_instead")]
-    #[schema(required = true, default = "instead")]
+    /// with them). A plan saved before this was said meant `instead`, the
+    /// default.
+    #[schema(required = true)]
     pub show: limits::ShowMode,
     /// What of Plex's restrictions can't be kept, as codes:
     /// `content_rating_filter` (a rating filter no age keeps exactly),
@@ -195,9 +195,19 @@ pub struct PlanLimits {
     pub not_kept: Vec<String>,
 }
 
-/// How a plan saved before [`PlanLimits::show`] showed its labels.
-fn shown_instead() -> limits::ShowMode {
-    limits::ShowMode::Instead
+impl Default for PlanLimits {
+    fn default() -> Self {
+        Self {
+            age: None,
+            unrated: false,
+            sections: None,
+            hidden: Vec::new(),
+            shown: Vec::new(),
+            // As a plan saved before the mode was carried showed labels.
+            show: limits::ShowMode::Instead,
+            not_kept: Vec::new(),
+        }
+    }
 }
 
 /// What a person has on Plex, in counts.
