@@ -295,6 +295,63 @@ impl Catalog {
         tx.commit().await?;
         Ok(changed)
     }
+
+    /// Gives a rating to the movies and shows matched without one, from the
+    /// ratings their provider gave and the match kept (`details`), by the
+    /// rule a match follows now ([`crate::ratings::choose`]): at start, for
+    /// those matched when only the library's country's was taken. A rating
+    /// the owner or a local file set (or cleared), and works whose refresh
+    /// is locked, are left. Returns how many were rated.
+    pub async fn fill_ratings(&self) -> Result<u64, CatalogError> {
+        let mut tx = self.db.write().await?;
+        let rows = sqlx::query!(
+            r#"SELECT w.id AS "id!: Uuid", json_extract(w.details, '$.content_ratings') AS "ratings!: String",
+                      COALESCE((SELECT b.country FROM library_works lw JOIN libraries b ON b.id = lw.library_id
+                                WHERE lw.work_id = w.id ORDER BY b.position, b.name LIMIT 1),
+                               (SELECT country FROM catalog_defaults WHERE id = 1)) AS "country!: String"
+               FROM works w
+               WHERE w.parent_id IS NULL AND w.content_rating IS NULL AND w.refresh_locked = 0
+                 AND json_valid(w.details) AND json_type(w.details, '$.content_ratings') = 'object'
+                 AND json_extract(w.details, '$.content_ratings') != '{}'
+                 AND COALESCE(json_extract(w.field_sources, '$.content_rating'), 'provider') = 'provider'"#
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        let mut filled = 0;
+        let mut seq = None;
+        for row in rows {
+            let Ok(serde_json::Value::Object(given)) = serde_json::from_str::<serde_json::Value>(&row.ratings) else {
+                continue;
+            };
+            let ratings: Vec<(String, String)> = given
+                .into_iter()
+                .filter_map(|(country, rating)| rating.as_str().map(|r| (country, r.to_owned())))
+                .collect();
+            let Some((country, rating)) =
+                crate::ratings::choose(&ratings, &row.country, |(c, _)| Some(c.as_str()), |(_, r)| r.as_str())
+            else {
+                continue;
+            };
+            let at = match seq {
+                Some(at) => at,
+                None => *seq.insert(next_seq(&mut tx).await?),
+            };
+            sqlx::query!(
+                "UPDATE works SET content_rating = ?2, rating_country = ?3, revision = revision + 1, seq = ?4
+                 WHERE id = ?1",
+                row.id,
+                rating,
+                country,
+                at
+            )
+            .execute(&mut *tx)
+            .await?;
+            rate(&mut tx, row.id).await?;
+            filled += 1;
+        }
+        tx.commit().await?;
+        Ok(filled)
+    }
 }
 
 /// Works out `work`'s age from its rating, and its children's, which take

@@ -59,8 +59,12 @@ pub struct Metadata {
     pub rating: Option<f64>,
     pub votes: Option<i64>,
     pub artwork: Vec<NewArtwork>,
-    /// Its age rating in the library's country: (`US`, `R`).
+    /// The age rating it takes, with the country it was given in: the
+    /// library's, or another's when it has none there (`US`, `R`).
     pub content_rating: Option<(String, String)>,
+    /// The country it was fetched for (the library's), when known: a
+    /// rating from another stands in until it has one there.
+    pub rating_wanted: Option<String>,
     /// Its age ratings in every country the provider has, kept for
     /// profiles that use another system.
     pub content_ratings: Vec<(String, String)>,
@@ -1157,8 +1161,18 @@ pub(crate) async fn apply(
         (current.audience_rating, current.audience_votes)
     };
     let new_rating = found.content_rating.as_ref().map(|(_, rating)| rating.clone());
+    // A refresh doesn't put a rating standing in from another country
+    // (none given in the one wanted) over a rating from a third: a work
+    // rated in the library's country stays so when the provider drops it
+    // there (catalog.md#content-ratings).
+    let stands_in =
+        found.content_rating.as_ref().zip(found.rating_wanted.as_deref()).is_some_and(|((country, _), wanted)| {
+            !country.eq_ignore_ascii_case(wanted)
+                && current.content_rating.is_some()
+                && !current.rating_country.as_deref().is_some_and(|c| c.eq_ignore_ascii_case(country))
+        });
     let (content_rating, rating_country) = if may("content_rating", &mut sources) {
-        if replace || new_rating.is_some() {
+        if replace || (new_rating.is_some() && !stands_in) {
             (new_rating, found.content_rating.as_ref().map(|(country, _)| country.clone()))
         } else {
             (current.content_rating, current.rating_country)

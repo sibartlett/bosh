@@ -115,6 +115,23 @@ fn in_table(country: &str, kind: &str, rating: &str) -> Option<u8> {
         .map(|(_, _, _, age)| *age)
 }
 
+/// The rating a work takes from those a source gives (`ratings`, each with
+/// its country, which `country_of` reads, and its rating, `rating_of`):
+/// `country`'s (the library's), else the US's, else the first
+/// ([catalog.md](../../../specs/catalog.md#content-ratings)). A blank
+/// rating counts as none. Whichever is taken is stored with its own
+/// country, so it's read by that country's table.
+pub fn choose<'a, T>(
+    ratings: &'a [T],
+    country: &str,
+    country_of: impl Fn(&T) -> Option<&str>,
+    rating_of: impl Fn(&T) -> &str,
+) -> Option<&'a T> {
+    let given = || ratings.iter().filter(|r| !rating_of(r).trim().is_empty());
+    let of = |wanted: &str| given().find(|r| country_of(r).is_some_and(|c| c.eq_ignore_ascii_case(wanted)));
+    of(country).or_else(|| of("US")).or_else(|| given().next())
+}
+
 /// Whether the table has `country`'s ratings.
 pub fn has_country(country: &str) -> bool {
     TABLE.iter().any(|(c, ..)| c.eq_ignore_ascii_case(country))
@@ -232,6 +249,20 @@ pub fn countries_with(rating: &str) -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rating_is_chosen_by_the_librarys_country_then_the_us_then_the_first() {
+        let pick = |ratings: &[(&str, &str)], country: &str| {
+            choose(ratings, country, |(c, _)| Some(*c), |(_, r)| r).map(|(c, r)| (c.to_string(), r.to_string()))
+        };
+        let both = [("US", "TV-14"), ("CA", "14+")];
+        assert_eq!(pick(&both, "CA"), Some(("CA".into(), "14+".into())));
+        assert_eq!(pick(&both, "ca"), Some(("CA".into(), "14+".into())));
+        assert_eq!(pick(&[("GB", "15"), ("US", "TV-14")], "CA"), Some(("US".into(), "TV-14".into())));
+        assert_eq!(pick(&[("DE", "16"), ("GB", "15")], "CA"), Some(("DE".into(), "16".into())));
+        assert_eq!(pick(&[("CA", " "), ("US", "TV-14")], "CA"), Some(("US".into(), "TV-14".into())), "blank is none");
+        assert_eq!(pick(&[], "CA"), None);
+    }
 
     #[test]
     fn a_rating_is_read_by_the_country_it_was_given_in() {

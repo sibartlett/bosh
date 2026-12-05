@@ -427,6 +427,30 @@ release date edited sets the year.
   been fetched, then theirs.
 - `owners_own` works are in the language the owner wrote them.
 
+### Content ratings
+
+A work takes one age rating, the same way from a provider's match and a
+local file's: the library's country's, else the United States', else the
+first the source gives (a blank rating counts as none). It's kept with
+the country it came from (`rating_country`), never the library's in its
+place, so it's read by its own country's table
+([accounts.md](accounts.md#age-limits)): a show in a Canadian library
+that TMDB rates only in the US is TV-14 read as American. Every country's
+rating a provider gives is kept beside it (`details.content_ratings`),
+for profiles that use another system.
+
+- A refresh takes the rating the rule picks, but doesn't put one standing
+  in from another country over a rating from a third: a show rated in
+  the library's country stays so if the provider stops listing it there.
+  A rematch takes what the rule picks.
+- A rating the owner set or cleared, or a local file gave, outranks the
+  provider's ([Where values come from](#where-values-come-from)), and a
+  work whose refresh is locked keeps its own.
+- Works matched when only the library's country's was taken are given
+  one at start from the ratings their match kept, by the same rule and
+  with the same exceptions, and their ages (and their seasons' and
+  episodes') worked out again.
+
 ### Refreshing
 
 Works are refreshed from providers on a schedule that slows with age
