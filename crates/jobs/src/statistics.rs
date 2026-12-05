@@ -54,7 +54,11 @@ impl Handler for Statistics {
                 return Ok(Done::Finished);
             }
             job.done(u64::try_from(tables.len()).unwrap_or(u64::MAX));
-            job.summary(format!("Updated the statistics of {} tables: {}", tables.len(), tables.join(", ")));
+            let count = match tables.len() {
+                1 => "1 table".to_owned(),
+                n => format!("{n} tables"),
+            };
+            job.summary(format!("Updated the statistics of {count}: {}", tables.join(", ")));
             tracing::info!(tables = tables.len(), "the database's statistics were gathered");
             Ok(Done::Finished)
         })

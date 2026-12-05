@@ -803,7 +803,7 @@ async fn time(api: &Router, calls: &[Call], runs: usize) -> Vec<(f64, f64, Vec<u
 #[ignore = "a benchmark: run alone, in a release build (see the module's comment)"]
 async fn main_pages_with_and_without_statistics() {
     let size = Size::scaled();
-    let runs: usize = std::env::var("BOSH_BENCH_RUNS").ok().and_then(|s| s.parse().ok()).unwrap_or(25);
+    let runs: usize = std::env::var("BOSH_BENCH_RUNS").ok().and_then(|s| s.parse().ok()).unwrap_or(25).max(1);
     let dir = tempfile::tempdir().unwrap();
     let started = Instant::now();
     let mut lib = libraries(dir.path()).await;

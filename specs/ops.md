@@ -691,7 +691,13 @@ a few. So the server gathers them as upkeep, in a `db.statistics` job:
   (`PRAGMA optimize`), so most runs do nothing and aren't kept as runs
   ([overview.md](overview.md#work-and-the-scheduler)).
 - **After a location's first scan** reads it to the end, and **after a
-  move in** finishes: the times the tables grow most.
+  move in** finishes: the times the tables grow most. Matching may still
+  be filling credits and genres after a first scan; their lookups are by
+  work, which plan well from their indexes alone, and the hourly check
+  measures them once they've grown tenfold.
+- **Readers see the new figures at once**: a run that changed them
+  changes the schema too (a view made and dropped), so every connection
+  loads them again at its next query.
 - **Cheap on a large database**: each index is read only so far (1,000
   rows, `PRAGMA analysis_limit`), so a run takes milliseconds. It holds
   the writer while it runs, never a request.
@@ -699,7 +705,7 @@ a few. So the server gathers them as upkeep, in a `db.statistics` job:
 Activity → Tasks lists a run that measured something, naming the tables.
 The queries are checked to stay quick with statistics and without, on a
 generated library (`crates/api/tests/it/bench.rs`, ignored by default:
-`cargo nextest run -p api --release --run-ignored only bench::`).
+`cargo nextest run -p api --release --run-ignored only bench:: --no-capture`).
 
 ## The command line
 

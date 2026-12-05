@@ -232,9 +232,25 @@ impl Db {
         // 0x2: analyze those that need it.
         sqlx::query("PRAGMA optimize = 0x10002").execute(&mut *conn).await?;
         let after = statistics(&mut conn).await?;
-        let mut changed: Vec<String> =
-            after.iter().filter(|row| !before.contains(row)).map(|(table, _, _)| table.clone()).collect();
+        // Rows written, changed or removed (a table emptied has none).
+        let mut changed: Vec<String> = after
+            .iter()
+            .filter(|row| !before.contains(row))
+            .chain(before.iter().filter(|row| !after.contains(row)))
+            .map(|(table, _, _)| table.clone())
+            .collect();
+        changed.sort();
         changed.dedup();
+        if !changed.is_empty() {
+            // Other connections read `sqlite_stat1` only as they load the
+            // schema, which a new ANALYZE doesn't change: a change to it
+            // (a view made and dropped) has the readers load it again, and
+            // with it the new figures, at their next query.
+            let mut tx = conn.begin_with("BEGIN IMMEDIATE").await?;
+            sqlx::query("CREATE VIEW statistics_gathered AS SELECT 1").execute(&mut *tx).await?;
+            sqlx::query("DROP VIEW statistics_gathered").execute(&mut *tx).await?;
+            tx.commit().await?;
+        }
         Ok(changed)
     }
 
@@ -252,9 +268,12 @@ impl Db {
     }
 }
 
-/// The rows of each index [`Db::gather_statistics`] reads, at most: SQLite
-/// suggests a few hundred to a thousand, which estimate as well as reading
-/// them all for the planner's purposes.
+/// The rows of each index [`Db::gather_statistics`] reads, at most, as
+/// SQLite suggests: a run stays milliseconds on any library. Figures for an
+/// index whose first column has few values (a library, a kind) come out
+/// smaller than they are; on the benchmark's library
+/// (`crates/api/tests/it/bench.rs`) the pages are as quick or quicker with
+/// them than with a full `ANALYZE`.
 const ANALYSIS_LIMIT: &str = "PRAGMA analysis_limit = 1000";
 
 /// What `sqlite_stat1` holds, by table, index and figures, in order; none
@@ -427,6 +446,48 @@ mod tests {
             .unwrap();
         assert!(stat.starts_with("5000 "), "{stat}");
         assert!(db.gather_statistics().await.unwrap().is_empty(), "unchanged since: nothing to do");
+        db.close().await;
+    }
+
+    /// A reader already open plans with figures gathered since, not the
+    /// ones it loaded with its schema.
+    #[tokio::test]
+    async fn readers_already_open_plan_with_new_statistics() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Db::open_with(&dir.path().join("bosh.db"), 1, &MIGRATOR).await.unwrap();
+        let mut tx = db.write().await.unwrap();
+        for sql in [
+            "CREATE TABLE t (a INTEGER, b INTEGER)",
+            "CREATE INDEX t_a ON t (a)",
+            "CREATE INDEX t_b ON t (b)",
+            "CREATE TABLE u (x INTEGER)",
+            "INSERT INTO u VALUES (1)",
+            "ANALYZE u",
+            // Within what a run reads of each index, so its figures are exact.
+            "WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 900)
+             INSERT INTO t SELECT n % 2, n FROM c",
+        ] {
+            sqlx::query(sql).execute(&mut *tx).await.unwrap();
+        }
+        tx.commit().await.unwrap();
+        let plan = async || {
+            sqlx::query("SELECT count(*) FROM u").execute(db.read()).await.unwrap();
+            let rows: Vec<(i64, i64, i64, String)> =
+                sqlx::query_as("EXPLAIN QUERY PLAN SELECT * FROM t WHERE a = 1 AND b > 100")
+                    // Prepared each time: an EXPLAIN opens no transaction, so
+                    // one kept prepared is never checked against the schema.
+                    // A query is, and is prepared again once it changed.
+                    .persistent(false)
+                    .fetch_all(db.read())
+                    .await
+                    .unwrap();
+            rows.into_iter().map(|r| r.3).collect::<Vec<_>>().join("; ")
+        };
+        let before = plan().await;
+        assert!(before.contains("USING INDEX t_a"), "without figures, `a` looks selective: {before}");
+        assert_eq!(db.gather_statistics().await.unwrap(), ["t"]);
+        let after = plan().await;
+        assert!(!after.contains("USING INDEX t_a"), "half the rows have `a = 1`: {after}");
         db.close().await;
     }
 
