@@ -1806,6 +1806,46 @@ async fn pictures_beside_a_movie_are_its_chosen_artwork() {
 }
 
 #[tokio::test]
+async fn pictures_read_before_sizes_were_turned_are_read_again() {
+    let s = setup().await;
+    s.file("Heat (1995)/Heat (1995).mkv", 300_000);
+    s.picture("Heat (1995)/poster.jpg", &png(1000, 1500));
+    s.scan().await;
+    // As an older reading left it: no reader, and a size that isn't the
+    // one it's seen at.
+    let mut tx = s.db.write().await.unwrap();
+    let files: Vec<(Uuid, String)> =
+        sqlx::query_as("SELECT id, sidecars FROM files").fetch_all(&mut *tx).await.unwrap();
+    for (id, sidecars) in files {
+        let mut sidecars: serde_json::Value = serde_json::from_str(&sidecars).unwrap();
+        for entry in sidecars.as_array_mut().unwrap() {
+            if entry["kind"] == "artwork" {
+                let entry = entry.as_object_mut().unwrap();
+                entry.remove("reader");
+                entry.insert("width".into(), 1500.into());
+                entry.insert("height".into(), 1000.into());
+            }
+        }
+        sqlx::query("UPDATE files SET sidecars = ?2 WHERE id = ?1")
+            .bind(id)
+            .bind(sidecars.to_string())
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
+    sqlx::query("UPDATE artwork SET width = 1500, height = 1000 WHERE source = 'local'")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(s.artwork("Heat").await, ["poster local 1500x1000*"]);
+
+    assert_eq!(s.scan().await.artwork, 1, "read again");
+    assert_eq!(s.artwork("Heat").await, ["poster local 1000x1500*"]);
+    assert_eq!(s.scan().await.artwork, 0, "then left");
+}
+
+#[tokio::test]
 async fn a_picture_that_changes_or_goes_is_followed() {
     let s = setup().await;
     s.file("Heat (1995)/Heat (1995).mkv", 300_000);

@@ -20,6 +20,10 @@ use crate::kinds::Kind;
 /// Picture files read, in lower case.
 pub const EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 
+/// How pictures are read now: a sidecar read by an older reading is read
+/// again at the next scan. 1 turns sizes as the EXIF says.
+pub const READER: i64 = 1;
+
 /// How big a picture may be; one bigger isn't read.
 const AT_MOST: u64 = metadata::artwork::PICTURE_AT_MOST as u64;
 
@@ -207,12 +211,19 @@ fn episode_pictures<'a>(listed: &Listed<'a>, path: &str) -> Vec<(&'static str, V
     found
 }
 
-/// Whether `had` is the picture `entry` as last read.
+/// Whether `had` is the picture `entry` as last read: the file hasn't
+/// changed since.
 pub fn same(had: &ArtworkSidecar, entry: &Entry) -> bool {
     had.path == entry.path.as_str()
         && had.size == size_of(entry)
         && had.modified == entry.modified
         && had.version == entry.version
+}
+
+/// Whether what was read of `entry` stands: the file hasn't changed, and
+/// it was read as pictures are read now ([`READER`]).
+pub fn current(had: &ArtworkSidecar, entry: &Entry) -> bool {
+    same(had, entry) && had.reader >= READER
 }
 
 fn size_of(entry: &Entry) -> i64 {
@@ -268,6 +279,7 @@ async fn read_picture(source: &dyn Source, blobs: &Blobs, entry: &Entry) -> Resu
         size: size_of(entry),
         modified: entry.modified,
         version: entry.version.clone(),
+        reader: READER,
         ..ArtworkSidecar::default()
     };
     let mut bytes = Vec::new();

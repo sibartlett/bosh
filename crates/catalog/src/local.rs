@@ -141,6 +141,10 @@ pub struct ArtworkSidecar {
     pub hash: Option<String>,
     pub width: Option<i64>,
     pub height: Option<i64>,
+    /// Which reading of pictures read it: one read by an older reading
+    /// (sizes not turned as the EXIF says, before 1) is read again at the
+    /// next scan (scanning.md#sidecars).
+    pub reader: i64,
 }
 
 impl ArtworkSidecar {
@@ -155,6 +159,7 @@ impl ArtworkSidecar {
         entry.insert("hash".into(), self.hash.clone().into());
         entry.insert("width".into(), self.width.into());
         entry.insert("height".into(), self.height.into());
+        entry.insert("reader".into(), self.reader.into());
         Value::Object(entry)
     }
 
@@ -172,6 +177,7 @@ impl ArtworkSidecar {
             hash,
             width: entry.get("width").and_then(Value::as_i64),
             height: entry.get("height").and_then(Value::as_i64),
+            reader: entry.get("reader").and_then(Value::as_i64).unwrap_or(0),
         })
     }
 }
@@ -1253,16 +1259,22 @@ async fn own_artwork(
         }
     }
     let had = sqlx::query!(
-        r#"SELECT kind, blob AS "blob!" FROM artwork WHERE work_id = ?1 AND source = 'local' AND blob IS NOT NULL
-           ORDER BY kind"#,
+        r#"SELECT kind, blob AS "blob!", width, height FROM artwork
+           WHERE work_id = ?1 AND source = 'local' AND blob IS NOT NULL ORDER BY kind"#,
         work
     )
     .fetch_all(&mut **tx)
     .await?;
     let blob = |p: &ArtworkSidecar| p.hash.as_ref().map(|h| format!("blob:{h}")).unwrap_or_default();
-    let mut now: Vec<(String, String)> = wanted.iter().map(|p| (p.kind.clone(), blob(p))).collect();
+    let mut now: Vec<(String, String, Option<i64>, Option<i64>)> =
+        wanted.iter().map(|p| (p.kind.clone(), blob(p), p.width, p.height)).collect();
     now.sort();
-    let before: Vec<(String, String)> = had.into_iter().map(|r| (r.kind, r.blob)).collect();
+    // Its size too: a picture read again turned as its EXIF says keeps its
+    // blob, and takes its new size.
+    let before: Vec<(String, String, Option<i64>, Option<i64>)> =
+        had.into_iter().map(|r| (r.kind, r.blob, r.width, r.height)).collect();
+    let mut before = before;
+    before.sort();
     let mut changed = before != now;
     if changed {
         sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND source = 'local'", work).execute(&mut **tx).await?;

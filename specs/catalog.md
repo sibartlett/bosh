@@ -483,10 +483,20 @@ the administrator turns it off.
   them), then posters of what holds others (seasons,
   albums, groups), then their other pictures, then the rest (episodes'
   stills, extras), each in the order recorded; people's photos come
-  after ([People](#people)). The list is read from the top whenever what
+  after ([People](#people)). Ahead of the rest of the first, a run fetches
+  the posters Home and library pages show first: in each library, the 48
+  latest to arrive (Home's Recently Added) and the first 48 by title (a
+  library's grid). The list is read from the top whenever what
   was read runs out, so a show's poster recorded during a long run comes
   ahead of the stills it has left. One that fails in a run waits for a
   later run.
+- A poster or an episode's still is made at a card's widths (240 and 480
+  pixels, the web client's cards at 1x and 2x) as it's fetched, beside the
+  run, one at a time and in a resize's turn as a request's
+  ([api.md](api.md#media-addresses)): a grid's first screen is served
+  those from the cache, not the whole picture, and not after waiting for
+  them to be made. When more than 256 wait, those fetched after are made
+  when first asked for.
 - Fetching starts as works are matched, not after: each batch of works
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to
@@ -513,8 +523,11 @@ the administrator turns it off.
   pictures are passed over, by that run and those after it, not each
   tried and put off, while other servers' are still fetched; people's photos as well as works' pictures. Those passed over
   are counted as skipped. A run that found every server it needed down
-  waits as long before the next, rather than end at a cap and start
-  again every few minutes.
+  waits until the first of them is due to be tried again (at least a
+  minute), rather than end at a cap and start again every few minutes. A
+  run queued again while one is under way (by matching) starts as that one
+  ends, but passes over the servers still down: no outage's wait is cut
+  short.
 - Generated pictures (frame grabs, seek previews, chapter pictures) are
   named by the file's fingerprint together with its probe's duration and
   stream layout, not stored per work, so they follow a file that moves. A

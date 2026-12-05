@@ -842,10 +842,51 @@ async fn a_server_down_for_long_is_passed_over_and_the_others_fetched() {
     // Not put off one by one: the rest still wait to be fetched.
     assert_eq!(s.catalog.artwork_to_fetch(&[], 200).await.unwrap().len(), 104 - tried);
 
-    // The next run, within the half hour, doesn't ask the down server.
+    // The next run, within the half hour, doesn't ask the down server: one
+    // queued again while a run is under way (as matching does) and started
+    // at once cuts no outage's wait short.
     let again = fetcher.fetch_all(|| false).await.unwrap();
     assert_eq!(*asked.lock().unwrap(), tried, "{again:?}");
     assert_eq!((again.fetched, again.failed, again.down), (0, 0, 104 - tried), "they still wait for it: {again:?}");
+    // And it waits only what's left of the outage's wait, not a new one.
+    let held = fetcher.held_for();
+    assert!(held <= metadata::OUTAGE_WAIT && held > metadata::OUTAGE_WAIT - Duration::from_secs(60), "{held:?}");
+}
+
+#[tokio::test]
+async fn the_posters_home_and_library_grids_show_first_come_first() {
+    let s = setup().await;
+    // More movies than Home's row and a grid's first screen show: each
+    // arrives a second after the one before, its title in order.
+    let n = 2 * catalog::SHOWN_FIRST + 24;
+    for i in 0..n {
+        s.clock.advance(Duration::from_secs(1));
+        let path = format!("/p{i:03}.png");
+        s.pictures.set(&path, StatusCode::OK, png(780, 1170));
+        s.matched(&format!("Film {i:03}"), &[("poster", &format!("http://pictures.test{path}"))]).await;
+    }
+    let shown = catalog::SHOWN_FIRST;
+    // The first by title, and the latest to arrive.
+    let mut expected: Vec<String> = (0..shown).chain(n - shown..n).map(|i| format!("/p{i:03}.png")).collect();
+    expected.sort();
+    let first = s.catalog.artwork_shown_first_past(&[], &[], 500).await.unwrap();
+    let mut paths: Vec<String> =
+        first.iter().map(|p| p.url.trim_start_matches("http://pictures.test").to_owned()).collect();
+    paths.sort();
+    assert_eq!(paths, expected);
+
+    // A run starts them before the rest of the posters.
+    let started = std::sync::atomic::AtomicUsize::new(0);
+    let limit = expected.len();
+    let fetched =
+        s.fetcher.fetch_all(|| started.fetch_add(1, std::sync::atomic::Ordering::Relaxed) >= limit).await.unwrap();
+    assert!(fetched.stopped, "{fetched:?}");
+    let mut asked = s.pictures.asked();
+    asked.sort();
+    assert_eq!(asked, expected, "the others wait");
+    assert!(s.catalog.artwork_shown_first_past(&[], &[], 500).await.unwrap().is_empty());
+    // The rest come next.
+    assert_eq!(s.run().await.fetched, usize::try_from(n).unwrap() - limit);
 }
 
 #[tokio::test]

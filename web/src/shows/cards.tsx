@@ -119,7 +119,16 @@ function ResumeArt({
 }) {
   return (
     <span className="resume-still">
-      {picture ? <Picture src={picture.address} width={picture.width} height={picture.height} /> : <Icon name={kind} />}
+      {picture ? (
+        <Picture
+          src={picture.address}
+          width={picture.width}
+          height={picture.height}
+          sizes="auto, (max-width: 680px) 78vw, 320px"
+        />
+      ) : (
+        <Icon name={kind} />
+      )}
       {place !== null && <progress max={1} value={place} aria-hidden="true" />}
     </span>
   );

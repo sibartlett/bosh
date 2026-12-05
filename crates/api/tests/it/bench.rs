@@ -799,6 +799,50 @@ async fn time(api: &Router, calls: &[Call], runs: usize) -> Vec<(f64, f64, Vec<u
     timed
 }
 
+/// Every movie's and show's poster chosen and not fetched yet, as after a
+/// first match: what fetching pictures reads first. Taken away again with
+/// `keep` false, so the pages are timed without them.
+async fn posters(lib: &Library, keep: bool) {
+    let mut tx = lib.db.write().await.unwrap();
+    if !keep {
+        sqlx::query("DELETE FROM artwork WHERE url LIKE 'https://image.tmdb.org/t/p/w780/%'")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        return;
+    }
+    sqlx::query(
+        "INSERT INTO artwork (id, work_id, kind, source, url, rank, chosen, fetch_tier)
+         SELECT randomblob(16), id, 'poster', 'provider', 'https://image.tmdb.org/t/p/w780/' || hex(id) || '.jpg', 0, 1, 0
+         FROM works WHERE parent_id IS NULL",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The median and 90th percentile, in milliseconds, of reading the first
+/// page of pictures to fetch: those Home and grids show first, and the
+/// rest in order.
+async fn fetch_reads(catalog: &Catalog, runs: usize) -> [(f64, f64); 2] {
+    let mut shown = Vec::new();
+    let mut rest = Vec::new();
+    for _ in 0..runs {
+        let started = Instant::now();
+        assert!(!catalog.artwork_shown_first_past(&[], &[], 32).await.unwrap().is_empty());
+        shown.push(started.elapsed().as_secs_f64() * 1000.0);
+        let started = Instant::now();
+        assert!(!catalog.artwork_to_fetch_past(&[], &[], 32).await.unwrap().is_empty());
+        rest.push(started.elapsed().as_secs_f64() * 1000.0);
+    }
+    [shown, rest].map(|mut times| {
+        times.sort_by(f64::total_cmp);
+        (times[times.len() / 2], times[(times.len() * 9 / 10).min(times.len() - 1)])
+    })
+}
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "a benchmark: run alone, in a release build (see the module's comment)"]
 async fn main_pages_with_and_without_statistics() {
@@ -840,6 +884,9 @@ async fn main_pages_with_and_without_statistics() {
     let lib = Library { db: db.clone(), ..lib };
     let calls = calls(&api_before, &lib).await;
     let before = time(&api_before, &calls, runs).await;
+    posters(&lib, true).await;
+    let reads = fetch_reads(&Catalog::new(lib.context.clone(), db.clone()), runs).await;
+    posters(&lib, false).await;
     let gathering = Instant::now();
     let tables = if std::env::var_os("BOSH_BENCH_FULL_ANALYZE").is_some() {
         // Every row of every index read, for comparison.
@@ -870,6 +917,11 @@ async fn main_pages_with_and_without_statistics() {
         if b_body != a_body {
             differ.push(call.name.clone());
         }
+    }
+    // Timed without statistics only, every top-level work's poster waiting.
+    let names = ["Pictures to fetch: Home's and grids' posters first", "Pictures to fetch: the rest"];
+    for (name, (b50, b90)) in names.iter().zip(reads) {
+        let _ = writeln!(table, "| {name} | {b50:.1} / {b90:.1} | — |");
     }
     println!("{table}");
     println!("Answers that differ with statistics: {differ:?}");

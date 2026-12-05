@@ -1,0 +1,45 @@
+// The sizes a picture is asked for at (api.md#media-addresses): the
+// server makes a picture no wider than `width` asks, rounded up to one of a
+// few widths (crates/metadata/src/resize.rs), so the browser is offered
+// those and picks one for the card's size and the screen's density.
+
+/**
+ * A card's widths: a poster's or still's copies the server makes as it's
+ * fetched (`CARD_WIDTHS`), so they're served from its cache at first paint.
+ */
+export const cardWidths: readonly number[] = [240, 480];
+
+/** A wide picture's widths (a backdrop across the page), among the server's. */
+export const wideWidths: readonly number[] = [720, 1080, 1280, 1920];
+
+/**
+ * A card's laid-out width: the browser's own for a lazy picture (`auto`),
+ * else a grid's or row's column, half a phone's width.
+ */
+export const cardSizes = "auto, (max-width: 680px) 50vw, 210px";
+
+/**
+ * `address` offered at each of `widths` smaller than the picture (`width`
+ * wide), and as it is; none when its width isn't known or none is smaller.
+ */
+export function srcSet(
+  address: string,
+  width: number | null | undefined,
+  widths: readonly number[] = cardWidths,
+): string | undefined {
+  if (!width) return undefined;
+  const smaller = widths.filter((w) => w < width);
+  if (smaller.length === 0) return undefined;
+  const join = address.includes("?") ? "&" : "?";
+  return [...smaller.map((w) => `${address}${join}width=${w} ${w}w`), `${address} ${width}w`].join(", ");
+}
+
+/** A picture's `srcSet` and `sizes` attributes, or none. */
+export function sized(
+  picture: { address: string; width?: number | null },
+  sizes: string = cardSizes,
+  widths: readonly number[] = cardWidths,
+): { srcSet?: string; sizes?: string } {
+  const set = srcSet(picture.address, picture.width, widths);
+  return set ? { srcSet: set, sizes } : {};
+}

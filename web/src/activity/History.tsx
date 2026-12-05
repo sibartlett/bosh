@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import { Link, useSearchParams } from "react-router";
 import { date, duration } from "../format";
 import { Face } from "../signin/Face";
+import { sized } from "../pictures";
 import { Button, controlClass, EmptyState, Field, LoadMore, Problem, Skeleton, VirtualList } from "../ui";
 import { historyQuery, type HistoryFilter, type HistoryPage, type Play } from "./data";
 import { isKeep } from "./kept";
@@ -221,7 +222,13 @@ function Row({ play }: { play: Play }) {
     <li className="hist">
       <time dateTime={play.started}>{date(new Date(play.started), { hour: "numeric", minute: "2-digit" })}</time>
       {work.picture ? (
-        <img className="hist-thumb" src={work.picture.address} alt="" loading="lazy" />
+        <img
+          className="hist-thumb"
+          src={work.picture.address}
+          {...sized(work.picture, "auto, 52px")}
+          alt=""
+          loading="lazy"
+        />
       ) : (
         <span className="hist-thumb" aria-hidden="true" />
       )}
