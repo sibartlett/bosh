@@ -300,6 +300,8 @@ struct Inner {
     /// Whether `used` has been counted since the server started.
     counted: AtomicBool,
     pruning: AtomicBool,
+    /// Told when a cleaning ends.
+    pruned: tokio::sync::Notify,
     /// The variants being made, so two requests for one make it once.
     making: Mutex<HashMap<String, Weak<tokio::sync::Mutex<()>>>>,
     /// Pictures' sizes as they're seen (turned as their EXIF says), by
@@ -307,7 +309,9 @@ struct Inner {
     sizes: Mutex<Sizes>,
 }
 
-/// Pictures' sizes, and the order they were remembered in.
+/// Pictures' sizes, and the order they were first remembered in: the
+/// oldest is forgotten first, not the least used, so a request reading one
+/// takes no write.
 #[derive(Default)]
 struct Sizes {
     seen: HashMap<String, (u32, u32)>,
@@ -356,6 +360,7 @@ impl Resizer {
                 written: AtomicU64::new(0),
                 cleaned: AtomicU64::new(0),
                 counted: AtomicBool::new(false),
+                pruned: tokio::sync::Notify::new(),
                 pruning: AtomicBool::new(false),
                 making: Mutex::new(HashMap::new()),
                 sizes: Mutex::new(Sizes::default()),
@@ -498,11 +503,18 @@ impl Resizer {
             let _waiting = waiting;
             let Ok(_turn) = resizer.inner.ahead.clone().acquire_owned().await else { return };
             // What the cache holds is counted by cleaning it, the first
-            // time; while a request's cleaning counts it, none is made.
-            if !resizer.inner.counted.load(Ordering::Acquire) && !resizer.inner.pruning.swap(true, Ordering::AcqRel) {
-                resizer.prune().await;
+            // time: here, or by a request's cleaning, waited for.
+            if !resizer.inner.counted.load(Ordering::Acquire) {
+                let pruned = resizer.inner.pruned.notified();
+                tokio::pin!(pruned);
+                pruned.as_mut().enable();
+                if resizer.inner.pruning.swap(true, Ordering::AcqRel) {
+                    pruned.await;
+                } else {
+                    resizer.prune().await;
+                }
             }
-            if !resizer.inner.counted.load(Ordering::Acquire) || resizer.nearly_full() {
+            if resizer.nearly_full() {
                 return;
             }
             let asks: Vec<(Ask, PathBuf)> = widths
@@ -675,12 +687,15 @@ impl Resizer {
                 Ok(left) => {
                     let since = self.inner.written.load(Ordering::Relaxed).saturating_sub(before);
                     self.inner.used.store(left + since, Ordering::Relaxed);
-                    self.inner.counted.store(true, Ordering::Release);
                 }
                 Err(err) => tracing::warn!("the picture cache can't be cleaned: {err}"),
             }
         }
+        // Counted, or as well as it can be: a cleaning that failed isn't
+        // tried again by each copy made ahead.
+        self.inner.counted.store(true, Ordering::Release);
         self.inner.pruning.store(false, Ordering::Release);
+        self.inner.pruned.notify_waiters();
     }
 }
 
@@ -1238,6 +1253,39 @@ pub(crate) mod tests {
         });
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(read.load(Ordering::SeqCst), 0, "made when asked for instead");
+    }
+
+    #[tokio::test]
+    async fn copies_made_ahead_wait_for_a_cleaning_under_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let context = Context::new(
+            Arc::new(context::ManualClock::at_unix_secs(1_800_000_000)),
+            Arc::new(context::SeededRandom::new(1)),
+        );
+        let resizer = Resizer::new(context, dir.path().join("pictures"), CpuPool::new(2));
+        // A request's cleaning, counting the cache, is under way.
+        resizer.inner.pruning.store(true, Ordering::Release);
+        let poster = jpeg_of(780, 1170);
+        let hash = hash_of(&poster);
+        let read = Arc::new(AtomicUsize::new(0));
+        let counted = read.clone();
+        resizer.prepare(&hash, (780, 1170), CARD_WIDTHS, move || async move {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Ok(Some(poster))
+        });
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(read.load(Ordering::SeqCst), 0, "waiting for the count");
+        // It ends, with room: the copies are made, not dropped.
+        resizer.inner.counted.store(true, Ordering::Release);
+        resizer.inner.pruning.store(false, Ordering::Release);
+        resizer.inner.pruned.notify_waiters();
+        for _ in 0..1000 {
+            if read.load(Ordering::SeqCst) == 1 {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        assert_eq!(read.load(Ordering::SeqCst), 1);
     }
 
     #[test]

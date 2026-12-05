@@ -498,7 +498,8 @@ the administrator turns it off.
   them to be made. When more than 256 wait, or the cache of made pictures
   is nearly full (past 95%, above the 90% it's cleaned down to), those
   fetched after are made when first asked for, so copies made ahead never
-  set off its cleaning themselves.
+  set off its cleaning themselves. After the server starts, the first waits for the
+  cache to be counted (cleaning it, or waiting for a request's cleaning).
 - Fetching starts as works are matched, not after: each batch of works
   matched queues it, so posters come while the rest of a new library is
   still being matched, and a run fetching people's photos goes back to
