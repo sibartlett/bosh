@@ -106,7 +106,7 @@ async fn read(state: &AppState) -> Result<ServerSettings, Box<Response>> {
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_server(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
@@ -137,7 +137,7 @@ pub(crate) async fn get_server(State(state): State<AppState>, headers: HeaderMap
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn change_server(
     State(state): State<AppState>,
@@ -401,7 +401,7 @@ fn no_playback() -> Response {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 503, description = "The server has no playback", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_playback(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
@@ -429,7 +429,7 @@ pub(crate) async fn get_playback(State(state): State<AppState>, headers: HeaderM
         (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
         (status = 503, description = "The server has no playback", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn change_playback(
     State(state): State<AppState>,

@@ -71,10 +71,9 @@ export const api = createClient<paths>({
  * by itself, to show something) answers its refusal without asking, unless
  * an asking is already open, which it waits on.
  */
-export async function confirming(
-  send: () => Promise<Response>,
-  from: "action" | "read" = "action",
-): Promise<Response> {
+export async function confirming(send: () => Promise<Response>, from: "action" | "read" = "action"): Promise<Response> {
+  // Where it was sent from, not where the person is once it's answered.
+  const asks = from === "action" || administering();
   const before = answers();
   const response = await send();
   if (!(await confirmationRequired(response))) return response;
@@ -83,7 +82,7 @@ export async function confirming(
   // cancelled, it isn't asked about again, unless another asking is open.
   if (now.confirmations === before.confirmations) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
-    if (from === "read" && !administering() && !isAsking()) return response;
+    if (!asks && !isAsking()) return response;
     if (!(await confirmAdministration())) return response;
   }
   // Once: a second refusal is the answer.

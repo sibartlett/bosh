@@ -2,7 +2,16 @@ import { afterEach, expect, test } from "vitest";
 import { confirming } from "./api";
 import { isAsking, pageShown, promptMounted, settleConfirmation } from "./confirm/confirmation";
 
-afterEach(() => pageShown("/"));
+/** Prompts a test put in the page, taken out after it whatever happened. */
+let mounted: (() => void)[] = [];
+const prompt = () => mounted.push(promptMounted());
+
+afterEach(() => {
+  settleConfirmation(false);
+  for (const unmount of mounted) unmount();
+  mounted = [];
+  pageShown("/");
+});
 
 const refused = () =>
   new Response(JSON.stringify({ code: "confirmation_required", message: "Confirm it's you." }), { status: 403 });
@@ -38,18 +47,17 @@ test("with nothing in the page to ask, the refusal is the answer", async () => {
 });
 
 test("a read a page makes by itself, away from administration, is refused without asking", async () => {
-  const unmount = promptMounted();
+  prompt();
   pageShown("/live");
   let sends = 0;
   const response = await confirming(async () => (sends++, refused()), "read");
   expect(response.status).toBe(403);
   expect(sends).toBe(1);
   expect(isAsking()).toBe(false);
-  unmount();
 });
 
 test("a read on an administration page asks, and a read elsewhere waits on that asking", async () => {
-  const unmount = promptMounted();
+  prompt();
   pageShown("/settings/users");
   let sends = 0;
   const send = async () => (++sends > 2 ? fine() : refused());
@@ -61,15 +69,13 @@ test("a read on an administration page asks, and a read elsewhere waits on that 
   settleConfirmation(true);
   expect((await asked).status).toBe(200);
   expect((await waiting).status).toBe(200);
-  unmount();
 });
 
 test("a change asks wherever it's made", async () => {
-  const unmount = promptMounted();
+  prompt();
   pageShown("/libraries/l1");
   const asked = confirming(async () => refused());
   await expect.poll(isAsking).toBe(true);
   settleConfirmation(false);
   expect((await asked).status).toBe(403);
-  unmount();
 });

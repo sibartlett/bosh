@@ -1,25 +1,27 @@
 // Administration reads, and the pages that use them
-// (specs/accounts.md#confirming-for-administration): every query whose
+// (specs/accounts.md#confirming-for-administration): every read whose
 // route is an administration one (`x-access` `admin` or `admin_session`),
-// and every file outside the administration pages that imports one. Such a
-// read, made while the confirmation has lapsed, is refused; away from
-// administration it never asks for the password, so a page that shows it
+// and every file outside the administration pages that makes one or
+// imports one. Such a read, made while the confirmation has lapsed, is
+// refused, and away from administration it asks for the password only
+// where it sends `ASKS` (the person asked for it): a page that shows it
 // shows nothing in its place. Each file listed here was checked for that;
-// a new one fails until it is.
+// a new one fails until it is. It looks one import deep: a component that
+// uses an imported read counts its own file, not the files that use it.
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, test } from "vitest";
 
-const src = dirname(fileURLToPath(import.meta.url));
+const src = fileURLToPath(import.meta.url).replace(/administration\.test\.ts$/, "");
 const document = JSON.parse(readFileSync(join(src, "../../crates/api/openapi.json"), "utf8")) as {
   paths: Record<string, Record<string, { "x-access"?: string }>>;
 };
 
-/** The administration pages: Settings (its users, moving in), Activity and setting up. */
-const ADMINISTRATION = ["activity/", "movingIn/", "settings/", "setup/", "users/"];
+/** The administration pages: Settings (its users, moving in) and Activity. */
+const ADMINISTRATION = ["activity/", "movingIn/", "settings/", "users/"];
 
-/** Files outside them that use an administration read, and why that's right. */
+/** Files outside them that make or import an administration read, and why that's right. */
 const CHECKED: Record<string, string> = {
   // Settings → Live TV's pages, kept beside Live TV's own.
   "live/AddProvider.tsx": "Settings → Live TV",
@@ -30,17 +32,19 @@ const CHECKED: Record<string, string> = {
   "live/Providers.tsx": "Settings → Live TV (NoProvider, which the guide shows, reads nothing)",
   "live/SchedulesDirect.tsx": "Settings → Live TV",
   "live/parts.tsx": "LiveTabs, Settings → Live TV's tabs",
-  // "See as", for an administrator: asked for by the person, so it asks.
+  "live/data.ts": "Settings → Live TV's reads, kept beside the guide's",
+  // Setting up: an administration page (`setup/progress`, shown everywhere, reads none).
+  "setup/PlaybackStep.tsx": "first-run setup",
+  "setup/PlexStep.tsx": "first-run setup",
+  "setup/Ready.tsx": "first-run setup",
+  "setup/ServerStep.tsx": "first-run setup",
+  // Asked for by the person (`ASKS`), so a lapsed confirmation asks.
   "collections/Editor.tsx": "See as",
+  "ui/FolderPicker.tsx": "choosing a folder",
 };
 
-function files(dir: string): string[] {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
-    const path = join(dir, entry.name);
-    if (entry.isDirectory()) return files(path);
-    return /\.tsx?$/.test(entry.name) && !/\.test\.|\.d\.ts$/.test(entry.name) ? [path] : [];
-  });
-}
+/** `path` relative to `src`, with `/` between its parts. */
+const within = (path: string) => path.replace(/\\/g, "/");
 
 test("administration reads are used only by administration pages, and the files checked", () => {
   const administration = new Set(
@@ -48,32 +52,42 @@ test("administration reads are used only by administration pages, and the files 
       .filter(([, operations]) => /^admin/.test(operations.get?.["x-access"] ?? ""))
       .map(([path]) => path),
   );
-  expect(administration.has("/api/v1/accounts")).toBe(true);
-  const all = files(src);
-  const text = new Map(all.map((file) => [file, readFileSync(file, "utf8")]));
+  // Settings' own reads, which the server refuses until confirmed, say so.
+  for (const path of ["/api/v1/accounts", "/api/v1/folders", "/api/v1/server/settings", "/api/v1/network/settings"])
+    expect(administration.has(path), path).toBe(true);
+  const files = readdirSync(src, { recursive: true, encoding: "utf8" })
+    .map(within)
+    .filter((file) => /\.tsx?$/.test(file) && !/\.test\.|\.d\.ts$/.test(file));
+  const text = new Map(files.map((file) => [file, readFileSync(join(src, file), "utf8")]));
+  const readsAdministration = (code: string) =>
+    [...code.matchAll(/api\.GET\("([^"]+)"/g)].some(([, path]) => administration.has(path!));
 
   // What each file exports that reads an administration route.
   const reads = new Map<string, Set<string>>();
   for (const [file, source] of text)
     for (const block of source.split(/^(?=export )/m)) {
       const name = /^export (?:async )?(?:const|function) (\w+)/.exec(block)?.[1];
-      if (!name) continue;
-      if ([...block.matchAll(/api\.GET\("([^"]+)"/g)].some(([, path]) => administration.has(path!)))
-        reads.set(file, (reads.get(file) ?? new Set()).add(name));
+      if (name && readsAdministration(block)) reads.set(file, (reads.get(file) ?? new Set()).add(name));
     }
-  expect(reads.size).toBeGreaterThan(0);
 
-  // The files that import one, outside the administration pages.
+  // The files outside the administration pages that make one or import one.
   const using = new Set<string>();
   for (const [file, source] of text) {
-    const at = relative(src, file).split(sep).join("/");
-    if (ADMINISTRATION.some((dir) => at.startsWith(dir))) continue;
+    if (ADMINISTRATION.some((dir) => file.startsWith(dir))) continue;
+    if (readsAdministration(source)) using.add(file);
+    const folder = file.slice(0, file.lastIndexOf("/") + 1);
     for (const [, names, from] of source.matchAll(/import\s*\{([^}]*)\}\s*from\s*"(\.[^"]+)"/g)) {
-      const base = resolve(dirname(file), from!);
-      const target = [`${base}.ts`, `${base}.tsx`, join(base, "index.ts")].find((path) => reads.has(path));
+      const base = within(resolve("/", folder, from!)).slice(1);
+      const target = [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`].find((path) => reads.has(path));
       if (!target) continue;
-      const imported = names!.split(",").map((name) => name.trim().replace(/^type\s+/, "").split(/\s+as\s+/)[0]);
-      if (imported.some((name) => reads.get(target)!.has(name!))) using.add(at);
+      const imported = names!.split(",").map(
+        (name) =>
+          name
+            .trim()
+            .replace(/^type\s+/, "")
+            .split(/\s+as\s+/)[0],
+      );
+      if (imported.some((name) => reads.get(target)!.has(name!))) using.add(file);
     }
   }
   expect([...using].sort()).toEqual(Object.keys(CHECKED).sort());

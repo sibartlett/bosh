@@ -276,7 +276,7 @@ fn places_error(err: PlacesError) -> Response {
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 503, description = "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_places(State(state): State<AppState>, headers: HeaderMap) -> Response {
     match places(&state, &headers).await {
@@ -301,7 +301,7 @@ pub(crate) async fn get_places(State(state): State<AppState>, headers: HeaderMap
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 503, description = "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn change_places(
     State(state): State<AppState>,
@@ -343,7 +343,7 @@ pub(crate) async fn change_places(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 503, description = "Places aren't ready yet, as the server starts (`addressPlaces.unavailable`)", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn update_places(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let places = match places(&state, &headers).await {

@@ -220,10 +220,11 @@ function Editor(props: {
   const shownProblems = { ...(countProblem && countKeyAt ? { [countKeyAt]: countProblem.message } : {}), ...problems };
   context.problems = shownProblems;
   const profiles = useQuery({ ...accountsQuery, enabled: isAdmin(me) && profilesWanted });
-  // Opening "See as" is the person asking: its read may ask for the password.
-  const wantProfiles = () => {
+  // Opening "See as" is the person asking: its read may ask for the password,
+  // once each time it's opened without them. Focus alone reads without asking.
+  const wantProfiles = (opened: boolean) => {
     setProfilesWanted(true);
-    void client.prefetchQuery(askedAccountsQuery);
+    if (opened && !client.getQueryData(askedAccountsQuery.queryKey)) void client.prefetchQuery(askedAccountsQuery);
   };
   const profileName = seeAs
     ? (profiles.data?.flatMap((a) => a.profiles).find((p) => p.id === seeAs)?.name ?? "")
@@ -398,8 +399,11 @@ function Editor(props: {
           <select
             id={`${formId}-as`}
             value={seeAs}
-            onFocus={wantProfiles}
-            onPointerDown={wantProfiles}
+            onFocus={() => wantProfiles(false)}
+            onPointerDown={() => wantProfiles(true)}
+            onKeyDown={(event) => {
+              if ([" ", "Enter", "ArrowDown", "ArrowUp"].includes(event.key)) wantProfiles(true);
+            }}
             onChange={(event) => setSeeAs(event.target.value)}
           >
             <option value="">{t("preview.yourself", { name: me.profile.name })}</option>

@@ -90,7 +90,7 @@ async fn casting(state: &AppState, headers: &HeaderMap) -> Result<Casting, Box<R
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let casting = match casting(&state, &headers).await {
@@ -117,7 +117,7 @@ pub(crate) async fn get_settings(State(state): State<AppState>, headers: HeaderM
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn change_settings(
     State(state): State<AppState>,
@@ -153,7 +153,7 @@ pub(crate) async fn change_settings(
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list_devices(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let casting = match casting(&state, &headers).await {
@@ -184,7 +184,7 @@ pub(crate) async fn list_devices(State(state): State<AppState>, headers: HeaderM
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "Not an address of the local network, or no device answers there", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn add_device(
     State(state): State<AppState>,
@@ -220,7 +220,7 @@ pub(crate) async fn add_device(
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "No such device", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn forget_device(
     State(state): State<AppState>,
@@ -250,7 +250,7 @@ pub(crate) async fn forget_device(
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list_pairings(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let casting = match casting(&state, &headers).await {
@@ -283,7 +283,7 @@ pub(crate) async fn list_pairings(State(state): State<AppState>, headers: Header
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 404, description = "No such pairing", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn forget_pairing(
     State(state): State<AppState>,

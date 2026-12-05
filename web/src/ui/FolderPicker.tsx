@@ -6,7 +6,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Trans, useTranslation } from "react-i18next";
-import { api, call } from "../api";
+import { api, ASKS, call } from "../api";
 import { Button } from "./Button";
 import { cx } from "./cx";
 import { Icon } from "./Icon";
@@ -17,8 +17,11 @@ const row = "flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-sm p
 
 type Listing = Awaited<ReturnType<typeof listFolders>>;
 
+/** Browsing is the person asking: a lapsed confirmation asks for the password, wherever the picker is. */
 function listFolders(path: string | undefined) {
-  return call(api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } } }));
+  return call(
+    api.GET("/api/v1/folders", { params: { query: path === undefined ? {} : { path } }, headers: { [ASKS]: "1" } }),
+  );
 }
 
 /** The folders above `path`, deepest first, short of the top. */
