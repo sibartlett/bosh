@@ -716,12 +716,15 @@ times watched and last watched, and the Jellyfin-compatible API's
   state right unless a change was missed (it's logged, and put right).
   Both are checks: a run that changed nothing isn't kept as a run, and
   one that did is in Activity → Tasks' History as "Counting what's been
-  watched". A database from before has none until it first runs, a
+  watched". A daily pass that's stopped goes on, next time, after the
+  last show it finished. A database from before has none until it first runs, a
   minute after start; meanwhile every show is worked out as it's read.
 - Built: `catalog::watch_state` (the rule's query, `WATCH_SQL`, which
   every query that reads it has, a test holding them alike), the job, and
   a test that runs a long random sequence of these changes and checks
-  every kept state against the one worked out from nothing kept.
+  every kept state, and the counts, filters and sorts read by it,
+  against the one worked out from nothing kept (`BOSH_WATCH_STEPS` runs
+  it longer).
 
 ## Collections and playlists
 

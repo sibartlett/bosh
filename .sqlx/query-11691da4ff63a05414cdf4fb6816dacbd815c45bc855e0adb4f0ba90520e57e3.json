@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT w.id AS \"id!: Uuid\",\n                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id) AS \"episodes!: i64\"\n                       FROM works w WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)\n                       ORDER BY w.id LIMIT ?2",
+  "query": "SELECT w.id AS \"id!: Uuid\",\n                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id AND e.kind = 'episode') AS \"episodes!: i64\"\n                       FROM works w WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)\n                       ORDER BY w.id LIMIT ?2",
   "describe": {
     "columns": [
       {
@@ -29,5 +29,5 @@
       false
     ]
   },
-  "hash": "0fdafa95b21dc5ac8c725045a782dc2a97213bb6f9a74e86b2d0444d843891ab"
+  "hash": "11691da4ff63a05414cdf4fb6816dacbd815c45bc855e0adb4f0ba90520e57e3"
 }

@@ -164,9 +164,21 @@ impl ShowWatch {
 pub struct WatchKept {
     pub profiles: u64,
     pub shows: u64,
-    /// Asked to stop before the end: the profile it was keeping, to go on
+    /// Asked to stop before the end: the profile it was keeping, and the
+    /// last of its shows finished (none when it hadn't started), to go on
     /// from.
-    pub stopped_at: Option<Uuid>,
+    pub stopped_at: Option<(Uuid, Option<Uuid>)>,
+}
+
+/// One profile's pass of [`Catalog::keep_watch_states`].
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct WatchPass {
+    /// States written that a reader didn't have already.
+    pub written: u64,
+    /// Asked to stop before the end.
+    pub stopped: bool,
+    /// The last show finished, to go on after.
+    pub after: Option<Uuid>,
 }
 
 impl Catalog {
@@ -192,38 +204,43 @@ impl Catalog {
 
     /// Works out and keeps `profile`'s watch state of the shows with none
     /// kept for `access`, or a stale one; with `everything`, of every show
-    /// again. A few thousand episodes at a time, each in a write of its
-    /// own; `stop` is asked between them. How many states it wrote that a
-    /// reader didn't have already (in a pass over every show, those that
-    /// differ: one a reader would have used that was wrong is logged), and
-    /// whether it was stopped before the end. A profile that's gone has
-    /// nothing kept.
+    /// again; the shows after `after` when it's some. A few thousand
+    /// episodes at a time, each in a write of its own; `stop` is asked
+    /// between them. How many states it wrote that a reader didn't have
+    /// already (in a pass over every show, those that differ: one a reader
+    /// would have used that was wrong is logged), whether it was stopped
+    /// before the end, and the last show it finished. A profile that's gone
+    /// has nothing kept.
     pub async fn keep_watch_states(
         &self,
         profile: Uuid,
         access: &Access,
         everything: bool,
+        after: Option<Uuid>,
         stop: &(dyn Fn() -> bool + Sync),
-    ) -> Result<(u64, bool), CatalogError> {
+    ) -> Result<WatchPass, CatalogError> {
         let (libraries, rules) = (access.libraries_json(), access.rules_json());
-        let mut written = 0u64;
-        let mut after: Option<Uuid> = None;
+        let mut pass = WatchPass { after, ..WatchPass::default() };
         loop {
             if stop() {
-                return Ok((written, true));
+                pass.stopped = true;
+                return Ok(pass);
             }
+            let after = pass.after;
             let today = now_ms(&self.context) / 1000;
-            let mut tx = self.db.write().await?;
+            // The shows to work out next, read before the write so counting
+            // them holds no one up: the write works each out again from
+            // what it reads, so one changed meanwhile is still right.
             let candidates: Vec<(Uuid, i64)> = if everything {
                 sqlx::query!(
                     r#"SELECT w.id AS "id!: Uuid",
-                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id) AS "episodes!: i64"
+                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id AND e.kind = 'episode') AS "episodes!: i64"
                        FROM works w WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
                        ORDER BY w.id LIMIT ?2"#,
                     after,
                     SHOWS_PER_WRITE
                 )
-                .fetch_all(&mut *tx)
+                .fetch_all(self.db.read())
                 .await?
                 .into_iter()
                 .map(|r| (r.id, r.episodes))
@@ -231,7 +248,7 @@ impl Catalog {
             } else {
                 sqlx::query!(
                     r#"SELECT w.id AS "id!: Uuid",
-                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id) AS "episodes!: i64"
+                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id AND e.kind = 'episode') AS "episodes!: i64"
                        FROM works w
                        WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)
                          AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.id
@@ -246,7 +263,7 @@ impl Catalog {
                     today,
                     SHOWS_PER_WRITE
                 )
-                .fetch_all(&mut *tx)
+                .fetch_all(self.db.read())
                 .await?
                 .into_iter()
                 .map(|r| (r.id, r.episodes))
@@ -266,6 +283,7 @@ impl Catalog {
             let more = shows.len() < candidates.len()
                 || i64::try_from(candidates.len()).unwrap_or(i64::MAX) >= SHOWS_PER_WRITE;
             let wanted = as_json(&shows);
+            let mut tx = self.db.write().await?;
             // What a reader would have used, to tell what changes.
             let before = if everything {
                 kept_in(&mut tx, profile, access, today, Some(&wanted)).await?
@@ -281,7 +299,7 @@ impl Catalog {
             )
             .execute(&mut *tx)
             .await?;
-            sqlx::query!(
+            let inserted = sqlx::query!(
                 r#"WITH watch_shows AS MATERIALIZED (SELECT DISTINCT unhex(value) AS id FROM json_each(?1)),
 watch_kept AS MATERIALIZED (
     SELECT k.show_id, k.episodes, k.episodes_watched, k.files, k.files_watched, k.seasons, k.times_watched,
@@ -345,7 +363,8 @@ watch AS MATERIALIZED (
                 rules
             )
             .execute(&mut *tx)
-            .await?;
+            .await?
+            .rows_affected();
             let changed = if everything {
                 let after = kept_in(&mut tx, profile, access, today, Some(&wanted)).await?;
                 let differ = after.iter().filter(|(show, state)| before.get(show) != Some(state)).count();
@@ -355,36 +374,39 @@ watch AS MATERIALIZED (
                     // works out: a change the triggers missed.
                     tracing::warn!(shows = wrong, "kept watch states were wrong and are put right");
                 }
-                differ
+                u64::try_from(differ).unwrap_or(u64::MAX)
             } else {
-                shows.len()
+                // None for a profile that's gone.
+                inserted
             };
             tx.commit().await?;
-            written += u64::try_from(changed).unwrap_or(u64::MAX);
+            pass.written += changed;
+            pass.after = Some(last);
             if !more {
                 break;
             }
-            after = Some(last);
         }
-        Ok((written, false))
+        Ok(pass)
     }
 
     /// [`Catalog::keep_watch_states`] for every profile, each as `access`
-    /// says it sees, from the profile `from` on when it's some.
+    /// says it sees; when `from` is some, from its profile on, after its
+    /// show in that profile.
     pub async fn keep_all_watch_states(
         &self,
         access: &dyn ProfileAccess,
         everything: bool,
-        from: Option<Uuid>,
+        from: Option<(Uuid, Option<Uuid>)>,
         stop: &(dyn Fn() -> bool + Sync),
     ) -> Result<WatchKept, CatalogError> {
         let mut kept = WatchKept::default();
         for profile in self.watch_profiles().await? {
-            if from.is_some_and(|from| profile < from) {
+            if from.is_some_and(|(from, _)| profile < from) {
                 continue;
             }
+            let after = from.filter(|(from, _)| *from == profile).and_then(|(_, show)| show);
             if stop() {
-                kept.stopped_at = Some(profile);
+                kept.stopped_at = Some((profile, after));
                 break;
             }
             let seen = match access.access(profile).await {
@@ -395,13 +417,13 @@ watch AS MATERIALIZED (
                     continue;
                 }
             };
-            let (shows, stopped) = self.keep_watch_states(profile, &seen, everything, stop).await?;
-            if shows > 0 {
+            let pass = self.keep_watch_states(profile, &seen, everything, after, stop).await?;
+            if pass.written > 0 {
                 kept.profiles += 1;
-                kept.shows += shows;
+                kept.shows += pass.written;
             }
-            if stopped {
-                kept.stopped_at = Some(profile);
+            if pass.stopped {
+                kept.stopped_at = Some((profile, pass.after));
                 break;
             }
         }
@@ -629,10 +651,13 @@ impl Handler for WatchStates {
                 WATCH_ALL => true,
                 _ => return Err(JobError::give_up("the subject isn't changed or all")),
             };
-            // A pass over every show goes on from the profile it stopped in;
-            // one over those with nothing kept starts again, finding only
-            // what's left.
-            let from = job.checkpoint.as_deref().filter(|_| everything).and_then(|c| Uuid::from_slice(c).ok());
+            // A pass over every show goes on after the show it stopped
+            // after, in the profile it stopped in; one over those with
+            // nothing kept starts again, finding only what's left.
+            let from = job.checkpoint.as_deref().filter(|_| everything).and_then(|c| {
+                let profile = Uuid::from_slice(c.get(..16)?).ok()?;
+                Some((profile, c.get(16..).and_then(|show| Uuid::from_slice(show).ok())))
+            });
             let kept = self
                 .catalog
                 .keep_all_watch_states(self.access.as_ref(), everything, from, &stop)
@@ -645,9 +670,11 @@ impl Handler for WatchStates {
                 job.summary(format!("Watch states of {} shows kept for {} profiles", kept.shows, kept.profiles));
                 tracing::debug!(profiles = kept.profiles, shows = kept.shows, "shows' watch states were kept");
             }
-            if let Some(profile) = kept.stopped_at {
+            if let Some((profile, show)) = kept.stopped_at {
                 if everything {
-                    job.checkpoint(profile.as_bytes()).await?;
+                    let mut checkpoint = profile.as_bytes().to_vec();
+                    checkpoint.extend(show.iter().flat_map(|s| *s.as_bytes()));
+                    job.checkpoint(&checkpoint).await?;
                 }
                 return Ok(Done::Stopped);
             }

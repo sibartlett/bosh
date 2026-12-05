@@ -1,0 +1,33 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT w.id AS \"id!: Uuid\",\n                              (SELECT COUNT(*) FROM works e WHERE e.root_id = w.id AND e.kind = 'episode') AS \"episodes!: i64\"\n                       FROM works w\n                       WHERE w.kind = 'show' AND (?1 IS NULL OR w.id > ?1)\n                         AND NOT EXISTS (SELECT 1 FROM show_watch k WHERE k.profile_id = ?2 AND k.show_id = w.id\n                                           AND k.libraries IS ?3 AND k.rules IS ?4\n                                           AND k.worked_out_on <= date(?5, 'unixepoch')\n                                           AND (k.fresh_until IS NULL OR k.fresh_until > date(?5, 'unixepoch')))\n                       ORDER BY w.id LIMIT ?6",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "episodes!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      true,
+      false
+    ]
+  },
+  "hash": "ae7f30999b6c8f8bb21968d68e349119bd50aab583064a222d280fd81b9ac6f5"
+}

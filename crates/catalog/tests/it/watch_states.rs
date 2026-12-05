@@ -268,17 +268,26 @@ async fn check(catalog: &Catalog, profile: Uuid, access: &Access, step: usize, w
     // The counts are the same state's.
     let counts = catalog.show_counts(access, profile, &shows).await.unwrap();
     assert_eq!(counts, worked_out.iter().map(|(s, w)| (*s, w.counts())).collect::<HashMap<_, _>>());
-    // The sorts are by the same state.
-    for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
-        let keys = catalog.sort_keys(access, profile, &shows, sort, None).await.unwrap();
-        for (show, place) in keys {
-            let w = worked_out.get(&show).copied().unwrap_or_default();
-            let expected = match sort {
-                WorksSort::TimesWatched => SortKey::Int(w.times_watched),
-                WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
-                _ => SortKey::Int(i64::from(w.watched())),
-            };
-            assert_eq!(place.key, expected, "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}");
+    // The sorts are by the same state, in a library or not, and leave out
+    // no show the plain sort lists.
+    for scope in [None, Some(vec![L1]), Some(vec![L2])] {
+        let listed = catalog.sort_keys(access, profile, &shows, WorksSort::Name, scope.clone()).await.unwrap();
+        for sort in [WorksSort::TimesWatched, WorksSort::LastPlayed, WorksSort::Watched] {
+            let keys = catalog.sort_keys(access, profile, &shows, sort, scope.clone()).await.unwrap();
+            let mut sorted: Vec<Uuid> = keys.keys().copied().collect();
+            sorted.sort();
+            let mut plain: Vec<Uuid> = listed.keys().copied().collect();
+            plain.sort();
+            assert_eq!(sorted, plain, "step {step} ({what}): {sort:?} in {scope:?} for {profile} as {access:?}");
+            for (show, place) in keys {
+                let w = worked_out.get(&show).copied().unwrap_or_default();
+                let expected = match sort {
+                    WorksSort::TimesWatched => SortKey::Int(w.times_watched),
+                    WorksSort::LastPlayed => w.last_watched.max(w.last_played).map_or(SortKey::Null, SortKey::Int),
+                    _ => SortKey::Int(i64::from(w.watched())),
+                };
+                assert_eq!(place.key, expected, "step {step} ({what}): {sort:?} of {show} for {profile} as {access:?}");
+            }
         }
     }
     for status in [WatchStatus::NotStarted, WatchStatus::Started, WatchStatus::Watched] {
@@ -324,14 +333,14 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
     // Days gone by since the start, so dates ahead stay ahead.
     let mut gone = 0i64;
     // More with BOSH_WATCH_STEPS, for a longer search.
-    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(120);
+    let steps: usize = std::env::var("BOSH_WATCH_STEPS").ok().and_then(|s| s.parse().ok()).unwrap_or(240);
     for step in 0..steps {
         // Kept before the change, each profile for one of the accesses (a
         // reader with another works it out), so the change meets kept
         // states it must remove.
         for p in PROFILES {
             let filled = accesses[dice.roll(accesses.len())].clone();
-            catalog.keep_watch_states(p, &filled, false, &stop).await.unwrap();
+            catalog.keep_watch_states(p, &filled, false, None, &stop).await.unwrap();
         }
         let profile = dice.pick(&PROFILES);
         let all = episodes(&db).await;
@@ -514,7 +523,7 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
                 // The upkeep, for one of the accesses.
                 let access = accesses[dice.roll(accesses.len())].clone();
                 let everything = dice.roll(3) == 0;
-                catalog.keep_watch_states(profile, &access, everything, &stop).await.unwrap();
+                catalog.keep_watch_states(profile, &access, everything, None, &stop).await.unwrap();
                 "kept again"
             }
         };
@@ -525,7 +534,7 @@ async fn kept_watch_states_stay_what_they_would_be_worked_out_as() {
         }
     }
     // Kept states were read and compared along the way, not only none.
-    assert!(compared > 250, "{compared} kept states compared");
+    assert!(compared > 500, "{compared} kept states compared");
 }
 
 #[tokio::test]
@@ -544,7 +553,7 @@ async fn a_kept_state_goes_stale_when_an_episode_airs() {
     let marks: Vec<(Uuid, Mark)> =
         all.iter().filter(|e| e.as_u128() / 1000 == 1 && **e != tomorrow).map(|e| (*e, Mark::Watched)).collect();
     catalog.mark_many(profile, &marks).await.unwrap();
-    catalog.keep_watch_states(profile, &access, false, &stop).await.unwrap();
+    catalog.keep_watch_states(profile, &access, false, None, &stop).await.unwrap();
     let before = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];
     assert!(catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)));
 
@@ -565,10 +574,26 @@ async fn a_kept_state_goes_when_an_episode_is_dated_ahead() {
     let episode = episode_id(1, 1, 0);
     run(&db, "UPDATE works SET date = ?1 WHERE kind = 'episode' AND root_id = ?2", &[text(&day(-5)), id(show_id(1))])
         .await;
-    catalog.keep_watch_states(profile, &access, false, &stop).await.unwrap();
+    catalog.keep_watch_states(profile, &access, false, None, &stop).await.unwrap();
     let before = catalog.kept_watch_states(&access, profile).await.unwrap()[&show_id(1)];
     run(&db, "UPDATE works SET date = ?1 WHERE id = ?2", &[text(&day(2)), id(episode)]).await;
     assert!(!catalog.kept_watch_states(&access, profile).await.unwrap().contains_key(&show_id(1)));
     let after = catalog.show_watch(&access, profile, &[show_id(1)]).await.unwrap()[&show_id(1)];
     assert_eq!(after.episodes + 1, before.episodes, "the episode no longer counts");
+}
+
+#[tokio::test]
+async fn a_pass_goes_on_after_the_show_it_stopped_after() {
+    let (_dir, _db, catalog, _clock) = setup().await;
+    let access = Access::everything();
+    let profile = PROFILES[0];
+    let from = Some((profile, Some(show_id(2))));
+    catalog.keep_all_watch_states(&catalog::SeesEverything, false, from, &|| false).await.unwrap();
+    let kept = catalog.kept_watch_states(&access, profile).await.unwrap();
+    let mut shows: Vec<Uuid> = kept.keys().copied().collect();
+    shows.sort();
+    assert_eq!(shows, vec![show_id(3), show_id(4)], "only the shows after the second");
+    // A pass stopped at once says where it was, to go on from.
+    let stopped = catalog.keep_all_watch_states(&catalog::SeesEverything, true, from, &|| true).await.unwrap();
+    assert_eq!(stopped.stopped_at, from);
 }

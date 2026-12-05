@@ -130,7 +130,7 @@ pub use tracks::{SubtitleChoice, TrackLike};
 pub use wants::{NewWant, WANT_STATES};
 pub use watch_state::{
     ShowWatch, WATCH_ALL, WATCH_ALL_EVERY, WATCH_CHANGED, WATCH_CHANGED_EVERY, WATCH_SQL, WATCH_STATES, WatchKept,
-    WatchStates,
+    WatchPass, WatchStates,
 };
 pub use watched::{DataField, Mark, Marked, PeopleChange, TIMES_AT_MOST, WatchedMark};
 
