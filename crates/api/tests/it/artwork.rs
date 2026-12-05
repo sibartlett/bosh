@@ -198,6 +198,18 @@ async fn a_picture_is_served_as_wide_as_asked_from_a_few_widths() {
     let made = image::load_from_memory(&made).unwrap();
     assert_eq!((made.width(), made.height()), (320, 480));
     assert_eq!(s.get(&address, Some(&etag)).await.status(), StatusCode::NOT_MODIFIED);
+    // Each card width the web client asks for is cached for a year at its
+    // own address, with a tag of its own.
+    let mut tags = vec![etag];
+    for width in metadata::CARD_WIDTHS {
+        let card = s.get(&format!("/api/v1/works/{work}/artwork/poster?v={hash}&width={width}"), None).await;
+        assert_eq!(card.headers()[header::CACHE_CONTROL], "private, max-age=31536000, immutable");
+        let tag = card.headers()[header::ETAG].to_str().unwrap().to_owned();
+        assert!(!tags.contains(&tag), "{tag}");
+        tags.push(tag);
+        let made = image::load_from_memory(&bytes(card).await).unwrap();
+        assert_eq!(made.width(), *width);
+    }
     // Never wider than it is.
     let whole = s.get(&format!("/api/v1/works/{work}/artwork/poster?width=4000"), None).await;
     assert_eq!(bytes(whole).await, poster);

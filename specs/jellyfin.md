@@ -464,9 +464,16 @@ slow on an Apple TV.
 - **Bounded work**: at most two pictures are resized at once, on the
   processor pool; a picture's size is read from its header first, and one
   over 24 million pixels (or 16,384 on a side) is served as it's stored,
-  never decoded; one that can't be decoded is served as stored too. What's
-  made is kept in `cache/pictures/` ([ops.md](ops.md#clean-up)), shared
-  with the server's own API (`?width=` on its picture addresses).
+  never decoded; one that can't be decoded is served as stored too. So is
+  one whose resize would hold more than 192 MiB at once, the decoded
+  picture and every copy made of it counted (a 16-bit picture near the
+  cap): a picture is made smaller as it's stored and turned as its EXIF
+  says after, so it's never turned at full size. Pictures not in the
+  blob store (a profile's, a channel's logo) are hashed two at a time.
+  What's made is kept in `cache/pictures/` ([ops.md](ops.md#clean-up)),
+  shared with the server's own API (`?width=` on its picture addresses),
+  and a poster's or still's card widths are made there as it's fetched
+  ([catalog.md](catalog.md#artwork)).
 - **Not yet**: `/Persons/{name}/Images`, `/Genres/{name}/Images`,
   `/Studios/{name}/Images` and the like by name: people's photos are
   reached by their ids, and genres and studios have no pictures.

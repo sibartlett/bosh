@@ -9,6 +9,7 @@
 import { Link } from "react-router";
 import { useTranslation } from "react-i18next";
 import { Picture } from "../browse";
+import { sized } from "../pictures";
 import { Icon } from "../ui";
 import { madeKind, type Collection, type Playlist } from "./data";
 import { kindWord } from "./rules";
@@ -103,7 +104,7 @@ export function PlaylistCover({ playlist, className }: { playlist: Pick<Playlist
       aria-hidden="true"
     >
       {shown.map((picture, i) => (
-        <img key={i} src={picture.address} alt="" loading="lazy" decoding="async" />
+        <img key={i} src={picture.address} {...sized(picture, "auto, 160px")} alt="" loading="lazy" decoding="async" />
       ))}
     </span>
   );

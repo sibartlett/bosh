@@ -13,6 +13,7 @@ import { api, call, type HomeRow, type Me, type WorkInfo } from "./api";
 import { AddLibrary } from "./addLibrary";
 import { isAdmin, librariesQuery, useScanning } from "./shell";
 import { fillEvery, Picture, PosterCard, Shelf, ShelfSkeleton } from "./browse";
+import { wideWidths } from "./pictures";
 import { HomeStatus } from "./homeStatus";
 import { useArrivals } from "./scanStatus";
 import { buttonClass, EmptyState, Icon, Problem, Skeleton, Stale } from "./ui";
@@ -334,7 +335,15 @@ function HomeCarousel({ items, libraries }: { items: HomeFeature[]; libraries: {
         }}
       >
         {work.backdrop && (
-          <Picture key={work.backdrop.address} className="backdrop" src={work.backdrop.address} eager />
+          <Picture
+            key={work.backdrop.address}
+            className="backdrop"
+            src={work.backdrop.address}
+            srcWidth={work.backdrop.width}
+            widths={wideWidths}
+            sizes="100vw"
+            eager
+          />
         )}
         <div className="feature-top">
           <p className="feature-library">{name ? t("hero.newIn", { library: name }) : t("hero.recentlyAdded")}</p>

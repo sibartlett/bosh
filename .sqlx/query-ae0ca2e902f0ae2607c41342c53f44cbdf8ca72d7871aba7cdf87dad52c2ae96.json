@@ -1,0 +1,62 @@
+{
+  "db_name": "SQLite",
+  "query": "WITH top AS MATERIALIZED (\n                   SELECT lw.library_id, lw.work_id, lw.added, lower(w.sort_title) AS title\n                   FROM library_works lw JOIN works w ON w.id = lw.work_id\n                   WHERE lw.parent_id IS NULL\n               ), shown AS (\n                   SELECT work_id FROM (\n                       SELECT work_id, ROW_NUMBER() OVER (PARTITION BY library_id\n                                                          ORDER BY added DESC, work_id DESC) AS n\n                       FROM top WHERE added IS NOT NULL)\n                   WHERE n <= ?5\n                   UNION\n                   SELECT work_id FROM (\n                       SELECT work_id, ROW_NUMBER() OVER (PARTITION BY library_id ORDER BY title, work_id) AS n\n                       FROM top)\n                   WHERE n <= ?5\n               )\n               SELECT a.id AS \"id!: Uuid\", a.work_id AS \"work!: Uuid\", a.kind AS \"kind!\", a.url AS \"url!\"\n               FROM shown s JOIN artwork a ON a.work_id = s.work_id\n               WHERE a.kind IN ('poster', 'square') AND a.chosen = 1 AND a.blob IS NULL AND a.url IS NOT NULL\n                 AND (a.fetch_retry_at IS NULL OR a.fetch_retry_at <= ?1 OR a.fetch_retry_at > ?1 + ?4)\n                 AND a.id NOT IN (SELECT unhex(value) FROM json_each(?2))\n                 AND NOT EXISTS (SELECT 1 FROM json_each(?6) h WHERE a.url LIKE h.value ESCAPE '\\')\n               ORDER BY a.fetch_tier, a.id LIMIT ?3",
+  "describe": {
+    "columns": [
+      {
+        "name": "id!: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "work!: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "work_id"
+          }
+        }
+      },
+      {
+        "name": "kind!",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "url!",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "artwork",
+            "name": "url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true
+    ]
+  },
+  "hash": "ae0ca2e902f0ae2607c41342c53f44cbdf8ca72d7871aba7cdf87dad52c2ae96"
+}
