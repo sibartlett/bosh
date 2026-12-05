@@ -1,0 +1,124 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS \"id: Uuid\", c.name, c.region, c.twin, c.number, c.group_id AS \"group_id: Uuid\",\n                      c.quality, c.logo_url IS NOT NULL AS \"logo!: bool\", c.offline,\n                      EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)\n                          AS \"favorite!: bool\"\n               FROM live_channels c\n               WHERE c.shown = 1\n                 AND (?2 IS NULL OR hex(c.group_id) IN (SELECT value FROM json_each(?2)))\n                 AND (?3 IS NULL OR c.group_id = ?3)\n                 AND (?4 = 0 OR c.id IN (SELECT channel_id FROM live_favorites WHERE profile_id = ?1))\n                 AND (?5 = 0 OR c.id IN (SELECT channel_id FROM live_recent WHERE profile_id = ?1 AND watched > ?6))\n                 AND (?7 IS NULL OR IFNULL(c.search_name, lower(c.name)) LIKE ?7 ESCAPE '\\' OR c.number = ?8)\n                 AND (?11 = 0 OR c.id IN (SELECT channel_id FROM live_plays WHERE day > ?12))\n                 AND (?13 IS NULL OR c.id = ?13)\n               ORDER BY CASE WHEN ?5 = 1 THEN\n                            -(SELECT r.watched FROM live_recent r WHERE r.profile_id = ?1 AND r.channel_id = c.id)\n                        WHEN ?11 = 1 THEN\n                            -(SELECT SUM(p.plays) FROM live_plays p WHERE p.channel_id = c.id AND p.day > ?12)\n                        ELSE c.rank END, c.rank\n               LIMIT ?9 OFFSET ?10",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "region",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "region"
+          }
+        }
+      },
+      {
+        "name": "twin",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "twin"
+          }
+        }
+      },
+      {
+        "name": "number",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "name": "group_id: Uuid",
+        "ordinal": 5,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "group_id"
+          }
+        }
+      },
+      {
+        "name": "quality",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "quality"
+          }
+        }
+      },
+      {
+        "name": "logo!: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "offline",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "offline"
+          }
+        }
+      },
+      {
+        "name": "favorite!: bool",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 13
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "2747e08b48765f1195a606bc00c2d4bfabbb292ac3cb46e56f48bafa84b33525"
+}

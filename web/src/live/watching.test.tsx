@@ -215,9 +215,10 @@ test("with no connection free, who holds them is shown, and Take over asks again
       };
     },
   });
-  // Opened by its address alone: no name until it plays.
+  // Opened by its address alone: its row, asked for by id, names it.
   start("/live/watch/ch101");
-  expect(await screen.findByRole("heading", { name: "No connection free for this channel" })).toBeTruthy();
+  const busy = await screen.findByRole("heading", { name: /^No connection free for/ });
+  expect(busy.textContent).toBe("No connection free for Seven");
   expect(screen.getByText(/Kim · Living room TV/)).toBeTruthy();
   expect(screen.getByText("A recording is never taken over")).toBeTruthy();
   await userEvent.click(screen.getByRole("button", { name: "Take over the connection playing 501 Sky News" }));
@@ -227,9 +228,7 @@ test("with no connection free, who holds them is shown, and Take over asks again
     unknown
   >;
   expect(second.take_over).toBe("k1");
-  await waitFor(() =>
-    expect(screen.queryByRole("heading", { name: "No connection free for this channel" })).toBeNull(),
-  );
+  await waitFor(() => expect(screen.queryByRole("heading", { name: /^No connection free for/ })).toBeNull());
 });
 
 test("a session the server ends says why", async () => {
@@ -805,4 +804,45 @@ test("a pin the server refuses isn't sent again by the next, and is drawn unpinn
   );
   expect(pinned).toEqual(["g5"]);
   await waitFor(() => expect(within(picker).getByRole("button", { name: "Pin Group 3" })).toBeTruthy());
+});
+
+test("twins from two regions show their region beside the name, except under that region's heading", async () => {
+  const twin = (n: number, region: string, group: string) =>
+    channel(n, { id: `ch${n}`, name: "BBC 1 HD", region, twin: true, group });
+  const ae = channel(102, { name: "A&E HD", region: "CA", twin: false });
+  const now = Date.now() - 10 * 60_000;
+  const rowOf = (c: ReturnType<typeof channel>) => ({ channel: c, programs: [program("News", now, 60)] });
+  signedIn(
+    {
+      "GET /api/v1/live/groups": () => ({
+        status: 200,
+        body: {
+          favorites: 2,
+          recent: 0,
+          items: [groupView("g1", "ENGLISH", 2, { region: "CA" }), groupView("g2", "GENERAL", 1, { region: "UK" })],
+        },
+      }),
+      "GET /api/v1/live/guide": (_, url) => {
+        const out =
+          url.searchParams.get("favorites") === "true"
+            ? [twin(101, "CA", "g1"), twin(201, "UK", "g2")]
+            : url.searchParams.get("group") === "g1"
+              ? [twin(101, "CA", "g1"), ae]
+              : [twin(201, "UK", "g2")];
+        return { status: 200, body: { rows: out.map(rowOf), total: out.length, next: null } };
+      },
+    },
+    member,
+  );
+  start("/live");
+  // In Favorites, under no region, each says its own.
+  expect(await screen.findByRole("link", { name: "Watch 101 BBC 1 HD, Canada" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch 201 BBC 1 HD, United Kingdom" })).toBeTruthy();
+  // Under CA's and UK's headings, it isn't repeated; a name no other region has never says it.
+  expect(screen.getByRole("link", { name: "Watch 101 BBC 1 HD" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch 201 BBC 1 HD" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "Watch 102 A&E HD" })).toBeTruthy();
+  const tags = (code: string) => screen.getAllByText(code, { selector: "abbr" }).length;
+  expect(tags("CA")).toBe(3); // ENGLISH's pill and heading, and the favorite
+  expect(tags("UK")).toBe(3); // GENERAL's pill and heading, and the favorite
 });

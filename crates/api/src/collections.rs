@@ -1272,7 +1272,7 @@ async fn set_rows_of(
     match place {
         RowPlace::Library(library) => crate::libraries::publish(state, library),
         RowPlace::Home => {
-            state.hub.publish(crate::events::Event::works_changed(None));
+            state.hub.publish(crate::events::Event::works_changed_anywhere());
         }
     }
     rows_of(state, language, viewer, place).await

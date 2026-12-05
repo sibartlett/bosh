@@ -443,6 +443,7 @@ and balance; numbers that change in place (times, counts) are tabular.
 | to 900px | A work's credits drop to one column |
 | 1310px and up | Library grids hold six posters |
 | TV browsers | Samsung's and LG's (by their browser's name, or the mockup's switch), and any browser a game controller has connected to (for the tab, as `?tv`): text a step larger (`2xs` 13px to `lg` 20px, titles unchanged); a 1920-wide screen lays out as 1280, half as large again; the sidebar keeps to its icons (88px), a library whose icon another shares adding its initial, and opens over the page when focus reaches it, on the page you're in (Left from a film lands on Movies, never on the logo); no casting (the cast menu and Play's ▾ are hidden: it's the TV; From the start, which the ▾ holds elsewhere, is a button of its own); the Home hero is shorter, its title a step smaller and its story two lines, so Continue Watching shows on the first screen; Continue Watching's × appears only on the card with focus, as the queue's Move and Remove appear only on the row with focus; Who's watching? takes the whole screen (no sidebar or Light or dark) in one row of 120px faces. See [Focus and keyboard](#focus-and-keyboard) |
+| Up to 500px tall, from 681px wide | A phone on its side: the sidebar keeps to its icons whatever was chosen (its control goes until the window is tall again), and Live TV's guide takes the height ([On phones and short windows](#live-tv)) |
 | Container queries | Components that sit in narrow places (Light or dark in the setup foot, the scan status) reflow by their own width |
 
 ### The player
@@ -2374,12 +2375,32 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   the date under it in `muted`), **Now**, and Find a channel; then the
   groups as pills (All channels, Favorites with a star, Recently watched,
   then the server's groups), the chosen one `tint`.
-  On phones the day folds into the groups' row: Find a channel and Now
-  first, then ‹ Today › (the date for screen readers) with the pills
-  scrolling beside it, so the guide starts higher.
-- **Channel logos**: the provider's picture; drawn here as initials on a
-  `tint` or profile tone, `radius-xs`, so a missing logo still reads as
-  that channel. Grayscale at 60% when the channel is offline.
+  On phones and in short windows the head and these controls fold into
+  one toolbar ([On phones and short windows](#live-tv), below).
+- **Channel logos** sit in one plate, the same shape everywhere: 8:5,
+  `radius-xs`, a 1px `line` inner edge. The provider's picture is fitted
+  **whole** (contained, never cropped), inset by 7% of the plate's width
+  (2px at least), so a wide wordmark, a tall crest and an emblem over its
+  name all show whole. The picture is placed in the plate's box with
+  both sides set, not sized by max-width and max-height, which a grid or
+  flex box can leave unresolved, cropping it. Without a picture, the
+  channel's initials on a `tint` or profile tone, in the same box.
+  Grayscale at 60% when the channel is offline. Sizes, by the plate's
+  width: 48px in lists, the player's guide band, Casting, Watched most
+  and the phone guide; 56px in the player's top bar; 64px in the guide;
+  80px on a TV; 112px as the channel card's stand-in picture and 176px in
+  a program's detail.
+- **The plate follows the logo.** What decides it is the logo's outer
+  edge (the opaque pixels next to transparent ones), where it meets the
+  plate. The server works this out once, when it fetches the picture:
+  - **mostly white or light** (a logo drawn for dark screens): the deep
+    plate, `night-raised`, in both themes;
+  - **mostly dark ink** (drawn for light screens): the light plate,
+    `#f7f7f0`, in both themes;
+  - **colors, or a box of its own** (no transparency at its edge): the
+    theme's `sunken`, so it sits in the page as the initials do;
+  - **light and dark both** (a quarter of the edge or more each): the
+    mid gray, `#85857f`, where both still read (#272).
 
 **The guide.** One bordered `raised` panel (`radius-lg`) that scrolls both
 ways inside itself, up to the window's height less the head.
@@ -2393,10 +2414,11 @@ ways inside itself, up to the window's height less the head.
   and Recently watched first (the profile's), then the groups in the
   server's order. A section's heading spans what's in view.
 - **A row** is 64px: the logo, number (`muted`, tabular) and name, and a
-  star (Favorites) at the right of the 220px channel cell. Phones narrow it
-  to 76px: the logo over the number.
+  star (Favorites) at the right of the 220px channel cell. A twin (two
+  shown channels from different regions with one name) adds its region's
+  tag after the name. Phones narrow the cell to 88px (below).
 - **A program** is a `sunken` cell, `radius-sm`, its width its length
-  (5.2px a minute; 4 on phones, 6 on TVs): the title in `ink` medium, then
+  (5.2px a minute; 5 on phones, 6 on TVs): the title in `ink` medium, then
   the start time (or "18 min left" while on) and the episode in `muted`;
   the work's still at 72×40 where the cell is 240px or wider (from 47 minutes on the desktop),
   so a half hour keeps its words; New and Live
@@ -2405,17 +2427,94 @@ ways inside itself, up to the window's height less the head.
   `primary-strong`, and a 3px `accent` progress bar along its foot. Past:
   no fill, the title in `ink-soft`. A program begun before the left edge
   slides its words in to stay readable. A conflict: a 1px `caution` inner
-  edge.
+  edge. An offline channel's programs keep the panel's fill (`raised`)
+  with a `line` edge, so the now line behind them doesn't cross their
+  words.
+- **Too short for words.** Everywhere (phones, the desk and the TV), a
+  program under 56px wide (12 minutes on a phone, 11 on the desk, 10 on
+  a TV) has no room for words. Two or more in a row are one cell: "+3"
+  over its start time, a `line-control` outline, no fill (on now: the
+  on-now fill and progress). It's named for what it holds ("3 short
+  programs, 9:00–9:15 PM: Market Minute, Headlines, Weather") and opens
+  them as a menu (a sheet on phones), "9:00–9:15 PM on Ledger Business",
+  a row each (title, times, length), each opening its detail. One alone
+  keeps its cell, drawn the same way (the outline, no fill) with a 4px
+  `muted` dot for its words, named and opened as any program. A
+  recording shows on both: the alone cell's dot becomes the recording
+  mark's 8px `record` dot, and a run that holds one puts the mark before
+  its "+3". A clash keeps its `caution` edge on either, and a program's
+  address focuses the run that holds it. A past program clipped at the
+  left edge is a program like any other: once it's under 56px it has no
+  words.
 - **The recording mark**: a `record` dot before the title, with the word
   in the program's detail.
 - **No guide** is a hatch of `sunken` stripes with "No guide" across the
   row; where a guide runs out, "The guide ends here" from that point. The
   hatch means "nothing to show", never decoration.
-- Today opens at the half hour at least 30 minutes before now, so what's
-  on keeps its title; another day at 6 PM. **Now**
+- Today opens at the half hour at least 30 minutes before now (on phones,
+  the half hour at or before now), so what's on keeps its title; another
+  day at 6 PM. **Now**
   scrolls back and focuses what's on. A line under the panel says how many
   channels there are, how far the guide reaches, and that times are this
   device's (the browser's clock and time zone).
+
+**On phones and short windows.** The guide takes the screen: on a
+390px phone it starts about a fifth of the way down (it was two fifths),
+and on a phone on its side four rows show (it was one).
+
+- **The head is the tabs.** On phones the page's head is the Guide,
+  Channels and Recordings track alone, full width, 36px; the title stays
+  for screen readers, as do the icon chip's words. On every Live TV
+  page, so moving between the tabs doesn't jump.
+- **One toolbar** under it, 40px controls 8px apart:
+  - **Show** (the group): a pill with the chosen group's name (Favorites
+    with its star, a region's tag) and a ▾, taking the room left. It
+    opens the groups as a sheet: All channels, Favorites, Recently
+    watched, then the groups, each with its count, the chosen one `tint`
+    with a tick. With many groups it opens Groups, the picker. Gone for a
+    profile with one group.
+  - **The day**: "Today ▾", opening the guide's days as a sheet (the day
+    and the date), the chosen one ticked. No ‹ ›: a day is one tap from
+    the sheet.
+  - **Now**, as above.
+  - **Find**, a 40px round button with the search icon. It opens the
+    field over the row (Show and the day give way) with **Done** at its
+    end, which clears it and closes it (the field has no clear of its
+    own). While something is typed, the
+    field stays open.
+- **The panel fills the window** down to the bottom bar, edge to edge, so
+  the page itself doesn't scroll: the controls above stay put and the
+  guide scrolls both ways inside. The time row is 30px, a section's
+  heading 30px. The line on how many channels and how far the guide
+  reaches moves inside, after the last row.
+- **A row** is 62px; the channel cell 88px, centered: the logo's plate
+  (48px), then the number (`muted`, 600, tabular) and the name
+  (`ink-soft`) as one block in `2xs`, on two lines at most, never cut to
+  half a word on one. A twin shows its region's tag (`2xs`) in place of
+  the name, which its twin shares ("101 US", "104 UK"); its
+  name says the region ("World 24, United Kingdom"). No star (the program
+  detail and the channel grid have it).
+- **Offline** is a mark, not a word: the plate gray, with an 18px
+  `raised` disc at its corner holding the offline icon. The word stays in
+  the cell's name ("Watch 203 Racing Live, offline").
+- **A program** shows its title on up to two lines (`sm`, medium), then
+  the time on one (`2xs`): a half hour (150px) keeps "Football: City v
+  United" whole. A cell under 120px wide (a short one, or one begun
+  before the left edge as the guide scrolls) drops the time line and
+  gives the title three lines. No New or Live tags and no picture: they're in
+  the program's name and its detail.
+- **A phone on its side, or any window 500px tall or less** (from 681px
+  wide): the sidebar keeps to its icons (72px), the head's tabs lead the
+  toolbar's row (Show at most 220px, at its right with the day, Now and
+  Find), and the panel fills the window under it. The page's top padding
+  is 8px, and the time row's corner is empty (the toolbar names the
+  day). Rows are 52px with a 172px channel cell: the 48px plate, the
+  number over the name, no star. The time scale is the desk's.
+- **Menus** are sheets from the bottom on phones, dialogs on paper
+  elsewhere (`radius-lg`, 400px): a 52px row each, the chosen one `tint`
+  with a `primary-strong` tick; focus starts on the chosen row.
+- **Not on a TV** (`?tv`) or the desk: their head, controls and guide are
+  as above. What's shared is the logo's plate.
 
 **The channel grid** (`#live/channels`): the same sections as cards in a
 grid, for zapping, each channel once (in its first section: a favorite
@@ -2602,7 +2701,13 @@ channels) or every group.
   heads and the picker, but not inside a region's own list, where it goes
   without saying. A channel's name loses its region prefix the same way
   ("US: Iravel" is "Iravel"); the provider's own name stays the feed's,
-  in the lineup.
+  in the lineup. When two channels' cleaned names are the same from
+  different regions ("BBC 1 HD" from UK and CA), each wears its region
+  tag before its name in guide rows, channel cards and the player's top
+  line, except under its own region's heading. Over the picture the tag
+  is white at 18% on the scrim. The lineup editor (Settings → Live TV →
+  Channels) is the exception: it lists hidden channels and every region,
+  so each channel with a region wears its tag there.
 - **The picker** (`dialog.lv-picker-dlg`, a sheet on phones):
   - **Groups**, and a search, "Find a group or a region".
   - Your channels, Favorites and Every channel ("1,653, by number").
@@ -2641,8 +2746,8 @@ channels) or every group.
   all 312 in Sport"; a group or what Find found, 60 at a time ("Showing
   60 of 412", Show 60 more).
 
-**TV mode** (`html.tv`): rows 92px and a 300px channel column, a 56px
-logo; the cell with focus lifts with a `tint` fill and the 4px ring;
+**TV mode** (`html.tv`): rows 92px and a 300px channel column, an 80px
+logo plate; the cell with focus lifts with a `tint` fill and the 4px ring;
 the arrows move through the guide as on a keyboard (tv.js takes over at
 its edges, to the toolbar and the sidebar); the player's guide band
 reaches 70% with 72px rows. Groups is the same picker, with 56px rows,

@@ -212,6 +212,9 @@ pub struct AppChannelQuery {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppChannel {
     pub id: Uuid,
+    /// Its name cleaned of its region (live.md#channels-and-feeds), with
+    /// the region after it, "BBC 1 HD (UK)", when another channel has the
+    /// name from another region: apps show no region of their own.
     pub name: String,
     pub number: Option<String>,
     pub group: Option<Uuid>,
@@ -236,6 +239,7 @@ pub struct AppChannelPage {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppProgram {
     pub channel: Uuid,
+    /// As [`AppChannel::name`].
     pub channel_name: String,
     pub channel_number: Option<String>,
     /// The channel's logo's version, as [`AppChannel::logo`].
@@ -382,7 +386,9 @@ impl Live {
         let limit = i64_of(query.limit.clamp(1, APP_CHANNELS_AT_MOST));
         let offset = i64_of(query.offset);
         let rows = sqlx::query!(
-            r#"SELECT c.id AS "id: Uuid", c.name, c.number, c.group_id AS "group_id: Uuid", c.offline,
+            r#"SELECT c.id AS "id: Uuid",
+                      CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END AS "name!: String",
+                      c.number, c.group_id AS "group_id: Uuid", c.offline,
                       c.logo_url AS "logo?: String",
                       EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?1 AND f.channel_id = c.id)
                           AS "favorite!: bool"
@@ -448,7 +454,9 @@ impl Live {
     /// Channel `id`, if `seeing` sees it.
     pub async fn app_channel(&self, seeing: &Seeing, id: Uuid) -> Result<Option<AppChannel>, LiveError> {
         let row = sqlx::query!(
-            r#"SELECT c.id AS "id: Uuid", c.name, c.number, c.group_id AS "group_id: Uuid", c.offline, c.shown,
+            r#"SELECT c.id AS "id: Uuid",
+                      CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END AS "name!: String",
+                      c.number, c.group_id AS "group_id: Uuid", c.offline, c.shown,
                       c.logo_url AS "logo?: String",
                       EXISTS (SELECT 1 FROM live_favorites f WHERE f.profile_id = ?2 AND f.channel_id = c.id)
                           AS "favorite!: bool"
@@ -501,7 +509,8 @@ impl Live {
         }
         let ids = hex_json(channels);
         let rows = sqlx::query!(
-            r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.number AS channel_number,
+            r#"SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
+                          AS "channel_name!: String", c.number AS channel_number,
                       c.logo_url AS "channel_logo?: String",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
                       p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
@@ -568,7 +577,8 @@ impl Live {
         let mut rows = Vec::new();
         for (at, max_start) in windows.iter().copied().enumerate() {
             rows = sqlx::query!(
-                r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.number AS channel_number,
+                r#"SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
+                          AS "channel_name!: String", c.number AS channel_number,
                       c.logo_url AS "channel_logo?: String",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,
                       p.year, p.new, p.live, p.rating, p.series_id, p.episode_id, p.work_id AS "work: Uuid"
@@ -721,7 +731,8 @@ impl Live {
         start: i64,
     ) -> Result<Option<AppProgram>, LiveError> {
         let row = sqlx::query!(
-            r#"SELECT c.id AS "channel: Uuid", c.name AS channel_name, c.number AS channel_number,
+            r#"SELECT c.id AS "channel: Uuid", CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END
+                          AS "channel_name!: String", c.number AS channel_number,
                       c.logo_url AS "channel_logo?: String", c.shown,
                       c.group_id AS "group_id: Uuid",
                       p.start, p.stop, p.title, p.subtitle, p.description, p.categories, p.season, p.episode,

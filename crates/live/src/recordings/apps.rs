@@ -179,7 +179,8 @@ impl Recordings {
     /// The airing each rule `asker` sees was made from, by rule.
     pub async fn rule_airings(&self, asker: &Asker) -> Result<HashMap<Uuid, RuleAiring>, LiveError> {
         let rows = sqlx::query!(
-            r#"SELECT r.id AS "id: Uuid", r.channel_id AS "channel: Uuid", r.start, c.name AS "name?: String",
+            r#"SELECT r.id AS "id: Uuid", r.channel_id AS "channel: Uuid", r.start, 
+                      CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END AS "name?: String",
                       r.series_id
                FROM live_rules r LEFT JOIN live_channels c ON c.id = r.channel_id
                WHERE (?1 OR r.profile_id = ?2)"#,

@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT id AS \"id: Uuid\", name, number, group_id AS \"group_id: Uuid\", shown, hidden, offline,\n                      guide AS \"guide: Uuid\", guide_channel, set_name, set_number, set_group AS \"set_group: Uuid\",\n                      set_guide AS \"set_guide: Uuid\", logo_url IS NOT NULL AS \"logo!: bool\"\n               FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
+  "query": "SELECT id AS \"id: Uuid\", name, region, twin, number, group_id AS \"group_id: Uuid\", shown, hidden, offline,\n                      guide AS \"guide: Uuid\", guide_channel, set_name, set_number, set_group AS \"set_group: Uuid\",\n                      set_guide AS \"set_guide: Uuid\", logo_url IS NOT NULL AS \"logo!: bool\"\n               FROM live_channels WHERE id IN (SELECT unhex(value) FROM json_each(?1))",
   "describe": {
     "columns": [
       {
@@ -26,8 +26,30 @@
         }
       },
       {
-        "name": "number",
+        "name": "region",
         "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "region"
+          }
+        }
+      },
+      {
+        "name": "twin",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_channels",
+            "name": "twin"
+          }
+        }
+      },
+      {
+        "name": "number",
+        "ordinal": 4,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -38,7 +60,7 @@
       },
       {
         "name": "group_id: Uuid",
-        "ordinal": 3,
+        "ordinal": 5,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -49,7 +71,7 @@
       },
       {
         "name": "shown",
-        "ordinal": 4,
+        "ordinal": 6,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -60,7 +82,7 @@
       },
       {
         "name": "hidden",
-        "ordinal": 5,
+        "ordinal": 7,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -71,7 +93,7 @@
       },
       {
         "name": "offline",
-        "ordinal": 6,
+        "ordinal": 8,
         "type_info": "Integer",
         "origin": {
           "Table": {
@@ -82,7 +104,7 @@
       },
       {
         "name": "guide: Uuid",
-        "ordinal": 7,
+        "ordinal": 9,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -93,7 +115,7 @@
       },
       {
         "name": "guide_channel",
-        "ordinal": 8,
+        "ordinal": 10,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -104,7 +126,7 @@
       },
       {
         "name": "set_name",
-        "ordinal": 9,
+        "ordinal": 11,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -115,7 +137,7 @@
       },
       {
         "name": "set_number",
-        "ordinal": 10,
+        "ordinal": 12,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -126,7 +148,7 @@
       },
       {
         "name": "set_group: Uuid",
-        "ordinal": 11,
+        "ordinal": 13,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -137,7 +159,7 @@
       },
       {
         "name": "set_guide: Uuid",
-        "ordinal": 12,
+        "ordinal": 14,
         "type_info": "Blob",
         "origin": {
           "Table": {
@@ -148,7 +170,7 @@
       },
       {
         "name": "logo!: bool",
-        "ordinal": 13,
+        "ordinal": 15,
         "type_info": "Integer",
         "origin": "Expression"
       }
@@ -158,6 +180,8 @@
     },
     "nullable": [
       false,
+      false,
+      true,
       false,
       true,
       true,
@@ -173,5 +197,5 @@
       false
     ]
   },
-  "hash": "a78dc79e5b8143f024c146ce7153b4b5a5c889f3fde4e5e195faf36277dbe0e8"
+  "hash": "dc8926d169664482c980c8a8b1bdef6d13e8ec25945765a8ec99eb6d868d1d24"
 }

@@ -402,8 +402,9 @@ impl Fetcher {
         Ok(())
     }
 
-    /// Tells of the pictures fetched: each library holding a work that has
-    /// one now, and each box set, so only those who see them refresh.
+    /// Tells of the pictures fetched: the libraries holding a work that
+    /// has one now, in one change, and whether a work in none has; and
+    /// each box set; so only those who see them refresh, once.
     async fn announce(&self, owners: HashSet<ArtworkOwner>) {
         if owners.is_empty() {
             return;
@@ -415,12 +416,13 @@ impl Fetcher {
                 ArtworkOwner::BoxSet(set) => self.announcer.send(WorksChange::BoxSet(set)),
             }
         }
+        if works.is_empty() {
+            return;
+        }
         match self.catalog.libraries_holding(&works).await {
-            Ok(libraries) => {
-                for library in libraries {
-                    self.announcer.send(WorksChange::Pictures(library));
-                }
-            }
+            Ok(holding) => self
+                .announcer
+                .send(WorksChange::Pictures { libraries: holding.libraries, elsewhere: holding.elsewhere }),
             // The pictures are kept; pages show them as they're next read.
             Err(err) => tracing::warn!("the libraries of the pictures fetched can't be read: {err}"),
         }

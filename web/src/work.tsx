@@ -50,9 +50,12 @@ import { languageName, subtitleLabel } from "./subtitles";
 import { Picture } from "./browse";
 import { wideWidths } from "./pictures";
 import {
+  announce,
   Button,
   controlClass,
   Dialog,
+  DialogCancel,
+  DialogFoot,
   Field,
   fieldsOf,
   Icon,
@@ -1445,24 +1448,8 @@ export function MoreMenu(props: {
       >
         <FixBody work={work} current={tmdb} onClose={close} onDone={onDone} />
       </Dialog>
-      <Dialog
-        open={dialog === "edit"}
-        onClose={close}
-        title={t("edit.title")}
-        className="adm-dialog wide"
-        description={t("edit.description")}
-      >
-        <EditBody work={work} onClose={close} />
-      </Dialog>
-      <Dialog
-        open={dialog === "art"}
-        onClose={close}
-        title={t("art.title")}
-        className="adm-dialog wide"
-        description={t("art.description")}
-      >
-        <ArtworkBody work={work} onClose={close} />
-      </Dialog>
+      {dialog === "edit" && <EditDialog work={work} onClose={close} />}
+      {dialog === "art" && <ArtworkDialog work={work} onClose={close} />}
     </div>
   );
 }
@@ -1709,16 +1696,6 @@ function fieldLabel(field: string): string {
     : field;
 }
 
-/** That a field was saved: "Saved sort title.", a sentence of each field's own; one the client doesn't know, as the server names it. */
-function savedWords(field: string): string {
-  const key = `work:edit.savedField.${field}`;
-  return i18n.exists(key)
-    ? t(
-        key as `work:edit.savedField.${"title" | "sort_title" | "original_title" | "date" | "content_rating" | "genres" | "tagline" | "summary"}`,
-      )
-    : t("work:edit.saved", { label: field });
-}
-
 /** A field's value as its control shows it: genres joined by commas, which `valueOf` splits on, in every language. */
 function valueText(value: unknown): string {
   if (Array.isArray(value)) return value.map(String).join(", ");
@@ -1741,12 +1718,27 @@ function shortDay(ms: number): string {
   return date(ms, { dateStyle: "medium" });
 }
 
+/** What Save does to a field: nothing, back to the value it replaced, or a value of the owner's. */
+type FieldChange = null | { revert: true } | { set: unknown };
+
+/** What `text` in the field asks for, against what's saved. */
+function changeOf(info: FieldInfo, text: string): FieldChange {
+  const shown = valueText(info.value);
+  const value = valueOf(info.field, text);
+  if (valueText(value) === shown) return null;
+  // Back to the value the edit replaced: Use TMDB's, or typed out again.
+  if (info.source === "owner" && info.replaced && valueText(value) === valueText(info.replaced.value))
+    return { revert: true };
+  return { set: value };
+}
+
 /**
- * Edit details: each field saved as it's left, becoming the owner's and
- * staying through refreshes; the value an edit replaced is kept, and one
- * press goes back to it.
+ * Edit details: a draft of the work's fields, written all at once on
+ * Save (DESIGN.md#saving-in-a-dialog). A field changed becomes the owner's
+ * and stays through refreshes; the value an edit replaced is kept, and its
+ * Use TMDB's puts it back in the form, to go back on Save.
  */
-function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
+function EditDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
   const { t } = useTranslation("work");
   const client = useQueryClient();
   const key = ["fields", work.id];
@@ -1755,96 +1747,186 @@ function EditBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) 
     queryFn: () => call(api.GET("/api/v1/works/{id}/fields", { params: { path: { id: work.id } } })),
     staleTime: 0,
   });
-  // The last change, said in the language shown: none yet, a field saved
-  // or gone back, or nothing after a failure (its field says why).
-  const [said, setSaid] = useState<{ field: string; revert: boolean } | "failed" | null>(null);
+  // What's typed in each field, where it differs from what's saved.
+  const [draft, setDraft] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const change = useMutation({
-    mutationFn: (body: { field: string; set?: unknown; revert?: true }) =>
-      call(
+  const form = useRef<HTMLFormElement>(null);
+  const loaded = fields.data;
+  const textOf = (info: FieldInfo) => draft[info.field] ?? valueText(info.value);
+  const changes = (loaded?.fields ?? [])
+    .map((info) => [info, changeOf(info, textOf(info))] as const)
+    .filter((pair): pair is readonly [FieldInfo, NonNullable<FieldChange>] => pair[1] !== null);
+  const provider = loaded?.provider;
+  const save = useMutation({
+    // What's sent is fixed when Save is pressed; the fields are read-only while it saves.
+    mutationFn: (sent: typeof changes) => {
+      const set: Record<string, unknown> = {};
+      const revert: string[] = [];
+      for (const [info, change] of sent) {
+        if ("revert" in change) revert.push(info.field);
+        else set[info.field] = change.set;
+      }
+      // Every field in one request, written all or none.
+      return call(
         api.PATCH("/api/v1/works/{id}/fields", {
           params: { path: { id: work.id } },
-          body: (body.revert
-            ? { revert: [body.field] }
-            : { set: { [body.field]: body.set } }) as components["schemas"]["FieldsChange"],
+          body: { set, revert } as components["schemas"]["FieldsChange"],
         }),
-      ),
-    onSuccess: (answer: WorkFields, body) => {
+      );
+    },
+    onSuccess: (answer: WorkFields, sent) => {
       client.setQueryData(key, answer);
       void client.invalidateQueries({ queryKey: ["work", work.id] });
-      setSaid({ field: body.field, revert: !!body.revert });
-      setErrors(({ [body.field]: _, ...rest }) => rest);
+      const title = valueText(answer.fields.find((f) => f.field === "title")?.value) || work.title;
+      const named = andList(sent.map(([info]) => fieldLabel(info.field).toLocaleLowerCase(locale())));
+      onClose();
+      announce(t("edit.savedFields", { title, fields: named }));
     },
-    onError: (error, body) => {
-      const why = error instanceof Failure ? (Object.values(error.fields)[0] ?? error.message) : error.message;
-      setErrors((now) => ({ ...now, [body.field]: why }));
-      setSaid("failed");
+    onError: (error) => {
+      if (error instanceof Failure && Object.keys(error.fields).length > 0) {
+        setErrors(error.fields);
+        requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+      }
     },
   });
-  if (fields.error && !fields.data) return <Problem error={fields.error} retry={() => void fields.refetch()} />;
-  if (!fields.data) return <Spinner />;
-  const provider = fields.data.provider;
+  const press = () => {
+    if (changes.length === 0 || save.isPending || !loaded) return;
+    // Checked first: a work keeps a title.
+    const title = loaded.fields.find((f) => f.field === "title");
+    if (title && !textOf(title).trim()) {
+      const from = title.replaced?.source === "provider" ? providerName(provider) : null;
+      setErrors({ title: from ? t("edit.needsTitleFrom", { provider: from }) : t("edit.needsTitle") });
+      requestAnimationFrame(() => form.current?.querySelector<HTMLElement>("[aria-invalid=true]")?.focus());
+      return;
+    }
+    save.reset();
+    save.mutate(changes);
+  };
+  const type = (field: string, text: string) => {
+    setDraft((now) => ({ ...now, [field]: text }));
+    setErrors(({ [field]: _, ...rest }) => rest);
+  };
+  const keepMine = (info: FieldInfo) => {
+    setDraft(({ [info.field]: _, ...rest }) => rest);
+    setErrors(({ [info.field]: _, ...rest }) => rest);
+  };
+  const otherProblem = save.error && !(save.error instanceof Failure && Object.keys(save.error.fields).length > 0);
   return (
-    <>
-      <form className="meta-form" noValidate onSubmit={(event) => event.preventDefault()}>
-        {fields.data.fields.map((info) => (
-          <FieldRow
-            // A value the server answered with starts the field afresh.
-            key={`${info.field}:${JSON.stringify(info.value)}:${info.source}`}
-            info={info}
-            provider={provider}
-            error={errors[info.field]}
-            onSave={(value) => change.mutate({ field: info.field, set: value })}
-            onRevert={() => change.mutate({ field: info.field, revert: true })}
-          />
-        ))}
-      </form>
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted" aria-live="polite">
-          {said === null
-            ? t("edit.saveAsYouGo")
-            : said === "failed"
-              ? null
-              : said.revert
-                ? t("edit.wentBack", { label: fieldLabel(said.field) })
-                : savedWords(said.field)}
-        </p>
-        <Button kind="primary" onClick={onClose}>
-          {t("done")}
-        </Button>
-      </div>
-    </>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("edit.title")}
+      className="adm-dialog wide"
+      description={t("edit.description")}
+      closeButton
+      editor={{
+        dirty: changes.length > 0,
+        saving: save.isPending,
+        discard: t("edit.discard", { title: work.title }),
+      }}
+    >
+      {fields.error && !loaded ? (
+        <Problem error={fields.error} retry={() => void fields.refetch()} />
+      ) : !loaded ? (
+        <Spinner />
+      ) : (
+        <form
+          ref={form}
+          className="meta-form"
+          noValidate
+          onSubmit={(event) => event.preventDefault()}
+          onKeyDown={(event) => {
+            // Enter in a one-line field is Save.
+            const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+            if (event.key !== "Enter" || !(event.target instanceof HTMLInputElement) || composing) return;
+            event.preventDefault();
+            press();
+          }}
+        >
+          {loaded.fields.map((info) => (
+            <FieldRow
+              // A value the server answered with starts the field afresh.
+              key={`${info.field}:${JSON.stringify(info.value)}:${info.source}`}
+              info={info}
+              provider={provider}
+              text={textOf(info)}
+              change={changeOf(info, textOf(info))}
+              error={errors[info.field]}
+              saving={save.isPending}
+              onType={(text) => type(info.field, text)}
+              onUseReplaced={() => info.replaced && type(info.field, valueText(info.replaced.value))}
+              onKeepMine={() => keepMine(info)}
+            />
+          ))}
+        </form>
+      )}
+      {otherProblem && <Problem error={save.error} />}
+      <DialogFoot sticky>
+        <DialogCancel>{t("cancel")}</DialogCancel>
+        <SaveButton changed={changes.length > 0} saving={save.isPending} onSave={press} />
+      </DialogFoot>
+    </Dialog>
+  );
+}
+
+/** Save: grayed out but still focusable until something changes; "Saving…" while it works. */
+function SaveButton(props: { changed: boolean; saving: boolean; onSave: () => void }) {
+  const { t } = useTranslation("work");
+  return (
+    <Button
+      kind="primary"
+      aria-disabled={!props.changed || props.saving}
+      aria-busy={props.saving || undefined}
+      onClick={() => {
+        if (props.changed && !props.saving) props.onSave();
+      }}
+    >
+      {props.saving ? (
+        <>
+          <Spinner />
+          {t("saving")}
+        </>
+      ) : (
+        t("save")
+      )}
+    </Button>
   );
 }
 
 function FieldRow(props: {
   info: FieldInfo;
   provider?: string | null;
+  text: string;
+  change: FieldChange;
   error?: string;
-  onSave: (value: unknown) => void;
-  onRevert: () => void;
+  saving: boolean;
+  onType: (text: string) => void;
+  onUseReplaced: () => void;
+  onKeepMine: () => void;
 }) {
   const { info, provider } = props;
   const { t } = useTranslation("work");
   const id = useId();
-  const shown = valueText(info.value);
-  const [draft, setDraft] = useState(shown);
   const label = fieldLabel(info.field);
-  const save = () => {
-    const value = valueOf(info.field, draft);
-    if (valueText(value) !== shown) props.onSave(value);
-  };
   const replaced = info.replaced;
   const from = replaced ? sourceName(replaced.source, provider) : null;
+  const goingBack = props.change !== null && "revert" in props.change;
+  // Focus follows what it pressed, which goes: to Keep mine, else the field.
+  const focusAfter = (selector: string) =>
+    requestAnimationFrame(() =>
+      (document.querySelector<HTMLElement>(`[id="${id}-source"] ${selector}`) ?? document.getElementById(id))?.focus(),
+    );
   const control = {
     id,
-    value: draft,
-    "aria-describedby": `${id}-source${props.error ? ` ${id}-error` : ""}`,
+    value: props.text,
+    "aria-describedby": `${props.error ? `${id}-error ` : ""}${id}-source`,
     "aria-invalid": props.error ? (true as const) : undefined,
     className: controlClass,
-    onChange: (event: { target: { value: string } }) => setDraft(event.target.value),
-    onBlur: save,
+    readOnly: props.saving,
+    onChange: (event: { target: { value: string } }) => props.onType(event.target.value),
   };
+  const useWord =
+    replaced?.source === "provider" ? t("edit.useProvider", { provider: providerName(provider) }) : t("edit.goBack");
   return (
     <div className="flex flex-col gap-1.5">
       <label htmlFor={id} className="text-sm font-semibold text-ink-soft">
@@ -1853,14 +1935,7 @@ function FieldRow(props: {
       {info.field === "summary" ? (
         <textarea {...control} rows={5} dir="auto" />
       ) : (
-        <input
-          {...control}
-          type={info.field === "date" ? "date" : "text"}
-          dir="auto"
-          onKeyDown={(event) => {
-            if (event.key === "Enter") save();
-          }}
-        />
+        <input {...control} type={info.field === "date" ? "date" : "text"} dir="auto" />
       )}
       {props.error && (
         <span id={`${id}-error`} className="flex items-start gap-1.5 text-sm text-danger">
@@ -1868,8 +1943,30 @@ function FieldRow(props: {
           {props.error}
         </span>
       )}
-      <p id={`${id}-source`} className={info.source === "owner" ? "source is-override" : "source"}>
-        {info.source === "owner" ? (
+      <p id={`${id}-source`} className={info.source === "owner" && !goingBack ? "source is-override" : "source"}>
+        {info.source === "owner" && goingBack && replaced && from ? (
+          <>
+            <span>
+              {replaced.source === "provider"
+                ? t("edit.goesBackProvider", {
+                    provider: providerName(provider),
+                    value: valueText(replaced.value) || t("edit.nothing"),
+                  })
+                : t("edit.goesBack", { from, value: valueText(replaced.value) || t("edit.nothing") })}
+            </span>
+            <Button
+              kind="quiet"
+              disabled={props.saving}
+              onClick={() => {
+                props.onKeepMine();
+                focusAfter("[data-use-replaced]");
+              }}
+              data-keep-mine
+            >
+              {t("edit.keepMine")}
+            </Button>
+          </>
+        ) : info.source === "owner" ? (
           <>
             <Icon name="pencil" />
             <span>
@@ -1879,15 +1976,23 @@ function FieldRow(props: {
                 ` ${t("edit.replaced", { from, value: valueText(replaced.value) || t("edit.nothing") })}`}
             </span>
             {replaced && (
-              <Button kind="quiet" onClick={props.onRevert}>
-                {replaced.source === "provider"
-                  ? t("edit.useProvider", { provider: providerName(provider) })
-                  : t("edit.goBack")}
+              <Button
+                kind="quiet"
+                disabled={props.saving}
+                data-use-replaced
+                onClick={() => {
+                  props.onUseReplaced();
+                  focusAfter("[data-keep-mine]");
+                }}
+              >
+                {useWord}
               </Button>
             )}
           </>
         ) : (
-          <span>{shown ? t("edit.from", { source: sourceName(info.source, provider) }) : t("edit.notSet")}</span>
+          <span>
+            {valueText(info.value) ? t("edit.from", { source: sourceName(info.source, provider) }) : t("edit.notSet")}
+          </span>
         )}
       </p>
     </div>
@@ -1906,9 +2011,9 @@ function pictureLabel(option: components["schemas"]["ArtworkOptionInfo"], provid
 /**
  * Choose artwork: the poster and backdrop, each a grid of what the work
  * has, by language where the provider says, with the automatic choice
- * first. A choice saves at once.
+ * first. Choices are a draft, written together on Save.
  */
-function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
+function ArtworkDialog({ work, onClose }: { work: WorkDetail; onClose: () => void }) {
   const { t } = useTranslation("work");
   const client = useQueryClient();
   const art = useQuery({
@@ -1917,36 +2022,35 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
     staleTime: 0,
   });
   const [tab, setTab] = useState("poster");
-  const [said, setSaid] = useState("");
+  // Each kind chosen anew: a picture's id, or null for the automatic choice.
+  const [draft, setDraft] = useState<Record<string, string | null>>({});
   const ids = useId();
   const provider = work.ids.find((id) => id.provider === "tmdb") ? "tmdb" : "provider";
-  const choose = useMutation({
-    mutationFn: (to: { kind: string; option: string | null }) =>
+  const kinds = art.data?.kinds ?? [];
+  const savedOf = (k: ArtworkKind) => (k.by_owner ? (k.options.find((o) => o.chosen)?.id ?? null) : null);
+  const changed = kinds.filter((k) => k.kind in draft && draft[k.kind] !== savedOf(k));
+  const save = useMutation({
+    mutationFn: () =>
       call(
-        api.PUT("/api/v1/works/{id}/artwork/{kind}", {
-          params: { path: { id: work.id, kind: to.kind } },
-          body: { option: to.option },
+        api.PATCH("/api/v1/works/{id}/artwork", {
+          params: { path: { id: work.id } },
+          body: { choose: Object.fromEntries(changed.map((k) => [k.kind, draft[k.kind] ?? null])) },
         }),
       ),
-    onSuccess: (_, to) => {
-      void art.refetch();
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ["artwork", work.id] });
       void client.invalidateQueries({ queryKey: ["work", work.id] });
-      const poster = to.kind === "poster";
-      setSaid(
-        to.option
-          ? poster
-            ? t("art.posterChosen")
-            : t("art.backdropChosen")
-          : poster
-            ? t("art.posterLeft")
-            : t("art.backdropLeft"),
-      );
+      const shown = changed.filter((k) => draft[k.kind] != null).map((k) => k.kind);
+      const auto = changed.filter((k) => draft[k.kind] == null).map((k) => k.kind);
+      const words = [t("art.saved")];
+      if (shown.length > 1) words.push(t("art.bothShow"));
+      else if (shown[0]) words.push(shown[0] === "poster" ? t("art.posterShows") : t("art.backdropShows"));
+      if (auto.length > 1) words.push(t("art.bothAuto"));
+      else if (auto[0]) words.push(auto[0] === "poster" ? t("art.posterAuto") : t("art.backdropAuto"));
+      onClose();
+      announce(words.join(" "));
     },
-    onError: (error) => setSaid(error.message),
   });
-  if (art.error && !art.data) return <Problem error={art.error} retry={() => void art.refetch()} />;
-  if (!art.data) return <Spinner />;
-  const kinds = art.data.kinds;
   const move = (event: KeyboardEvent<HTMLDivElement>) => {
     const at = kinds.findIndex((k) => k.kind === tab);
     const by = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
@@ -1958,48 +2062,66 @@ function ArtworkBody({ work, onClose }: { work: WorkDetail; onClose: () => void 
     document.getElementById(`${ids}-tab-${next.kind}`)?.focus();
   };
   return (
-    <>
-      <div className="art-tabs" role="tablist" aria-label={t("art.kind")} onKeyDown={move}>
-        {kinds.map((k) => (
-          <button
-            key={k.kind}
-            type="button"
-            role="tab"
-            id={`${ids}-tab-${k.kind}`}
-            aria-selected={tab === k.kind}
-            aria-controls={`${ids}-panel-${k.kind}`}
-            tabIndex={tab === k.kind ? 0 : -1}
-            onClick={() => setTab(k.kind)}
-          >
-            {k.kind === "poster" ? t("art.poster") : t("art.backdrop")}
-          </button>
-        ))}
-      </div>
-      {kinds.map((k) => (
-        <div
-          key={k.kind}
-          role="tabpanel"
-          id={`${ids}-panel-${k.kind}`}
-          aria-labelledby={`${ids}-tab-${k.kind}`}
-          hidden={tab !== k.kind}
-        >
-          <ArtGrid
-            kind={k}
-            provider={provider}
-            busy={choose.isPending}
-            onChoose={(option) => choose.mutate({ kind: k.kind, option })}
-          />
-        </div>
-      ))}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted" aria-live="polite">
-          {said}
-        </p>
-        <Button kind="primary" onClick={onClose}>
-          {t("done")}
-        </Button>
-      </div>
-    </>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("art.title")}
+      className="adm-dialog wide"
+      description={t("art.description")}
+      closeButton
+      editor={{
+        dirty: changed.length > 0,
+        saving: save.isPending,
+        discard: t("art.discard", { title: work.title }),
+      }}
+    >
+      {art.error && !art.data ? (
+        <Problem error={art.error} retry={() => void art.refetch()} />
+      ) : !art.data ? (
+        <Spinner />
+      ) : (
+        <>
+          <div className="art-tabs" role="tablist" aria-label={t("art.kind")} onKeyDown={move}>
+            {kinds.map((k) => (
+              <button
+                key={k.kind}
+                type="button"
+                role="tab"
+                id={`${ids}-tab-${k.kind}`}
+                aria-selected={tab === k.kind}
+                aria-controls={`${ids}-panel-${k.kind}`}
+                tabIndex={tab === k.kind ? 0 : -1}
+                onClick={() => setTab(k.kind)}
+              >
+                {k.kind === "poster" ? t("art.poster") : t("art.backdrop")}
+              </button>
+            ))}
+          </div>
+          {kinds.map((k) => (
+            <div
+              key={k.kind}
+              role="tabpanel"
+              id={`${ids}-panel-${k.kind}`}
+              aria-labelledby={`${ids}-tab-${k.kind}`}
+              hidden={tab !== k.kind}
+            >
+              <ArtGrid
+                kind={k}
+                provider={provider}
+                busy={save.isPending}
+                chosen={k.kind in draft ? (draft[k.kind] ?? null) : savedOf(k)}
+                onChoose={(option) => setDraft((now) => ({ ...now, [k.kind]: option }))}
+              />
+            </div>
+          ))}
+        </>
+      )}
+      {save.error && <Problem error={save.error} />}
+      <DialogFoot sticky>
+        <DialogCancel>{t("cancel")}</DialogCancel>
+        <SaveButton changed={changed.length > 0} saving={save.isPending} onSave={() => save.mutate()} />
+      </DialogFoot>
+    </Dialog>
   );
 }
 
@@ -2007,11 +2129,14 @@ function ArtGrid({
   kind,
   provider,
   busy,
+  chosen,
   onChoose,
 }: {
   kind: ArtworkKind;
   provider: string;
   busy: boolean;
+  /** The picture checked in the draft, or null for the automatic choice. */
+  chosen: string | null;
   onChoose: (option: string | null) => void;
 }) {
   const name = useId();
@@ -2022,7 +2147,7 @@ function ArtGrid({
     <fieldset className={`art-grid art-${kind.kind}`} disabled={busy}>
       <legend className="sr-only">{label}</legend>
       <label className="art-opt">
-        <input type="radio" name={name} checked={!kind.by_owner} onChange={() => onChoose(null)} />
+        <input type="radio" name={name} checked={chosen === null} onChange={() => onChoose(null)} />
         <span className="art-auto">
           <Icon name="refresh" />
         </span>
@@ -2036,7 +2161,7 @@ function ArtGrid({
           <input
             type="radio"
             name={name}
-            checked={kind.by_owner && option.chosen}
+            checked={chosen === option.id}
             onChange={() => onChoose(option.id)}
             aria-label={`${pictureLabel(option, provider)}${option.width && option.height ? `, ${option.width} × ${option.height}` : ""}`}
           />

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_settings SET names_cleaned = ?1 WHERE id = 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "b33adcfa987465a62b589ce3d0853c65f0677715b7cc95796e36ce2c91a56e2f"
+}

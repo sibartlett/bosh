@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", p.name AS profile_name,\n                      r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT c.name FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r JOIN profiles p ON p.id = r.profile_id\n               WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)\n               ORDER BY r.created",
+  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", p.name AS profile_name,\n                      r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r JOIN profiles p ON p.id = r.profile_id\n               WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)\n               ORDER BY r.created",
   "describe": {
     "columns": [
       {
@@ -180,5 +180,5 @@
       true
     ]
   },
-  "hash": "50e50943d99207a18c42accf3ca97bd86f0a1cf7d6f0185a8446503179d0ebcc"
+  "hash": "a27b99c309f143d0d29d7f700816e08d19eb8b4fc3cc0ce0e189b3effa34655e"
 }

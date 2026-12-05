@@ -312,7 +312,47 @@ impl Catalog {
     /// clears the owner's choice, so the picture is chosen as
     /// catalog.md#artwork says. False if the work has no such picture.
     pub async fn choose_artwork(&self, work: Uuid, kind: &str, option: Option<Uuid>) -> Result<bool, CatalogError> {
+        self.choose_artworks(work, &[(kind, option)]).await
+    }
+
+    /// Makes each of `choices` (a kind, and its picture or `None`) as
+    /// [`Catalog::choose_artwork`] does, all or none: false, with nothing
+    /// changed, if the work has no such picture for any of them.
+    pub async fn choose_artworks(&self, work: Uuid, choices: &[(&str, Option<Uuid>)]) -> Result<bool, CatalogError> {
         let mut tx = self.db.write().await?;
+        let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, work)
+            .fetch_optional(&mut *tx)
+            .await?
+            .is_some();
+        // Nothing to choose writes nothing.
+        if !exists || choices.is_empty() {
+            return Ok(exists);
+        }
+        for &(kind, option) in choices {
+            if !self.choose_in(&mut tx, work, kind, option).await? {
+                // Dropped unwritten: nothing chosen.
+                return Ok(false);
+            }
+        }
+        // A provider's picture it no longer lists was kept only while shown.
+        crate::artwork::drop_unlisted(&mut tx, work).await?;
+        let seq = next_seq(&mut tx).await?;
+        sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// One choice of [`Catalog::choose_artworks`], in its transaction; false
+    /// if the work has no such picture.
+    async fn choose_in(
+        &self,
+        tx: &mut Transaction<'static, Sqlite>,
+        work: Uuid,
+        kind: &str,
+        option: Option<Uuid>,
+    ) -> Result<bool, CatalogError> {
         if let Some(option) = option {
             let Some(picture) = sqlx::query!(
                 "SELECT url, blob, width, height, language FROM artwork
@@ -321,16 +361,16 @@ impl Catalog {
                 work,
                 kind
             )
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?
             else {
                 return Ok(false);
             };
             sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             sqlx::query!("UPDATE artwork SET chosen = 0 WHERE work_id = ?1 AND kind = ?2", work, kind)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             let id = self.context.new_id();
             sqlx::query!(
@@ -349,18 +389,11 @@ impl Catalog {
                 picture.width,
                 picture.height
             )
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await?;
         } else {
-            let exists = sqlx::query_scalar!(r#"SELECT 1 AS "x!: i64" FROM works WHERE id = ?1"#, work)
-                .fetch_optional(&mut *tx)
-                .await?
-                .is_some();
-            if !exists {
-                return Ok(false);
-            }
             sqlx::query!("DELETE FROM artwork WHERE work_id = ?1 AND kind = ?2 AND source = 'owner'", work, kind)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
             let best = sqlx::query_scalar!(
                 r#"SELECT id AS "id!: Uuid" FROM artwork WHERE work_id = ?1 AND kind = ?2
@@ -369,19 +402,12 @@ impl Catalog {
                 work,
                 kind
             )
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut **tx)
             .await?;
             sqlx::query!("UPDATE artwork SET chosen = (id IS ?3) WHERE work_id = ?1 AND kind = ?2", work, kind, best)
-                .execute(&mut *tx)
+                .execute(&mut **tx)
                 .await?;
         }
-        // A provider's picture it no longer lists was kept only while shown.
-        crate::artwork::drop_unlisted(&mut tx, work).await?;
-        let seq = next_seq(&mut tx).await?;
-        sqlx::query!("UPDATE works SET revision = revision + 1, seq = ?2 WHERE id = ?1", work, seq)
-            .execute(&mut *tx)
-            .await?;
-        tx.commit().await?;
         Ok(true)
     }
 

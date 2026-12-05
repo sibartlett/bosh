@@ -10,7 +10,7 @@ use live_api::{SubscriptionState, provider_of};
 use uuid::Uuid;
 
 use crate::jobs::backoff;
-use crate::names::clean_group;
+use crate::names::clean_name;
 use crate::{GROUPS_AT_MOST, LARGE_CHANNELS, LARGE_GROUPS, Live, LiveError, MISSING_FOR};
 
 /// The integration a playlist's guide address is read with, and its
@@ -159,7 +159,7 @@ impl Live {
             }
             // Another provider's group of the same name, else one of the
             // same cleaned name and region, else a new one.
-            let (name, region) = clean_group(source);
+            let (name, region) = clean_name(source);
             let found: Option<Uuid> = match sqlx::query_scalar!(
                 r#"SELECT group_id AS "id: Uuid" FROM live_group_sources WHERE source_name = ?1 LIMIT 1"#,
                 source

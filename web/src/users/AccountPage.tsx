@@ -16,7 +16,7 @@ import { PlaceLine, PlacesCredit } from "../places";
 import { AreaHead, AskFirst, asError, aboutFields, fieldError, Section, useFlash, useSay } from "../settings/common";
 import { ageOf, clampTo, limitsQuery, ratingsQuery } from "../limits/data";
 import { librariesQuery } from "../shell/Shell";
-import { Badge, Button, cx, Dialog, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
+import { Badge, Button, cx, Dialog, DialogCancel, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import {
   accountsQuery,
   accountSessionsQuery,
@@ -297,6 +297,7 @@ function NewPassword({ account, onClose }: { account: Account; onClose: () => vo
       key={held.key}
       open
       onClose={held.onClose}
+      editor={{ saving: set.isPending }}
       title={t("password.title", { name })}
       description={t("password.lede", { name })}
     >
@@ -313,9 +314,7 @@ function NewPassword({ account, onClose }: { account: Account; onClose: () => vo
         />
         {set.error && !aboutFields(set.error) && <Problem error={asError(set.error)} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button kind="quiet" onClick={onClose} disabled={set.isPending}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={set.isPending && t("password.setting")}>
             {t("password.confirm")}
           </Button>

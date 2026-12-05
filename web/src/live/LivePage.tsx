@@ -43,6 +43,7 @@ import {
   type View,
 } from "./guide/views";
 import { ChannelLogo, RegionTag } from "./parts";
+import { twinRegion } from "./region";
 import { timeOfDay } from "./player/data";
 import { NoProvider } from "./Providers";
 import { marksOf, rulesQuery, scheduleQuery, useRecords } from "./recordings/data";
@@ -577,7 +578,7 @@ function GuidePage({
               <ul>
                 {popular.map((row) => {
                   const c = row.channel;
-                  const label = c.number ? `${c.number} ${c.name}` : c.name;
+                  const region = twinRegion(c);
                   const on = row.programs.find((p) => p.start <= now && now < p.stop);
                   return (
                     <li key={c.id}>
@@ -587,7 +588,11 @@ function GuidePage({
                       >
                         <ChannelLogo id={c.id} name={c.name} logo={c.logo} offline={c.offline} className="lv-logo" />
                         <span>
-                          <b>{label}</b>
+                          <b>
+                            {c.number && `${c.number} `}
+                            <RegionTag region={region} className="lv-region" />
+                            {c.name}
+                          </b>
                           <small>
                             {on ? on.title : row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}
                           </small>

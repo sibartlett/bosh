@@ -15,7 +15,8 @@ import { count } from "../../format";
 import { useRemote } from "../../remote/socket";
 import { Icon } from "../../ui";
 import { useChannelCasts, watchGoesTo } from "../cast";
-import { ChannelLogo, RegionTag } from "../parts";
+import { ChannelLogo } from "../parts";
+import { RegionTag, spokenName, twinRegion } from "../region";
 import { ProgramPicture } from "../picture";
 import { programLine, timeOfDay } from "../player/data";
 import { airingKey, type Recording } from "../recordings/data";
@@ -215,6 +216,7 @@ function GridSection(props: {
           <Card
             key={row.channel.id}
             row={row}
+            under={section.region ?? null}
             now={props.now}
             star={props.stars.get(row.channel.id) ?? row.channel.favorite}
             onStar={props.onStar}
@@ -249,6 +251,8 @@ function GridSection(props: {
 
 function Card(props: {
   row: GuideRow;
+  /** The region of the group the card is under, which its region chip doesn't repeat. */
+  under: string | null;
   now: number;
   star: boolean;
   onStar: (channel: ChannelView, on: boolean) => void;
@@ -261,7 +265,9 @@ function Card(props: {
   const watchTo = watchGoesTo(useRemote())?.name ?? null;
   const castOn = casting.get(channel.id)?.name ?? null;
   const { on, next } = onAndNext(props.row.programs, props.now);
-  const label = channel.number ? `${channel.number} ${channel.name}` : channel.name;
+  const spoken = spokenName(channel, props.under);
+  const label = channel.number ? `${channel.number} ${spoken}` : spoken;
+  const region = twinRegion(channel, props.under);
   const left = on ? Math.max(1, Math.round((on.stop - props.now) / MINUTE)) : 0;
   const pct = on ? Math.round(((props.now - on.start) / (on.stop - on.start)) * 100) : 0;
   const line = on ? programLine(on) : null;
@@ -324,7 +330,11 @@ function Card(props: {
           )}
         </span>
         <span className="lv-card-text">
-          <small className="lv-card-ch">{label}</small>
+          <small className="lv-card-ch">
+            {channel.number && `${channel.number} `}
+            <RegionTag region={region} className="lv-region" />
+            {channel.name}
+          </small>
           <strong>{on ? on.title : props.row.programs.length === 0 ? t("guide.noGuide") : t("grid.nothing")}</strong>
           <small>{on ? `${line ? `${line} · ` : ""}${t("guide.left", { count: left })}` : " "}</small>
         </span>
@@ -347,7 +357,7 @@ function Card(props: {
         type="button"
         className="lv-star on-art"
         aria-pressed={props.star}
-        aria-label={props.star ? t("guide.unstar", { name: channel.name }) : t("guide.star", { name: channel.name })}
+        aria-label={props.star ? t("guide.unstar", { name: spoken }) : t("guide.star", { name: spoken })}
         title={props.star ? t("guide.unstarShort") : t("guide.starShort")}
         onClick={() => props.onStar(channel, !props.star)}
       >

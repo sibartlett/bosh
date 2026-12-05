@@ -1,4 +1,5 @@
-//! What Live TV reads from names: a group's region, a channel's time-shift
+//! What Live TV reads from names: a group's or a channel's region (by
+//! [`clean_name`] and [`clean_channel`]), a channel's time-shift
 //! marker and its name without its quality, and names compared loosely
 //! with a guide's. Taken from Pley's Live TV.
 
@@ -21,14 +22,71 @@ pub fn split_region(name: &str) -> Option<(&str, &str)> {
 }
 
 /// A group's name as people see it, and its region: "UK| Sport" is
-/// "Sport", region UK. A group without a name is "Other".
-pub fn clean_group(source: &str) -> (String, Option<String>) {
+/// "Sport", region UK. A group without a name is "Other". Channels'
+/// names are cleaned by the stricter [`clean_channel`].
+pub fn clean_name(source: &str) -> (String, Option<String>) {
     match split_region(source) {
         Some((region, rest)) => (rest.to_owned(), Some(region.to_owned())),
         None if source.trim().is_empty() => (String::new(), None),
         None => (source.trim().to_owned(), None),
     }
 }
+
+/// A channel's name as people see it, and its region: as [`clean_name`],
+/// but only when the prefix is a country, ISO 3166-1 alpha-2 or alpha-3,
+/// or UK (live.md#channels-and-feeds). "CA| A&E HD" is "A&E HD", region
+/// CA; "BBC: Earth" and "NFL: RedZone" keep their names. Groups keep the
+/// looser rule: their regions are what a large lineup is chosen by.
+pub fn clean_channel(source: &str) -> (String, Option<String>) {
+    match split_region(source) {
+        Some((region, rest)) if is_country_code(region) => (rest.to_owned(), Some(region.to_owned())),
+        _ => (source.trim().to_owned(), None),
+    }
+}
+
+/// Whether `code` is a country as providers prefix names with it: ISO
+/// 3166-1 alpha-2 or alpha-3, in capitals, or UK. SD and TV are Sudan's
+/// and Tuvalu's, but in a name they're a quality and a word ("[SD] BBC
+/// One"), so they're never taken for a country.
+pub fn is_country_code(code: &str) -> bool {
+    !matches!(code, "SD" | "TV") && country_of(code).is_some()
+}
+
+/// The ISO 3166-1 alpha-2 code of the country `code` names: itself, its
+/// alpha-3 code's ("CAN" is CA), or GB for UK. What two regions are
+/// compared by.
+pub fn country_of(code: &str) -> Option<&'static str> {
+    if code == "UK" {
+        return Some("GB");
+    }
+    COUNTRIES.split_ascii_whitespace().find_map(|pair| {
+        let (two, three) = pair.split_once('=')?;
+        (two == code || three == code).then_some(two)
+    })
+}
+
+/// ISO 3166-1, every country as alpha-2=alpha-3 (alpha-2 from tzdata's
+/// iso3166.tab).
+const COUNTRIES: &str = concat!(
+    "AD=AND AE=ARE AF=AFG AG=ATG AI=AIA AL=ALB AM=ARM AO=AGO AQ=ATA AR=ARG AS=ASM AT=AUT AU=AUS AW=ABW ",
+    "AX=ALA AZ=AZE BA=BIH BB=BRB BD=BGD BE=BEL BF=BFA BG=BGR BH=BHR BI=BDI BJ=BEN BL=BLM BM=BMU BN=BRN ",
+    "BO=BOL BQ=BES BR=BRA BS=BHS BT=BTN BV=BVT BW=BWA BY=BLR BZ=BLZ CA=CAN CC=CCK CD=COD CF=CAF CG=COG ",
+    "CH=CHE CI=CIV CK=COK CL=CHL CM=CMR CN=CHN CO=COL CR=CRI CU=CUB CV=CPV CW=CUW CX=CXR CY=CYP CZ=CZE ",
+    "DE=DEU DJ=DJI DK=DNK DM=DMA DO=DOM DZ=DZA EC=ECU EE=EST EG=EGY EH=ESH ER=ERI ES=ESP ET=ETH FI=FIN ",
+    "FJ=FJI FK=FLK FM=FSM FO=FRO FR=FRA GA=GAB GB=GBR GD=GRD GE=GEO GF=GUF GG=GGY GH=GHA GI=GIB GL=GRL ",
+    "GM=GMB GN=GIN GP=GLP GQ=GNQ GR=GRC GS=SGS GT=GTM GU=GUM GW=GNB GY=GUY HK=HKG HM=HMD HN=HND HR=HRV ",
+    "HT=HTI HU=HUN ID=IDN IE=IRL IL=ISR IM=IMN IN=IND IO=IOT IQ=IRQ IR=IRN IS=ISL IT=ITA JE=JEY JM=JAM ",
+    "JO=JOR JP=JPN KE=KEN KG=KGZ KH=KHM KI=KIR KM=COM KN=KNA KP=PRK KR=KOR KW=KWT KY=CYM KZ=KAZ LA=LAO ",
+    "LB=LBN LC=LCA LI=LIE LK=LKA LR=LBR LS=LSO LT=LTU LU=LUX LV=LVA LY=LBY MA=MAR MC=MCO MD=MDA ME=MNE ",
+    "MF=MAF MG=MDG MH=MHL MK=MKD ML=MLI MM=MMR MN=MNG MO=MAC MP=MNP MQ=MTQ MR=MRT MS=MSR MT=MLT MU=MUS ",
+    "MV=MDV MW=MWI MX=MEX MY=MYS MZ=MOZ NA=NAM NC=NCL NE=NER NF=NFK NG=NGA NI=NIC NL=NLD NO=NOR NP=NPL ",
+    "NR=NRU NU=NIU NZ=NZL OM=OMN PA=PAN PE=PER PF=PYF PG=PNG PH=PHL PK=PAK PL=POL PM=SPM PN=PCN PR=PRI ",
+    "PS=PSE PT=PRT PW=PLW PY=PRY QA=QAT RE=REU RO=ROU RS=SRB RU=RUS RW=RWA SA=SAU SB=SLB SC=SYC SD=SDN ",
+    "SE=SWE SG=SGP SH=SHN SI=SVN SJ=SJM SK=SVK SL=SLE SM=SMR SN=SEN SO=SOM SR=SUR SS=SSD ST=STP SV=SLV ",
+    "SX=SXM SY=SYR SZ=SWZ TC=TCA TD=TCD TF=ATF TG=TGO TH=THA TJ=TJK TK=TKL TL=TLS TM=TKM TN=TUN TO=TON ",
+    "TR=TUR TT=TTO TV=TUV TW=TWN TZ=TZA UA=UKR UG=UGA UM=UMI US=USA UY=URY UZ=UZB VA=VAT VC=VCT VE=VEN ",
+    "VG=VGB VI=VIR VN=VNM VU=VUT WF=WLF WS=WSM YE=YEM YT=MYT ZA=ZAF ZM=ZMB ZW=ZWE ",
+);
 
 /// Whether `region` is `country` (an ISO 3166 code): UK is GB, as
 /// providers write it.
@@ -141,9 +199,40 @@ mod tests {
         assert_eq!(split_region("Live: Sport"), None);
         assert_eq!(split_region("24/7| Shows"), None);
         assert_eq!(split_region("UK|"), None);
-        assert_eq!(clean_group("UK| Sport"), ("Sport".to_owned(), Some("UK".to_owned())));
-        assert_eq!(clean_group("News"), ("News".to_owned(), None));
+        assert_eq!(clean_name("UK| Sport"), ("Sport".to_owned(), Some("UK".to_owned())));
+        assert_eq!(clean_name("News"), ("News".to_owned(), None));
         assert!(region_is("UK", "GB") && region_is("gb", "GB") && !region_is("US", "GB"));
+    }
+
+    #[test]
+    fn channels_are_cleaned_of_a_country_only() {
+        let clean = |s: &str| clean_channel(s);
+        let with = |name: &str, region: &str| (name.to_owned(), Some(region.to_owned()));
+        assert_eq!(clean("CA| A&E HD"), with("A&E HD", "CA"));
+        assert_eq!(clean("CA| ABC EAST HD"), with("ABC EAST HD", "CA"));
+        assert_eq!(clean("UK| BBC 1 HD"), with("BBC 1 HD", "UK"));
+        assert_eq!(clean("|US| News"), with("News", "US"));
+        assert_eq!(clean("DE: Sport"), with("Sport", "DE"));
+        assert_eq!(clean("[FR] TF1"), with("TF1", "FR"));
+        // Names that only start with capitals keep them.
+        assert_eq!(clean("AMC HD"), ("AMC HD".to_owned(), None));
+        assert_eq!(clean("BBC One"), ("BBC One".to_owned(), None));
+        assert_eq!(clean("Sky Sports: F1"), ("Sky Sports: F1".to_owned(), None));
+        assert_eq!(clean("ESP: La 1"), with("La 1", "ESP"), "alpha-3 too");
+        // Capitals that aren't a country are part of the name.
+        assert_eq!(clean("BBC: Earth"), ("BBC: Earth".to_owned(), None));
+        assert_eq!(clean("NFL: RedZone"), ("NFL: RedZone".to_owned(), None));
+        assert_eq!(clean("[HD] BBC One"), ("[HD] BBC One".to_owned(), None));
+        assert_eq!(clean("VIP | US: ESPN"), ("VIP | US: ESPN".to_owned(), None));
+        // A group keeps the looser rule its large-lineup choice is made by.
+        assert_eq!(clean_name("BBC: Earth"), with("Earth", "BBC"));
+        assert_eq!(clean_name("ARA| MBC"), with("MBC", "ARA"));
+        assert_eq!(clean("[SD] BBC One"), ("[SD] BBC One".to_owned(), None), "a quality, not Sudan");
+        assert_eq!(clean("TV| Movies"), ("TV| Movies".to_owned(), None));
+        assert!(is_country_code("UK") && is_country_code("GB") && is_country_code("GBR") && !is_country_code("EU"));
+        assert_eq!((country_of("CAN"), country_of("CA"), country_of("UK")), (Some("CA"), Some("CA"), Some("GB")));
+        assert_eq!(COUNTRIES.split_ascii_whitespace().count(), 249);
+        assert_eq!(clean("CA|"), ("CA|".to_owned(), None), "a region alone is the name");
     }
 
     #[test]

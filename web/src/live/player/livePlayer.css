@@ -26,6 +26,12 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A twin's region beside its name ("BBC 1 HD" from UK and from CA), over the picture. */
+.lv-player .lv-pregion {
+  margin-right: 6px;
+  background: color-mix(in srgb, white 18%, transparent);
+  color: inherit;
+}
 .lv-plate {
   gap: 20px;
 }

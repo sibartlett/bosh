@@ -13,7 +13,7 @@ import { Segmented } from "../account/parts";
 import { count } from "../format";
 import { locale } from "../i18n";
 import { AreaHead, asError, Section, useFlash, useSay } from "../settings/common";
-import { Button, cx, Dialog, EmptyState, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
+import { Button, cx, Dialog, DialogCancel, EmptyState, Field, Icon, Notice, Problem, Skeleton, Switch } from "../ui";
 import {
   adminGroupsQuery,
   byRegion,
@@ -372,7 +372,12 @@ function RenameGroup({ group, onClose }: { group: GroupEdit; onClose: () => void
     );
   };
   return (
-    <Dialog open onClose={onClose} title={t("groups.renameTitle", { name: group.name })}>
+    <Dialog
+      open
+      onClose={onClose}
+      title={t("groups.renameTitle", { name: group.name })}
+      editor={{ saving: change.isPending }}
+    >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Field
           label={t("groups.name")}
@@ -385,9 +390,7 @@ function RenameGroup({ group, onClose }: { group: GroupEdit; onClose: () => void
         />
         {change.error != null && <Problem error={asError(change.error)} />}
         <div className="flex justify-end gap-3">
-          <Button kind="secondary" onClick={onClose}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={change.isPending && t("saving")}>
             {t("groups.rename")}
           </Button>

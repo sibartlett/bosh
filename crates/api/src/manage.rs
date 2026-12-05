@@ -940,6 +940,67 @@ pub(crate) async fn choose_artwork(
     }
 }
 
+/// Choices of picture, of several kinds at once.
+#[derive(Deserialize, ToSchema)]
+pub(crate) struct ArtworkChange {
+    /// Each kind (`poster`, `backdrop`) to its picture's id, as the work's
+    /// pictures list it, or null to let the server choose again.
+    #[schema(value_type = BTreeMap<String, Option<Uuid>>)]
+    choose: BTreeMap<String, Option<Uuid>>,
+}
+
+/// Chooses a work's pictures of several kinds, all or none, as
+/// `PUT /works/{id}/artwork/{kind}` does for one: Choose artwork's Save.
+#[utoipa::path(
+    patch,
+    path = "/works/{id}/artwork",
+    operation_id = "choose_work_artworks",
+    tag = "libraries",
+    params(("id" = Uuid, Path, description = "The work's id")),
+    request_body = ArtworkChange,
+    responses(
+        (status = 204, description = "Chosen"),
+        (status = 400, description = "The body isn't a choice", body = ApiError),
+        (status = 401, description = "Not signed in", body = ApiError),
+        (status = 403, description = "Not an administrator", body = ApiError),
+        (status = 404, description = "There's no such work, kind or picture; nothing is chosen", body = ApiError),
+    ),
+    extensions(("x-access" = json!("session"))),
+)]
+pub(crate) async fn choose_artworks(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    id: Result<Path<Uuid>, PathRejection>,
+    request: Result<Json<ArtworkChange>, JsonRejection>,
+) -> Response {
+    if let Err(response) = manager(&state, &headers).await {
+        return *response;
+    }
+    let Ok(Path(work)) = id else {
+        return ApiError::not_found().into_response();
+    };
+    let Ok(Json(request)) = request else {
+        return ApiError::new(ErrorCode::BadRequest, "manage.notAChoice").into_response();
+    };
+    if request.choose.keys().any(|kind| !CHOOSABLE.contains(&kind.as_str())) {
+        return ApiError::not_found().into_response();
+    }
+    let choices: Vec<(&str, Option<Uuid>)> = request.choose.iter().map(|(k, o)| (k.as_str(), *o)).collect();
+    match state.catalog.choose_artworks(work, &choices).await {
+        // Nothing chosen: nothing to fetch.
+        Ok(true) if choices.is_empty() => StatusCode::NO_CONTENT.into_response(),
+        Ok(true) => {
+            // A picture chosen may not be fetched yet.
+            if let Err(err) = metadata::artwork::queue(&state.jobs, Class::Waiting).await {
+                tracing::warn!("fetching pictures can't be queued: {err}");
+            }
+            StatusCode::NO_CONTENT.into_response()
+        }
+        Ok(false) => ApiError::not_found().into_response(),
+        Err(err) => internal(&err),
+    }
+}
+
 // ---- Scan its folder ------------------------------------------------------
 
 /// Scans the folders a work's files are in now, for changed or new files.

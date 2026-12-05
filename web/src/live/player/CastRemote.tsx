@@ -91,8 +91,8 @@ export default function CastRemote(props: {
   const [phase, setPhase] = useState<Phase>(props.opened?.started ? { kind: "playing" } : { kind: "listing" });
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
-  // The channel's guide row, found by its number or name: as the page that opened it knew it, else as the
-  // device, a cast's answer or its stop said it, kept once heard: an idle device no longer says it.
+  // The channel's guide row is read by its id. Its name and number for the label until then: as the device,
+  // a cast's answer or its stop said them, kept once heard: an idle device no longer says them.
   const heard = useRef<{ channel: string; name: string; number?: string | null } | null>(null);
   const spoken = [
     target?.state.channel,
@@ -102,7 +102,7 @@ export default function CastRemote(props: {
   if (spoken) heard.current = { channel, name: spoken.name, number: spoken.number };
   const told = heard.current?.channel === channel ? heard.current : null;
   const info = useQuery({
-    ...channelQuery(channel, props.opened?.number || props.opened?.name || told?.number || told?.name || null),
+    ...channelQuery(channel),
     retry: false,
   });
   const view = info.data?.channel;

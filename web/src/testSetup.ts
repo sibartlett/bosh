@@ -11,6 +11,7 @@ import { i18n, LATER, loadWords } from "./i18n";
 import { forgetScrollPlaces } from "./shell/scrollPlace";
 import { forgetSidebar } from "./shell/sidebar";
 import { forgetTheme } from "./shell/theme";
+import { forgetAnnounced } from "./ui/backOut";
 
 /** How long a wait for the page to show something may take, in ms. */
 export const WAIT_MS = 5000;
@@ -53,3 +54,6 @@ afterEach(() => forgetSidebar());
 
 // And where pages were scrolled (shell/scrollPlace.ts).
 afterEach(() => forgetScrollPlaces());
+
+// And what a dialog's Save said (ui/backOut.tsx), heard after it closed.
+afterEach(() => forgetAnnounced());
