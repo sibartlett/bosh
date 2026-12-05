@@ -17,7 +17,10 @@
     choice = localStorage.getItem(key);
   } catch {}
   if (choice !== "expanded" && choice !== "collapsed") choice = null;
-  const collapsed = () => (choice ? choice === "collapsed" : narrow.matches);
+  // A short window (a phone on its side) keeps to the icons whatever was chosen, so the page gets the
+  // width its rows need; the choice stands for when the window is tall again.
+  const short = matchMedia("(min-width: 681px) and (max-height: 500px)");
+  const collapsed = () => short.matches || (choice ? choice === "collapsed" : narrow.matches);
 
   let toggle = null,
     rail = null;
@@ -35,6 +38,10 @@
       apply();
       settled();
     }
+  });
+  short.addEventListener("change", () => {
+    apply();
+    settled();
   });
 
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
