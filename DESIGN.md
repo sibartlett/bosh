@@ -2379,18 +2379,28 @@ See it as Kids, Robin or Simon. Channels are fictional, with drawn logos.
   one toolbar ([On phones and short windows](#live-tv), below).
 - **Channel logos** sit in one plate, the same shape everywhere: 8:5,
   `radius-xs`, a 1px `line` inner edge. The provider's picture is fitted
-  **whole** (contained, never cropped) on the neutral plate (`#85857f`,
-  the same in both themes, so a logo drawn white or drawn dark still
-  reads), inset by 7% of the plate's width (2px at least). A wide
-  wordmark, a tall crest and an emblem over its name all show whole. The
-  picture is placed in the plate's box with both sides set, not sized by
-  max-width and max-height, which a grid or flex box can leave
-  unresolved, cropping it. Without a picture, the channel's initials on
-  a `tint` or profile tone, in the same box. Grayscale at 60% when the
-  channel is offline. Sizes, by the plate's width: 48px in lists, the
-  player's guide band, Casting, Watched most and the phone guide; 56px
-  in the player's top bar; 64px in the guide; 80px on a TV; 112px as the
-  channel card's stand-in picture and 176px in a program's detail.
+  **whole** (contained, never cropped), inset by 7% of the plate's width
+  (2px at least), so a wide wordmark, a tall crest and an emblem over its
+  name all show whole. The picture is placed in the plate's box with
+  both sides set, not sized by max-width and max-height, which a grid or
+  flex box can leave unresolved, cropping it. Without a picture, the
+  channel's initials on a `tint` or profile tone, in the same box.
+  Grayscale at 60% when the channel is offline. Sizes, by the plate's
+  width: 48px in lists, the player's guide band, Casting, Watched most
+  and the phone guide; 56px in the player's top bar; 64px in the guide;
+  80px on a TV; 112px as the channel card's stand-in picture and 176px in
+  a program's detail.
+- **The plate follows the logo.** What decides it is the logo's outer
+  edge (the opaque pixels next to transparent ones), where it meets the
+  plate. The server works this out once, when it fetches the picture:
+  - **mostly white or light** (a logo drawn for dark screens): the deep
+    plate, `night-raised`, in both themes;
+  - **mostly dark ink** (drawn for light screens): the light plate,
+    `#f7f7f0`, in both themes;
+  - **colors, or a box of its own** (no transparency at its edge): the
+    theme's `sunken`, so it sits in the page as the initials do;
+  - **light and dark both** (a quarter of the edge or more each): the
+    mid gray, `#85857f`, where both still read (#272).
 
 **The guide.** One bordered `raised` panel (`radius-lg`) that scrolls both
 ways inside itself, up to the window's height less the head.
@@ -2420,6 +2430,18 @@ ways inside itself, up to the window's height less the head.
   edge. An offline channel's programs keep the panel's fill (`raised`)
   with a `line` edge, so the now line behind them doesn't cross their
   words.
+- **Too short for words.** Everywhere (phones, the desk and the TV), a
+  program under 56px wide (12 minutes on a phone, 11 on the desk, 9 on a
+  TV) has no room for words. Two or more in a row are one cell: "+3"
+  over its start time, a `line-control` outline, no fill (on now: the
+  on-now fill and progress). It's named for what it holds ("3 short
+  programs, 9:00–9:15 PM: Market Minute, Headlines, Weather") and opens
+  them as a menu (a sheet on phones), "9:00–9:15 PM on Ledger Business",
+  a row each (title, times, length), each opening its detail. One alone
+  keeps its cell, drawn the same way (the outline, no fill) with a 4px
+  `muted` dot for its words, named and opened as any program. A past
+  program clipped at the left edge is a program like any other: once
+  it's under 56px it has no words.
 - **The recording mark**: a `record` dot before the title, with the word
   in the program's detail.
 - **No guide** is a hatch of `sunken` stripes with "No guide" across the
@@ -2477,25 +2499,13 @@ and on a phone on its side four rows show (it was one).
   before the left edge as the guide scrolls) drops the time line and
   gives the title three lines. No New or Live tags and no picture: they're in
   the program's name and its detail.
-- **Too short for words.** A program under 56px wide (12 minutes) has no
-  room for words. Two or more in a row are one cell: "+3" over its start
-  time, a `line-control` outline, no fill (on now: the on-now fill and
-  progress). It's named for what it holds ("3 short programs, 9:00–9:15
-  PM: Market Minute, Headlines, Weather") and opens them as a sheet,
-  "9:00–9:15 PM on Ledger Business", a row each (title, times, length),
-  each opening its detail. One alone keeps its cell, drawn the same way
-  (the outline, no fill) with a 4px `muted` dot for its words, named and
-  opened as any program. A past program
-  clipped at the left edge is a program like any other: once it's under
-  56px it has no words.
 - **A phone on its side, or any window 500px tall or less** (from 681px
   wide): the sidebar keeps to its icons (72px), the head's tabs lead the
   toolbar's row (Show at most 220px, at its right with the day, Now and
   Find), and the panel fills the window under it. The page's top padding
   is 8px, and the time row's corner is empty (the toolbar names the
   day). Rows are 52px with a 172px channel cell: the 48px plate, the
-  number over the name, no star. The time scale and short programs are
-  the desk's.
+  number over the name, no star. The time scale is the desk's.
 - **Menus** are sheets from the bottom on phones, dialogs on paper
   elsewhere (`radius-lg`, 400px): a 52px row each, the chosen one `tint`
   with a `primary-strong` tick; focus starts on the chosen row.

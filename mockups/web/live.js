@@ -223,6 +223,10 @@
     ),
   };
   LOGOS.worlduk = LOGOS.world;
+  // The plate each logo gets, by what its outer edge (where it meets the plate) is drawn in: mostly white or
+  // light, a dark plate; mostly dark ink, a light one; colors, or a box of its own, the theme's plate. The
+  // server works this out once from the picture; here it's given.
+  const PLATE = { world: "dark", worlduk: "dark", seven: "dark", pilot: "dark", planet: "dark", ledger: "light" };
 
   /* ---------- A large lineup ---------- */
 
@@ -1223,7 +1227,7 @@
   // The logo fitted whole on the neutral plate, whatever its shape; the initials on a tone where there's none.
   const logo = (c, cls = "") =>
     LOGOS[c.id]
-      ? `<span class="lv-logo has-art${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img src="${LOGOS[c.id]}" alt=""></span>`
+      ? `<span class="lv-logo has-art${PLATE[c.id] ? " plate-" + PLATE[c.id] : ""}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true"><img src="${LOGOS[c.id]}" alt=""></span>`
       : `<span class="lv-logo tone-${c.tone}${c.offline ? " is-off" : ""} ${cls}" aria-hidden="true">${esc(c.mono)}</span>`;
   // Twins: the names shown in more than one region (no region counts as one), over what this profile
   // sees; worked out again only when that changes (the lineup, the profile, its groups).
@@ -1763,7 +1767,7 @@
         ${art}<span class="lv-cell-text"><strong>${rec}${now && on !== null ? icon("cast", "lv-cell-cast") : ""}${esc(p.title)}</strong><small>${now ? `${p.at + p.len - NOW} min left` : clock(p.at)}${progLine(p) && w > 120 ? " · " + esc(progLine(p)) : ""}</small></span>${tags(p) && w > 100 ? `<span class="lv-cell-tags">${tags(p)}</span>` : ""}
         ${now ? `<span class="lv-cell-progress" style="width:${pct}%"></span>` : ""}</button>`;
     };
-    // On a phone, programs too short for words: a run of two or more is one cell, "+3", that lists them;
+    // Programs too short for words: a run of two or more is one cell, "+3", that lists them;
     // one alone keeps its cell, marked, and opens as any program does.
     const run = (ps) => {
       const a = Math.max(ps[0].at, FROM),
@@ -1778,28 +1782,23 @@
     const inView = list.filter((p) => p.at + p.len > FROM && p.at < TO);
     const short = (p) => (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm < SHORT_PX;
     const drawn = [];
-    if (isPhone() && !window.boshTV?.on)
-      for (let i = 0; i < inView.length;) {
-        let j = i;
-        // A run is back to back: a gap (nothing listed) ends it.
-        while (
-          j < inView.length &&
-          short(inView[j]) &&
-          (j === i || inView[j].at <= inView[j - 1].at + inView[j - 1].len)
-        )
-          j++;
-        if (j - i >= 2) {
-          drawn.push(run(inView.slice(i, j)));
-          i = j;
-        } else {
-          // A narrow one (under 120px) gives its title the time line's room.
-          const w = (Math.min(inView[i].at + inView[i].len, TO) - Math.max(inView[i].at, FROM)) * ppm;
-          const extra = short(inView[i]) ? " is-short" : w < 120 ? " is-narrow" : "";
-          drawn.push(cell(inView[i]).replace('class="lv-cell', 'class="lv-cell' + extra));
-          i++;
-        }
+    // Everywhere: on the desk and the TV a few minutes' program is a sliver too.
+    for (let i = 0; i < inView.length;) {
+      let j = i;
+      // A run is back to back: a gap (nothing listed) ends it.
+      while (j < inView.length && short(inView[j]) && (j === i || inView[j].at <= inView[j - 1].at + inView[j - 1].len))
+        j++;
+      if (j - i >= 2) {
+        drawn.push(run(inView.slice(i, j)));
+        i = j;
+      } else {
+        // A narrow one (under 120px) gives its title the time line's room.
+        const w = (Math.min(inView[i].at + inView[i].len, TO) - Math.max(inView[i].at, FROM)) * ppm;
+        const extra = short(inView[i]) ? " is-short" : isPhone() && w < 120 ? " is-narrow" : "";
+        drawn.push(cell(inView[i]).replace('class="lv-cell', 'class="lv-cell' + extra));
+        i++;
       }
-    else drawn.push(...inView.map(cell));
+    }
     const lastEnd = list.length ? Math.max(...list.map((p) => p.at + p.len)) : FROM;
     const runOut =
       c.guide === null

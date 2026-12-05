@@ -3695,7 +3695,18 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
   width: var(--logo-w);
   height: calc(var(--logo-w) * 5 / 8);
 }
+/* The plate follows the logo (PLATE in live.js): the theme's own for colors or a boxed logo, a deep
+   one for a logo drawn light, a light one for dark ink; the mid gray only for a logo edged in both. */
 .lv-logo.has-art {
+  background: var(--color-sunken);
+}
+.lv-logo.has-art.plate-dark {
+  background: var(--color-night-raised);
+}
+.lv-logo.has-art.plate-light {
+  background: #f7f7f0;
+}
+.lv-logo.has-art.plate-mid {
   background: var(--lv-plate);
 }
 .lv-logo.has-art img {
@@ -3707,7 +3718,7 @@ body.has-mini .lv-guide :is(.lv-cell, .lv-chan-link) {
   object-fit: contain;
 }
 :root {
-  /* About midway between white and black, the same in both themes (#272). */
+  /* About midway between white and black, the same in both themes (#272): for a logo edged in both. */
   --lv-plate: #85857f;
 }
 .lv-chan .lv-logo {
@@ -4075,42 +4086,6 @@ dialog.lv-menu-dlg {
   .lv-cell-art {
     display: none;
   }
-  /* Too short for words: alone, a mark; two or more in a row, one cell that lists them. */
-  .lv-cell.is-short {
-    justify-content: center;
-    padding: 0;
-  }
-  .lv-cell.is-short .lv-cell-text {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-  }
-  .lv-cell.is-short::before {
-    content: "";
-    width: 4px;
-    height: 4px;
-    border-radius: var(--radius-full);
-    background: var(--color-muted);
-  }
-  .lv-cell-run {
-    justify-content: center;
-    padding: 0 4px 0 calc(4px + var(--clip, 0px));
-    text-align: center;
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--color-line-control);
-  }
-  .lv-cell-run .lv-cell-text {
-    justify-items: center;
-  }
-  .lv-cell-run strong {
-    font-weight: 600;
-    color: var(--color-ink-soft);
-  }
-  .lv-cell-run.is-now {
-    box-shadow: none;
-  }
 }
 
 /* Short windows on a desk-wide screen (a phone on its side): the sidebar
@@ -4226,15 +4201,6 @@ dialog.lv-menu-dlg {
   .lv-cell.is-narrow strong {
     -webkit-line-clamp: 3;
   }
-  /* One short program looks like a run of them: outlined, a dot for its words. */
-  .lv-cell.is-short {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--color-line-control);
-  }
-  .lv-cell.is-short.is-now {
-    background: light-dark(var(--color-tint-soft), var(--color-tint));
-    box-shadow: none;
-  }
   /* Find clears with Done; the field's own clear goes. */
   .lv-tbar-find input::-webkit-search-cancel-button {
     display: none;
@@ -4263,4 +4229,52 @@ dialog.lv-menu-dlg {
   .lv-cell.is-clipped strong {
     -webkit-line-clamp: 3;
   }
+}
+
+/* Too short for words, everywhere (the desk and the TV too): under 56px, one alone is an outlined cell
+   with a dot; two or more back to back, one "+3" cell that lists them. */
+/* Too short for words: alone, a mark; two or more in a row, one cell that lists them. */
+.lv-cell.is-short {
+  justify-content: center;
+  padding: 0;
+}
+.lv-cell.is-short .lv-cell-text {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.lv-cell.is-short::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: var(--radius-full);
+  background: var(--color-muted);
+}
+.lv-cell-run {
+  justify-content: center;
+  padding: 0 4px 0 calc(4px + var(--clip, 0px));
+  text-align: center;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-line-control);
+}
+.lv-cell-run .lv-cell-text {
+  justify-items: center;
+}
+.lv-cell-run strong {
+  font-weight: 600;
+  color: var(--color-ink-soft);
+}
+.lv-cell-run.is-now {
+  box-shadow: none;
+}
+/* One short program looks like a run of them: outlined, a dot for its words. */
+.lv-cell.is-short {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-line-control);
+}
+.lv-cell.is-short.is-now {
+  background: light-dark(var(--color-tint-soft), var(--color-tint));
+  box-shadow: none;
 }
