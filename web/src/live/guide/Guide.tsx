@@ -349,37 +349,40 @@ export function Guide(props: {
   // A program begun before the left edge keeps its words in view by itself
   // (guide.css: they're sticky), so scrolling lays nothing out. Only cells
   // near the left edge are marked to stick (data-edge): each sticky title is
-  // a layer, and a thousand of them slow every frame. They're marked again
-  // each STICK_STEP scrolled, not each frame, from where they're drawn, so
-  // a cell is sticky well before it reaches the edge. A cell's tags, which
-  // its words would slide over, hide while it runs past the edge
-  // (data-past). React leaves both attributes alone.
+  // a layer, and a thousand of them slow every frame. All are marked again
+  // each STICK_STEP scrolled across, cells drawn since only when drawn, so a
+  // cell is sticky well before it reaches the edge. (A fling of more than
+  // two steps while the page is too busy to draw a frame can reach a cell
+  // not yet marked: its words scroll with it until the next frame.) A
+  // cell's tags, which its words would slide over, hide while it runs past
+  // the edge (data-past). React leaves these attributes alone.
   const markedAt = useRef<number | null>(null);
   const markEdge = () => {
     const scroll = scroller.current;
     const box = rowsBox.current;
     if (!scroll || !box) return;
     const x0 = scroll.scrollLeft;
-    if (markedAt.current === null || Math.abs(x0 - markedAt.current) >= STICK_STEP) markCells(box, x0);
-    for (const tags of box.querySelectorAll<HTMLElement>(".lv-cell-tags")) {
-      const cell = tags.parentElement!;
+    const all = markedAt.current === null || Math.abs(x0 - markedAt.current) >= STICK_STEP;
+    if (all) markedAt.current = x0;
+    const at = markedAt.current!;
+    for (const cell of box.querySelectorAll<HTMLElement>(
+      all ? ".lv-cell:not(.is-short)" : ".lv-cell:not(.is-short, [data-mk])",
+    )) {
+      const x = Number(cell.dataset.x);
+      const edge = x < at + 3 * STICK_STEP && x + Number(cell.dataset.w) > at - 2 * STICK_STEP;
+      if (cell.hasAttribute("data-edge") !== edge) cell.toggleAttribute("data-edge", edge);
+      cell.setAttribute("data-mk", "");
+    }
+    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell[data-tags]")) {
       const past = x0 > Number(cell.dataset.x);
       if (cell.hasAttribute("data-past") !== past) cell.toggleAttribute("data-past", past);
     }
   };
-  const markCells = (box: HTMLElement, x0: number) => {
-    markedAt.current = x0;
-    for (const cell of box.querySelectorAll<HTMLElement>(".lv-cell:not(.is-short)")) {
-      const x = Number(cell.dataset.x);
-      const edge = x < x0 + 3 * STICK_STEP && x + Number(cell.dataset.w) > x0 - 2 * STICK_STEP;
-      if (cell.hasAttribute("data-edge") !== edge) cell.toggleAttribute("data-edge", edge);
-    }
-  };
-  // Rows drawn since are marked too.
+  // Cells move when the scale or the day does: all are marked again.
   useLayoutEffect(() => {
     markedAt.current = null;
-    markEdge();
-  });
+  }, [ppm, props.window.from]);
+  useLayoutEffect(markEdge);
   useEffect(() => {
     const scroll = scroller.current;
     if (!scroll) return;
@@ -864,16 +867,18 @@ const Row = memo(function Row(props: {
                 {p.work && w >= STILL_FROM && (
                   <ProgramPicture work={p.work} movie={p.movie} width={72} className="lv-cell-art" />
                 )}
-                <span className="lv-cell-text">
-                  <strong>
-                    {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
-                    {cast && <Icon name="cast" className="lv-cell-cast" />}
-                    {p.title}
-                  </strong>
-                  <small>
-                    {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
-                    {line && w > 120 ? ` · ${line}` : ""}
-                  </small>
+                <span className="lv-cell-slot">
+                  <span className="lv-cell-text">
+                    <strong>
+                      {mark && mark.state !== "conflict" && <RecordDot now={mark.state === "recording"} />}
+                      {cast && <Icon name="cast" className="lv-cell-cast" />}
+                      {p.title}
+                    </strong>
+                    <small>
+                      {on ? t("guide.left", { count: left }) : timeOfDay(p.start)}
+                      {line && w > 120 ? ` · ${line}` : ""}
+                    </small>
+                  </span>
                 </span>
                 {(p.new || p.live) && w > 100 && (
                   <span className="lv-cell-tags">
@@ -977,12 +982,14 @@ function RunCell(props: {
       onFocus={() => props.onFocusKey(props.cellKey)}
       onClick={() => props.onRun(channel, unit.programs)}
     >
-      <span className="lv-cell-text">
-        <strong>
-          {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}
-          {cast && <Icon name="cast" className="lv-cell-cast" />}+{unit.programs.length}
-        </strong>
-        <small>{timeOfDay(a)}</small>
+      <span className="lv-cell-slot">
+        <span className="lv-cell-text">
+          <strong>
+            {records && <RecordDot now={marks.some((m) => m.state === "recording")} />}
+            {cast && <Icon name="cast" className="lv-cell-cast" />}+{unit.programs.length}
+          </strong>
+          <small>{timeOfDay(a)}</small>
+        </span>
       </span>
       {on && <span className="lv-cell-progress" style={{ width: `${((props.now - a) / (b - a)) * 100}%` }} />}
     </button>
