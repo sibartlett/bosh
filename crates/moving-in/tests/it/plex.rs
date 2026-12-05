@@ -1256,6 +1256,8 @@ async fn a_move_brings_the_librarys_care_once() {
     // field here counted.
     assert_eq!(s.field(s.arrival, "summary").await, (serde_json::json!("Edited on Plex"), "owner".to_owned()));
     assert_eq!(s.field(s.arrival, "content_rating").await.0, serde_json::json!("12A"));
+    let facts = s.catalog.work_facts(&[s.arrival]).await.unwrap().remove(&s.arrival).unwrap();
+    assert_eq!(facts.rating_country.as_deref(), Some("GB"), "read by Britain's table, as Plex gave it");
     assert_eq!(s.catalog.work_labels(s.arrival).await.unwrap(), ["Kids"]);
     assert_eq!(report["care"]["edits"]["not_kept"]["studio"], 1);
     // What only the move needed is forgotten as it ends; what moving in

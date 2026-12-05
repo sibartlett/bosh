@@ -252,6 +252,7 @@ async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
     assert_eq!(made["kind"], "series", "{made}");
     assert_eq!(made["title"], "Quiz Night");
     assert_eq!(made["priority"], "normal");
+    assert_eq!(made["profile_name"], "Sam", "whose it is, named in the answer: {made}");
     let rule = made["id"].as_str().unwrap().to_owned();
 
     // The schedule has its episode; the owner sees it too, Kim doesn't.
@@ -262,15 +263,19 @@ async fn a_rule_makes_the_schedule_each_profile_sees_its_own() {
     assert_eq!(items[0]["state"], "scheduled");
     assert_eq!(items[0]["season"], 1);
     assert_eq!(items[0]["start"], T0 + 60 * MINUTE);
+    assert_eq!(items[0]["profile_name"], "Sam");
     let recording = items[0]["id"].as_str().unwrap().to_owned();
+    // The owner sees whose it is without reading the accounts (an administration route).
     let (_, all) = s.json("owner", Method::GET, "/api/v1/live/schedule", None).await;
     assert_eq!(all["items"].as_array().unwrap().len(), 1);
+    assert_eq!(all["items"][0]["profile_name"], "Sam", "{all}");
     let (_, none) = s.json("kim", Method::GET, "/api/v1/live/schedule", None).await;
     assert_eq!(none["items"], json!([]));
     let (_, rules) = s.json("kim", Method::GET, "/api/v1/live/rules", None).await;
     assert_eq!(rules["items"], json!([]));
     let (_, rules) = s.json("owner", Method::GET, "/api/v1/live/rules", None).await;
     assert_eq!(rules["items"].as_array().unwrap().len(), 1);
+    assert_eq!(rules["items"][0]["profile_name"], "Sam", "{rules}");
     for uri in [format!("/api/v1/live/rules/{rule}"), format!("/api/v1/live/recordings/{recording}")] {
         assert_eq!(s.json("sam", Method::GET, &uri, None).await.0, StatusCode::OK, "{uri}");
         assert_eq!(s.json("kim", Method::GET, &uri, None).await.0, StatusCode::NOT_FOUND, "{uri}");

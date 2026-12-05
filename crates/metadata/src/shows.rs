@@ -23,7 +23,9 @@ use metadata_api::{
 use uuid::Uuid;
 
 use crate::score::{self, Decision};
-use crate::{AT_ONCE, BATCH, CANDIDATES_KEPT, MatchError, Matched, Matcher, candidate_with, provider_language};
+use crate::{
+    AT_ONCE, BATCH, CANDIDATES_KEPT, MatchError, Matched, Matcher, candidate_with, choose_rating, provider_language,
+};
 
 /// A show, with its seasons, as the provider knows it.
 pub struct FoundShow {
@@ -321,7 +323,8 @@ fn credits(credits: &[Credit]) -> Vec<NewCredit> {
 }
 
 /// A provider's show, as the catalog writes it, with its age rating in
-/// `country`.
+/// `country`, or another country's when it has none there
+/// ([`catalog::ratings::choose`]).
 pub fn show_metadata(show: &Show, country: &str) -> Metadata {
     Metadata {
         ids: show.ids.iter().map(|(provider, id)| ((*provider).to_owned(), id.clone())).collect(),
@@ -342,7 +345,8 @@ pub fn show_metadata(show: &Show, country: &str) -> Metadata {
             .iter()
             .map(|p| NewArtwork { kind: p.kind.to_owned(), url: p.url.clone(), language: p.language.clone() })
             .collect(),
-        content_rating: show.content_ratings.iter().find(|(c, _)| c == country).cloned(),
+        content_rating: choose_rating(&show.content_ratings, country),
+        rating_wanted: Some(country.to_owned()),
         content_ratings: show.content_ratings.clone(),
         credits: credits(&show.credits),
         language: None,

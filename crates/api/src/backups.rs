@@ -448,7 +448,7 @@ async fn page(state: &AppState, backups: &Backups) -> Result<BackupsPage, Backup
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
@@ -477,7 +477,7 @@ pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> R
         (status = 401, description = "Not signed in", body = ApiError),
         (status = 403, description = "Not an administrator", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn back_up_now(State(state): State<AppState>, headers: HeaderMap) -> Response {
     if let Err(response) = admin(&state, &headers).await {
@@ -516,7 +516,7 @@ pub(crate) async fn back_up_now(State(state): State<AppState>, headers: HeaderMa
         (status = 403, description = "Not an administrator", body = ApiError),
         (status = 422, description = "A field can't be used; `details.fields` says which", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn change(
     State(state): State<AppState>,
@@ -666,7 +666,7 @@ fn restore_failed(err: RestoreError) -> Response {
         (status = 404, description = "No such backup", body = ApiError),
         (status = 422, description = "`backup_damaged` or `backup_newer`", body = ApiError),
     ),
-    extensions(("x-access" = json!("session"))),
+    extensions(("x-access" = json!("admin_session"))),
 )]
 pub(crate) async fn check(State(state): State<AppState>, headers: HeaderMap, UrlPath(id): UrlPath<String>) -> Response {
     if let Err(response) = admin(&state, &headers).await {

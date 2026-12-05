@@ -20,7 +20,7 @@ import { Picture } from "../browse";
 import { count } from "../format";
 import { NothingHere } from "../nothingHere";
 import { isAdmin, librariesQuery, useSetCurrentLibrary } from "../shell";
-import { accountsQuery } from "../users/data";
+import { accountsQuery, askedAccountsQuery } from "../users/data";
 import { Button, buttonClass, EmptyState, Icon, Notice, Problem, Spinner, Switch } from "../ui";
 import {
   change,
@@ -220,6 +220,20 @@ function Editor(props: {
   const shownProblems = { ...(countProblem && countKeyAt ? { [countKeyAt]: countProblem.message } : {}), ...problems };
   context.problems = shownProblems;
   const profiles = useQuery({ ...accountsQuery, enabled: isAdmin(me) && profilesWanted });
+  // Focus reads the profiles without asking; opening "See as" is the person
+  // asking, so its read may ask for the password, once till it's left.
+  // Asked first, so the query's own read joins it; one of those already on
+  // its way is dropped for it.
+  const askedForProfiles = useRef(false);
+  const wantProfiles = () => {
+    setProfilesWanted(true);
+    const key = askedAccountsQuery.queryKey;
+    if (askedForProfiles.current || client.getQueryData(key)) return;
+    askedForProfiles.current = true;
+    if (client.isFetching({ queryKey: key, exact: true }) > 0)
+      void client.cancelQueries({ queryKey: key, exact: true }).then(() => client.prefetchQuery(askedAccountsQuery));
+    else void client.prefetchQuery(askedAccountsQuery);
+  };
   const profileName = seeAs
     ? (profiles.data?.flatMap((a) => a.profiles).find((p) => p.id === seeAs)?.name ?? "")
     : me.profile.name;
@@ -394,7 +408,12 @@ function Editor(props: {
             id={`${formId}-as`}
             value={seeAs}
             onFocus={() => setProfilesWanted(true)}
-            onPointerDown={() => setProfilesWanted(true)}
+            onBlur={() => (askedForProfiles.current = false)}
+            onPointerDown={wantProfiles}
+            onKeyDown={(event) => {
+              // The keys that open a select, or move through one (opening it on a Mac).
+              if ([" ", "Enter", "ArrowDown", "ArrowUp", "F4"].includes(event.key)) wantProfiles();
+            }}
             onChange={(event) => setSeeAs(event.target.value)}
           >
             <option value="">{t("preview.yourself", { name: me.profile.name })}</option>

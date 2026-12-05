@@ -1607,9 +1607,30 @@ dialog.adm-dialog.wide {
 .dialog-foot.end {
   justify-content: flex-end;
 }
-.saved-line {
-  font-size: var(--text-sm);
-  color: var(--color-muted);
+/* Save and Cancel stay in view while a tall dialog scrolls. */
+.dialog-save {
+  position: sticky;
+  bottom: calc(-1 * clamp(20px, 3vw, 32px));
+  z-index: 1;
+  margin-inline: calc(-1 * clamp(20px, 3vw, 32px));
+  margin-bottom: calc(-1 * clamp(20px, 3vw, 32px));
+  padding: 16px clamp(20px, 3vw, 32px) clamp(20px, 3vw, 32px);
+  background: var(--color-paper);
+  border-top: 1px solid var(--color-line);
+}
+@media (max-width: 480px) {
+  .dialog-save .btn {
+    flex: 1;
+    justify-content: center;
+  }
+}
+/* The TV zooms the page by 1.5, so a dialog's height is divided by it to
+   keep its foot on the screen. */
+html.tv dialog.adm-dialog {
+  max-height: min(60dvh, 600px);
+}
+dialog.ask-discard {
+  width: min(100% - 24px, 440px);
 }
 .meta-form {
   display: grid;

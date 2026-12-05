@@ -2,7 +2,7 @@
 // (specs/api.md#the-openapi-document): the only way the web client reaches
 // the server.
 import createClient from "openapi-fetch";
-import { answers, confirmAdministration, isAsking } from "./confirm/confirmation";
+import { administering, answers, confirmAdministration, isAsking } from "./confirm/confirmation";
 import { locale, t } from "./i18n";
 import type { components, paths } from "./schema";
 
@@ -24,6 +24,13 @@ export type CopyInfo = components["schemas"]["CopyInfo"];
 export type Picture = components["schemas"]["PictureInfo"];
 type ErrorBody = components["schemas"]["Error"];
 
+/**
+ * Sent with a read the person asked for themselves, away from the
+ * administration pages (a collection's "See as"), so its refusal asks for
+ * the password as a change's does. Never reaches the server.
+ */
+export const ASKS = "X-Bosh-Asks";
+
 export const api = createClient<paths>({
   // The server that served the page.
   baseUrl: globalThis.location?.origin ?? "",
@@ -34,14 +41,21 @@ export const api = createClient<paths>({
   // writes its words in the language shown (specs/api.md#languages).
   fetch: async (request) => {
     request.headers.set("Accept-Language", locale());
+    // A read asks for the password only where the person asked for it
+    // (`ASKS`), or on an administration page; any change asks.
+    const read = (request.method === "GET" || request.method === "HEAD") && !request.headers.has(ASKS);
+    request.headers.delete(ASKS);
     // Kept to send again once administration is confirmed: a body is read once.
     const again = request.clone();
     let sent = false;
-    return confirming(() => {
-      const first = !sent;
-      sent = true;
-      return globalThis.fetch(first ? request : again);
-    });
+    return confirming(
+      () => {
+        const first = !sent;
+        sent = true;
+        return globalThis.fetch(first ? request : again);
+      },
+      read ? "read" : "action",
+    );
   },
 });
 
@@ -51,8 +65,16 @@ export const api = createClient<paths>({
  * and it then was. `send` makes the request each time it's called: `api`
  * sends a copy it kept; an upload, whose body can be gigabytes, reads its
  * file again rather than keeping a copy.
+ *
+ * Only administration the person is doing asks for the password: a change,
+ * or a read on an administration page. A `read` elsewhere (one a page makes
+ * by itself, to show something) answers its refusal without asking, unless
+ * an asking is already open, which it waits on.
  */
-export async function confirming(send: () => Promise<Response>): Promise<Response> {
+export async function confirming(send: () => Promise<Response>, from: "action" | "read" = "action"): Promise<Response> {
+  // A read asks only while administration is shown: where it was sent from,
+  // and still where the person is once it's refused.
+  const sentFromAdministration = administering();
   const before = answers();
   const response = await send();
   if (!(await confirmationRequired(response))) return response;
@@ -61,6 +83,8 @@ export async function confirming(send: () => Promise<Response>): Promise<Respons
   // cancelled, it isn't asked about again, unless another asking is open.
   if (now.confirmations === before.confirmations) {
     if (now.cancellations !== before.cancellations && !isAsking()) return response;
+    const asks = from === "action" || (sentFromAdministration && administering());
+    if (!asks && !isAsking()) return response;
     if (!(await confirmAdministration())) return response;
   }
   // Once: a second refusal is the answer.

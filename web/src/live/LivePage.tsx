@@ -45,7 +45,7 @@ import {
 import { ChannelLogo, RegionTag } from "./parts";
 import { timeOfDay } from "./player/data";
 import { NoProvider } from "./Providers";
-import { marksOf, rulesQuery, scheduleQuery, useNames, useRecords } from "./recordings/data";
+import { marksOf, rulesQuery, scheduleQuery, useRecords } from "./recordings/data";
 import { RecordingsPage, type RecordingsTab } from "./recordings/RecordingsPage";
 import { RuleDialog, type RuleOpening } from "./recordings/RuleDialog";
 import type { ChannelView, ProgramView } from "./watch";
@@ -192,7 +192,6 @@ function GuidePage({
   const [picker, setPicker] = useState(false);
   const [program, setProgram] = useState<{ channel: ChannelView; program: ProgramView } | null>(null);
   const [rule, setRule] = useState<RuleOpening | null>(null);
-  const people = useNames(admin);
   // The profile's own recordings, marked in the guide.
   const schedule = useQuery({ ...scheduleQuery, enabled: records });
   const marks = useMemo(() => marksOf(schedule.data?.items, profile), [schedule.data, profile]);
@@ -715,7 +714,6 @@ function GuidePage({
         <RuleDialog
           opening={rule}
           me={{ profile, admin }}
-          names={people}
           onClose={() => setRule(null)}
           onDone={(words) => {
             setRule(null);

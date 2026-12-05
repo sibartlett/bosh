@@ -471,7 +471,8 @@ impl Catalog {
     /// file in `location` (by path), at `local` rank, ahead of the rest of
     /// what NFOs say ([`Catalog::set_nfo`], at the end of the scan), so a
     /// title isn't shown unrated before then: the rating for the library's
-    /// country, else the United States', else the first. Only where the
+    /// country, else the United States', else another's
+    /// ([`crate::ratings::choose`]). Only where the
     /// file's copy is its work's only one; with others, their NFOs may say
     /// otherwise, and the end settles it. One transaction for them all.
     pub async fn set_nfo_ratings(&self, location: Uuid, rated: &[(&str, &LocalFields)]) -> Result<(), CatalogError> {
@@ -494,9 +495,7 @@ impl Catalog {
             .fetch_optional(&mut *tx)
             .await?;
             let Some(row) = row.filter(|r| r.copies == 1) else { continue };
-            let of = |c: &str| fields.content_ratings.iter().find(|(country, _)| country.as_deref() == Some(c));
-            let Some((country, rating)) = of(&row.country).or_else(|| of("US")).or(fields.content_ratings.first())
-            else {
+            let Some((country, rating)) = choose_local(&fields.content_ratings, &row.country) else {
                 continue;
             };
             let current = sqlx::query_scalar!("SELECT field_sources FROM works WHERE id = ?1", row.work)
@@ -878,9 +877,15 @@ fn gives_of(fields: &LocalFields) -> Vec<String> {
     given.into_iter().filter(|(_, given)| *given).map(|(field, _)| field.to_owned()).collect()
 }
 
+/// The rating an NFO's give a work in a library of `country`
+/// ([`crate::ratings::choose`]).
+fn choose_local<'a>(ratings: &'a [(Option<String>, String)], country: &str) -> Option<&'a (Option<String>, String)> {
+    crate::ratings::choose(ratings, country, |(c, _)| c.as_deref(), |(_, r)| r.as_str())
+}
+
 /// Writes `fields` on `work` at `local` rank, where what's there came from
 /// a source `local` outranks or equals; the rating for `country`, else the
-/// United States', else the first. A field an NFO gave before and this one
+/// United States', else another's ([`crate::ratings::choose`]). A field an NFO gave before and this one
 /// doesn't is forgotten ([`forget`]), unless another of the work's files'
 /// NFOs gives it. It's locked when this NFO or another of its files' says
 /// so.
@@ -893,10 +898,7 @@ async fn write_local(
     name_of: NameOf<'_>,
     seq: i64,
 ) -> Result<(), CatalogError> {
-    let content = {
-        let of = |c: &str| fields.content_ratings.iter().find(|(country, _)| country.as_deref() == Some(c));
-        of(country).or_else(|| of("US")).or(fields.content_ratings.first())
-    };
+    let content = choose_local(&fields.content_ratings, country);
     let given = |field: &str| match field {
         "title" => fields.title.is_some(),
         "original_title" => fields.original_title.is_some(),

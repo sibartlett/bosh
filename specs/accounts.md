@@ -622,6 +622,14 @@ the account's identity confirmed recently, not only its profile:
   confirming, so an administrator who just signed in isn't asked twice.
 - **Ends early** when the session switches to another profile and back,
   or when the account's password changes.
+- **Only administration the person is doing asks**: a change (Scan, Add
+  library, any setting saved), or what an administration page (Settings,
+  Activity, setting up) or the person asks to see. Viewing everything else
+  never asks: Home, the libraries, titles, My List, Live TV's guide,
+  Recordings and the player read nothing that's administration, and a
+  read a page makes by itself elsewhere, refused for confirming, is left
+  unanswered rather than asking (the web client;
+  [web.md](web.md#administration)).
 - **Everyday settings never ask**: the profile's own (language, tracks,
   theme, fonts and text size, notifications, library order), and the account's own pages, which ask
   for the password where they always do (changing it, two-step, passkeys).

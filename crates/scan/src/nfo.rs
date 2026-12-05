@@ -793,11 +793,11 @@ fn content_rating(ratings: &[NfoRating]) -> Option<String> {
 
 impl NfoFields {
     /// The rating to use where the server's country is `region`, with its
-    /// country: the region's, else the United States', else the first. A
-    /// file read before ratings had countries has only `content_rating`.
+    /// country: the region's, else the United States', else another, by
+    /// the catalog's rule ([`catalog::ratings::choose`]). A file read
+    /// before ratings had countries has only `content_rating`.
     pub fn rating_in(&self, region: &str) -> Option<(Option<&str>, &str)> {
-        let of = |country: &str| self.content_ratings.iter().find(|r| r.country.as_deref() == Some(country));
-        match of(region).or_else(|| of("US")).or(self.content_ratings.first()) {
+        match catalog::ratings::choose(&self.content_ratings, region, |r| r.country.as_deref(), |r| r.rating.as_str()) {
             Some(r) => Some((r.country.as_deref(), r.rating.as_str())),
             None => self.content_rating.as_deref().map(|r| (None, r)),
         }

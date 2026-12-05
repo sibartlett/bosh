@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT field_sources, details FROM works WHERE id = ?1",
+  "query": "SELECT field_sources, details, rating_country FROM works WHERE id = ?1",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "details"
           }
         }
+      },
+      {
+        "name": "rating_country",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "works",
+            "name": "rating_country"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "afb4fc0a1942e9bc7696c4d667cb26ea1f5d70e64764b5fbc2f01ce7a1a1a939"
+  "hash": "39084eb9a96cd659d191f3ca1a25db13c217fef63fc34a063de50aaed7c3dd97"
 }
