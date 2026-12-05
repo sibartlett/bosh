@@ -18,8 +18,14 @@ use icu_collator::options::CollatorOptions;
 use live_api::{GuideChannel, GuideChannelId, match_channel};
 use uuid::Uuid;
 
-use crate::names::{base_name, clean_name, loose_id, match_key, number_key, region_is, time_shift};
+use crate::names::{base_name, clean_channel, loose_id, match_key, number_key, region_is, time_shift};
 use crate::{Live, LiveError};
+
+/// The rule channels' names are cleaned by, as `live_settings.names_cleaned`
+/// records it: 2 strips only a country (1, never released, stripped any two
+/// or three capitals). Raised when the rule changes, so lineups are made
+/// again once at start.
+const NAMES_RULE: i64 = 2;
 
 /// A feed's place in a channel, held by hand.
 pub(crate) const PIN_NONE: i64 = 0;
@@ -344,19 +350,19 @@ impl GuideIndex {
 }
 
 impl Live {
-    /// Makes the channels again once if they were made before channels'
-    /// names were cleaned of their regions, so a lineup shows them cleaned
-    /// without waiting for its next refresh.
+    /// Makes the channels again once if they were made by an earlier rule
+    /// for cleaning channels' names (or before any), so a lineup shows them
+    /// by this one without waiting for its next refresh.
     pub async fn clean_names_once(&self) -> Result<(), LiveError> {
         let cleaned = sqlx::query_scalar!("SELECT names_cleaned FROM live_settings WHERE id = 1")
             .fetch_optional(self.0.db.read())
             .await?;
-        if cleaned.is_none_or(|c| c != 0) {
+        if cleaned.is_none_or(|c| c >= NAMES_RULE) {
             return Ok(());
         }
         self.rebuild().await?;
         let mut tx = self.0.db.write().await?;
-        sqlx::query!("UPDATE live_settings SET names_cleaned = 1 WHERE id = 1").execute(&mut *tx).await?;
+        sqlx::query!("UPDATE live_settings SET names_cleaned = ?1 WHERE id = 1", NAMES_RULE).execute(&mut *tx).await?;
         tx.commit().await?;
         Ok(())
     }
@@ -486,11 +492,11 @@ impl Live {
             let group = set_group.or_else(|| sources.get(&(first.provider, first.source_group.clone())).copied());
             let number = before.and_then(|b| b.set_number.clone()).or_else(|| first.number.clone());
             // An administrator's name is kept as it is; the provider's is
-            // cleaned of its region, as its group's is.
+            // cleaned of its region, when that's a country.
             let (name, region, search_name) = match before.and_then(|b| b.set_name.clone()) {
                 Some(set) => (set.clone(), None, set.to_lowercase()),
                 None => {
-                    let (name, region) = clean_name(&first.name);
+                    let (name, region) = clean_channel(&first.name);
                     let name = if name.is_empty() { first.name.clone() } else { name };
                     (name, region, first.name.to_lowercase())
                 }

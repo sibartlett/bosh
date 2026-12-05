@@ -199,7 +199,7 @@ async fn feeds_merge_by_guide_channel_and_choices_by_hand_survive_refreshes() {
 }
 
 #[tokio::test]
-async fn channel_names_are_cleaned_of_their_regions_as_groups_are() {
+async fn channel_names_are_cleaned_of_a_country_prefix() {
     let setup = setup().await;
     setup.serve(
         "a",
@@ -212,6 +212,8 @@ async fn channel_names_are_cleaned_of_their_regions_as_groups_are() {
             ("UK| ITV", Some("itv.uk"), "UK| GENERAL"),
             ("UK| ITV +1", Some("itv.uk"), "UK| GENERAL"),
             ("AMC HD", None, "Movies"),
+            ("BBC: Earth", None, "Movies"),
+            ("NFL: RedZone", None, "Movies"),
         ],
     );
     setup.serve("b", &[("UK| ITV FHD", Some("ITV.uk"), "UK| GENERAL")]);
@@ -233,8 +235,10 @@ async fn channel_names_are_cleaned_of_their_regions_as_groups_are() {
             ("ITV", Some("UK"), false),
             ("ITV +1", Some("UK"), false),
             ("AMC HD", None, false),
+            ("BBC: Earth", None, false),
+            ("NFL: RedZone", None, false),
         ],
-        "cleaned, the region kept, and twins told apart"
+        "cleaned of a country only, the region kept, and twins told apart"
     );
 
     // Matching reads the provider's names as before: East and West and a
@@ -254,8 +258,11 @@ async fn channel_names_are_cleaned_of_their_regions_as_groups_are() {
     assert_eq!(setup.names(&everyone(), &found("BBC 1")).await, ["BBC 1 HD", "BBC 1 HD"]);
 
     // The editor's rows say the region too; the player reads one row by id.
-    let page =
-        setup.live.lineup(&EditorFilter { q: Some("bbc".into()), ..EditorFilter::default() }, None, 10).await.unwrap();
+    let page = setup
+        .live
+        .lineup(&EditorFilter { q: Some("bbc 1".into()), ..EditorFilter::default() }, None, 10)
+        .await
+        .unwrap();
     let editor: Vec<(&str, Option<&str>, bool)> =
         page.items.iter().map(|c| (c.name.as_str(), c.region.as_deref(), c.twin)).collect();
     assert_eq!(editor, [("BBC 1 HD", Some("CA"), true), ("BBC 1 HD", Some("UK"), true)]);
@@ -265,7 +272,7 @@ async fn channel_names_are_cleaned_of_their_regions_as_groups_are() {
     assert_eq!((page.total, page.items[0].id), (1, uk));
 
     // Apps show no region of their own: a twin's is said after its name.
-    let query = live::AppChannelQuery { limit: 100, search: Some("bbc".into()), ..Default::default() };
+    let query = live::AppChannelQuery { limit: 100, search: Some("bbc 1".into()), ..Default::default() };
     let apps: Vec<String> =
         setup.live.app_channels(&everyone(), &query).await.unwrap().items.into_iter().map(|c| c.name).collect();
     assert_eq!(apps, ["BBC 1 HD (CA)", "BBC 1 HD (UK)"]);
@@ -288,7 +295,7 @@ async fn a_lineup_made_before_names_were_cleaned_is_cleaned_once_without_a_refre
     setup.serve("a", &[("CA| BBC 1 HD", None, "CA| ENGLISH"), ("UK| BBC 1 HD", None, "UK| GENERAL")]);
     let a = setup.add("a").await;
     setup.live.refresh(a).await.unwrap();
-    // As an earlier version left it: the provider's names, no regions.
+    // As an earlier rule left it: the provider's names, no regions.
     let mut tx = setup.db.write().await.unwrap();
     sqlx::query(
         "UPDATE live_channels SET name = (SELECT f.name FROM live_feeds f WHERE f.channel_id = live_channels.id),
@@ -297,7 +304,7 @@ async fn a_lineup_made_before_names_were_cleaned_is_cleaned_once_without_a_refre
     .execute(&mut *tx)
     .await
     .unwrap();
-    sqlx::query("UPDATE live_settings SET names_cleaned = 0").execute(&mut *tx).await.unwrap();
+    sqlx::query("UPDATE live_settings SET names_cleaned = 1").execute(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(setup.names(&everyone(), &Filter::default()).await, ["CA| BBC 1 HD", "UK| BBC 1 HD"]);
 

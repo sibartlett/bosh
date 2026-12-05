@@ -162,14 +162,17 @@ and feeds of the same channel become one channel.
 - **Names without their region.** Many IPTV providers start every
   channel's name with its region ("CA| A&E HD", "UK| BBC 1 HD"). A
   channel's name is cleaned by the rule its group's is
-  ([A large lineup](#a-large-lineup)): "CA| A&E HD" is "A&E HD", region
-  CA. The provider's own name stays the feed's, and everything that
+  ([A large lineup](#a-large-lineup)), but only of a country: ISO 3166-1
+  alpha-2 or alpha-3, or UK. "CA| A&E HD" is "A&E HD", region CA, as are
+  `|US| News` and `DE: Sport`. The provider's own name stays the feed's, and everything that
   matches by name reads it as before: guide channels by name, feeds merged
   across providers, time-shift markers and variants. Search finds a
   channel by either ("CA| ABC" and "ABC"). A name an administrator gave is
-  shown as given, with no region. Names that only start with capitals
-  ("AMC HD") keep them; as with groups, two or three capitals before `:`
-  are a region ("BBC: Earth" is "Earth", region BBC).
+  shown as given, with no region. Names that start with capitals that
+  aren't a country keep them: "AMC HD", "BBC: Earth", "NFL: RedZone".
+  Groups keep the looser rule (any two or three capitals, "ARA| MBC"):
+  their regions are what a large lineup's choice is made by, and
+  administrators' choices are kept by them.
   - **Twins.** When shown channels from more than one region share a name
     ("BBC 1 HD" from UK and from CA, or from UK and with no region), each
     with a region is shown with it, as a tag beside the name, wherever
@@ -183,8 +186,9 @@ and feeds of the same channel become one channel.
     it: "BBC 1 HD (UK)". Twins are counted across the shown lineup, not
     per profile, so a profile limited to one region's groups still sees
     the tag.
-  - Channels made before names were cleaned are made again once, as the
-    server starts, without waiting for a refresh.
+  - Channels made before names were cleaned, or by an earlier rule for
+    cleaning them, are made again once, as the server starts, without
+    waiting for a refresh.
 
 ## The lineup
 

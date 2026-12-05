@@ -732,7 +732,7 @@ impl Live {
         .await?
         .ok_or(LiveError::NotFound("feed"))?;
         let search_name = name.to_lowercase();
-        let (cleaned, region) = crate::names::clean_name(&name);
+        let (cleaned, region) = crate::names::clean_channel(&name);
         let name = if cleaned.is_empty() { name } else { cleaned };
         sqlx::query!(
             "INSERT INTO live_channels (id, name, region, search_name, created) VALUES (?1, ?2, ?3, ?4, ?5)",

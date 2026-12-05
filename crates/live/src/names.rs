@@ -32,6 +32,51 @@ pub fn clean_name(source: &str) -> (String, Option<String>) {
     }
 }
 
+/// A channel's name as people see it, and its region: as [`clean_name`],
+/// but only when the prefix is a country, ISO 3166-1 alpha-2 or alpha-3,
+/// or UK (live.md#channels-and-feeds). "CA| A&E HD" is "A&E HD", region
+/// CA; "BBC: Earth" and "NFL: RedZone" keep their names. Groups keep the
+/// looser rule: their regions are what a large lineup is chosen by.
+pub fn clean_channel(source: &str) -> (String, Option<String>) {
+    match split_region(source) {
+        Some((region, rest)) if is_country_code(region) => (rest.to_owned(), Some(region.to_owned())),
+        _ => (source.trim().to_owned(), None),
+    }
+}
+
+/// Whether `code` is a country as providers prefix names with it: ISO
+/// 3166-1 alpha-2 or alpha-3, in capitals, or UK.
+pub fn is_country_code(code: &str) -> bool {
+    let listed = |list: &str| list.split_ascii_whitespace().any(|c| c == code);
+    code == "UK" || (code.len() == 2 && listed(ALPHA_2)) || (code.len() == 3 && listed(ALPHA_3))
+}
+
+/// ISO 3166-1 alpha-2, every country (from tzdata's iso3166.tab).
+const ALPHA_2: &str = concat!(
+    "AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT ",
+    "BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ",
+    "ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT ",
+    "HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS ",
+    "LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI ",
+    "NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG ",
+    "SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG ",
+    "UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW ",
+);
+
+/// ISO 3166-1 alpha-3, every country.
+const ALPHA_3: &str = concat!(
+    "ABW AFG AGO AIA ALA ALB AND ARE ARG ARM ASM ATA ATF ATG AUS AUT AZE BDI BEL BEN BES BFA BGD BGR BHR ",
+    "BHS BIH BLM BLR BLZ BMU BOL BRA BRB BRN BTN BVT BWA CAF CAN CCK CHE CHL CHN CIV CMR COD COG COK COL ",
+    "COM CPV CRI CUB CUW CXR CYM CYP CZE DEU DJI DMA DNK DOM DZA ECU EGY ERI ESH ESP EST ETH FIN FJI FLK ",
+    "FRA FRO FSM GAB GBR GEO GGY GHA GIB GIN GLP GMB GNB GNQ GRC GRD GRL GTM GUF GUM GUY HKG HMD HND HRV ",
+    "HTI HUN IDN IMN IND IOT IRL IRN IRQ ISL ISR ITA JAM JEY JOR JPN KAZ KEN KGZ KHM KIR KNA KOR KWT LAO ",
+    "LBN LBR LBY LCA LIE LKA LSO LTU LUX LVA MAC MAF MAR MCO MDA MDG MDV MEX MHL MKD MLI MLT MMR MNE MNG ",
+    "MNP MOZ MRT MSR MTQ MUS MWI MYS MYT NAM NCL NER NFK NGA NIC NIU NLD NOR NPL NRU NZL OMN PAK PAN PCN ",
+    "PER PHL PLW PNG POL PRI PRK PRT PRY PSE PYF QAT REU ROU RUS RWA SAU SDN SEN SGP SGS SHN SJM SLB SLE ",
+    "SLV SMR SOM SPM SRB SSD STP SUR SVK SVN SWE SWZ SXM SYC SYR TCA TCD TGO THA TJK TKL TKM TLS TON TTO ",
+    "TUN TUR TUV TWN TZA UGA UKR UMI URY USA UZB VAT VCT VEN VGB VIR VNM VUT WLF WSM YEM ZAF ZMB ZWE ",
+);
+
 /// Whether `region` is `country` (an ISO 3166 code): UK is GB, as
 /// providers write it.
 pub fn region_is(region: &str, country: &str) -> bool {
@@ -149,8 +194,8 @@ mod tests {
     }
 
     #[test]
-    fn channels_are_cleaned_as_groups_are() {
-        let clean = |s: &str| clean_name(s);
+    fn channels_are_cleaned_of_a_country_only() {
+        let clean = |s: &str| clean_channel(s);
         let with = |name: &str, region: &str| (name.to_owned(), Some(region.to_owned()));
         assert_eq!(clean("CA| A&E HD"), with("A&E HD", "CA"));
         assert_eq!(clean("CA| ABC EAST HD"), with("ABC EAST HD", "CA"));
@@ -162,8 +207,16 @@ mod tests {
         assert_eq!(clean("AMC HD"), ("AMC HD".to_owned(), None));
         assert_eq!(clean("BBC One"), ("BBC One".to_owned(), None));
         assert_eq!(clean("Sky Sports: F1"), ("Sky Sports: F1".to_owned(), None));
-        // As a group's: three capitals before a colon are a region.
-        assert_eq!(clean("BBC: Earth"), with("Earth", "BBC"));
+        assert_eq!(clean("ESP: La 1"), with("La 1", "ESP"), "alpha-3 too");
+        // Capitals that aren't a country are part of the name.
+        assert_eq!(clean("BBC: Earth"), ("BBC: Earth".to_owned(), None));
+        assert_eq!(clean("NFL: RedZone"), ("NFL: RedZone".to_owned(), None));
+        assert_eq!(clean("[HD] BBC One"), ("[HD] BBC One".to_owned(), None));
+        assert_eq!(clean("VIP | US: ESPN"), ("VIP | US: ESPN".to_owned(), None));
+        // A group keeps the looser rule its large-lineup choice is made by.
+        assert_eq!(clean_name("BBC: Earth"), with("Earth", "BBC"));
+        assert_eq!(clean_name("ARA| MBC"), with("MBC", "ARA"));
+        assert!(is_country_code("UK") && is_country_code("GB") && is_country_code("GBR") && !is_country_code("EU"));
         assert_eq!(clean("CA|"), ("CA|".to_owned(), None), "a region alone is the name");
     }
 
