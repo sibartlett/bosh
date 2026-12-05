@@ -14,8 +14,10 @@ import { closePlayer, notePlaying, openPlayer, usePlaying } from "./store";
 import {
   inIntro,
   markersFrom,
+  namedChapter,
   nextFrom,
   NO_MARKERS,
+  placeAt,
   SKIP_ALONE_MS,
   spriteFrom,
   UpNext,
@@ -23,7 +25,7 @@ import {
   useUpNext,
   type Markers,
 } from "./markers";
-import { namedChapter, SeekBar } from "./SeekBar";
+import { SeekBar } from "./SeekBar";
 import type { Entry, NextUp } from "../queue/data";
 
 // jsdom has no Media Source Extensions: hls.js only says what it loads,
@@ -1450,6 +1452,7 @@ test("the play answer's markers: every intro, the last credits in the second hal
       { start_ms: 600_000, name: "Middle" },
       { start_ms: 0, name: "Start" },
       { start_ms: 900_000, name: "" },
+      { start_ms: 1_200_000, name: "Chapter 07" },
     ],
     2_700_000,
     null,
@@ -1461,7 +1464,14 @@ test("the play answer's markers: every intro, the last credits in the second hal
   ]);
   expect(inIntro(from, 920_000)).toEqual({ start_ms: 900_000, end_ms: 950_000 });
   expect(from.credits_ms).toBe(2_500_000);
-  expect(from.chapters.map((c) => c.name)).toEqual(["Start", "Middle", "Chapter 3"]);
+  // Every credits range is drawn, the early one too; only the last in the second half marks the end.
+  expect(from.credits).toEqual([
+    { start_ms: 1_000, end_ms: 2_000 },
+    { start_ms: 2_500_000, end_ms: 2_700_000 },
+  ]);
+  // Chapters the file doesn't name, or only numbers, are called by their place.
+  expect(from.chapters.map((c) => c.name)).toEqual(["Start", "Middle", "Chapter 3", "Chapter 4"]);
+  expect(from.chapters.map((c) => !!c.numbered)).toEqual([false, false, true, true]);
   // Credits past the end don't hide those before.
   expect(
     markersFrom(
@@ -2330,10 +2340,48 @@ test("a time's seek preview is its thumbnail's column and row in the sheet it's 
   expect(spriteFrom({ ...previews, sheets: [] })).toBeNull();
 });
 
-test("a chapter only numbered isn't named in the preview", () => {
+test("a chapter only numbered isn't named by the file", () => {
   expect(namedChapter("Chapter 6")).toBeNull();
   expect(namedChapter("12")).toBeNull();
   expect(namedChapter("The heist")).toBe("The heist");
+});
+
+// A film's timeline: an intro inside a named chapter, a numbered chapter,
+// and the credits starting with their own chapter.
+const film = markersFrom(
+  [
+    { kind: "intro", start_ms: 120_000, end_ms: 200_000 },
+    { kind: "credits", start_ms: 5_400_000, end_ms: 6_000_000 },
+  ],
+  [
+    { start_ms: 0, name: "The Heist" },
+    { start_ms: 1_000_000, name: "Chapter 2" },
+    { start_ms: 3_000_000, name: "The Getaway" },
+    { start_ms: 5_400_000, name: "End Credits" },
+  ],
+  6_000_000,
+  null,
+  (n) => `Chapter ${n}`,
+);
+
+test("what's at a time: the intro or credits, then the chapter by its name or its place", () => {
+  expect(placeAt(film, 60_000)).toEqual({ marker: null, chapter: "The Heist" });
+  expect(placeAt(film, 1_500_000)).toEqual({ marker: null, chapter: "Chapter 2" });
+  expect(placeAt(film, 3_500_000)).toEqual({ marker: null, chapter: "The Getaway" });
+  // In the intro, a chapter the file names that began before it shows beside it.
+  expect(placeAt(film, 150_000)).toEqual({ marker: "intro", chapter: "The Heist" });
+  // In the credits, the credits' own chapter (starting with them) doesn't repeat them.
+  expect(placeAt(film, 5_500_000)).toEqual({ marker: "credits", chapter: null });
+  // A numbered chapter never joins a marker.
+  const numbered = { ...film, intros: [{ start_ms: 1_200_000, end_ms: 1_300_000 }] };
+  expect(placeAt(numbered, 1_250_000)).toEqual({ marker: "intro", chapter: null });
+  // No chapters: no chapter. One chapter only numbered: no "Chapter 1".
+  expect(placeAt({ ...film, chapters: [] }, 60_000)).toEqual({ marker: null, chapter: null });
+  const one = markersFrom([], [{ start_ms: 0, name: "" }], 6_000_000, null, (n) => `Chapter ${n}`);
+  expect(placeAt(one, 60_000)).toEqual({ marker: null, chapter: null });
+  // One chapter the file names keeps its name.
+  const named = markersFrom([], [{ start_ms: 0, name: "Feature" }], 6_000_000, null);
+  expect(placeAt(named, 60_000)).toEqual({ marker: null, chapter: "Feature" });
 });
 
 function bar(markers: Markers = NO_MARKERS) {
@@ -2382,6 +2430,60 @@ test("the seek preview shows the sheet's picture over the pointer, with the time
   expect(art.style.aspectRatio).toMatch(new RegExp(`^${320 / 134}`));
   expect(slider.className).toContain("hovering");
   expect(slider.style.getPropertyValue("--hover")).toBe("50%");
+});
+
+test("the seek preview names what's under the pointer: the intro, the credits, or the chapter", () => {
+  const { pointer } = bar(film);
+  const name = () => preview()?.querySelector("small")?.textContent ?? null;
+  // 6,000 s across 1,000 px: 6 s a pixel.
+  pointer("pointermove", 10);
+  expect(name()).toBe("The Heist");
+  pointer("pointermove", 25);
+  expect(name()).toBe("Intro · The Heist");
+  pointer("pointermove", 250);
+  expect(name()).toBe("Chapter 2");
+  pointer("pointermove", 600);
+  expect(name()).toBe("The Getaway");
+  pointer("pointermove", 950);
+  expect(name()).toBe("Credits");
+  // No chapters and no markers: the time alone.
+  cleanup();
+  bar().pointer("pointermove", 500);
+  expect(preview()?.querySelector("small")).toBeNull();
+});
+
+test("the seek bar draws the intro and the credits as ranges of their own", () => {
+  bar(film);
+  const intro = document.querySelector<HTMLElement>(".p-range:not(.p-range-credits)")!;
+  const credits = document.querySelector<HTMLElement>(".p-range-credits")!;
+  expect(intro.style.left).toBe("2%");
+  expect(parseFloat(intro.style.width)).toBeCloseTo(1.333, 2);
+  expect(credits.style.left).toBe("90%");
+  expect(parseFloat(credits.style.width)).toBeCloseTo(10, 5);
+  expect(document.querySelectorAll(".p-range")).toHaveLength(2);
+});
+
+test("the seek bar's value text says what's there, as the preview does", () => {
+  const at = (time: number, markers: Markers) => {
+    cleanup();
+    render(
+      <SeekBar
+        time={time}
+        length={6_000_000}
+        loadedTo={null}
+        markers={markers}
+        seekable
+        onSeek={() => {}}
+        onDragging={() => {}}
+      />,
+    );
+    return screen.getByRole("slider", { name: "Seek" }).getAttribute("aria-valuetext");
+  };
+  expect(at(150_000, film)).toBe("2 minutes 30 seconds of 1 hour 40 minutes, Intro, The Heist");
+  expect(at(5_500_000, film)).toBe("1 hour 31 minutes 40 seconds of 1 hour 40 minutes, Credits");
+  expect(at(1_500_000, film)).toBe("25 minutes of 1 hour 40 minutes, Chapter 2");
+  expect(at(3_500_000, film)).toBe("58 minutes 20 seconds of 1 hour 40 minutes, The Getaway");
+  expect(at(60_000, NO_MARKERS)).toBe("1 minute of 1 hour 40 minutes");
 });
 
 test("before previews are made the preview is the time alone: no empty box", () => {

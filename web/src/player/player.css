@@ -420,6 +420,15 @@
     transparent 2px 5px
   );
 }
+/* The credits: the intro's stripes slanted, so the two read as one family
+   without a second color. */
+.p-range-credits {
+  background: repeating-linear-gradient(
+    -55deg,
+    color-mix(in srgb, var(--color-on-night) 70%, transparent) 0 2px,
+    transparent 2px 5px
+  );
+}
 .p-tick {
   position: absolute;
   top: -1px;

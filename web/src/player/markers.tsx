@@ -19,8 +19,14 @@ export type Previews = components["schemas"]["PreviewsAnswer"];
 export interface Chapter {
   start_ms: number;
   name: string;
-  /** Named here by its place ("Chapter 3"): the file names none. */
+  /** Named here by its place ("Chapter 3"): the file names none, or only numbers it. */
   numbered?: boolean;
+}
+
+/** A stretch of the timeline, in ms: an intro, or the credits. */
+export interface Range {
+  start_ms: number;
+  end_ms: number;
 }
 
 /**
@@ -40,15 +46,17 @@ export interface Sprite {
 export interface Markers {
   chapters: Chapter[];
   /** The intros, in order: an episode's, or each part's. */
-  intros: { start_ms: number; end_ms: number }[];
-  /** Where the credits start, in ms. */
+  intros: Range[];
+  /** Every credits marker, in order, as the seek bar draws and names them. */
+  credits: Range[];
+  /** Where the credits that mark the end start, in ms. */
   credits_ms: number | null;
   /** The picture at a time, for the seek bar's preview. */
   preview: ((ms: number) => Sprite | null) | null;
 }
 
 /** Before the server's answer. */
-export const NO_MARKERS: Markers = { chapters: [], intros: [], credits_ms: null, preview: null };
+export const NO_MARKERS: Markers = { chapters: [], intros: [], credits: [], credits_ms: null, preview: null };
 
 type MarkerAnswer = components["schemas"]["MarkerAnswer"];
 type ChapterAnswer = components["schemas"]["ChapterAnswer"];
@@ -57,8 +65,10 @@ type ChapterAnswer = components["schemas"]["ChapterAnswer"];
  * The play answer's markers and chapters as the player uses them: the
  * intros in order; where the credits start, as the server takes them for
  * watched and Up next (the last credits in the copy's second half,
- * specs/playback.md#progress-and-markers); the chapters in order, one the
- * file doesn't name called by `numbered` (its place, from 1).
+ * specs/playback.md#progress-and-markers), and every credits range in
+ * order, for the seek bar; the chapters in order, one the file doesn't
+ * name, or only numbers ("Chapter 6", "6"), called by `numbered` (its
+ * place, from 1).
  */
 export function markersFrom(
   markers: MarkerAnswer[] | undefined,
@@ -68,19 +78,20 @@ export function markersFrom(
   numbered: (n: number) => string = (n) => String(n),
 ): Markers {
   const all = (markers ?? []).filter((m) => m.end_ms > m.start_ms && m.start_ms >= 0);
-  const intros = all
-    .filter((m) => m.kind === "intro")
-    .map((m) => ({ start_ms: m.start_ms, end_ms: m.end_ms }))
-    .sort((a, b) => a.start_ms - b.start_ms);
-  const credits = all
-    .filter((m) => m.kind === "credits" && length > 0 && m.start_ms >= length / 2 && m.start_ms < length)
-    .map((m) => m.start_ms);
+  const ranges = (kind: MarkerAnswer["kind"]) =>
+    all
+      .filter((m) => m.kind === kind && (length <= 0 || m.start_ms < length))
+      .map((m) => ({ start_ms: m.start_ms, end_ms: m.end_ms }))
+      .sort((a, b) => a.start_ms - b.start_ms);
+  const credits = ranges("credits");
+  const ending = credits.filter((m) => length > 0 && m.start_ms >= length / 2).map((m) => m.start_ms);
   return {
     chapters: [...(chapters ?? [])]
       .sort((a, b) => a.start_ms - b.start_ms)
-      .map((c, i) => (c.name.trim() ? c : { ...c, name: numbered(i + 1), numbered: true })),
-    intros,
-    credits_ms: credits.length > 0 ? Math.max(...credits) : null,
+      .map((c, i) => (namedChapter(c.name) ? c : { ...c, name: numbered(i + 1), numbered: true })),
+    intros: ranges("intro"),
+    credits,
+    credits_ms: ending.length > 0 ? Math.max(...ending) : null,
     preview: spriteFrom(previews),
   };
 }
@@ -112,6 +123,36 @@ export function spriteFrom(previews: Previews | null | undefined): ((ms: number)
     const n = k % perSheet;
     return { url, column: n % columns, row: Math.floor(n / columns), columns, rows, ratio: width / height };
   };
+}
+
+/** A chapter only numbered ("Chapter 6", as many rips have) isn't named: it's called by its place instead. */
+export function namedChapter(name: string | undefined): string | null {
+  const trimmed = name?.trim();
+  return trimmed && !/^(chapter\s*)?\d+$/i.test(trimmed) ? trimmed : null;
+}
+
+/** How near a chapter's start to a marker's it is the marker's own chapter ("Intro", "End Credits"). */
+const OWN_CHAPTER_MS = 1_000;
+
+/**
+ * What's at a time on the seek bar (DESIGN.md#the-players-controls, "The
+ * seek bar's preview"): the intro or the credits it's in, and the chapter's
+ * name. A chapter the file names shows by its name, one it doesn't by its
+ * place ("Chapter 6"); a file of one chapter only numbered, or none, shows
+ * none. In an intro or the credits, the chapter shows only where the file
+ * names it and it isn't the marker's own (starting where the marker does).
+ */
+export function placeAt(markers: Markers, ms: number): { marker: "intro" | "credits" | null; chapter: string | null } {
+  const within = (r: Range) => ms >= r.start_ms && ms < r.end_ms;
+  const intro = markers.intros.find(within);
+  const credits = intro ? undefined : markers.credits.find(within);
+  const range = intro ?? credits;
+  const marker = intro ? "intro" : credits ? "credits" : null;
+  const here = chapterAt(markers.chapters, ms);
+  let chapter: string | null = null;
+  if (here && !(here.numbered && markers.chapters.length < 2)) chapter = here.name;
+  if (range && here && (here.numbered || Math.abs(here.start_ms - range.start_ms) <= OWN_CHAPTER_MS)) chapter = null;
+  return { marker, chapter };
 }
 
 /** The chapter `ms` is in, if there are chapters. */

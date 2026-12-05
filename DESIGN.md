@@ -1303,7 +1303,8 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   text, chapter ticks, and a preview picture over the pointer or the
   thumb, with the intro marked on it as a range of fine
   vertical stripes (`on-night` at 70 %, 2px on, 3px off), so they read
-  as a stretch without a second color; then play, ±10 s, volume, the
+  as a stretch without a second color, and the credits as the same
+  stripes slanted (−55°), one family, told apart by their angle; then play, ±10 s, volume, the
   time; at the right, the play-mode badge, audio and
   subtitles, settings (quality, speed, how it plays), **the queue**,
   picture in picture, full screen. Previous where there's a show or
@@ -1319,12 +1320,16 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   to 16:9; a 2px `on-night` border, `radius-sm`, `shadow-lg`, the
   sheet's slice drawn as a scaled background
   (`background-size: columns×100% rows×100%`, its position by the
-  thumbnail's column and row). Under it the time (semibold, tabular) and,
-  where there are named chapters, the chapter's name (`text-xs`,
-  `on-night-soft`, one line with an ellipsis at the picture's width),
-  each on a small `night-raised` plate; chapters only numbered
-  ("Chapter 6", as many rips have) show no name, as the time says as
-  much. Where the pointer isn't the thumb, a 2px `on-night` hairline
+  thumbnail's column and row). Under it the time (semibold, tabular) and
+  what's there (`text-xs`, `on-night-soft`, one line with an ellipsis at
+  the picture's width), each on a small `night-raised` plate: "Intro" in
+  an intro, "Credits" in the credits, else the chapter, by its name where
+  the file names it and by its place where it doesn't or only numbers it
+  ("Chapter 6", the first chapter 1). A file without chapters, or of one
+  chapter only numbered, shows no chapter. In an intro or the credits, a
+  chapter the file names joins the marker ("Intro · The Heist") unless
+  it's the marker's own, starting where the marker does ("End Credits"),
+  which would only repeat it. Where the pointer isn't the thumb, a 2px `on-night` hairline
   marks its place on the bar, so the picture is tied to a point. On phones it shows only while a
   finger drags, never on a tap; on a TV, while the bar has focus and
   Left and Right seek, it sits over the thumb. **Before the file's
@@ -1334,7 +1339,9 @@ All on night (`index.html#play/film-1538251548/resume`), with black (`letterbox`
   placeholder, no "being made" line; the time and chapter stand as they
   are. Previews made while it plays arrive on the event stream and the
   picture appears at the next look, unannounced. It's `aria-hidden`: the
-  slider's value text already says the time and chapter.
+  slider's value text already says the time and what's there, in the
+  same words ("2 minutes 30 seconds of 1 hour 40 minutes, Intro, The
+  Heist").
 - **The play-mode badge**: how it plays in a few words ("Direct Play",
   "Direct Stream", "Direct Stream · Audio Transcoding", "Video Transcoding", "Video and
   audio converted"), a `full`-cornered outline pill in `text-xs` semibold,

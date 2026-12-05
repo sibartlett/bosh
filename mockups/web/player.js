@@ -427,6 +427,7 @@
       <div class="p-bar" role="slider" tabindex="0" aria-label="Seek" aria-valuemin="0" aria-valuemax="${it.duration}" aria-valuenow="0">
         <div class="p-track"><span class="p-buffered"></span><span class="p-played"></span>
           ${it.intro ? `<span class="p-range" style="left:${(it.intro[0] / it.duration) * 100}%;width:${((it.intro[1] - it.intro[0]) / it.duration) * 100}%"></span>` : ""}
+          ${it.credits < it.duration ? `<span class="p-range p-range-credits" style="left:${(it.credits / it.duration) * 100}%;width:${((it.duration - it.credits) / it.duration) * 100}%"></span>` : ""}
           ${it.chapters
             .slice(1)
             .map((c) => `<span class="p-tick" style="left:${(c.at / it.duration) * 100}%"></span>`)
@@ -606,6 +607,20 @@
     for (const x of cs) if (x.at <= t) c = x;
     return c;
   }
+  // What's at a time on the seek bar: "Intro", "Credits", the chapter by
+  // its name or its place, or the intro and a chapter the file names that
+  // isn't the intro's own ("Intro · Opening"). One chapter only numbered: none.
+  function placeName(t, join) {
+    const it = P.item;
+    const intro = it.intro && t >= it.intro[0] && t < it.intro[1];
+    const credits = !intro && it.credits < it.duration && t >= it.credits;
+    const start = intro ? it.intro[0] : credits ? it.credits : null;
+    const c = chapterAt(t);
+    const numbered = /^(chapter\s*)?\d+$/i.test(c.name.trim());
+    let chapter = numbered && it.chapters.length < 2 ? null : c.name;
+    if (start !== null && (numbered || Math.abs(c.at - start) <= 1)) chapter = null;
+    return [intro ? "Intro" : credits ? "Credits" : null, chapter].filter(Boolean).join(join) || null;
+  }
   function playingQuality() {
     if (P.quality === "auto") return P.autoAt;
     return P.quality;
@@ -632,7 +647,8 @@
     // Seek bar
     const bar = $(".p-bar");
     bar.setAttribute("aria-valuenow", Math.round(P.time));
-    bar.setAttribute("aria-valuetext", `${spoken(P.time)} of ${spoken(it.duration)}, ${chapterAt(P.time).name}`);
+    const place = placeName(P.time, ", ");
+    bar.setAttribute("aria-valuetext", `${spoken(P.time)} of ${spoken(it.duration)}${place ? `, ${place}` : ""}`);
     $(".p-played").style.width = pct + "%";
     $(".p-buffered").style.width =
       Math.min(100, pct + (P.state === "buffering" ? 0.2 : (100 * 40) / it.duration)) + "%";
@@ -1547,10 +1563,10 @@
     const pv = $(".p-preview");
     pv.hidden = false;
     pv.querySelector("strong").textContent = fmt(t);
-    // A chapter only numbered ("Chapter 6") says nothing the time doesn't: only names show.
-    const chName = chapterAt(t).name;
-    pv.querySelector("small").textContent = /^Chapter \d+$/.test(chName) ? "" : chName;
-    pv.querySelector("small").hidden = /^Chapter \d+$/.test(chName);
+    // What's there: the intro, the credits, or the chapter (by its place where it's only numbered).
+    const place = placeName(t, " · ");
+    pv.querySelector("small").textContent = place || "";
+    pv.querySelector("small").hidden = !place;
     // Where the pointer is on the bar (set by pointermove alone: the thumb needs no mark).
     bar.style.setProperty("--hover", `${f * 100}%`);
     pv.querySelector(".p-preview-art").hidden = Boolean(P.noPreviews);
