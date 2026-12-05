@@ -13,7 +13,7 @@ import { when } from "../format";
 import { PlaceLine, PlacesCredit } from "../places";
 import { t as translate } from "../i18n";
 import { aboutFields, AskFirst, asError, fieldError, useSay } from "../settings/common";
-import { Button, Dialog, Field, Icon, Problem, Skeleton, Stale, type IconName } from "../ui";
+import { Button, Dialog, DialogCancel, Field, Icon, Problem, Skeleton, Stale, type IconName } from "../ui";
 import { appsQuery, type AppPassword, type Apps, type JellyfinApp } from "./data";
 import { AccountHead, useHeldOpen } from "./parts";
 
@@ -391,6 +391,7 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
       key={held.key}
       open
       onClose={held.onClose}
+      editor={{ saving: make.isPending }}
       title={t("apps.newTitle")}
       description={t("apps.newLine", { name: me.profile.name })}
     >
@@ -408,9 +409,7 @@ function NewAppPassword({ me, onClose, onMade }: { me: Me; onClose: () => void; 
         />
         {make.error && !aboutFields(make.error) && <Problem error={asError(make.error)} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button kind="quiet" onClick={onClose} disabled={make.isPending}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={make.isPending && t("apps.making")}>
             {t("apps.make")}
           </Button>

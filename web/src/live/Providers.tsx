@@ -19,6 +19,7 @@ import {
   buttonClass,
   cx,
   Dialog,
+  DialogCancel,
   EmptyState,
   Field,
   Icon,
@@ -554,7 +555,7 @@ function EditProvider({
     );
   }
   return (
-    <Dialog open onClose={onClose} title={p.name}>
+    <Dialog open onClose={onClose} title={p.name} editor={{ saving: save.isPending }}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <Field
           label={t("providers.form.name")}
@@ -640,9 +641,7 @@ function EditProvider({
             {t("providers.remove")}
           </Button>
           <span className="flex-1" />
-          <Button kind="secondary" onClick={onClose}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={save.isPending && t("saving")}>
             {t("save")}
           </Button>

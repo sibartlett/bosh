@@ -483,6 +483,40 @@ test("a rule is changed from the rules list, and stopped after asking in place",
   await waitFor(() => expect(sent.some((s) => s.route === "DELETE /api/v1/live/rules/r1")).toBe(true));
 });
 
+test("a rule changed and backed out of asks first; unchanged, it closes at once", async () => {
+  const sent = signedIn({
+    "GET /api/v1/live/rules": () => ({
+      status: 200,
+      body: { items: [rule({ kind: "series", channel: null, keep: "latest", keep_latest: 5 })] },
+    }),
+  });
+  start("/live/recordings/rules");
+  const row = await screen.findByRole("button", { name: /Silo.*Every episode · Any channel/ });
+  await userEvent.click(row);
+  let editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  await userEvent.click(within(editor).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Recording rule" })).toBeNull());
+  expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+
+  await userEvent.click(row);
+  editor = await screen.findByRole("dialog", { name: "Recording rule" });
+  await userEvent.click(within(editor).getByRole("radio", { name: "High" }));
+  // A TV remote's Back sends the dialog cancel, as Escape does.
+  act(() => void editor.dispatchEvent(new Event("cancel", { cancelable: true })));
+  const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+  expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Keep editing" }));
+  await userEvent.click(within(ask).getByRole("button", { name: "Keep editing" }));
+  expect(within(editor).getByRole("radio", { name: "High" })).toHaveProperty("checked", true);
+  await userEvent.click(within(editor).getByRole("button", { name: "Close" }));
+  await userEvent.click(
+    within(await screen.findByRole("dialog", { name: "Discard changes?" })).getByRole("button", {
+      name: "Discard changes",
+    }),
+  );
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Recording rule" })).toBeNull());
+  expect(sent.some((s) => s.route === "PATCH /api/v1/live/rules/r1")).toBe(false);
+});
+
 test("what was recorded is listed with what it became, and deleting one asks first", async () => {
   const sent = signedIn({
     "GET /api/v1/live/recordings": () => ({

@@ -176,19 +176,6 @@
   "edit": {
     "title": "Edit details",
     "description": "Each field you change becomes your own and stays through refreshes. The value it replaced is kept, so you can go back to it.",
-    "saveAsYouGo": "Changes save as you make them.",
-    "wentBack": "{{label}} went back to the value it replaced.",
-    "saved": "Saved {{label}}.",
-    "savedField": {
-      "title": "Saved title.",
-      "sort_title": "Saved sort title.",
-      "original_title": "Saved original title.",
-      "date": "Saved release date.",
-      "content_rating": "Saved rating.",
-      "genres": "Saved genres.",
-      "tagline": "Saved tagline.",
-      "summary": "Saved summary."
-    },
     "yourEditOn": "Your edit, {{day}}.",
     "yourEdit": "Your edit.",
     "replaced": "It replaced the value from {{from}}: “{{value}}”.",
@@ -196,17 +183,20 @@
     "useProvider": "Use {{provider}}'s",
     "goBack": "Go back to it",
     "from": "From {{source}}",
-    "notSet": "Not set"
+    "notSet": "Not set",
+    "goesBackProvider": "{{provider}}'s: “{{value}}”. It goes back on Save.",
+    "goesBack": "The value from {{from}}: “{{value}}”. It goes back on Save.",
+    "keepMine": "Keep mine",
+    "needsTitle": "Give it a title.",
+    "needsTitleFrom": "Give it a title. To use {{provider}}'s, choose Use {{provider}}'s.",
+    "savedFields": "Saved: {{title}}'s {{fields}}.",
+    "discard": "Your changes to {{title}}'s details aren't saved."
   },
   "art": {
     "title": "Choose artwork",
-    "description": "Without a choice, Bosh uses local artwork, then the file's own, then the provider's best in the library's language. A choice saves at once.",
+    "description": "Without a choice, Bosh uses local artwork, then the file's own, then the provider's best in the library's language.",
     "yourChoice": "Your choice",
     "noText": "No text",
-    "posterChosen": "Poster chosen.",
-    "backdropChosen": "Backdrop chosen.",
-    "posterLeft": "Poster left to Bosh.",
-    "backdropLeft": "Backdrop left to Bosh.",
     "kind": "Kind of picture",
     "poster": "Poster",
     "backdrop": "Backdrop",
@@ -214,7 +204,15 @@
     "automaticHint": "Bosh chooses, and keeps it up to date",
     "shownNow": "Shown now",
     "noPosters": "No posters yet.",
-    "noBackdrops": "No backdrops yet."
+    "noBackdrops": "No backdrops yet.",
+    "saved": "Saved.",
+    "posterShows": "This poster shows for everyone.",
+    "backdropShows": "This backdrop shows for everyone.",
+    "bothShow": "This poster and backdrop show for everyone.",
+    "posterAuto": "Bosh chooses the poster again.",
+    "backdropAuto": "Bosh chooses the backdrop again.",
+    "bothAuto": "Bosh chooses the poster and backdrop again.",
+    "discard": "Your changes to {{title}}'s artwork aren't saved."
   },
   "fix": {
     "now": "Now matched to <work/>, TMDB <id/>. Another match replaces its details and artwork; your own edits stay.",
@@ -263,5 +261,8 @@
     "tagline": "Tagline",
     "summary": "Summary"
   },
-  "done": "Done"
+  "done": "Done",
+  "save": "Save",
+  "saving": "Saving…",
+  "cancel": "Cancel"
 }

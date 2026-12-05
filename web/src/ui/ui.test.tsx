@@ -1,11 +1,14 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { padPress, stopTv, turnOnTv } from "../shell/tv";
 import { afterEach, expect, test, vi } from "vitest";
 import {
   Badge,
   Button,
   Dialog,
+  DialogCancel,
+  DialogFoot,
   EmptyState,
   Field,
   IconButton,
@@ -550,4 +553,95 @@ test("a later phase is a dashed box with a clock, not a notice (#173)", () => {
   expect(box.className).toContain("border-dashed");
   expect(box.querySelector("svg")).toBeTruthy();
   expect(screen.queryByRole("status")).toBeNull();
+});
+
+function Editing(props: { saving?: boolean; onClosed: () => void }) {
+  const [open, setOpen] = useState(true);
+  const [name, setName] = useState("");
+  // A value filled in once it loads isn't a change.
+  useEffect(() => setName("BBC One"), []);
+  return (
+    <Dialog
+      open={open}
+      onClose={() => {
+        setOpen(false);
+        props.onClosed();
+      }}
+      title="BBC One"
+      editor={{ saving: props.saving }}
+    >
+      <form className="flex flex-col gap-4">
+        <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} />
+        <Field label="Number" defaultValue="101" />
+        <DialogFoot>
+          <DialogCancel>Cancel</DialogCancel>
+          <Button kind="primary">Save</Button>
+        </DialogFoot>
+      </form>
+    </Dialog>
+  );
+}
+
+test("an editing dialog closes at once unchanged, and asks before discarding its changes", async () => {
+  const user = userEvent.setup();
+  const closed = vi.fn();
+  const { unmount } = render(<Editing onClosed={closed} />);
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(closed).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+  unmount();
+
+  closed.mockClear();
+  render(<Editing onClosed={closed} />);
+  const number = screen.getByLabelText("Number");
+  await user.type(number, "2");
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+  expect(within(ask).getByText("Your changes aren't saved.")).toBeTruthy();
+  expect(document.activeElement).toBe(within(ask).getByRole("button", { name: "Keep editing" }));
+  expect(closed).not.toHaveBeenCalled();
+  await user.click(within(ask).getByRole("button", { name: "Discard changes" }));
+  expect(closed).toHaveBeenCalledTimes(1);
+});
+
+test("on a TV, the remote's Back on a changed dialog asks, and Back on the question keeps editing", async () => {
+  const user = userEvent.setup();
+  const closed = vi.fn();
+  turnOnTv();
+  try {
+    render(<Editing onClosed={closed} />);
+    const number = screen.getByLabelText("Number");
+    await user.type(number, "2");
+    number.focus();
+    act(() => void padPress("GoBack"));
+    const ask = await screen.findByRole("dialog", { name: "Discard changes?" });
+    act(() => void padPress("GoBack"));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull());
+    expect(ask.hasAttribute("open")).toBe(false);
+    expect(closed).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(document.activeElement).toBe(number));
+    // Put back by hand, Back closes it at once.
+    await user.clear(number);
+    await user.type(number, "101");
+    await vi.waitFor(() => {
+      act(() => void padPress("GoBack"));
+      expect(closed).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
+  } finally {
+    stopTv();
+  }
+});
+
+test("a dialog saving can't be closed: Escape, Back and Cancel wait", async () => {
+  const closed = vi.fn();
+  render(<Editing saving onClosed={closed} />);
+  const dialog = screen.getByRole("dialog", { name: "BBC One" });
+  expect(screen.getByRole("button", { name: "Cancel" }).hasAttribute("disabled")).toBe(true);
+  const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+  screen.getByLabelText("Number").dispatchEvent(escape);
+  expect(escape.defaultPrevented).toBe(true);
+  dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+  expect(closed).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog", { name: "Discard changes?" })).toBeNull();
 });

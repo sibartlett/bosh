@@ -19866,6 +19866,81 @@
           }
         },
         "x-access": "session"
+      },
+      "patch": {
+        "tags": [
+          "libraries"
+        ],
+        "summary": "Chooses a work's pictures of several kinds, all or none, as\n`PUT /works/{id}/artwork/{kind}` does for one: Choose artwork's Save.",
+        "operationId": "choose_work_artworks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The work's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArtworkChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Chosen"
+          },
+          "400": {
+            "description": "The body isn't a choice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "There's no such work, kind or picture; nothing is chosen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-access": "session"
       }
     },
     "/api/v1/works/{id}/artwork/options/{option}": {
@@ -22259,6 +22334,29 @@
               "$ref": "#/components/schemas/JellyfinAppView"
             },
             "description": "Jellyfin apps, most recently used first."
+          }
+        }
+      },
+      "ArtworkChange": {
+        "type": "object",
+        "description": "Choices of picture, of several kinds at once.",
+        "required": [
+          "choose"
+        ],
+        "properties": {
+          "choose": {
+            "type": "object",
+            "description": "Each kind (`poster`, `backdrop`) to its picture's id, as the work's\npictures list it, or null to let the server choose again.",
+            "additionalProperties": {
+              "type": [
+                "string",
+                "null"
+              ],
+              "format": "uuid"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
           }
         }
       },

@@ -271,13 +271,14 @@ async fn only_administrators_change_a_work() {
     let s = server().await;
     let heat = s.heat;
     let option = Uuid::from_u128(1);
-    let routes: [(Method, String, Option<Value>); 8] = [
+    let routes: [(Method, String, Option<Value>); 9] = [
         (Method::GET, format!("/api/v1/works/{heat}/fields"), None),
         (Method::PATCH, format!("/api/v1/works/{heat}/fields"), Some(json!({ "set": { "title": "Mine" } }))),
         (Method::POST, format!("/api/v1/works/{heat}/match"), Some(json!({ "provider": "tmdb", "id": "8195" }))),
         (Method::GET, format!("/api/v1/works/{heat}/artwork"), None),
         (Method::GET, format!("/api/v1/works/{heat}/artwork/options/{option}"), None),
         (Method::PUT, format!("/api/v1/works/{heat}/artwork/poster"), Some(json!({ "option": null }))),
+        (Method::PATCH, format!("/api/v1/works/{heat}/artwork"), Some(json!({ "choose": { "poster": null } }))),
         (Method::POST, format!("/api/v1/works/{heat}/scan"), None),
         (Method::GET, "/api/v1/metadata/candidates?title=Heat".to_owned(), None),
     ];
@@ -379,6 +380,48 @@ async fn an_administrator_chooses_artwork_and_scans_the_folder() {
     assert_eq!(scan.status(), StatusCode::ACCEPTED);
     let none = s.send(Some(OWNER), Method::POST, &format!("/api/v1/works/{}/scan", Uuid::from_u128(5)), None).await;
     assert_eq!(none.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_administrator_chooses_a_poster_and_backdrop_together_or_neither() {
+    let s = server().await;
+    let uri = format!("/api/v1/works/{}/artwork", s.heat);
+    let choices = s.json(OWNER, Method::GET, &uri, None).await;
+    let poster = choices["kinds"][0]["options"][0]["id"].as_str().unwrap().to_owned();
+    let backdrop = choices["kinds"][1]["options"][0]["id"].as_str().unwrap().to_owned();
+
+    // One picture that isn't there: nothing is chosen, not even the poster.
+    let wrong = s
+        .send(
+            Some(OWNER),
+            Method::PATCH,
+            &uri,
+            Some(json!({ "choose": { "poster": poster, "backdrop": Uuid::from_u128(77) } })),
+        )
+        .await;
+    assert_eq!(wrong.status(), StatusCode::NOT_FOUND);
+    let choices = s.json(OWNER, Method::GET, &uri, None).await;
+    assert_eq!(choices["kinds"][0]["by_owner"], false, "the poster wasn't chosen");
+    assert_eq!(choices["kinds"][1]["by_owner"], false);
+    let other = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": { "logo": null } }))).await;
+    assert_eq!(other.status(), StatusCode::NOT_FOUND, "only posters and backdrops");
+    let none = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "pick": 1 }))).await;
+    assert_eq!(none.status(), StatusCode::BAD_REQUEST);
+
+    let chosen = s
+        .send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": { "poster": poster, "backdrop": backdrop } })))
+        .await;
+    assert_eq!(chosen.status(), StatusCode::NO_CONTENT);
+    let choices = s.json(OWNER, Method::GET, &uri, None).await;
+    assert_eq!(choices["kinds"][0]["by_owner"], true);
+    assert_eq!(choices["kinds"][1]["by_owner"], true);
+
+    // Null lets the server choose again.
+    let back = s.send(Some(OWNER), Method::PATCH, &uri, Some(json!({ "choose": { "backdrop": null } }))).await;
+    assert_eq!(back.status(), StatusCode::NO_CONTENT);
+    let choices = s.json(OWNER, Method::GET, &uri, None).await;
+    assert_eq!(choices["kinds"][0]["by_owner"], true, "the poster stays");
+    assert_eq!(choices["kinds"][1]["by_owner"], false);
 }
 
 #[tokio::test]

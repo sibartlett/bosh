@@ -15,6 +15,7 @@ import {
   Button,
   cx,
   Dialog,
+  DialogCancel,
   EmptyState,
   Field,
   Icon,
@@ -743,7 +744,7 @@ function EditChannel(props: {
     );
   }
   return (
-    <Dialog open onClose={props.onClose} title={c.name}>
+    <Dialog open onClose={props.onClose} title={c.name} editor={{ saving: save.isPending }}>
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
         <div className="grid gap-4 sm:grid-cols-[8rem_1fr]">
           <Field
@@ -829,9 +830,7 @@ function EditChannel(props: {
         )}
         {save.error != null && <Problem error={asError(save.error)} />}
         <div className="flex justify-end gap-3">
-          <Button kind="secondary" onClick={props.onClose}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="secondary">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={save.isPending && t("saving")}>
             {t("save")}
           </Button>

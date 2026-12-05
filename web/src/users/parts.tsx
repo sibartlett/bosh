@@ -11,7 +11,7 @@ import type { Account, Role } from "../account/data";
 import { useHeldOpen } from "../account/parts";
 import { count } from "../format";
 import { aboutFields, asError, fieldError } from "../settings/common";
-import { Badge, Button, cx, Dialog, Field, Icon, Problem } from "../ui";
+import { Badge, Button, cx, Dialog, DialogCancel, Field, Icon, Problem } from "../ui";
 import { invitationsQuery, mainOf, nameOf } from "./data";
 
 /** Accounts, Invitations (with how many wait), Sign-in and home. */
@@ -143,7 +143,13 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
     add.mutate(value);
   };
   return (
-    <Dialog key={held.key} open onClose={held.onClose} title={t("addProfile.title", { name: owner })}>
+    <Dialog
+      key={held.key}
+      open
+      onClose={held.onClose}
+      title={t("addProfile.title", { name: owner })}
+      editor={{ saving: add.isPending }}
+    >
       <div className="flex flex-col gap-2 text-base text-ink-soft">
         <p>
           {t("addProfile.line", { name: owner })}{" "}
@@ -170,9 +176,7 @@ export function AddProfileDialog({ account, onClose }: { account: Account; onClo
         />
         {add.error && !aboutFields(add.error) && <Problem error={asError(add.error)} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button kind="quiet" onClick={onClose} disabled={add.isPending}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={add.isPending && t("addProfile.adding")}>
             {t("addProfile.confirm")}
           </Button>

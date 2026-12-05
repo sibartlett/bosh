@@ -6,7 +6,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { api, call } from "../api";
 import { asError, fieldError, Section, useSay } from "../settings/common";
-import { Button, Dialog, Field, Problem } from "../ui";
+import { Button, Dialog, DialogCancel, Field, Problem } from "../ui";
 import { profileQuery, type Profile } from "./data";
 import { useHeldOpen } from "./parts";
 
@@ -88,6 +88,7 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
       key={held.key}
       open
       onClose={held.onClose}
+      editor={{ saving: save.isPending }}
       title={props.profile.has_pin ? t("pin.titleChange", { name }) : t("pin.titleSet", { name })}
       description={props.own ? t("pin.ownLine") : t("pin.otherLine", { name })}
     >
@@ -117,9 +118,7 @@ function PinDialog(props: { profile: Profile; own: boolean; onClose: () => void;
         </div>
         {save.error && !fieldError(save.error, "pin") && <Problem error={asError(save.error)} />}
         <div className="flex flex-wrap justify-end gap-3">
-          <Button kind="quiet" onClick={props.onClose} disabled={save.isPending}>
-            {t("cancel")}
-          </Button>
+          <DialogCancel kind="quiet">{t("cancel")}</DialogCancel>
           <Button type="submit" kind="primary" busy={save.isPending && t("pin.saving")}>
             {t("pin.save")}
           </Button>
