@@ -213,29 +213,65 @@ export function Guide(props: {
       setPpm(pixelsAMinute());
       setPhone(onPhone());
       element.style.setProperty("--scw", `${scroll.clientWidth}px`);
-      setView({ top: scroll.scrollTop, height: scroll.clientHeight || 600 });
+      const top = scroll.scrollTop;
+      const height = scroll.clientHeight || 600;
+      setView((v) => (v.top === top && v.height === height ? v : { top, height }));
       const times = element.querySelector<HTMLElement>(".lv-times");
       if (times?.offsetHeight) setTimesH(times.offsetHeight);
     };
+    // Measured again on the next frame, once however many asked: setting the panel's height inside an
+    // observer's callback would resize what it watches in the same frame.
+    let frame = 0;
+    const soon = () => {
+      if (!frame)
+        frame = requestAnimationFrame(() => {
+          frame = 0;
+          measure();
+        });
+    };
     measure();
-    globalThis.addEventListener("resize", measure);
-    // The small player coming or going.
-    const mini = typeof MutationObserver === "undefined" ? null : new MutationObserver(measure);
-    mini?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
-    if (typeof ResizeObserver === "undefined")
-      return () => {
-        mini?.disconnect();
-        globalThis.removeEventListener("resize", measure);
-      };
-    const observer = new ResizeObserver(measure);
-    observer.observe(scroll);
+    globalThis.addEventListener("resize", soon);
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon);
+    observer?.observe(scroll);
     // What's above the panel growing or shrinking (a notice, the first look) moves it: the page's height changes.
     const page = scroll.closest("main");
-    if (page) observer.observe(page);
+    if (page) observer?.observe(page);
+    // The small player coming or going, and its size once it's drawn: it's loaded on demand, so it's
+    // looked for on each frame for a second or so after it's said to come.
+    let hadMini = document.body.classList.contains("has-mini");
+    let watched: Element | null = null;
+    let looks = 0;
+    let gone = false;
+    const watchMini = () => {
+      if (gone) return;
+      const player = document.body.classList.contains("has-mini") ? document.querySelector(".player.mini") : null;
+      if (player !== watched) {
+        if (watched) observer?.unobserve(watched);
+        watched = player;
+        if (player) observer?.observe(player);
+        measure();
+      }
+      if (!player && hadMini && looks++ < 90) requestAnimationFrame(watchMini);
+    };
+    watchMini();
+    const mini =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver(() => {
+            const has = document.body.classList.contains("has-mini");
+            if (has === hadMini) return;
+            hadMini = has;
+            looks = 0;
+            soon();
+            watchMini();
+          });
+    mini?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     return () => {
-      observer.disconnect();
+      gone = true;
+      if (frame) cancelAnimationFrame(frame);
+      observer?.disconnect();
       mini?.disconnect();
-      globalThis.removeEventListener("resize", measure);
+      globalThis.removeEventListener("resize", soon);
     };
   }, []);
 

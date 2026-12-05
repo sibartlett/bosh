@@ -9,13 +9,14 @@
 //! Each logo kept is read once for the plate it sits on
 //! ([`metadata::plate`]) on the processor pool pictures are made on,
 //! [`PLATES_AT_ONCE`] at a time, after it's sent: the first answer doesn't
-//! wait for it. Logos kept without one (before plates were, or when reading
+//! wait for it. Those waiting are held by channel, once each, without
+//! their bytes, read from `blobs/` when their turn comes. Logos kept
+//! without one (before plates were, or when reading
 //! failed) are read when they're next asked for, and at start
 //! ([`Live::plate_logos`]), from the copies in `blobs/`, never fetched
 //! again for it.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, PoisonError};
 
 use live_api::provider_of;
@@ -29,16 +30,29 @@ use crate::{Live, LiveError};
 /// [`metadata::plate`]'s limits, 16 MB or so at most.
 pub const PLATES_AT_ONCE: usize = 2;
 static PLATES: Semaphore = Semaphore::const_new(PLATES_AT_ONCE);
-/// Logos waiting to be read for their plate at most, each holding its
-/// bytes; past that, one is left without, and read when next asked for.
-const PLATES_WAITING: usize = 64;
-static WAITING: AtomicUsize = AtomicUsize::new(0);
 
-/// The plate for `bytes`, read on the processor pool; the mid plate when
-/// it can't be.
-async fn plate_of(blobs: &metadata::Blobs, bytes: Vec<u8>) -> Plate {
-    let Ok(_permit) = PLATES.acquire().await else { return Plate::Mid };
-    blobs.resizer().run(move || metadata::plate::of(&bytes)).await.unwrap_or(Plate::Mid)
+/// The plate for `bytes`, read on the processor pool: the mid plate when
+/// the picture can't be read, `None` when the pool can't run it (it's
+/// stopping), so it's read another time.
+async fn plate_of(blobs: &metadata::Blobs, bytes: Vec<u8>) -> Option<Plate> {
+    let Ok(_permit) = PLATES.acquire().await else { return None };
+    blobs.resizer().run(move || metadata::plate::of(&bytes)).await.ok()
+}
+
+/// The channels whose logo is waiting to be read for its plate: one read
+/// each at a time, however often it's asked for meanwhile.
+#[derive(Default)]
+pub(crate) struct Reading(Mutex<HashSet<Uuid>>);
+
+impl Reading {
+    /// Whether `channel` is newly waiting.
+    fn start(&self, channel: Uuid) -> bool {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).insert(channel)
+    }
+
+    fn done(&self, channel: Uuid) {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner).remove(&channel);
+    }
 }
 
 /// A logo's bytes and media type.
@@ -138,7 +152,7 @@ impl Live {
             && let Some(format) = metadata::picture::Format::of(&bytes)
         {
             if row.logo_plate.is_none() {
-                self.read_plate_later(channel, hash, bytes.clone());
+                self.read_plate_later(channel, hash);
             }
             return Ok(Some(Logo { bytes, content_type: format.content_type() }));
         }
@@ -170,7 +184,9 @@ impl Live {
         };
         let mut tx = self.0.db.write().await?;
         sqlx::query!(
-            "UPDATE live_channels SET logo_hash = ?2, logo_plate = NULL WHERE id = ?1 AND logo_url = ?3",
+            "UPDATE live_channels SET logo_hash = ?2,
+                 logo_plate = CASE WHEN logo_hash = ?2 THEN logo_plate END
+             WHERE id = ?1 AND logo_url = ?3",
             channel,
             hash,
             url
@@ -178,24 +194,24 @@ impl Live {
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        self.read_plate_later(channel, hash, bytes.clone());
+        self.read_plate_later(channel, hash);
         Ok(Some(Logo { bytes, content_type: format.content_type() }))
     }
 
     /// Reads the plate of `channel`'s logo, kept as `hash`, after the
-    /// answer's sent, and saves it while it's still that logo. Left for the
-    /// next time it's asked for when too many are waiting already.
-    fn read_plate_later(&self, channel: Uuid, hash: String, bytes: Vec<u8>) {
+    /// answer's sent, from its copy in `blobs/`, and saves it while it's
+    /// still that logo. Once at a time for each channel.
+    fn read_plate_later(&self, channel: Uuid, hash: String) {
         let Some(blobs) = self.0.blobs.clone() else { return };
-        if WAITING.fetch_add(1, Ordering::AcqRel) >= PLATES_WAITING {
-            WAITING.fetch_sub(1, Ordering::AcqRel);
+        if !self.0.plates_reading.start(channel) {
             return;
         }
         let live = self.clone();
         tokio::spawn(async move {
-            let plate = plate_of(&blobs, bytes).await.as_str();
-            WAITING.fetch_sub(1, Ordering::AcqRel);
             let saved = async {
+                let Ok(Some(bytes)) = blobs.read(&hash).await else { return Ok(()) };
+                let Some(plate) = plate_of(&blobs, bytes).await else { return Ok(()) };
+                let plate = plate.as_str();
                 let mut tx = live.0.db.write().await?;
                 sqlx::query!(
                     "UPDATE live_channels SET logo_plate = ?3 WHERE id = ?1 AND logo_hash = ?2",
@@ -208,7 +224,9 @@ impl Live {
                 tx.commit().await?;
                 Ok::<_, LiveError>(())
             };
-            if let Err(err) = saved.await {
+            let saved = saved.await;
+            live.0.plates_reading.done(channel);
+            if let Err(err) = saved {
                 tracing::debug!(%channel, "a logo's plate can't be saved: {err}");
             }
         });
@@ -234,7 +252,11 @@ impl Live {
             let mut plates = Vec::with_capacity(rows.len());
             for row in rows {
                 let plate = match blobs.read(&row.hash).await {
-                    Ok(Some(bytes)) => Some(plate_of(blobs, bytes).await.as_str()),
+                    Ok(Some(bytes)) => match plate_of(blobs, bytes).await {
+                        Some(plate) => Some(plate.as_str()),
+                        // The pool is stopping: the rest are read at the next start.
+                        None => return Ok(read),
+                    },
                     Ok(None) => None,
                     // The store can't be read now: tried again at the next start.
                     Err(err) => {

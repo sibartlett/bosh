@@ -59,9 +59,7 @@ test("a logo sits on the plate the server read, and keeps it where it's drawn wi
   expect(container.querySelector(".live-logo")?.className).toContain("plate-mid");
   rerender(<ChannelLogo id="c3" name="Other" logo={false} plate="light" />);
   expect(container.querySelector(".live-logo")?.className).not.toContain("plate-");
-  // Said to be unknown (its logo changed): the mid plate, here and where it's drawn without one.
+  // A view from before the server read it doesn't undo it.
   rerender(<ChannelLogo id="c1" name="World 24" logo plate={null} />);
-  expect(container.querySelector(".live-logo")?.className).toContain("plate-mid");
-  rerender(<ChannelLogo id="c1" name="World 24" logo />);
-  expect(container.querySelector(".live-logo")?.className).toContain("plate-mid");
+  expect(container.querySelector(".live-logo")?.className).toContain("plate-dark");
 });

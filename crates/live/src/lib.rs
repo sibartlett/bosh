@@ -137,6 +137,8 @@ struct Inner {
     on_air: tuning::OnAir,
     /// Logos that couldn't be fetched lately ([`logos::Failed`]).
     logos_failed: logos::Failed,
+    /// Logos waiting to be read for their plate ([`logos::Reading`]).
+    plates_reading: logos::Reading,
 }
 
 impl Live {
@@ -165,6 +167,7 @@ impl Live {
             shown: apps::ShownChannels::default(),
             on_air: tuning::OnAir::default(),
             logos_failed: logos::Failed::default(),
+            plates_reading: logos::Reading::default(),
         }))
     }
 

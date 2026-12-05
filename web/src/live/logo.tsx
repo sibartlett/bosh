@@ -38,11 +38,11 @@ export function ChannelLogo(props: {
   // The channel whose logo failed: one drawn in its place has its own.
   const [failed, setFailed] = useState<string | null>(null);
   const shown = props.logo && failed !== props.id;
-  // Said here: kept for the places that can't say it. Said to be unknown
-  // (null): forgotten, as the logo may have changed. Not said: as kept.
+  // Said here: kept for the places that can't say it. Not known (null, as a
+  // view fetched before the server read it says) or not said: as kept, so
+  // an older view doesn't undo what a newer one said.
   if (props.plate) plates.set(props.id, props.plate);
-  else if (props.plate === null) plates.delete(props.id);
-  const plate = props.plate === undefined ? (plates.get(props.id) ?? "mid") : (props.plate ?? "mid");
+  const plate = props.plate ?? plates.get(props.id) ?? "mid";
   return (
     <span
       aria-hidden="true"

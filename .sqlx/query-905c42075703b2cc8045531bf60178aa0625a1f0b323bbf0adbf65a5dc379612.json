@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE live_channels SET logo_hash = ?2,\n                 logo_plate = CASE WHEN logo_hash = ?2 THEN logo_plate END\n             WHERE id = ?1 AND logo_url = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "905c42075703b2cc8045531bf60178aa0625a1f0b323bbf0adbf65a5dc379612"
+}
