@@ -500,12 +500,12 @@ function EditProvider({
   const save = useMutation({
     mutationFn: async () => {
       const typed = Object.fromEntries(Object.entries(secrets).filter(([, v]) => v.trim()));
-      if (name.trim() !== p.name || Object.keys(typed).length > 0) {
+      if (name.trim() !== opened.name || Object.keys(typed).length > 0) {
         await call(
           api.PATCH("/api/v1/connections/{id}", {
             params: { path: { id: p.id } },
             body: {
-              name: name.trim() !== p.name ? name.trim() : undefined,
+              name: name.trim() !== opened.name ? name.trim() : undefined,
               settings: Object.keys(typed).length ? typed : undefined,
             },
           }),

@@ -681,8 +681,6 @@ function EditChannel(props: {
   const [hidden, setHidden] = useState(c.hidden);
   const [releasing, setReleasing] = useState(false);
   const [groupFind, setGroupFind] = useState("");
-  // What it opened with, to tell a change; a refetch under it isn't one.
-  const [opened] = useState(() => ({ name, number, group, guide, guideChannel, hidden }));
   const save = useMutation({
     mutationFn: () =>
       call(
@@ -754,12 +752,12 @@ function EditChannel(props: {
       editor={{
         saving: save.isPending,
         dirty:
-          name !== opened.name ||
-          number !== opened.number ||
-          group !== opened.group ||
-          guide !== opened.guide ||
-          guideChannel !== opened.guideChannel ||
-          hidden !== opened.hidden,
+          name !== c.name ||
+          number !== (c.number ?? "") ||
+          group !== (c.group ?? "") ||
+          guide !== (c.guide ?? "") ||
+          guideChannel !== (c.guide_channel ?? "") ||
+          hidden !== c.hidden,
       }}
     >
       <form onSubmit={submit} noValidate className="flex flex-col gap-5">
