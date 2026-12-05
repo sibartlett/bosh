@@ -189,7 +189,22 @@ export function Guide(props: {
     const element = panel.current;
     const scroll = scroller.current;
     if (!element || !scroll) return;
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(() => soon());
+    // The small players up (a film's and a remote can both be), each watched for its size. Looked for
+    // again at each measure: one that goes reports a size of nothing as it does, and one replacing it
+    // is found then.
+    let watched: Element[] = [];
+    const smallPlayers = () => {
+      const players = document.body.classList.contains("has-mini")
+        ? [...document.querySelectorAll(".player.mini")]
+        : [];
+      for (const old of watched) if (!players.includes(old)) observer?.unobserve(old);
+      for (const player of players) if (!watched.includes(player)) observer?.observe(player);
+      watched = players;
+      return players;
+    };
     const measure = () => {
+      const players = smallPlayers();
       // Phones and short windows: the panel takes the rest of the window, down to the bottom bar, so the
       // page itself doesn't scroll and the controls above stay put.
       if (filling()) {
@@ -197,12 +212,10 @@ export function Guide(props: {
         const top = scroll.getBoundingClientRect().top + globalThis.scrollY;
         const height = Math.max(200, globalThis.innerHeight - top - bar);
         scroll.style.height = `${height}px`;
-        // The small player sits over the panel's foot: the rows scroll clear of it.
-        const mini = document.body.classList.contains("has-mini")
-          ? document.querySelector<HTMLElement>(".player.mini")?.getBoundingClientRect()
-          : undefined;
+        // The small players sit over the panel's foot: the rows scroll clear of the highest.
         const bottom = top - globalThis.scrollY + height;
-        element.style.setProperty("--mini-room", `${mini ? Math.max(0, bottom - mini.top) : 0}px`);
+        const highest = Math.min(Infinity, ...players.map((p) => p.getBoundingClientRect().top));
+        element.style.setProperty("--mini-room", `${Number.isFinite(highest) ? Math.max(0, bottom - highest) : 0}px`);
       } else {
         scroll.style.height = "";
         element.style.removeProperty("--mini-room");
@@ -222,38 +235,30 @@ export function Guide(props: {
     // Measured again on the next frame, once however many asked: setting the panel's height inside an
     // observer's callback would resize what it watches in the same frame.
     let frame = 0;
-    const soon = () => {
+    function soon() {
       if (!frame)
         frame = requestAnimationFrame(() => {
           frame = 0;
           measure();
         });
-    };
+    }
     measure();
     globalThis.addEventListener("resize", soon);
-    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(soon);
     observer?.observe(scroll);
     // What's above the panel growing or shrinking (a notice, the first look) moves it: the page's height changes.
     const page = scroll.closest("main");
     if (page) observer?.observe(page);
-    // The small player coming or going, and its size once it's drawn: it's loaded on demand, so it's
-    // looked for on each frame for a second or so after it's said to come.
-    let hadMini = document.body.classList.contains("has-mini");
-    let watched: Element | null = null;
-    let looks = 0;
-    let gone = false;
-    const watchMini = () => {
-      if (gone) return;
-      const player = document.body.classList.contains("has-mini") ? document.querySelector(".player.mini") : null;
-      if (player !== watched) {
-        if (watched) observer?.unobserve(watched);
-        watched = player;
-        if (player) observer?.observe(player);
-        measure();
-      }
-      if (!player && hadMini && looks++ < 90) requestAnimationFrame(watchMini);
+    // A small player said to come is loaded on demand: looked for every 200ms, for 10 seconds at most,
+    // until it's drawn.
+    let looking = 0;
+    const lookFor = (tries: number) => {
+      looking = 0;
+      if (smallPlayers().length) return soon();
+      if (tries > 0 && document.body.classList.contains("has-mini"))
+        looking = globalThis.setTimeout(() => lookFor(tries - 1), 200);
     };
-    watchMini();
+    let hadMini = document.body.classList.contains("has-mini");
+    if (hadMini) lookFor(50);
     const mini =
       typeof MutationObserver === "undefined"
         ? null
@@ -261,14 +266,14 @@ export function Guide(props: {
             const has = document.body.classList.contains("has-mini");
             if (has === hadMini) return;
             hadMini = has;
-            looks = 0;
+            clearTimeout(looking);
             soon();
-            watchMini();
+            if (has) lookFor(50);
           });
     mini?.observe(document.body, { attributes: true, attributeFilter: ["class"] });
     return () => {
-      gone = true;
       if (frame) cancelAnimationFrame(frame);
+      clearTimeout(looking);
       observer?.disconnect();
       mini?.disconnect();
       globalThis.removeEventListener("resize", soon);

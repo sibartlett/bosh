@@ -213,8 +213,9 @@ and feeds of the same channel become one channel.
   header says 2048 by 2048 pixels or fewer (4096 a side at most), its
   decoder may allocate 32 MB at most, only an animation's first frame is
   read, two at a time on the processor pool pictures are made on; those
-  waiting are held once each, by channel, without their bytes. One that
-  can't be read gets `mid`.
+  waiting are held once each, by channel and logo, their bytes read only
+  when their turn comes. One that can't be read, or whose reading panics,
+  gets `mid`.
 - **Logos kept without a plate** (before plates were, or not read yet) are
   read when they're next asked for and as the server starts, from their
   copies in `blobs/`, never fetched again for it; one whose copy is gone

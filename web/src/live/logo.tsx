@@ -40,7 +40,8 @@ export function ChannelLogo(props: {
   const shown = props.logo && failed !== props.id;
   // Said here: kept for the places that can't say it. Not known (null, as a
   // view fetched before the server read it says) or not said: as kept, so
-  // an older view doesn't undo what a newer one said.
+  // an older view doesn't undo what a newer one said. A logo that changes
+  // keeps its old plate here only while its old picture is cached too (a day).
   if (props.plate) plates.set(props.id, props.plate);
   const plate = props.plate ?? plates.get(props.id) ?? "mid";
   return (
