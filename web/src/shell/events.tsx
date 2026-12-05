@@ -186,10 +186,11 @@ export function Events({ profile, children }: { profile: string | undefined; chi
           // every library when it names none; and each library's count of
           // works.
           void client.invalidateQueries({ queryKey: ["home"] });
-          // Shelves of collections and playlists, whose rules may now take them in or leave them out,
-          // and shows' pages, with their seasons and what's next.
-          void client.invalidateQueries({ queryKey: ["collection-works"] });
-          void client.invalidateQueries({ queryKey: ["playlists"] });
+          // Collections' and playlists' works, whose rules may now take them in or leave them out:
+          // when next shown, as they may be many pages deep and these come often while a scan runs
+          // (its end asks again for those shown); and shows' pages, with their seasons and what's next.
+          void client.invalidateQueries({ queryKey: ["collection-works"], refetchType: "none" });
+          void client.invalidateQueries({ queryKey: ["playlists"], refetchType: "none" });
           void client.invalidateQueries({ queryKey: ["show"] });
           void client.invalidateQueries({ queryKey: ["season"] });
           if (typeof library === "string") {

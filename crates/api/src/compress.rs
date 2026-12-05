@@ -152,9 +152,11 @@ pub(crate) fn may_compress(method: &Method, path: &str) -> bool {
     *method == Method::GET && COMPRESSED.iter().any(|pattern| is_route(pattern, path))
 }
 
-/// Above this, gzipping takes long enough to go to the processor pool
-/// rather than hold an async thread.
-const ON_THE_POOL: usize = 64 * 1024;
+/// Above this, gzipping takes long enough (tens of milliseconds on a
+/// modest processor) to go to the processor pool rather than hold an async
+/// thread. Below it, a few milliseconds at most, it's done at once: on the
+/// pool it could wait behind a scan's pictures.
+const ON_THE_POOL: usize = 512 * 1024;
 
 fn gzip(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut encoder = GzEncoder::new(Vec::with_capacity(bytes.len() / 4), Compression::new(LEVEL));
@@ -265,8 +267,8 @@ mod tests {
 
     #[tokio::test]
     async fn a_very_large_answer_is_gzipped_on_the_pool() {
-        let plain = bytes(json_answer(200_000)).await;
-        let zipped = json(json_answer(200_000), &accepting("gzip"), &pool()).await;
+        let plain = bytes(json_answer(700_000)).await;
+        let zipped = json(json_answer(700_000), &accepting("gzip"), &pool()).await;
         assert_eq!(zipped.headers()[header::CONTENT_ENCODING], "gzip");
         let mut back = Vec::new();
         GzDecoder::new(&bytes(zipped).await[..]).read_to_end(&mut back).unwrap();

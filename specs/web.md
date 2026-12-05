@@ -1582,7 +1582,8 @@ confirmed web-client session:
   offline.
 - Pages loaded on demand (Settings, Activity, Account, Live TV) load their
   code once a link to them is pointed at or focused the same way; a
-  title's page loads the player's code once the browser is idle.
+  title's page loads the player's code once the browser is idle. Neither
+  while the browser asks to save data or is offline.
 
 ## Security
 

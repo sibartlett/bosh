@@ -50,8 +50,7 @@ export function refreshList(client: QueryClient, work: string): Promise<unknown>
     client.invalidateQueries({ queryKey: ["home"] }),
     client.invalidateQueries({ queryKey: ["work", work] }),
     client.invalidateQueries({ queryKey: ["library-home"] }),
-    // A library's grid, perhaps many pages deep: asked for again when it's next shown, not now.
-    client.invalidateQueries({ queryKey: ["works"], refetchType: "none" }),
+    client.invalidateQueries({ queryKey: ["works"] }),
     client.invalidateQueries({ queryKey: ["collection-works"] }),
     client.invalidateQueries({ queryKey: ["playlists"] }),
     client.invalidateQueries({ queryKey: ["search"] }),
