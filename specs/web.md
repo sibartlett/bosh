@@ -1254,7 +1254,8 @@ as an unknown one does.
     Identifying, Artwork, Backups, the Live TV guide (once the server has
     one), and Moving in from Plex while a move runs, each made of the
     queue's kinds that do it. Ordering background work and Counting
-    what's been watched have no card: their runs show only in Past runs. Each says its state in plain words (Up to
+    what's been watched have no card: their runs show only in Past runs
+    (counting, under All kinds alone: it isn't one of the kind choices). Each says its state in plain words (Up to
     date; Next tonight, 3:00 AM; Waits for quiet hours, 3–7 AM; Working on
     …; Giving way: something's playing; Paused, by whom and when; Can't run
     without the transcoder; Nothing to do yet on a new server), how far

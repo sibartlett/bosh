@@ -756,8 +756,9 @@
     { id: "backup", name: "Backups" },
     // Ordering has no card (its runs show in Past runs): it decides nothing the owner does.
     { id: "order", name: "Ordering background work", noCard: true },
-    // Nor has counting what's been watched: it keeps browsing by it quick, and decides nothing either.
-    { id: "watch", name: "Counting what’s been watched", noCard: true },
+    // Nor has counting what's been watched, nor a place in Past runs' choice: it keeps browsing
+    // by it quick and decides nothing either, so its runs show only under All kinds.
+    { id: "watch", name: "Counting what’s been watched", noCard: true, noChoice: true },
     { id: "previews", name: "Seek previews" },
   ];
   const kindName = (id) => KINDS.find((k) => k.id === id).name;
@@ -1310,11 +1311,6 @@
       ["Each run", "about 2 s"],
       ["Failed, 7 days", "None"],
     ],
-    watch: () => [
-      ["Runs a day", "about 30"],
-      ["Each run", "under a second"],
-      ["Failed, 7 days", "None"],
-    ],
     backup: () => [
       ["Each", "about 4 min"],
       ["Size", "418 MB"],
@@ -1336,7 +1332,9 @@
         ].sort((p, q) => (p.at < q.at ? 1 : -1));
     const list = rows.filter((r) => (TK.kind === "all" || r.kind === TK.kind) && (!TK.failedOnly || r.failed));
     const nFails = rows.filter((r) => r.failed && (TK.kind === "all" || r.kind === TK.kind)).length;
-    const kindOpts = `<option value="all">All kinds</option>${KINDS.map((k) => `<option value="${k.id}"${TK.kind === k.id ? " selected" : ""}>${esc(k.name)}</option>`).join("")}`;
+    const kindOpts = `<option value="all">All kinds</option>${KINDS.filter((k) => !k.noChoice)
+      .map((k) => `<option value="${k.id}"${TK.kind === k.id ? " selected" : ""}>${esc(k.name)}</option>`)
+      .join("")}`;
     const filters = `<form class="tk-filters" role="search" aria-label="Filter history" onsubmit="return false">
       <div class="field"><label for="tk-kind">Kind</label><div class="control"><select id="tk-kind">${kindOpts}</select>${svg("down", "chev")}</div></div>
       <fieldset class="seg"><legend class="adm-sr">Show</legend><div class="seg-track">
@@ -1399,7 +1397,7 @@
               .filter((r) => r.at.startsWith(d))
               .map(row)
               .join("")}</ul>
-            ${TK.failedOnly || (TK.kind !== "all" && TK.kind !== "scan" && TK.kind !== "order" && TK.kind !== "watch") ? "" : `<p class="tk-folded">And ${d === "2026-11-24" ? 118 : 141} checks that found nothing new.</p>`}</section>`,
+            ${TK.failedOnly || (TK.kind !== "all" && TK.kind !== "scan" && TK.kind !== "order") ? "" : `<p class="tk-folded">And ${d === "2026-11-24" ? 118 : 141} checks that found nothing new.</p>`}</section>`,
             )
             .join("") +
           (list.length > shown.length
@@ -2406,7 +2404,7 @@
   }
   // ?kind=previews opens Tasks with Past runs filtered to that kind.
   const askedKind = new URLSearchParams(location.search).get("kind");
-  if (askedKind && KINDS.some((k) => k.id === askedKind)) TK.kind = askedKind;
+  if (askedKind && KINDS.some((k) => k.id === askedKind && !k.noChoice)) TK.kind = askedKind;
   if (new URLSearchParams(location.search).get("activity") === "empty") {
     ACT.state = "empty";
     group.querySelector("#mock-act-state").value = "empty";

@@ -2063,7 +2063,8 @@ Past runs on a kind; `?moving=running` adds a move from Plex).
   and credits markers, chapter pictures, subtitles) join as rows.
   Ordering background work and Counting what's been watched have no row:
   they decide nothing the owner does, so their runs show only in Past
-  runs.
+  runs (counting, under All kinds alone: it isn't one of Kind's
+  choices).
 - **The list**: one `raised` box, a `line` edge, `radius-lg`. Rows sit
   under small group headings (`muted`, semibold `text-sm`), in this
   order: **Working** (working, giving way, waiting its turn), **Needs
