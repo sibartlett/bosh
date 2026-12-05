@@ -1,0 +1,184 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT r.id AS \"id: Uuid\", r.profile_id AS \"profile: Uuid\", p.name AS profile_name,\n                      r.library_id AS \"library: Uuid\", r.kind,\n                      r.title, r.only_channel AS \"only_channel: Uuid\", r.padding_before, r.padding_after, r.keep,\n                      r.keep_count, r.priority, r.created,\n                      COALESCE((SELECT CASE WHEN c.twin = 1 AND c.region IS NOT NULL THEN c.name || ' (' || c.region || ')' ELSE c.name END FROM live_channels c WHERE c.id = r.only_channel),\n                               (SELECT x.channel_name FROM live_recordings x WHERE x.rule_id = r.id\n                                AND x.channel_id = r.only_channel AND x.state NOT IN ('scheduled', 'conflict')\n                                ORDER BY x.start DESC LIMIT 1)) AS channel_name,\n                      (SELECT MIN(x.start) FROM live_recordings x WHERE x.rule_id = r.id\n                           AND x.state IN ('scheduled', 'recording')) AS \"next: i64\"\n               FROM live_rules r JOIN profiles p ON p.id = r.profile_id\n               WHERE (?1 OR r.profile_id = ?2) AND (?3 IS NULL OR r.id = ?3)\n               ORDER BY r.created",
+  "describe": {
+    "columns": [
+      {
+        "name": "id: Uuid",
+        "ordinal": 0,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "profile: Uuid",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "profile_id"
+          }
+        }
+      },
+      {
+        "name": "profile_name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "profiles",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "library: Uuid",
+        "ordinal": 3,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "library_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "title",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "name": "only_channel: Uuid",
+        "ordinal": 6,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "only_channel"
+          }
+        }
+      },
+      {
+        "name": "padding_before",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "padding_before"
+          }
+        }
+      },
+      {
+        "name": "padding_after",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "padding_after"
+          }
+        }
+      },
+      {
+        "name": "keep",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "keep"
+          }
+        }
+      },
+      {
+        "name": "keep_count",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "keep_count"
+          }
+        }
+      },
+      {
+        "name": "priority",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "priority"
+          }
+        }
+      },
+      {
+        "name": "created",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "live_rules",
+            "name": "created"
+          }
+        }
+      },
+      {
+        "name": "channel_name",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "name": "next: i64",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "a27b99c309f143d0d29d7f700816e08d19eb8b4fc3cc0ce0e189b3effa34655e"
+}
