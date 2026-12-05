@@ -414,7 +414,7 @@ The move turns it into a [smart rule](catalog.md#smart-rules):
 | `unwatched`, `inProgress`, `viewCount` | The viewer's own data, evaluated for each profile |
 | Operators (`=`, `!=`, `==`, `>>=`, `<<=`, contains, doesn't contain) | is, is not, contains, before or after, at least or at most |
 | Advanced filters (`push`, `pop`, `or`, `and`) | Nested *all* and *any* groups; a group joining some conditions with `and` and others with `or` is ambiguous and isn't kept |
-| `show.` on a show filter (`episode.` on an episode filter, `movie.` on a movie filter) | The field of what it lists itself, as without the prefix; on a show, the viewer's own (`show.unwatched`) isn't kept, as whether Plex means some episode or every one isn't known |
+| `show.` on a show filter (`episode.` on an episode filter, `movie.` on a movie filter) | The field of what it lists itself, as without the prefix; on a show, the viewer's watching of it (`show.unwatched`, `show.inProgress`, `show.viewCount`, `show.lastViewedAt`) isn't kept, as whether Plex means some episode or every one isn't known; their rating of it (`show.userRating`) is |
 | `episode.originallyAvailableAt` on a show filter | Shows with an episode here released then ("an episode's release date is in the last 7 days"); "before" a date, but not "more than 7 days ago", which no one episode says |
 | Other `season.` and `episode.` conditions on a show filter | Not kept |
 | `sort`, `limit` | The rule's sort and limit. A sort rules don't have (`contentRating`) is kept only without a limit: the rule lists the same titles by title, and the report says so; with a limit it would choose others, so it isn't kept |

@@ -390,8 +390,9 @@ fn condition(
     let bad = |v: &str| not_kept(part, "value", format!("Plex's value for {part} ({v}) can't be kept"));
     // A field of what the filter lists itself (`show.label` on a show
     // filter), or of a show's episodes, or of its seasons.
-    // The viewer's own on a show, prefixed, are left as Plex lists them:
+    // The viewer's watching of a show, prefixed, is left as Plex lists it:
     // whether Plex means "some episode" or "every episode" isn't known.
+    // Their rating of a show is the show's own.
     const VIEWER: &[&str] = &["unwatched", "inProgress", "viewCount", "lastViewedAt"];
     let (field, of_episodes) = match field.split_once('.') {
         None => (field, false),
@@ -1020,5 +1021,16 @@ mod tests {
         let filter = read("/library/sections/1/all?type=1&sort=contentRating&limit=10&label=86523");
         let problems = translate(&filter, &owners_tags(RATINGS), &Collections::new(), Some("movies")).unwrap_err();
         assert_eq!((problems[0].part.as_str(), problems[0].why.as_str()), ("sort", "no_such_field"));
+    }
+
+    #[test]
+    fn a_shows_own_rating_is_kept_but_not_its_watching() {
+        let rated = read("/library/sections/2/all?type=2&show.userRating%3E%3E=5");
+        let rule = translate(&rated, &Tags::new(), &Collections::new(), Some("shows")).unwrap().rule;
+        assert_eq!(rule["match"]["all"][0], json!({ "field": "my_rating", "op": "at_least", "values": [6] }));
+        let watched = read("/library/sections/2/all?type=2&show.inProgress=1&season.year=2001");
+        let problems = translate(&watched, &Tags::new(), &Collections::new(), Some("shows")).unwrap_err();
+        assert!(problems[0].words.contains("some of a show's episodes"), "{problems:?}");
+        assert!(problems[1].words.contains("seasons or episodes"), "{problems:?}");
     }
 }

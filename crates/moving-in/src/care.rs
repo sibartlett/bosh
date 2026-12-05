@@ -648,13 +648,18 @@ impl MovingIn {
                             by: Some(run.profile),
                             ..CollectionChange::default()
                         };
-                        match catalog.change_collection(earlier.id, change).await {
+                        // Not changed here while Plex was asked.
+                        let now = catalog.collection(earlier.id).await?;
+                        let same = now.is_some_and(|c| c.updated == earlier.updated && c.rule.is_none());
+                        let changed = if same { catalog.change_collection(earlier.id, change).await } else { Ok(None) };
+                        match changed {
                             Ok(Some(made)) => {
                                 let works = (!unread).then_some(works.as_slice());
                                 return self.finish_collection(run, here, item, works, &made, smart).await;
                             }
-                            // Removed meanwhile, or the rule refused (its
-                            // kind for this library): found again as it is.
+                            // Changed or removed meanwhile, or the rule
+                            // refused (its kind for this library): found
+                            // again as it is.
                             Ok(None) | Err(CatalogError::Rule(_)) => {}
                             Err(err) => return Err(err.into()),
                         }
