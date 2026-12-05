@@ -660,12 +660,35 @@ async fn a_show_rule_finds_shows_by_their_episodes_release_dates() {
             .unwrap();
         }
     }
+    // Show 300's new episode has a copy in another library.
+    sqlx::query(
+        "INSERT INTO libraries (id, name, kind, position, language, country, created, seq)
+         VALUES (?1, 'More TV', 'shows', 4, 'en', 'US', 0, 0)",
+    )
+    .bind(Uuid::from_u128(1003))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO library_works (library_id, work_id, parent_id, root_id, kind, copies)
+         VALUES (?1, ?2, ?3, ?4, 'episode', 1)",
+    )
+    .bind(Uuid::from_u128(1003))
+    .bind(Uuid::from_u128(303))
+    .bind(Uuid::from_u128(301))
+    .bind(Uuid::from_u128(300))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     tx.commit().await.unwrap();
     let all = Access::everything();
     let scope = RuleScope::Library(TV);
     let week = json!({ "version": 1, "kind": "show", "match": { "all": [
         { "field": "episode_released", "op": "in_last", "values": [7], "unit": "days" } ] } });
-    assert_eq!(f.found(&all, week, scope).await, vec![Uuid::from_u128(100)]);
+    assert_eq!(f.found(&all, week.clone(), scope).await, vec![Uuid::from_u128(100)], "only where it looks");
+    let mut everywhere = f.found(&all, week, RuleScope::Everywhere).await;
+    everywhere.sort();
+    assert_eq!(everywhere, vec![Uuid::from_u128(100), Uuid::from_u128(300)]);
     // Any of its episodes: each show has one from 2001.
     let before = json!({ "version": 1, "kind": "show", "match": { "all": [
         { "field": "episode_released", "op": "before", "values": ["2002-01-01"] } ] } });

@@ -360,7 +360,7 @@ function Collections({ report }: { report: Report }) {
   const boxSets = of(cols, "box_set");
   const byTool = cols.filter((c) => c.by_a_tool);
   const madeSmart = smart.filter((c) => (c as CollectionBrought).made_smart);
-  const reordered = smart.filter((c) => c.not_kept?.some((k) => k.why === "order"));
+  const reordered = [...smart, ...of(lists, "smart")].filter((c) => c.not_kept?.some((k) => k.why === "order"));
   const differs = smart.filter(
     (c) => "differs" in c && c.differs && (c.differs.only_here > 0 || c.differs.only_on_plex > 0),
   );

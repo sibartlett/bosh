@@ -101,7 +101,7 @@ export const FIELDS: readonly FieldSpec[] = [
   { name: "decade", ops: SET_OPS, values: "decade" },
   { name: "released", ops: WHEN_OPS, values: "date" },
   // A show's: one of its episodes was released then.
-  { name: "episode_released", ops: WHEN_OPS, values: "date", kinds: ["show"] },
+  { name: "episode_released", ops: ["before", "after", "between", "in_last"], values: "date", kinds: ["show"] },
   { name: "added", ops: WHEN_OPS, values: "date" },
   { name: "critic_rating", ops: RANGE_OPS, values: "rating" },
   { name: "audience_rating", ops: RANGE_OPS, values: "rating" },

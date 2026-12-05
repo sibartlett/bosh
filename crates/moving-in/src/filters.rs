@@ -390,17 +390,21 @@ fn condition(
     let bad = |v: &str| not_kept(part, "value", format!("Plex's value for {part} ({v}) can't be kept"));
     // A field of what the filter lists itself (`show.label` on a show
     // filter), or of a show's episodes, or of its seasons.
+    // The viewer's own on a show, prefixed, are left as Plex lists them:
+    // whether Plex means "some episode" or "every episode" isn't known.
+    const VIEWER: &[&str] = &["unwatched", "inProgress", "viewCount", "lastViewedAt", "userRating"];
     let (field, of_episodes) = match field.split_once('.') {
         None => (field, false),
-        Some((prefix, rest)) if prefix == kind => (rest, false),
+        Some((prefix, rest)) if prefix == kind && !(kind == "show" && VIEWER.contains(&rest)) => (rest, false),
         Some(("episode", rest)) if kind == "show" => (rest, true),
-        Some(_) => {
+        Some(("season" | "episode" | "show", _)) if kind == "show" => {
             return Err(not_kept(
                 part,
                 "no_such_field",
                 format!("Plex's condition on a show's seasons or episodes ({part}) has no match here"),
             ));
         }
+        Some(_) => return Err(not_kept(part, "no_such_field", format!("Plex's condition {part} has no match here"))),
     };
     if values.is_empty() {
         return Err(bad(""));
@@ -729,10 +733,10 @@ mod tests {
 
     #[test]
     fn a_part_without_an_equivalent_is_never_loosened() {
-        let filter = read("/library/sections/2/all?type=2&episode.unwatched=1&genre=12&title%3C=The");
+        let filter = read("/library/sections/2/all?type=2&show.unwatched=1&genre=12&title%3C=The");
         let problems = translate(&filter, &tags(), &Collections::new(), Some("shows")).unwrap_err();
         let parts: Vec<&str> = problems.iter().map(|p| p.part.as_str()).collect();
-        assert_eq!(parts, ["episode.unwatched", "title"], "{problems:?}");
+        assert_eq!(parts, ["show.unwatched", "title"], "{problems:?}");
         assert_eq!(problems[0].why, "no_such_field");
         assert_eq!(problems[1].why, "no_such_comparison");
         assert!(!problems[0].words.is_empty());

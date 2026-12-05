@@ -118,8 +118,14 @@ const FIELDS: &[FieldSpec] = &[
         viewer: false,
     },
     FieldSpec { name: "released", ops: WHEN_OPS, values: Values::Date, viewer: false },
-    // A show's: one of its episodes here was released then.
-    FieldSpec { name: "episode_released", ops: WHEN_OPS, values: Values::Date, viewer: false },
+    // A show's: one of its episodes here was released then. Not "not in
+    // the last…", which would say no episode was.
+    FieldSpec {
+        name: "episode_released",
+        ops: &["before", "after", "between", "in_last"],
+        values: Values::Date,
+        viewer: false,
+    },
     FieldSpec { name: "added", ops: WHEN_OPS, values: Values::Moment, viewer: false },
     FieldSpec { name: "genre", ops: SET_OPS, values: Values::Tag(&["genre"]), viewer: false },
     FieldSpec { name: "label", ops: SET_OPS, values: Values::Tag(&["label"]), viewer: false },
@@ -292,12 +298,8 @@ impl SmartRule {
         if kind != "show" {
             let mut found = Vec::new();
             walk(&matching, &mut Vec::new(), &mut found);
-            if let Some((at, c)) = found.into_iter().find(|(_, c)| SHOW_FIELDS.contains(&c.field.as_str())) {
-                return Err(RuleProblem::at(
-                    &at,
-                    "field",
-                    Text::new("catalog.rules.onlyShows").with("field", &c.field),
-                ));
+            if let Some((at, _)) = found.into_iter().find(|(_, c)| SHOW_FIELDS.contains(&c.field.as_str())) {
+                return Err(RuleProblem::at(&at, "field", Text::new("catalog.rules.onlyShows")));
             }
         }
         let (sort, descending) = match object.get("sort") {
@@ -1373,6 +1375,8 @@ impl Evaluation<'_> {
     /// Each work of the kind with its words for `field`.
     async fn texts(&self, field: &str) -> Result<Vec<(Uuid, Vec<String>)>, CatalogError> {
         let db = self.catalog.db.read();
+        // A show's episodes count only where the rule looks.
+        let scope = self.scope.libraries().map(|l| as_json(&l));
         let rows = sqlx::query!(
             r#"SELECT w.id AS "id!: Uuid",
                       CASE ?2
@@ -1384,7 +1388,8 @@ impl Evaluation<'_> {
                         WHEN 'episode_released' THEN (
                             SELECT group_concat(e.date, char(10)) FROM works e
                             WHERE w.kind = 'show' AND e.root_id = w.id AND e.kind = 'episode' AND e.date IS NOT NULL
-                              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0))
+                              AND EXISTS (SELECT 1 FROM library_works v WHERE v.work_id = e.id AND v.copies > 0
+                                          AND (?4 IS NULL OR v.library_id IN (SELECT unhex(value) FROM json_each(?4)))))
                         WHEN 'edition' THEN (SELECT group_concat(lower(c.edition), char(10)) FROM copies c
                                              WHERE c.work_id = w.id AND c.edition IS NOT NULL)
                         WHEN 'watch_state' THEN CASE WHEN w.kind = 'show' THEN (
@@ -1406,7 +1411,8 @@ impl Evaluation<'_> {
                FROM works w WHERE w.kind = ?1"#,
             self.kind,
             field,
-            self.profile
+            self.profile,
+            scope
         )
         .fetch_all(db)
         .await?;

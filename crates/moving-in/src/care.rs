@@ -44,6 +44,9 @@ const TOOL_LABELS: &[&str] = &["Kometa", "PMM"];
 /// label stays behind, and so does the poster, so the tool draws them
 /// again here rather than on top of its own.
 const OVERLAY_LABEL: &str = "Overlay";
+/// How long after making a collection a move kept before when it last
+/// changed one may have changed it last: its titles added, its order.
+const MADE_WITHIN_MS: i64 = 10 * 60 * 1000;
 
 /// Why a part of a step can't go on now.
 pub(crate) enum Halt {
@@ -600,7 +603,14 @@ impl MovingIn {
             };
             if let Some(collection) = collection {
                 if made.how == BroughtAs::Smart && collection.rule.is_none() {
-                    made.how = BroughtAs::AsListed;
+                    // Halted before it was made smart in place: found
+                    // again as it is.
+                    if made.made_smart {
+                        made.made_smart = false;
+                        made.how = BroughtAs::FoundAgain;
+                    } else {
+                        made.how = BroughtAs::AsListed;
+                    }
                 }
                 made.collection = Some(collection.id);
                 self.set_made(run, "collection", &item.rating_key, collection.id, here.library, &made, false).await?;
@@ -619,6 +629,13 @@ impl MovingIn {
                 if unedited {
                     let mut smart = outcome.clone();
                     if let Some(rule) = self.collection_rule(server, token, here, item, tags, &mut smart).await? {
+                        // Halted from here, the move finds it as being
+                        // made smart and finishes it.
+                        smart.collection = Some(earlier.id);
+                        smart.how = BroughtAs::Smart;
+                        smart.made_smart = true;
+                        self.set_made(run, "collection", &item.rating_key, earlier.id, here.library, &smart, false)
+                            .await?;
                         let change = CollectionChange {
                             rule: Some(Some(rule)),
                             sort: Some("custom".to_owned()),
@@ -627,9 +644,6 @@ impl MovingIn {
                         };
                         match catalog.change_collection(earlier.id, change).await {
                             Ok(Some(made)) => {
-                                smart.collection = Some(made.id);
-                                smart.how = BroughtAs::Smart;
-                                smart.made_smart = true;
                                 let works = (!unread).then_some(works.as_slice());
                                 return self.finish_collection(run, here, item, works, &made, smart).await;
                             }
@@ -861,14 +875,20 @@ impl MovingIn {
         if let Some(unedited) = value.get("unedited") {
             return Ok(unedited.as_i64().is_some_and(|at| collection.updated <= at));
         }
-        // Kept before: made as Plex listed it by that move, and unchanged
-        // since it ended.
+        // Kept before: made as Plex listed it by that move, and changed
+        // last as that move made it, within minutes of making it (a move
+        // runs on for hours after its collections, and a change made
+        // meanwhile is the owner's).
         if value["outcome"]["how"].as_str() != Some("as_listed") {
             return Ok(false);
         }
         let Some(made_by) = value["run"].as_str().and_then(|r| r.parse::<Uuid>().ok()) else { return Ok(false) };
         let Some(that) = self.inner.store.run(made_by).await? else { return Ok(false) };
-        Ok(that.ended.is_some_and(|ended| collection.created >= that.started && collection.updated <= ended))
+        Ok(that.ended.is_some_and(|ended| {
+            collection.created >= that.started
+                && collection.updated <= ended
+                && collection.updated - collection.created <= MADE_WITHIN_MS
+        }))
     }
 
     /// [`Self::set_made`] for a collection, finished, with when it last
