@@ -334,6 +334,10 @@ async fn home_looks_past_new_arrivals_in_several_libraries_it_cant_feature() {
     // One asked for: four candidates, the three shows and the film.
     let featured = catalog.home_arrivals(&Access::everything(), 1).await.unwrap();
     assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [film]);
+    // So for a profile that sees only those libraries.
+    let seeing = Access::new(Some(vec![tv, tv_4k, Uuid::from_u128(3)]), Vec::new());
+    let featured = catalog.home_arrivals(&seeing, 1).await.unwrap();
+    assert_eq!(featured.iter().map(|a| a.work).collect::<Vec<_>>(), [film]);
 }
 
 #[tokio::test]

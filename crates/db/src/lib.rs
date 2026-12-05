@@ -253,6 +253,8 @@ impl Db {
             sqlx::query("DROP VIEW statistics_gathered").execute(&mut *tx).await?;
         }
         tx.commit().await?;
+        // The writer's later ANALYZEs, if any, read every row again.
+        sqlx::query("PRAGMA analysis_limit = 0").execute(&mut *conn).await?;
         Ok(changed)
     }
 
