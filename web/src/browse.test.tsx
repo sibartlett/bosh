@@ -1194,11 +1194,32 @@ test("a library's works changing after their scan refreshes the pages showing th
   start("/libraries/l1");
   expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
   title = "Heat, la traque";
-  stream.send("works_changed", { library: "l1" });
+  stream.send("works_changed", { libraries: ["l1"] });
   expect(await screen.findByRole("link", { name: "Heat, la traque, 1995" })).toBeTruthy();
 });
 
-test("pictures fetched, of no library, refresh every library's pages", async () => {
+test("one change naming several libraries refreshes each one's pages, once", async () => {
+  const stream = events();
+  let title = "Heat";
+  let asked = 0;
+  signedIn({
+    "GET /api/v1/libraries/l1/works": () => {
+      asked += 1;
+      return { status: 200, body: { total: 1, items: [work("w1", title, 1995)] } };
+    },
+  });
+  start("/libraries/l1");
+  expect(await screen.findByRole("link", { name: "Heat, 1995" })).toBeTruthy();
+  const before = asked;
+  title = "Heat (new poster)";
+  stream.send("works_changed", { libraries: ["l2"] });
+  stream.send("works_changed", { libraries: [] });
+  stream.send("works_changed", { libraries: ["l2", "l1"] });
+  expect(await screen.findByRole("link", { name: "Heat (new poster), 1995" })).toBeTruthy();
+  expect(asked).toBe(before + 1);
+});
+
+test("a change naming no libraries refreshes every library's pages", async () => {
   const stream = events();
   let title = "Heat";
   signedIn({

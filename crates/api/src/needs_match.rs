@@ -338,9 +338,9 @@ pub(crate) async fn close_call_right(
         Ok(None) => ApiError::new(ErrorCode::NotFound, "needsMatch.noCloseCall").into_response(),
         Ok(Some(libraries)) => {
             // Its libraries' works changed: other pages showing them, and
-            // the close calls, are read again.
-            for library in libraries {
-                state.hub.publish(crate::events::Event::works_changed(Some(library)));
+            // the close calls, are read again, once.
+            if let Some(event) = crate::events::Event::works_changed(&libraries, false) {
+                state.hub.publish(event);
             }
             StatusCode::NO_CONTENT.into_response()
         }

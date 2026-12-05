@@ -127,6 +127,24 @@ pub(crate) async fn due(db: &Db, kind: &str, subjects: &[String], now: i64) -> R
     .await?)
 }
 
+/// The jobs of `kind` waiting for a later time than `now` (a retry's, or
+/// [`crate::Done::After`]'s), not running: each one's subject and when its
+/// wait ends, soonest first.
+pub(crate) async fn waits(db: &Db, kind: &str, now: i64) -> Result<Vec<(String, i64)>, DbError> {
+    Ok(sqlx::query!(
+        "SELECT subject, not_before FROM jobs
+         WHERE kind = ?1 AND running = 0 AND not_before > ?2
+         ORDER BY not_before, subject",
+        kind,
+        now,
+    )
+    .fetch_all(db.read())
+    .await?
+    .into_iter()
+    .map(|row| (row.subject, row.not_before))
+    .collect())
+}
+
 /// Of `subjects`, those with a job of `kind` waiting its turn at `now`,
 /// at `class` or better: not running, its kind not paused, no wait left.
 pub(crate) async fn waiting_at(

@@ -1114,7 +1114,8 @@ its first episode.
   a library scanned now shows it queued until every location's scan has
   ended, and Settings says the same of each location (`scan_queued`,
   `scanning`), which a client reads again after `reset` rather than
-  waiting for an end it may have missed. The
+  waiting for an end it may have missed. Both are null rather than
+  false when the queue can't be read and nothing is being scanned. The
   scanner keeps each running scan's progress in memory: whether it has
   listed everything, the files found, those new or changed to read and
   read, and those grouped into copies, which moves on with each batch

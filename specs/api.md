@@ -406,17 +406,27 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   session's client `previews_ready` with its `session` and `previews`
   ([playback.md](playback.md#progress-and-markers)).
 - When a library is added, changed or removed, those who see it get
-  `library_changed` with its `library`. When its works change after their
-  scan, as matching finds them or they're refreshed in the library's
-  language ([scanning.md](scanning.md#refreshing)), they get
-  `works_changed` with its `library` instead, as they do when pictures
-  are fetched for works in it: one for each library the works are in,
-  once the fetching is done. Pages showing the
-  works refresh: their titles, pictures and credits, and what's waiting
-  for a match ([scanning.md](scanning.md#progress)). `library_changed`,
-  `scan_started`, `scan_finished`, `scan_queued` and a `works_changed` with a `library`
-  go to those who see the library ([accounts.md](accounts.md#limits)),
-  read again as they come, so a change to limits applies at once.
+  `library_changed` with its `library`. When works change after their
+  scan, as matching finds them, they're refreshed in their library's
+  language ([scanning.md](scanning.md#refreshing)) or their pictures are
+  fetched, one `works_changed` names every library they're in,
+  `libraries`: changes that come within a second of the first are told
+  together, and a picture run tells of what it fetched every few seconds
+  as it goes, so pages showing works ask again once for each, however
+  many libraries it touched. Each profile is told only of the libraries
+  it sees, and gets the event only if it sees one of them, unless works
+  in no library changed too (a film credited to someone, a box set's
+  part): then everyone gets it, with `libraries` empty for one that sees
+  none of them. Without `libraries` (a collection's rules changed), works
+  in any library may have changed. Pages showing the works refresh:
+  their titles, pictures and credits, and what's waiting for a match
+  ([scanning.md](scanning.md#progress)). An event naming one library,
+  and about no works in none, also has it as `library`, as before
+  `libraries`. `library_changed`,
+  `scan_started`, `scan_finished` and `scan_queued` go to those who see
+  the library, and `works_changed` as said above
+  ([accounts.md](accounts.md#limits)); limits are read again as events
+  come, so a change to them applies at once.
 - When a box set changes (read from TMDB, its poster chosen or fetched,
   hidden or shown), everyone gets `box_set_changed` with its `box_set`; pages
   showing it ask for it again, and a profile that doesn't see it ignores
@@ -432,10 +442,14 @@ data: {"seq":81245,"session":"…","channel":"…","message":"…"}
   `scan_started` for each scan running then, numbered as the stream's
   last event but with its own `scan`, so a client knows what's being
   scanned without asking. When a scan of a location joins the queue or
-  leaves it (queued, run now, hurried, canceled, or ended), those who see
-  the library get `scan_queued` with its `library` and `queued`, whether
-  a scan of it waits or runs once the queue is written, and
-  administrators its `location`; a client reads the library's scan
+  leaves it (queued, run now, hurried, canceled, or ended), or becomes
+  due as a wait runs out (a retry's, or one its scan asked for, which
+  writes nothing to the queue), those who see the library get
+  `scan_queued` with its `library` and `queued`, whether a scan of it
+  waits or runs then (null when the queue can't be read: unknown, not
+  "not queued"; a scan whose wait ran out then is asked about again
+  for about a minute, and told once it's found due), and administrators
+  its `location`; a client reads the library's scan
   again then, so no client asks on a timer to see whether one is still
   queued. A
   client asks again while a library is scanned, and stops at its end:

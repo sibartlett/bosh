@@ -91,9 +91,12 @@ pub enum EventType {
     ConnectionHealth,
     /// A library was added, changed or removed: its `library` id.
     LibraryChanged,
-    /// A library's works changed after their scan (matched, or refreshed
-    /// in its language): its `library` id; or works in any library (their
-    /// pictures fetched), with no `library`.
+    /// Works changed after their scan (matched, refreshed in their
+    /// library's language, or their pictures fetched): `libraries`, the
+    /// ids of those they're in that the viewer sees (empty when only works
+    /// in no library changed), and `library` too when that's one and only
+    /// works in it changed; or, without `libraries`, works in any library
+    /// may have changed.
     WorksChanged,
     /// A box set changed (its name, summary, parts, poster, or whether it's
     /// hidden): its `box_set` id. Pages showing it ask for it again; a
@@ -111,9 +114,10 @@ pub enum EventType {
     /// then.
     ScanFinished,
     /// A scan of one of a library's locations was queued, or left the
-    /// queue, or its wait changed: its `library`, whether a scan of the
-    /// location is `queued` now (asked for or due, or under way), and for
-    /// administrators its `location`.
+    /// queue, or its wait changed or ran out: its `library`, whether a
+    /// scan of the location is `queued` now (asked for or due, or under
+    /// way; null when the queue can't be read), and for administrators its
+    /// `location`.
     ScanQueued,
     /// The profile's own data on a work changed (sent to that profile
     /// alone): its `work` id, which `fields` (`watched`, `progress`,
@@ -210,13 +214,20 @@ impl EventType {
 
 /// Who may see an event ([api.md](../../../specs/api.md#events)): a profile
 /// sees only what's about what it may see.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Audience {
     Everyone,
     Administrators,
     Profile(Uuid),
     /// Those that see the library (accounts.md#limits).
     Library(Uuid),
+    /// Those that see any of the libraries, or everyone when `everyone`
+    /// (it's also about works in no library). Its `libraries` field holds
+    /// only those the viewer sees ([`Kept::data_for`]).
+    Libraries {
+        libraries: Arc<[Uuid]>,
+        everyone: bool,
+    },
     /// Administrators who see a profile's sessions in Activity
     /// (accounts.md#sessions): of `account`, every administrator, unless
     /// it's `guarded`, an account holding an administrator, when only its
@@ -233,12 +244,15 @@ pub enum Audience {
 impl Audience {
     /// Whether `viewer` sees the event; `access` is what its limits let it
     /// see, read for an event about a library (`None`: no limits apply).
-    pub fn includes(self, viewer: &Viewer, access: Option<&catalog::Access>) -> bool {
-        match self {
+    pub fn includes(&self, viewer: &Viewer, access: Option<&catalog::Access>) -> bool {
+        match *self {
             Self::Everyone => true,
             Self::Administrators => viewer.admin,
             Self::Profile(id) => viewer.profile == id,
             Self::Library(id) => viewer.admin || access.is_none_or(|a| a.sees_library(id)),
+            Self::Libraries { ref libraries, everyone } => {
+                everyone || viewer.admin || access.is_none_or(|a| libraries.iter().any(|l| a.sees_library(*l)))
+            }
             Self::Recording(id) => viewer.admin || viewer.profile == id,
             Self::Activity { account, guarded } => {
                 viewer.admin && (viewer.account == account || guarded.is_none_or(|owner| viewer.profile == owner))
@@ -275,14 +289,15 @@ impl Event {
         Self { admins_only: &["location"], ..Self::new(kind, Audience::Library(change.library), data) }
     }
 
-    /// A scan of `location` queued or out of the queue: `scan_queued`,
-    /// with its library and whether one is `queued` now, and its location
+    /// A scan of `location` queued, out of the queue, or due as its wait
+    /// ran out: `scan_queued`, with its library and whether one is
+    /// `queued` now (null when the queue can't be read), and its location
     /// for administrators alone, for those that see the library.
-    pub fn scan_queued(library: Uuid, location: Uuid, queued: bool) -> Self {
+    pub fn scan_queued(library: Uuid, location: Uuid, queued: Option<bool>) -> Self {
         let mut data = Map::new();
         data.insert("library".to_owned(), Value::from(library.to_string()));
         data.insert("location".to_owned(), Value::from(location.to_string()));
-        data.insert("queued".to_owned(), Value::from(queued));
+        data.insert("queued".to_owned(), queued.map_or(Value::Null, Value::from));
         Self { admins_only: &["location"], ..Self::new(EventType::ScanQueued, Audience::Library(library), data) }
     }
 
@@ -294,17 +309,34 @@ impl Event {
         Self::new(EventType::LibraryChanged, Audience::Library(library), data)
     }
 
-    /// A library's works changed after their scan (matched, refreshed in
-    /// its language): `works_changed`, for those who see the library. Of
-    /// no library (`None`: pictures fetched, for works anywhere), it's
-    /// everyone's, and says nothing of what changed.
-    pub fn works_changed(library: Option<Uuid>) -> Self {
-        let Some(library) = library else {
-            return Self::new(EventType::WorksChanged, Audience::Everyone, Map::new());
-        };
+    /// Works changed after their scan (matched, refreshed in their
+    /// library's language, their pictures fetched): one `works_changed`
+    /// naming every library they're in (`libraries`), for those who see
+    /// any of them; for everyone when `elsewhere`, some are in no library.
+    /// Each viewer is told only of the libraries it sees. None when
+    /// there's nothing to tell.
+    pub fn works_changed(libraries: &[Uuid], elsewhere: bool) -> Option<Self> {
+        if libraries.is_empty() && !elsewhere {
+            return None;
+        }
         let mut data = Map::new();
-        data.insert("library".to_owned(), Value::from(library.to_string()));
-        Self::new(EventType::WorksChanged, Audience::Library(library), data)
+        data.insert("libraries".to_owned(), libraries.iter().map(|l| Value::from(l.to_string())).collect());
+        // As before `libraries`, for a client that reads only `library`;
+        // one that finds neither refreshes every library's pages.
+        if let [library] = libraries
+            && !elsewhere
+        {
+            data.insert("library".to_owned(), Value::from(library.to_string()));
+        }
+        let audience = Audience::Libraries { libraries: libraries.into(), everyone: elsewhere };
+        Some(Self::new(EventType::WorksChanged, audience, data))
+    }
+
+    /// Works in any library may have changed (a collection's rules took
+    /// some in or left some out): `works_changed` with no `libraries`,
+    /// everyone's, saying nothing of what changed.
+    pub fn works_changed_anywhere() -> Self {
+        Self::new(EventType::WorksChanged, Audience::Everyone, Map::new())
     }
 
     /// A box set changed: `box_set_changed`, for everyone (a box set is
@@ -383,6 +415,9 @@ struct Kept {
     /// Its data for those who aren't administrators, when some of it is
     /// theirs alone.
     others: Option<String>,
+    /// Its data as an object, for an event about several libraries, whose
+    /// `libraries` a profile with limits gets only those it sees of.
+    object: Option<Map<String, Value>>,
 }
 
 impl Kept {
@@ -396,11 +431,38 @@ impl Kept {
             }
             Value::Object(theirs).to_string()
         });
-        Self { seq, at_ms, kind: event.kind, audience: event.audience, data: Value::Object(data).to_string(), others }
+        // Only those who aren't administrators are told of fewer libraries:
+        // without what's for administrators alone.
+        let object = matches!(event.audience, Audience::Libraries { .. }).then(|| {
+            let mut theirs = data.clone();
+            for field in event.admins_only {
+                theirs.remove(*field);
+            }
+            theirs
+        });
+        Self {
+            seq,
+            at_ms,
+            kind: event.kind,
+            audience: event.audience.clone(),
+            data: Value::Object(data).to_string(),
+            others,
+            object,
+        }
     }
 
-    /// Its data as `viewer` gets it.
-    fn data_for(&self, viewer: &Viewer) -> String {
+    /// Its data as `viewer` gets it, under its limits' `access`: of
+    /// several libraries, only those it sees are named.
+    fn data_for(&self, viewer: &Viewer, access: Option<&catalog::Access>) -> String {
+        if let (Audience::Libraries { libraries, .. }, Some(object), Some(access), false) =
+            (&self.audience, &self.object, access, viewer.admin)
+            && libraries.iter().any(|l| !access.sees_library(*l))
+        {
+            let mut object = object.clone();
+            let seen = libraries.iter().filter(|l| access.sees_library(**l)).map(|l| Value::from(l.to_string()));
+            object.insert("libraries".to_owned(), seen.collect());
+            return Value::Object(object).to_string();
+        }
         match &self.others {
             Some(others) if !viewer.admin => others.clone(),
             _ => self.data.clone(),
@@ -623,7 +685,9 @@ impl Reader {
     /// library and limits may apply; with them unreadable, no library.
     async fn access(&self, events: &[Arc<Kept>]) -> Option<catalog::Access> {
         let seer = self.seer.as_ref()?;
-        if self.viewer.admin || !events.iter().any(|e| matches!(e.audience, Audience::Library(_))) {
+        if self.viewer.admin
+            || !events.iter().any(|e| matches!(e.audience, Audience::Library(_) | Audience::Libraries { .. }))
+        {
             return None;
         }
         Some(match seer.effective(self.viewer.profile, self.viewer.admin).await {
@@ -639,7 +703,7 @@ impl Reader {
         let access = self.access(&events).await;
         for e in events {
             if e.audience.includes(&self.viewer, access.as_ref()) {
-                self.pending.push_back(sse(e.seq, e.kind, e.data_for(&self.viewer)));
+                self.pending.push_back(sse(e.seq, e.kind, e.data_for(&self.viewer, access.as_ref())));
             }
         }
     }
@@ -704,7 +768,7 @@ fn events_within(
                         r.last = e.seq;
                         if e.audience.includes(&r.viewer, access.as_ref()) {
                             r.told_stopping |= e.kind == EventType::ServerStopping;
-                            r.pending.push_back(sse(e.seq, e.kind, e.data_for(&r.viewer)));
+                            r.pending.push_back(sse(e.seq, e.kind, e.data_for(&r.viewer, access.as_ref())));
                         }
                     }
                 }
@@ -841,6 +905,45 @@ mod tests {
         assert!(!jordans.includes(&sam, None), "another administrator's account");
         assert!(jordans.includes(&Viewer { profile: owner, ..sam }, None), "the owner sees it");
         assert!(jordans.includes(&Viewer { account: Uuid::from_u128(7), ..sam }, None), "its own account");
+    }
+
+    #[test]
+    fn works_changed_in_several_libraries_names_only_those_seen() {
+        let (sam, alex) = (viewer(true), Viewer { profile: Uuid::from_u128(3), ..viewer(false) });
+        let (kids, films) = (Uuid::from_u128(7), Uuid::from_u128(8));
+        let only_kids = catalog::Access::new(Some(vec![kids]), Vec::new());
+        let none = catalog::Access::new(Some(Vec::new()), Vec::new());
+        assert!(Event::works_changed(&[], false).is_none(), "nothing to tell");
+
+        let both = Event::works_changed(&[kids, films], false).unwrap();
+        assert!(both.audience.includes(&alex, Some(&only_kids)), "one of them is seen");
+        assert!(!both.audience.includes(&alex, Some(&none)), "neither is");
+        assert!(both.audience.includes(&sam, Some(&none)), "an administrator sees every library");
+        let kept = Kept::new(5, 0, &both);
+        let libraries = |data: String| serde_json::from_str::<Value>(&data).unwrap()["libraries"].clone();
+        assert_eq!(libraries(kept.data_for(&alex, Some(&only_kids))), serde_json::json!([kids.to_string()]));
+        assert_eq!(
+            libraries(kept.data_for(&sam, None)),
+            serde_json::json!([kids.to_string(), films.to_string()]),
+            "administrators are told of both"
+        );
+        assert_eq!(
+            libraries(kept.data_for(&alex, None)),
+            serde_json::json!([kids.to_string(), films.to_string()]),
+            "no limits"
+        );
+
+        assert!(!kept.data.contains("\"library\""), "two libraries: no `library`");
+        let one = Kept::new(7, 0, &Event::works_changed(&[kids], false).unwrap());
+        assert!(one.data.contains(&format!("\"library\":\"{kids}\"")), "one library, as before: {}", one.data);
+
+        // Of works in no library too: everyone's, naming what each sees.
+        let elsewhere = Event::works_changed(&[films], true).unwrap();
+        assert!(elsewhere.audience.includes(&alex, Some(&none)));
+        let kept = Kept::new(6, 0, &elsewhere);
+        assert_eq!(libraries(kept.data_for(&alex, Some(&only_kids))), serde_json::json!([]));
+        assert!(kept.data_for(&alex, Some(&only_kids)).contains("\"seq\":6"));
+        assert!(!kept.data.contains("\"library\""), "not only its library's works changed");
     }
 
     async fn next(stream: &mut (impl Stream<Item = Result<SseEvent, Infallible>> + Unpin)) -> Option<String> {
