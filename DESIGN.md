@@ -2431,17 +2431,21 @@ ways inside itself, up to the window's height less the head.
   with a `line` edge, so the now line behind them doesn't cross their
   words.
 - **Too short for words.** Everywhere (phones, the desk and the TV), a
-  program under 56px wide (12 minutes on a phone, 11 on the desk, 9 on a
-  TV) has no room for words. Two or more in a row are one cell: "+3"
+  program under 56px wide (12 minutes on a phone, 11 on the desk, 10 on
+  a TV) has no room for words. Two or more in a row are one cell: "+3"
   over its start time, a `line-control` outline, no fill (on now: the
   on-now fill and progress). It's named for what it holds ("3 short
   programs, 9:00–9:15 PM: Market Minute, Headlines, Weather") and opens
   them as a menu (a sheet on phones), "9:00–9:15 PM on Ledger Business",
   a row each (title, times, length), each opening its detail. One alone
   keeps its cell, drawn the same way (the outline, no fill) with a 4px
-  `muted` dot for its words, named and opened as any program. A past
-  program clipped at the left edge is a program like any other: once
-  it's under 56px it has no words.
+  `muted` dot for its words, named and opened as any program. A
+  recording shows on both: the alone cell's dot becomes the recording
+  mark's 8px `record` dot, and a run that holds one puts the mark before
+  its "+3". A clash keeps its `caution` edge on either, and a program's
+  address focuses the run that holds it. A past program clipped at the
+  left edge is a program like any other: once it's under 56px it has no
+  words.
 - **The recording mark**: a `record` dot before the title, with the word
   in the program's detail.
 - **No guide** is a hatch of `sunken` stripes with "No guide" across the

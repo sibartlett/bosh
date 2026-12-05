@@ -222,11 +222,25 @@
       `<path d="M14 4h80L82 68H2z" fill="#ea580c"/><text x="46" y="50" font-size="36" font-weight="900" font-style="italic" fill="#fff" text-anchor="middle">FS1</text>`,
     ),
   };
+  // Edged in white and in black: neither a light nor a dark plate suits it.
+  LOGOS.laugh = svg(
+    176,
+    56,
+    `<text x="2" y="44" font-size="46" font-weight="900" fill="#fff" letter-spacing="-1">LA</text><text x="66" y="44" font-size="46" font-weight="900" fill="#111" letter-spacing="-1">UGH</text>`,
+  );
   LOGOS.worlduk = LOGOS.world;
   // The plate each logo gets, by what its outer edge (where it meets the plate) is drawn in: mostly white or
   // light, a dark plate; mostly dark ink, a light one; colors, or a box of its own, the theme's plate. The
   // server works this out once from the picture; here it's given.
-  const PLATE = { world: "dark", worlduk: "dark", seven: "dark", pilot: "dark", planet: "dark", ledger: "light" };
+  const PLATE = {
+    world: "dark",
+    worlduk: "dark",
+    seven: "dark",
+    pilot: "dark",
+    planet: "dark",
+    ledger: "light",
+    laugh: "mid",
+  };
 
   /* ---------- A large lineup ---------- */
 
@@ -1777,7 +1791,9 @@
       const now = d === 0 && a <= NOW && NOW < b,
         past = d === 0 && b <= NOW;
       const names = ps.map((p) => esc(p.title)).join(", ");
-      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="${ps.length} short programs, ${span(a, b)}: ${names}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-text"><strong>+${ps.length}</strong><small>${clock(a)}</small></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
+      const rec = !past && ps.some(isRecorded),
+        clash = ps.includes(clashP);
+      return `<button type="button" class="lv-cell lv-cell-run${now ? " is-now" : ""}${past ? " is-past" : ""}${clash ? " is-clash" : ""}" style="left:${x}px;width:${w}px" data-lv-run="${ps.map((p) => p.id).join(" ")}" tabindex="-1" aria-label="${ps.length} short programs, ${span(a, b)}: ${names}${rec ? ", one records" : ""}" aria-haspopup="dialog" role="gridcell"><span class="lv-cell-text"><strong>${rec ? '<i class="lv-dot"></i>' : ""}+${ps.length}</strong><small>${clock(a)}</small></span>${now ? `<span class="lv-cell-progress" style="width:${Math.round(((NOW - a) / (b - a)) * 100)}%"></span>` : ""}</button>`;
     };
     const inView = list.filter((p) => p.at + p.len > FROM && p.at < TO);
     const short = (p) => (Math.min(p.at + p.len, TO) - Math.max(p.at, FROM)) * ppm < SHORT_PX;
@@ -1794,7 +1810,9 @@
       } else {
         // A narrow one (under 120px) gives its title the time line's room.
         const w = (Math.min(inView[i].at + inView[i].len, TO) - Math.max(inView[i].at, FROM)) * ppm;
-        const extra = short(inView[i]) ? " is-short" : isPhone() && w < 120 ? " is-narrow" : "";
+        const p = inView[i],
+          records = isRecorded(p) && !(d === 0 && p.at + p.len <= NOW);
+        const extra = short(p) ? ` is-short${records ? " is-rec" : ""}` : isPhone() && w < 120 ? " is-narrow" : "";
         drawn.push(cell(inView[i]).replace('class="lv-cell', 'class="lv-cell' + extra));
         i++;
       }
@@ -1899,6 +1917,8 @@
     const cells = [...g.querySelectorAll(".lv-cell, .lv-chan-link")];
     const first =
       (focusId && g.querySelector(`[data-lv-program="${focusId}"]`)) ||
+      // A program folded into a run of short ones: the run.
+      (focusId && g.querySelector(`[data-lv-run~="${focusId}"]`)) ||
       g.querySelector(".lv-cell.is-now") ||
       g.querySelector(".lv-cell:not(.is-past)") ||
       cells[0];

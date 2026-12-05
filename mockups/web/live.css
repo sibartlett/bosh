@@ -4232,11 +4232,39 @@ dialog.lv-menu-dlg {
 }
 
 /* Too short for words, everywhere (the desk and the TV too): under 56px, one alone is an outlined cell
-   with a dot; two or more back to back, one "+3" cell that lists them. */
-/* Too short for words: alone, a mark; two or more in a row, one cell that lists them. */
-.lv-cell.is-short {
+   with a dot (the recording mark's red when it records); two or more back to back, one "+3" cell that
+   lists them. A clash keeps its caution edge on either. */
+.lv-cell.is-short,
+.lv-cell-run {
   justify-content: center;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--color-line-control);
+}
+.lv-cell.is-short,
+html.tv .lv-cell.is-short {
   padding: 0;
+}
+.lv-cell-run,
+html.tv .lv-cell-run {
+  padding: 0 4px 0 calc(4px + var(--clip, 0px));
+  text-align: center;
+}
+.lv-cell.is-short:hover,
+.lv-cell-run:hover {
+  background: var(--color-well);
+}
+.lv-cell.is-short.is-now,
+.lv-cell-run.is-now {
+  background: light-dark(var(--color-tint-soft), var(--color-tint));
+  box-shadow: none;
+}
+.lv-cell.is-short.is-now:hover,
+.lv-cell-run.is-now:hover {
+  background: light-dark(var(--color-tint), color-mix(in oklab, var(--color-tint), var(--color-primary) 18%));
+}
+.lv-cell.is-short.is-clash,
+.lv-cell-run.is-clash {
+  box-shadow: inset 0 0 0 1px var(--color-caution);
 }
 .lv-cell.is-short .lv-cell-text {
   position: absolute;
@@ -4252,12 +4280,10 @@ dialog.lv-menu-dlg {
   border-radius: var(--radius-full);
   background: var(--color-muted);
 }
-.lv-cell-run {
-  justify-content: center;
-  padding: 0 4px 0 calc(4px + var(--clip, 0px));
-  text-align: center;
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--color-line-control);
+.lv-cell.is-short.is-rec::before {
+  width: 8px;
+  height: 8px;
+  background: var(--color-record);
 }
 .lv-cell-run .lv-cell-text {
   justify-items: center;
@@ -4265,16 +4291,4 @@ dialog.lv-menu-dlg {
 .lv-cell-run strong {
   font-weight: 600;
   color: var(--color-ink-soft);
-}
-.lv-cell-run.is-now {
-  box-shadow: none;
-}
-/* One short program looks like a run of them: outlined, a dot for its words. */
-.lv-cell.is-short {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--color-line-control);
-}
-.lv-cell.is-short.is-now {
-  background: light-dark(var(--color-tint-soft), var(--color-tint));
-  box-shadow: none;
 }
